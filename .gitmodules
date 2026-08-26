@@ -1,0 +1,9 @@
+[submodule "vendor/confy-cpp"]
+	path = vendor/confy-cpp
+	url = ../confy-cpp
+[submodule "vendor/confy"]
+	path = vendor/confy
+	url = ../confy
+[submodule "vendor/cmcpd"]
+	path = vendor/cmcpd
+	url = ../cmcpd
