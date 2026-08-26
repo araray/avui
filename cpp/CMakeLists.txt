@@ -17,6 +17,11 @@ option(AVUI_ENABLE_MCP "Build the optional MCP adapter module (D-27: disabled by
 # --- avui_core: no terminal dependency allowed in this target (Table 2.8) ---
 add_library(avui_core
     src/core/address.cpp
+    src/render/style.cpp
+    src/render/canvas.cpp
+    src/render/display_list.cpp
+    src/render/damage.cpp
+    src/render/diff.cpp
     src/runtime/queue.cpp
     src/runtime/scope.cpp
     src/runtime/scheduler.cpp
@@ -36,6 +41,10 @@ if(AVUI_ENABLE_CONFY)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../vendor/confy-cpp" "${CMAKE_BINARY_DIR}/vendor/confy-cpp")
     set(BUILD_TESTING ${BUILD_TESTING_SAVED})
     target_link_libraries(avui_core PUBLIC confy)
+else()
+    # render/display_list.cpp still needs nlohmann/json (Schema 5.2).
+    find_package(nlohmann_json 3.11 REQUIRED)
+    target_link_libraries(avui_core PUBLIC nlohmann_json::nlohmann_json)
 endif()
 
 # --- cmcpd/libcmcp (optional MCP support, spec 2026-07-28) ---

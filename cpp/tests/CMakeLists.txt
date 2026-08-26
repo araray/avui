@@ -7,6 +7,11 @@ add_executable(avui_tests
     test_scope.cpp
     test_scheduler.cpp
     test_application.cpp
+    test_render_style.cpp
+    test_render_cell_canvas.cpp
+    test_render_display_list.cpp
+    test_render_damage.cpp
+    test_render_diff.cpp
 )
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)
 avui_set_warnings(avui_tests)

@@ -1,0 +1,159 @@
+// AVUI render styling — frozen typed Style records with field-wise merge
+// (AVUI-STY-001) and the capability-aware color degradation ladder
+// (AVUI-STY-004). Data types only: selectors, the cascade, and theme
+// resolution are M2 (AVUI-STY-002/003) and deliberately absent here.
+// Backend-neutral: no terminal I/O (AVUI-BCK-005).
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <stdexcept>
+
+namespace avui {
+
+// Terminal color capability levels, matching `color.level` of the capability
+// profile (Table 5.1, AVUI-BCK-006).
+enum class ColorLevel : std::uint8_t {
+    Mono,      // attributes only
+    Colors8,   // system colors 0-7
+    Colors16,  // system colors 0-15
+    Colors256, // xterm 256 palette
+    TrueColor  // 24-bit direct
+};
+
+// One color value: default, named system color (0-15), 256-palette index
+// (0-255), or 24-bit RGB.
+struct Color {
+    enum class Kind : std::uint8_t { Default, Named, Indexed, Rgb };
+
+    Kind kind = Kind::Default;
+    std::uint8_t index = 0;             // Named: 0-15; Indexed: 0-255
+    std::uint8_t r = 0, g = 0, b = 0;   // Rgb only
+
+    static Color default_color() { return Color{}; }
+
+    static Color named(std::uint8_t idx) {
+        if (idx > 15) {
+            throw std::invalid_argument("avui::Color::named: index must be 0-15");
+        }
+        Color c;
+        c.kind = Kind::Named;
+        c.index = idx;
+        return c;
+    }
+
+    static Color indexed(std::uint8_t idx) {
+        Color c;
+        c.kind = Kind::Indexed;
+        c.index = idx;
+        return c;
+    }
+
+    static Color rgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue) {
+        Color c;
+        c.kind = Kind::Rgb;
+        c.r = red;
+        c.g = green;
+        c.b = blue;
+        return c;
+    }
+};
+
+inline bool operator==(const Color& a, const Color& b) {
+    return a.kind == b.kind && a.index == b.index && a.r == b.r &&
+           a.g == b.g && a.b == b.b;
+}
+inline bool operator!=(const Color& a, const Color& b) { return !(a == b); }
+
+// Text attribute set of §5.5.1 as bitflags (AVUI-STY-001).
+enum class Attr : std::uint8_t {
+    Bold = 1u << 0,
+    Dim = 1u << 1,
+    Italic = 1u << 2,
+    Underline = 1u << 3,
+    Reverse = 1u << 4,
+    Blink = 1u << 5,
+    Strike = 1u << 6,
+};
+
+struct Attrs {
+    std::uint8_t bits = 0;
+
+    constexpr bool has(Attr a) const {
+        return (bits & static_cast<std::uint8_t>(a)) != 0;
+    }
+    constexpr Attrs with(Attr a) const {
+        return Attrs{static_cast<std::uint8_t>(bits | static_cast<std::uint8_t>(a))};
+    }
+    constexpr Attrs without(Attr a) const {
+        return Attrs{static_cast<std::uint8_t>(bits & ~static_cast<std::uint8_t>(a))};
+    }
+};
+
+constexpr Attrs operator|(Attr a, Attr b) {
+    return Attrs{static_cast<std::uint8_t>(static_cast<std::uint8_t>(a) |
+                                           static_cast<std::uint8_t>(b))};
+}
+constexpr Attrs operator|(Attrs a, Attr b) { return a.with(b); }
+constexpr Attrs operator|(Attrs a, Attrs b) {
+    return Attrs{static_cast<std::uint8_t>(a.bits | b.bits)};
+}
+
+inline bool operator==(const Attrs& a, const Attrs& b) { return a.bits == b.bits; }
+inline bool operator!=(const Attrs& a, const Attrs& b) { return !(a == b); }
+
+// Frozen typed style record: foreground, background, attributes (§5.5.1).
+// fg/bg unset (nullopt) means "inherit / terminal default".
+struct Style {
+    std::optional<Color> fg;
+    std::optional<Color> bg;
+    Attrs attrs;
+
+    // Field-wise merge (AVUI-STY-001): the overlay wins per field where it is
+    // set; attributes combine by union. Both operations are associative, so
+    // merge composition is associative and total. Attribute removal is not
+    // expressible through merge — the theme cascade (M2, AVUI-STY-003)
+    // constructs resolved Styles instead of subtracting attributes.
+    Style merge(const Style& overlay) const {
+        Style out = *this;
+        if (overlay.fg.has_value()) {
+            out.fg = overlay.fg;
+        }
+        if (overlay.bg.has_value()) {
+            out.bg = overlay.bg;
+        }
+        out.attrs = out.attrs | overlay.attrs;
+        return out;
+    }
+};
+
+inline bool operator==(const Style& a, const Style& b) {
+    return a.fg == b.fg && a.bg == b.bg && a.attrs == b.attrs;
+}
+inline bool operator!=(const Style& a, const Style& b) { return !(a == b); }
+
+// --- Color degradation ladder (AVUI-STY-004) ---
+// truecolor -> 256 (nearest xterm-cube/gray-ramp color by CIE76 DeltaE)
+// -> 16 -> 8 -> mono (attributes only). Pure functions; backends call these
+// against the frame's capability profile.
+
+// Nearest xterm-256 palette index (cube 16-231 plus gray ramp 232-255; the
+// system 16 are excluded per the spec's "nearest xterm-cube color" wording)
+// to the given RGB color by CIE76 DeltaE. Ties resolve to the lowest index.
+std::uint8_t nearest_xterm_256(std::uint8_t r, std::uint8_t g, std::uint8_t b);
+
+// Nearest system color index (0-15) to the given RGB color by CIE76 DeltaE.
+std::uint8_t nearest_system_16(std::uint8_t r, std::uint8_t g, std::uint8_t b);
+
+// Canonical RGB of an xterm 256-palette index (0-255).
+void xterm_256_rgb(std::uint8_t index, std::uint8_t& r, std::uint8_t& g,
+                   std::uint8_t& b);
+
+// Degrade one color to at most the given capability level.
+Color degrade_color(Color c, ColorLevel level);
+
+// Degrade a resolved style: colors walk the ladder; at Mono all colors are
+// dropped and only attributes remain (AVUI-STY-004, "attributes only").
+Style degrade_style(const Style& s, ColorLevel level);
+
+} // namespace avui

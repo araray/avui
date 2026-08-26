@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-08-25 (M0 complete, M1 starting).
+steps. Last updated: 2026-08-26 (M0 complete, M1a rendering primitives done).
 
 ## 1. What AVUI is
 
@@ -130,6 +130,61 @@ M0 interpretation notes (recorded by the implementing agent):
 - Debounce/throttle leading edges fire synchronously; trailing via timer lane.
 
 ### In progress: M1 — headless rendering
+
+#### M1a — rendering primitives (COMPLETE, 103/103 tests green)
+
+- `render/style.{hpp,cpp}` — Color (default/named-16/256-indexed/RGB), Attr
+  bitflags, frozen Style record with field-wise merge (AVUI-STY-001), and the
+  degradation ladder truecolor→256→16→8→mono (AVUI-STY-004) with CIE76 ΔE for
+  the 256 step (`nearest_xterm_256`, `degrade_color`, `degrade_style`).
+- `render/cell.hpp` — Cell per Schema 5.2 (grapheme, width ∈ {0,1,2},
+  continuation flag, resolved Style, optional link/meta), wide-lead/
+  continuation factories, `well_formed()` invariant (AVUI-REN-002).
+  Provisional `provisional_cell_width` marked TODO(AVUI-TXT-001, M1c).
+- `render/canvas.{hpp,cpp}` — Canvas cell grid with wide-aware `set_cell`
+  (painting over either half of a wide grapheme clears both, AVUI-REN-002)
+  and bounded Painter (origin + clip, out-of-clip writes dropped and counted,
+  AVUI-REN-004 production semantics). Provisional `Painter::write_text`
+  (naive UTF-8 code points) marked TODO(AVUI-TXT-001, M1c).
+- `render/display_list.{hpp,cpp}` — DisplayList/RunOp/ClearOp/Cursor per
+  Schema 5.2 (`avui.display/v1`) with deterministic canonical JSON
+  (lexicographic key order, integers only), validating parser (AVUI-REN-003).
+- `render/damage.{hpp,cpp}` — DamageSet, K=16 rects, merge when bbox union
+  ≤ 1.25× summed areas, full-frame promotion when damage >60% of viewport,
+  bound overflow, epoch bump, or theme change (AVUI-REN-010, AVUI-BCK-011,
+  AVUI-STY-007).
+- `render/diff.{hpp,cpp}` — pure diff engine (AVUI-REN-011): maximal styled
+  runs, one absolute move per run, gap tolerance 4, wide-footprint extension
+  against old and new frames, `apply_transaction` with the exactness
+  invariant property-tested (seeded mt19937, 300 iterations).
+
+M1a interpretation decisions (recorded by the implementing agent):
+- Style attribute merge is union (associative); attribute *removal* is not
+  expressible via merge — the M2 cascade constructs resolved Styles instead.
+- 256-step candidates are the xterm cube (16–231) plus the gray ramp
+  (232–255); the system 16 are excluded per the spec's "nearest xterm-cube"
+  wording. Ties resolve to the lowest index. The 16/8 steps also use CIE76
+  over the system palette; 16→8 folds bright variants onto their base color.
+- Color JSON encoding (Schema 5.2 leaves it open): `null` = default/unset,
+  `{"n":i}` named 0–15, `{"i":i}` indexed 0–255, `{"r","g","b"}` truecolor.
+- Painter clip precedence: new content never lands outside the clip and a
+  wide grapheme split by the clip edge is dropped whole, but clearing the
+  other half of an old wide footprint may blank one cell beyond the clip —
+  the anti-ghost rule of AVUI-REN-002 wins for clearing only.
+- Damage merge uses bounding-box union area (per the §5.2.6 worked example),
+  integer thresholds (`4*u <= 5*(a+b)`, `100*dmg > 60*vp`); "exceeds 60%" is
+  strict. Merging is greedy first-match with cascade.
+- Diff runs may rewrite unchanged cells inside merged gaps and footprint
+  extensions; the normative invariant is exactness, not minimality.
+- avui_core now requires nlohmann/json even with `AVUI_ENABLE_CONFY=OFF`
+  (display_list.cpp); a `find_package(nlohmann_json 3.11 REQUIRED)` fallback
+  was added to cpp/CMakeLists.txt for that configuration.
+
+Still M1b/M1c (not built): backend interface + headless backend, capability
+profile (`avui.caps/v1`), 10-stage frame pipeline, committed-canvas advance
+on successful commit (AVUI-REN-012), overlay compose + cursor/title
+resolution (AVUI-REN-013/014), Unicode text engine (AVUI-TXT-001…007),
+event schema, golden-test harness.
 
 ### Backlog (milestone order, from spec staging labels)
 
