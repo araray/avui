@@ -1,0 +1,167 @@
+# AGENTS_CONTEXT.md — AVUI project handoff
+
+**Always keep this document current.** Any agent doing work on this repo must
+update it before committing: current state, decisions made, known gaps, next
+steps. Last updated: 2026-08-25 (M0 complete, M1 starting).
+
+## 1. What AVUI is
+
+AVUI is a general-purpose terminal UI (TUI) framework: dual implementations
+(AVUI/C++17 in `cpp/`, AVUI/Python 3.11+ in `python/`), embeddable library +
+standalone declarative CLI runner, deterministic rendering, single-writer
+runtime, bounded resources everywhere, optional MCP/AHP external-agent control
+plane (disabled by default). The normative spec lives in `docs/specs/00–09`
+(files 10–16 of the 17-file master set are NOT yet drafted — they own the
+control-plane protocol, per-language APIs, persistence, security matrix, and
+conformance suite; anticipate them as extension points, never invent them
+silently).
+
+The specs are highly structured: every normative statement has a canonical
+requirement ID `AVUI-<AREA>-<NNN>`, ratified decisions `D-01..D-34`, and
+corrections `C-01..C-12` (see `docs/specs/00-governance.md`). **Cite these IDs
+in code comments and commit messages** whenever a constant, rule, or design
+choice comes from the spec.
+
+## 2. Hard rules (from the spec, non-negotiable)
+
+- C++17 floor; C++20/23 only behind feature macros (D-04, AVUI-CPP-001).
+- Python 3.11+ (D-21, AVUI-PY-001).
+- `avui_core` has **zero terminal dependency** — no curses/termios/escape
+  sequences. Verify with a grep sweep before committing.
+- Single-writer discipline: only the runtime context writes to the terminal;
+  workers never draw (P-1).
+- Rendering is deterministic: DisplayList is a pure function of (view models,
+  geometry, resolved styles, capabilities) (P-3, C-11).
+- Everything bounded: queues, buffers, parsers, grammars have declared bounds
+  with visible drop accounting (P-7).
+- Canonical vocabulary only: Application/View/Overlay/Widget/Container/
+  Provider/Model/Binding/Command/Backend/Canvas/Cell/DisplayList/DamageSet/
+  FocusManager/Theme/Registry (AVUI-DOM-001/002). Legacy terms (Screen, Window,
+  Component, DataSource) are documentation aliases only.
+- Geometry: `Point{x,y}`, `Size{width,height}`, half-open rects; `row=y`,
+  `col=x` are config/docs aliases only (C-04).
+- MCP/AHP layer: built-in but OFF by default and independently removable
+  (D-27) — CMake option `AVUI_ENABLE_MCP=OFF` default.
+- No `git commit` without the user's standing instruction — **the user HAS
+  instructed: commit often**. Use conventional-commit style messages
+  (`feat(cpp):`, `chore:`, `docs:`, …), cite requirement IDs where relevant.
+
+## 3. Repository layout
+
+```
+avui/
+├── CMakeLists.txt          # top-level superbuild → add_subdirectory(cpp)
+├── cpp/                    # AVUI/C++ (leads; Python ports later)
+│   ├── cmake/warnings.cmake
+│   ├── include/avui/       # public headers, include root = cpp/include
+│   ├── src/                # mirrors include/
+│   └── tests/              # GoogleTest, ctest-registered
+├── python/                 # scaffolding only (pyproject, avui/__init__.py)
+├── docs/specs/             # normative spec master set (DO NOT edit casually;
+│                           # changes follow the ADR process in spec §1.2.3)
+├── docs/decisions/         # ADRs (template: ADR-0000-template.md)
+├── scripts/                # configure.sh / build.sh / test.sh / format-check.sh
+├── examples/               # placeholder until M4
+└── vendor/                 # git submodules (relative URLs)
+    ├── confy/              # Python config mgmt (JSON/TOML only, no YAML!)
+    ├── confy-cpp/          # C++ port; Value = nlohmann::json; target `confy`
+    └── cmcpd/              # libcmcp: MCP 2026-07-28 client+server, C11,
+                            # targets CMCP::core / CMCP::stdio
+```
+
+## 4. Build & test
+
+```sh
+scripts/configure.sh [-DAVUI_ENABLE_MCP=ON]   # cmake -S . -B build
+scripts/build.sh                              # cmake --build build -j
+scripts/test.sh                               # ctest + pytest
+```
+
+- CMake options: `AVUI_BUILD_TESTS` (ON), `AVUI_ENABLE_CONFY` (ON),
+  `AVUI_ENABLE_MCP` (OFF).
+- GTest comes from the system package (1.14 at /usr/lib/.../cmake/GTest);
+  FetchContent fallback exists but network may be unavailable.
+- CMake gotchas already fixed once: `enable_testing()` must be in the
+  TOP-LEVEL CMakeLists; the MCP block needs `enable_language(C)` (cmcpd's
+  c_std_11 feature doesn't propagate to CXX-only consumers); confy-cpp's own
+  tests are excluded by shadowing BUILD_TESTING around its add_subdirectory.
+
+## 5. Dependency facts (verified)
+
+- **confy-cpp** v0.4.0: target `confy` (static), `#include <confy/Config.hpp>`,
+  JSON/TOML only, mandatory-key validation only. AVUI's YAML 1.2 parsing and
+  `avui.app/v1` JSON-Schema validation will live in the AVUI layer (M4) —
+  decided with the user; do NOT add YAML upstream.
+- **cmcpd/libcmcp** v0.1.0 (pre-1.0, API unstable — pinned via submodule):
+  MCP spec 2026-07-28 exactly (AVUI's pin), client AND server, stdio +
+  Streamable HTTP, zero-dep core, Apache-2.0. C11 callback API; AVUI will want
+  a thin RAII wrapper. Options used: `CMCP_ENABLE_STDIO=ON`, tests/examples/
+  daemon OFF. Python side will NOT use cmcpd (user decision; Python can use
+  existing MCP servers).
+- **confy** (Python) v0.4.2: not on PyPI at this version → path dep in
+  python/pyproject.toml (`confy @ file:../vendor/confy`, provisional).
+
+## 6. Current implementation state
+
+### M0 — core substrate (COMPLETE, committed, 56–57/57 tests green)
+
+- `core/geometry.hpp` — Point/Size/Rect, half-open algebra (AVUI-DOM-003)
+- `core/state.hpp` — orthogonal state dimension enums (Table 3.7, AVUI-STA-001)
+- `core/address.{hpp,cpp}` — avui:// one-pass percent codec, canonical
+  comparison, Table 3.10 chain validation (AVUI-CTL-003/004/007)
+- `runtime/queue.{hpp,cpp}` — 5-lane bounded queue, Table 4.7 capacities
+  (63+1/256/1024/512/512), coalescing keys, per-lane overflow policies,
+  counters, fairness caps 64/128/32/64 under 256/cycle (AVUI-RUN-033/034/039)
+- `runtime/scope.{hpp,cpp}` — scope tree, cooperative cancellation,
+  child-first teardown (AVUI-RUN-035/036)
+- `runtime/scheduler.{hpp,cpp}` — Clock/SystemClock/VirtualClock, repeating
+  timers w/ missed-tick coalescing, Debouncer/Throttler (AVUI-RUN-037/038)
+- `runtime/application.{hpp,cpp}` — 8-state lifecycle FSM (CREATED→…→
+  TERMINATED), sequence-numbered app.lifecycle.changed, fixed 11-step startup
+  / 9-step shutdown with aggregated cleanup errors (AVUI-RUN-025..031);
+  backend/render steps are cited TODO stubs. `drain_once()`/`drain(max)` only;
+  no interactive run loop yet (needs M1 backends).
+
+M0 interpretation notes (recorded by the implementing agent):
+- `.`/`..` are unrepresentable as IDs (Schema 3.1) — rejected, not encoded.
+- Queue lane 4 overflow = non-blocking rejection (PostResult::Rejected),
+  poster retries.
+- The 256/drain-cycle budget counts lane 0 against the total.
+- Debounce/throttle leading edges fire synchronously; trailing via timer lane.
+
+### In progress: M1 — headless rendering
+
+### Backlog (milestone order, from spec staging labels)
+
+- **M1** (current): Backend interface + headless backend + capability profile
+  (`avui.caps/v1`), Cell/Canvas/Painter, DisplayList (`avui.display/v1`),
+  DamageSet + diff engine, 10-stage frame pipeline, Unicode text engine
+  (UAX #29/#11), event schema (`avui.event/v1`), golden-test harness,
+  `test` provider.
+- **M2**: core containers (stack/dock/overlay/scroll), FocusManager + modal
+  trapping, input normalization, command system + keymaps, tag predicate
+  core + tag index, style/theme engine.
+- **M3**: 8 baseline widgets (label, button, text-input, text-area, text-view,
+  progress-bar, list-view, table) + virtualization, providers + command
+  execution + parsers + backpressure, models, bindings/transforms.
+- **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
+  CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
+  real backends (Python curses; C++ ANSI/VT; Windows tiered).
+- **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
+  packages/lockfile, Python VT/Windows backends.
+- **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
+  adapters (needs spec file 10!), agent-repl profile (spec 09).
+
+## 7. Working agreements
+
+- Commit often, small logical commits, conventional style, cite AVUI-* IDs.
+- After any milestone or structural change: update THIS file, then commit it
+  with (or before) the code.
+- Spec files 10–16 don't exist; when a task touches their territory, implement
+  only what files 00–09 pin down (artifact names, schema IDs, config keys)
+  and mark the rest `TODO(spec file 1N)`.
+- Python implementation lags C++; port M0/M1 to Python only when the user
+  asks or C++ reaches M4.
+- Verify before committing: `scripts/build.sh` warning-free (avui_core under
+  -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
+  APIs in avui_core.
