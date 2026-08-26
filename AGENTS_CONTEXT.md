@@ -4,7 +4,7 @@
 update it before committing: current state, decisions made, known gaps, next
 steps. Last updated: 2026-08-26 (M0 complete, M1a rendering primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
-**M1 COMPLETE**).
+**M1 COMPLETE**; M2a tag algebra done).
 
 ## 1. What AVUI is
 
@@ -333,6 +333,75 @@ AVUI-STY-003), overlay stack (stage 6, AVUI-REN-013), focus-aware cursor
 resolution (AVUI-REN-014), content-rect clip chains (AVUI-REN-004), event
 routing (AVUI-EVT-006).
 
+### M2a — tag algebra (COMPLETE, 217/217 tests green)
+
+- `tags/tag.{hpp,cpp}` (ns `avui::tags`, AVUI-TAG-001…005) — Tag model:
+  `ns:name` grammar (≤32-char segments, 64-char normalized total), normalize
+  (trim, NFC, ASCII lowercase) before storage/comparison/matching, typed
+  `TagError` carrying the offending value + source location, reserved
+  namespaces (`user` app-reserved, `sys`/`avui` framework-reserved →
+  `validate_assignment` rejects for all four authorities), per-assignment
+  `Provenance` {config, code, theme, plugin}. Derived tags: TODO stub only
+  (AVUI-TAG-006, staged optional-capability).
+- `tags/predicate.{hpp,cpp}` (AVUI-TAG-007…012) — the shared bounded
+  predicate core: abstract `TaggableNode` (id, registered type name, tag
+  assignments with provenance, pseudo-state projection, parent/child links —
+  the M3 Widget will implement it), full §9.2.1 grammar (id/state/any/from/
+  type/compact-type/prefix/tag atoms, precedence `!` > `,` > `|`, parens),
+  whole-query normalization, complexity envelope (512 chars / 64 atoms /
+  16 ORs per level / depth 8 — typed errors, never truncation), compile-once
+  immutable `Matcher`, diagnostics with text+position+hint (unknown
+  pseudo-state/authority = error, unknown type = lint warning, provably
+  empty = lint warning), closed pseudo-state set from file 04 §5.5.1,
+  `TypeRegistry` (file 05 stand-in), and the combined selector
+  `event-pattern @ tag-query` (AVUI-TAG-012) evaluating against the M1b
+  `avui::Event`, plus `compile_widget_targeting` enforcing the `*`-or-absent
+  event-pattern rule.
+- `tags/index.{hpp,cpp}` (AVUI-TAG-013/014/015) — live `TagIndex`: exact-tag
+  map, namespace map, per-widget tag+provenance list, monotonic generation
+  (one bump per mutation transaction); ID-index (file 02 §3.3.1) and
+  per-type membership (file 05, AVUI-WID-002) stand-ins; queue-facing
+  `post_*` helpers (Lane::Internal) plus direct `notify_*` application;
+  query planner (indexable vs filter-only atoms, smallest-candidate-set
+  driving term, named tree-scan fallback) with `QueryPlan::to_json()`
+  diagnostics feeding `inspect --format json` later; results in document
+  order (preorder, roots in mount order = overlay-stack order).
+- Conformance corpora (AVUI-TAG-011, cross-language-ready JSONL):
+  `cpp/tests/tags/data/tag_normalization.jsonl` (27 cases) and
+  `cpp/tests/tags/data/selector_corpus.jsonl` (63 truth-table/diagnostic
+  cases over the canonical fixture tree in `cpp/tests/tags/mock_node.hpp`).
+  Compile def `AVUI_TAGS_DATA_DIR`.
+
+M2a interpretation decisions (recorded by the implementing agent):
+- NFC is identity over the closed ASCII tag/query grammars (no non-ASCII
+  input canonically composes to pure ASCII), so NFC = strict UTF-8
+  validation + ASCII fold; no normalization tables. Non-ASCII → rejected at
+  grammar validation.
+- Atom bound counts atoms AFTER compact-form desugaring (`Table.metrics` =
+  2 atoms) — conservative reading of §9.2.2.
+- Diagnostic positions are byte offsets into the normalized text (equal to
+  char positions for ASCII selectors).
+- `from(auth)` is node-local: ≥1 tag assignment on the widget carries the
+  named provenance (the composable reading of Table 9.3).
+- Document-order ranks derive from a preorder walk of the mounted roots,
+  cached per structural generation (mount/unmount dirties; tag mutations do
+  not); root order = mount order stands in for the overlay stack until M2/M3
+  overlays exist. Indexed sets are ranked at query time (O(candidates log
+  candidates)), consistent with the AVUI-TAG-014 cost bound.
+- Unknown-type atoms compile to match-nothing with the lint warning; the
+  matcher binds the type at compile time, so later registration requires
+  recompilation (compile-once, AVUI-TAG-009).
+- The combined selector bounds the whole text at 512 chars
+  (bounded-everything analogue, DS:SEC-009); the query half enforces the
+  full §9.2.2 envelope.
+
+Remaining for M2b/c/d (from spec 08's scope): wire the predicate core into
+the style cascade (style-surface delimiters `.metrics`, descendant
+combinator — AVUI-STY-002), event routing/channel subscriptions consuming
+`compile_combined`, inspector filters, and the FocusManager/command work of
+M2. Selection sets (Schema 9.1), group operations, legacy mapping, and tag
+telemetry (AVUI-TAG-016…026) are staged-1.0 → M5, NOT M2.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -343,7 +412,7 @@ routing (AVUI-EVT-006).
   M3 (providers).
 - **M2** (current): core containers (stack/dock/overlay/scroll), FocusManager
   + modal trapping, input normalization, command system + keymaps, tag
-  predicate core + tag index, style/theme engine.
+  predicate core + tag index (**M2a DONE**), style/theme engine.
 - **M3**: 8 baseline widgets (label, button, text-input, text-area, text-view,
   progress-bar, list-view, table) + virtualization, providers + command
   execution + parsers + backpressure, models, bindings/transforms.

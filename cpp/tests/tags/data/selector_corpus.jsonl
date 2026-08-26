@@ -1,0 +1,66 @@
+{"comment": "exact tag", "q": "prod", "expect": ["header", "metrics", "alerts", "refresh", "confirm"]}
+{"comment": "exact tag, uppercase inside a lowercase-leading atom folds", "q": "pRod", "expect": ["header", "metrics", "alerts", "refresh", "confirm"]}
+{"comment": "uppercase-leading atom is a compact type, never a tag (§9.2.1)", "q": "Prod", "warn": "tag.query.unknown_type", "expect": []}
+{"comment": "surrounding whitespace trimmed", "q": "  prod  ", "expect": ["header", "metrics", "alerts", "refresh", "confirm"]}
+{"comment": "namespace prefix", "q": "agent:*", "expect": ["metrics"]}
+{"comment": "namespace prefix, other ns", "q": "os:*", "expect": ["footer"]}
+{"comment": "namespaced exact tag", "q": "os:linux", "expect": ["footer"]}
+{"comment": "prefix over a namespace with no members", "q": "db:*", "expect": []}
+{"comment": "bare lowercase word is a tag, never a type", "q": "table", "expect": []}
+{"comment": "compact type selector", "q": "Table", "expect": ["metrics", "alerts"]}
+{"comment": "type operands match ASCII case-insensitively against registered names", "q": "table", "expect": []}
+{"comment": "explicit type form", "q": "type:Table", "expect": ["metrics", "alerts"]}
+{"comment": "type operands match registered names ASCII case-insensitively", "q": "type:TABLE", "expect": ["metrics", "alerts"]}
+{"comment": "compact type operands match case-insensitively too", "q": "TABLE", "expect": ["metrics", "alerts"]}
+{"comment": "type: + lowercase parses as an ordinary namespaced tag (§9.2.1)", "q": "type:table", "expect": []}
+{"comment": "any-type", "q": "*", "expect": ["root", "header", "main", "metrics", "alerts", "refresh", "help", "footer", "overlay-root", "confirm"]}
+{"comment": "ID predicate", "q": "#refresh", "expect": ["refresh"]}
+{"comment": "ID predicate, absent id", "q": "#nope", "expect": []}
+{"comment": "state predicate", "q": ":disabled", "expect": ["refresh"]}
+{"comment": "state predicate over all nodes", "q": ":loading", "expect": ["metrics"]}
+{"comment": "compact type+state sugar", "q": "Button:disabled", "expect": ["refresh"]}
+{"comment": "compact type+tag sugar", "q": "Table.metrics", "expect": ["metrics"]}
+{"comment": "compact sugar == explicit AND (identical AST, §9.2.1 rule 5)", "q": "Table,metrics", "expect": ["metrics"]}
+{"comment": "compact type with state suffix, no match", "q": "Table:disabled", "expect": []}
+{"comment": "compact type, second button type", "q": "Button", "expect": ["refresh", "help", "confirm"]}
+{"comment": "provenance predicate", "q": "from(plugin)", "expect": ["metrics", "refresh"]}
+{"comment": "provenance predicate, config", "q": "from(config)", "expect": ["header", "metrics", "alerts", "confirm"]}
+{"comment": "tag AND provenance", "q": "metrics,from(plugin)", "expect": ["metrics"]}
+{"comment": "legacy worked-example reading: prod AND NOT deprecated", "q": "prod,!deprecated", "expect": ["header", "metrics", "refresh", "confirm"]}
+{"comment": "insignificant whitespace around operators", "q": "prod , !deprecated", "expect": ["header", "metrics", "refresh", "confirm"]}
+{"comment": "whitespace after NOT", "q": "prod, ! deprecated", "expect": ["header", "metrics", "refresh", "confirm"]}
+{"comment": "NOT alone (tree-scan territory, matcher semantics only)", "q": "!prod", "expect": ["root", "main", "help", "footer", "overlay-root"]}
+{"comment": "OR emits document order, not term order", "q": "alerts|metrics", "expect": ["metrics", "alerts"]}
+{"comment": "AND binds tighter than OR", "q": "deprecated|prod,!deprecated", "expect": ["header", "metrics", "alerts", "refresh", "confirm"]}
+{"comment": "parentheses override precedence", "q": "(deprecated|prod),!alerts", "expect": ["header", "metrics", "refresh", "confirm"]}
+{"comment": "NOT over a group", "q": "!(prod|deprecated)", "expect": ["root", "main", "help", "footer", "overlay-root"]}
+{"comment": "double negation", "q": "!!prod", "expect": ["header", "metrics", "alerts", "refresh", "confirm"]}
+{"comment": "ID AND ID of different widgets is empty", "q": "#metrics,#refresh", "expect": []}
+{"comment": "ID OR ID", "q": "#metrics|#refresh", "expect": ["metrics", "refresh"]}
+{"comment": "self-AND is idempotent", "q": "metrics,metrics", "expect": ["metrics"]}
+{"comment": "type AND prefix", "q": "Table,agent:*", "expect": ["metrics"]}
+{"comment": "three-way AND", "q": "prod,Table,!deprecated", "expect": ["metrics"]}
+{"comment": "unknown type is a lint warning; the atom matches nothing (AVUI-TAG-010)", "q": "FancyWidget", "warn": "tag.query.unknown_type", "expect": []}
+{"comment": "explicit unknown type also warns, never reinterprets as a tag", "q": "type:FancyWidget", "warn": "tag.query.unknown_type", "expect": []}
+{"comment": "compact form with unknown type warns and matches nothing", "q": "Fancy:disabled", "warn": "tag.query.unknown_type", "expect": []}
+{"comment": "provably empty: !* is a lint warning (AVUI-TAG-010)", "q": "!*", "warn": "tag.query.empty_match", "expect": []}
+{"comment": "provably empty: a AND !a", "q": "prod,!prod", "warn": "tag.query.empty_match", "expect": []}
+{"comment": "unknown pseudo-state is an error (closed set, AVUI-TAG-010)", "q": ":bogus", "error": "tag.query.unknown_state", "at": 0}
+{"comment": "unknown pseudo-state in compact suffix is an error", "q": "Button:bogus", "error": "tag.query.unknown_state"}
+{"comment": "unknown provenance authority is an error (AVUI-TAG-010)", "q": "from(audit)", "error": "tag.query.bad_authority", "at": 5}
+{"comment": "authority literals are case-sensitive", "q": "from(Plugin)", "error": "tag.query.bad_authority", "at": 5}
+{"comment": "missing ID after #", "q": "#", "error": "tag.query.parse", "at": 0}
+{"comment": "missing pseudo-state after :", "q": ":", "error": "tag.query.parse", "at": 0}
+{"comment": "lone * only; ** is malformed", "q": "**", "error": "tag.query.parse", "at": 0}
+{"comment": "interior whitespace between atoms needs an operator", "q": "a b", "error": "tag.query.parse", "at": 2}
+{"comment": "trailing comma", "q": "prod,", "error": "tag.query.parse"}
+{"comment": "unclosed group", "q": "(prod", "error": "tag.query.parse", "at": 5}
+{"comment": "unbalanced close paren", "q": "prod)", "error": "tag.query.parse", "at": 4}
+{"comment": "empty group", "q": "()", "error": "tag.query.parse", "at": 1}
+{"comment": "interior CR/LF rejected: a query is a single line", "q": "a\nb", "error": "tag.query.crlf", "at": 1}
+{"comment": "empty query", "q": "", "error": "tag.query.parse"}
+{"comment": "explicit type admits no suffixes", "q": "type:Table.metrics", "error": "tag.query.parse"}
+{"comment": "uppercase-leading atom is a type, never a tag (AVUI-TAG-010)", "q": "Prod.metrics", "warn": "tag.query.unknown_type", "expect": []}
+{"comment": "invalid namespace prefix: empty segment", "q": ":*", "error": "tag.query.parse", "at": 0}
+{"comment": "invalid namespace prefix: colon inside segment", "q": "a:b:*", "error": "tag.query.parse", "at": 0}
+{"comment": "@ is not part of the query grammar", "q": "prod@hosts", "error": "tag.query.parse", "at": 4}

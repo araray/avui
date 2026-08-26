@@ -1,0 +1,27 @@
+{"comment": "plain bare tag passes through", "input": "prod", "expect": "prod"}
+{"comment": "surrounding whitespace is trimmed", "input": "  prod  ", "expect": "prod"}
+{"comment": "tab and newline trimming", "input": "\tprod\n", "expect": "prod"}
+{"comment": "spec example: ASCII case folding", "input": "Agent:Planner", "expect": "agent:planner"}
+{"comment": "all-uppercase folds", "input": "OS:LINUX", "expect": "os:linux"}
+{"comment": "dots are tag-chars", "input": "a.b.c", "expect": "a.b.c"}
+{"comment": "namespaced tag unchanged", "input": "ns:name", "expect": "ns:name"}
+{"comment": "underscore and dash are tag-chars", "input": "a_b-c.d", "expect": "a_b-c.d"}
+{"comment": "mixed case + trim + fold combined", "input": "  Prod.Panel-1  ", "expect": "prod.panel-1"}
+{"comment": "64 chars in one segment: total OK but segment bound violated", "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "error": "SegmentTooLong"}
+{"comment": "32-char segment is exactly at the segment bound", "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "expect": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"comment": "two-segment: 63 chars of segment content + colon = 64 total, at the bound", "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "expect": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+{"comment": "65 chars total exceeds the operative 64-char bound", "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "error": "TooLong"}
+{"comment": "65-char single segment exceeds the total bound", "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "error": "TooLong"}
+{"comment": "33-char segment exceeds the segment bound", "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "error": "SegmentTooLong"}
+{"comment": "empty input", "input": "", "error": "Empty"}
+{"comment": "whitespace-only input trims to empty", "input": "   ", "error": "Empty"}
+{"comment": "empty namespace segment", "input": ":name", "error": "EmptySegment"}
+{"comment": "empty name segment", "input": "ns:", "error": "EmptySegment"}
+{"comment": "at most one namespace separator", "input": "a:b:c", "error": "TooManySegments"}
+{"comment": "interior whitespace is not a tag-char", "input": "hello world", "error": "InvalidCharacter"}
+{"comment": "non-ASCII (precomposed) rejected; NFC keeps it non-ASCII", "input": "café", "error": "InvalidCharacter"}
+{"comment": "non-ASCII (decomposed e + combining acute) rejected; NFC composes to non-ASCII", "input": "café", "error": "InvalidCharacter"}
+{"comment": "asterisk is not a tag-char", "input": "*", "error": "InvalidCharacter"}
+{"comment": "trailing asterisk is not a tag-char", "input": "foo*", "error": "InvalidCharacter"}
+{"comment": "slash is not a tag-char", "input": "a/b", "error": "InvalidCharacter"}
+{"comment": "at-sign is not a tag-char", "input": "a@b", "error": "InvalidCharacter"}

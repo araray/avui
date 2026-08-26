@@ -21,6 +21,9 @@ add_executable(avui_tests
     text/test_text_width.cpp
     text/test_text_sanitize.cpp
     text/test_text_positions.cpp
+    tags/test_tag_model.cpp
+    tags/test_predicate.cpp
+    tags/test_index.cpp
     golden/test_golden_scenarios.cpp
 )
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)
@@ -32,6 +35,9 @@ target_compile_definitions(avui_tests
 # Unicode 15.1.0 conformance corpus (GraphemeBreakTest.txt, AVUI-TXT-001).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_TEXT_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/text/data")
+# Tag algebra conformance corpora (AVUI-TAG-003/007/011).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_TAGS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tags/data")
 
 if(AVUI_ENABLE_CONFY)
     target_sources(avui_tests PRIVATE test_confy_smoke.cpp)
