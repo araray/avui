@@ -16,6 +16,11 @@ add_executable(avui_tests
     test_backend_capabilities.cpp
     test_backend_event.cpp
     test_backend_headless.cpp
+    text/test_text_utf8.cpp
+    text/test_text_grapheme.cpp
+    text/test_text_width.cpp
+    text/test_text_sanitize.cpp
+    text/test_text_positions.cpp
     golden/test_golden_scenarios.cpp
 )
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)
@@ -24,6 +29,9 @@ avui_set_warnings(avui_tests)
 # with AVUI_UPDATE_GOLDEN=1).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden/data")
+# Unicode 15.1.0 conformance corpus (GraphemeBreakTest.txt, AVUI-TXT-001).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_TEXT_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/text/data")
 
 if(AVUI_ENABLE_CONFY)
     target_sources(avui_tests PRIVATE test_confy_smoke.cpp)

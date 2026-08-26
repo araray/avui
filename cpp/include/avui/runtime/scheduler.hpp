@@ -72,6 +72,16 @@ public:
     // Monotonic now() of the underlying clock.
     std::int64_t now_ms() const { return clock_.now_ms(); }
 
+    // Reduced-motion preference hook (AVUI-TXT-007): set explicitly by the
+    // user or derived from platform hints, consulted here at scheduler tick
+    // registration and at style resolution. Motion-driving animations
+    // (marquee, blink, indeterminate progress, transitions) must check this
+    // before registering repeating ticks.
+    // TODO(AVUI-TXT-007, M2/M3): consume in style resolution (blink steady),
+    // marquee (static + ellipsis), progress (static indicator), transitions.
+    bool reduced_motion() const { return reduced_motion_; }
+    void set_reduced_motion(bool on) { reduced_motion_ = on; }
+
     // Deadline of the next pending timer, or kNoTimer when empty.
     std::int64_t next_deadline_ms() const;
     std::size_t pending_count() const { return timers_.size(); }
@@ -87,6 +97,7 @@ private:
     Clock& clock_;
     Queue& queue_;
     TimerId next_id_ = 0;
+    bool reduced_motion_ = false; // AVUI-TXT-007
     // (deadline, id) key keeps firing order deterministic.
     std::map<std::pair<std::int64_t, TimerId>, Timer> timers_;
 };

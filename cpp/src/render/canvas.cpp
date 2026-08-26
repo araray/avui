@@ -3,6 +3,8 @@
 
 #include <stdexcept>
 
+#include <avui/text/grapheme.hpp>
+
 namespace avui {
 
 Canvas::Canvas(Size size) : size_(size) {
@@ -90,36 +92,19 @@ void Painter::put(Point rel, std::string grapheme, std::uint8_t width,
     canvas_->set_cell(p, std::move(c));
 }
 
-void Painter::write_text(Point rel, const std::string& utf8, const Style& style) {
-    // Provisional: decode code points, one grapheme each (TODO AVUI-TXT-001).
+void Painter::write_text(Point rel, std::string_view utf8, const Style& style,
+                         const text::TextPolicy& policy) {
+    // UAX #29 segmentation before measurement (AVUI-TXT-001, AVUI-DOM-005);
+    // clusters never split, wide footprints are painted atomically via put().
     std::int32_t x = rel.x;
-    std::size_t i = 0;
-    while (i < utf8.size()) {
-        const auto lead = static_cast<unsigned char>(utf8[i]);
-        std::size_t len = 1;
-        char32_t cp = lead;
-        if (lead < 0x80) {
-            len = 1;
-        } else if ((lead & 0xE0) == 0xC0) {
-            len = 2;
-            cp = lead & 0x1F;
-        } else if ((lead & 0xF0) == 0xE0) {
-            len = 3;
-            cp = lead & 0x0F;
-        } else if ((lead & 0xF8) == 0xF0) {
-            len = 4;
-            cp = lead & 0x07;
+    for (const text::GraphemeCluster& c : text::grapheme_clusters(utf8)) {
+        const std::string_view g = utf8.substr(c.byte_offset, c.byte_length);
+        std::uint8_t w = text::grapheme_width(g, policy);
+        if (w == 0) {
+            w = 1; // lone zero-width cluster: give it a cell, stay visible
         }
-        if (i + len > utf8.size()) {
-            break; // truncated sequence: stop, do not paint partial input
-        }
-        for (std::size_t k = 1; k < len; ++k) {
-            cp = (cp << 6) | (static_cast<unsigned char>(utf8[i + k]) & 0x3F);
-        }
-        const std::uint8_t w = provisional_cell_width(cp);
-        put(Point{x, rel.y}, utf8.substr(i, len), w, style);
+        put(Point{x, rel.y}, std::string(g), w, style);
         x += w;
-        i += len;
     }
 }
 

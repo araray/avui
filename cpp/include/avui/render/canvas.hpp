@@ -9,10 +9,12 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <avui/core/geometry.hpp>
 #include <avui/render/cell.hpp>
+#include <avui/text/width.hpp>
 
 namespace avui {
 
@@ -72,10 +74,15 @@ public:
     void put(Point rel, std::string grapheme, std::uint8_t width,
              const Style& style);
 
-    // TODO(AVUI-TXT-001, M1c): provisional convenience writer — naive UTF-8
-    // code-point iteration, no UAX #29 segmentation, widths from
-    // provisional_cell_width. Replace with the text engine.
-    void write_text(Point rel, const std::string& utf8, const Style& style);
+    // Write display-safe text starting at `rel` (AVUI-TXT-001): the text
+    // engine (avui/text) segments UAX #29 grapheme clusters and measures
+    // UAX #11 widths under `policy` (unicode.utf8/emoji_wide/
+    // ambiguous_width, render.ascii_only). Ill-formed UTF-8 paints as
+    // U+FFFD. Zero-width clusters (e.g. a lone combining mark) get their own
+    // cell so they stay visible. Untrusted input must be sanitized first
+    // (text::sanitize, AVUI-TXT-006) — write_text does not strip escapes.
+    void write_text(Point rel, std::string_view utf8, const Style& style,
+                    const text::TextPolicy& policy = {});
 
     // Fill a rect (relative coordinates) with blank cells of the given style.
     void fill(Rect rel, const Style& style);

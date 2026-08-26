@@ -28,8 +28,8 @@
 
 namespace avui::golden {
 
-// Minimal text paintable for scripted scenarios. Uses the provisional
-// Painter::write_text (TODO(AVUI-TXT-001, M1c)) — fine for ASCII labels.
+// Minimal text paintable for scripted scenarios. Uses Painter::write_text
+// (the M1c text engine, AVUI-TXT-001) — scenarios stick to ASCII labels.
 class Label : public render::Paintable {
 public:
     Label(std::string text, Point at = {0, 0}, Style style = {})

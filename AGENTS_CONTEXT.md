@@ -3,7 +3,8 @@
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
 steps. Last updated: 2026-08-26 (M0 complete, M1a rendering primitives done,
-M1b backend contract + frame pipeline done).
+M1b backend contract + frame pipeline done, M1c Unicode text engine done —
+**M1 COMPLETE**).
 
 ## 1. What AVUI is
 
@@ -62,6 +63,7 @@ avui/
 │                           # changes follow the ADR process in spec §1.2.3)
 ├── docs/decisions/         # ADRs (template: ADR-0000-template.md)
 ├── scripts/                # configure.sh / build.sh / test.sh / format-check.sh
+│                           # gen_unicode_tables.py (UCD → bundled tables, M1c)
 ├── examples/               # placeholder until M4
 └── vendor/                 # git submodules (relative URLs)
     ├── confy/              # Python config mgmt (JSON/TOML only, no YAML!)
@@ -130,7 +132,7 @@ M0 interpretation notes (recorded by the implementing agent):
 - The 256/drain-cycle budget counts lane 0 against the total.
 - Debounce/throttle leading edges fire synchronously; trailing via timer lane.
 
-### In progress: M1 — headless rendering
+### M1 — headless rendering (COMPLETE)
 
 #### M1a — rendering primitives (COMPLETE, 103/103 tests green)
 
@@ -180,12 +182,6 @@ M1a interpretation decisions (recorded by the implementing agent):
 - avui_core now requires nlohmann/json even with `AVUI_ENABLE_CONFY=OFF`
   (display_list.cpp); a `find_package(nlohmann_json 3.11 REQUIRED)` fallback
   was added to cpp/CMakeLists.txt for that configuration.
-
-Still M1c (not built): Unicode text engine (AVUI-TXT-001…007), `test`
-provider. M2 inherits the pipeline hook points marked TODO: style cascade
-(stage 2, AVUI-STY-003), overlay stack (stage 6, AVUI-REN-013), focus-aware
-cursor resolution (AVUI-REN-014), content-rect clip chains
-(AVUI-REN-004), event routing (AVUI-EVT-006).
 
 #### M1b — backend contract + headless backend + frame pipeline (COMPLETE, 142/142 tests green)
 
@@ -265,16 +261,89 @@ M1b interpretation decisions (recorded by the implementing agent):
 - Event JSON parsers convert nlohmann type/access errors into the typed
   EventError / std::invalid_argument schema errors.
 
+#### M1c — Unicode text engine (COMPLETE, 188/188 tests green)
+
+- Bundled generated tables, **Unicode 15.1.0 pinned** ([SRC-C D-22]: no ICU,
+  for cross-platform/Python parity). `scripts/gen_unicode_tables.py`
+  downloads the pinned UCD files (GraphemeBreakProperty.txt, emoji-data.txt,
+  EastAsianWidth.txt, DerivedGeneralCategory.txt, DerivedCoreProperties.txt
+  for InCB/GB9c, GraphemeBreakTest.txt), caches them under `build/ucd/`
+  (gitignored), and emits `cpp/src/text/unicode_tables.hpp` — sorted,
+  merge-coalesced range tables + binary search (~67 KB header, ~2k ranges)
+  with the Unicode version recorded in `tables::kUnicodeVersion`.
+- `text/utf8.{hpp,cpp}` (ns `avui::text`, AVUI-TXT-001) — strict decoder
+  (rejects overlongs/surrogates/out-of-range/truncated; mirrors the
+  address.cpp rules without a dependency), U+FFFD substitution of maximal
+  subparts (`decode_to_utf32`), and streaming `Utf8Decoder` (feed bytes, hold
+  incomplete trailing sequences, `finish()` flushes with U+FFFD) — stage 1 of
+  the file 06 §7 sanitization pipeline (parser pipeline itself is M3).
+- `text/grapheme.{hpp,cpp}` — UAX #29 extended grapheme clusters, GB1–GB999
+  including GB9c (Unicode 15.1 Indic conjuncts via InCB), GB11 ZWJ/ExtPict,
+  GB12/13 RI pairs, Hangul, Prepend/SpacingMark. Validated against EVERY case
+  of GraphemeBreakTest.txt 15.1.0 (1187 cases, committed at
+  cpp/tests/text/data/, compile def `AVUI_TEXT_DATA_DIR`).
+- `text/width.{hpp,cpp}` — UAX #11 widths under `TextPolicy`
+  {utf8, emoji_wide, ambiguous_wide, ascii_only} (mirrors Schema 5.1
+  unicode.* + render.ascii_only, AVUI-TXT-003; deliberately NOT
+  backend::CapabilityProfile to keep core←text←render←backend acyclic).
+- `text/sanitize.{hpp,cpp}` — untrusted-input sanitization (AVUI-TXT-002/006):
+  decode-time tab expansion (width 8, cell-tracked), control policy
+  U+FFFD | ^X caret notation, CSI/DCS/SOS/PM/APC/charset-strip, OSC ALWAYS
+  stripped (BEL/ST/unterminated). `parse_ansi` SGR opt-in is
+  TODO(AVUI-TXT-006, M3) in the designated text views.
+- `text/positions.hpp` (header-only) — the four Table 3.4 index domains as
+  distinct strong types (ByteIndex/CodePointIndex/GraphemeIndex/CellIndex),
+  no implicit conversions; explicit potentially-failing conversions returning
+  PositionResult{index, error} (AVUI-API-001/002). Byte domain is
+  storage-only by convention.
+- Canvas wiring: `Painter::write_text` now segments + measures via the engine
+  (provisional_cell_width deleted); zero-width clusters get their own cell.
+- Reduced-motion hook (AVUI-TXT-007): `Scheduler::set_reduced_motion()` flag;
+  consumption (marquee static, blink steady, transitions instant) is
+  TODO(AVUI-TXT-007, M2/M3) at style resolution / tick registration sites.
+- Bidi: unsupported in 1.0, logical order (AVUI-TXT-004, D-23); the domain
+  types keep cursor/selection bidi-ready.
+
+M1c interpretation decisions (recorded by the implementing agent):
+- Width rule: cluster width = max of code-point widths; emoji =
+  Extended_Pictographic ∪ Emoji_Presentation → 2 iff emoji_wide (checked
+  BEFORE EAW so the flag actually gates emoji — most emoji are EAW=W);
+  VS16 (U+FE0F) promotes a cluster to 2 (keycaps), VS15 (U+FE0E) demotes
+  emoji promotion (text presentation); Mn/Me/Cf/Cc → 0; unassigned → 1.
+- emoji_wide=false or !utf8/ascii_only: emoji render narrow (1), non-ASCII
+  renders as one '?' cell (full glyph-set substitution is the M2+ layer).
+- Sanitize: '\n' kept (line structure), '\r' treated per control policy,
+  C1 has no caret form → U+FFFD under either policy; malformed/incomplete
+  escape sequences at end of input are stripped; ESC before a non-sequence
+  byte drops only the ESC. Tab-stop column tracks display cells with the
+  default (narrow-ambiguous) policy — exact math belongs to layout.
+- cell→byte conversion maps the second half of a wide grapheme to its
+  cluster (hit-test semantics, not an error); index == length is a valid
+  end position in all domains.
+- The UCD conformance corpus test currently asserts ≥1000 cases ran (actual:
+  1187 non-comment cases in GraphemeBreakTest.txt 15.1.0).
+- KNOWN PRE-EXISTING ISSUE: scripts/format-check.sh fails on the whole tree
+  (8804 violations incl. untouched files) — the repo has no .clang-format and
+  the local clang-format 14 disagrees with whatever formatted it. Not an M1c
+  regression; fix by pinning a .clang-format + reformat (separate task).
+
+Still open from M1 staging: the `test` provider rolls into M3 (providers).
+M2 inherits the pipeline hook points marked TODO: style cascade (stage 2,
+AVUI-STY-003), overlay stack (stage 6, AVUI-REN-013), focus-aware cursor
+resolution (AVUI-REN-014), content-rect clip chains (AVUI-REN-004), event
+routing (AVUI-EVT-006).
+
 ### Backlog (milestone order, from spec staging labels)
 
-- **M1** (current): backend interface + headless backend + capability profile
+- **M1** (COMPLETE): backend interface + headless backend + capability profile
   (`avui.caps/v1`), Cell/Canvas/Painter, DisplayList (`avui.display/v1`),
   DamageSet + diff engine, 10-stage frame pipeline, event schema
-  (`avui.event/v1`), golden-test harness — all DONE (M1a/M1b). Remaining
-  (M1c): Unicode text engine (UAX #29/#11), `test` provider.
-- **M2**: core containers (stack/dock/overlay/scroll), FocusManager + modal
-  trapping, input normalization, command system + keymaps, tag predicate
-  core + tag index, style/theme engine.
+  (`avui.event/v1`), golden-test harness (M1a/M1b), Unicode text engine
+  (UAX #29/#11, bundled 15.1.0 tables, M1c). The `test` provider rolls into
+  M3 (providers).
+- **M2** (current): core containers (stack/dock/overlay/scroll), FocusManager
+  + modal trapping, input normalization, command system + keymaps, tag
+  predicate core + tag index, style/theme engine.
 - **M3**: 8 baseline widgets (label, button, text-input, text-area, text-view,
   progress-bar, list-view, table) + virtualization, providers + command
   execution + parsers + backpressure, models, bindings/transforms.

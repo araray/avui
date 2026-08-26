@@ -30,6 +30,10 @@ add_library(avui_core
     src/runtime/scheduler.cpp
     src/runtime/application.cpp
     src/runtime/event.cpp
+    src/text/utf8.cpp
+    src/text/grapheme.cpp
+    src/text/width.cpp
+    src/text/sanitize.cpp
 )
 add_library(avui::core ALIAS avui_core)
 target_include_directories(avui_core

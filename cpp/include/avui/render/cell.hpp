@@ -68,20 +68,4 @@ inline bool operator==(const Cell& a, const Cell& b) {
 }
 inline bool operator!=(const Cell& a, const Cell& b) { return !(a == b); }
 
-// TODO(AVUI-TXT-001, M1c): provisional single-code-point display width using
-// the classic wcwidth wide ranges; replace with the UAX #29/#11 text engine
-// (grapheme segmentation, combining marks, emoji_wide, ambiguous_width).
-// M1a callers pass pre-segmented graphemes with precomputed widths.
-inline std::uint8_t provisional_cell_width(char32_t cp) {
-    if (cp >= 0x1100 &&
-        (cp <= 0x115F || cp == 0x2329 || cp == 0x232A ||
-         (cp >= 0x2E80 && cp <= 0xA4CF) || (cp >= 0xAC00 && cp <= 0xD7A3) ||
-         (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0xFE30 && cp <= 0xFE4F) ||
-         (cp >= 0xFF00 && cp <= 0xFF60) || (cp >= 0xFFE0 && cp <= 0xFFE6) ||
-         (cp >= 0x20000 && cp <= 0x3FFFD))) {
-        return 2;
-    }
-    return 1;
-}
-
 } // namespace avui

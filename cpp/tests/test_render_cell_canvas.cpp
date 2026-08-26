@@ -195,8 +195,8 @@ TEST(RenderPainter, FillAndClearRespectClip) {
     }
 }
 
-TEST(RenderPainter, ProvisionalWriteText) {
-    // TODO(AVUI-TXT-001): provisional code-point writer until the text engine.
+TEST(RenderPainter, WriteText) {
+    // Real text engine (AVUI-TXT-001): UAX #29 clusters, UAX #11 widths.
     Canvas canvas{Size{10, 1}};
     Painter p{canvas, Rect{0, 0, 10, 1}};
     p.write_text(Point{0, 0}, "ab\xe4\xbd\xa0" "c", Style{}); // "ab你c"
@@ -206,6 +206,23 @@ TEST(RenderPainter, ProvisionalWriteText) {
     EXPECT_EQ(canvas.cell(Point{2, 0}).width, 2);
     EXPECT_TRUE(canvas.cell(Point{3, 0}).continuation);
     EXPECT_EQ(canvas.cell(Point{4, 0}).grapheme, "c");
+}
+
+TEST(RenderPainter, WriteTextClusters) {
+    // Combining marks attach to their base; emoji ZWJ sequence is one
+    // width-2 cluster (AVUI-TXT-001).
+    Canvas canvas{Size{10, 1}};
+    Painter p{canvas, Rect{0, 0, 10, 1}};
+    p.write_text(Point{0, 0},
+                 "e\xcc\x81"                       // e + combining acute
+                 "\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9", // 👨‍👩
+                 Style{});
+    EXPECT_EQ(canvas.cell(Point{0, 0}).grapheme, "e\xcc\x81");
+    EXPECT_EQ(canvas.cell(Point{0, 0}).width, 1);
+    EXPECT_EQ(canvas.cell(Point{1, 0}).grapheme,
+              "\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9");
+    EXPECT_EQ(canvas.cell(Point{1, 0}).width, 2);
+    EXPECT_TRUE(canvas.cell(Point{2, 0}).continuation);
 }
 
 } // namespace
