@@ -1,0 +1,426 @@
+// Capability profile canonical JSON (Schema 5.1 `avui.caps/v1`,
+// AVUI-BCK-006) and the discovery skeleton (AVUI-BCK-007).
+#include <avui/backend/capabilities.hpp>
+
+#include <cstdlib>
+#include <stdexcept>
+
+namespace avui::backend {
+namespace {
+
+[[noreturn]] void fail(const std::string& what) {
+    throw std::invalid_argument("avui::backend::CapabilityProfile: " + what);
+}
+
+std::string require_string(const nlohmann::json& j, const char* key) {
+    const auto& v = j.at(key);
+    if (!v.is_string()) {
+        fail(std::string("field '") + key + "' must be a string");
+    }
+    return v.get<std::string>();
+}
+
+bool require_bool(const nlohmann::json& j, const char* key) {
+    const auto& v = j.at(key);
+    if (!v.is_boolean()) {
+        fail(std::string("field '") + key + "' must be a boolean");
+    }
+    return v.get<bool>();
+}
+
+std::int64_t require_int(const nlohmann::json& j, const char* key) {
+    const auto& v = j.at(key);
+    if (!v.is_number_integer()) {
+        fail(std::string("field '") + key + "' must be an integer");
+    }
+    return v.get<std::int64_t>();
+}
+
+const char* color_level_name(ColorLevel level) {
+    switch (level) {
+    case ColorLevel::Mono:
+        return "mono";
+    case ColorLevel::Colors8:
+        return "8";
+    case ColorLevel::Colors16:
+        return "16";
+    case ColorLevel::Colors256:
+        return "256";
+    case ColorLevel::TrueColor:
+        return "truecolor";
+    }
+    return "8";
+}
+
+ColorLevel color_level_from_name(const std::string& s) {
+    if (s == "mono") {
+        return ColorLevel::Mono;
+    }
+    if (s == "8") {
+        return ColorLevel::Colors8;
+    }
+    if (s == "16") {
+        return ColorLevel::Colors16;
+    }
+    if (s == "256") {
+        return ColorLevel::Colors256;
+    }
+    if (s == "truecolor") {
+        return ColorLevel::TrueColor;
+    }
+    fail("unknown color.level '" + s + "'");
+}
+
+const char* mouse_mode_name(MouseMode m) {
+    switch (m) {
+    case MouseMode::None:
+        return "none";
+    case MouseMode::X10:
+        return "x10";
+    case MouseMode::Sgr1006:
+        return "sgr1006";
+    }
+    return "none";
+}
+
+MouseMode mouse_mode_from_name(const std::string& s) {
+    if (s == "none") {
+        return MouseMode::None;
+    }
+    if (s == "x10") {
+        return MouseMode::X10;
+    }
+    if (s == "sgr1006") {
+        return MouseMode::Sgr1006;
+    }
+    fail("unknown input.mouse '" + s + "'");
+}
+
+const char* keyboard_protocol_name(KeyboardProtocol k) {
+    switch (k) {
+    case KeyboardProtocol::Legacy:
+        return "legacy";
+    case KeyboardProtocol::Kitty:
+        return "kitty";
+    }
+    return "legacy";
+}
+
+const char* clipboard_mode_name(ClipboardMode c) {
+    switch (c) {
+    case ClipboardMode::None:
+        return "none";
+    case ClipboardMode::Osc52:
+        return "osc52";
+    }
+    return "none";
+}
+
+ClipboardMode clipboard_mode_from_name(const std::string& s) {
+    if (s == "none") {
+        return ClipboardMode::None;
+    }
+    if (s == "osc52") {
+        return ClipboardMode::Osc52;
+    }
+    fail("unknown output.clipboard '" + s + "'");
+}
+
+const char* ambiguous_width_name(AmbiguousWidth a) {
+    switch (a) {
+    case AmbiguousWidth::Narrow:
+        return "narrow";
+    case AmbiguousWidth::Wide:
+        return "wide";
+    }
+    return "narrow";
+}
+
+// True when a locale string (LANG/LC_ALL) declares a UTF-8 codeset.
+bool locale_is_utf8(const std::string& locale) {
+    return locale.find("UTF-8") != std::string::npos ||
+           locale.find("utf-8") != std::string::npos ||
+           locale.find("UTF8") != std::string::npos ||
+           locale.find("utf8") != std::string::npos;
+}
+
+} // namespace
+
+nlohmann::json CapabilityProfile::to_json() const {
+    return nlohmann::json{
+        {"$schema", kSchema},
+        {"backend", {{"name", backend.name}, {"version", backend.version}}},
+        {"terminal",
+         {{"term", terminal.term},
+          {"program", terminal.program},
+          {"profile", terminal.profile},
+          {"cache_key", terminal.cache_key}}},
+        {"size", {{"width", size.width}, {"height", size.height}}},
+        {"color",
+         {{"level", color_level_name(color.level)},
+          {"no_color", color.no_color},
+          {"default_colors", color.default_colors}}},
+        {"attributes",
+         {{"bold", attributes.bold},
+          {"dim", attributes.dim},
+          {"italic", attributes.italic},
+          {"underline", attributes.underline},
+          {"reverse", attributes.reverse},
+          {"blink", attributes.blink},
+          {"strike", attributes.strike}}},
+        {"unicode",
+         {{"utf8", unicode.utf8},
+          {"emoji_wide", unicode.emoji_wide},
+          {"ambiguous_width", ambiguous_width_name(unicode.ambiguous_width)}}},
+        {"input",
+         {{"mouse", mouse_mode_name(input.mouse)},
+          {"focus_events", input.focus_events},
+          {"bracketed_paste", input.bracketed_paste},
+          {"keyboard_protocol", keyboard_protocol_name(input.keyboard_protocol)}}},
+        {"output",
+         {{"cursor_control", output.cursor_control},
+          {"cursor_shape", output.cursor_shape},
+          {"title", output.title},
+          {"hyperlinks", output.hyperlinks},
+          {"clipboard", clipboard_mode_name(output.clipboard)},
+          {"synchronized_output", output.synchronized_output}}},
+        {"discovery",
+         {{"sources", discovery.sources},
+          {"probes", discovery.probes},
+          {"probe_timeout_ms", discovery.probe_timeout_ms}}}};
+}
+
+CapabilityProfile CapabilityProfile::from_json(const nlohmann::json& j) try {
+    if (!j.is_object()) {
+        fail("profile must be an object");
+    }
+    if (require_string(j, "$schema") != kSchema) {
+        fail("schema must be 'avui.caps/v1'");
+    }
+    CapabilityProfile p;
+    const auto& b = j.at("backend");
+    p.backend.name = require_string(b, "name");
+    p.backend.version = require_string(b, "version");
+    const auto& t = j.at("terminal");
+    p.terminal.term = require_string(t, "term");
+    p.terminal.program = require_string(t, "program");
+    p.terminal.profile = require_string(t, "profile");
+    p.terminal.cache_key = require_string(t, "cache_key");
+    const auto& s = j.at("size");
+    p.size = Size{static_cast<std::int32_t>(require_int(s, "width")),
+                  static_cast<std::int32_t>(require_int(s, "height"))};
+    const auto& c = j.at("color");
+    p.color.level = color_level_from_name(require_string(c, "level"));
+    p.color.no_color = require_bool(c, "no_color");
+    p.color.default_colors = require_bool(c, "default_colors");
+    const auto& a = j.at("attributes");
+    p.attributes.bold = require_bool(a, "bold");
+    p.attributes.dim = require_bool(a, "dim");
+    p.attributes.italic = require_bool(a, "italic");
+    p.attributes.underline = require_bool(a, "underline");
+    p.attributes.reverse = require_bool(a, "reverse");
+    p.attributes.blink = require_bool(a, "blink");
+    p.attributes.strike = require_bool(a, "strike");
+    const auto& u = j.at("unicode");
+    p.unicode.utf8 = require_bool(u, "utf8");
+    p.unicode.emoji_wide = require_bool(u, "emoji_wide");
+    const auto aw = require_string(u, "ambiguous_width");
+    if (aw == "narrow") {
+        p.unicode.ambiguous_width = AmbiguousWidth::Narrow;
+    } else if (aw == "wide") {
+        p.unicode.ambiguous_width = AmbiguousWidth::Wide;
+    } else {
+        fail("unknown unicode.ambiguous_width '" + aw + "'");
+    }
+    const auto& i = j.at("input");
+    p.input.mouse = mouse_mode_from_name(require_string(i, "mouse"));
+    p.input.focus_events = require_bool(i, "focus_events");
+    p.input.bracketed_paste = require_bool(i, "bracketed_paste");
+    const auto kp = require_string(i, "keyboard_protocol");
+    if (kp == "legacy") {
+        p.input.keyboard_protocol = KeyboardProtocol::Legacy;
+    } else if (kp == "kitty") {
+        p.input.keyboard_protocol = KeyboardProtocol::Kitty;
+    } else {
+        fail("unknown input.keyboard_protocol '" + kp + "'");
+    }
+    const auto& o = j.at("output");
+    p.output.cursor_control = require_bool(o, "cursor_control");
+    p.output.cursor_shape = require_bool(o, "cursor_shape");
+    p.output.title = require_bool(o, "title");
+    p.output.hyperlinks = require_bool(o, "hyperlinks");
+    p.output.clipboard = clipboard_mode_from_name(require_string(o, "clipboard"));
+    p.output.synchronized_output = require_bool(o, "synchronized_output");
+    const auto& d = j.at("discovery");
+    if (!d.at("sources").is_array() || !d.at("probes").is_array()) {
+        fail("discovery.sources and discovery.probes must be arrays");
+    }
+    for (const auto& src : d.at("sources")) {
+        p.discovery.sources.push_back(src.get<std::string>());
+    }
+    for (const auto& probe : d.at("probes")) {
+        p.discovery.probes.push_back(probe.get<std::string>());
+    }
+    p.discovery.probe_timeout_ms = require_int(d, "probe_timeout_ms");
+    return p;
+} catch (const nlohmann::json::exception& e) {
+    // Missing/ill-typed fields surface as the typed schema error.
+    fail(std::string("malformed profile JSON: ") + e.what());
+}
+
+CapabilityProfile CapabilityProfile::deserialize(const std::string& bytes) {
+    return from_json(nlohmann::json::parse(bytes));
+}
+
+// --- Discovery (AVUI-BCK-007) ---
+
+EnvHints EnvHints::from_process_env() {
+    EnvHints hints;
+    if (const char* v = std::getenv("TERM")) {
+        hints.term = v;
+    }
+    if (const char* v = std::getenv("COLORTERM")) {
+        hints.colorterm = v;
+    }
+    if (const char* v = std::getenv("TERM_PROGRAM")) {
+        hints.term_program = v;
+    }
+    // LC_ALL takes precedence over LANG (POSIX locale precedence).
+    if (const char* v = std::getenv("LC_ALL")) {
+        if (*v != '\0') {
+            hints.lang = v;
+        }
+    }
+    if (!hints.lang.has_value()) {
+        if (const char* v = std::getenv("LANG")) {
+            hints.lang = v;
+        }
+    }
+    hints.no_color = std::getenv("NO_COLOR") != nullptr;
+    return hints;
+}
+
+std::optional<std::string> apply_bundled_profile(CapabilityProfile& profile,
+                                                 const std::string& term) {
+    // Bundled terminal profile database (N-33): minimal overrides for known
+    // terminals, consulted before probing. An unknown terminal keeps the
+    // conservative base — degraded but functional (AVUI-BCK-007).
+    if (term.empty()) {
+        return std::nullopt;
+    }
+    const auto starts_with = [&term](const char* prefix) {
+        return term.rfind(prefix, 0) == 0;
+    };
+
+    if (term == "dumb") {
+        // AVUI-BCK-010: no reliable cursor addressing; the runtime refuses
+        // interactive mode above this profile.
+        profile.color.level = ColorLevel::Mono;
+        profile.output.cursor_control = false;
+        profile.output.title = false;
+        return std::string("dumb");
+    }
+    if (starts_with("xterm-256color") || starts_with("screen-256color") ||
+        starts_with("tmux-256color")) {
+        profile.color.level = ColorLevel::Colors256;
+        profile.attributes.italic = true;
+        profile.attributes.strike = true;
+        profile.output.cursor_shape = true;
+        profile.output.title = true;
+        profile.input.mouse = MouseMode::Sgr1006;
+        profile.input.focus_events = true;
+        profile.input.bracketed_paste = true;
+    } else if (starts_with("xterm") || starts_with("rxvt")) {
+        profile.color.level = ColorLevel::Colors8;
+        profile.output.title = true;
+        profile.input.mouse = MouseMode::X10;
+        profile.input.bracketed_paste = true;
+    } else if (term == "linux") {
+        profile.color.level = ColorLevel::Colors8;
+        profile.output.cursor_shape = false;
+    } else if (starts_with("vt100") || starts_with("vt220")) {
+        profile.color.level = ColorLevel::Mono;
+        profile.output.cursor_shape = false;
+    } else {
+        return std::nullopt; // unknown terminal: keep the conservative base
+    }
+
+    if (starts_with("screen") || starts_with("tmux")) {
+        // Multiplexer entries (§5.1.6): synchronized output and clipboard
+        // are typically unavailable inside tmux/screen; the profile says so
+        // rather than discovering it by corruption.
+        profile.output.synchronized_output = false;
+        profile.output.clipboard = ClipboardMode::None;
+    }
+    return term;
+}
+
+CapabilityProfile discover_profile(const DiscoveryRequest& request) {
+    CapabilityProfile profile;
+    profile.backend.name = request.backend_name;
+    profile.backend.version = request.backend_version;
+    profile.size = request.size;
+
+    const EnvHints& env = request.env;
+    if (env.term.has_value()) {
+        profile.terminal.term = *env.term;
+        profile.terminal.cache_key = *env.term;
+    }
+
+    // Layer 1: terminfo / platform database. TODO(AVUI-BCK-007, M4):
+    // terminfo parsing arrives with the ANSI/VT backend.
+
+    // Layer 2: bundled terminal profile database (N-33).
+    if (env.term.has_value()) {
+        if (const auto entry = apply_bundled_profile(profile, *env.term)) {
+            profile.terminal.profile = *entry;
+            profile.discovery.sources.push_back("profile-db");
+        }
+    }
+
+    // Layer 3: environment hints. These inform but never prove a capability;
+    // they refine what the database left open (Table 5.1 precedence).
+    bool env_contributed = false;
+    if (env.colorterm.has_value() &&
+        (*env.colorterm == "truecolor" || *env.colorterm == "24bit")) {
+        profile.color.level = ColorLevel::TrueColor;
+        env_contributed = true;
+    }
+    if (env.term_program.has_value()) {
+        profile.terminal.program = *env.term_program;
+        env_contributed = true;
+    }
+    if (env.lang.has_value()) {
+        if (locale_is_utf8(*env.lang)) {
+            profile.unicode.utf8 = true;
+            profile.unicode.emoji_wide = true;
+        } else {
+            profile.unicode.utf8 = false;
+            profile.unicode.emoji_wide = false;
+        }
+        env_contributed = true;
+    }
+    if (env.no_color) {
+        // NO_COLOR honored (Table 5.1): attributes only.
+        profile.color.level = ColorLevel::Mono;
+        profile.color.no_color = true;
+        env_contributed = true;
+    }
+    if (env_contributed) {
+        profile.discovery.sources.push_back("env");
+    }
+
+    // Layer 4: active probes. TODO(AVUI-BCK-007, M4): DA1, XTVERSION,
+    // CSI 6n width probe, kitty keyboard query — each bounded by
+    // discovery.probe_timeout_ms and cached per TERM.
+
+    // Explicit override wins over every discovered layer (Table 5.1).
+    if (request.color_level_override.has_value()) {
+        profile.color.level = *request.color_level_override;
+        profile.color.no_color = false;
+        profile.discovery.sources.push_back("override");
+    }
+    return profile;
+}
+
+} // namespace avui::backend

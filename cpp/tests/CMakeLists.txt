@@ -12,9 +12,18 @@ add_executable(avui_tests
     test_render_display_list.cpp
     test_render_damage.cpp
     test_render_diff.cpp
+    test_render_pipeline.cpp
+    test_backend_capabilities.cpp
+    test_backend_event.cpp
+    test_backend_headless.cpp
+    golden/test_golden_scenarios.cpp
 )
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)
 avui_set_warnings(avui_tests)
+# Golden DisplayList data directory (AVUI-REN-003 golden tests; regenerate
+# with AVUI_UPDATE_GOLDEN=1).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden/data")
 
 if(AVUI_ENABLE_CONFY)
     target_sources(avui_tests PRIVATE test_confy_smoke.cpp)

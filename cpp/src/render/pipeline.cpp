@@ -1,0 +1,257 @@
+// Frame pipeline implementation (AVUI-REN-007/008/012, §5.2.5).
+#include <avui/render/pipeline.hpp>
+
+#include <stdexcept>
+
+namespace avui::render {
+namespace {
+
+// Millisecond stopwatch over the pipeline's Clock (VirtualClock-friendly:
+// a clock that does not advance reports 0 ms per stage).
+class StageTimer {
+public:
+    explicit StageTimer(const Clock& clock) : clock_(clock), start_(clock.now_ms()) {}
+    std::int64_t elapsed_ms() const { return clock_.now_ms() - start_; }
+
+private:
+    const Clock& clock_;
+    std::int64_t start_;
+};
+
+} // namespace
+
+FramePipeline::FramePipeline(backend::Backend& backend, Clock& clock,
+                             PipelineConfig config)
+    : backend_(backend),
+      clock_(clock),
+      config_(config),
+      viewport_(backend.size()),
+      pending_damage_(viewport_) {
+    if (config_.target_fps < PipelineConfig::kMinTargetFps ||
+        config_.target_fps > PipelineConfig::kMaxTargetFps) {
+        throw std::invalid_argument(
+            "avui::render::FramePipeline: target_fps out of range [1, 120] "
+            "(AVUI-REN-008)");
+    }
+    seq_source_ = [this] { return ++local_seq_; };
+}
+
+void FramePipeline::mount(std::string id, std::unique_ptr<Paintable> node) {
+    if (node == nullptr) {
+        throw std::invalid_argument("avui::render::FramePipeline::mount: null node");
+    }
+    pending_mounts_.emplace_back(std::move(id), std::move(node));
+}
+
+bool FramePipeline::unmount(const std::string& id) {
+    for (const auto& node : nodes_) {
+        if (node.first == id) {
+            pending_unmounts_.push_back(id);
+            return true;
+        }
+    }
+    for (const auto& node : pending_mounts_) {
+        if (node.first == id) {
+            pending_unmounts_.push_back(id);
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<FrameMetrics> FramePipeline::render_frame() {
+    // Idle = zero work (AVUI-REN-008): no damage and no queued structural
+    // mutation means no frame, and the backend is never touched.
+    const bool structural = !pending_mounts_.empty() || !pending_unmounts_.empty();
+    if (pending_damage_.empty() && !structural &&
+        backend_.size() == viewport_) {
+        return std::nullopt;
+    }
+    // Render cap (AVUI-REN-008): at most one frame per 1000/target_fps ms.
+    if (last_commit_ms_ >= 0) {
+        const std::int64_t min_interval_ms =
+            static_cast<std::int64_t>(1000 / config_.target_fps);
+        if (clock_.now_ms() - last_commit_ms_ < min_interval_ms) {
+            return std::nullopt;
+        }
+    }
+    return run_pipeline();
+}
+
+std::optional<FrameMetrics> FramePipeline::run_pipeline() {
+    FrameMetrics metrics;
+
+    // --- Stage 1: invalidation collection (§5.2.5, AVUI-REN-007) ---
+    StageTimer timer(clock_);
+    // Structural mutations apply at the frame boundary (AVUI-REN-009).
+    const bool structural = !pending_mounts_.empty() || !pending_unmounts_.empty();
+    for (auto& m : pending_mounts_) {
+        nodes_.push_back(std::move(m));
+    }
+    pending_mounts_.clear();
+    for (const auto& id : pending_unmounts_) {
+        for (auto it = nodes_.begin(); it != nodes_.end(); ++it) {
+            if (it->first == id) {
+                nodes_.erase(it);
+                break;
+            }
+        }
+    }
+    pending_unmounts_.clear();
+
+    // Resize settle (AVUI-BCK-011): re-read dimensions, refresh the profile
+    // size fields (the backend already did), bump the geometry epoch, and
+    // promote full-frame damage.
+    const Size backend_size = backend_.size();
+    if (backend_size != viewport_) {
+        viewport_ = backend_size;
+        ++epoch_;
+        pending_damage_ = DamageSet(viewport_);
+        pending_damage_.promote_full(); // epoch bump forces full damage
+        committed_.reset(); // size mismatch: no valid diff base
+    }
+    if (structural) {
+        pending_damage_.promote_full();
+    }
+
+    DamageSet frame_damage = pending_damage_;
+    pending_damage_.reset();
+    metrics.epoch = epoch_;
+    metrics.damage_rects = frame_damage.rects().size();
+    metrics.damaged_area = frame_damage.damaged_area();
+    metrics.stages.invalidation_ms = timer.elapsed_ms();
+
+    // --- Stage 2: style resolution ---
+    // TODO(AVUI-STY-003, M2): cascade + theme resolution for nodes whose
+    // style inputs changed. Hook point only in M1b.
+    metrics.stages.style_ms = timer.elapsed_ms() - metrics.stages.invalidation_ms;
+
+    // --- Stage 3: measure (bottom-up) ---
+    const std::int64_t measure_start = timer.elapsed_ms();
+    for (const auto& node : nodes_) {
+        (void)node.second->measure(viewport_);
+    }
+    metrics.stages.measure_ms = timer.elapsed_ms() - measure_start;
+
+    // --- Stage 4: arrange (top-down) ---
+    // M1b: every node receives the full viewport; integer track
+    // distribution (§5.4.3) is M2.
+    const std::int64_t arrange_start = timer.elapsed_ms();
+    for (const auto& node : nodes_) {
+        node.second->arrange(Rect{0, 0, viewport_.width, viewport_.height});
+    }
+    metrics.stages.arrange_ms = timer.elapsed_ms() - arrange_start;
+
+    // --- Stage 5: paint ---
+    const std::int64_t paint_start = timer.elapsed_ms();
+    Canvas next(viewport_);
+    for (const auto& node : nodes_) {
+        // Bounded painter clipped to the terminal bounds (AVUI-REN-004);
+        // the content-rect/ancestor clip chain is TODO(AVUI-REN-004, M2).
+        Painter painter(next, Rect{0, 0, viewport_.width, viewport_.height});
+        node.second->paint(painter);
+        metrics.painter_dropped += painter.dropped_writes();
+    }
+    metrics.stages.paint_ms = timer.elapsed_ms() - paint_start;
+
+    // --- Stage 6: overlay compose ---
+    // TODO(AVUI-REN-013, M2): overlay stack (dialogs, menus, tooltips,
+    // notifications, drag previews) composited painter's-algorithm with
+    // modal dimming. M1b has a single resolved opaque canvas.
+    const std::int64_t compose_start = timer.elapsed_ms();
+    DisplayList frame = display_list_from_canvas(next);
+    frame.seq = seq_source_();
+    frame.epoch = epoch_;
+    metrics.seq = frame.seq;
+    metrics.stages.compose_ms = timer.elapsed_ms() - compose_start;
+
+    // --- Stage 7: cursor/title resolution (§5.2.8) ---
+    const std::int64_t cursor_start = timer.elapsed_ms();
+    const auto& caps = backend_.capabilities();
+    std::optional<Cursor> cursor;
+    if (caps.output.cursor_control) {
+        for (const auto& node : nodes_) {
+            cursor = node.second->cursor_request();
+            if (cursor.has_value()) {
+                break; // first mounted request wins (M1b; focus is M2)
+            }
+        }
+        if (cursor.has_value()) {
+            // Clipped to the viewport (AVUI-REN-014).
+            const Point p = cursor->at;
+            if (p.x < 0 || p.y < 0 || p.x >= viewport_.width ||
+                p.y >= viewport_.height) {
+                cursor.reset();
+            }
+        }
+    }
+    frame.cursor = cursor;
+    for (const auto& node : nodes_) {
+        if (auto title = node.second->title_request()) {
+            // Dropped silently (and counted by the backend) when
+            // output.title is unadvertised (Table 5.1).
+            frame.title = std::move(title);
+            break;
+        }
+    }
+    metrics.stages.cursor_ms = timer.elapsed_ms() - cursor_start;
+
+    // --- Stage 8: diff (§5.2.7, AVUI-REN-011) ---
+    const std::int64_t diff_start = timer.elapsed_ms();
+    const Canvas base = committed_.value_or(Canvas(viewport_));
+    const DiffTransaction tx = frame_damage.full()
+                                   ? diff_frames(base, next)
+                                   : diff_frames(base, next, frame_damage);
+    metrics.diff_runs = tx.runs.size();
+    metrics.diff_moves = tx.move_count();
+    for (const DiffRun& run : tx.runs) {
+        metrics.cells_written += run.cells.size();
+    }
+    metrics.stages.diff_ms = timer.elapsed_ms() - diff_start;
+
+    // --- Stage 9: commit — exactly one backend transaction per frame ---
+    const std::int64_t commit_start = timer.elapsed_ms();
+    backend_.begin_transaction();
+    for (const DiffRun& run : tx.runs) {
+        backend_.write_run(run.at, run.style, run.cells);
+    }
+    if (cursor.has_value()) {
+        backend_.set_cursor(*cursor);
+    } else {
+        backend_.hide_cursor();
+    }
+    if (frame.title.has_value()) {
+        backend_.set_title(*frame.title);
+    }
+    const bool committed = backend_.commit();
+    metrics.commit_succeeded = committed;
+    metrics.stages.commit_ms = timer.elapsed_ms() - commit_start;
+
+    // --- Stage 10: metrics emission (§5.2.5; sink TODO(spec file 13)) ---
+    const std::int64_t metrics_start = timer.elapsed_ms();
+    if (committed) {
+        // The committed canvas advances only after the backend reports a
+        // successful commit (AVUI-REN-012).
+        committed_ = std::move(next);
+        last_commit_ms_ = clock_.now_ms();
+        ++frames_committed_;
+        if (frame_observer_) {
+            frame_observer_(frame);
+        }
+    } else {
+        // Recoverable output error (AVUI-BCK-013): invalidate the affected
+        // region and retry on the next frame; the previous frame stays the
+        // diff base (AVUI-REN-012).
+        for (const Rect& r : frame_damage.rects()) {
+            pending_damage_.add(r);
+        }
+        if (frame_damage.full()) {
+            pending_damage_.promote_full();
+        }
+    }
+    metrics.stages.metrics_ms = timer.elapsed_ms() - metrics_start;
+    last_metrics_ = metrics;
+    return metrics;
+}
+
+} // namespace avui::render

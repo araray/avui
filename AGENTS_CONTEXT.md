@@ -2,7 +2,8 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-08-26 (M0 complete, M1a rendering primitives done).
+steps. Last updated: 2026-08-26 (M0 complete, M1a rendering primitives done,
+M1b backend contract + frame pipeline done).
 
 ## 1. What AVUI is
 
@@ -180,19 +181,97 @@ M1a interpretation decisions (recorded by the implementing agent):
   (display_list.cpp); a `find_package(nlohmann_json 3.11 REQUIRED)` fallback
   was added to cpp/CMakeLists.txt for that configuration.
 
-Still M1b/M1c (not built): backend interface + headless backend, capability
-profile (`avui.caps/v1`), 10-stage frame pipeline, committed-canvas advance
-on successful commit (AVUI-REN-012), overlay compose + cursor/title
-resolution (AVUI-REN-013/014), Unicode text engine (AVUI-TXT-001…007),
-event schema, golden-test harness.
+Still M1c (not built): Unicode text engine (AVUI-TXT-001…007), `test`
+provider. M2 inherits the pipeline hook points marked TODO: style cascade
+(stage 2, AVUI-STY-003), overlay stack (stage 6, AVUI-REN-013), focus-aware
+cursor resolution (AVUI-REN-014), content-rect clip chains
+(AVUI-REN-004), event routing (AVUI-EVT-006).
+
+#### M1b — backend contract + headless backend + frame pipeline (COMPLETE, 142/142 tests green)
+
+- `backend/capabilities.{hpp,cpp}` (ns `avui::backend`) — immutable
+  CapabilityProfile per Schema 5.1 `avui.caps/v1` (AVUI-BCK-006) with
+  deterministic canonical JSON round-trip, and the layered discovery
+  skeleton (AVUI-BCK-007): bundled profile DB (xterm/xterm-256color/
+  screen/tmux/linux/vt100/dumb entries, multiplexer sync-output+clipboard
+  off) -> env hints (COLORTERM=truecolor|24bit -> truecolor; NO_COLOR ->
+  mono + no_color, wins over COLORTERM; LANG/LC_ALL -> utf8+emoji_wide;
+  TERM_PROGRAM recorded) -> explicit color-level override (wins last).
+  terminfo parsing and active probes are TODO(AVUI-BCK-007, M4).
+- `backend/backend.hpp` — the Backend adapter contract (AVUI-BCK-004):
+  initialize/shutdown (idempotent), size, normalized-event input
+  (poll_event/pending_events), output transaction
+  (begin_transaction/write_run/clear_region/set_cursor/hide_cursor/commit
+  with a single flush), title, InputModes negotiation, capability access.
+  Typed errors (AVUI-BCK-013): commit()==false is the recoverable signal;
+  BackendError{Fatal} for terminal loss.
+- `backend/headless.{hpp,cpp}` — HeadlessBackend (Table 5.2, AVUI-BCK-008):
+  scripted size/resize (resize resets the cell matrix and refreshes only
+  profile size fields, AVUI-BCK-006/011), scripted normalized input queue,
+  failure injection (fail_next_commits recoverable, fail_next_commit_fatal),
+  committed frame as Canvas / plain_text (Trim|Preserve) / styled_runs /
+  canonical DisplayList snapshot, bounded recorded-frame history (default
+  1024, drop-oldest + counter). Owns no clock.
+- `runtime/event.{hpp,cpp}` (ns `avui`, NOT backend — the seq domain and
+  clock are runtime-owned; may graduate further when M2 routing lands) —
+  normalized immutable Event record per Schema 5.3 `avui.event/v1`
+  (AVUI-EVT-001/002): Table 5.9 taxonomy validation (AVUI-EVT-003; exact
+  names + `focus.scope.*` + reserved `user.*`, DS:EVT-002), avui:// target
+  validation via core/address, sorted {shift,ctrl,alt,meta} modifiers,
+  deterministic JSON round-trip, EventEmitter (Application seq domain +
+  monotonic Clock).
+- `render/pipeline.{hpp,cpp}` (ns `avui::render` — the pipeline is the
+  AVUI-REN-007 subject; it consumes only the Backend contract interface) —
+  the 10-stage frame pipeline: idle = zero work (no damage -> no frame, no
+  backend calls, AVUI-REN-008), target_fps cap default 30 range [1,120]
+  enforced under the injected Clock, queued structural mutations applied at
+  frame boundaries (AVUI-REN-009), DamageSet accumulation, diff against the
+  committed base, exactly one output transaction per frame, committed canvas
+  advances only on successful commit and failed-commit damage is re-queued
+  for retry (AVUI-REN-012, AVUI-BCK-013), resize-settle epoch bump + full
+  damage promotion (AVUI-BCK-011), per-stage FrameMetrics, frame observer
+  hook emitting the committed DisplayList (recording/replay hook, N-35).
+  `Paintable` is the minimal M1b stand-in for the Widget contract (M2/M3).
+- `render/display_list.{hpp,cpp}` — added `display_list_from_canvas()`
+  (maximal styled runs, blank-skipping, wide-safe) used by pipeline stage 6
+  and headless snapshots.
+- Golden harness: `cpp/tests/golden/golden_harness.hpp` (test-only;
+  Application + VirtualClock + HeadlessBackend + FramePipeline wiring,
+  AVUI_UPDATE_GOLDEN=1 regeneration) + 3 scenarios in
+  `golden/test_golden_scenarios.cpp` with committed JSONL goldens in
+  `golden/data/` (mount+edit with cursor/title; timer-driven ticks + idle;
+  resize settle). `AVUI_GOLDEN_DIR` compile definition points at the data
+  dir.
+
+M1b interpretation decisions (recorded by the implementing agent):
+- commit() returns bool for recoverable output errors; fatal errors throw
+  BackendError. Only successful commits arm the target_fps throttle, so a
+  failed frame retries on the very next pass (AVUI-BCK-013).
+- Discovery precedence as implemented (terminfo stubbed): bundled DB first,
+  then env hints refine/override it, explicit override wins; NO_COLOR beats
+  COLORTERM. Sources are recorded in `discovery.sources`
+  ("profile-db"/"env"/"override").
+- Mount/unmount in M1b promote full-frame damage; fine-grained subtree
+  damage needs the real widget tree (M2).
+- Cursor/title resolution: first mounted node's request wins, clipped to
+  the viewport, gated on output.cursor_control/output.title; focus and
+  overlay-obscuring rules are M2 (AVUI-REN-014).
+- Headless snapshot DisplayLists use the backend-local commit index as
+  `seq` (the backend owns no application sequence domain); the pipeline's
+  observer-captured DisplayLists carry the Application seq and are the
+  golden artifact.
+- Stage timings are measured with the injected Clock: 0 ms under
+  VirtualClock by design, real ms under SystemClock.
+- Event JSON parsers convert nlohmann type/access errors into the typed
+  EventError / std::invalid_argument schema errors.
 
 ### Backlog (milestone order, from spec staging labels)
 
-- **M1** (current): Backend interface + headless backend + capability profile
+- **M1** (current): backend interface + headless backend + capability profile
   (`avui.caps/v1`), Cell/Canvas/Painter, DisplayList (`avui.display/v1`),
-  DamageSet + diff engine, 10-stage frame pipeline, Unicode text engine
-  (UAX #29/#11), event schema (`avui.event/v1`), golden-test harness,
-  `test` provider.
+  DamageSet + diff engine, 10-stage frame pipeline, event schema
+  (`avui.event/v1`), golden-test harness — all DONE (M1a/M1b). Remaining
+  (M1c): Unicode text engine (UAX #29/#11), `test` provider.
 - **M2**: core containers (stack/dock/overlay/scroll), FocusManager + modal
   trapping, input normalization, command system + keymaps, tag predicate
   core + tag index, style/theme engine.

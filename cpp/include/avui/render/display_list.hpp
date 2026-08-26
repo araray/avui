@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/core/geometry.hpp>
+#include <avui/render/canvas.hpp>
 #include <avui/render/cell.hpp>
 
 namespace avui {
@@ -84,5 +85,12 @@ nlohmann::json style_to_json(const Style& s);
 nlohmann::json color_to_json(const Color& c); // Default serializes as null
 Color color_from_json(const nlohmann::json& j); // null -> Color::default_color()
 Style style_from_json(const nlohmann::json& j);
+
+// Compose a full-frame DisplayList from a canvas: one maximal styled run per
+// row per style change, default-blank cells skipped, wide graphemes never
+// split (a continuation cell is always emitted inside its lead's run).
+// seq/epoch/cursor/title are left at their defaults for the caller to fill
+// (frame pipeline stage 6, §5.2.5; headless-backend snapshots, AVUI-BCK-008).
+DisplayList display_list_from_canvas(const Canvas& canvas);
 
 } // namespace avui

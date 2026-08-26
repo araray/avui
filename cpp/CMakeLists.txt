@@ -22,10 +22,14 @@ add_library(avui_core
     src/render/display_list.cpp
     src/render/damage.cpp
     src/render/diff.cpp
+    src/render/pipeline.cpp
+    src/backend/capabilities.cpp
+    src/backend/headless.cpp
     src/runtime/queue.cpp
     src/runtime/scope.cpp
     src/runtime/scheduler.cpp
     src/runtime/application.cpp
+    src/runtime/event.cpp
 )
 add_library(avui::core ALIAS avui_core)
 target_include_directories(avui_core

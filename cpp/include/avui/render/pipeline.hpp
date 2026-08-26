@@ -1,0 +1,175 @@
+// AVUI render frame pipeline — the ten stages of §5.2.5 (AVUI-REN-007):
+// invalidation -> style -> measure -> arrange -> paint -> overlay compose ->
+// cursor/title -> diff -> commit -> metrics. Exactly one backend output
+// transaction per frame; frames are produced only when damage is non-empty
+// (idle = zero work, AVUI-REN-008) and frame frequency is bounded by
+// `target_fps` (default 30, range [1, 120]).
+//
+// The pipeline lives in avui::render because it is the rendering-domain
+// subject of AVUI-REN-007; it consumes only the avui::backend::Backend
+// contract interface — no terminal I/O (AVUI-BCK-005). It is drivable
+// entirely on a VirtualClock plus the headless backend for golden tests.
+//
+// Deliberate M1b minimality: `Paintable` is an internal stand-in for the
+// real Widget contract (M2/M3); the style cascade (stage 2, AVUI-STY-003,
+// M2), the overlay stack (stage 6, AVUI-REN-013, M2), and focus-aware
+// cursor resolution (stage 7, AVUI-REN-014, M2) are hook points marked
+// TODO. Structural mutations are queued and applied at the next frame
+// boundary (AVUI-REN-009).
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <avui/backend/backend.hpp>
+#include <avui/render/canvas.hpp>
+#include <avui/render/damage.hpp>
+#include <avui/render/diff.hpp>
+#include <avui/render/display_list.hpp>
+#include <avui/runtime/scheduler.hpp>
+
+namespace avui::render {
+
+// Minimal paintable tree node — an M1b stand-in for the Widget contract
+// (M2/M3, TODO(AVUI-DOM-002)). measure() and paint() must be pure and
+// idempotent (AVUI-REN-006); paint performs no backend I/O and no state
+// mutation (AVUI-REN-004).
+class Paintable {
+public:
+    virtual ~Paintable() = default;
+
+    // Bottom-up intrinsic measurement under constraints (stage 3).
+    virtual Size measure(Size available) = 0;
+    // Top-down final rect assignment (stage 4). M1b: every node receives the
+    // full viewport; the container matrix of §5.4.2 is M2.
+    virtual void arrange(Rect final_rect) = 0;
+    // Paint through a bounded Painter clipped to the terminal bounds
+    // (stage 5; the ancestor clip chain is TODO(AVUI-REN-004, M2)).
+    virtual void paint(Painter& painter) const = 0;
+
+    // Stage-7 requests (§5.2.8). M1b resolution: the first mounted node's
+    // non-null request wins. TODO(AVUI-REN-014, M2): only the focused
+    // widget's request, ignored when obscured by a higher overlay, via the
+    // FocusManager.
+    virtual std::optional<Cursor> cursor_request() const { return std::nullopt; }
+    virtual std::optional<std::string> title_request() const { return std::nullopt; }
+};
+
+struct PipelineConfig {
+    // Render cap (AVUI-REN-008): default 30, valid range [1, 120].
+    std::uint32_t target_fps = 30;
+    static constexpr std::uint32_t kMinTargetFps = 1;
+    static constexpr std::uint32_t kMaxTargetFps = 120;
+};
+
+// Per-stage timings in milliseconds (stage 10, AVUI-REN-007). Measured with
+// the pipeline's Clock — zero under a VirtualClock that does not advance
+// during the frame, real milliseconds under SystemClock.
+struct StageTimings {
+    std::int64_t invalidation_ms = 0;
+    std::int64_t style_ms = 0;
+    std::int64_t measure_ms = 0;
+    std::int64_t arrange_ms = 0;
+    std::int64_t paint_ms = 0;
+    std::int64_t compose_ms = 0;
+    std::int64_t cursor_ms = 0;
+    std::int64_t diff_ms = 0;
+    std::int64_t commit_ms = 0;
+    std::int64_t metrics_ms = 0;
+};
+
+// Per-frame metrics (§5.2.5 stage 10; the observability sink of file 13 is
+// TODO(spec file 13)).
+struct FrameMetrics {
+    std::uint64_t seq = 0;   // DisplayList seq (application sequence domain)
+    std::uint64_t epoch = 0; // geometry epoch
+    StageTimings stages;
+    std::size_t damage_rects = 0;
+    std::int64_t damaged_area = 0;
+    std::uint64_t cells_written = 0;  // cells emitted to the backend
+    std::uint64_t painter_dropped = 0; // out-of-clip writes (AVUI-REN-004)
+    std::size_t diff_runs = 0;
+    std::size_t diff_moves = 0;
+    bool commit_succeeded = false;
+};
+
+class FramePipeline {
+public:
+    FramePipeline(backend::Backend& backend, Clock& clock,
+                  PipelineConfig config = {});
+
+    FramePipeline(const FramePipeline&) = delete;
+    FramePipeline& operator=(const FramePipeline&) = delete;
+
+    // Wire the Application sequence domain (§5.2.2: DisplayList seq shares
+    // one total order with queue messages and event records). Default: an
+    // internal counter starting at 1 (tests without an Application).
+    void set_sequence_source(std::function<std::uint64_t()> seq_source) {
+        seq_source_ = std::move(seq_source);
+    }
+
+    // Structural mutations (AVUI-REN-009): queued and applied at the next
+    // frame boundary, never between layout and commit. Mounting/unmounting
+    // promotes full-frame damage in M1b (fine-grained subtree damage needs
+    // the real widget tree, TODO(AVUI-REN-010, M2)).
+    void mount(std::string id, std::unique_ptr<Paintable> node);
+    bool unmount(const std::string& id);
+
+    // Paint-class invalidation in screen coordinates (stage 1 input).
+    void invalidate(Rect r) { pending_damage_.add(r); }
+    void invalidate_all() { pending_damage_.promote_full(); }
+    bool damage_pending() const { return !pending_damage_.empty(); }
+
+    // One pipeline pass over the ten stages. Returns std::nullopt — with no
+    // backend interaction — when idle (no damage, AVUI-REN-008) or when the
+    // target_fps cap has not yet elapsed under the pipeline clock.
+    std::optional<FrameMetrics> render_frame();
+
+    // Frame observer: invoked with the composed DisplayList after every
+    // successful commit (the recording/replay hook, SRC-C N-35; golden
+    // tests capture the DisplayList stream here).
+    void set_frame_observer(std::function<void(const DisplayList&)> observer) {
+        frame_observer_ = std::move(observer);
+    }
+
+    const std::optional<FrameMetrics>& last_metrics() const { return last_metrics_; }
+    std::uint64_t epoch() const { return epoch_; }
+    std::uint64_t frames_committed() const { return frames_committed_; }
+    // Damage accumulated since the last frame (test/introspection hook).
+    const DamageSet& pending_damage() const { return pending_damage_; }
+    Size viewport() const { return viewport_; }
+
+private:
+    std::optional<FrameMetrics> run_pipeline();
+
+    backend::Backend& backend_;
+    Clock& clock_;
+    PipelineConfig config_;
+    std::function<std::uint64_t()> seq_source_;
+    std::uint64_t local_seq_ = 0;
+
+    Size viewport_;
+    std::uint64_t epoch_ = 0;
+    DamageSet pending_damage_;
+
+    // Mount order is paint order (base view; the overlay stack of §5.2.8 is
+    // TODO(AVUI-REN-013, M2)).
+    std::vector<std::pair<std::string, std::unique_ptr<Paintable>>> nodes_;
+    std::vector<std::pair<std::string, std::unique_ptr<Paintable>>> pending_mounts_;
+    std::vector<std::string> pending_unmounts_;
+
+    std::optional<Canvas> committed_; // diff base; advances only on a
+                                      // successful commit (AVUI-REN-012)
+    std::int64_t last_commit_ms_ = -1; // -1: no frame committed yet
+    std::uint64_t frames_committed_ = 0;
+    std::optional<FrameMetrics> last_metrics_;
+    std::function<void(const DisplayList&)> frame_observer_;
+};
+
+} // namespace avui::render

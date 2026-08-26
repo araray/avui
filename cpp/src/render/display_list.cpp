@@ -360,4 +360,42 @@ bool DisplayList::operator==(const DisplayList& other) const {
     return true;
 }
 
+DisplayList display_list_from_canvas(const Canvas& canvas) {
+    DisplayList dl;
+    dl.size = canvas.size();
+    for (std::int32_t y = 0; y < canvas.size().height; ++y) {
+        std::int32_t x = 0;
+        while (x < canvas.size().width) {
+            const Cell& lead = canvas.cell(Point{x, y});
+            if (lead == Cell::blank() && !lead.continuation) {
+                ++x;
+                continue;
+            }
+            RunOp run;
+            run.at = Point{x, y};
+            run.style = lead.style;
+            run.cells.push_back(lead);
+            ++x;
+            // Extend the run while the style holds; a continuation cell is
+            // always included (never split a wide grapheme, AVUI-REN-011),
+            // and default-blank cells close the run.
+            while (x < canvas.size().width) {
+                const Cell& c = canvas.cell(Point{x, y});
+                if (c.continuation) {
+                    run.cells.push_back(c);
+                    ++x;
+                    continue;
+                }
+                if (c == Cell::blank() || c.style != run.style) {
+                    break;
+                }
+                run.cells.push_back(c);
+                ++x;
+            }
+            dl.ops.push_back(std::move(run));
+        }
+    }
+    return dl;
+}
+
 } // namespace avui
