@@ -33,6 +33,11 @@ add_library(avui_core
     src/tags/tag.cpp
     src/tags/predicate.cpp
     src/tags/index.cpp
+    src/style/tokens.cpp
+    src/style/selector.cpp
+    src/style/theme.cpp
+    src/style/resolve.cpp
+    src/style/engine.cpp
     src/text/utf8.cpp
     src/text/grapheme.cpp
     src/text/width.cpp

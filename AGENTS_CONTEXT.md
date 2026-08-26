@@ -4,7 +4,7 @@
 update it before committing: current state, decisions made, known gaps, next
 steps. Last updated: 2026-08-26 (M0 complete, M1a rendering primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
-**M1 COMPLETE**; M2a tag algebra done).
+**M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done).
 
 ## 1. What AVUI is
 
@@ -395,12 +395,100 @@ M2a interpretation decisions (recorded by the implementing agent):
   (bounded-everything analogue, DS:SEC-009); the query half enforces the
   full §9.2.2 envelope.
 
-Remaining for M2b/c/d (from spec 08's scope): wire the predicate core into
-the style cascade (style-surface delimiters `.metrics`, descendant
-combinator — AVUI-STY-002), event routing/channel subscriptions consuming
-`compile_combined`, inspector filters, and the FocusManager/command work of
-M2. Selection sets (Schema 9.1), group operations, legacy mapping, and tag
-telemetry (AVUI-TAG-016…026) are staged-1.0 → M5, NOT M2.
+### M2b — style/theme engine (COMPLETE, 254/254 tests green)
+
+- `style/tokens.{hpp,cpp}` (ns `avui::style`, AVUI-STY-001) — semantic token
+  model: `TokenTable` (normalized `ns.name` definitions; bounds mirror the
+  tag bounds of §9.1.1), conventional token name constants
+  (`surface.default`/`text.primary`/`status.error`/`focus.border` — the
+  §5.5.1 examples; the token namespace is otherwise open), `StylePatch` (the
+  theme-authoring form of a Style: whole-patch token base + per-field
+  concrete-color-or-token refs + attrs), and `resolve_patch` — unknown token
+  references are Error diagnostics with the offending field dropped, never
+  crashes. `style::Diagnostic` mirrors the AVUI-TAG-010 diagnostic shape.
+- `style/selector.{hpp,cpp}` (AVUI-STY-002) — the bounded style selector
+  surface: type / `.class` / `#id` / descendant (whitespace) / the 11
+  pseudo-states, compounds joined by the descendant combinator (≤8, the
+  query-depth analogue). Every compound compiles through the M2a predicate
+  core (`tags::compile_query`); the descendant combinator (greedy
+  innermost-first ancestor walk) is layered on top — it is style-only per
+  file 08 §9.2.4. Everything beyond the surface (`>`, `+`, `~`, `[...]`,
+  `*`, `|`, `!`, parens, `ns:*`, `from(...)`, `type:Name`, `@`, `::`) is a
+  parse error with a hint, never a reinterpretation; no specificity
+  computation anywhere.
+- `style/theme.{hpp,cpp}` (AVUI-STY-003…007) — the versioned reusable
+  `Theme` (name + semver version + tokens + defaults + class rules with
+  `parts` + ordered tag rules + state overlays + indicators + glyph sets),
+  data-driven with a deterministic `to_json`/`from_json` round-trip
+  (provisional `avui.theme/v1` shape pending files 07/11/12, M4). Glyph sets
+  per AVUI-STY-006: ASCII (`+-|`, x/o/* marks) + light/heavy/double/rounded/
+  dashed unicode sets; the Theme constructor seeds ASCII + the DS:THEME-003
+  default indicators (disabled dim, stale ○+dim, error ✕+reverse, selected
+  marker+reverse, focus heavy border). `compile_theme` validates: name/
+  version, token resolution, selector conformance (core diagnostics rebased
+  onto theme context), AVUI-STY-005 (every color-distinguished state carries
+  a non-color indicator — attribute, explicit glyph, border weight, or the
+  glyph set's state mark), AVUI-STY-006 (ASCII set must be present); any
+  Error rejects the whole theme (AVUI-CFG-022 analogue: previous theme stays
+  in force). `select_glyph_set` gates unicode sets on `unicode.utf8` with
+  ASCII fallback + `force_ascii` (render.ascii_only) escape hatch.
+- `style/resolve.{hpp,cpp}` (AVUI-STY-003) — the fixed chain as pure
+  functions: defaults → class rules → class.part (via `resolve_part`) → tag
+  rules in declaration order → instance style → state overlays in the fixed
+  order disabled → stale → error → selected → focus (`StateOverlay` enum
+  declaration order IS the application order). Field-wise later-wins via
+  M1a's `Style::merge`; no specificity. Overlay applicability:
+  disabled/error/selected/focus project from the closed pseudo-state set;
+  stale projects from provider freshness (new `TaggableNode::stale()`).
+- `style/engine.{hpp,cpp}` (AVUI-STY-003/004/007, AVUI-STA-006) — the
+  `StyleEngine` the pipeline's style stage (file 04 §5.2.5 stage 2) will
+  call: frozen resolved Styles per node with caching and explicit
+  invalidation dependencies — `invalidate_state` (node + descendants, since
+  descendant selectors may match on ancestor state), `invalidate_tree`,
+  `set_capabilities` (re-runs the AVUI-STY-004 ladder; NO_COLOR → mono),
+  theme change. Atomic theme change (AVUI-STY-007): `post_theme_change`
+  posts one Lane::Internal transaction that swaps the theme, drops the
+  style cache, bumps `theme_epoch()` (the backend color-pair cache drop of
+  AVUI-BCK-012 keys off it), and promotes the DamageSet to full frame
+  (`DamageSet::promote_full` — the existing M1a hook; no DamageSet change
+  needed). Cache hit/miss/invalidation counters exposed via `stats()`.
+- `TaggableNode` (tags/predicate.hpp) gained two defaulted virtuals —
+  `instance_style()` (chain tier 5) and `stale()` (freshness projection,
+  file 06 §7.6.5) — backward compatible with M2a implementations; the M3
+  Widget contract should adopt both.
+- Tests: `cpp/tests/style/` (mock_widget.hpp + 5 files, 37 tests).
+
+M2b interpretation decisions (recorded by the implementing agent):
+- The chain tier "class" = the widget's class tag (style-role tags like
+  `button`; file 08 §9.5.1 calls apply-style-class tags "style classes"),
+  matched as a tag predicate; tier "tag rules" = every other selector form
+  (type, ID, descendant, pseudo-state compounds) in declaration order.
+  Tier membership is structural (theme sections `classes`/`rules`), not
+  inferred from selector shape.
+- `class.part` rules are structured data (ClassRule.parts), not a selector
+  spelling — part-targeted rules attach to class rules only; the M4 theme
+  loader owns any textual spelling of parts.
+- Class/ID suffixes scan ident chars [A-Za-z0-9-_] only; namespaced/dotted
+  tags are not addressable through the class-selector spelling (the tag
+  query surface covers them). The explicit `type:Name` form is rejected as
+  query-surface spelling.
+- error/stale/selected states inherently satisfy AVUI-STY-005 through the
+  glyph set's marks (x/o/* in ASCII, ✕/○/● in unicode sets), so the
+  color-only validation error bites for disabled/focus when an author
+  strips their attribute/border indicators.
+- Part styles derive from the node's resolved base, then class.part patches
+  merge in declaration order; re-applying state overlays would be a
+  merge-idempotent no-op and is skipped.
+- Instance part styles are not in the chain ("instance style" is one tier);
+  widgets wanting per-part instance overrides use tags + class.part rules.
+- Theme JSON color/attrs encodings reuse the M1a Schema 5.2 conventions;
+  custom glyph *strings* do not round-trip in the provisional JSON shape
+  (kind names only) — M4 owns the full theme-document schema.
+
+Remaining for M2c/M2d: layout engine (§5.4), containers, FocusManager +
+modal FSM (§5.6.1/2), input normalization, commands + keymaps, event routing
+consuming `compile_combined`, and pipeline wiring of the style stage
+(stage 2, AVUI-STY-003) + overlay stack + focus-aware cursor resolution.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -412,7 +500,8 @@ telemetry (AVUI-TAG-016…026) are staged-1.0 → M5, NOT M2.
   M3 (providers).
 - **M2** (current): core containers (stack/dock/overlay/scroll), FocusManager
   + modal trapping, input normalization, command system + keymaps, tag
-  predicate core + tag index (**M2a DONE**), style/theme engine.
+  predicate core + tag index (**M2a DONE**), style/theme engine
+  (**M2b DONE**).
 - **M3**: 8 baseline widgets (label, button, text-input, text-area, text-view,
   progress-bar, list-view, table) + virtualization, providers + command
   execution + parsers + backpressure, models, bindings/transforms.

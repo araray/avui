@@ -24,6 +24,11 @@ add_executable(avui_tests
     tags/test_tag_model.cpp
     tags/test_predicate.cpp
     tags/test_index.cpp
+    style/test_style_tokens.cpp
+    style/test_style_selector.cpp
+    style/test_style_resolve.cpp
+    style/test_style_theme.cpp
+    style/test_style_engine.cpp
     golden/test_golden_scenarios.cpp
 )
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)

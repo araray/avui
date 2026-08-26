@@ -20,6 +20,7 @@
 #include <string_view>
 #include <vector>
 
+#include <avui/render/style.hpp>
 #include <avui/runtime/event.hpp>
 #include <avui/tags/tag.hpp>
 
@@ -59,6 +60,17 @@ public:
     virtual const TaggableNode* parent() const = 0;
     virtual std::size_t child_count() const = 0;
     virtual const TaggableNode* child(std::size_t index) const = 0;
+
+    // --- M2b style-engine extensions (AVUI-STY-003) ---
+    // Both have default implementations so existing M2a implementations stay
+    // valid; the M3 Widget overrides them.
+    // Per-instance style patch of the fixed resolution chain (chain tier
+    // "instance style"); nullptr means no instance style.
+    virtual const Style* instance_style() const { return nullptr; }
+    // Freshness projection feeding the `stale` state overlay (provider
+    // freshness good/stale/degraded, file 06 §7.6.5 / file 05 Table 6.4);
+    // a projection only — no new state storage (AVUI-STY-002).
+    virtual bool stale() const { return false; }
 };
 
 // Registered widget type names (file 05 owns registration and the registered
