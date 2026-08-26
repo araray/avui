@@ -1,0 +1,72 @@
+# AVUI/C++ — C++17 realization of the AVUI runtime (docs/specs, files 02-04).
+cmake_minimum_required(VERSION 3.20)
+project(avui-cpp VERSION 0.0.0 LANGUAGES CXX)
+
+# C++17 core floor; C++20/23 only behind feature macros (D-04, AVUI-CPP-001).
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(warnings)
+
+option(AVUI_BUILD_TESTS "Build AVUI/C++ tests" ON)
+option(AVUI_ENABLE_CONFY "Wire confy-cpp for configuration management" ON)
+option(AVUI_ENABLE_MCP "Build the optional MCP adapter module (D-27: disabled by default, independently removable)" OFF)
+
+# --- avui_core: no terminal dependency allowed in this target (Table 2.8) ---
+add_library(avui_core
+    src/core/address.cpp
+    src/runtime/queue.cpp
+    src/runtime/scope.cpp
+    src/runtime/scheduler.cpp
+    src/runtime/application.cpp
+)
+add_library(avui::core ALIAS avui_core)
+target_include_directories(avui_core
+    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+)
+avui_set_warnings(avui_core)
+
+# --- confy-cpp (configuration management) ---
+if(AVUI_ENABLE_CONFY)
+    # Do not let our BUILD_TESTING pull in confy-cpp's own test suite.
+    set(BUILD_TESTING_SAVED ${BUILD_TESTING})
+    set(BUILD_TESTING OFF)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../vendor/confy-cpp" "${CMAKE_BINARY_DIR}/vendor/confy-cpp")
+    set(BUILD_TESTING ${BUILD_TESTING_SAVED})
+    target_link_libraries(avui_core PUBLIC confy)
+endif()
+
+# --- cmcpd/libcmcp (optional MCP support, spec 2026-07-28) ---
+if(AVUI_ENABLE_MCP)
+    # cmcpd is C11; enable C in this scope so its PUBLIC c_std_11 feature
+    # propagates cleanly to our own targets that link CMCP::core.
+    enable_language(C)
+    set(CMCP_ENABLE_STDIO ON CACHE BOOL "" FORCE)
+    set(CMCP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(CMCP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(CMCP_BUILD_DAEMON OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../vendor/cmcpd" "${CMAKE_BINARY_DIR}/vendor/cmcpd")
+    # Stub module target; the real adapter lands with spec file 10.
+    add_library(avui_mcp INTERFACE)
+    target_link_libraries(avui_mcp INTERFACE CMCP::core CMCP::stdio)
+endif()
+
+# --- tests ---
+if(AVUI_BUILD_TESTS)
+    include(CTest)
+    include(FetchContent)
+    find_package(GTest 1.14 QUIET)
+    if(NOT GTest_FOUND)
+        FetchContent_Declare(
+            googletest
+            GIT_REPOSITORY https://github.com/google/googletest.git
+            GIT_TAG v1.14.0
+        )
+        set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+        FetchContent_MakeAvailable(googletest)
+    endif()
+    enable_testing()
+    add_subdirectory(tests)
+endif()

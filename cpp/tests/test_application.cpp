@@ -1,0 +1,180 @@
+// Application FSM: legal/illegal transitions (AVUI-RUN-025),
+// sequence-numbered notifications (AVUI-RUN-026), startup/shutdown step
+// ordering (AVUI-RUN-029/030), cleanup aggregation (AVUI-RUN-031).
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+#include <avui/runtime/application.hpp>
+
+namespace {
+
+TEST(Application, ConstructionTouchesNoTerminal) {
+    avui::Application app("test-app");
+    EXPECT_EQ(app.state(), avui::AppState::CREATED);
+    EXPECT_EQ(app.app_id(), "test-app");
+}
+
+TEST(Application, StartupRunsStepsInSpecOrder) {
+    avui::Application app("test-app");
+    app.run_startup();
+    EXPECT_EQ(app.state(), avui::AppState::RUNNING);
+    // AVUI-RUN-029: the fixed 11-step ordering of §4.3.3.
+    EXPECT_EQ(app.executed_steps(), avui::Application::startup_step_names());
+    ASSERT_EQ(app.executed_steps().size(), 11u);
+    // Steps 1-3 (validation) precede backend acquisition (step 5).
+    EXPECT_EQ(app.executed_steps()[0], "validate_config");
+    EXPECT_EQ(app.executed_steps()[4], "acquire_backend");
+}
+
+TEST(Application, ShutdownRunsStepsInSpecOrder) {
+    avui::Application app("test-app");
+    app.run_startup();
+    app.run_shutdown("user quit");
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+    EXPECT_EQ(app.shutdown_reason(), "user quit");
+
+    const auto& executed = app.executed_steps();
+    std::vector<std::string> shutdown_steps(
+        executed.begin() + 11, executed.end());
+    EXPECT_EQ(shutdown_steps, avui::Application::shutdown_step_names());
+    // Queue rejects new non-lane-0 work after shutdown admission.
+    avui::Message msg;
+    msg.lane = avui::Lane::Input;
+    msg.fn = [] {};
+    EXPECT_EQ(app.queue().post(std::move(msg)), avui::PostResult::Rejected);
+    // Root scope cancelled and torn down by steps 4-5.
+    EXPECT_TRUE(app.root_scope().torn_down());
+}
+
+TEST(Application, ShutdownFromCreatedSkipsRestoration) {
+    // §4.3.1 rule 7: CREATED -> TERMINATED abandons before terminal
+    // acquisition and requires no restoration.
+    avui::Application app("test-app");
+    app.run_shutdown("never started");
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(app.cleanup_errors().empty());
+}
+
+TEST(Application, IllegalTransitionsThrowTypedError) {
+    avui::Application app("test-app");
+    EXPECT_TRUE(app.can_transition(avui::AppState::VALIDATING));
+    EXPECT_FALSE(app.can_transition(avui::AppState::RUNNING));
+    try {
+        app.transition(avui::AppState::RUNNING, "skip validation");
+        FAIL() << "expected LifecycleError";
+    } catch (const avui::LifecycleError& e) {
+        EXPECT_EQ(e.current_state(), avui::AppState::CREATED);
+        EXPECT_EQ(e.app_id(), "test-app");
+        EXPECT_FALSE(e.operation().empty());
+    }
+    // TERMINATED is absorbing.
+    app.transition(avui::AppState::TERMINATED, "abandon");
+    EXPECT_THROW(app.transition(avui::AppState::RUNNING, "revive"),
+                 avui::LifecycleError);
+}
+
+TEST(Application, FullLegalPathThroughTheMatrix) {
+    avui::Application app("test-app");
+    app.run_startup();
+    app.transition(avui::AppState::SUSPENDED, "host suspend");
+    app.transition(avui::AppState::RUNNING, "resume");
+    app.transition(avui::AppState::FAILED, "fatal");
+    app.run_shutdown("cleanup after failure"); // FAILED -> STOPPING -> ...
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+}
+
+TEST(Application, NotificationsAreSequenceNumberedAndMonotonic) {
+    avui::Application app("test-app");
+    std::vector<avui::LifecycleNotification> notes;
+    app.add_lifecycle_observer(
+        [&](const avui::LifecycleNotification& n) { notes.push_back(n); });
+
+    app.run_startup();
+    app.run_shutdown("done");
+
+    ASSERT_EQ(notes.size(), 5u); // ->VALIDATING ->STARTING ->RUNNING ->STOPPING ->TERMINATED
+    EXPECT_EQ(notes[0].from, avui::AppState::CREATED);
+    EXPECT_EQ(notes[0].to, avui::AppState::VALIDATING);
+    EXPECT_EQ(notes[4].from, avui::AppState::STOPPING);
+    EXPECT_EQ(notes[4].to, avui::AppState::TERMINATED);
+    for (std::size_t i = 1; i < notes.size(); ++i) {
+        EXPECT_GT(notes[i].sequence, notes[i - 1].sequence);
+    }
+}
+
+TEST(Application, RepeatedStopRequestsCreateNoNewTransitions) {
+    avui::Application app("test-app");
+    std::vector<avui::LifecycleNotification> notes;
+    app.add_lifecycle_observer(
+        [&](const avui::LifecycleNotification& n) { notes.push_back(n); });
+    app.run_startup();
+    app.run_shutdown("first");
+    app.run_shutdown("second"); // AVUI-RUN-026 rule 6
+    app.run_shutdown("third");
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+    EXPECT_EQ(app.shutdown_reason(), "first"); // immutable reason
+    const auto count = std::count_if(
+        notes.begin(), notes.end(), [](const avui::LifecycleNotification& n) {
+            return n.to == avui::AppState::STOPPING ||
+                   n.to == avui::AppState::TERMINATED;
+        });
+    EXPECT_EQ(count, 2u); // one STOPPING, one TERMINATED
+}
+
+TEST(Application, CleanupErrorsAreAggregatedNotFatal) {
+    avui::Application app("test-app");
+    app.run_startup();
+    // A failing unmount hook is recorded and cleanup proceeds
+    // (AVUI-RUN-031): the termination marker still lands.
+    app.set_step_hook("unmount_tree", [](avui::Application&) {
+        throw std::runtime_error("unmount hook exploded");
+    });
+    app.run_shutdown("quit");
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+    ASSERT_EQ(app.cleanup_errors().size(), 1u);
+    EXPECT_NE(app.cleanup_errors()[0].find("unmount_tree"),
+              std::string::npos);
+    const auto& executed = app.executed_steps();
+    EXPECT_EQ(executed.back(), "apply_exit_policy");
+}
+
+TEST(Application, DrainOnceDrivesQueueAndScheduler) {
+    avui::VirtualClock clock;
+    avui::Application app("test-app", clock);
+    std::vector<std::string> log;
+
+    avui::Message msg;
+    msg.lane = avui::Lane::Input;
+    msg.fn = [&] { log.push_back("input"); };
+    ASSERT_EQ(app.queue().post(std::move(msg)), avui::PostResult::Accepted);
+    app.scheduler().call_later(50, [&] { log.push_back("timer"); });
+
+    EXPECT_EQ(app.drain_once(), 1u); // timer not due yet
+    EXPECT_EQ(log, (std::vector<std::string>{"input"}));
+
+    clock.advance_ms(50);
+    app.drain(100);
+    EXPECT_EQ(log, (std::vector<std::string>{"input", "timer"}));
+}
+
+TEST(Application, QueueAndNotificationsShareSequenceDomain) {
+    avui::Application app("test-app");
+    std::vector<std::uint64_t> observed;
+    app.add_lifecycle_observer(
+        [&](const avui::LifecycleNotification& n) {
+            observed.push_back(n.sequence);
+        });
+    // Accept one queue message first; lifecycle notifications must number
+    // higher (one total order, AVUI-RUN-033).
+    avui::Message msg;
+    msg.lane = avui::Lane::Internal;
+    msg.fn = [] {};
+    ASSERT_EQ(app.queue().post(std::move(msg)), avui::PostResult::Accepted);
+    app.transition(avui::AppState::VALIDATING, "go");
+    ASSERT_EQ(observed.size(), 1u);
+    EXPECT_EQ(observed[0], 2u);
+}
+
+} // namespace

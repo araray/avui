@@ -1,0 +1,305 @@
+#include <avui/runtime/application.hpp>
+
+#include <utility>
+
+namespace avui {
+
+const char* to_string(AppState state) {
+    switch (state) {
+    case AppState::CREATED:    return "CREATED";
+    case AppState::VALIDATING: return "VALIDATING";
+    case AppState::STARTING:   return "STARTING";
+    case AppState::RUNNING:    return "RUNNING";
+    case AppState::SUSPENDED:  return "SUSPENDED";
+    case AppState::STOPPING:   return "STOPPING";
+    case AppState::FAILED:     return "FAILED";
+    case AppState::TERMINATED: return "TERMINATED";
+    }
+    return "UNKNOWN";
+}
+
+LifecycleError::LifecycleError(AppState current, std::string operation,
+                               std::string app_id)
+    : std::runtime_error(std::string("avui lifecycle error: app '") + app_id +
+                         "' in state " + to_string(current) +
+                         " cannot perform '" + operation + "'"),
+      current_(current),
+      operation_(std::move(operation)),
+      app_id_(std::move(app_id)) {}
+
+namespace {
+
+// Legal-transition matrix of §4.3.1 (AVUI-RUN-025).
+constexpr std::size_t kStates = 8;
+constexpr std::size_t idx(AppState s) { return static_cast<std::size_t>(s); }
+// clang-format off
+constexpr bool kLegal[kStates][kStates] = {
+    // to: CREATED VALIDATING STARTING RUNNING SUSPENDED STOPPING FAILED TERMINATED
+    /* CREATED    */ {false, true,  false, false, false, false, true,  true},
+    /* VALIDATING */ {false, false, true,  false, false, false, true,  true},
+    /* STARTING   */ {false, false, false, true,  false, true,  true,  false},
+    /* RUNNING    */ {false, false, false, false, true,  true,  true,  false},
+    /* SUSPENDED  */ {false, false, false, true,  false, true,  true,  false},
+    /* STOPPING   */ {false, false, false, false, false, false, true,  true},
+    /* FAILED     */ {false, false, false, false, false, true,  false, true},
+    /* TERMINATED */ {false, false, false, false, false, false, false, false},
+};
+// clang-format on
+
+// Shutdown grace limit for provider/worker cancellation (§4.3.3 step 4:
+// default 3 s).
+constexpr std::int64_t kShutdownGraceMs = 3000;
+
+} // namespace
+
+Application::Application(std::string app_id)
+    : app_id_(std::move(app_id)),
+      clock_(owned_clock_),
+      queue_([this] { return next_sequence(); }),
+      root_scope_(ScopeKind::Application, app_id_),
+      scheduler_(clock_, queue_) {}
+
+Application::Application(std::string app_id, Clock& clock)
+    : app_id_(std::move(app_id)),
+      clock_(clock),
+      queue_([this] { return next_sequence(); }),
+      root_scope_(ScopeKind::Application, app_id_),
+      scheduler_(clock_, queue_) {}
+
+bool Application::can_transition(AppState to) const {
+    return kLegal[idx(state_)][idx(to)];
+}
+
+void Application::transition(AppState to, std::string reason) {
+    if (!can_transition(to)) {
+        throw LifecycleError(state_, std::string("transition to ") +
+                                         to_string(to),
+                             app_id_);
+    }
+    const AppState from = state_;
+    state_ = to;
+    const LifecycleNotification note{from, to, std::move(reason),
+                                     next_sequence()};
+    for (const auto& observer : observers_) {
+        observer(note);
+    }
+}
+
+void Application::add_lifecycle_observer(LifecycleObserver observer) {
+    observers_.push_back(std::move(observer));
+}
+
+const std::vector<std::string>& Application::startup_step_names() {
+    // §4.3.3 startup ordering (AVUI-RUN-029).
+    static const std::vector<std::string> kSteps = {
+        "validate_config",
+        "resolve_registrations",
+        "construct_graph",
+        "install_restoration_hooks",
+        "acquire_backend",
+        "resolve_theme",
+        "mount_tree",
+        "init_providers_bindings",
+        "establish_initial_focus",
+        "commit_first_frame",
+        "enter_event_loop",
+    };
+    return kSteps;
+}
+
+const std::vector<std::string>& Application::shutdown_step_names() {
+    // §4.3.3 shutdown ordering (AVUI-RUN-030).
+    static const std::vector<std::string> kSteps = {
+        "record_shutdown_reason",
+        "reject_new_work",
+        "dispatch_shutdown_events",
+        "cancel_providers_workers",
+        "unmount_tree",
+        "flush_diagnostics",
+        "restore_terminal",
+        "mark_terminated",
+        "apply_exit_policy",
+    };
+    return kSteps;
+}
+
+void Application::set_step_hook(std::string step_name, StepHook hook) {
+    step_hooks_[std::move(step_name)].push_back(std::move(hook));
+}
+
+void Application::run_step(
+    const std::string& name,
+    const std::function<void(Application&)>& action) {
+    executed_steps_.push_back(name);
+    if (action) {
+        action(*this);
+    }
+    const auto it = step_hooks_.find(name);
+    if (it != step_hooks_.end()) {
+        for (const auto& hook : it->second) {
+            hook(*this);
+        }
+    }
+}
+
+void Application::execute_startup_steps() {
+    // Steps 1-3 run in VALIDATING, entirely outside terminal mode.
+    transition(AppState::VALIDATING, "startup");
+    run_step("validate_config", [](Application&) {
+        // TODO(M1, AVUI-RUN-029): wire the file-07 validation pipeline.
+    });
+    run_step("resolve_registrations", [](Application&) {
+        // TODO(M1): Registry lands with the widget/provider catalogs.
+    });
+    run_step("construct_graph", [](Application&) {
+        // TODO(M1): ID/parentage/cycle verification (AVUI-DOM-006).
+    });
+
+    transition(AppState::STARTING, "validation complete");
+    run_step("install_restoration_hooks", [](Application&) {
+        // TODO(AVUI-RUN-029 step 4): process-level restoration hooks.
+    });
+    run_step("acquire_backend", [](Application&) {
+        // TODO(AVUI-RUN-029 step 5, AVUI-BCK-002): terminal acquisition and
+        // capability discovery land with the Backend subsystem (M1).
+    });
+    run_step("resolve_theme", [](Application&) {
+        // TODO(AVUI-RUN-029 step 6): theme cascade against capabilities.
+    });
+    run_step("mount_tree", [](Application&) {
+        // TODO(AVUI-RUN-029 step 7): deterministic pre-order mount.
+    });
+    run_step("init_providers_bindings", [](Application&) {
+        // TODO(AVUI-RUN-029 step 8): providers perform no backend calls.
+    });
+    run_step("establish_initial_focus", [](Application&) {
+        // TODO(AVUI-RUN-029 step 9): focus policy of file 04.
+    });
+    run_step("commit_first_frame", [](Application&) {
+        // TODO(AVUI-RUN-029 step 10): rendering pipeline of file 04.
+    });
+
+    // STARTING -> RUNNING requires a committed first frame (§4.3.1 rule 2);
+    // the M0 stub commits nothing, which is the no-backend headless case.
+    transition(AppState::RUNNING, "first frame committed");
+    run_step("enter_event_loop", [](Application&) {
+        // TODO(M1): interactive run loop; use drain()/drain_once() for now.
+    });
+}
+
+void Application::run_startup() {
+    if (state_ != AppState::CREATED) {
+        throw LifecycleError(state_, "startup", app_id_);
+    }
+    try {
+        execute_startup_steps();
+    } catch (...) {
+        // Failure at or after backend acquisition: terminal restoration is
+        // attempted before the failure propagates (AVUI-RUN-029,
+        // AVUI-BCK-002).
+        // TODO(AVUI-BCK-002): real terminal restoration with the Backend.
+        if (state_ != AppState::FAILED && can_transition(AppState::FAILED)) {
+            transition(AppState::FAILED, "startup failure");
+        }
+        throw;
+    }
+}
+
+namespace {
+
+// Default actions of the §4.3.3 shutdown steps (AVUI-RUN-030).
+const std::function<void(Application&)>& default_shutdown_action(
+    const std::string& name) {
+    static const std::map<std::string, std::function<void(Application&)>>
+        kActions = {
+            // Step 1: immutable reason, recorded at run_shutdown entry.
+            {"record_shutdown_reason", [](Application&) {}},
+            // Step 2: reject new non-essential work at the runtime queue.
+            {"reject_new_work", [](Application& app) {
+                 app.queue().set_shutdown_admission(true);
+             }},
+            // Step 3: cancellable shutdown-request events.
+            {"dispatch_shutdown_events", [](Application&) {
+                 // TODO(M1): post cancellable shutdown events to observers.
+             }},
+            // Step 4: cancel providers/workers within the grace limit.
+            {"cancel_providers_workers", [](Application& app) {
+                 app.root_scope().cancel();
+             }},
+            // Step 5: unmount overlays and the root tree, child-first.
+            {"unmount_tree", [](Application& app) {
+                 app.root_scope().teardown(kShutdownGraceMs);
+             }},
+            // Step 6: flush diagnostics and persistence checkpoints.
+            {"flush_diagnostics", [](Application&) {
+                 // TODO(file 13): diagnostics/persistence flush.
+             }},
+            // Step 7: restore terminal after child reaping.
+            {"restore_terminal", [](Application&) {
+                 // TODO(AVUI-BCK-002): terminal restoration (M1).
+             }},
+            // Step 8: termination marker.
+            {"mark_terminated", [](Application& app) {
+                 app.transition(AppState::TERMINATED, app.shutdown_reason());
+             }},
+            // Step 9: exit policy.
+            {"apply_exit_policy", [](Application&) {
+                 // TODO(M1): configured exit policy (host API decides).
+             }},
+        };
+    return kActions.at(name);
+}
+
+} // namespace
+
+void Application::run_shutdown(std::string reason) {
+    // Repeated stop requests create no new transitions (AVUI-RUN-026).
+    if (state_ == AppState::STOPPING || state_ == AppState::TERMINATED) {
+        return;
+    }
+    if (shutdown_reason_.empty()) {
+        shutdown_reason_ = reason; // immutable once recorded (§4.3.3 step 1)
+    }
+
+    // §4.3.1 rule 7: CREATED/VALIDATING abandon before terminal
+    // acquisition and require no restoration.
+    if (state_ == AppState::CREATED || state_ == AppState::VALIDATING) {
+        run_step("record_shutdown_reason", default_shutdown_action(
+                                               "record_shutdown_reason"));
+        transition(AppState::TERMINATED, shutdown_reason_);
+        return;
+    }
+
+    transition(AppState::STOPPING, shutdown_reason_);
+
+    // Cleanup errors are aggregated, never fatal to the sequence
+    // (AVUI-RUN-031): every step runs even when an earlier step failed, so
+    // terminal restoration is always attempted.
+    for (const auto& name : shutdown_step_names()) {
+        try {
+            run_step(name, default_shutdown_action(name));
+        } catch (const std::exception& e) {
+            cleanup_errors_.push_back(std::string("shutdown step '") + name +
+                                      "' failed: " + e.what());
+        }
+    }
+}
+
+std::size_t Application::drain_once() {
+    scheduler_.run_due();
+    return queue_.drain(kDrainCycleBudget);
+}
+
+std::size_t Application::drain(std::size_t max_messages) {
+    std::size_t total = 0;
+    while (total < max_messages) {
+        const std::size_t n = drain_once();
+        total += n;
+        if (n == 0) {
+            break;
+        }
+    }
+    return total;
+}
+
+} // namespace avui

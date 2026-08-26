@@ -1,0 +1,209 @@
+// Runtime queue: lane priority, capacity/overflow policy, coalescing,
+// counters, fairness caps (Table 4.7, AVUI-RUN-033/034/039).
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+#include <avui/runtime/queue.hpp>
+
+namespace {
+
+avui::Message make_msg(avui::Lane lane, std::string tag,
+                       std::vector<std::string>* log,
+                       std::string key = "") {
+    avui::Message msg;
+    msg.lane = lane;
+    msg.coalesce_key = std::move(key);
+    msg.fn = [log, tag = std::move(tag)] { log->push_back(tag); };
+    return msg;
+}
+
+TEST(Queue, StrictLanePriorityOrdering) {
+    avui::Queue q;
+    std::vector<std::string> log;
+    // Post in reverse priority order; drain must still follow lane order.
+    ASSERT_EQ(q.post(make_msg(avui::Lane::Internal, "i4", &log)),
+              avui::PostResult::Accepted);
+    ASSERT_EQ(q.post(make_msg(avui::Lane::Timer, "t3", &log)),
+              avui::PostResult::Accepted);
+    ASSERT_EQ(q.post(make_msg(avui::Lane::Provider, "p2", &log)),
+              avui::PostResult::Accepted);
+    ASSERT_EQ(q.post(make_msg(avui::Lane::Input, "in1", &log)),
+              avui::PostResult::Accepted);
+    ASSERT_EQ(q.post(make_msg(avui::Lane::Lifecycle, "l0", &log)),
+              avui::PostResult::Accepted);
+
+    EXPECT_EQ(q.drain(), 5u);
+    EXPECT_EQ(log, (std::vector<std::string>{"l0", "in1", "p2", "t3", "i4"}));
+}
+
+TEST(Queue, FifoWithinLaneAndMonotonicSequence) {
+    avui::Queue q;
+    std::vector<std::string> log;
+    ASSERT_EQ(q.post(make_msg(avui::Lane::Input, "a", &log)),
+              avui::PostResult::Accepted);
+    ASSERT_EQ(q.post(make_msg(avui::Lane::Input, "b", &log)),
+              avui::PostResult::Accepted);
+    q.drain();
+    EXPECT_EQ(log, (std::vector<std::string>{"a", "b"}));
+    EXPECT_EQ(q.counters(avui::Lane::Input).accepted, 2u);
+}
+
+TEST(Queue, CoalescingByKey) {
+    avui::Queue q;
+    std::vector<std::string> log;
+    // Same coalescing key: second post merges into the pending message.
+    EXPECT_EQ(q.post(make_msg(avui::Lane::Input, "r1", &log, "resize:root")),
+              avui::PostResult::Accepted);
+    EXPECT_EQ(q.post(make_msg(avui::Lane::Input, "r2", &log, "resize:root")),
+              avui::PostResult::Coalesced);
+    // Distinct key is independent.
+    EXPECT_EQ(q.post(make_msg(avui::Lane::Input, "r3", &log, "resize:other")),
+              avui::PostResult::Accepted);
+    q.drain();
+    EXPECT_EQ(log, (std::vector<std::string>{"r1", "r3"}));
+    EXPECT_EQ(q.counters(avui::Lane::Input).coalesced, 1u);
+    EXPECT_EQ(q.counters(avui::Lane::Input).accepted, 2u);
+}
+
+TEST(Queue, InputLaneCapacityEnforcedWithBackpressure) {
+    avui::Queue q;
+    std::vector<std::string> log;
+    for (std::size_t i = 0; i < avui::lane_capacity(avui::Lane::Input); ++i) {
+        ASSERT_EQ(q.post(make_msg(avui::Lane::Input, "m", &log)),
+                  avui::PostResult::Accepted)
+            << i;
+    }
+    // Non-coalescible overflow applies backpressure: poster is rejected.
+    EXPECT_EQ(q.post(make_msg(avui::Lane::Input, "overflow", &log)),
+              avui::PostResult::Rejected);
+    EXPECT_EQ(q.depth(avui::Lane::Input),
+              avui::lane_capacity(avui::Lane::Input));
+}
+
+TEST(Queue, CoalescibleOverflowDropsOldest) {
+    avui::Queue q;
+    std::vector<std::string> log;
+    // Fill the provider lane with distinct keys.
+    const std::size_t cap = avui::lane_capacity(avui::Lane::Provider);
+    for (std::size_t i = 0; i < cap; ++i) {
+        ASSERT_EQ(q.post(make_msg(avui::Lane::Provider, "m" + std::to_string(i),
+                                  &log, "k" + std::to_string(i))),
+                  avui::PostResult::Accepted);
+    }
+    // Coalescible overflow: drop-oldest with counting (AVUI-RUN-033).
+    EXPECT_EQ(q.post(make_msg(avui::Lane::Provider, "new", &log, "knew")),
+              avui::PostResult::Accepted);
+    EXPECT_EQ(q.counters(avui::Lane::Provider).dropped, 1u);
+    EXPECT_EQ(q.depth(avui::Lane::Provider), cap);
+    // The oldest message (k0) is gone; the new one is present.
+    std::size_t processed = 0;
+    while (q.total_depth() > 0) {
+        processed += q.drain();
+    }
+    EXPECT_EQ(processed, cap);
+    EXPECT_EQ(log.front(), "m1");
+    EXPECT_EQ(log.back(), "new");
+}
+
+TEST(Queue, LifecycleLaneNeverDropsAndCollapsesOverflow) {
+    avui::Queue q;
+    std::vector<std::string> log;
+    // Fill lane 0 with distinct lifecycle intents (no coalescing key).
+    const std::size_t cap = avui::lane_capacity(avui::Lane::Lifecycle);
+    for (std::size_t i = 0; i < cap; ++i) {
+        ASSERT_EQ(
+            q.post(make_msg(avui::Lane::Lifecycle, "l" + std::to_string(i),
+                            &log)),
+            avui::PostResult::Accepted)
+            << i;
+    }
+    // A distinct lifecycle intent on a full lane collapses into the
+    // in-flight action (Table 4.7 lane 0) — never dropped, never blocked.
+    EXPECT_EQ(q.post(make_msg(avui::Lane::Lifecycle, "suspend", &log)),
+              avui::PostResult::OverflowCollapsed);
+    EXPECT_EQ(q.counters(avui::Lane::Lifecycle).overflow_collapsed, 1u);
+    // The reserved emergency slot still admits terminal restoration.
+    avui::Message emergency = make_msg(avui::Lane::Lifecycle, "restore", &log);
+    emergency.emergency = true;
+    EXPECT_EQ(q.post(std::move(emergency)), avui::PostResult::Accepted);
+    q.drain();
+    ASSERT_EQ(log.size(), cap + 1);
+    EXPECT_EQ(log.front(), "l0");
+    EXPECT_EQ(log.back(), "restore");
+}
+
+TEST(Queue, FairnessCapsPerDrainCycle) {
+    avui::Queue q;
+    std::vector<std::string> log;
+    // Flood provider lane (batch cap 128) and input lane (cap 64).
+    for (int i = 0; i < 200; ++i) {
+        ASSERT_EQ(q.post(make_msg(avui::Lane::Provider, "p", &log)),
+                  avui::PostResult::Accepted);
+    }
+    for (int i = 0; i < 100; ++i) {
+        ASSERT_EQ(q.post(make_msg(avui::Lane::Input, "i", &log)),
+                  avui::PostResult::Accepted);
+    }
+    // One cycle: lane 0 (none) + 64 input + 128 provider + 32 timer +
+    // 64 internal, bounded by the 256-message budget (AVUI-RUN-039).
+    const std::size_t processed = q.drain();
+    EXPECT_EQ(processed, 192u); // 64 input + 128 provider
+    std::size_t input_done = 0, provider_done = 0;
+    for (const auto& tag : log) {
+        (tag == "i" ? input_done : provider_done)++;
+    }
+    EXPECT_EQ(input_done, 64u);
+    EXPECT_EQ(provider_done, 128u);
+    // Input never waits more than one batch quantum behind a flood.
+    EXPECT_EQ(q.depth(avui::Lane::Input), 36u);
+    EXPECT_EQ(q.depth(avui::Lane::Provider), 72u);
+}
+
+TEST(Queue, DrainCycleBudgetCapsAt256) {
+    avui::Queue q;
+    std::vector<std::string> log;
+    // 64 input + 128 provider + 32 timer + 64 internal = 288 nominal lane
+    // capacity, so the 256 total budget binds (AVUI-RUN-039).
+    for (int i = 0; i < 64; ++i)
+        q.post(make_msg(avui::Lane::Input, "i", &log));
+    for (int i = 0; i < 128; ++i)
+        q.post(make_msg(avui::Lane::Provider, "p", &log));
+    for (int i = 0; i < 32; ++i)
+        q.post(make_msg(avui::Lane::Timer, "t", &log));
+    for (int i = 0; i < 64; ++i)
+        q.post(make_msg(avui::Lane::Internal, "n", &log));
+    EXPECT_EQ(q.drain(), 256u);
+    EXPECT_EQ(q.total_depth(), 32u); // the last 32 internal messages remain
+}
+
+TEST(Queue, ShutdownAdmissionRejectsLanes1To4) {
+    avui::Queue q;
+    std::vector<std::string> log;
+    q.set_shutdown_admission(true);
+    EXPECT_EQ(q.post(make_msg(avui::Lane::Input, "i", &log)),
+              avui::PostResult::Rejected);
+    EXPECT_EQ(q.post(make_msg(avui::Lane::Internal, "n", &log)),
+              avui::PostResult::Rejected);
+    // Lane 0 stays open during shutdown admission (§4.3.3 step 2).
+    EXPECT_EQ(q.post(make_msg(avui::Lane::Lifecycle, "quit", &log)),
+              avui::PostResult::Accepted);
+}
+
+TEST(Queue, ExternalSequencerNumbersAcceptedMessages) {
+    std::uint64_t seq = 100;
+    avui::Queue q([&seq] { return ++seq; });
+    avui::Message msg;
+    msg.lane = avui::Lane::Internal;
+    msg.fn = [] {};
+    EXPECT_EQ(q.post(std::move(msg)), avui::PostResult::Accepted);
+    EXPECT_EQ(seq, 101u);
+    // Coalesced posts receive no sequence number.
+    std::vector<std::string> log;
+    q.post(make_msg(avui::Lane::Internal, "a", &log, "k"));
+    q.post(make_msg(avui::Lane::Internal, "b", &log, "k"));
+    EXPECT_EQ(seq, 102u);
+}
+
+} // namespace
