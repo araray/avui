@@ -29,6 +29,12 @@ add_executable(avui_tests
     style/test_style_resolve.cpp
     style/test_style_theme.cpp
     style/test_style_engine.cpp
+    layout/test_layout_units.cpp
+    layout/test_layout_distribute.cpp
+    layout/test_layout_containers.cpp
+    layout/test_layout_fallback.cpp
+    layout/test_layout_oscillation.cpp
+    layout/test_layout_inspect.cpp
     golden/test_golden_scenarios.cpp
 )
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)

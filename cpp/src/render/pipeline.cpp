@@ -3,6 +3,8 @@
 
 #include <stdexcept>
 
+#include <avui/layout/fallback.hpp>
+
 namespace avui::render {
 namespace {
 
@@ -121,6 +123,16 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     metrics.damaged_area = frame_damage.damaged_area();
     metrics.stages.invalidation_ms = timer.elapsed_ms();
 
+    // Application-level too-small gate (§5.4.4, AVUI-LAY-007): below the
+    // configured `layout.min_size`, normal painting is suspended and a
+    // centered too-small message is committed instead. Input routing and
+    // shutdown are unaffected (the pipeline owns neither); recovery after a
+    // resize passes through the AVUI-BCK-011 full-frame path above.
+    const bool too_small =
+        config_.min_size.has_value() &&
+        layout::below_min_size(viewport_, *config_.min_size);
+    metrics.too_small = too_small;
+
     // --- Stage 2: style resolution ---
     // TODO(AVUI-STY-003, M2): cascade + theme resolution for nodes whose
     // style inputs changed. Hook point only in M1b.
@@ -128,29 +140,49 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
 
     // --- Stage 3: measure (bottom-up) ---
     const std::int64_t measure_start = timer.elapsed_ms();
-    for (const auto& node : nodes_) {
-        (void)node.second->measure(viewport_);
+    if (!too_small) {
+        for (const auto& node : nodes_) {
+            (void)node.second->measure(viewport_);
+        }
     }
     metrics.stages.measure_ms = timer.elapsed_ms() - measure_start;
 
     // --- Stage 4: arrange (top-down) ---
     // M1b: every node receives the full viewport; integer track
-    // distribution (§5.4.3) is M2.
+    // distribution (§5.4.3) is M2c (avui/layout).
     const std::int64_t arrange_start = timer.elapsed_ms();
-    for (const auto& node : nodes_) {
-        node.second->arrange(Rect{0, 0, viewport_.width, viewport_.height});
+    if (!too_small) {
+        for (const auto& node : nodes_) {
+            node.second->arrange(Rect{0, 0, viewport_.width, viewport_.height});
+        }
     }
     metrics.stages.arrange_ms = timer.elapsed_ms() - arrange_start;
 
     // --- Stage 5: paint ---
     const std::int64_t paint_start = timer.elapsed_ms();
     Canvas next(viewport_);
-    for (const auto& node : nodes_) {
-        // Bounded painter clipped to the terminal bounds (AVUI-REN-004);
-        // the content-rect/ancestor clip chain is TODO(AVUI-REN-004, M2).
+    if (too_small) {
+        // The §5.4.4 fallback presentation: the centered message, clipped
+        // when even it does not fit.
         Painter painter(next, Rect{0, 0, viewport_.width, viewport_.height});
-        node.second->paint(painter);
-        metrics.painter_dropped += painter.dropped_writes();
+        const Rect where = layout::centered_message_rect(
+            viewport_,
+            static_cast<std::int32_t>(layout::kTooSmallMessage.size()));
+        if (!where.empty()) {
+            painter.write_text(
+                Point{where.origin.x, where.origin.y},
+                layout::kTooSmallMessage.substr(
+                    0, static_cast<std::size_t>(where.size.width)),
+                Style{});
+        }
+    } else {
+        for (const auto& node : nodes_) {
+            // Bounded painter clipped to the terminal bounds (AVUI-REN-004);
+            // the content-rect/ancestor clip chain is TODO(AVUI-REN-004, M2).
+            Painter painter(next, Rect{0, 0, viewport_.width, viewport_.height});
+            node.second->paint(painter);
+            metrics.painter_dropped += painter.dropped_writes();
+        }
     }
     metrics.stages.paint_ms = timer.elapsed_ms() - paint_start;
 
@@ -169,7 +201,7 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     const std::int64_t cursor_start = timer.elapsed_ms();
     const auto& caps = backend_.capabilities();
     std::optional<Cursor> cursor;
-    if (caps.output.cursor_control) {
+    if (!too_small && caps.output.cursor_control) {
         for (const auto& node : nodes_) {
             cursor = node.second->cursor_request();
             if (cursor.has_value()) {

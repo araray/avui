@@ -38,6 +38,12 @@ add_library(avui_core
     src/style/theme.cpp
     src/style/resolve.cpp
     src/style/engine.cpp
+    src/layout/units.cpp
+    src/layout/distribute.cpp
+    src/layout/overflow.cpp
+    src/layout/inspect.cpp
+    src/layout/containers.cpp
+    src/layout/engine.cpp
     src/text/utf8.cpp
     src/text/grapheme.cpp
     src/text/width.cpp

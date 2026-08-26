@@ -46,8 +46,9 @@ public:
 
     // Bottom-up intrinsic measurement under constraints (stage 3).
     virtual Size measure(Size available) = 0;
-    // Top-down final rect assignment (stage 4). M1b: every node receives the
-    // full viewport; the container matrix of §5.4.2 is M2.
+    // Top-down final rect assignment (stage 4). M1b/M2c: every node receives
+    // the full viewport; the container matrix of §5.4.2 now lives in
+    // avui::layout (M2c) and reaches the pipeline with the M3 widget tree.
     virtual void arrange(Rect final_rect) = 0;
     // Paint through a bounded Painter clipped to the terminal bounds
     // (stage 5; the ancestor clip chain is TODO(AVUI-REN-004, M2)).
@@ -66,6 +67,13 @@ struct PipelineConfig {
     std::uint32_t target_fps = 30;
     static constexpr std::uint32_t kMinTargetFps = 1;
     static constexpr std::uint32_t kMaxTargetFps = 120;
+
+    // Application-level too-small gate (§5.4.4, AVUI-LAY-007): when set and
+    // the viewport falls below it (default constant 20x5 lives in
+    // avui::layout::kDefaultMinSize), normal painting is suspended and a
+    // centered too-small message is committed instead; recovery resumes
+    // with a full frame. std::nullopt (default) keeps M1b behavior.
+    std::optional<Size> min_size;
 };
 
 // Per-stage timings in milliseconds (stage 10, AVUI-REN-007). Measured with
@@ -97,6 +105,9 @@ struct FrameMetrics {
     std::size_t diff_runs = 0;
     std::size_t diff_moves = 0;
     bool commit_succeeded = false;
+    // True when the frame carried the too-small fallback message instead of
+    // normal painting (§5.4.4, AVUI-LAY-007; gated on PipelineConfig).
+    bool too_small = false;
 };
 
 class FramePipeline {

@@ -4,7 +4,8 @@
 update it before committing: current state, decisions made, known gaps, next
 steps. Last updated: 2026-08-26 (M0 complete, M1a rendering primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
-**M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done).
+**M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
+M2c layout engine + core container policies done).
 
 ## 1. What AVUI is
 
@@ -485,10 +486,90 @@ M2b interpretation decisions (recorded by the implementing agent):
   custom glyph *strings* do not round-trip in the provisional JSON shape
   (kind names only) — M4 owns the full theme-document schema.
 
-Remaining for M2c/M2d: layout engine (§5.4), containers, FocusManager +
-modal FSM (§5.6.1/2), input normalization, commands + keymaps, event routing
-consuming `compile_combined`, and pipeline wiring of the style stage
-(stage 2, AVUI-STY-003) + overlay stack + focus-aware cursor resolution.
+### M2c — layout engine + core container policies (COMPLETE, 314/314 tests green)
+
+Per docs/specs/04-rendering-layout-input.md §5.4 (AVUI-LAY-001…011). New
+namespace `avui::layout`:
+
+- `cpp/include/avui/layout/` + `cpp/src/layout/`: units (6 length units +
+  parser + resolution, LAY-001/002), distribute (integer distribution,
+  LAY-003/004), box (box model + collapse tracker, LAY-006, header-only),
+  overflow (6 overflow policies, LAY-005/008), node (LayoutNode interface +
+  LayoutContext + Axis + InvalidationCause), inspect (LayoutRecord +
+  LayoutRecorder, deterministic JSON, LAY-010), containers (StackLayout
+  v/h, DockLayout, OverlayLayout w/ absolute positioning, ScrollLayout;
+  FlexLayout/GridLayout stubs throw "staged-1.0 (AVUI-LAY-011, M5)"),
+  fallback (too-small fallback, LAY-007, header-only), engine (LayoutEngine
+  settle loop + oscillation detection, LAY-009).
+- Pipeline opt-in wiring: `PipelineConfig::min_size` (default nullopt = off,
+  keeps M1b behaviour) + `FrameMetrics::too_small`; when the viewport is
+  below `layout.min_size` the pipeline skips measure/arrange/paint of nodes,
+  paints a centered clipped "terminal too small" message via the Painter,
+  and suppresses the cursor (LAY-007).
+- Tests: `cpp/tests/layout/` (mock_layout_node.hpp + 6 files, 59 tests).
+  "layout.oscillation" and "widget.collapsed" were already in the Table 5.9
+  event taxonomy (cpp/src/runtime/event.cpp); the engine's diagnostic sink
+  wires to EventEmitter in tests.
+
+M2c interpretation decisions (recorded by the implementing agent):
+- **Distribution algorithm (documented deviation)**: the spec-literal
+  "floor shares + leftover one cell at a time in declaration order" is NOT
+  monotonic (weights 3,1,1,3: remainder 5→[2,1,1,1], 6→[3,1,0,2]),
+  violating AVUI-LAY-004. The implementation uses per-cell smooth weighted
+  rotation (SWRR, ties → declaration order, prefix-consistent in cell count
+  ⇒ monotone for constant weights); coincides with the spec rule for equal
+  weights. Pinned by `ApportionmentMonotonicityCounterexample`.
+- Unified class-priority allocation = reverse of shrink order: classes
+  Cells→Percent→Auto→Elastic claim in order; the first class that does not
+  fit shares `remaining − Σminima` via SWRR with **constant claim weights =
+  declared sizes** (cells n / percent p / auto intrinsic), NOT resolved
+  claims (resolved percent claims vary with availability and break
+  prefix-consistency). Caps = resolved desired; minima assigned first;
+  lower classes sit at minima; `over_constrained` only when a class's
+  minima (or gaps) exceed what remains → §5.4.4 too-small report.
+- **Percent monotonicity caveat (ADR / spec-clarification candidate)**: with
+  percent tracks, simultaneous floor crossings transfer ±(k−1) cells to/from
+  lower-priority tracks even in tame layouts (50%+50%+1fr at avail 11→12
+  gives fr 1→0). LAY-004 monotonicity is therefore property-tested only
+  over constant-claim layouts (cells/auto/fr/fill/minmax-cells) and
+  cells+percent mixes; percent tracks individually stay monotone.
+  Sum-exactness (Σextents + gaps + trailing_slack == available) is tested
+  over all unit kinds including percent.
+- Sum-exactness interpretation: `trailing_slack` (unclaimed extent when no
+  fr/fill claimant) counts toward the LAY-004 accounting like a gap.
+- `fill` weight = 2^20 ("large weight", §5.4.1); percent resolves against
+  the ORIGINAL axis extent (pre-gap); gaps are fixed and never shrink;
+  minmax cross-unit min>max inversion resolves to the max bound (plain
+  clamp). Value caps: cells ≤ 1e6, percent ≤ 10000, fr weight ≥ 1 (fr(0)
+  rejected), `*` = 1fr; parse spellings exactly
+  `cells(n)/percent(p)/fr(w)/*/auto/fill/minmax(inner, bound, bound)`, no
+  nesting, bare integers NOT accepted.
+- Dock: edges per child index (default Top), first declared Fill child else
+  last visible child fills; configured extents optional per child; dock
+  percent resolves against the REMAINING extent at claim time; extra Fill
+  children get zero extent.
+- Scroll: one child at full intrinsic extent; the scrolled axis is measured
+  with constraint 1e6; offsets clamp to [0, extent−viewport]; extra
+  children are zero-arranged.
+- Inspection records are emitted BEFORE `child->arrange` so record order is
+  document/preorder (AVUI-DOM-008). COLLAPSED-visibility children get zero
+  rects and no records; HIDDEN children participate in layout (Table 3.7).
+  `CollapseTracker` dedups `widget.collapsed` per (id, epoch).
+- Engine: passes until the (id → measured, arranged) snapshot repeats, ≤
+  `layout.max_passes` (default 4, 0 clamps to 1, LAY-009); on
+  non-settlement geometry falls back to the last stable snapshot retained
+  across `run()` calls, else the pass-1 result; `OscillationDiagnostic`
+  (per-pass samples per participant) goes to a sink callback. The fallback
+  is data-level — applying it to the tree is M2d pipeline wiring.
+- Too-small message text ("terminal too small", 18 cells) is not pinned by
+  the spec; min size default 20×5 (LAY-007), configurable via
+  `PipelineConfig::min_size`.
+
+Remaining for M2d: FocusManager + modal FSM (§5.6.1/2), input normalization,
+commands + keymaps, event routing consuming `compile_combined`, and pipeline
+wiring of the LayoutEngine into measure/arrange (stages 3/4), the style
+stage (stage 2, AVUI-STY-003), overlay stack, and focus-aware cursor
+resolution.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -501,7 +582,7 @@ consuming `compile_combined`, and pipeline wiring of the style stage
 - **M2** (current): core containers (stack/dock/overlay/scroll), FocusManager
   + modal trapping, input normalization, command system + keymaps, tag
   predicate core + tag index (**M2a DONE**), style/theme engine
-  (**M2b DONE**).
+  (**M2b DONE**), layout engine + core container policies (**M2c DONE**).
 - **M3**: 8 baseline widgets (label, button, text-input, text-area, text-view,
   progress-bar, list-view, table) + virtualization, providers + command
   execution + parsers + backpressure, models, bindings/transforms.
