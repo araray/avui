@@ -47,6 +47,11 @@ add_executable(avui_tests
     widget/test_widget_presentation.cpp
     widget/test_widget_registry.cpp
     widget/test_widget_integration.cpp
+    data/test_data_sample.cpp
+    data/test_data_provider_fsm.cpp
+    data/test_data_manager.cpp
+    data/test_data_providers.cpp
+    data/test_data_freshness.cpp
     golden/test_golden_scenarios.cpp
     golden/test_golden_m2d.cpp
     golden/test_golden_m3a.cpp

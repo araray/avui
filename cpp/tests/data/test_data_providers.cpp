@@ -1,0 +1,574 @@
+// Core provider type tests — Table 7.7 (AVUI-DAT-010/011): each
+// implemented type's semantics under VirtualClock, the test provider's
+// scripted scenarios and fault injection, file read/tail with temp files,
+// channel pub/sub, combined merge, and the registry entries/stubs.
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <unistd.h>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <avui/data/providers.hpp>
+#include <avui/data/registry.hpp>
+#include <avui/runtime/application.hpp>
+
+namespace avui::data::test {
+namespace {
+
+struct ProvidersFixture : ::testing::Test {
+    VirtualClock clock;
+    Application app{"prov", clock};
+    // Observer/sink storage must outlive the manager: shutdown emits the
+    // final stop transitions synchronously.
+    std::vector<Event> state_events;
+    std::vector<std::unique_ptr<std::vector<Sample>>> sinks_;
+    ProviderManager manager{app};
+
+    ProvidersFixture() {
+        manager.set_state_observer(
+            [this](const Event& e) { state_events.push_back(e); });
+    }
+
+    void pump() { app.drain(4096); }
+    void advance_to(std::int64_t now_ms) {
+        clock.set_ms(now_ms);
+        pump();
+    }
+
+    // Track a provider's samples.
+    std::vector<Sample>* watch(std::string_view id) {
+        auto* sink = new std::vector<Sample>();
+        sinks_.emplace_back(sink);
+        manager.subscribe(id, [sink](const Sample& s) { sink->push_back(s); });
+        return sink;
+    }
+
+    ProviderConfig base_config(std::string id) {
+        ProviderConfig config;
+        config.id = std::move(id);
+        config.jitter = 0.0;
+        return config;
+    }
+};
+
+// --- static ---
+
+TEST_F(ProvidersFixture, StaticIsOneShot) {
+    // Table 7.7: pull, once — the first successful poll completes it.
+    manager.add(std::make_unique<StaticProvider>(base_config("st"),
+                                                 nlohmann::json("fixed")));
+    auto* got = watch("st");
+    manager.start("st");
+    pump();
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->at(0).value, "fixed");
+    advance_to(100000); // nothing further, ever
+    EXPECT_EQ(got->size(), 1u);
+    EXPECT_EQ(manager.lookup("st")->counters().polls, 1u);
+}
+
+// --- callable ---
+
+TEST_F(ProvidersFixture, CallablePollsOnTheScheduler) {
+    int calls = 0;
+    ProviderConfig config = base_config("cb");
+    config.interval_ms = 1000;
+    manager.add(std::make_unique<CallableProvider>(
+        std::move(config), [&calls] { return PollResult::good(++calls); }));
+    auto* got = watch("cb");
+    manager.start("cb");
+    pump(); // run_on_start: immediate first run at t=0
+    advance_to(1000);
+    advance_to(2000);
+    ASSERT_EQ(got->size(), 3u); // t = 0, 1000, 2000 (from completion)
+    EXPECT_EQ(got->at(0).value, 1);
+    EXPECT_EQ(got->at(2).value, 3);
+}
+
+TEST_F(ProvidersFixture, CallableThrowingIsContained) {
+    // AVUI-DAT-005: a throwing callable is classified, never crashes.
+    ProviderConfig config = base_config("throws");
+    config.retry.max = 2;
+    config.retry.base_ms = 100;
+    config.retry.cap_ms = 100;
+    manager.add(std::make_unique<CallableProvider>(
+        std::move(config), []() -> PollResult { throw std::runtime_error("kaput"); }));
+    auto* got = watch("throws");
+    manager.start("throws");
+    pump();
+    EXPECT_EQ(manager.lookup("throws")->state(), ProviderState::DEGRADED);
+    advance_to(100); // retry budget exhausted
+    EXPECT_EQ(manager.lookup("throws")->state(), ProviderState::FAILED);
+    ASSERT_GE(got->size(), 1u);
+    EXPECT_EQ(got->at(0).quality, SampleQuality::Error);
+    EXPECT_NE(got->at(0).metadata.at("error").get<std::string>().find("kaput"),
+              std::string::npos);
+}
+
+TEST_F(ProvidersFixture, CallableRejectsEmptyFunction) {
+    // No serialized or empty callables, ever (AVUI-DAT-010).
+    EXPECT_THROW(CallableProvider(base_config("empty"), CallableProvider::Fn{}),
+                 ProviderError);
+}
+
+// --- timer ---
+
+TEST_F(ProvidersFixture, TimerTicksOnVirtualClock) {
+    ProviderConfig config = base_config("t");
+    config.interval_ms = 100;
+    manager.add(std::make_unique<TimerProvider>(std::move(config)));
+    auto* got = watch("t");
+    manager.start("t");
+    pump();
+    EXPECT_TRUE(got->empty()); // first tick at t=100, not at start
+    advance_to(100);
+    advance_to(200);
+    advance_to(300); // stepped: missed ticks coalesce (AVUI-RUN-038)
+    ASSERT_EQ(got->size(), 3u); // t = 100, 200, 300
+    EXPECT_EQ(got->at(0).value.at("tick"), 0);
+    EXPECT_EQ(got->at(1).value.at("tick"), 1);
+    EXPECT_EQ(got->at(2).value.at("tick"), 2);
+    EXPECT_EQ(got->at(0).value.at("timestamp_ms"), 100);
+    EXPECT_EQ(got->at(2).value.at("timestamp_ms"), 300);
+}
+
+TEST_F(ProvidersFixture, TimerRequiresInterval) {
+    EXPECT_THROW(TimerProvider(base_config("t")), ProviderError);
+}
+
+// --- file ---
+
+class TempFile {
+  public:
+    explicit TempFile(const std::string& content) {
+        static std::uint64_t counter = 0;
+        path_ = (std::filesystem::temp_directory_path() /
+                 ("avui-m3b-" + std::to_string(::getpid()) + "-" +
+                  std::to_string(++counter)))
+                    .string();
+        write(content);
+    }
+    ~TempFile() { std::error_code ec; std::filesystem::remove(path_, ec); }
+
+    const std::string& path() const { return path_; }
+    void write(const std::string& content) {
+        std::ofstream out(path_, std::ios::binary | std::ios::trunc);
+        out << content;
+    }
+    void append(const std::string& content) {
+        std::ofstream out(path_, std::ios::binary | std::ios::app);
+        out << content;
+    }
+
+  private:
+    std::string path_;
+};
+
+TEST_F(ProvidersFixture, FileReadOneShot) {
+    TempFile file("line1\nline2\n");
+    manager.add(std::make_unique<FileProvider>(
+        base_config("f"), file.path(), FileProvider::Mode::Read));
+    auto* got = watch("f");
+    manager.start("f");
+    pump();
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->at(0).value, "line1\nline2\n");
+    EXPECT_EQ(got->at(0).metadata.at("bytes"), 12);
+    EXPECT_EQ(got->at(0).metadata.at("path"), file.path());
+}
+
+TEST_F(ProvidersFixture, FileReadSizeBoundIsATruncationError) {
+    // Table 7.7 whole-file reads with size limits; DS:DATA-011: exceeding
+    // the bound is a truncation error, never unbounded memory.
+    TempFile file("12345678901234567890");
+    manager.add(std::make_unique<FileProvider>(base_config("big"),
+                                               file.path(),
+                                               FileProvider::Mode::Read,
+                                               /*max_bytes=*/8));
+    auto* got = watch("big");
+    manager.start("big");
+    pump();
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->at(0).quality, SampleQuality::Error);
+    EXPECT_TRUE(got->at(0).metadata.at("truncated").get<bool>());
+    EXPECT_EQ(manager.lookup("big")->state(), ProviderState::DEGRADED);
+}
+
+TEST_F(ProvidersFixture, FileReadSelfHealsWhenTheFileAppears) {
+    // AVUI-DAT-008 via the file provider: ENOENT exhausts the retry budget,
+    // the slow probe keeps running, and creating the file recovers.
+    const std::string path =
+        (std::filesystem::temp_directory_path() /
+         ("avui-m3b-missing-" + std::to_string(::getpid())))
+            .string();
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+
+    ProviderConfig config = base_config("drop");
+    config.retry.max = 1;
+    config.retry.base_ms = 100;
+    config.retry.cap_ms = 5000;
+    manager.add(std::make_unique<FileProvider>(std::move(config), path,
+                                               FileProvider::Mode::Read));
+    auto* got = watch("drop");
+    manager.start("drop");
+    pump();
+    ASSERT_EQ(manager.lookup("drop")->state(), ProviderState::FAILED);
+
+    { // the drop folder delivers late
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << "arrived";
+    }
+    advance_to(5000); // probe at retry.cap
+    EXPECT_EQ(manager.lookup("drop")->state(), ProviderState::READY);
+    ASSERT_EQ(got->size(), 2u); // the error sample + the recovery sample
+    EXPECT_EQ(got->at(1).value, "arrived");
+    EXPECT_EQ(got->at(1).quality, SampleQuality::Good);
+    std::filesystem::remove(path, ec);
+}
+
+TEST_F(ProvidersFixture, FileTailAppendsAndDetectsRotation) {
+    TempFile file("a\n");
+    ProviderConfig config = base_config("tail");
+    config.interval_ms = 500;
+    manager.add(std::make_unique<FileProvider>(std::move(config), file.path(),
+                                               FileProvider::Mode::Tail));
+    auto* got = watch("tail");
+    manager.start("tail");
+    pump();
+    EXPECT_TRUE(got->empty());
+
+    advance_to(500); // first sweep picks up the initial content
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->at(0).value, "a\n");
+    EXPECT_EQ(got->at(0).metadata.at("offset_before"), 0);
+
+    file.append("b\n");
+    advance_to(1000);
+    ASSERT_EQ(got->size(), 2u);
+    EXPECT_EQ(got->at(1).value, "b\n");
+    EXPECT_EQ(got->at(1).metadata.at("offset_before"), 2);
+
+    advance_to(1500); // quiet sweep: no new bytes, no envelope
+    EXPECT_EQ(got->size(), 2u);
+
+    file.write("x"); // truncate/replace: size shrink → rotation
+    advance_to(2000);
+    ASSERT_EQ(got->size(), 3u);
+    EXPECT_EQ(got->at(2).value, "x");
+    EXPECT_TRUE(got->at(2).metadata.at("rotated").get<bool>());
+    // Append stream: sequences strictly monotonic, nothing coalesced.
+    EXPECT_EQ(got->at(0).sequence, 1u);
+    EXPECT_EQ(got->at(2).sequence, 3u);
+}
+
+// --- channel ---
+
+TEST_F(ProvidersFixture, ChannelNormalizesChannelRecords) {
+    // Table 7.7: the core channel provider applies ordinary push-provider
+    // mechanics to an in-process channel subscription (AVUI-DAT-010).
+    events::ChannelHub hub;
+    manager.add(std::make_unique<ChannelProvider>(base_config("feed"), hub,
+                                                  "user.metrics"));
+    auto* got = watch("feed");
+    manager.start("feed");
+    pump();
+    ASSERT_EQ(manager.lookup("feed")->state(), ProviderState::READY);
+
+    EventEmitter emitter{[this] { return app.next_sequence(); }, clock,
+                         "test:channel"};
+    hub.publish(emitter.emit("user.metrics", {{"cpu", 12}}), nullptr);
+    hub.publish(emitter.emit("user.other"), nullptr); // filtered out
+    pump();
+
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->at(0).value.at("type"), "user.metrics");
+    EXPECT_EQ(got->at(0).value.at("payload"), nlohmann::json({{"cpu", 12}}));
+    EXPECT_EQ(got->at(0).quality, SampleQuality::Good);
+}
+
+TEST_F(ProvidersFixture, ChannelSelectorErrorsFailStart) {
+    events::ChannelHub hub;
+    // Keyboard-category patterns are refused (D01:EVT-022): the provider
+    // surfaces that as an initialization error (STARTING → FAILED).
+    manager.add(std::make_unique<ChannelProvider>(base_config("kbd"), hub,
+                                                  "input.key.pressed"));
+    manager.start("kbd");
+    pump();
+    EXPECT_EQ(manager.lookup("kbd")->state(), ProviderState::FAILED);
+    ASSERT_FALSE(state_events.empty());
+    EXPECT_EQ(state_events.back().payload.at("to"), "failed");
+    EXPECT_EQ(state_events.back().payload.at("reason"), "init-error");
+}
+
+// --- combined ---
+
+TEST_F(ProvidersFixture, CombinedLatestAllWaitsForEveryMember) {
+    manager.add(std::make_unique<StaticProvider>(base_config("a"), 1));
+    manager.add(std::make_unique<StaticProvider>(base_config("b"), 2));
+    manager.add(std::make_unique<CombinedProvider>(
+        base_config("both"), manager, std::vector<std::string>{"a", "b"},
+        CombinedProvider::SyncPolicy::LatestAll));
+    auto* got = watch("both");
+    manager.start("a");
+    manager.start("b");
+    manager.start("both");
+    pump();
+
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->at(0).value,
+              nlohmann::json({{"a", 1}, {"b", 2}}));
+}
+
+TEST_F(ProvidersFixture, CombinedLatestAnyEmitsOnFirstMember) {
+    ProviderConfig slow = base_config("slow");
+    slow.interval_ms = 10000;
+    slow.run_on_start = false;
+    slow.initial_delay_ms = 10000;
+    manager.add(std::make_unique<StaticProvider>(base_config("fast"), 1));
+    manager.add(std::make_unique<CallableProvider>(
+        std::move(slow), [] { return PollResult::good(2); }));
+    manager.add(std::make_unique<CombinedProvider>(
+        base_config("any"), manager,
+        std::vector<std::string>{"fast", "slow"},
+        CombinedProvider::SyncPolicy::LatestAny));
+    auto* got = watch("any");
+    manager.start("fast");
+    manager.start("slow");
+    manager.start("any");
+    pump();
+
+    ASSERT_GE(got->size(), 1u);
+    EXPECT_EQ(got->at(0).value.at("fast"), 1);
+    EXPECT_TRUE(got->at(0).value.at("slow").is_null());
+    advance_to(10000); // the slow member catches up
+    EXPECT_EQ(got->back().value.at("slow"), 2);
+}
+
+TEST_F(ProvidersFixture, CombinedRequiresTwoMembers) {
+    EXPECT_THROW(
+        CombinedProvider(base_config("one"), manager,
+                         std::vector<std::string>{"a"},
+                         CombinedProvider::SyncPolicy::LatestAll),
+        ProviderError);
+}
+
+// --- test (the conformance instrument, AVUI-DAT-011) ---
+
+TEST_F(ProvidersFixture, TestProviderExecutesScriptedStepsOnVirtualClock) {
+    std::vector<TestStep> steps = {
+        TestStep{100, TestStep::Kind::EmitValue, 42, "", 1, 0, 0},
+        TestStep{200, TestStep::Kind::EmitError, nullptr, "boom", 3, 0, 0},
+        TestStep{300, TestStep::Kind::EmitValue, 43, "", 1, 0, 0},
+    };
+    manager.add(std::make_unique<TestProvider>(base_config("tp"),
+                                               std::move(steps)));
+    auto* got = watch("tp");
+    manager.start("tp");
+    pump();
+    EXPECT_TRUE(got->empty()); // nothing before t=100
+    EXPECT_EQ(manager.lookup("tp")->state(), ProviderState::READY);
+
+    advance_to(100);
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->at(0).value, 42);
+    EXPECT_EQ(got->at(0).timestamp_ms, 100);
+
+    advance_to(300); // scripted error degrades through the normal path
+    ASSERT_EQ(got->size(), 2u);
+    EXPECT_EQ(got->at(1).quality, SampleQuality::Error);
+    EXPECT_EQ(got->at(1).metadata.at("exit_code"), 3);
+    EXPECT_EQ(manager.lookup("tp")->state(), ProviderState::DEGRADED);
+
+    advance_to(600); // scripted recovery
+    ASSERT_EQ(got->size(), 3u);
+    EXPECT_EQ(got->at(2).value, 43);
+    EXPECT_EQ(manager.lookup("tp")->state(), ProviderState::READY);
+}
+
+TEST_F(ProvidersFixture, TestProviderFaultInjectionKinds) {
+    // AVUI-DAT-011 minimum fault set, driven through the production path.
+    std::vector<TestStep> steps;
+    const auto step = [](std::int64_t delay, TestStep::Kind kind) {
+        TestStep s;
+        s.delay_ms = delay;
+        s.kind = kind;
+        return s;
+    };
+    steps.push_back(step(0, TestStep::Kind::Timeout));
+    steps.push_back(step(0, TestStep::Kind::MidStreamKill));
+    steps.push_back(step(0, TestStep::Kind::Overflow));
+    steps.push_back(step(0, TestStep::Kind::EmitDegraded));
+    steps.push_back(step(0, TestStep::Kind::SequenceGap)); // +1 gap (count 0)
+    steps.push_back(step(0, TestStep::Kind::EmitValue));   // after the gap
+    ProviderConfig config = base_config("faults");
+    config.default_merge = "append"; // record stream: never coalesce
+    manager.add(
+        std::make_unique<TestProvider>(std::move(config), std::move(steps)));
+    auto* got = watch("faults");
+    manager.start("faults");
+    pump();
+
+    // timeout error, partial + kill error, overflow error, degraded, good
+    ASSERT_EQ(got->size(), 6u);
+    EXPECT_TRUE(got->at(0).metadata.at("timeout").get<bool>());
+    EXPECT_EQ(got->at(0).quality, SampleQuality::Error);
+    EXPECT_TRUE(got->at(1).metadata.at("partial").get<bool>());
+    EXPECT_EQ(got->at(1).quality, SampleQuality::Good);
+    EXPECT_TRUE(got->at(2).metadata.at("killed").get<bool>());
+    EXPECT_EQ(got->at(2).quality, SampleQuality::Error);
+    EXPECT_TRUE(got->at(3).metadata.at("truncated").get<bool>());
+    EXPECT_EQ(got->at(4).quality, SampleQuality::Degraded);
+    EXPECT_EQ(got->at(4).metadata.at("malformed"), 1);
+    EXPECT_EQ(got->at(5).quality, SampleQuality::Good);
+    // The injected sequence gap shows up downstream (§7.5.3).
+    EXPECT_EQ(got->at(4).sequence, 5u);
+    EXPECT_EQ(got->at(5).sequence, 7u); // 5 + 1 gap + 1
+    // Malformed counts are first-class metrics (DS:DATA-021 analogue).
+    EXPECT_EQ(manager.lookup("faults")->counters().malformed, 1u);
+}
+
+TEST_F(ProvidersFixture, TestProviderFloodStaysBoundedAndCounted) {
+    // Sustained overload injection: lane-2 latest-value coalescing absorbs
+    // the flood into one delivery, and the queue counts it (Table 4.7).
+    TestStep flood;
+    flood.kind = TestStep::Kind::Flood;
+    flood.count = 50;
+    flood.value = "x";
+    manager.add(std::make_unique<TestProvider>(base_config("flood"),
+                                               std::vector<TestStep>{flood}));
+    auto* got = watch("flood");
+    manager.start("flood");
+    pump();
+    EXPECT_EQ(got->size(), 1u); // coalesced to latest
+    EXPECT_GE(app.queue().counters(Lane::Provider).coalesced, 49u);
+}
+
+TEST_F(ProvidersFixture, TestProviderRepeatLoopsTheScript) {
+    TestStep tick;
+    tick.kind = TestStep::Kind::EmitValue;
+    tick.value = "loop";
+    manager.add(std::make_unique<TestProvider>(
+        base_config("rep"), std::vector<TestStep>{tick}, /*repeat=*/true));
+    auto* got = watch("rep");
+    manager.start("rep");
+    pump();
+    const std::size_t after_first = got->size();
+    ASSERT_GE(after_first, 1u);
+    pump(); // same deadline: the rescheduled step fires on the next cycle
+    EXPECT_GT(got->size(), after_first);
+}
+
+// --- registry (Table 7.7, AVUI-DAT-010) ---
+
+TEST(ProviderRegistry, CoreRegistryRegistersAllTable77Types) {
+    ProviderRegistry reg = make_core_provider_registry();
+    EXPECT_EQ(reg.names(),
+              (std::vector<std::string>{
+                  "callable", "channel", "combined", "command",
+                  "command-stream", "file", "http", "static",
+                  "stream-socket", "system", "test", "timer"}));
+    for (const std::string& name : reg.names()) {
+        ASSERT_TRUE(reg.lookup(name) != nullptr) << name;
+        EXPECT_EQ(reg.lookup(name)->origin, "core");
+    }
+    // optional-capability applicability [RAT §8].
+    EXPECT_TRUE(reg.lookup("http")->optional_capability);
+    EXPECT_TRUE(reg.lookup("stream-socket")->optional_capability);
+    EXPECT_FALSE(reg.lookup("command")->optional_capability);
+    // Kind-default merges (Tables 7.7/7.13).
+    EXPECT_EQ(reg.lookup("command-stream")->default_merge, "append");
+    EXPECT_EQ(reg.lookup("channel")->default_merge, "append");
+    EXPECT_EQ(reg.lookup("static")->default_merge, "replace");
+}
+
+TEST(ProviderRegistry, ProcessLayerTypesFailConstructionNamingM3c) {
+    ProviderRegistry reg = make_core_provider_registry();
+    for (const char* name : {"command", "command-stream", "system"}) {
+        try {
+            ProviderConfig config;
+            config.id = "x";
+            (void)reg.create(name, std::move(config), nlohmann::json::object());
+            FAIL() << name << " should be an M3c stub";
+        } catch (const ProviderError& e) {
+            EXPECT_NE(std::string(e.what()).find("M3c"), std::string::npos)
+                << name;
+        }
+    }
+    for (const char* name : {"http", "stream-socket"}) {
+        EXPECT_THROW(reg.create(name, [] { ProviderConfig c; c.id = "h"; return c; }(),
+                                nlohmann::json::object()),
+                     ProviderError);
+    }
+}
+
+TEST(ProviderRegistry, CodeOnlyTypesHaveNoConfigFactory) {
+    // callable: no serialized callables ever (AVUI-DAT-010); channel and
+    // combined need application objects — config wiring is M4.
+    ProviderRegistry reg = make_core_provider_registry();
+    for (const char* name : {"callable", "channel", "combined"}) {
+        EXPECT_THROW(reg.create(name, [] { ProviderConfig c; c.id = "x"; return c; }(),
+                                nlohmann::json::object()),
+                     ProviderError)
+            << name;
+    }
+}
+
+TEST(ProviderRegistry, UnknownTypeIsAValidationError) {
+    ProviderRegistry reg = make_core_provider_registry();
+    EXPECT_THROW(reg.create("bogus", [] { ProviderConfig c; c.id = "x"; return c; }(),
+                            nlohmann::json::object()),
+                 ProviderError);
+    EXPECT_FALSE(reg.is_registered("bogus"));
+}
+
+TEST(ProviderRegistry, DuplicateRegistrationFollowsTheOverrideRule) {
+    // The §6.5.1 duplicate rule applied to providers (Table 7.7).
+    ProviderRegistry reg = make_core_provider_registry();
+    ProviderRegistration dup;
+    dup.name = "static";
+    dup.origin = "plugin:mine";
+    const ProviderRegistrationResult blocked = reg.add(dup);
+    EXPECT_FALSE(blocked.ok);
+    EXPECT_NE(blocked.diagnostic.find("core"), std::string::npos);
+    EXPECT_NE(blocked.diagnostic.find("plugin:mine"), std::string::npos);
+
+    dup.override_existing = true;
+    const ProviderRegistrationResult overridden = reg.add(std::move(dup));
+    EXPECT_TRUE(overridden.ok);
+    EXPECT_EQ(reg.lookup("static")->origin, "plugin:mine");
+}
+
+TEST_F(ProvidersFixture, RegistryCreatesStaticAndTestProviders) {
+    // Provisional type-config parsing (M4 owns the real schemas).
+    ProviderRegistry reg = make_core_provider_registry();
+    ProviderConfig config = base_config("reg-static");
+    auto p = reg.create("static", std::move(config), {{"value", 7}});
+    manager.add(std::move(p));
+    auto* got = watch("reg-static");
+    manager.start("reg-static");
+    pump();
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->at(0).value, 7);
+
+    ProviderConfig tconfig = base_config("reg-test");
+    auto tp = reg.create("test", std::move(tconfig),
+                         {{"steps",
+                           nlohmann::json::array(
+                               {{{"delay_ms", 10}, {"kind", "value"}, {"value", 9}}})}});
+    manager.add(std::move(tp));
+    auto* tgot = watch("reg-test");
+    manager.start("reg-test");
+    pump();
+    EXPECT_TRUE(tgot->empty());
+    advance_to(10);
+    ASSERT_EQ(tgot->size(), 1u);
+    EXPECT_EQ(tgot->at(0).value, 9);
+}
+
+} // namespace
+} // namespace avui::data::test

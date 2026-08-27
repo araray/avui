@@ -76,6 +76,9 @@ public:
     Queue& queue() { return queue_; }
     Scope& root_scope() { return root_scope_; }
     Scheduler& scheduler() { return scheduler_; }
+    // The injected monotonic clock (AVUI-RUN-037); provider envelopes and
+    // runtime-owned events stamp from it. Added for the M3b provider layer.
+    Clock& clock() { return clock_; }
 
     // The Application's sequence domain (AVUI-RUN-033): queue messages and
     // lifecycle notifications share one total order.

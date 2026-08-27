@@ -1,0 +1,217 @@
+// Core provider types — Table 7.7 core-1.0 set (AVUI-DAT-010/011).
+//
+// Implemented here (M3b): static, callable, timer, file, channel,
+// combined, test. command/command-stream/system are registered in the
+// ProviderRegistry with factories that fail construction naming M3c; http
+// and stream-socket are optional-capability TODO stubs.
+//
+// Every type traverses the SAME lifecycle/envelope/queue path as
+// production providers (AVUI-DAT-011) — determinism comes from the
+// injected virtual clock and scripted inputs, never from a parallel mock
+// implementation.
+//
+// Backend-neutral: no terminal I/O (AVUI-BCK-005).
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include <avui/data/manager.hpp>
+#include <avui/data/provider.hpp>
+#include <avui/events/channels.hpp>
+
+namespace avui::data {
+
+// --- static (Table 7.7: pull, once; merge replace) ---
+// Fixed value from configuration or code. One-shot: the first successful
+// poll completes it (§7.1.1); it then sits READY until stopped.
+class StaticProvider final : public Provider {
+  public:
+    StaticProvider(ProviderConfig config, nlohmann::json value);
+    PollResult poll() override;
+
+  private:
+    nlohmann::json value_;
+};
+
+// --- callable (Table 7.7: pull; merge replace) ---
+// Invokes a registered, trusted std::function within the provider scope.
+// Serialized callables are NEVER accepted (the type registry factory
+// rejects config-driven construction, §7.1/AVUI-DAT-010).
+class CallableProvider final : public Provider {
+  public:
+    using Fn = std::function<PollResult()>;
+    CallableProvider(ProviderConfig config, Fn fn);
+    PollResult poll() override;
+
+  private:
+    Fn fn_;
+};
+
+// --- timer (Table 7.7: push; merge replace) ---
+// Periodic ticks from the monotonic scheduler clock (virtual time in
+// tests). Each tick emits {"tick": n, "timestamp_ms": now} (the value
+// shape is an M3b interpretation — the spec pins no timer payload).
+class TimerProvider final : public Provider {
+  public:
+    // Requires config.interval_ms (the tick period).
+    explicit TimerProvider(ProviderConfig config);
+
+  protected:
+    void on_start() override;
+    void on_stop() override;
+
+  private:
+    Scheduler::TimerId tick_timer_ = 0;
+    std::uint64_t tick_count_ = 0;
+};
+
+// --- file (Table 7.7: pull read / push tail) ---
+// Read mode: whole-file reads with a size bound (max_bytes), value = the
+// decoded content, merge replace. Tail mode: polls mtime/size on the
+// scheduler, emits appended bytes as append samples; size shrink means
+// truncation/rotation and the offset resets to 0 (the declared rotation
+// policy field is accepted; the M3b behavior is restart-from-zero).
+// Parsers/sanitization of the content are M3c (§7.4.1 pipeline).
+class FileProvider final : public Provider {
+  public:
+    enum class Mode : std::uint8_t { Read, Tail };
+
+    // Read mode: pull; interval optional (absent = one-shot read).
+    // Tail mode: push; interval_ms is the mtime/size poll period.
+    FileProvider(ProviderConfig config, std::string path, Mode mode,
+                 std::uint64_t max_bytes = kDefaultMaxBytes);
+
+    static constexpr std::uint64_t kDefaultMaxBytes = 8u * 1024u * 1024u;
+
+    const std::string& path() const { return path_; }
+    Mode file_mode() const { return file_mode_; }
+
+    PollResult poll() override; // read mode (and the tail sweep)
+
+  protected:
+    void on_start() override;
+    void on_stop() override;
+    // Tail mode registers its own sweep timer (Table 7.7 push mode).
+    bool self_scheduled() const override { return file_mode_ == Mode::Tail; }
+
+  private:
+    std::string path_;
+    Mode file_mode_;
+    std::uint64_t max_bytes_;
+    std::uint64_t tail_offset_ = 0;
+    Scheduler::TimerId tail_timer_ = 0;
+};
+
+// --- test (Table 7.7: the conformance instrument, AVUI-DAT-011) ---
+// Executes a declared script of (delay, value-or-error) steps against the
+// injected virtual clock: fixed sequences, controlled latency, and fault
+// injection. Fault kinds cover the AVUI-DAT-011 minimum: non-OK exits,
+// timeout expiry, mid-stream kill, output-limit overflow, malformed
+// records, and sustained flood.
+struct TestStep {
+    enum class Kind : std::uint8_t {
+        EmitValue,     // one good sample carrying `value`
+        EmitDegraded,  // partial-data sample (quality degraded; `malformed`)
+        EmitError,     // non-OK exit simulation (`error`, exit_code)
+        Timeout,       // timeout expiry (§7.3.2 kill-sequence outcome)
+        MidStreamKill, // partial sample then a mid-stream kill error
+        Overflow,      // output-limit overflow (truncation error, DS:DATA-011)
+        Flood,         // `count` good samples in one step (sustained overload)
+        SequenceGap,   // skip `count` envelope sequence numbers (§7.5.3)
+        Wait,          // pure delay, no sample
+    };
+
+    std::int64_t delay_ms = 0; // virtual-clock delay BEFORE the step runs
+    Kind kind = Kind::EmitValue;
+    nlohmann::json value = nullptr;
+    std::string error;
+    int exit_code = 1;         // non-OK exit for EmitError
+    std::uint64_t malformed = 0;
+    std::uint64_t count = 0;   // Flood / SequenceGap
+};
+
+class TestProvider final : public Provider {
+  public:
+    // Mode is declared per script (Table 7.7); merge is declared per
+    // instance via config.default_merge.
+    TestProvider(ProviderConfig config, std::vector<TestStep> steps,
+                 bool repeat = false);
+
+    const std::vector<TestStep>& steps() const { return steps_; }
+    bool repeat() const { return repeat_; }
+
+  protected:
+    void on_start() override;
+    void on_stop() override;
+    // The script drives delivery on its own step timers (AVUI-DAT-011).
+    bool self_scheduled() const override { return true; }
+
+  private:
+    void schedule_step(std::size_t index, std::int64_t additional_delay_ms);
+    void execute_step(std::size_t index);
+
+    std::vector<TestStep> steps_;
+    bool repeat_;
+    Scheduler::TimerId step_timer_ = 0;
+};
+
+// --- channel (Table 7.7: push; merge append) ---
+// Subscribes to the typed pub/sub channels of file 04 §5.6.9 and
+// normalizes channel records into the envelope stream (AVUI-DAT-010), so
+// typed-channel feeds never depend on the optional stream-socket provider.
+// The subscription is lifecycle-scoped to the provider scope
+// (AVUI-EVT-013): it cancels with the provider.
+class ChannelProvider final : public Provider {
+  public:
+    // `selector_text` is the combined `event-pattern @ tag-query` selector
+    // (AVUI-TAG-012); `types` may be null (query-half matching disabled).
+    ChannelProvider(ProviderConfig config, events::ChannelHub& hub,
+                    std::string selector_text,
+                    const tags::TypeRegistry* types = nullptr);
+
+  protected:
+    void on_start() override;
+
+  private:
+    events::ChannelHub* hub_;
+    std::string selector_text_;
+    const tags::TypeRegistry* types_;
+};
+
+// --- combined (Table 7.7: pull or push; merge declared per instance) ---
+// Derives a value from two or more providers under a declared
+// synchronization policy. M3b implements latest-all and latest-any; the
+// join-by-sequence-window policy requires the M3c buffer machinery and is
+// rejected at construction.
+class CombinedProvider final : public Provider {
+  public:
+    enum class SyncPolicy : std::uint8_t {
+        LatestAll, // emit once every member has produced; then per update
+        LatestAny, // emit on every member sample
+    };
+
+    CombinedProvider(ProviderConfig config, ProviderManager& manager,
+                     std::vector<std::string> member_ids, SyncPolicy policy);
+
+    const std::vector<std::string>& member_ids() const { return member_ids_; }
+    SyncPolicy policy() const { return policy_; }
+
+  protected:
+    void on_start() override;
+    void on_stop() override;
+
+  private:
+    void on_member_sample(std::size_t member_index, const Sample& sample);
+
+    ProviderManager* manager_;
+    std::vector<std::string> member_ids_;
+    SyncPolicy policy_;
+    std::vector<ProviderManager::SubscriptionId> subscriptions_;
+    std::vector<std::optional<nlohmann::json>> latest_; // per member
+    std::size_t produced_count_ = 0;
+};
+
+} // namespace avui::data

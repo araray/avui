@@ -12,8 +12,9 @@
 // ticks admitted as explicit frame inputs — this module owns no animation.
 //
 // Freshness mapping (good/stale/degraded/error, file 06 §7.6.5) arrives via
-// apply_freshness; the full provider-lifecycle mapping lands with providers
-// in M3b — TODO(AVUI-WID-009, M3b).
+// apply_freshness; the provider-side Table 7.20 mapping (including the
+// no-sample-yet → loading row and the stale_after evaluation) is owned by
+// `avui/data/freshness.hpp` (M3b, AVUI-DAT-038/039).
 //
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
@@ -58,11 +59,14 @@ inline constexpr const char* kUnavailableMarker = "(unavailable)";
 inline constexpr const char* kDeniedMarker = "(denied)";
 
 // Provider freshness values (file 06 §7.6.5); the four-state mapping to
-// presentation states is the widget-side hook of AVUI-WID-009.
+// presentation states is the widget-side hook of AVUI-WID-009. The
+// no-sample-yet row of Table 7.20 is handled provider-side
+// (avui/data/freshness.hpp, M3b) and maps onto Loading.
 enum class Freshness : std::uint8_t { Good, Stale, Degraded, Error };
 
-// Freshness → presentation mapping hook (AVUI-WID-009). The full mapping
-// with last-good retention policies is owned by providers (M3b).
+// Freshness → presentation mapping hook (AVUI-WID-009). Last-good content
+// retention is the DataWidget subclass's concern; the provider-side
+// evaluation of Table 7.20 lives in avui/data/freshness.hpp (M3b).
 PresentationState presentation_for_freshness(Freshness freshness) noexcept;
 
 // The state machine proper: transition bookkeeping + placeholder rendering.

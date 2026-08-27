@@ -60,6 +60,12 @@ add_library(avui_core
     src/widget/presentation.cpp
     src/widget/registry.cpp
     src/widget/widget_tree.cpp
+    src/data/sample.cpp
+    src/data/provider.cpp
+    src/data/manager.cpp
+    src/data/registry.cpp
+    src/data/providers.cpp
+    src/data/freshness.cpp
 )
 add_library(avui::core ALIAS avui_core)
 target_include_directories(avui_core

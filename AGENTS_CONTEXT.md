@@ -7,7 +7,9 @@ M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
 M2c layout engine + core container policies done; M2d focus/input/events/
 commands + pipeline wiring done — **M2 COMPLETE**; M3a widget base contract
-+ reactive properties + registry done; M3b–e remain).
++ reactive properties + registry done; M3b provider core done — manager,
+lifecycle FSM, sample envelope, core provider types, freshness mapping;
+M3c–e remain).
 
 ## 1. What AVUI is
 
@@ -829,13 +831,149 @@ M3a interpretation decisions (recorded by the implementing agent):
   as inert torn-down children until the parent tears down. Acceptable for
   M3a; revisit if long-lived views churn many widgets.
 
-Remaining M3 scope: M3b providers + command execution + parsers +
-backpressure (the `test` provider, freshness mapping completion,
-AVUI-WID-009 last-good retention), M3c models, M3d bindings/transforms
+Remaining M3 scope after M3a (superseded — see the M3b section below):
+M3b providers landed (manager, FSM, envelope, core types, freshness);
+still open: M3c command execution + parsers + backpressure, M3d
+models/bindings/transforms
 (cyclic computed-dependency diagnostics of AVUI-STA-006 land there),
 M3e the 8 baseline widgets + container widgets + virtualization
 (content-rect clip chains AVUI-REN-004, overlay stack AVUI-REN-013,
 focus-aware cursor resolution AVUI-REN-014 ride with it).
+
+### M3b — provider core: manager, lifecycle FSM, envelope, types, freshness (COMPLETE, 500/500 tests green)
+
+Per docs/specs/06-data-command-sources.md §7.1–7.2 + §7.6.5
+(AVUI-DAT-001…011, 038, 039). New namespace `avui::data`; headers
+`cpp/include/avui/data/`, sources `cpp/src/data/`.
+
+- `data/sample.{hpp,cpp}` — the Schema 7.1 `avui.sample/v1` envelope
+  (AVUI-DAT-009): value (nlohmann::json), monotonic `timestamp_ms`,
+  optional display-only `wall_timestamp_ms`, per-instance `sequence`,
+  `source_id` provider address (validated via core/address, must be a
+  `provider` object), quality ∈ {good, stale, degraded, error}, object
+  `metadata`. Deterministic canonical JSON (sorted keys, `$schema` like
+  Event/DisplayList) — a shared conformance artifact.
+- `data/provider.{hpp,cpp}` — the Provider abstraction: ProviderMode
+  Pull/Push, PollResult (ok/value/replace/degraded/error/exit_code/
+  duration/malformed/metadata + `no_sample` for empty successful sweeps),
+  ProviderConfig with the full Table 7.9 scheduling surface (interval,
+  interval_from, initial_delay, run_on_start, timeout [advisory until M3c],
+  jitter, retry max/backoff/base/cap, stale_after, overlap declaration,
+  coalesce), ProviderCounters, and the 8-state FSM (Tables 7.2/7.3,
+  AVUI-DAT-006): `legal_provider_transition` pins exactly the Table 7.3
+  matrix; illegal edges throw ProviderError carrying current state +
+  attempted operation. Every transition publishes ProviderStateChange
+  (address, from/to, reason code, error digest, restart count) through the
+  manager (AVUI-DAT-007). The base owns the polling engine: scheduler-only
+  acquisition (AVUI-DAT-002), run-on-start/initial-delay, from-completion
+  interval with injected-jitter stream (DS:DATA-015), exponential/fixed
+  backoff, stale_after one-shot timers, and the FAILED slow probe at
+  retry.cap (self-healing, AVUI-DAT-008). Last-good value+timestamp are
+  retained by the lifecycle and never discarded (Table 7.3 rule 2).
+  Provider-scope cleanup stops the provider with reason `scope-cancelled`
+  (cancellation distinct from failure, AVUI-DAT-003).
+- `data/manager.{hpp,cpp}` — ProviderManager: registration + avui://
+  address assignment (`avui://app/{app}/provider/{id}`), per-provider
+  ScopeKind::Provider scopes, one acquisition per provider with lane-2
+  fan-out to N subscribers (AVUI-DAT-001/004; polls counted), envelope
+  normalization (manager assigns quality/sequence/timestamp/metadata),
+  latest-value coalescing via a pending slot (a coalesced post upgrades to
+  the NEWEST envelope — the queue absorbs into the pending fn, so the fn
+  reads the slot), append streams never coalesce, post-stop deliveries
+  dropped+counted (Table 7.3 cleanup), `provider.state.changed` Events in
+  the Application seq domain with a synchronous diagnostics observer tap
+  (file-13 seam) + lane-2 state-subscriber fan-out (bindable, D01:DAT-009),
+  restart with fresh scope + restart counter, idempotent shutdown.
+- `data/registry.{hpp,cpp}` — ProviderRegistry mirroring the M3a
+  WidgetRegistry shape (Table 7.7, AVUI-DAT-010): all 12 types registered
+  with mode/kind-default-merge/applicability metadata, duplicate/override
+  rules (§6.5.1 applied to providers), provisional JSON type-config
+  factories (M4 owns the real `avui.provider/<type>.config/v1` schemas).
+  command/command-stream/system factories throw ProviderError naming M3c;
+  http/stream-socket are optional-capability TODO stubs; callable/channel/
+  combined are code-only (no serialized callables ever).
+- `data/providers.{hpp,cpp}` — the M3b core types: `static` (one-shot),
+  `callable` (registered std::function), `timer` (scheduler ticks,
+  VirtualClock-friendly, payload `{"tick","timestamp_ms"}`), `file`
+  (read: whole-file bounded reads with truncation error past max_bytes;
+  tail: mtime/size polling, bounded reads from a remembered offset,
+  size-shrink rotation reset, `no_sample` quiet sweeps; the periodic sweep
+  IS its self-healing probe), `channel` (ChannelHub subscription
+  lifecycle-scoped to the provider scope, normalizes events into the
+  envelope stream, append), `combined` (latest-all/latest-any over ≥2
+  members through the manager's fan-out; join-by-sequence-window rejected
+  pending M3c buffers), and `test` (AVUI-DAT-011: scripted (delay,
+  value-or-error) steps on the virtual clock with fault injection —
+  non-OK exits, timeouts, mid-stream kill, overflow/truncation, malformed/
+  degraded, sustained flood, sequence gaps — traversing the identical
+  lifecycle/envelope/queue path as production providers).
+- `data/freshness.{hpp,cpp}` — Table 7.20 (AVUI-DAT-038/039):
+  `evaluate_freshness` pure function (no-sample-yet → loading row;
+  good/stale/degraded/error; binding-level stale_after precedence over the
+  provider window; monotonic only), `presentation_for_evaluation` (through
+  the M3a AVUI-WID-009 hook), and `FreshnessAttachment` — the PROVISIONAL
+  provider→DataWidget wiring (TODO M3d owns real bindings): lane-2
+  state+sample subscriptions plus an attachment-owned scheduler timer that
+  re-evaluates at the effective window crossing, so a binding override
+  stales the widget while the provider stays READY.
+- Small additive change: `Application::clock()` accessor (the M0
+  Application owned the injected clock without exposing it).
+- Tests: `cpp/tests/data/` (5 suites, 60 tests): envelope round-trip/
+  determinism/validation, FSM matrix + event seq/ts + backoff/probe timing
+  under VirtualClock + scope-cancel teardown, manager fan-out/coalescing/
+  addressing, all provider types incl. temp-file read+tail+rotation and
+  channel/combined/test scripts, freshness mapping + canvas-level
+  DataWidget stale-crossing (`(stale)` marker).
+
+M3b interpretation decisions (recorded by the implementing agent):
+- **Pending-slot coalescing**: Queue lane-2 coalescing absorbs the new
+  message into the PENDING one (keeps the old fn), so latest-value delivery
+  posts a fn that reads a per-provider pending slot; coalesced posts just
+  overwrite the slot. Append streams (file tail, channel, command-stream,
+  append-declared test/combined) get CoalesceMode::None.
+- **Error samples are delivered**: failed runs emit an envelope with
+  quality error + digest/exit_code metadata (Table 7.5/§7.6.5 Error row
+  consumes it), in addition to driving the FSM.
+- **Probe path**: each FAILED probe goes FAILED→DEGRADED (`probe`) then
+  poll; success → `recovery`/`probe-success`, failure → DEGRADED→FAILED
+  (consecutive count stays ≥ max). Probes are pull-mode; push providers
+  self-heal through their own periodic sweep/subscription (documented per
+  type).
+- **`no_sample` PollResult**: a successful-but-empty acquisition (tail
+  sweep with no new bytes) counts as source contact (recovers
+  DEGRADED/FAILED) but delivers no envelope and touches no last-good.
+- **Stale timer**: one-shot at last_good + stale_after, re-armed per good
+  sample; READY→STALE only when still stale at firing (guard: last-good
+  exists; a never-produced provider never stales, §7.6.5).
+- **Event payload spelling**: `provider.state.changed` payload uses
+  lowercase state spellings (created/ready/…) while `to_string` keeps
+  uppercase spec spellings (matching AppState); reason codes are the
+  `provider_reason::*` constants.
+- **Timer provider payload** (`{"tick","timestamp_ms"}`) and channel
+  record shape (event type/payload/seq/ts_ms/source) are M3b choices — the
+  spec pins neither.
+- **STOPPING/STOPPED freshness**: with last-good, staleness still
+  evaluates ("data frozen, presentation unchanged" = keep showing the
+  retained data, stale marking included); without, loading.
+- **system provider stubbed**: Table 7.7 lists it core-1.0, but the draft
+  spec pins no platform counter surface; the registry entry fails
+  construction naming M3c (recorded deviation).
+- **Manager observer lifetime**: shutdown() emits final stop transitions
+  synchronously through the state observer — observers/subscribers must
+  outlive the manager (application-level diagnostics does).
+- Torn-down provider scopes stay as inert root-scope children (the M0
+  Scope has no remove-child; same caveat as M3a widget scopes).
+
+Remaining M3 scope: **M3c** command/process execution (argv/cmd/shell
+forms, process-tree supervision, §7.3.4 timeout enforcement, overlap
+policies of Table 7.10 with counters, sandbox hooks), parsers (Table 7.12,
+reusing text/sanitize), bounded buffers/backpressure (§7.5, record
+identity, gap detection consuming envelope sequences); **M3d** models
+(Table 7.18), bindings (Schema 7.2, replacing the provisional
+FreshnessAttachment), safe transforms (§7.6.3), binding error policies
+(§7.6.4); **M3e** the 8 baseline widgets. Also staged: `system` provider
+surface, merge-policy consumption of PollResult::replace (bindings),
+file-13 counter flush, AVUI-DAT-040 secret redaction in metadata.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -851,8 +989,10 @@ focus-aware cursor resolution AVUI-REN-014 ride with it).
   normalization, command system + keymaps, event routing, pub/sub channels,
   and pipeline wiring of the style/layout engines (M2d).
 - **M3** (current): widget base contract + reactive properties + widget
-  registry (M3a done); remaining: M3b providers + command execution +
-  parsers + backpressure, M3c models, M3d bindings/transforms, M3e the 8
+  registry (M3a done); provider core (M3b done): provider manager,
+  lifecycle FSM, sample envelope, core provider types, freshness mapping;
+  remaining: M3c command execution + parsers + backpressure, M3d
+  models/bindings/transforms, M3e the 8
   baseline widgets + container widgets + virtualization. Inherits the M2d
   hooks: overlay stack (AVUI-REN-013), focus-aware cursor resolution
   (AVUI-REN-014), content-rect clip chains (AVUI-REN-004).
