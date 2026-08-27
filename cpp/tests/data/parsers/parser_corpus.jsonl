@@ -1,0 +1,41 @@
+{"name": "raw: one record per line", "parser": "raw", "input": "alpha\nbeta\n", "records": [{"line": "alpha"}, {"line": "beta"}], "skipped": 0, "malformed": 0}
+{"name": "raw: unterminated tail line flushes", "parser": "raw", "input": "alpha\nbeta", "records": [{"line": "alpha"}, {"line": "beta"}], "skipped": 0, "malformed": 0}
+{"name": "raw: CRLF tolerated", "parser": "raw", "input": "a\r\nb\r\n", "records": [{"line": "a"}, {"line": "b"}], "skipped": 0, "malformed": 0}
+{"name": "lines: strip + skip_empty", "parser": "lines", "options": {"strip": true, "skip_empty": true}, "input": "  a  \n\n b \n", "records": [{"line": "a"}, {"line": "b"}], "skipped": 1, "malformed": 0}
+{"name": "lines: skip_pattern (bounded regex)", "parser": "lines", "options": {"skip_pattern": "^#"}, "input": "# comment\nx\n", "records": [{"line": "x"}], "skipped": 1, "malformed": 0}
+{"name": "columns: names with default maxsplit len(names)-1 (DS:DATA-020)", "parser": "columns", "options": {"names": ["pid", "comm"]}, "input": "1234 systemd\n5678 chrome --type=gpu\n", "records": [{"pid": "1234", "comm": "systemd"}, {"pid": "5678", "comm": "chrome --type=gpu"}], "skipped": 0, "malformed": 0, "short_rows": 0}
+{"name": "columns: short row padded with nulls (counted)", "parser": "columns", "options": {"names": ["a", "b", "c"]}, "input": "1 2\n", "records": [{"a": "1", "b": "2", "c": null}], "skipped": 0, "malformed": 0, "short_rows": 1}
+{"name": "columns: short row skipped per declaration (counted)", "parser": "columns", "options": {"names": ["a", "b", "c"], "short_rows": "skip"}, "input": "1 2\n", "records": [], "skipped": 1, "malformed": 0, "short_rows": 1}
+{"name": "columns: positional fields", "parser": "columns", "input": "a b c\n", "records": [{"c0": "a", "c1": "b", "c2": "c"}], "skipped": 0, "malformed": 0}
+{"name": "columns: header row supplies names", "parser": "columns", "options": {"header": true}, "input": "name age\nann 30\n", "records": [{"name": "ann", "age": "30"}], "skipped": 0, "malformed": 0}
+{"name": "columns: literal separator", "parser": "columns", "options": {"sep": ":"}, "input": "a:b:c\n", "records": [{"c0": "a", "c1": "b", "c2": "c"}], "skipped": 0, "malformed": 0}
+{"name": "csv: header row", "parser": "csv", "options": {"header": true}, "input": "a,b\n1,2\n", "records": [{"a": "1", "b": "2"}], "skipped": 0, "malformed": 0}
+{"name": "csv: quoted field with delimiter (RFC 4180)", "parser": "csv", "input": "x,\"y,z\"\n", "records": [{"c0": "x", "c1": "y,z"}], "skipped": 0, "malformed": 0}
+{"name": "csv: doubled quote escape", "parser": "csv", "input": "\"a\"\"b\",c\n", "records": [{"c0": "a\"b", "c1": "c"}], "skipped": 0, "malformed": 0}
+{"name": "csv: quoted field spanning physical lines", "parser": "csv", "input": "\"line1\nline2\",b\n", "records": [{"c0": "line1\nline2", "c1": "b"}], "skipped": 0, "malformed": 0}
+{"name": "csv: column-count mismatch yields _error record", "parser": "csv", "options": {"header": true}, "input": "a,b\n1,2,3\n", "records": [{"_error": true}], "skipped": 0, "malformed": 1}
+{"name": "csv: unterminated quote yields _error record", "parser": "csv", "input": "\"abc\n", "records": [{"_error": true}], "skipped": 0, "malformed": 1}
+{"name": "tsv: tab delimiter", "parser": "tsv", "input": "a\tb\n", "records": [{"c0": "a", "c1": "b"}], "skipped": 0, "malformed": 0}
+{"name": "json: array option extracts elements", "parser": "json", "options": {"array": true}, "input": "[{\"x\": 1}, {\"x\": 2}]", "records": [{"x": 1}, {"x": 2}], "skipped": 0, "malformed": 0}
+{"name": "json: JSON-pointer path extraction", "parser": "json", "options": {"path": "/items"}, "input": "{\"items\": [{\"a\": 1}]}", "records": [{"a": 1}], "skipped": 0, "malformed": 0}
+{"name": "json: dotted path extraction", "parser": "json", "options": {"path": "data.rows"}, "input": "{\"data\": {\"rows\": [{\"r\": 1}, {\"r\": 2}]}}", "records": [{"r": 1}, {"r": 2}], "skipped": 0, "malformed": 0}
+{"name": "json: undecodable document is one run-level error", "parser": "json", "input": "{nope", "records": [], "skipped": 0, "malformed": 1, "run_error": true}
+{"name": "json: scalar wraps as value record", "parser": "json", "input": "42", "records": [{"value": 42}], "skipped": 0, "malformed": 0}
+{"name": "jsonl: one record per line", "parser": "jsonl", "input": "{\"a\": 1}\n{\"a\": 2}\n", "records": [{"a": 1}, {"a": 2}], "skipped": 0, "malformed": 0}
+{"name": "jsonl: non-strict bad line becomes counted _error record", "parser": "jsonl", "input": "{\"a\": 1}\nbad\n{\"a\": 2}\n", "records": [{"a": 1}, {"_error": true}, {"a": 2}], "skipped": 0, "malformed": 1}
+{"name": "jsonl: strict bad line is a run-level error", "parser": "jsonl", "options": {"strict": true}, "input": "{\"a\": 1}\nbad\n{\"a\": 2}\n", "records": [{"a": 1}], "skipped": 0, "malformed": 1, "run_error": true}
+{"name": "jsonl: scalar wraps as value record", "parser": "jsonl", "input": "5\n", "records": [{"value": 5}], "skipped": 0, "malformed": 0}
+{"name": "jsonl: keep_raw retains the original line", "parser": "jsonl", "keep_raw": true, "input": "{\"a\": 1}\n", "records": [{"a": 1, "_raw": "{\"a\": 1}"}], "skipped": 0, "malformed": 0}
+{"name": "regex: named groups map to fields", "parser": "regex", "options": {"pattern": "(?P<user>\\w+)@(?P<host>[\\w.]+)"}, "input": "alice@example.com\n", "records": [{"user": "alice", "host": "example.com"}], "skipped": 0, "malformed": 0}
+{"name": "regex: on_nomatch skip (counted)", "parser": "regex", "options": {"pattern": "ERR (?P<msg>.*)"}, "input": "ok\nERR boom\n", "records": [{"msg": "boom"}], "skipped": 1, "malformed": 0}
+{"name": "regex: on_nomatch raw passthrough record", "parser": "regex", "options": {"pattern": "ERR (?P<msg>.*)", "on_nomatch": "raw"}, "input": "ok\nERR boom\n", "records": [{"line": "ok"}, {"msg": "boom"}], "skipped": 0, "malformed": 0}
+{"name": "regex: on_nomatch error record", "parser": "regex", "options": {"pattern": "ERR (?P<msg>.*)", "on_nomatch": "error"}, "input": "ok\nERR boom\n", "records": [{"_error": true}, {"msg": "boom"}], "skipped": 0, "malformed": 1}
+{"name": "regex: no named groups yields match field", "parser": "regex", "options": {"pattern": "\\d+"}, "input": "abc123\n", "records": [{"match": "123"}], "skipped": 0, "malformed": 0}
+{"name": "regex: catastrophic backtracking is cut off (budget)", "parser": "regex", "options": {"pattern": "(a+)+$"}, "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!\n", "records": [], "skipped": 0, "malformed": 0, "run_error": true}
+{"name": "kv: one pair per line", "parser": "kv", "input": "a=1\nb=2\n", "records": [{"a": "1"}, {"b": "2"}], "skipped": 0, "malformed": 0}
+{"name": "kv: pair_sep splits several pairs per line", "parser": "kv", "options": {"pair_sep": " "}, "input": "a=1 b=2\n", "records": [{"a": "1", "b": "2"}], "skipped": 0, "malformed": 0}
+{"name": "kv: pair without sep skipped and counted", "parser": "kv", "input": "good=1\nbad\n", "records": [{"good": "1"}], "skipped": 1, "malformed": 0}
+{"name": "kv: unquote strips surrounding quotes", "parser": "kv", "options": {"unquote": true}, "input": "a=\"x y\"\n", "records": [{"a": "x y"}], "skipped": 0, "malformed": 0}
+{"name": "proc meminfo: typed mapping", "parser": "proc", "options": {"format": "meminfo"}, "input": "MemTotal:       16384000 kB\n", "records": [{"name": "MemTotal", "value": 16384000, "unit": "kB"}], "skipped": 0, "malformed": 0}
+{"name": "proc meminfo: format violation yields _error record", "parser": "proc", "options": {"format": "meminfo"}, "input": "garbage line\n", "records": [{"_error": true}], "skipped": 0, "malformed": 1}
+{"name": "proc stat: comm with spaces and parens", "parser": "proc", "options": {"format": "stat"}, "input": "1234 (chrome --type) S 1 2\n", "records": [{"pid": 1234, "comm": "chrome --type", "state": "S", "ppid": 1}], "skipped": 0, "malformed": 0}

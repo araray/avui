@@ -337,10 +337,23 @@ class Provider {
     // the flag is cleared.
     std::weak_ptr<bool> alive_token() const { return alive_; }
 
+    // Access to the base's poll timer slot for async engines (M3c): the
+    // command providers schedule their own run timers through the same slot
+    // so stop()/cancel_timers() cover them.
+    Scheduler::TimerId& poll_timer_slot() { return poll_timer_; }
+
     // FSM transition primitive: validates against Table 7.3, updates state,
     // publishes the change. Throws ProviderError on an illegal edge.
     void transition(ProviderState to, std::string reason,
                     std::string error_digest = "");
+
+    // Scheduling helpers shared with the async acquisition engines (M3c
+    // command providers re-implement the polling loop around off-thread
+    // execution; the math is identical): jittered interval
+    // (interval × (1 + U(−j, +j)), DS:DATA-015) and retry backoff
+    // (exponential base × 2ⁿ clamped at cap, or fixed; Table 7.9).
+    std::int64_t jittered_interval_ms() const;
+    std::int64_t backoff_delay_ms() const;
 
   private:
     // Polling engine (Table 7.9; pull mode only): run_on_start /
@@ -351,8 +364,6 @@ class Provider {
     void schedule_retry_or_probe();
     void execute_poll();
     void arm_stale_timer();
-    std::int64_t jittered_interval_ms() const;
-    std::int64_t backoff_delay_ms() const;
     // Shared outcome bookkeeping for pull polls and push deliveries.
     void handle_outcome(const PollResult& result);
     void cancel_timers();

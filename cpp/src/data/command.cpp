@@ -1,0 +1,859 @@
+// Command/command-stream/system provider implementation — file 06 §7.3,
+// Table 7.7 (AVUI-DAT-012…020).
+#include <avui/data/command.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <sstream>
+#include <utility>
+
+namespace avui::data {
+
+nlohmann::json OverlapCounters::to_json() const {
+    return nlohmann::json{{"skipped", skipped},
+                          {"queued", queued},
+                          {"collapsed", collapsed},
+                          {"killed_overlap", killed_overlap},
+                          {"rebinding_cancels", rebinding_cancels},
+                          {"parallel_active", parallel_active},
+                          {"executor_rejected", executor_rejected}};
+}
+
+namespace {
+
+// The shared default process executor (AVUI-RUN-040): one bounded pool per
+// process, min(32, 2×CPUs) workers, bounded submission queue.
+std::shared_ptr<ThreadExecutor> default_process_executor() {
+    static std::weak_ptr<ThreadExecutor> weak;
+    std::shared_ptr<ThreadExecutor> shared = weak.lock();
+    if (!shared) {
+        shared = std::make_shared<ThreadExecutor>();
+        weak = shared;
+    }
+    return shared;
+}
+
+// Find {params.name} slots in one argv element; returns the substituted
+// element. False + error when a slot has no bound value (§7.3.3 rule 3:
+// the runtime never guesses an empty-string substitution).
+bool substitute_slots(const std::string& element,
+                      const std::map<std::string, std::string>& params,
+                      std::string& out, std::string& error) {
+    out.clear();
+    std::size_t pos = 0;
+    for (;;) {
+        const std::size_t open = element.find("{params.", pos);
+        if (open == std::string::npos) {
+            out += element.substr(pos);
+            return true;
+        }
+        const std::size_t close = element.find('}', open);
+        if (close == std::string::npos) {
+            error = "unterminated '{params.' slot in argv element";
+            return false;
+        }
+        const std::string name =
+            element.substr(open + 8, close - open - 8);
+        const auto it = params.find(name);
+        if (it == params.end()) {
+            error = "missing value for parameter '" + name +
+                    "' (no implicit empty-string substitution, "
+                    "AVUI-DAT-016)";
+            return false;
+        }
+        out += element.substr(pos, open - pos);
+        out += it->second; // exactly one argv element; never re-tokenized
+        pos = close + 1;
+    }
+}
+
+// Resolve a CommandSpec (with {params.name} slots) into an ExecSpec.
+// False + `error` when a declared slot has no value (AVUI-DAT-016: never an
+// implicit empty-string substitution).
+bool resolve_exec_spec(const CommandSpec& spec,
+                       const std::map<std::string, std::string>& params,
+                       std::int64_t timeout_ms, ExecSpec& out,
+                       std::string& error) {
+    out = ExecSpec{};
+    out.shell = spec.shell;
+    out.cwd = spec.cwd;
+    out.env = spec.env;
+    out.env_clear = spec.env_clear;
+    out.max_output = spec.max_output;
+    out.stderr_mode = spec.stderr_mode;
+    out.ok_exit_codes = spec.ok_exit_codes;
+    out.timeout_ms = timeout_ms;
+    out.kill_signal = spec.kill_signal;
+    out.kill_grace_ms = spec.kill_grace_ms;
+
+    if (spec.shell) {
+        // The trusted escape hatch: bound values are shlex-quoted into the
+        // command line and the result is flagged in diagnostics (§7.3.3
+        // rule 2).
+        std::string resolved;
+        std::map<std::string, std::string> quoted;
+        for (const auto& [name, value] : params) {
+            quoted[name] = shlex_quote(value);
+        }
+        if (!substitute_slots(spec.shell_command, quoted, resolved, error)) {
+            return false;
+        }
+        out.shell_command = std::move(resolved);
+        out.shell_quoted = !params.empty();
+        return true;
+    }
+    out.argv.reserve(spec.argv.size());
+    for (const std::string& element : spec.argv) {
+        std::string resolved;
+        if (!substitute_slots(element, params, resolved, error)) {
+            return false;
+        }
+        out.argv.push_back(std::move(resolved));
+    }
+    return true;
+}
+
+} // namespace
+
+// --- CommandProvider ---
+
+CommandProvider::CommandProvider(ProviderConfig config, CommandSpec spec,
+                                 std::shared_ptr<ThreadExecutor> executor,
+                                 ExecFn fn,
+                                 SandboxHookRegistry* sandbox_hooks,
+                                 ShellWarningSink shell_warning)
+    : Provider(std::move(config)),
+      spec_(std::move(spec)),
+      executor_(std::move(executor)),
+      fn_(std::move(fn)),
+      sandbox_hooks_(sandbox_hooks),
+      redactor_(spec_.redaction) {
+    const auto reject = [this](const std::string& what) {
+        throw ProviderError("CREATED", "configure (" + what + ")", id());
+    };
+    if (spec_.shell) {
+        if (spec_.shell_command.empty()) {
+            reject("shell: true requires a command string");
+        }
+    } else if (spec_.argv.empty()) {
+        reject("command requires argv or cmd");
+    }
+    if (spec_.sandbox_hook.empty() == false && sandbox_hooks_ != nullptr &&
+        !sandbox_hooks_->has(spec_.sandbox_hook)) {
+        // Declaration validation (AVUI-DAT-020): the hook must be
+        // registered; unknown hook names are rejected at configure time.
+        reject("sandbox hook '" + spec_.sandbox_hook + "' is not registered");
+    }
+    if (this->config().overlap == OverlapPolicy::Parallel &&
+        !spec_.max_parallel.has_value()) {
+        // Table 7.10: parallel REQUIRES an explicit cap declaration.
+        reject("overlap parallel requires an explicit max_parallel cap");
+    }
+    if (spec_.shell && shell_warning) {
+        // AVUI-CFG-002 warning half: a shell: true declaration produces a
+        // startup warning naming the provider. (Validation-time rejection
+        // under --no-shell / non-owner-writable documents is M4 loader
+        // scope.)
+        shell_warning(id());
+    }
+    mutable_config().mode = ProviderMode::Pull;
+    mutable_config().coalesce = CoalesceMode::LatestValue;
+    mutable_config().default_merge = "replace";
+    if (!executor_) {
+        executor_ = default_process_executor();
+    }
+    if (!fn_) {
+        fn_ = [](const ExecSpec& s, std::shared_ptr<ProcessCancellation> c,
+                 const OutputChunkSink& sink) {
+            return run_process(s, std::move(c), sink, {});
+        };
+    }
+    // Declaration-time validation of the parser spec (AVUI-DAT-021).
+    (void)RecordParser::create(spec_.parser);
+}
+
+void CommandProvider::set_param(std::string name, std::string value) {
+    params_[std::move(name)] = std::move(value);
+    if (!ctx()) {
+        return; // not started: the next run picks the value up
+    }
+    // §7.3.3 rule 3: rebinding cancels any in-flight run through the
+    // provider scope's cancellation (the §7.3.2 grace sequence) and
+    // schedules an immediate rerun with the updated argv.
+    if (in_flight_ > 0) {
+        ++overlap_.rebinding_cancels;
+        for (auto& [run_id, run] : runs_) {
+            (void)run_id;
+            run.cancel->request();
+        }
+    }
+    Scheduler::TimerId& slot = poll_timer_slot();
+    if (slot != 0) {
+        scheduler().cancel(slot);
+    }
+    std::weak_ptr<bool> alive = alive_token();
+    slot = scheduler().call_later(0, [this, alive = std::move(alive)] {
+        auto keep = alive.lock();
+        if (!keep || !*keep) {
+            return;
+        }
+        // The cancelled runs are doomed; start immediately regardless of
+        // the overlap policy (rebind semantics override it, AVUI-DAT-016).
+        if (state() == ProviderState::READY || state() == ProviderState::STALE ||
+            state() == ProviderState::DEGRADED) {
+            start_run();
+        }
+    });
+}
+
+void CommandProvider::on_start() {
+    // Table 7.9: run_on_start runs immediately at READY, independent of
+    // initial_delay; a one-shot provider (no interval) runs at most once.
+    const std::int64_t delay =
+        config().run_on_start ? 0 : config().initial_delay_ms;
+    std::weak_ptr<bool> alive = alive_token();
+    poll_timer_slot() = scheduler().call_later(
+        delay, [this, alive = std::move(alive)] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                run_due();
+            }
+        });
+}
+
+void CommandProvider::on_stop() {
+    // Cancellation, not failure (AVUI-RUN-036): in-flight trees get the
+    // §7.3.2 grace sequence via the cancellation token.
+    for (auto& [run_id, run] : runs_) {
+        (void)run_id;
+        run.cancel->request();
+    }
+}
+
+void CommandProvider::run_due() {
+    poll_timer_slot() = 0;
+    if (state() == ProviderState::FAILED) {
+        // A firing under FAILED IS the slow-probe attempt (Table 7.3).
+        note_probe_entered();
+    }
+    if (state() != ProviderState::READY && state() != ProviderState::STALE &&
+        state() != ProviderState::DEGRADED) {
+        return;
+    }
+    arm_periodic_from_start();
+    if (in_flight_ > 0) {
+        // The overlap policy of Table 7.10 (AVUI-DAT-019); every decision
+        // is counted.
+        switch (config().overlap) {
+        case OverlapPolicy::Skip:
+            ++overlap_.skipped;
+            return;
+        case OverlapPolicy::Queue:
+            if (queued_run_) {
+                ++overlap_.collapsed; // depth at most one
+            } else {
+                queued_run_ = true;
+                ++overlap_.queued;
+            }
+            return;
+        case OverlapPolicy::Parallel:
+            if (in_flight_ >= *spec_.max_parallel) {
+                ++overlap_.skipped; // over-cap arrivals are treated as skip
+                return;
+            }
+            break;
+        case OverlapPolicy::Kill:
+            for (auto& [run_id, run] : runs_) {
+                (void)run_id;
+                run.cancel->request();
+                ++overlap_.killed_overlap;
+            }
+            break;
+        }
+    }
+    start_run();
+}
+
+bool CommandProvider::build_exec_spec(ExecSpec& out, std::string& error) const {
+    return resolve_exec_spec(spec_, params_, config().timeout_ms, out, error);
+}
+
+void CommandProvider::start_run() {
+    ExecSpec exec;
+    std::string error;
+    const std::string id_copy = id();
+    if (!build_exec_spec(exec, error)) {
+        // A missing/type-invalid parameter is a binding-level run error
+        // (§7.3.3 rule 3 / §7.6.4), surfaced as a run failure.
+        PollResult failure = PollResult::failure(redactor_.redact_text(error));
+        failure.metadata["param_error"] = true;
+        deliver(std::move(failure));
+        schedule_after_run(false);
+        return;
+    }
+    if (!spec_.sandbox_hook.empty() && sandbox_hooks_ != nullptr) {
+        // §7.3.6 (AVUI-DAT-020): the hook receives the resolved argv/env/
+        // cwd and produces the actual command line; hook failure classifies
+        // as a spawn failure. Recorded in diagnostics via metadata.
+        std::string hook_error;
+        if (!sandbox_hooks_->apply(spec_.sandbox_hook, exec, hook_error)) {
+            PollResult failure = PollResult::failure(
+                "spawn-failed (sandbox hook '" + spec_.sandbox_hook +
+                "'): " + redactor_.redact_text(hook_error));
+            failure.metadata["sandbox_hook"] = spec_.sandbox_hook;
+            deliver(std::move(failure));
+            schedule_after_run(false);
+            return;
+        }
+    }
+
+    const std::uint64_t run_id = next_run_id_++;
+    RunState run{std::make_shared<ProcessCancellation>()};
+    auto cancel = run.cancel;
+    runs_.emplace(run_id, std::move(run));
+    ++in_flight_;
+    overlap_.parallel_active = in_flight_;
+
+    // Parse + redact on the WORKER (CPU off the UI-writer context,
+    // AVUI-DAT-036 spirit); only the envelope crosses to lane 2.
+    const ParserSpec parser_spec = spec_.parser;
+    const RedactionPolicy redaction = spec_.redaction;
+    const bool shell = exec.shell;
+    const bool shell_quoted = exec.shell_quoted;
+    const std::string sandbox_hook = spec_.sandbox_hook;
+    std::vector<int> ok_codes = exec.ok_exit_codes;
+    std::weak_ptr<bool> alive = alive_token();
+    Queue* queue = ctx()->queue;
+    ExecFn fn = fn_;
+
+    const bool submitted = executor_->try_submit(
+        [exec = std::move(exec), cancel, fn = std::move(fn), parser_spec,
+         redaction, shell, shell_quoted, sandbox_hook, queue,
+         ok_codes = std::move(ok_codes), alive = std::move(alive), this,
+         run_id]() mutable {
+            ExecResult result = fn(exec, cancel, {});
+            // §7.4.1: sanitize → parse (AVUI-DAT-021/023).
+            std::string sanitized = sanitize_for_parsing(result.stdout_bytes);
+            result.stdout_bytes.clear();
+            auto parser = RecordParser::create(parser_spec);
+            parser->feed(sanitized);
+            ParseOutcome parsed = parser->finish();
+
+            PollResult out;
+            out.duration_ms = result.duration_ms;
+            out.malformed = parsed.malformed;
+            out.metadata["records"] = parsed.records.size();
+            if (parsed.skipped > 0) {
+                out.metadata["skipped"] = parsed.skipped;
+            }
+            if (shell) {
+                out.metadata["shell"] = true; // the escape hatch is flagged
+                if (shell_quoted) {
+                    out.metadata["shell_quoted"] = true; // §7.3.3 rule 2
+                }
+            }
+            if (!sandbox_hook.empty()) {
+                out.metadata["sandbox_hook"] = sandbox_hook; // AVUI-DAT-020
+            }
+            if (result.outcome == ExecOutcome::Exited) {
+                out.exit_code = result.exit_code;
+            }
+            Redactor redactor(redaction);
+            const bool exited_ok =
+                result.outcome == ExecOutcome::Exited &&
+                std::find(ok_codes.begin(), ok_codes.end(),
+                          result.exit_code) != ok_codes.end();
+            if (exited_ok && !parsed.run_error) {
+                out.ok = true;
+                out.value = std::move(parsed.records);
+            } else {
+                // Structured error record (DS:DATA-016): exit code/signal,
+                // first 2 KiB of stderr (REDACTED before recording,
+                // AVUI-DAT-040), duration; the provider address is attached
+                // by the manager envelope.
+                out.ok = false;
+                out.metadata["outcome"] = to_string(result.outcome);
+                if (result.term_signal != 0) {
+                    out.metadata["signal"] = result.term_signal;
+                }
+                if (result.outcome == ExecOutcome::Truncated) {
+                    out.metadata["truncated"] = true;
+                }
+                if (!result.stderr_head.empty()) {
+                    out.metadata["stderr_head"] =
+                        redactor.redact_text(result.stderr_head);
+                }
+                out.error = parsed.run_error
+                                ? redactor.redact_text(parsed.error)
+                                : redactor.redact_text(
+                                      result.error.empty()
+                                          ? std::string("exit ") +
+                                                std::to_string(result.exit_code)
+                                          : result.error);
+            }
+            queue->post(Message{
+                [alive = std::move(alive), this, run_id, out = std::move(out),
+                 cancelled =
+                     result.outcome == ExecOutcome::Cancelled]() mutable {
+                    auto keep = alive.lock();
+                    if (!keep || !*keep) {
+                        return;
+                    }
+                    on_run_complete(run_id, std::move(out), cancelled);
+                },
+                Lane::Provider, "", false, 0});
+        });
+    if (!submitted) {
+        // Bounded-executor overflow (AVUI-RUN-040): skip + count, surface
+        // as a run failure.
+        ++overlap_.executor_rejected;
+        runs_.erase(run_id);
+        --in_flight_;
+        overlap_.parallel_active = in_flight_;
+        PollResult failure =
+            PollResult::failure("executor submission queue full "
+                                "(AVUI-RUN-040 bounded skip)");
+        deliver(std::move(failure));
+        schedule_after_run(false);
+    }
+}
+
+void CommandProvider::on_run_complete(std::uint64_t run_id, PollResult result,
+                                      bool cancelled) {
+    runs_.erase(run_id);
+    if (in_flight_ > 0) {
+        --in_flight_;
+    }
+    overlap_.parallel_active = in_flight_;
+    if (state() == ProviderState::STOPPING ||
+        state() == ProviderState::STOPPED) {
+        return; // Table 7.3 cleanup: post-stop deliveries dropped
+    }
+    if (cancelled) {
+        // Cancellation, not failure (AVUI-RUN-036 / Table 7.10 kill): no
+        // failure accounting, last-good stays frozen; the successor run is
+        // already scheduled by the policy path that cancelled this one.
+        return;
+    }
+    const bool ok = result.ok;
+    deliver(std::move(result));
+    schedule_after_run(ok);
+}
+
+void CommandProvider::arm_periodic_from_start() {
+    if (!config().interval_from_start || !config().interval_ms.has_value()) {
+        return; // from-completion: the next run is scheduled after this one
+    }
+    Scheduler::TimerId& slot = poll_timer_slot();
+    if (slot != 0) {
+        scheduler().cancel(slot);
+    }
+    std::weak_ptr<bool> alive = alive_token();
+    slot = scheduler().call_later(
+        jittered_interval_ms(), [this, alive = std::move(alive)] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                run_due();
+            }
+        });
+}
+
+void CommandProvider::schedule_after_run(bool ok) {
+    // The queued-drain and backoff paths replace any armed periodic timer.
+    const auto cancel_armed = [this] {
+        Scheduler::TimerId& slot = poll_timer_slot();
+        if (slot != 0) {
+            scheduler().cancel(slot);
+            slot = 0;
+        }
+    };
+    if (queued_run_) {
+        queued_run_ = false;
+        cancel_armed();
+        std::weak_ptr<bool> alive = alive_token();
+        poll_timer_slot() = scheduler().call_later(
+            0, [this, alive = std::move(alive)] {
+                if (auto keep = alive.lock(); keep && *keep) {
+                    run_due();
+                }
+            });
+        return;
+    }
+    if (!config().interval_ms.has_value() && state() != ProviderState::FAILED &&
+        state() != ProviderState::DEGRADED) {
+        return; // one-shot provider (§7.1.1)
+    }
+    std::int64_t delay;
+    if (state() == ProviderState::FAILED) {
+        delay = config().retry.cap_ms; // slow probe (AVUI-DAT-008)
+        cancel_armed();
+    } else if (!ok) {
+        delay = backoff_delay_ms();
+        cancel_armed();
+    } else {
+        if (config().interval_from_start) {
+            return; // the periodic timer was armed at run start (Table 7.9)
+        }
+        // From-completion by default (Table 7.9, DS:DATA-014).
+        delay = jittered_interval_ms();
+    }
+    std::weak_ptr<bool> alive = alive_token();
+    poll_timer_slot() = scheduler().call_later(
+        delay, [this, alive = std::move(alive)] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                run_due();
+            }
+        });
+}
+
+// --- CommandStreamProvider ---
+
+namespace {
+
+std::int64_t steady_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+} // namespace
+
+CommandStreamProvider::CommandStreamProvider(
+    ProviderConfig config, CommandSpec spec,
+    std::shared_ptr<ThreadExecutor> executor, ExecFn fn,
+    std::size_t buffer_capacity, EvictionPolicy eviction)
+    : Provider(std::move(config)),
+      spec_(std::move(spec)),
+      executor_(std::move(executor)),
+      fn_(std::move(fn)),
+      stream_(std::make_shared<StreamShared>(buffer_capacity, eviction)),
+      redactor_(spec_.redaction) {
+    const auto reject = [this](const std::string& what) {
+        throw ProviderError("CREATED", "configure (" + what + ")", id());
+    };
+    if (spec_.shell) {
+        if (spec_.shell_command.empty()) {
+            reject("shell: true requires a command string");
+        }
+    } else if (spec_.argv.empty()) {
+        reject("command-stream requires argv or cmd");
+    }
+    mutable_config().mode = ProviderMode::Push;
+    // Append streams NEVER coalesce (Table 7.9: records would be lost).
+    mutable_config().coalesce = CoalesceMode::None;
+    mutable_config().default_merge = "append";
+    if (!executor_) {
+        executor_ = default_process_executor();
+    }
+    if (!fn_) {
+        fn_ = [](const ExecSpec& s, std::shared_ptr<ProcessCancellation> c,
+                 const OutputChunkSink& sink) {
+            return run_process(s, std::move(c), sink, {});
+        };
+    }
+    (void)RecordParser::create(spec_.parser); // declaration-time validation
+}
+
+void CommandStreamProvider::on_start() {
+    spawn();
+}
+
+void CommandStreamProvider::on_stop() {
+    // Cancellation, not failure (AVUI-RUN-036): grace sequence via the
+    // cancellation token; wake a worker paused by block-policy backpressure.
+    stream_->cancel->request();
+    stream_->cv.notify_all();
+    stream_->streaming = false;
+}
+
+void CommandStreamProvider::spawn() {
+    ExecSpec exec;
+    std::string error;
+    static const std::map<std::string, std::string> kNoParams;
+    if (!resolve_exec_spec(spec_, kNoParams, config().timeout_ms, exec,
+                           error)) {
+        deliver(PollResult::failure(redactor_.redact_text(error)));
+        schedule_restart();
+        return;
+    }
+    stream_->cancel = std::make_shared<ProcessCancellation>();
+    stream_->streaming = true;
+
+    const ParserSpec parser_spec = spec_.parser;
+    const std::shared_ptr<StreamShared> shared = stream_;
+    std::weak_ptr<bool> alive = alive_token();
+    Queue* queue = ctx()->queue;
+    ExecFn fn = fn_;
+
+    const bool submitted = executor_->try_submit(
+        [exec = std::move(exec), shared, queue, alive = std::move(alive),
+         this, parser_spec, fn = std::move(fn)]() mutable {
+            auto parser = RecordParser::create(parser_spec);
+            // Stage-1 batching state (Table 7.16: 512 lines / 50 ms).
+            std::uint64_t batch_lines = 0;
+            std::int64_t batch_start = steady_ms();
+            std::uint64_t counted_malformed = 0;
+
+            const auto ingest = [&](nlohmann::json& rec) {
+                // The §7.5.1 bounded buffer; the block policy applies
+                // backpressure to the SOURCE: the reader pauses (the pipe
+                // fills and the child blocks in write) until the UI side
+                // consumes or cancellation lands.
+                std::unique_lock<std::mutex> lock(shared->mutex);
+                while (shared->buffer.ingest(rec) ==
+                           IngestResult::WouldBlock &&
+                       !shared->cancel->requested()) {
+                    shared->cv.wait_for(lock, std::chrono::milliseconds(5));
+                }
+            };
+
+            const auto post_flush = [&]() {
+                bool expected = false;
+                if (!shared->flush_posted.compare_exchange_strong(expected,
+                                                                  true)) {
+                    return; // one flush message outstanding at a time
+                }
+                queue->post(Message{[alive, this, shared]() mutable {
+                                        auto keep = alive.lock();
+                                        if (!keep || !*keep) {
+                                            shared->flush_posted = false;
+                                            return;
+                                        }
+                                        shared->flush_posted = false;
+                                        on_records_batch();
+                                    },
+                                    Lane::Provider, "", false, 0});
+            };
+
+            OutputChunkSink sink =
+                [&](std::string_view chunk) {
+                    // §7.4.1 sanitize → parse, worker-side (AVUI-DAT-023).
+                    parser->feed(sanitize_for_parsing(chunk));
+                    std::vector<nlohmann::json> recs = parser->take_records();
+                    batch_lines += recs.size();
+                    for (auto& rec : recs) {
+                        ingest(rec);
+                    }
+                    // Malformed counts are first-class (AVUI-DAT-022).
+                    shared->malformed_pending +=
+                        parser->malformed() - counted_malformed;
+                    counted_malformed = parser->malformed();
+                    const std::int64_t now = steady_ms();
+                    if (batch_lines >= 512 || now - batch_start >= 50) {
+                        batch_lines = 0;
+                        batch_start = now;
+                        ++shared->batches;
+                        post_flush();
+                    }
+                };
+
+            ExecResult result = fn(exec, shared->cancel, sink);
+            {
+                // Final flush of the parser tail.
+                ParseOutcome tail = parser->finish();
+                shared->malformed_pending += tail.malformed - counted_malformed;
+                for (auto& rec : tail.records) {
+                    ingest(rec);
+                }
+                if (tail.run_error) {
+                    // Run-level parse failure (jsonl strict, budget):
+                    // surfaced as the stream's error (redacted at the
+                    // recording boundary in on_stream_end, AVUI-DAT-040).
+                    result.error = tail.error;
+                }
+            }
+            ++shared->batches;
+            post_flush();
+            queue->post(Message{[alive = std::move(alive), this,
+                                 result = std::move(result)]() mutable {
+                                    auto keep = alive.lock();
+                                    if (!keep || !*keep) {
+                                        return;
+                                    }
+                                    on_stream_end(std::move(result));
+                                },
+                                Lane::Provider, "", false, 0});
+        });
+    if (!submitted) {
+        stream_->streaming = false;
+        deliver(PollResult::failure(
+            "executor submission queue full (AVUI-RUN-040 bounded skip)"));
+        schedule_restart();
+    }
+}
+
+void CommandStreamProvider::on_records_batch() {
+    if (state() == ProviderState::STOPPING || state() == ProviderState::STOPPED) {
+        return;
+    }
+    std::vector<nlohmann::json> records;
+    {
+        std::lock_guard<std::mutex> lock(stream_->mutex);
+        records.reserve(stream_->buffer.size());
+        for (std::size_t i = 0; i < stream_->buffer.size(); ++i) {
+            records.push_back(stream_->buffer.at(i).record);
+        }
+        stream_->buffer.consume_oldest(stream_->buffer.size());
+    }
+    stream_->cv.notify_all(); // block-policy producers may resume
+    if (records.empty()) {
+        return;
+    }
+    PollResult out;
+    out.ok = true;
+    out.replace = false; // append merge (Table 7.13)
+    out.value = std::move(records);
+    out.malformed = stream_->malformed_pending.exchange(0);
+    deliver(std::move(out));
+}
+
+void CommandStreamProvider::on_stream_end(ExecResult result) {
+    stream_->streaming = false;
+    if (state() == ProviderState::STOPPING || state() == ProviderState::STOPPED) {
+        return;
+    }
+    if (result.outcome == ExecOutcome::Cancelled) {
+        return; // cancellation, not failure (AVUI-RUN-036)
+    }
+    const bool ok = result.outcome == ExecOutcome::Exited &&
+                    std::find(spec_.ok_exit_codes.begin(),
+                              spec_.ok_exit_codes.end(),
+                              result.exit_code) != spec_.ok_exit_codes.end() &&
+                    result.error.empty();
+    if (ok) {
+        // A stream that ended cleanly restarts at the declared interval
+        // (from completion); without an interval it is complete.
+        if (config().interval_ms.has_value()) {
+            std::weak_ptr<bool> alive = alive_token();
+            poll_timer_slot() = scheduler().call_later(
+                jittered_interval_ms(), [this, alive = std::move(alive)] {
+                    if (auto keep = alive.lock(); keep && *keep) {
+                        spawn();
+                    }
+                });
+        }
+        return;
+    }
+    // Stream failure (non-OK exit, timeout, truncation, spawn failure):
+    // structured error record (DS:DATA-016), redacted (AVUI-DAT-040).
+    PollResult failure;
+    failure.ok = false;
+    failure.duration_ms = result.duration_ms;
+    if (result.outcome == ExecOutcome::Exited) {
+        failure.exit_code = result.exit_code;
+    }
+    failure.metadata["outcome"] = to_string(result.outcome);
+    if (result.outcome == ExecOutcome::Truncated) {
+        failure.metadata["truncated"] = true;
+    }
+    if (!result.stderr_head.empty()) {
+        failure.metadata["stderr_head"] =
+            redactor_.redact_text(result.stderr_head);
+    }
+    failure.error = redactor_.redact_text(
+        result.error.empty()
+            ? "exit " + std::to_string(result.exit_code)
+            : result.error);
+    deliver(std::move(failure));
+    schedule_restart();
+}
+
+void CommandStreamProvider::schedule_restart() {
+    // Retry/backoff per Table 7.9: exponential/fixed while DEGRADED, the
+    // slow probe at retry.cap under FAILED (AVUI-DAT-008).
+    const std::int64_t delay = state() == ProviderState::FAILED
+                                   ? config().retry.cap_ms
+                                   : backoff_delay_ms();
+    std::weak_ptr<bool> alive = alive_token();
+    poll_timer_slot() = scheduler().call_later(
+        delay, [this, alive = std::move(alive)] {
+            auto keep = alive.lock();
+            if (!keep || !*keep) {
+                return;
+            }
+            poll_timer_slot() = 0;
+            if (state() == ProviderState::FAILED) {
+                note_probe_entered(); // Table 7.3: FAILED → DEGRADED probe
+            }
+            if (state() == ProviderState::READY || state() == ProviderState::STALE ||
+                state() == ProviderState::DEGRADED) {
+                spawn();
+            }
+        });
+}
+
+// --- SystemProvider (minimal Linux /proc surface) ---
+
+SystemProvider::SystemProvider(ProviderConfig config, std::string metric)
+    : Provider(std::move(config)), metric_(std::move(metric)) {
+#ifdef __linux__
+    if (metric_ != "loadavg" && metric_ != "meminfo") {
+        throw ProviderError("CREATED",
+                            "configure (unknown system metric '" + metric_ +
+                                "'; supported: loadavg, meminfo)",
+                            id());
+    }
+#else
+    // Table 7.12 proc-parser note analogue: the platform counter surface is
+    // Linux-only for now; other platforms fail construction with a
+    // diagnostic (recorded deviation; fuller surface pending).
+    throw ProviderError("CREATED",
+                        "configure (system provider is Linux-only in this "
+                        "milestone; TODO: platform counter surface)",
+                        id());
+#endif
+    mutable_config().mode = ProviderMode::Pull;
+    mutable_config().default_merge = "replace";
+}
+
+PollResult SystemProvider::poll() {
+#ifdef __linux__
+    if (metric_ == "loadavg") {
+        std::ifstream in("/proc/loadavg");
+        std::string line;
+        std::getline(in, line);
+        if (line.empty()) {
+            return PollResult::failure("system: cannot read /proc/loadavg");
+        }
+        std::istringstream ss(line);
+        double l1 = 0, l5 = 0, l15 = 0;
+        std::string run, last;
+        ss >> l1 >> l5 >> l15 >> run >> last;
+        nlohmann::json value = nlohmann::json::object();
+        value["load1"] = l1;
+        value["load5"] = l5;
+        value["load15"] = l15;
+        const std::size_t slash = run.find('/');
+        if (slash != std::string::npos) {
+            value["runnable"] = std::stoi(run.substr(0, slash));
+            value["threads"] = std::stoi(run.substr(slash + 1));
+        }
+        if (!last.empty()) {
+            value["last_pid"] = std::stoi(last);
+        }
+        return PollResult::good(std::move(value));
+    }
+    // meminfo: parse through the proc parser (Table 7.12) so format
+    // violations become counted `_error` records, not crashes.
+    std::ifstream in("/proc/meminfo");
+    if (!in) {
+        return PollResult::failure("system: cannot read /proc/meminfo");
+    }
+    std::ostringstream content;
+    content << in.rdbuf();
+    auto parser = RecordParser::create(ParserSpec{
+        "proc", nlohmann::json{{"format", "meminfo"}}, std::nullopt});
+    parser->feed(sanitize_for_parsing(content.str()));
+    ParseOutcome outcome = parser->finish();
+    PollResult result = PollResult::good(outcome.records);
+    result.malformed = outcome.malformed;
+    if (outcome.run_error) {
+        result.degraded = true;
+        result.error = outcome.error;
+    }
+    return result;
+#else
+    return PollResult::failure("system provider unsupported on this platform");
+#endif
+}
+
+} // namespace avui::data

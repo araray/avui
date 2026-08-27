@@ -52,6 +52,15 @@ add_executable(avui_tests
     data/test_data_manager.cpp
     data/test_data_providers.cpp
     data/test_data_freshness.cpp
+    data/test_data_exec.cpp
+    data/test_data_parsers.cpp
+    data/test_data_regex.cpp
+    data/test_data_buffers.cpp
+    data/test_data_backpressure.cpp
+    data/test_data_streaming.cpp
+    data/test_data_redaction.cpp
+    data/test_data_command.cpp
+    test_executor.cpp
     golden/test_golden_scenarios.cpp
     golden/test_golden_m2d.cpp
     golden/test_golden_m3a.cpp
@@ -68,6 +77,9 @@ target_compile_definitions(avui_tests
 # Tag algebra conformance corpora (AVUI-TAG-003/007/011).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_TAGS_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tags/data")
+# Parser conformance corpus (AVUI-DAT-023/024).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_PARSER_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/parsers")
 
 if(AVUI_ENABLE_CONFY)
     target_sources(avui_tests PRIVATE test_confy_smoke.cpp)

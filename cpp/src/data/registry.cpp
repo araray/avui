@@ -3,6 +3,7 @@
 
 #include <utility>
 
+#include <avui/data/command.hpp>
 #include <avui/data/providers.hpp>
 
 namespace avui::data {
@@ -128,6 +129,137 @@ TestStep::Kind test_step_kind_from_string(const std::string& s,
                         type);
 }
 
+// Provisional command-spec parsing (the M4 loader owns the real
+// `avui.provider/command.config/v1` schema, file 07). The three execution
+// forms of §7.3.1: argv list (default), cmd string (shlex tokenized at
+// config time — metacharacters are config errors, AVUI-DAT-012), shell:
+// true (trusted escape hatch, AVUI-CFG-001).
+CommandSpec command_spec_from_config(const nlohmann::json& tc,
+                                     ProviderConfig& config,
+                                     const char* type) {
+    CommandSpec spec;
+    const bool shell =
+        tc.contains("shell") && tc.at("shell").is_boolean() &&
+        tc.at("shell").get<bool>();
+    if (const auto it = tc.find("argv"); it != tc.end() && !shell) {
+        if (!it->is_array()) {
+            throw ProviderError("-", "configure ('argv' must be an array)",
+                                type);
+        }
+        for (const auto& a : *it) {
+            if (!a.is_string()) {
+                throw ProviderError(
+                    "-", "configure ('argv' elements must be strings)", type);
+            }
+            spec.argv.push_back(a.get<std::string>());
+        }
+    } else if (tc.contains("cmd") && !shell) {
+        // cmd string: POSIX-shlex tokenization at parse time, then executed
+        // EXACTLY like argv, without a shell (§7.3.1 form 2).
+        std::vector<std::string> tokens;
+        TokenizeError error;
+        if (!shlex_split(require_config_string(tc, "cmd", type), tokens,
+                         error)) {
+            throw ProviderError(
+                "-",
+                "configure (cmd tokenization: " + error.message + " at " +
+                    std::to_string(error.position) + ")",
+                type);
+        }
+        spec.argv = std::move(tokens);
+    }
+    if (shell) {
+        spec.shell = true;
+        spec.shell_command = tc.contains("cmd")
+                                 ? require_config_string(tc, "cmd", type)
+                                 : require_config_string(tc, "command", type);
+    }
+    if (tc.contains("cwd")) {
+        spec.cwd = require_config_string(tc, "cwd", type);
+    }
+    if (const auto it = tc.find("env"); it != tc.end()) {
+        if (!it->is_object()) {
+            throw ProviderError("-", "configure ('env' must be an object)",
+                                type);
+        }
+        for (const auto& [key, value] : it->items()) {
+            if (value.is_string()) {
+                spec.env[key] = value.get<std::string>();
+            }
+        }
+    }
+    spec.env_clear = tc.contains("env_clear") && tc.at("env_clear").is_boolean() &&
+                     tc.at("env_clear").get<bool>();
+    if (const auto it = tc.find("max_output");
+        it != tc.end() && (it->is_number_unsigned() || it->is_number_integer())) {
+        spec.max_output = it->get<std::uint64_t>();
+    }
+    if (const auto it = tc.find("stderr"); it != tc.end() && it->is_string()) {
+        if (!stderr_disposition_from_string(it->get<std::string>(),
+                                            spec.stderr_mode)) {
+            throw ProviderError(
+                "-", "configure (stderr must be capture|log|merge|ignore)",
+                type);
+        }
+    }
+    if (const auto it = tc.find("ok_exit_codes");
+        it != tc.end() && it->is_array()) {
+        spec.ok_exit_codes.clear();
+        for (const auto& c : *it) {
+            if (c.is_number_integer()) {
+                spec.ok_exit_codes.push_back(c.get<int>());
+            }
+        }
+        if (spec.ok_exit_codes.empty()) {
+            spec.ok_exit_codes.push_back(0);
+        }
+    }
+    if (const auto it = tc.find("kill_grace_ms");
+        it != tc.end() && it->is_number_integer()) {
+        spec.kill_grace_ms = it->get<std::int64_t>();
+    }
+    if (const auto it = tc.find("overlap");
+        it != tc.end() && it->is_string()) {
+        const std::string o = it->get<std::string>();
+        if (o == "skip") {
+            config.overlap = OverlapPolicy::Skip;
+        } else if (o == "queue") {
+            config.overlap = OverlapPolicy::Queue;
+        } else if (o == "parallel") {
+            config.overlap = OverlapPolicy::Parallel;
+        } else if (o == "kill") {
+            config.overlap = OverlapPolicy::Kill;
+        } else {
+            throw ProviderError(
+                "-", "configure (overlap must be skip|queue|parallel|kill)",
+                type);
+        }
+    }
+    if (const auto it = tc.find("max_parallel");
+        it != tc.end() && it->is_number_unsigned()) {
+        spec.max_parallel = it->get<std::uint32_t>();
+    }
+    if (const auto it = tc.find("sandbox_hook");
+        it != tc.end() && it->is_string()) {
+        spec.sandbox_hook = it->get<std::string>();
+    }
+    // §7.4.1 parser declaration: {"kind": ..., ...options, keep_raw}.
+    if (const auto it = tc.find("parser"); it != tc.end() && it->is_object()) {
+        spec.parser.kind =
+            it->contains("kind") && it->at("kind").is_string()
+                ? it->at("kind").get<std::string>()
+                : "raw";
+        spec.parser.options = *it;
+        spec.parser.options.erase("kind");
+        if (const auto kr = it->find("keep_raw");
+            kr != it->end() && kr->is_boolean()) {
+            spec.parser.keep_raw = kr->get<bool>();
+            spec.parser.options.erase("keep_raw");
+        }
+    }
+    return spec;
+}
+
 } // namespace
 
 ProviderRegistry make_core_provider_registry() {
@@ -190,35 +322,60 @@ ProviderRegistry make_core_provider_registry() {
                 "file");
         }});
 
-    add(ProviderRegistration{"command", ProviderMode::Pull, false, "replace",
-                             false, "core",
-                             "stub: requires the process layer (M3c, "
-                             "AVUI-DAT-012…020)",
-                             [](ProviderConfig, const nlohmann::json&)
-                                 -> std::unique_ptr<Provider> {
-                                 stub("command",
-                                      "requires the process layer (M3c)");
-                             }});
+    add(ProviderRegistration{
+        "command", ProviderMode::Pull, false, "replace", false, "core",
+        "implemented",
+        [](ProviderConfig config, const nlohmann::json& tc) {
+            CommandSpec spec =
+                command_spec_from_config(tc, config, "command");
+            return std::make_unique<CommandProvider>(std::move(config),
+                                                     std::move(spec));
+        }});
 
-    add(ProviderRegistration{"command-stream", ProviderMode::Push, false,
-                             "append", false, "core",
-                             "stub: requires the process layer (M3c, "
-                             "AVUI-DAT-012…020)",
-                             [](ProviderConfig, const nlohmann::json&)
-                                 -> std::unique_ptr<Provider> {
-                                 stub("command-stream",
-                                      "requires the process layer (M3c)");
-                             }});
+    add(ProviderRegistration{
+        "command-stream", ProviderMode::Push, false, "append", false, "core",
+        "implemented",
+        [](ProviderConfig config, const nlohmann::json& tc) {
+            CommandSpec spec =
+                command_spec_from_config(tc, config, "command-stream");
+            // §7.5.1 buffer declaration: {capacity, eviction}.
+            std::size_t capacity = RecordBuffer::kDefaultCapacity;
+            EvictionPolicy eviction = EvictionPolicy::DropOldest;
+            if (const auto b = tc.find("buffer");
+                b != tc.end() && b->is_object()) {
+                if (const auto c = b->find("capacity");
+                    c != b->end() &&
+                    (c->is_number_unsigned() || c->is_number_integer())) {
+                    capacity = c->get<std::size_t>();
+                }
+                if (const auto e = b->find("eviction");
+                    e != b->end() && e->is_string() &&
+                    !eviction_policy_from_string(e->get<std::string>(),
+                                                 eviction)) {
+                    throw ProviderError(
+                        "-",
+                        "configure (buffer.eviction must be drop-oldest|"
+                        "drop-newest|block|summarize)",
+                        "command-stream");
+                }
+            }
+            return std::make_unique<CommandStreamProvider>(
+                std::move(config), std::move(spec), nullptr, ExecFn{},
+                capacity, eviction);
+        }});
 
-    add(ProviderRegistration{"system", ProviderMode::Pull, false, "replace",
-                             false, "core",
-                             "stub: platform counter API surface is staged "
-                             "for M3c",
-                             [](ProviderConfig, const nlohmann::json&)
-                                 -> std::unique_ptr<Provider> {
-                                 stub("system",
-                                      "platform API surface staged for M3c");
-                             }});
+    add(ProviderRegistration{
+        "system", ProviderMode::Pull, false, "replace", false, "core",
+        "implemented (minimal Linux /proc surface: loadavg, meminfo; the "
+        "full platform counter surface is pending — recorded deviation)",
+        [](ProviderConfig config, const nlohmann::json& tc) {
+            const std::string metric =
+                tc.contains("metric")
+                    ? require_config_string(tc, "metric", "system")
+                    : "loadavg";
+            return std::make_unique<SystemProvider>(std::move(config),
+                                                    metric);
+        }});
 
     // optional-capability rows [RAT §8]: registered as TODO stubs; valid
     // only when the declared capability profile enables them.

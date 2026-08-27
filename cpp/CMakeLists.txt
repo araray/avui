@@ -66,6 +66,15 @@ add_library(avui_core
     src/data/registry.cpp
     src/data/providers.cpp
     src/data/freshness.cpp
+    src/runtime/executor.cpp
+    src/data/exec.cpp
+    src/data/regex_lite.cpp
+    src/data/parsers.cpp
+    src/data/buffers.cpp
+    src/data/backpressure.cpp
+    src/data/streaming.cpp
+    src/data/redaction.cpp
+    src/data/command.cpp
 )
 add_library(avui::core ALIAS avui_core)
 target_include_directories(avui_core

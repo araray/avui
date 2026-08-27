@@ -9,7 +9,8 @@ M2c layout engine + core container policies done; M2d focus/input/events/
 commands + pipeline wiring done — **M2 COMPLETE**; M3a widget base contract
 + reactive properties + registry done; M3b provider core done — manager,
 lifecycle FSM, sample envelope, core provider types, freshness mapping;
-M3c–e remain).
+M3c command/process execution layer + parser library + bounded
+buffers/backpressure done; M3d–e remain).
 
 ## 1. What AVUI is
 
@@ -831,10 +832,10 @@ M3a interpretation decisions (recorded by the implementing agent):
   as inert torn-down children until the parent tears down. Acceptable for
   M3a; revisit if long-lived views churn many widgets.
 
-Remaining M3 scope after M3a (superseded — see the M3b section below):
-M3b providers landed (manager, FSM, envelope, core types, freshness);
-still open: M3c command execution + parsers + backpressure, M3d
-models/bindings/transforms
+Remaining M3 scope after M3a (superseded — see the M3b/M3c sections
+below): M3b providers landed (manager, FSM, envelope, core types,
+freshness); M3c landed (command/process execution, parsers, buffers,
+backpressure); still open: M3d models/bindings/transforms
 (cyclic computed-dependency diagnostics of AVUI-STA-006 land there),
 M3e the 8 baseline widgets + container widgets + virtualization
 (content-rect clip chains AVUI-REN-004, overlay stack AVUI-REN-013,
@@ -964,16 +965,155 @@ M3b interpretation decisions (recorded by the implementing agent):
 - Torn-down provider scopes stay as inert root-scope children (the M0
   Scope has no remove-child; same caveat as M3a widget scopes).
 
-Remaining M3 scope: **M3c** command/process execution (argv/cmd/shell
-forms, process-tree supervision, §7.3.4 timeout enforcement, overlap
-policies of Table 7.10 with counters, sandbox hooks), parsers (Table 7.12,
-reusing text/sanitize), bounded buffers/backpressure (§7.5, record
-identity, gap detection consuming envelope sequences); **M3d** models
+Remaining M3 scope: **M3d** models
 (Table 7.18), bindings (Schema 7.2, replacing the provisional
 FreshnessAttachment), safe transforms (§7.6.3), binding error policies
 (§7.6.4); **M3e** the 8 baseline widgets. Also staged: `system` provider
-surface, merge-policy consumption of PollResult::replace (bindings),
-file-13 counter flush, AVUI-DAT-040 secret redaction in metadata.
+full platform counter surface (M3c ships minimal loadavg/meminfo),
+merge-policy consumption of PollResult::replace (bindings),
+file-13 counter flush.
+
+### M3c — command/process execution + parsers + bounded buffers/backpressure (COMPLETE, 591/591 tests green)
+
+Per docs/specs/06-data-command-sources.md §7.3–7.5 (AVUI-DAT-012…029, 040;
+AVUI-RUN-040; Tables 7.9/7.10/7.12/7.15/7.16).
+
+- `runtime/executor.{hpp,cpp}` — `ThreadExecutor` (AVUI-RUN-040): bounded
+  worker pool, bounded submission queue that SKIPS + counts on overflow
+  (never blocks the poster), throwing tasks contained + counted, drain on
+  shutdown; `default_executor_pool_size()` = min(32, 2 × CPUs), ≥ 1
+  (DS:DATA-031). The shared default process executor is a weak_ptr-held
+  singleton in data/command.cpp.
+- `data/exec.{hpp,cpp}` — the §7.3 execution layer. `shlex_split` (POSIX
+  rules: single quotes fully literal, double quotes with $ ` " \ newline
+  escapes; UNQUOTED `|&;<>()$\`` are syntax errors — AVUI-DAT-012),
+  `shlex_quote` ('\'' idiom), `ExecSpec`/`ExecResult`/`ExecOutcome`
+  (exited/spawn-failed/timeout/truncated/cancelled), `StderrDisposition`
+  capture/log/merge/ignore (never the terminal, AVUI-DAT-015),
+  `run_process` (POSIX: pre-fork argv/envp building, parent-side PATH
+  resolution for slash-less argv[0], setsid process groups, O_CLOEXEC
+  status pipe for exec-failure detection, 10 ms poll() loop, max_output
+  8 MiB truncation kill (DS:DATA-011), TERM → kill_grace 2 s → SIGKILL
+  against the process GROUP (AVUI-DAT-014), first 2 KiB stderr head
+  (DS:DATA-016)). Windows is a documented TODO stub (Job Objects).
+  `SandboxHookRegistry` = the §7.3.6 integration point (AVUI-DAT-020):
+  registered-hook validation at configure time, hook failure classifies as
+  spawn failure; NOT a security guarantee.
+- `data/regex_lite.{hpp,cpp}` — `BudgetRegex`: own backtracking VM over
+  code points (std::regex can't be interrupted, AVUI-DAT-025). Explicit
+  stack + journaled save/progress slots, empty-loop guard, default budget
+  250k steps, `budget_exceeded` flag. Literals/`.`, classes, escapes,
+  `\b`, `^$` (multiline option), greedy+lazy `*+?{m,n}` (n ≤ 256,
+  AST-expanded), `(?:…)`/`(?P<n>…)`/`(?<n>…)` groups, alternation.
+- `data/parsers.{hpp,cpp}` — all 11 Table 7.12 parsers (raw, lines,
+  columns, csv, tsv, json, jsonl, regex, kv, proc, logfmt), total
+  functions (AVUI-DAT-023): every malformed input yields a counted
+  `_error` record (`{"_error": msg, "_raw": raw}`) or a run-level error —
+  never a throw/abort. `ParserSpec{kind, options, keep_raw}`,
+  `RecordParser::create` validates declarations at configure time
+  (AVUI-DAT-021). Base: partial-line hold + CRLF strip; finish() always
+  runs the tail hook (even empty) so open state (unterminated CSV quote)
+  surfaces. Positional fields are `c0..cN`; non-object JSON wraps as
+  `{"value": x}`; jsonl blank lines skipped uncounted; csv/tsv are
+  incremental quote-state machines (RFC 4180 `excel` dialect only);
+  `sanitize_for_parsing()` = text::sanitize (§7.4.1); keep_raw defaults
+  true only for raw/lines (DS:DATA-050). Conformance corpus:
+  `cpp/tests/data/parsers/parser_corpus.jsonl` (39 cases, committed
+  cross-language data file).
+- `data/buffers.{hpp,cpp}` — §7.5.1 `RecordBuffer` (default 10 000):
+  drop-oldest/drop-newest/block/summarize eviction, dropped/ingested/
+  summarized counters (AVUI-DAT-026), monotonic per-record `seq` +
+  `find_by_seq` (record identity), `consume_oldest` for block policy.
+  Summarize keeps ONE front marker record `{"_summary": true, "count": N,
+  "text": "… N older rows"}` holding its original seq; capacity-1
+  summarize degenerates to drop-oldest (recorded decision).
+- `data/backpressure.{hpp,cpp}` — the Table 7.16 stages that M3c owns:
+  `LineBatcher` (stage 1: 512 lines / 50 ms flush, feed/tick/flush +
+  counters) and `BindingQueue` (stage 4: depth 64 default, overflow
+  coalesce-latest/drop-oldest/pause-upstream; update modes latest-value/
+  every-sample/sample-every-N/window; full Counters). Stages 3 (lane-2
+  coalescing — M3b manager) and 5 (render cap) are cite-only.
+- `data/streaming.{hpp,cpp}` — §7.5.3: `StreamSequencer` (gap detection
+  with optional synthetic markers `{"_gap": true, "from", "to",
+  "missing"}`; late policies accept-if-newer = append+counted,
+  reorder-window = bounded map + contiguous drain, drop-late = counted;
+  finish() drains the window), `LineStreamAdapter` (Utf8Decoder +
+  sanitize per chunk), `TokenStreamAdapter` (33 ms / 4 KiB frame-cadence
+  batching), `EventStreamAdapter` (optional sequence_field through the
+  sequencer; non-object events counted malformed).
+- `data/redaction.{hpp,cpp}` — AVUI-DAT-040 `Redactor`: built-in
+  case-insensitive key substrings (password/passwd/secret/token/api_key/
+  apikey/authorization/auth/credential/private_key/access_key/session/
+  cookie/passphrase) + extra_keys + explicit secret_values (longest-first),
+  recursive JSON redaction (whole sensitive subtree masked),
+  `redact_text` for `key=value`/`key: value` spans in stderr heads and
+  digests. Command providers redact at the recording boundary.
+- `data/command.{hpp,cpp}` — the three real factories (Table 7.7):
+  - `CommandProvider` (pull, merge replace, latest-value coalescing):
+    runs on the bounded executor via the `ExecFn` seam (production =
+    run_process; tests inject synchronous fakes and stay on VirtualClock),
+    sanitize+parse+redact worker-side, ONE replace envelope per run.
+    Overlap per Table 7.10 with full accounting (skipped/queued/collapsed/
+    killed/rebinds/executor-rejects): skip default, queue depth ≤ 1,
+    parallel REQUIRES declared max_parallel (else configure-time throw),
+    kill cancels via the grace sequence. `interval_from: start` re-arms the
+    periodic timer at each firing (the only mode where overlap can occur);
+    from-completion keeps M3b semantics. `set_param` (§7.3.3): slots
+    substitute as EXACTLY ONE argv element, never re-tokenized
+    (AVUI-DAT-016); rebinding cancels in-flight runs and schedules an
+    immediate rerun bypassing the overlap policy; missing params are
+    run-level binding errors (param_error metadata), never implicit
+    empty strings.
+  - `CommandStreamProvider` (push, merge append, NEVER coalesces):
+    worker-side sanitize → parse → §7.5.1 buffer with block-policy
+    cv backpressure to the source; stage-1 batching (512 lines/50 ms);
+    one-outstanding-flush-post flag; `StreamShared` shared_ptr state block
+    so a worker killing its tree during teardown never UAFs the provider
+    (AVUI-DAT-003). Clean-exit restart at interval; failures get
+    structured redacted error records + retry/backoff.
+  - `SystemProvider` (pull): minimal Linux /proc surface — loadavg
+    (`{"load1","load5","load15","runnable","threads","last_pid"}`) and
+    meminfo THROUGH the proc parser (format violations = counted `_error`
+    records). Non-Linux throws at construction. Deviation carried over
+    from M3b: Table 7.7 lists `system` core-1.0 but the spec pins no
+    platform counter surface; this is the minimal real implementation.
+  - `shell: true` fires a ShellWarningSink startup warning (AVUI-CFG-002
+    warning half; validation-time rejection is M4 loader scope) and is
+    flagged in run metadata (`shell`, `shell_quoted`).
+- Registry (`data/registry.cpp`): `command_spec_from_config` parses
+  argv/cmd/shell forms, cwd/env/env_clear/max_output/stderr/
+  ok_exit_codes/kill_grace_ms/overlap/max_parallel/sandbox_hook/parser
+  (incl. keep_raw extraction); command-stream also parses
+  `buffer:{capacity,eviction}`. The three M3b stubs are gone.
+- Small additive change (`data/provider.hpp`): `jittered_interval_ms()`/
+  `backoff_delay_ms()` moved to protected; new protected
+  `poll_timer_slot()` accessor so provider-scheduled timers are covered by
+  stop()/cancel_timers.
+
+M3c interpretation decisions (recorded by the implementing agent):
+- **shlex metacharacter set**: unquoted `| & ; < > ( ) $ backtick` are
+  syntax errors in cmd strings; quoted/escaped they are literal (POSIX).
+- **Record shapes**: positional fields `c0..cN`; non-object JSON values
+  wrap `{"value": x}`; `_error` records carry `{"_error", "_raw"}`.
+- **accept-if-newer** = append + counted (order advisory); gap markers
+  still fire for forward jumps under every policy.
+- **sample-every-N** keeps the Nth, 2Nth, … pushes (1-based cadence);
+  **reordered** counts only records delivered out of the reorder window.
+- **JSON integer guards**: declarations and sequence fields accept both
+  signed and unsigned JSON integers (in-memory literals build signed,
+  parsed JSON builds unsigned) — registry max_output/buffer capacity and
+  the EventStreamAdapter sequence field.
+- **Exec timing** uses the real steady_clock inside workers (a process
+  wall runtime is not virtualizable) while all scheduling stays on the
+  injected clock; provider tests use an injected synchronous ExecFn under
+  VirtualClock, plus two real-process integration tests under SystemClock.
+- **system provider**: minimal /proc surface (loadavg, meminfo) — the
+  fuller platform counter API remains pending (deviation carried from M3b).
+- Tests: 9 new suites, 91 tests (`test_executor.cpp`,
+  `data/test_data_{exec,parsers,regex,buffers,backpressure,streaming,
+  redaction,command}.cpp`) incl. the corpus driver
+  (`AVUI_PARSER_DATA_DIR` compile definition) and the M3b stub test
+  rewritten as `ProcessLayerTypesAreRealFactories`.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -991,9 +1131,9 @@ file-13 counter flush, AVUI-DAT-040 secret redaction in metadata.
 - **M3** (current): widget base contract + reactive properties + widget
   registry (M3a done); provider core (M3b done): provider manager,
   lifecycle FSM, sample envelope, core provider types, freshness mapping;
-  remaining: M3c command execution + parsers + backpressure, M3d
-  models/bindings/transforms, M3e the 8
-  baseline widgets + container widgets + virtualization. Inherits the M2d
+  command/process execution layer + parser library + bounded buffers/
+  backpressure (M3c done); remaining: M3d models/bindings/transforms, M3e
+  the 8 baseline widgets + container widgets + virtualization. Inherits the M2d
   hooks: overlay stack (AVUI-REN-013), focus-aware cursor resolution
   (AVUI-REN-014), content-rect clip chains (AVUI-REN-004).
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`

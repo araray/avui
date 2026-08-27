@@ -1,0 +1,609 @@
+// Command/command-stream/system provider tests — file 06 §7.3 + Table 7.7
+// (AVUI-DAT-012…020): real factories, replace/append envelopes, overlap
+// policies with accounting (Table 7.10), parameter rebinding (AVUI-DAT-016),
+// shell escape-hatch warning, sandbox hooks (AVUI-DAT-020), and a real
+// process integration run. Fakes keep the virtual-clock tests synchronous;
+// the real-process test uses a SystemClock application with a bounded wait.
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include <avui/data/command.hpp>
+#include <avui/data/manager.hpp>
+#include <avui/data/registry.hpp>
+#include <avui/runtime/application.hpp>
+#include <avui/runtime/executor.hpp>
+
+namespace avui::data::test {
+namespace {
+
+using namespace std::chrono_literals;
+
+struct CommandFixture : ::testing::Test {
+    VirtualClock clock;
+    Application app{"cmd", clock};
+    // Observer/sink storage must outlive the manager: shutdown emits the
+    // final stop transitions synchronously.
+    std::vector<Event> state_events;
+    std::vector<std::unique_ptr<std::vector<Sample>>> sinks_;
+    ProviderManager manager{app};
+    // Small real pool: runs execute off the UI context (AVUI-RUN-040) while
+    // scheduling stays on the VirtualClock.
+    std::shared_ptr<ThreadExecutor> exec =
+        std::make_shared<ThreadExecutor>(4);
+
+    CommandFixture() {
+        manager.set_state_observer(
+            [this](const Event& e) { state_events.push_back(e); });
+    }
+
+    void pump() { app.drain(4096); }
+
+    void advance_to(std::int64_t now_ms) {
+        clock.set_ms(now_ms);
+        pump();
+    }
+
+    std::vector<Sample>* watch(std::string_view id) {
+        auto* sink = new std::vector<Sample>();
+        sinks_.emplace_back(sink);
+        manager.subscribe(id, [sink](const Sample& s) { sink->push_back(s); });
+        return sink;
+    }
+
+    ProviderConfig base_config(std::string id) {
+        ProviderConfig config;
+        config.id = std::move(id);
+        config.jitter = 0.0;
+        return config;
+    }
+
+    // Bounded real-time wait for executor work to cross back to lane 2:
+    // pump + sleep until `done` or the deadline (avoids hanging a broken
+    // pipeline forever).
+    bool wait_until(const std::function<bool()>& done,
+                    std::chrono::milliseconds budget = 5s) {
+        const auto deadline = std::chrono::steady_clock::now() + budget;
+        while (std::chrono::steady_clock::now() < deadline) {
+            pump();
+            if (done()) {
+                return true;
+            }
+            std::this_thread::sleep_for(2ms);
+        }
+        pump();
+        return done();
+    }
+};
+
+CommandSpec argv_spec(std::initializer_list<const char*> argv) {
+    CommandSpec spec;
+    for (const char* a : argv) {
+        spec.argv.emplace_back(a);
+    }
+    return spec;
+}
+
+ExecResult exited(int code, std::string out = {}, std::string err = {}) {
+    ExecResult r;
+    r.outcome = ExecOutcome::Exited;
+    r.exit_code = code;
+    r.stdout_bytes = std::move(out);
+    r.stderr_head = std::move(err);
+    r.duration_ms = 3;
+    return r;
+}
+
+// --- command: happy path ---
+
+TEST_F(CommandFixture, CommandParsesJsonlIntoReplaceEnvelope) {
+    CommandSpec spec = argv_spec({"/fake"});
+    spec.parser = ParserSpec{"jsonl", nlohmann::json::object(), std::nullopt};
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink&) {
+        return exited(0, "{\"a\":1}\n{\"a\":2}\n");
+    };
+    manager.add(std::make_unique<CommandProvider>(base_config("c"),
+                                                  std::move(spec), exec, fn));
+    auto* got = watch("c");
+    manager.start("c");
+    pump(); // schedules + submits the first run
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    const Sample& s = got->at(0);
+    EXPECT_EQ(s.quality, SampleQuality::Good);
+    ASSERT_TRUE(s.value.is_array());
+    ASSERT_EQ(s.value.size(), 2u);
+    EXPECT_EQ(s.value.at(0).at("a"), 1);
+    EXPECT_EQ(s.value.at(1).at("a"), 2);
+    EXPECT_EQ(s.metadata.at("records"), 2);
+    EXPECT_EQ(s.metadata.at("exit_code"), 0);
+    // One-shot (no interval): no further runs after completion.
+    advance_to(100000);
+    ASSERT_TRUE(wait_until([&] { return got->size() > 1u; }, 100ms) == false);
+    EXPECT_EQ(got->size(), 1u);
+}
+
+TEST_F(CommandFixture, CommandFailureIsDegradedThenFailed) {
+    CommandSpec spec = argv_spec({"/fake"});
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink&) {
+        return exited(3, "", "boom: password=hunter2");
+    };
+    ProviderConfig config = base_config("bad");
+    config.retry.max = 2;
+    config.retry.base_ms = 100;
+    config.retry.cap_ms = 100;
+    CommandSpec redacted = spec;
+    redacted.redaction = RedactionPolicy{}; // built-in key set
+    manager.add(std::make_unique<CommandProvider>(std::move(config),
+                                                  std::move(redacted), exec,
+                                                  fn));
+    auto* got = watch("bad");
+    manager.start("bad");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_EQ(manager.lookup("bad")->state(), ProviderState::DEGRADED);
+    EXPECT_EQ(got->at(0).quality, SampleQuality::Error);
+    // stderr head is recorded REDACTED (AVUI-DAT-040).
+    const std::string head = got->at(0).metadata.at("stderr_head");
+    EXPECT_NE(head.find("boom"), std::string::npos);
+    EXPECT_EQ(head.find("hunter2"), std::string::npos);
+
+    advance_to(100); // backoff → second failure exhausts the retry budget
+    ASSERT_TRUE(wait_until([&] { return got->size() >= 2u; }));
+    EXPECT_EQ(manager.lookup("bad")->state(), ProviderState::FAILED);
+    // FAILED probes at retry.cap only; no rapid retries.
+    const std::size_t before = got->size();
+    advance_to(150);
+    std::this_thread::sleep_for(20ms);
+    pump();
+    EXPECT_EQ(got->size(), before);
+}
+
+TEST_F(CommandFixture, CommandReportsTruncationAndTimeout) {
+    CommandSpec spec = argv_spec({"/fake"});
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink&) {
+        ExecResult r;
+        r.outcome = ExecOutcome::Timeout;
+        r.error = "timeout after 30000ms";
+        return r;
+    };
+    manager.add(std::make_unique<CommandProvider>(base_config("t"),
+                                                  std::move(spec), exec, fn));
+    auto* got = watch("t");
+    manager.start("t");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_EQ(got->at(0).quality, SampleQuality::Error);
+    EXPECT_EQ(got->at(0).metadata.at("outcome"), "timeout");
+}
+
+// --- overlap policies (Table 7.10) ---
+
+// A fake whose run blocks until released; records invocations.
+struct Gate {
+    std::mutex m;
+    std::condition_variable cv;
+    int started = 0;
+    int release_after = 1; // release the Nth run automatically
+    bool cancel_seen = false;
+
+    ExecFn fn() {
+        return [this](const ExecSpec&, std::shared_ptr<ProcessCancellation> c,
+                      const OutputChunkSink&) {
+            std::unique_lock<std::mutex> lock(m);
+            const int n = ++started;
+            cv.notify_all();
+            if (n < release_after) {
+                cv.wait_for(lock, 2s, [&] { return started >= release_after; });
+            }
+            if (c->requested()) {
+                cancel_seen = true;
+                ExecResult r;
+                r.outcome = ExecOutcome::Cancelled;
+                return r;
+            }
+            return exited(0);
+        };
+    }
+    bool started_at_least(int n) {
+        std::lock_guard<std::mutex> lock(m);
+        return started >= n;
+    }
+    void release_all() {
+        std::lock_guard<std::mutex> lock(m);
+        release_after = 0;
+        cv.notify_all();
+    }
+};
+
+TEST_F(CommandFixture, OverlapSkipIsCounted) {
+    auto gate = std::make_shared<Gate>();
+    gate->release_after = 100; // the first run stays in flight
+    ProviderConfig config = base_config("ov");
+    config.interval_ms = 1000;
+    config.interval_from_start = true; // from-start scheduling can overlap
+    config.overlap = OverlapPolicy::Skip;
+    auto* provider = new CommandProvider(config, argv_spec({"/fake"}), exec,
+                                         gate->fn());
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("ov");
+    manager.start("ov");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return gate->started_at_least(1); }));
+    advance_to(1000); // second run due while the first is blocked
+    advance_to(2000); // and a third: both skipped
+    EXPECT_EQ(provider->overlap_counters().skipped, 2u);
+    gate->release_all();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+}
+
+TEST_F(CommandFixture, OverlapQueueCollapsesBeyondDepthOne) {
+    auto gate = std::make_shared<Gate>();
+    gate->release_after = 100;
+    ProviderConfig config = base_config("q");
+    config.interval_ms = 1000;
+    config.interval_from_start = true;
+    config.overlap = OverlapPolicy::Queue;
+    auto* provider = new CommandProvider(config, argv_spec({"/fake"}), exec,
+                                         gate->fn());
+    manager.add(std::unique_ptr<Provider>(provider));
+    manager.start("q");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return gate->started_at_least(1); }));
+    advance_to(1000); // queued (depth 1)
+    advance_to(2000); // collapses into the queued slot
+    EXPECT_EQ(provider->overlap_counters().queued, 1u);
+    EXPECT_EQ(provider->overlap_counters().collapsed, 1u);
+    gate->release_all(); // completion drains the queued run immediately
+    ASSERT_TRUE(wait_until([&] { return gate->started_at_least(2); }));
+}
+
+TEST_F(CommandFixture, OverlapParallelRequiresDeclaredCap) {
+    ProviderConfig config = base_config("p");
+    config.overlap = OverlapPolicy::Parallel;
+    EXPECT_THROW(CommandProvider(config, argv_spec({"/fake"}), exec, {}),
+                 ProviderError);
+}
+
+TEST_F(CommandFixture, OverlapParallelRunsConcurrentlyToCap) {
+    auto gate = std::make_shared<Gate>();
+    gate->release_after = 100; // never auto-release
+    ProviderConfig config = base_config("par");
+    config.interval_ms = 1000;
+    config.interval_from_start = true;
+    config.overlap = OverlapPolicy::Parallel;
+    CommandSpec spec = argv_spec({"/fake"});
+    spec.max_parallel = 2;
+    auto* provider = new CommandProvider(config, std::move(spec), exec,
+                                         gate->fn());
+    manager.add(std::unique_ptr<Provider>(provider));
+    manager.start("par");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return gate->started_at_least(1); }));
+    advance_to(1000);
+    ASSERT_TRUE(wait_until([&] { return gate->started_at_least(2); }));
+    EXPECT_EQ(provider->overlap_counters().parallel_active, 2u);
+    advance_to(2000); // at cap: treated as skip
+    EXPECT_EQ(provider->overlap_counters().skipped, 1u);
+    gate->release_all();
+}
+
+TEST_F(CommandFixture, OverlapKillTerminatesTheInFlightRun) {
+    auto gate = std::make_shared<Gate>();
+    gate->release_after = 100;
+    ProviderConfig config = base_config("k");
+    config.interval_ms = 1000;
+    config.interval_from_start = true;
+    config.overlap = OverlapPolicy::Kill;
+    auto* provider = new CommandProvider(config, argv_spec({"/fake"}), exec,
+                                         gate->fn());
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("k");
+    manager.start("k");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return gate->started_at_least(1); }));
+    advance_to(1000); // kill policy cancels run 1 and starts run 2
+    ASSERT_TRUE(wait_until([&] { return gate->started_at_least(2); }));
+    EXPECT_EQ(provider->overlap_counters().killed_overlap, 1u);
+    // Cancellation is not failure (AVUI-RUN-036): the cancelled run does
+    // not count as a failure.
+    gate->release_all();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_EQ(manager.lookup("k")->counters().failures, 0u);
+    EXPECT_TRUE(gate->cancel_seen);
+}
+
+// --- parameter slots (AVUI-DAT-016) ---
+
+TEST_F(CommandFixture, MissingParamIsABindingErrorNotEmptySubstitution) {
+    CommandSpec spec = argv_spec({"/fake", "{params.user}"});
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink&) { return exited(0); };
+    manager.add(std::make_unique<CommandProvider>(base_config("mp"),
+                                                  std::move(spec), exec, fn));
+    auto* got = watch("mp");
+    manager.start("mp");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_EQ(got->at(0).quality, SampleQuality::Error);
+    EXPECT_TRUE(got->at(0).metadata.value("param_error", false));
+    EXPECT_NE(got->at(0).metadata.at("error").get<std::string>().find("user"),
+              std::string::npos);
+}
+
+TEST_F(CommandFixture, RebindingCancelsInFlightAndRerunsImmediately) {
+    auto gate = std::make_shared<Gate>();
+    gate->release_after = 100;
+    auto seen_argv = std::make_shared<std::vector<std::vector<std::string>>>();
+    auto argv_m = std::make_shared<std::mutex>();
+    ExecFn fn = [gate, seen_argv, argv_m](
+                    const ExecSpec& s, std::shared_ptr<ProcessCancellation> c,
+                    const OutputChunkSink&) {
+        {
+            std::lock_guard<std::mutex> lock(*argv_m);
+            seen_argv->push_back(s.argv);
+        }
+        return gate->fn()(s, std::move(c), {});
+    };
+    ProviderConfig config = base_config("rb");
+    config.interval_ms = 60000; // far future: only the rebind drives rerun
+    CommandSpec spec = argv_spec({"/fake", "{params.q}"});
+    auto* provider =
+        new CommandProvider(config, std::move(spec), exec, fn);
+    provider->set_param("q", "one");
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("rb");
+    manager.start("rb");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return gate->started_at_least(1); }));
+    provider->set_param("q", "two"); // cancels run 1, schedules immediate rerun
+    pump();
+    ASSERT_TRUE(wait_until([&] { return gate->started_at_least(2); }));
+    EXPECT_EQ(provider->overlap_counters().rebinding_cancels, 1u);
+    gate->release_all();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    std::lock_guard<std::mutex> lock(*argv_m);
+    ASSERT_EQ(seen_argv->size(), 2u);
+    EXPECT_EQ(seen_argv->at(0).at(1), "one");
+    EXPECT_EQ(seen_argv->at(1).at(1), "two");
+}
+
+// --- shell escape hatch + sandbox hooks ---
+
+TEST(CommandProviderConfig, ShellTrueFiresTheWarningSink) {
+    ProviderConfig config;
+    config.id = "sh";
+    CommandSpec spec;
+    spec.shell = true;
+    spec.shell_command = "echo hi";
+    std::vector<std::string> warned;
+    CommandProvider p(std::move(config), std::move(spec), nullptr, {}, nullptr,
+                      [&](std::string id) { warned.push_back(std::move(id)); });
+    ASSERT_EQ(warned.size(), 1u);
+    EXPECT_EQ(warned.at(0), "sh");
+}
+
+TEST(CommandProviderConfig, SandboxHookMustBeRegistered) {
+    ProviderConfig config;
+    config.id = "sb";
+    CommandSpec spec = argv_spec({"/fake"});
+    spec.sandbox_hook = "bwrap";
+    SandboxHookRegistry hooks; // empty registry
+    EXPECT_THROW(CommandProvider(config, spec, nullptr, {}, &hooks, {}),
+                 ProviderError);
+
+    hooks.register_hook("bwrap", [](ExecSpec& exec, std::string&) {
+        exec.argv.insert(exec.argv.begin(), "/usr/bin/bwrap");
+        return true;
+    });
+    CommandProvider ok(std::move(config), std::move(spec), nullptr, {}, &hooks,
+                       {});
+    EXPECT_EQ(ok.command_spec().sandbox_hook, "bwrap");
+}
+
+// --- command-stream ---
+
+TEST_F(CommandFixture, CommandStreamAppendsParsedRecords) {
+    CommandSpec spec = argv_spec({"/fake-stream"});
+    spec.parser = ParserSpec{"jsonl", nlohmann::json::object(), std::nullopt};
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink& sink) {
+        sink("{\"a\":1}\n");
+        sink("{\"a\":2}\n{\"a\":3}\n");
+        return exited(0);
+    };
+    manager.add(std::make_unique<CommandStreamProvider>(base_config("cs"),
+                                                        std::move(spec), exec,
+                                                        fn));
+    auto* got = watch("cs");
+    manager.start("cs");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    // Append envelopes concatenate in arrival order (no coalescing).
+    std::vector<int> values;
+    for (const Sample& s : *got) {
+        ASSERT_TRUE(s.value.is_array());
+        for (const auto& rec : s.value) {
+            values.push_back(rec.at("a").get<int>());
+        }
+    }
+    EXPECT_EQ(values, (std::vector<int>{1, 2, 3}));
+    // Clean exit without an interval: the stream completes, no restart.
+    EXPECT_EQ(manager.lookup("cs")->counters().failures, 0u);
+}
+
+TEST_F(CommandFixture, CommandStreamFailureIsCountedAndRetried) {
+    auto attempts = std::make_shared<std::atomic<int>>(0);
+    ExecFn fn = [attempts](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                           const OutputChunkSink&) {
+        ++*attempts;
+        return exited(2, "", "stream died");
+    };
+    ProviderConfig config = base_config("cf");
+    config.retry.max = 5;
+    config.retry.base_ms = 100;
+    config.retry.cap_ms = 100;
+    manager.add(std::make_unique<CommandStreamProvider>(std::move(config),
+                                                        argv_spec({"/fake"}),
+                                                        exec, fn));
+    auto* got = watch("cf");
+    manager.start("cf");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_EQ(got->at(0).quality, SampleQuality::Error);
+    EXPECT_EQ(got->at(0).metadata.at("exit_code"), 2);
+    EXPECT_EQ(manager.lookup("cf")->state(), ProviderState::DEGRADED);
+    advance_to(100); // backoff fires the restart
+    ASSERT_TRUE(wait_until([&] { return attempts->load() >= 2; }));
+}
+
+// --- system (minimal /proc surface) ---
+
+#ifdef __linux__
+TEST(SystemProviderTest, LoadavgParsesProcLoadavg) {
+    ProviderConfig config;
+    config.id = "sys";
+    SystemProvider p(std::move(config), "loadavg");
+    PollResult r = p.poll();
+    ASSERT_TRUE(r.ok) << r.error;
+    EXPECT_TRUE(r.value.contains("load1"));
+    EXPECT_TRUE(r.value.contains("load5"));
+    EXPECT_TRUE(r.value.contains("load15"));
+    EXPECT_GE(r.value.at("load1").get<double>(), 0.0);
+}
+
+TEST(SystemProviderTest, MeminfoGoesThroughTheProcParser) {
+    ProviderConfig config;
+    config.id = "sysm";
+    SystemProvider p(std::move(config), "meminfo");
+    PollResult r = p.poll();
+    ASSERT_TRUE(r.ok) << r.error;
+    ASSERT_TRUE(r.value.is_array());
+    ASSERT_FALSE(r.value.empty());
+    EXPECT_TRUE(r.value.at(0).contains("name"));
+    EXPECT_TRUE(r.value.at(0).contains("value"));
+}
+
+TEST(SystemProviderTest, UnknownMetricFailsConstruction) {
+    ProviderConfig config;
+    config.id = "sysx";
+    EXPECT_THROW(SystemProvider(std::move(config), "cpupercent"),
+                 ProviderError);
+}
+#endif
+
+// --- real process integration (SystemClock, bounded wait) ---
+
+TEST(CommandIntegration, RealProcessThroughTheManager) {
+    Application app{"real"}; // internal SystemClock
+    ProviderManager manager{app};
+    ProviderConfig config;
+    config.id = "echo";
+    config.jitter = 0.0;
+    CommandSpec spec = argv_spec({"/usr/bin/printf", "{\"a\":1}\n{\"a\":2}\n"});
+    spec.parser = ParserSpec{"jsonl", nlohmann::json::object(), std::nullopt};
+    manager.add(
+        std::make_unique<CommandProvider>(std::move(config), std::move(spec)));
+    std::vector<Sample> got;
+    manager.subscribe("echo", [&](const Sample& s) { got.push_back(s); });
+    manager.start("echo");
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (got.empty() && std::chrono::steady_clock::now() < deadline) {
+        app.drain(4096);
+        std::this_thread::sleep_for(5ms);
+    }
+    ASSERT_EQ(got.size(), 1u);
+    ASSERT_TRUE(got.at(0).value.is_array());
+    ASSERT_EQ(got.at(0).value.size(), 2u);
+    EXPECT_EQ(got.at(0).value.at(0).at("a"), 1);
+    EXPECT_EQ(got.at(0).metadata.at("records"), 2);
+    EXPECT_EQ(manager.lookup("echo")->state(), ProviderState::READY);
+}
+
+TEST(CommandStreamIntegration, RealProcessStreamsThenCompletes) {
+    Application app{"realstream"};
+    ProviderManager manager{app};
+    ProviderConfig config;
+    config.id = "stream";
+    config.jitter = 0.0;
+    CommandSpec spec = argv_spec({"/usr/bin/printf", "one\ntwo\nthree\n"});
+    spec.parser = ParserSpec{"lines", nlohmann::json::object(), std::nullopt};
+    manager.add(std::make_unique<CommandStreamProvider>(std::move(config),
+                                                        std::move(spec)));
+    std::vector<Sample> got;
+    manager.subscribe("stream", [&](const Sample& s) { got.push_back(s); });
+    manager.start("stream");
+    int total = 0;
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (total < 3 && std::chrono::steady_clock::now() < deadline) {
+        app.drain(4096);
+        total = 0;
+        for (const Sample& s : got) {
+            total += static_cast<int>(s.value.size());
+        }
+        if (total < 3) {
+            std::this_thread::sleep_for(5ms);
+        }
+    }
+    EXPECT_EQ(total, 3);
+    EXPECT_EQ(manager.lookup("stream")->counters().failures, 0u);
+}
+
+// --- registry config parsing (Table 7.7 declaration forms) ---
+
+TEST(CommandRegistry, CommandSpecParsesFullDeclaration) {
+    ProviderRegistry reg = make_core_provider_registry();
+    ProviderConfig config;
+    config.id = "full";
+    auto p = reg.create(
+        "command", std::move(config),
+        {{"cmd", "printf 'a b'"},
+         {"cwd", "/tmp"},
+         {"env", {{"A", "1"}}},
+         {"ok_exit_codes", {0, 2}},
+         {"kill_grace_ms", 500},
+         {"max_output", 1024},
+         {"stderr", "merge"},
+         {"parser", {{"kind", "csv"}, {"options", {{"header", true}}},
+                     {"keep_raw", false}}}});
+    auto* cp = dynamic_cast<CommandProvider*>(p.get());
+    ASSERT_NE(cp, nullptr);
+    const CommandSpec& spec = cp->command_spec();
+    ASSERT_EQ(spec.argv.size(), 2u);
+    EXPECT_EQ(spec.argv.at(0), "printf");
+    EXPECT_EQ(spec.argv.at(1), "a b");
+    EXPECT_EQ(spec.cwd, "/tmp");
+    EXPECT_EQ(spec.env.at("A"), "1");
+    EXPECT_EQ(spec.ok_exit_codes, (std::vector<int>{0, 2}));
+    EXPECT_EQ(spec.kill_grace_ms, 500);
+    EXPECT_EQ(spec.max_output, 1024u);
+    EXPECT_EQ(spec.stderr_mode, StderrDisposition::Merge);
+    EXPECT_EQ(spec.parser.kind, "csv");
+    ASSERT_TRUE(spec.parser.keep_raw.has_value());
+    EXPECT_FALSE(*spec.parser.keep_raw);
+}
+
+TEST(CommandRegistry, CommandStreamParsesBufferDeclaration) {
+    ProviderRegistry reg = make_core_provider_registry();
+    ProviderConfig config;
+    config.id = "buf";
+    auto p = reg.create("command-stream", std::move(config),
+                        {{"argv", nlohmann::json::array({"/bin/true"})},
+                         {"buffer",
+                          {{"capacity", 64}, {"eviction", "drop-newest"}}}});
+    auto* sp = dynamic_cast<CommandStreamProvider*>(p.get());
+    ASSERT_NE(sp, nullptr);
+    EXPECT_EQ(sp->buffer().capacity(), 64u);
+}
+
+} // namespace
+} // namespace avui::data::test

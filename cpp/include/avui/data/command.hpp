@@ -1,0 +1,227 @@
+// Command and process providers — file 06 §7.3 + Table 7.7 rows
+// command / command-stream / system (AVUI-DAT-012…020).
+//
+// `command` (pull, merge replace): each run executes the declared argv on a
+// bounded executor (never the UI-writer context, AVUI-DAT-013/RUN-040),
+// output passes §7.4.1 sanitization + the declared Table 7.12 parser, and
+// the record batch is delivered as one replace envelope. Overlap between
+// scheduled runs follows Table 7.10 (skip default; queue depth ≤ 1;
+// parallel requires an explicit max_parallel cap; kill terminates via the
+// §7.3.2 grace sequence) with every policy decision counted.
+//
+// `command-stream` (push, merge append): a long-running process whose
+// stdout streams through read batching (stage 1: 512 lines / 50 ms,
+// Table 7.16) → §7.4.1 sanitize + parse → §7.5.1 bounded buffer → lane 2
+// append envelopes.
+//
+// `system` (pull, merge replace): minimal Linux /proc sampler (loadavg,
+// meminfo). Table 7.7 lists the type as core-1.0, but the draft spec pins
+// no platform counter surface (M3b-recorded deviation): this is the
+// minimal real implementation; a fuller counter API remains pending.
+//
+// Parameter slots (§7.3.3): argv elements may carry `{params.name}`
+// placeholders; a bound value substitutes as EXACTLY ONE argv element and
+// is never re-tokenized (AVUI-DAT-016); rebinding cancels the in-flight run
+// through the §7.3.2 grace sequence and schedules an immediate rerun.
+// Shell quoting is applied ONLY under an explicit `shell: true` declaration
+// and flagged in diagnostics (§7.3.3 rule 2).
+//
+// Backend-neutral: no terminal I/O (AVUI-BCK-005).
+#pragma once
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include <avui/data/buffers.hpp>
+#include <avui/data/exec.hpp>
+#include <avui/data/parsers.hpp>
+#include <avui/data/provider.hpp>
+#include <avui/data/redaction.hpp>
+#include <avui/runtime/executor.hpp>
+
+namespace avui::data {
+
+// The execution declaration of §7.3.1/§7.3.2 plus the §7.4.1 parser
+// declaration and the §7.3.6 sandbox-hook declaration.
+struct CommandSpec {
+    std::vector<std::string> argv;   // may contain {params.name} slots
+    bool shell = false;              // trusted escape hatch (AVUI-CFG-001)
+    std::string shell_command;
+
+    std::string cwd;
+    std::map<std::string, std::string> env;
+    bool env_clear = false;
+
+    std::uint64_t max_output = ExecSpec::kDefaultMaxOutput;
+    StderrDisposition stderr_mode = StderrDisposition::Capture;
+    std::vector<int> ok_exit_codes{0};
+    int kill_signal = 15;             // SIGTERM
+    std::int64_t kill_grace_ms = 2000; // TERM → grace → KILL (AVUI-DAT-014)
+
+    ParserSpec parser;               // default: raw
+    std::string sandbox_hook;        // optional (§7.3.6); must be registered
+    RedactionPolicy redaction;       // AVUI-DAT-040
+
+    // parallel overlap cap (Table 7.10): declaration required.
+    std::optional<std::uint32_t> max_parallel;
+};
+
+// The execution seam: production runs run_process on a bounded
+// ThreadExecutor; tests inject a synchronous fake to stay under
+// VirtualClock. Invoked on the executor worker thread.
+using ExecFn = std::function<ExecResult(const ExecSpec&,
+                                        std::shared_ptr<ProcessCancellation>,
+                                        const OutputChunkSink&)>;
+
+// Startup-warning sink for `shell: true` declarations (AVUI-CFG-002's
+// warning half; the validation-time rejection is the M4 loader's).
+using ShellWarningSink = std::function<void(std::string provider_id)>;
+
+// Overlap accounting of Table 7.10 (AVUI-DAT-019: every policy decision
+// MUST be counted).
+struct OverlapCounters {
+    std::uint64_t skipped = 0;        // skip policy / over-cap parallel
+    std::uint64_t queued = 0;         // queue policy: run queued
+    std::uint64_t collapsed = 0;      // queue policy: second arrival collapsed
+    std::uint64_t killed_overlap = 0; // kill policy terminations
+    std::uint64_t rebinding_cancels = 0; // §7.3.3 rebind cancellations
+    std::uint32_t parallel_active = 0;   // gauge
+    std::uint64_t executor_rejected = 0; // bounded-executor submission skips
+
+    nlohmann::json to_json() const;
+};
+
+// --- command (pull) ---
+
+class CommandProvider final : public Provider {
+  public:
+    // `executor` nullptr → the shared default process executor
+    // (min(32, 2×CPUs) pool, AVUI-RUN-040). `fn` empty → run_process.
+    CommandProvider(ProviderConfig config, CommandSpec spec,
+                    std::shared_ptr<ThreadExecutor> executor = nullptr,
+                    ExecFn fn = {},
+                    SandboxHookRegistry* sandbox_hooks = nullptr,
+                    ShellWarningSink shell_warning = {});
+
+    const CommandSpec& command_spec() const { return spec_; }
+    const OverlapCounters& overlap_counters() const { return overlap_; }
+
+    // Parameter slots (§7.3.3). set_param declares/updates a slot; when a
+    // run is in flight it is cancelled (grace sequence) and an immediate
+    // rerun is scheduled with the updated argv (AVUI-DAT-016 rule 3).
+    void set_param(std::string name, std::string value);
+    const std::map<std::string, std::string>& params() const { return params_; }
+
+  protected:
+    void on_start() override;
+    void on_stop() override;
+    // Execution is async on the bounded executor; the provider drives its
+    // own scheduler timers (the base poll engine is synchronous).
+    bool self_scheduled() const override { return true; }
+
+  private:
+    struct RunState {
+        std::shared_ptr<ProcessCancellation> cancel;
+    };
+
+    void run_due();
+    void start_run();
+    void schedule_after_run(bool ok);
+    // interval_from: start (Table 7.9): the next due time is measured from
+    // THIS run's start, so the periodic timer is re-armed at each firing and
+    // the §7.3.5 overlap policies govern a firing that arrives while a run
+    // is still in flight. No-op for from-completion scheduling.
+    void arm_periodic_from_start();
+    void on_run_complete(std::uint64_t run_id, PollResult result,
+                         bool cancelled);
+    // Resolve {params.name} slots into the ExecSpec; false + `error` when a
+    // declared slot has no value (AVUI-DAT-016: never an implicit
+    // empty-string substitution).
+    bool build_exec_spec(ExecSpec& out, std::string& error) const;
+
+    CommandSpec spec_;
+    std::shared_ptr<ThreadExecutor> executor_;
+    ExecFn fn_;
+    SandboxHookRegistry* sandbox_hooks_; // non-owning
+    std::map<std::string, std::string> params_;
+
+    OverlapCounters overlap_;
+    std::uint32_t in_flight_ = 0;
+    bool queued_run_ = false;
+    std::uint64_t next_run_id_ = 1;
+    std::map<std::uint64_t, RunState> runs_;
+    Redactor redactor_;
+};
+
+// --- command-stream (push) ---
+
+// State shared between the provider (UI thread) and the executor worker.
+// Shared ownership: a worker killing its tree during provider teardown (up
+// to kill_grace) must never touch a destroyed provider (AVUI-DAT-003).
+struct StreamShared {
+    explicit StreamShared(std::size_t capacity, EvictionPolicy eviction)
+        : buffer(capacity, eviction) {}
+
+    RecordBuffer buffer; // §7.5.1 stage 2 (mutex-guarded)
+    std::mutex mutex;
+    std::condition_variable cv; // block-policy backpressure wait
+    std::atomic<bool> flush_posted{false};
+    std::atomic<std::uint64_t> malformed_pending{0};
+    std::atomic<std::uint64_t> batches{0};
+    std::atomic<bool> streaming{false};
+    std::shared_ptr<ProcessCancellation> cancel;
+};
+
+class CommandStreamProvider final : public Provider {
+  public:
+    CommandStreamProvider(ProviderConfig config, CommandSpec spec,
+                          std::shared_ptr<ThreadExecutor> executor = nullptr,
+                          ExecFn fn = {},
+                          std::size_t buffer_capacity =
+                              RecordBuffer::kDefaultCapacity,
+                          EvictionPolicy eviction = EvictionPolicy::DropOldest);
+
+    const CommandSpec& command_spec() const { return spec_; }
+    const RecordBuffer& buffer() const { return stream_->buffer; }
+    RecordBuffer& buffer() { return stream_->buffer; }
+    std::uint64_t batches() const { return stream_->batches.load(); }
+    bool alive_and_streaming() const { return stream_->streaming.load(); }
+
+  protected:
+    void on_start() override;
+    void on_stop() override;
+    bool self_scheduled() const override { return true; }
+
+  private:
+    void spawn();
+    void on_records_batch();
+    void on_stream_end(ExecResult result);
+    void schedule_restart();
+
+    CommandSpec spec_;
+    std::shared_ptr<ThreadExecutor> executor_;
+    ExecFn fn_;
+    std::shared_ptr<StreamShared> stream_;
+    Redactor redactor_;
+};
+
+// --- system (pull; minimal Linux /proc surface — recorded deviation) ---
+
+class SystemProvider final : public Provider {
+  public:
+    // metric ∈ {"loadavg", "meminfo"} (Linux /proc).
+    SystemProvider(ProviderConfig config, std::string metric);
+    PollResult poll() override;
+    const std::string& metric() const { return metric_; }
+
+  private:
+    std::string metric_;
+};
+
+} // namespace avui::data

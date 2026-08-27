@@ -486,19 +486,45 @@ TEST(ProviderRegistry, CoreRegistryRegistersAllTable77Types) {
     EXPECT_EQ(reg.lookup("static")->default_merge, "replace");
 }
 
-TEST(ProviderRegistry, ProcessLayerTypesFailConstructionNamingM3c) {
+TEST(ProviderRegistry, ProcessLayerTypesAreRealFactories) {
+    // M3c replaced the stubs: command/command-stream/system construct for
+    // valid declarations and reject invalid ones (AVUI-DAT-012…020).
     ProviderRegistry reg = make_core_provider_registry();
-    for (const char* name : {"command", "command-stream", "system"}) {
-        try {
-            ProviderConfig config;
-            config.id = "x";
-            (void)reg.create(name, std::move(config), nlohmann::json::object());
-            FAIL() << name << " should be an M3c stub";
-        } catch (const ProviderError& e) {
-            EXPECT_NE(std::string(e.what()).find("M3c"), std::string::npos)
-                << name;
-        }
+
+    ProviderConfig c1;
+    c1.id = "cmd";
+    auto p = reg.create("command", std::move(c1),
+                        {{"argv", nlohmann::json::array({"/bin/echo", "hi"})}});
+    EXPECT_EQ(p->config().default_merge, "replace");
+
+    ProviderConfig c2;
+    c2.id = "stream";
+    auto s = reg.create("command-stream", std::move(c2),
+                        {{"argv", nlohmann::json::array({"/bin/true"})}});
+    EXPECT_EQ(s->config().default_merge, "append");
+    EXPECT_EQ(s->config().coalesce, CoalesceMode::None);
+
+    // Invalid declarations are configuration errors, not stubs.
+    for (const char* name : {"command", "command-stream"}) {
+        EXPECT_THROW(reg.create(name, [] { ProviderConfig c; c.id = "x"; return c; }(),
+                                nlohmann::json::object()),
+                     ProviderError)
+            << name;
     }
+    // cmd strings with shell metacharacters are syntax errors
+    // (AVUI-DAT-012).
+    EXPECT_THROW(reg.create("command", [] { ProviderConfig c; c.id = "x"; return c; }(),
+                            {{"cmd", "ls | grep x"}}),
+                 ProviderError);
+    // system: minimal Linux /proc surface (loadavg default, meminfo).
+    ProviderConfig c3;
+    c3.id = "sys";
+    auto sys = reg.create("system", std::move(c3), nlohmann::json::object());
+    EXPECT_EQ(sys->config().default_merge, "replace");
+    EXPECT_THROW(reg.create("system", [] { ProviderConfig c; c.id = "x"; return c; }(),
+                            {{"metric", "bogus"}}),
+                 ProviderError);
+
     for (const char* name : {"http", "stream-socket"}) {
         EXPECT_THROW(reg.create(name, [] { ProviderConfig c; c.id = "h"; return c; }(),
                                 nlohmann::json::object()),
