@@ -1,0 +1,171 @@
+// Widget registry tests — AVUI-WID-002 (stable external names independent
+// of class names), §6.5.1 registration metadata (factory, config schema,
+// state version, capabilities, origin), duplicate rules with both-origins
+// diagnostics, and the §6.5.2 `avui::registry::register_widget<T>` sketch
+// shape.
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+
+#include <avui/widget/registry.hpp>
+
+#include "test_widgets.hpp"
+
+namespace avui::widget::test {
+namespace {
+
+struct RegistryFixture : ::testing::Test {
+    WidgetRegistry registry;
+    std::vector<std::string> log;
+
+    WidgetRegistration make_registration(std::string name,
+                                         std::string origin = "core") {
+        WidgetRegistration r;
+        r.name = std::move(name);
+        r.config_schema = "avui.widget/" + r.name + ".config/v1";
+        r.state_version = 1;
+        r.origin = std::move(origin);
+        return r;
+    }
+};
+
+class Sparkline final : public Widget {
+  public:
+    Sparkline() : Widget(make_config()) {}
+
+  private:
+    static WidgetConfig make_config() {
+        WidgetConfig c;
+        c.id = "sparkline-1";
+        c.type_name = "Sparkline";
+        c.style_role = "sparkline";
+        return c;
+    }
+};
+
+TEST_F(RegistryFixture, RegisterLookupAndCreate) {
+    // The §6.5.2 C++17 registration sketch shape.
+    WidgetRegistration r = make_registration("sparkline");
+    r.capabilities = {{"unicode", "preferred"}, {"unicode_fallback", "ascii"}};
+    const RegistrationResult result =
+        registry::register_widget<Sparkline>(registry, std::move(r));
+    ASSERT_TRUE(result.ok) << result.diagnostic;
+
+    const WidgetRegistration* found = registry.lookup("sparkline");
+    ASSERT_TRUE(found != nullptr);
+    // Metadata round-trip.
+    EXPECT_EQ(found->name, "sparkline");
+    EXPECT_EQ(found->type_name, "Sparkline"); // derived spelling
+    EXPECT_EQ(found->config_schema, "avui.widget/sparkline.config/v1");
+    EXPECT_EQ(found->state_version, 1u);
+    EXPECT_EQ(found->origin, "core");
+    EXPECT_EQ(found->capabilities.at("unicode"), "preferred");
+    EXPECT_EQ(found->capabilities.at("unicode_fallback"), "ascii");
+
+    // The factory produces the widget; the registered type name is
+    // independent of the config name (AVUI-WID-002).
+    std::unique_ptr<Widget> w = registry.create("sparkline");
+    ASSERT_TRUE(w != nullptr);
+    EXPECT_EQ(w->type_name(), "Sparkline");
+}
+
+TEST_F(RegistryFixture, TypeSpellingDerivesFromConfigName) {
+    EXPECT_EQ(registered_type_spelling("label"), "Label");
+    EXPECT_EQ(registered_type_spelling("text-input"), "Text-input");
+    EXPECT_TRUE(valid_widget_name("text-input"));
+    EXPECT_TRUE(valid_widget_name("sparkline"));
+    EXPECT_FALSE(valid_widget_name("Sparkline"));  // uppercase rejected
+    EXPECT_FALSE(valid_widget_name("text_input")); // underscores rejected
+    EXPECT_FALSE(valid_widget_name("-lead"));
+    EXPECT_FALSE(valid_widget_name("trail-"));
+    EXPECT_FALSE(valid_widget_name("double--hyphen"));
+    EXPECT_FALSE(valid_widget_name(""));
+}
+
+TEST_F(RegistryFixture, DuplicateRegistrationFailsNamingBothOrigins) {
+    // §6.5.1: duplicate registration fails unless an explicit override is
+    // requested; the diagnostic identifies both origins.
+    ASSERT_TRUE(registry::register_widget<Sparkline>(
+                       registry, make_registration("sparkline", "core"))
+                       .ok);
+    const RegistrationResult dup = registry::register_widget<Sparkline>(
+        registry, make_registration("sparkline", "plugin:charts"));
+    EXPECT_FALSE(dup.ok);
+    EXPECT_NE(dup.diagnostic.find("core"), std::string::npos);
+    EXPECT_NE(dup.diagnostic.find("plugin:charts"), std::string::npos);
+    // The original registration survives the conflict.
+    EXPECT_EQ(registry.lookup("sparkline")->origin, "core");
+}
+
+TEST_F(RegistryFixture, ExplicitOverrideReplacesAndNotesBothOrigins) {
+    ASSERT_TRUE(registry::register_widget<Sparkline>(
+                       registry, make_registration("sparkline", "core"))
+                       .ok);
+    WidgetRegistration over = make_registration("sparkline", "plugin:charts");
+    over.override_existing = true;
+    over.state_version = 2;
+    const RegistrationResult result =
+        registry::register_widget<Sparkline>(registry, std::move(over));
+    EXPECT_TRUE(result.ok);
+    EXPECT_NE(result.diagnostic.find("core"), std::string::npos);
+    EXPECT_NE(result.diagnostic.find("plugin:charts"), std::string::npos);
+    EXPECT_EQ(registry.lookup("sparkline")->origin, "plugin:charts");
+    EXPECT_EQ(registry.lookup("sparkline")->state_version, 2u);
+}
+
+TEST_F(RegistryFixture, UnregisteredNameIsAValidationCaseNotAnImport) {
+    // AVUI-WID-002: unknown names never trigger module import — lookup
+    // simply fails and create() yields nothing.
+    EXPECT_EQ(registry.lookup("nope"), nullptr);
+    EXPECT_EQ(registry.create("nope"), nullptr);
+    EXPECT_FALSE(registry.is_registered("nope"));
+}
+
+TEST_F(RegistryFixture, RegistrationRequiresFactoryAndValidName) {
+    WidgetRegistration no_factory = make_registration("sparkline");
+    const RegistrationResult r1 = registry.add(std::move(no_factory));
+    EXPECT_FALSE(r1.ok);
+    EXPECT_NE(r1.diagnostic.find("factory"), std::string::npos);
+
+    WidgetRegistration bad_name = make_registration("Bad Name");
+    bad_name.factory = [] { return std::make_unique<Sparkline>(); };
+    const RegistrationResult r2 = registry.add(std::move(bad_name));
+    EXPECT_FALSE(r2.ok);
+}
+
+TEST_F(RegistryFixture, NamesEnumerateDeterministically) {
+    ASSERT_TRUE(registry::register_widget<Sparkline>(
+                       registry, make_registration("zeta"))
+                       .ok);
+    ASSERT_TRUE(registry::register_widget<Sparkline>(
+                       registry, make_registration("alpha"))
+                       .ok);
+    ASSERT_TRUE(registry::register_widget<Sparkline>(
+                       registry, make_registration("mid"))
+                       .ok);
+    EXPECT_EQ(registry.names(),
+              (std::vector<std::string>{"alpha", "mid", "zeta"}));
+    EXPECT_EQ(registry.size(), 3u);
+}
+
+TEST(RegistryDefault, FreeFunctionSketchShapeWorks) {
+    // The exact §6.5.2 sketch: avui::registry::register_widget<T>(reg).
+    WidgetRegistration registration;
+    registration.name = "sparkline-default-test";
+    registration.config_schema = "avui.widget/sparkline.config/v1";
+    registration.state_version = 1;
+    registration.capabilities = {{"unicode", "preferred"},
+                                 {"unicode_fallback", "ascii"}};
+    registration.origin = "test";
+    const RegistrationResult result =
+        registry::register_widget<Sparkline>(std::move(registration));
+    ASSERT_TRUE(result.ok) << result.diagnostic;
+    EXPECT_TRUE(
+        registry::default_widget_registry().is_registered(
+            "sparkline-default-test"));
+}
+
+} // namespace
+} // namespace avui::widget::test

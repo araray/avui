@@ -1,0 +1,168 @@
+// AVUI widget tree — the mount/unmount/reparent service that integrates a
+// real Widget tree with the runtime queue (Table 6.1 hook dispatch), the
+// Application ID index (file 02 §3.3.1, AVUI-DOM-006), the tag index
+// (AVUI-TAG-013 transactional updates), the style engine (AVUI-STY-003
+// invalidation), the focus manager (AVUI-FOC-004 relocation), and the frame
+// pipeline (non-owning mount, AVUI-REN-009 structural boundaries).
+//
+// Design decision (recorded in AGENTS_CONTEXT.md): a dedicated WidgetTree
+// helper keeps Application simple — Application stays the runtime skeleton
+// (queue/scope/scheduler/lifecycle) and the tree owns widget-facing
+// integration. Structural mutations apply immediately on the UI thread
+// (single-writer discipline, P-1); lifecycle HOOKS are dispatched through
+// the runtime queue (Table 6.1, AVUI-WID-003).
+//
+// Backend-neutral: no terminal I/O (AVUI-BCK-005).
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include <avui/core/state.hpp>
+#include <avui/focus/focus_manager.hpp>
+#include <avui/render/pipeline.hpp>
+#include <avui/runtime/event.hpp>
+#include <avui/runtime/queue.hpp>
+#include <avui/runtime/scope.hpp>
+#include <avui/style/engine.hpp>
+#include <avui/tags/index.hpp>
+#include <avui/tags/tag.hpp>
+#include <avui/widget/property.hpp>
+#include <avui/widget/widget.hpp>
+
+namespace avui {
+
+class WidgetRegistry; // registry.hpp
+
+class WidgetTree {
+  public:
+    struct Config {
+        // Required: lifecycle hooks dispatch here (Table 6.1; hooks run on
+        // the runtime queue, AVUI-WID-003). Lane::Internal is used.
+        Queue* queue = nullptr;
+        tags::TagIndex* tag_index = nullptr;      // AVUI-TAG-013 updates
+        style::StyleEngine* style_engine = nullptr; // invalidate on mutation
+        focus::FocusManager* focus = nullptr;     // FOC-002/004 integration
+        // When set, mounted roots are attached to the pipeline non-owningly
+        // (mount_ref) and unmounted roots are dropped from it.
+        render::FramePipeline* pipeline = nullptr;
+        // Registered type names are mirrored into the tag index's
+        // TypeRegistry at mount (file 05 ↔ file 08 stand-in wiring).
+        const WidgetRegistry* registry = nullptr;
+        // Widget event emission (Schema 5.3); null → emit_event drops.
+        const EventEmitter* emitter = nullptr;
+        // Widget scopes (file 03 §4.4.2) hang off this scope; when null the
+        // tree's own view scope is the parent.
+        Scope* parent_scope = nullptr;
+        // avui:// address prefix for widget event targets (Schema 3.1,
+        // Table 3.10 chain app/view/widget).
+        std::string address_prefix = "avui://app/avui/view/main/widget/";
+    };
+
+    explicit WidgetTree(Config config);
+    ~WidgetTree(); // detaches widgets before the root owners are destroyed
+
+    WidgetTree(const WidgetTree&) = delete;
+    WidgetTree& operator=(const WidgetTree&) = delete;
+
+    Queue& queue() { return *config_.queue; }
+    const std::string& address_prefix() const { return config_.address_prefix; }
+    tags::TagIndex* tag_index() const { return config_.tag_index; }
+    style::StyleEngine* style_engine() const { return config_.style_engine; }
+    focus::FocusManager* focus_manager() const { return config_.focus; }
+
+    // --- mounting (UNMOUNTED → MOUNTED, AVUI-WID-003) ---
+    // Runs on_create (once, synchronously, before insertion), rejects
+    // multi-mount and duplicate IDs (AVUI-DOM-006 — the diagnostic names
+    // both claimants and their provenance), links the tree, registers the
+    // ID/tag/type indexes, and posts on_mount (+ on_show for visible
+    // widgets) to the runtime queue. Returns the mounted widget.
+    Widget& mount_root(std::unique_ptr<Widget> widget);
+    Widget& mount(Widget& parent, std::unique_ptr<Widget> widget);
+
+    // --- unmounting (MOUNTED → DISPOSING) ---
+    // Posts on_unmount (which cancels the widget scope), removes the widget
+    // from the ID index, tag index, and pipeline, invalidates the style
+    // tree, and relocates focus when the removed subtree held it
+    // (AVUI-FOC-004). Ownership returns to the caller; queued hooks are
+    // token-guarded so destroying the widget before the drain is safe.
+    std::unique_ptr<Widget> unmount(std::string_view id);
+
+    // --- explicit reparent (the only sanctioned move) ---
+    // `new_parent` nullptr re-roots. The widget stays MOUNTED (no lifecycle
+    // re-entry — documented interpretation); style tree and pipeline damage
+    // are invalidated; effective-visibility edges fire on_show/on_hide.
+    void reparent(Widget& widget, Widget* new_parent);
+
+    // --- disposal (UNMOUNTED|DISPOSING → DISPOSED) ---
+    // on_dispose is synchronous and bounded (Table 6.1) and fires only when
+    // construction completed (on_create ran). A DISPOSED widget is never
+    // remounted.
+    void dispose(Widget& widget);
+
+    // --- inspection / lookup ---
+    // The Application ID index (file 02 §3.3.1); unmounting invalidates it.
+    Widget* find(std::string_view id) const;
+    std::size_t mounted_count() const { return id_index_.size(); }
+    // Document order (preorder, roots in mount order — AVUI-DOM-008).
+    std::vector<Widget*> preorder() const;
+    const std::vector<std::unique_ptr<Widget>>& roots() const { return roots_; }
+
+    // --- frame/lifecycle seams ---
+    // on_ready dispatch: call after a frame was committed in which widgets
+    // were laid out and painted (Table 6.1: at most once per mount,
+    // cancellable on unmount via the token guard).
+    void note_frame_committed();
+    // Managed suspension (file 03 §4.1.6): posts on_suspend/on_resume to
+    // every mounted widget.
+    void suspend_all();
+    void resume_all();
+
+    // --- services used by Widget ---
+    // Invalidation routing (AVUI-STA-003): marks damage, never draws.
+    void mark_invalidated(Widget& widget, InvalidationClass ic);
+    // Focus state projection (AVUI-FOC-001; UNFOCUSED without a manager).
+    Focus focus_state(const Widget& widget) const;
+    // Widget event emission through the configured emitter (Schema 5.3).
+    bool emit_widget_event(Widget& widget, std::string type,
+                           nlohmann::json payload);
+    // Widget scope creation (file 03 §4.4.2).
+    Scope& create_widget_scope(const std::string& id);
+
+    // Defensive purge when a widget is destroyed while still mounted (a
+    // contract violation, but it must not corrupt the indexes).
+    void notify_widget_destroyed(Widget& widget);
+
+  private:
+    friend class Widget; // visibility-edge helpers serve Widget::set_*
+
+    struct IdClaim {
+        Widget* widget;
+        tags::Provenance provenance; // of the ID assignment (AVUI-TAG-002)
+    };
+
+    Widget& mount_at(Widget* parent, std::unique_ptr<Widget> widget);
+    void attach_recursive(Widget& widget, Widget* parent);
+    void detach_recursive(Widget& widget);
+    static void collect_subtree(Widget& root, std::vector<Widget*>& out);
+    void register_subtree(Widget& root);
+    void unregister_subtree(Widget& root);
+    void post_visibility_edges(
+        Widget& subtree_root,
+        const std::vector<std::pair<Widget*, bool>>& before);
+    std::vector<std::pair<Widget*, bool>> effective_visibility(Widget& root);
+
+    Config config_;
+    Scope owned_view_scope_; // parent for widget scopes when none configured
+    std::vector<std::unique_ptr<Widget>> roots_; // mount order = doc order
+    std::unordered_map<std::string, IdClaim> id_index_; // file 02 §3.3.1
+};
+
+} // namespace avui

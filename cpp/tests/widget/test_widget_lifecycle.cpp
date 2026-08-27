@@ -1,0 +1,350 @@
+// Widget lifecycle tests — Table 6.1 hook set and dispatch ordering
+// (AVUI-WID-003), multi-mount rejection, explicit reparent, duplicate-ID
+// diagnostics (AVUI-DOM-006), and construction-failure teardown.
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <avui/runtime/queue.hpp>
+#include <avui/widget/widget_tree.hpp>
+
+#include "test_widgets.hpp"
+
+namespace avui::widget::test {
+namespace {
+
+struct LifecycleFixture : ::testing::Test {
+    Queue queue;
+};
+
+// Build a minimal config: just the queue (hooks) — engines optional.
+static WidgetTree::Config queue_only(Queue& q) {
+    WidgetTree::Config c;
+    c.queue = &q;
+    return c;
+}
+
+TEST_F(LifecycleFixture, FullHookSequenceInExactOrder) {
+    // Table 6.1: on_create (sync, before insertion) → on_mount/on_show
+    // (queued) → on_ready (first committed frame) → on_hide/on_show
+    // (visibility edges) → on_suspend/on_resume → on_unmount → on_dispose.
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    Widget& w = tree.mount_root(
+        std::make_unique<RecordingWidget>("root", log, "View"));
+
+    EXPECT_EQ(w.lifecycle(), Lifecycle::MOUNTED);
+    // on_create ran synchronously; queued hooks wait for the drain.
+    ASSERT_EQ(log.size(), 1u);
+    EXPECT_EQ(log[0], "create:root");
+
+    queue.drain();
+    EXPECT_EQ(log, (std::vector<std::string>{"create:root", "mount:root",
+                                             "show:root"}));
+
+    tree.note_frame_committed(); // first frame laid out + painted
+    queue.drain();
+    EXPECT_EQ(log.back(), "ready:root");
+
+    tree.note_frame_committed(); // at most once per mount (Table 6.1)
+    queue.drain();
+    EXPECT_EQ(std::count(log.begin(), log.end(), "ready:root"), 1);
+
+    w.set_visibility(Visibility::HIDDEN);
+    queue.drain();
+    EXPECT_EQ(log.back(), "hide:root");
+    w.set_visibility(Visibility::VISIBLE);
+    queue.drain();
+    EXPECT_EQ(log.back(), "show:root");
+
+    tree.suspend_all();
+    queue.drain();
+    EXPECT_EQ(log.back(), "suspend:root");
+    tree.resume_all();
+    queue.drain();
+    EXPECT_EQ(log.back(), "resume:root");
+
+    auto owned = tree.unmount("root");
+    ASSERT_TRUE(owned != nullptr);
+    EXPECT_EQ(owned->lifecycle(), Lifecycle::DISPOSING);
+    EXPECT_EQ(log.back(), "resume:root"); // on_unmount waits for the drain
+    queue.drain();
+    EXPECT_EQ(log.back(), "unmount:root");
+
+    tree.dispose(*owned); // synchronous (Table 6.1)
+    EXPECT_EQ(owned->lifecycle(), Lifecycle::DISPOSED);
+    EXPECT_EQ(log.back(), "dispose:root");
+
+    // The exact full sequence.
+    EXPECT_EQ(log, (std::vector<std::string>{
+                       "create:root", "mount:root", "show:root",
+                       "ready:root", "hide:root", "show:root",
+                       "suspend:root", "resume:root", "unmount:root",
+                       "dispose:root"}));
+}
+
+TEST_F(LifecycleFixture, SubtreeHooksDispatchParentBeforeChildren) {
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    auto root = std::make_unique<RecordingWidget>("root", log, "View");
+    root->add_child(std::make_unique<RecordingWidget>("child-a", log));
+    root->add_child(std::make_unique<RecordingWidget>("child-b", log));
+    tree.mount_root(std::move(root));
+    queue.drain();
+    EXPECT_EQ(log, (std::vector<std::string>{
+                       "create:root", "create:child-a", "create:child-b",
+                       "mount:root", "mount:child-a", "mount:child-b",
+                       "show:root", "show:child-a", "show:child-b"}));
+}
+
+TEST_F(LifecycleFixture, MultiMountIsRejected) {
+    // AVUI-WID-003: exactly one parent, single mount; the lifecycle gate
+    // rejects every re-insertion path.
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    tree.mount_root(std::make_unique<RecordingWidget>("root", log));
+
+    // A DISPOSED widget is never remounted.
+    auto owned = tree.unmount("root");
+    tree.dispose(*owned);
+    EXPECT_THROW(tree.mount_root(std::move(owned)), WidgetError);
+
+    // Mounting under an unmounted parent is rejected.
+    RecordingWidget stray_parent("stray", log);
+    EXPECT_THROW(
+        tree.mount(stray_parent, std::make_unique<RecordingWidget>("c", log)),
+        WidgetError);
+}
+
+TEST_F(LifecycleFixture, RemountAfterUnmountIsRejected) {
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    tree.mount_root(std::make_unique<RecordingWidget>("root", log));
+    auto owned = tree.unmount("root");
+    ASSERT_TRUE(owned != nullptr);
+    // DISPOSING has no edge back to MOUNTED (file 05 §6.1.1).
+    EXPECT_THROW(tree.mount_root(std::move(owned)), WidgetError);
+}
+
+TEST_F(LifecycleFixture, UnmountedNeverMountedDisposalIsLegal) {
+    // UNMOUNTED → DISPOSED (constructed-but-never-mounted, file 05 §6.1.1).
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    RecordingWidget w("loose", log);
+    tree.dispose(w);
+    EXPECT_EQ(w.lifecycle(), Lifecycle::DISPOSED);
+    // on_create never ran (construction not completed by the framework), so
+    // on_dispose does not fire (§6.1.1 construction-failure rule analogue).
+    EXPECT_TRUE(log.empty());
+    // A DISPOSED widget is never remounted (AVUI-WID-003).
+    RecordingWidget d("dead", log);
+    tree.dispose(d);
+    EXPECT_EQ(d.lifecycle(), Lifecycle::DISPOSED);
+}
+
+TEST_F(LifecycleFixture, ReparentIsExplicitAndKeepsMounted) {
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    auto root = std::make_unique<TestStack>("root");
+    root->add_child(std::make_unique<RecordingWidget>("a", log));
+    root->add_child(std::make_unique<RecordingWidget>("b", log));
+    Widget& root_ref = tree.mount_root(std::move(root));
+    Widget* b = tree.find("b");
+    ASSERT_TRUE(b != nullptr);
+
+    tree.reparent(*b, nullptr); // re-root
+    EXPECT_EQ(b->parent_widget(), nullptr);
+    EXPECT_EQ(b->lifecycle(), Lifecycle::MOUNTED); // no lifecycle re-entry
+    ASSERT_EQ(tree.roots().size(), 2u);
+    EXPECT_EQ(tree.roots()[1].get(), b);
+
+    tree.reparent(*b, &root_ref); // and back
+    EXPECT_EQ(b->parent_widget(), &root_ref);
+    EXPECT_EQ(tree.roots().size(), 1u);
+
+    // Cycle guard: a widget cannot be reparented under its own subtree.
+    EXPECT_THROW(tree.reparent(root_ref, b), WidgetError);
+}
+
+TEST_F(LifecycleFixture, DuplicateIdDiagnosticNamesBothClaimants) {
+    // AVUI-DOM-006: the diagnostic names both claimants and their
+    // provenance.
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    tree.mount_root(std::make_unique<RecordingWidget>("dup", log)); // Code
+
+    WidgetConfig cfg;
+    cfg.id = "dup";
+    cfg.type_name = "Table";
+    cfg.id_provenance = tags::Provenance::Config;
+    try {
+        tree.mount_root(std::make_unique<Widget>(std::move(cfg)));
+        FAIL() << "duplicate ID must be rejected";
+    } catch (const DuplicateIdError& e) {
+        EXPECT_EQ(e.duplicate_id(), "dup");
+        EXPECT_EQ(e.existing_provenance(), "code");
+        EXPECT_EQ(e.incoming_provenance(), "config");
+        const std::string what = e.what();
+        EXPECT_NE(what.find("dup"), std::string::npos);
+        EXPECT_NE(what.find("code"), std::string::npos);
+        EXPECT_NE(what.find("config"), std::string::npos);
+    }
+    EXPECT_EQ(tree.mounted_count(), 1u); // the tree is unchanged
+}
+
+TEST_F(LifecycleFixture, DuplicateIdWithinIncomingSubtreeRejected) {
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    auto root = std::make_unique<TestStack>("root");
+    root->add_child(std::make_unique<RecordingWidget>("same", log));
+    root->add_child(std::make_unique<RecordingWidget>("same", log));
+    EXPECT_THROW(tree.mount_root(std::move(root)), DuplicateIdError);
+    EXPECT_EQ(tree.mounted_count(), 0u);
+}
+
+TEST_F(LifecycleFixture, ConstructionFailureTransitionsToDisposed) {
+    // §6.1.1: on_create failure → never MOUNTED, direct UNMOUNTED →
+    // DISPOSED, on_unmount does not fire; the diagnostic names the
+    // registered type name and config source location.
+    struct Failing final : Widget {
+        Failing() : Widget(make_config()) {}
+        void on_create() override { throw std::runtime_error("boom"); }
+        static WidgetConfig make_config() {
+            WidgetConfig c;
+            c.id = "bad";
+            c.type_name = "Sparkline";
+            c.source_location = "app.yaml:12:5";
+            return c;
+        }
+    };
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    try {
+        tree.mount_root(std::make_unique<Failing>());
+        FAIL() << "construction failure must fail the mount";
+    } catch (const WidgetError& e) {
+        const std::string what = e.what();
+        EXPECT_NE(what.find("Sparkline"), std::string::npos);
+        EXPECT_NE(what.find("app.yaml:12:5"), std::string::npos);
+        EXPECT_NE(what.find("boom"), std::string::npos);
+    }
+    EXPECT_EQ(tree.mounted_count(), 0u);
+    EXPECT_EQ(tree.find("bad"), nullptr);
+    queue.drain(); // no on_unmount/on_dispose was ever queued
+    EXPECT_TRUE(log.empty());
+}
+
+TEST_F(LifecycleFixture, HooksQueuedAfterUnmountAreDroppedAndCounted) {
+    // Table 6.1 (on_unmount row): hooks queued after this point are dropped
+    // and counted.
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    tree.mount_root(std::make_unique<RecordingWidget>("root", log));
+    auto owned = tree.unmount("root");  // posts on_unmount
+    tree.dispose(*owned);               // on_dispose first: DISPOSED
+    queue.drain();                      // the queued on_unmount now drops
+    EXPECT_EQ(owned->dropped_hooks(), 1u);
+    EXPECT_EQ(std::count(log.begin(), log.end(), "unmount:root"), 0);
+    EXPECT_EQ(std::count(log.begin(), log.end(), "dispose:root"), 1);
+}
+
+TEST_F(LifecycleFixture, WidgetScopeCancelledOnUnmount) {
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    Widget& w = tree.mount_root(
+        std::make_unique<RecordingWidget>("root", log));
+    Scope* scope = w.widget_scope();
+    ASSERT_TRUE(scope != nullptr);
+    EXPECT_EQ(scope->kind(), ScopeKind::Widget);
+    EXPECT_FALSE(scope->cancel_requested());
+    auto owned = tree.unmount("root");
+    queue.drain(); // on_unmount cancels the widget scope (Table 6.1)
+    EXPECT_TRUE(scope->cancel_requested());
+    tree.dispose(*owned);
+    EXPECT_TRUE(scope->torn_down());
+}
+
+TEST_F(LifecycleFixture, StructuralPathIsDiagnosticOnly) {
+    // file 02 §3.3.1 item 3 (AVUI-DOM-007): paths exist for diagnostics and
+    // change under reparenting.
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    auto root = std::make_unique<TestStack>("root");
+    root->add_child(std::make_unique<RecordingWidget>("a", log));
+    root->add_child(std::make_unique<RecordingWidget>("b", log));
+    tree.mount_root(std::move(root));
+    Widget* b = tree.find("b");
+    ASSERT_TRUE(b != nullptr);
+    EXPECT_EQ(b->structural_path(), "root/child[1]");
+    tree.reparent(*b, nullptr);
+    EXPECT_EQ(b->structural_path(), "b"); // changed under reparenting
+}
+
+TEST_F(LifecycleFixture, AddressSatisfiesSchema) {
+    // events::Node::address() must satisfy core/address validation
+    // (Schema 3.1, Table 3.10 chain).
+    std::vector<std::string> log;
+    WidgetTree::Config c = queue_only(queue);
+    c.address_prefix = "avui://app/myapp/view/main/widget/";
+    WidgetTree tree(std::move(c));
+    Widget& w = tree.mount_root(
+        std::make_unique<RecordingWidget>("w1", log));
+    EXPECT_TRUE(avui::validate(w.address()));
+    EXPECT_EQ(w.address(), "avui://app/myapp/view/main/widget/w1");
+}
+
+TEST_F(LifecycleFixture, InspectionIsReadOnlyAndComplete) {
+    // AVUI-WID-005: ID, tags, dimensions, geometry, style role, persistence
+    // fields — read-only.
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    Widget& w = tree.mount_root(
+        std::make_unique<TestLabel>("title", "hello", log, true));
+    w.declare_persistence_field(PersistenceField{
+        "text", "string", nlohmann::json(""), Sensitivity::None, "v1: none"});
+    const nlohmann::json before = w.inspect();
+    EXPECT_EQ(before.at("id"), "title");
+    EXPECT_EQ(before.at("type"), "Label");
+    EXPECT_EQ(before.at("lifecycle"), "MOUNTED");
+    EXPECT_EQ(before.at("visibility"), "VISIBLE");
+    EXPECT_EQ(before.at("style_role"), "label");
+    EXPECT_TRUE(before.at("focusable").get<bool>());
+    ASSERT_EQ(before.at("persistence_fields").size(), 1u);
+    EXPECT_EQ(before.at("persistence_fields")[0].at("key"), "text");
+    // The style-role tag is carried as a Code-provenance bare tag.
+    bool role_tag_found = false;
+    for (const auto& t : before.at("tags")) {
+        if (t.at("tag") == "label") {
+            role_tag_found = true;
+            EXPECT_EQ(t.at("provenance"), "code");
+        }
+    }
+    EXPECT_TRUE(role_tag_found);
+    // Read-only: inspecting twice yields identical output and no marks.
+    EXPECT_EQ(w.inspect(), before);
+}
+
+TEST_F(LifecycleFixture, InteractionDimensionsValidateDeclaredValues) {
+    // AVUI-WID-004: declared per-type dimensions; values outside the
+    // declared set are rejected at validation time.
+    std::vector<std::string> log;
+    RecordingWidget w("btn", log, "Button");
+    w.declare_interaction_dimension("press", {"idle", "pressed"}, "idle");
+    EXPECT_TRUE(w.set_interaction("press", "pressed"));
+    EXPECT_TRUE(w.pseudo_state("pressed"));
+    EXPECT_FALSE(w.set_interaction("press", "pressed")); // no-op
+    EXPECT_THROW(w.set_interaction("press", "exploded"), WidgetError);
+    EXPECT_THROW(w.set_interaction("undeclared", "x"), WidgetError);
+    EXPECT_EQ(*w.interaction("press"), "pressed");
+    EXPECT_EQ(w.interaction("nope"), nullptr);
+    // Undeclared initial value / empty value set are construction errors.
+    EXPECT_THROW(w.declare_interaction_dimension("bad", {}, "x"), WidgetError);
+    EXPECT_THROW(w.declare_interaction_dimension("bad2", {"a"}, "b"),
+                 WidgetError);
+}
+
+} // namespace
+} // namespace avui::widget::test

@@ -1,0 +1,276 @@
+// M3a integration test: a REAL Widget tree over the frame pipeline — style
+// engine (stage 2), layout engine (stages 3/4), tag index, focus manager,
+// and event router all operate on the tree through the unified Widget
+// interfaces (TaggableNode + LayoutNode + events::Node + Paintable), and
+// unmount cleans every index and relocates focus (AVUI-FOC-004).
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <avui/backend/headless.hpp>
+#include <avui/commands/commands.hpp>
+#include <avui/events/router.hpp>
+#include <avui/focus/focus_manager.hpp>
+#include <avui/layout/engine.hpp>
+#include <avui/render/pipeline.hpp>
+#include <avui/runtime/application.hpp>
+#include <avui/style/engine.hpp>
+#include <avui/style/theme.hpp>
+#include <avui/tags/index.hpp>
+#include <avui/widget/widget_tree.hpp>
+
+#include "test_widgets.hpp"
+
+namespace avui::widget::test {
+namespace {
+
+struct WidgetIntegrationFixture : ::testing::Test {
+    VirtualClock clock;
+    backend::HeadlessBackend backend{backend::HeadlessBackend::Config{{40, 6}}};
+    Application app{"itest", clock};
+    render::FramePipeline pipeline{backend, clock};
+    layout::LayoutEngine layout{layout::LayoutEngine::Config{4, std::nullopt}};
+    tags::TagIndex tag_index;
+    style::StyleEngine styles{make_theme(), make_caps()};
+    EventEmitter emitter{[this] { return app.next_sequence(); }, clock,
+                         "itest"};
+    commands::CommandRegistry commands{emitter};
+    focus::FocusManager focus{emitter};
+    events::Router router{emitter, commands};
+    std::vector<std::string> log;
+    std::vector<Event> journaled;
+
+    std::unique_ptr<WidgetTree> tree; // built in SetUp (needs this)
+
+    WidgetIntegrationFixture() { backend.initialize(); }
+
+    void SetUp() override {
+        WidgetTree::Config c;
+        c.queue = &app.queue();
+        c.tag_index = &tag_index;
+        c.style_engine = &styles;
+        c.focus = &focus;
+        c.pipeline = &pipeline;
+        c.emitter = &emitter;
+        c.parent_scope = &app.root_scope();
+        c.address_prefix = "avui://app/itest/view/main/widget/";
+        tree = std::make_unique<WidgetTree>(std::move(c));
+
+        pipeline.set_sequence_source([this] { return app.next_sequence(); });
+        pipeline.set_style_engine(&styles);
+        router.set_focus_manager(&focus);
+        router.set_journal(
+            [this](const Event& e) { journaled.push_back(e); });
+    }
+
+    static backend::CapabilityProfile make_caps() {
+        backend::CapabilityProfile p;
+        p.color.level = ColorLevel::TrueColor;
+        p.unicode.utf8 = true;
+        return p;
+    }
+    static style::CompiledTheme make_theme() {
+        style::Theme theme;
+        theme.name = "m3a";
+        theme.version = "1.0.0";
+        theme.defaults.fg = style::ColorRef{Color::rgb(9, 8, 7), std::nullopt};
+        tags::TypeRegistry types;
+        types.register_type("Label");
+        types.register_type("View");
+        style::ThemeCompileResult r = style::compile_theme(theme, &types);
+        if (!r.ok()) {
+            throw std::runtime_error("test theme failed to compile");
+        }
+        return std::move(*r.theme);
+    }
+
+    // Mount the canonical tree: root stack with two focusable labels.
+    // Returns (root, first, second).
+    std::tuple<TestStack*, TestLabel*, TestLabel*> mount_canonical() {
+        auto root = std::make_unique<TestStack>("root");
+        TestLabel& first = static_cast<TestLabel&>(
+            root->add_child(std::make_unique<TestLabel>("first", "AAA", log,
+                                                        true)));
+        TestLabel& second = static_cast<TestLabel&>(
+            root->add_child(std::make_unique<TestLabel>("second", "BBB", log,
+                                                        true)));
+        TestStack& root_ref =
+            static_cast<TestStack&>(tree->mount_root(std::move(root)));
+        pipeline.set_layout_root(&root_ref, &layout);
+        return {&root_ref, &first, &second};
+    }
+
+    bool render() {
+        const auto m = pipeline.render_frame();
+        return m.has_value() && m->commit_succeeded;
+    }
+};
+
+TEST_F(WidgetIntegrationFixture, EnginesOperateOnRealWidgetTree) {
+    auto [root, first, second] = mount_canonical();
+    app.drain(64); // lifecycle hooks
+
+    // Mount hooks fired on the runtime queue, parent before children (the
+    // TestStack root is not a RecordingWidget — only the labels log).
+    EXPECT_EQ(log, (std::vector<std::string>{"create:first", "create:second",
+                                             "mount:first", "mount:second",
+                                             "show:first", "show:second"}));
+
+    // ID index (file 02 §3.3.1).
+    EXPECT_EQ(tree->find("first"), first);
+    EXPECT_EQ(tree->mounted_count(), 3u);
+
+    // Tag index (AVUI-TAG-013): mounted subtree queryable; the style-role
+    // tag matches.
+    EXPECT_EQ(tag_index.mounted_count(), 3u);
+    const tags::CompileResult qr = tags::compile_query("label");
+    ASSERT_TRUE(qr.ok());
+    EXPECT_EQ(tag_index.query(*qr.matcher).ids(),
+              (std::vector<std::string>{"first", "second"}));
+
+    // Layout engine arranged the stack (stages 3/4, AVUI-LAY-009).
+    ASSERT_TRUE(render());
+    EXPECT_EQ(first->arranged_rect(), (Rect{0, 0, 40, 1}));
+    EXPECT_EQ(second->arranged_rect(), (Rect{0, 1, 40, 1}));
+
+    // Paint carried the theme-resolved style (stage 2, AVUI-STY-003).
+    const Canvas& committed = backend.committed_canvas();
+    EXPECT_EQ(committed.cell(Point{0, 0}).grapheme, "A");
+    EXPECT_EQ(committed.cell(Point{0, 1}).grapheme, "B");
+    ASSERT_TRUE(committed.cell(Point{0, 0}).style.fg.has_value());
+    EXPECT_EQ(*committed.cell(Point{0, 0}).style.fg, Color::rgb(9, 8, 7));
+
+    // on_ready after the first committed frame (Table 6.1).
+    tree->note_frame_committed();
+    app.drain(64);
+    EXPECT_EQ(std::count(log.begin(), log.end(), "ready:first"), 1);
+}
+
+TEST_F(WidgetIntegrationFixture, PropertyAssignmentRepaintsThroughRuntime) {
+    auto [root, first, second] = mount_canonical();
+    app.drain(64);
+    ASSERT_TRUE(render());
+    (void)root;
+    (void)second;
+
+    // Reactive assignment: marks PAINT invalidation; nothing draws until the
+    // runtime schedules a frame (AVUI-STA-003).
+    EXPECT_FALSE(pipeline.damage_pending());
+    first->text().set("ZZZ");
+    EXPECT_TRUE(pipeline.damage_pending()); // marked, not drawn
+    EXPECT_EQ(backend.committed_canvas().cell(Point{0, 0}).grapheme, "A");
+
+    clock.advance_ms(40); // target_fps frame interval
+    ASSERT_TRUE(render());
+    EXPECT_EQ(backend.committed_canvas().cell(Point{0, 0}).grapheme, "Z");
+}
+
+TEST_F(WidgetIntegrationFixture, FocusAndRoutingSeeRealTree) {
+    auto [root, first, second] = mount_canonical();
+    app.drain(64);
+    ASSERT_TRUE(render());
+
+    focus::ScopeConfig scope;
+    scope.id = "main";
+    scope.root = root;
+    focus.push_scope(scope);
+    ASSERT_TRUE(focus.request_focus(*second, "test"));
+    EXPECT_EQ(focus.focused(), second);
+    // Pseudo-state projection through the FocusManager (AVUI-FOC-001).
+    EXPECT_TRUE(second->pseudo_state("focus"));
+    EXPECT_TRUE(root->pseudo_state("focus-within"));
+    EXPECT_FALSE(first->pseudo_state("focus"));
+
+    // The router dispatches into the real tree (AVUI-EVT-006).
+    router.set_roots({root});
+    bool handler_ran = false;
+    router.add_handler(*second, "input.key.pressed",
+                       [&handler_ran](events::EventContext& ctx) {
+                           handler_ran = true;
+                           ctx.mark_handled();
+                       });
+    Event key = emitter.emit("input.key.pressed", {{"key", "Enter"}});
+    router.dispatch(key, *second);
+    EXPECT_TRUE(handler_ran);
+
+    // Typed widget events emit through the tree's emitter (Schema 5.3).
+    EXPECT_TRUE(second->emit_event("widget.error",
+                                   {{"message", "integration"}}));
+}
+
+TEST_F(WidgetIntegrationFixture, UnmountCleansIndexesAndRelocatesFocus) {
+    auto [root, first, second] = mount_canonical();
+    app.drain(64);
+    ASSERT_TRUE(render());
+    tree->note_frame_committed();
+    app.drain(64);
+
+    focus::ScopeConfig scope;
+    scope.id = "main";
+    scope.root = root;
+    focus.push_scope(scope);
+    ASSERT_TRUE(focus.request_focus(*second, "test"));
+    ASSERT_EQ(focus.focused(), second);
+
+    // Unmount the focused widget: indexes clean up, focus relocates
+    // (AVUI-FOC-004: next → previous → … — "first" is the previous
+    // eligible), the scope cancels, and the pipeline drops the cells.
+    auto owned = tree->unmount("second");
+    ASSERT_TRUE(owned != nullptr);
+    EXPECT_EQ(owned->lifecycle(), Lifecycle::DISPOSING);
+    EXPECT_EQ(tree->find("second"), nullptr);
+    EXPECT_EQ(tree->mounted_count(), 2u);
+    EXPECT_EQ(tag_index.mounted_count(), 2u);
+    EXPECT_EQ(focus.focused(), first); // relocated per the M2d rules
+
+    app.drain(64); // on_unmount
+    EXPECT_EQ(std::count(log.begin(), log.end(), "unmount:second"), 1);
+
+    clock.advance_ms(40);
+    ASSERT_TRUE(render());
+    // The unmounted label's row no longer paints.
+    EXPECT_EQ(backend.committed_canvas().cell(Point{0, 1}).grapheme, " ");
+    EXPECT_EQ(backend.committed_canvas().cell(Point{0, 0}).grapheme, "A");
+
+    // Events from an unmounted widget drop and count.
+    EXPECT_FALSE(owned->emit_event("widget.error", nullptr));
+    EXPECT_EQ(owned->dropped_events(), 1u);
+
+    tree->dispose(*owned);
+    EXPECT_EQ(owned->lifecycle(), Lifecycle::DISPOSED);
+}
+
+TEST_F(WidgetIntegrationFixture, HiddenSubtreeIsNotPaintedNorFocusable) {
+    auto [root, first, second] = mount_canonical();
+    app.drain(64);
+    ASSERT_TRUE(render());
+
+    focus::ScopeConfig scope;
+    scope.id = "main";
+    scope.root = root;
+    focus.push_scope(scope);
+    ASSERT_TRUE(focus.request_focus(*second, "test"));
+
+    // HIDDEN participates in layout but is not painted or focusable
+    // (Table 3.7); hiding the focused widget relocates focus.
+    second->set_visibility(Visibility::HIDDEN);
+    app.drain(64);
+    EXPECT_EQ(std::count(log.begin(), log.end(), "hide:second"), 1);
+    EXPECT_EQ(focus.focused(), first);
+
+    clock.advance_ms(40);
+    ASSERT_TRUE(render());
+    // Layout still claims the row (HIDDEN), but nothing paints there.
+    EXPECT_EQ(second->arranged_rect(), (Rect{0, 1, 40, 1}));
+    EXPECT_EQ(backend.committed_canvas().cell(Point{0, 1}).grapheme, " ");
+
+    second->set_visibility(Visibility::VISIBLE);
+    app.drain(64);
+    EXPECT_EQ(std::count(log.begin(), log.end(), "show:second"), 2);
+}
+
+} // namespace
+} // namespace avui::widget::test

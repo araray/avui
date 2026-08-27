@@ -42,8 +42,14 @@ add_executable(avui_tests
     events/test_events_router.cpp
     events/test_events_channels.cpp
     test_pipeline_wiring.cpp
+    widget/test_widget_property.cpp
+    widget/test_widget_lifecycle.cpp
+    widget/test_widget_presentation.cpp
+    widget/test_widget_registry.cpp
+    widget/test_widget_integration.cpp
     golden/test_golden_scenarios.cpp
     golden/test_golden_m2d.cpp
+    golden/test_golden_m3a.cpp
 )
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)
 avui_set_warnings(avui_tests)

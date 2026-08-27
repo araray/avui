@@ -1,0 +1,483 @@
+// WidgetTree implementation — mount/unmount/reparent integration of a real
+// Widget tree with the runtime queue, ID index, tag index, style engine,
+// focus manager, and pipeline (see header for the design decisions).
+#include <avui/widget/widget_tree.hpp>
+
+#include <algorithm>
+#include <utility>
+
+#include <avui/events/node.hpp> // within_subtree
+#include <avui/widget/registry.hpp>
+
+namespace avui {
+
+WidgetTree::WidgetTree(Config config)
+    : config_(std::move(config)),
+      owned_view_scope_(ScopeKind::View, "widget-tree") {
+    if (config_.queue == nullptr) {
+        throw WidgetError(
+            "widget.tree: a runtime queue is required (Table 6.1 hooks "
+            "dispatch on the runtime queue, AVUI-WID-003)");
+    }
+    if (config_.parent_scope == nullptr) {
+        config_.parent_scope = &owned_view_scope_;
+    }
+}
+
+WidgetTree::~WidgetTree() {
+    // Detach before destroying the roots so ~Widget never purges indexes of
+    // a tree that is itself mid-destruction.
+    for (const auto& root : roots_) {
+        detach_recursive(*root);
+    }
+    roots_.clear();
+    id_index_.clear();
+}
+
+Scope& WidgetTree::create_widget_scope(const std::string& id) {
+    return config_.parent_scope->create_child(ScopeKind::Widget, id);
+}
+
+void WidgetTree::collect_subtree(Widget& root, std::vector<Widget*>& out) {
+    out.push_back(&root);
+    for (std::size_t i = 0; i < root.child_count(); ++i) {
+        collect_subtree(*root.child_widget(i), out);
+    }
+}
+
+void WidgetTree::attach_recursive(Widget& widget, Widget* parent) {
+    (void)parent;
+    widget.tree_ = this;
+    widget.scope_ = &create_widget_scope(std::string(widget.id()));
+    for (std::size_t i = 0; i < widget.child_count(); ++i) {
+        attach_recursive(*widget.child_widget(i), &widget);
+    }
+}
+
+void WidgetTree::detach_recursive(Widget& widget) {
+    widget.tree_ = nullptr;
+    for (std::size_t i = 0; i < widget.child_count(); ++i) {
+        detach_recursive(*widget.child_widget(i));
+    }
+}
+
+void WidgetTree::register_subtree(Widget& root) {
+    std::vector<Widget*> all;
+    collect_subtree(root, all);
+    for (Widget* w : all) {
+        w->lifecycle_ = Lifecycle::MOUNTED;
+        id_index_.emplace(std::string(w->id()),
+                          IdClaim{w, w->id_provenance()});
+    }
+    if (config_.tag_index != nullptr) {
+        // Registered type names resolve type atoms (file 05 ↔ file 08).
+        for (Widget* w : all) {
+            config_.tag_index->types().register_type(
+                std::string(w->type_name()));
+        }
+        // Transactional index update (AVUI-TAG-013): the mount and the
+        // index update apply in this same UI-thread step.
+        config_.tag_index->notify_mounted(root);
+    }
+    if (config_.style_engine != nullptr) {
+        config_.style_engine->invalidate_tree(); // ancestor chains changed
+    }
+}
+
+void WidgetTree::unregister_subtree(Widget& root) {
+    std::vector<Widget*> all;
+    collect_subtree(root, all);
+    for (Widget* w : all) {
+        w->lifecycle_ = Lifecycle::DISPOSING;
+        w->post_hook(Widget::HookKind::Unmount); // cancels the widget scope
+    }
+    for (Widget* w : all) {
+        id_index_.erase(std::string(w->id()));
+    }
+    if (config_.tag_index != nullptr) {
+        config_.tag_index->notify_unmounted(root);
+    }
+    if (config_.style_engine != nullptr) {
+        config_.style_engine->invalidate_tree();
+    }
+}
+
+Widget& WidgetTree::mount_root(std::unique_ptr<Widget> widget) {
+    return mount_at(nullptr, std::move(widget));
+}
+
+Widget& WidgetTree::mount(Widget& parent, std::unique_ptr<Widget> widget) {
+    if (parent.tree_ != this || parent.lifecycle_ != Lifecycle::MOUNTED) {
+        throw WidgetError("widget.tree.mount: parent '" +
+                          std::string(parent.id()) +
+                          "' is not mounted in this tree (AVUI-WID-003)");
+    }
+    return mount_at(&parent, std::move(widget));
+}
+
+Widget& WidgetTree::mount_at(Widget* parent, std::unique_ptr<Widget> widget) {
+    if (widget == nullptr) {
+        throw WidgetError("widget.tree.mount: null widget");
+    }
+    // Construction-failure teardown (file 05 §6.1.1): if on_create fails,
+    // the instance never enters MOUNTED, transitions directly
+    // UNMOUNTED → DISPOSED, on_unmount does not fire, and on_dispose fires
+    // only when construction completed (it did not, here). on_create runs
+    // for the whole subtree, preorder, before insertion.
+    std::vector<Widget*> incoming;
+    collect_subtree(*widget, incoming);
+    for (Widget* w : incoming) {
+        try {
+            w->ensure_created();
+        } catch (const std::exception& e) {
+            w->lifecycle_ = Lifecycle::DISPOSED;
+            throw WidgetError("widget.construction: on_create of type '" +
+                              std::string(w->type_name()) + "' failed: " +
+                              e.what() + " (source: " +
+                              (w->source_location().empty()
+                                   ? std::string("<code>")
+                                   : std::string(w->source_location())) +
+                              ")");
+        }
+    }
+    // Multi-mount is forbidden; a DISPOSED widget is never remounted
+    // (AVUI-WID-003).
+    if (widget->lifecycle_ != Lifecycle::UNMOUNTED || widget->tree_ != nullptr ||
+        widget->parent_widget() != nullptr) {
+        throw WidgetError("widget.tree.mount: widget '" +
+                          std::string(widget->id()) + "' in lifecycle " +
+                          to_string(widget->lifecycle_) +
+                          " cannot be mounted (multi-mount forbidden, "
+                          "AVUI-WID-003)");
+    }
+    if (parent != nullptr) {
+        for (const Widget* a = parent; a != nullptr; a = a->parent_widget()) {
+            if (a == widget.get()) {
+                throw WidgetError("widget.tree.mount: cycle through '" +
+                                  std::string(widget->id()) + "'");
+            }
+        }
+    }
+    // Duplicate-ID precheck over the whole subtree (AVUI-DOM-006).
+    {
+        for (std::size_t i = 0; i < incoming.size(); ++i) {
+            const std::string id(incoming[i]->id());
+            const auto claimed = id_index_.find(id);
+            if (claimed != id_index_.end()) {
+                throw DuplicateIdError(
+                    id, tags::to_string(claimed->second.provenance),
+                    tags::to_string(incoming[i]->id_provenance()));
+            }
+            for (std::size_t j = i + 1; j < incoming.size(); ++j) {
+                if (incoming[j]->id() == incoming[i]->id()) {
+                    throw DuplicateIdError(
+                        id, tags::to_string(incoming[i]->id_provenance()),
+                        tags::to_string(incoming[j]->id_provenance()));
+                }
+            }
+        }
+    }
+
+    // Link, attach, register (structural mutation on the UI thread; the
+    // hooks dispatch through the queue — Table 6.1).
+    Widget& ref = *widget;
+    attach_recursive(*widget, parent);
+    if (parent != nullptr) {
+        widget->parent_ = parent;
+        parent->children_.push_back(std::move(widget));
+    } else {
+        roots_.push_back(std::move(widget));
+    }
+    register_subtree(ref);
+
+    // Hook dispatch (preorder = parent before children): on_mount, then
+    // on_show for effectively visible widgets (mount of a visible subtree
+    // is an effective-visibility edge — recorded interpretation).
+    std::vector<Widget*> all;
+    collect_subtree(ref, all);
+    for (Widget* w : all) {
+        w->post_hook(Widget::HookKind::Mount);
+    }
+    for (Widget* w : all) {
+        if (events::effectively_visible(*w)) {
+            w->post_hook(Widget::HookKind::Show);
+        }
+    }
+
+    // Pipeline integration: roots mount non-owningly; child mounts promote
+    // full-frame damage (fine-grained subtree damage is TODO(AVUI-REN-010)).
+    if (config_.pipeline != nullptr) {
+        if (parent == nullptr) {
+            config_.pipeline->mount_ref(std::string(ref.id()), &ref);
+        } else {
+            config_.pipeline->invalidate_all();
+        }
+    }
+    return ref;
+}
+
+std::unique_ptr<Widget> WidgetTree::unmount(std::string_view id) {
+    const auto it = id_index_.find(std::string(id));
+    if (it == id_index_.end()) {
+        return nullptr;
+    }
+    Widget* widget = it->second.widget;
+
+    // Focus relocation (AVUI-FOC-004): remember whether the removed subtree
+    // held focus before the indexes drop it.
+    const focus::FocusManager* fm = config_.focus;
+    const bool held_focus =
+        fm != nullptr && fm->focused() != nullptr &&
+        events::within_subtree(*fm->focused(), *widget);
+
+    unregister_subtree(*widget);
+
+    std::unique_ptr<Widget> owned;
+    if (widget->parent_ != nullptr) {
+        auto& siblings = widget->parent_->children_;
+        const auto pos =
+            std::find_if(siblings.begin(), siblings.end(),
+                         [widget](const auto& p) { return p.get() == widget; });
+        if (pos != siblings.end()) {
+            owned = std::move(*pos);
+            siblings.erase(pos);
+        }
+        widget->parent_ = nullptr;
+        if (config_.pipeline != nullptr) {
+            // The removed child's cells belong to the root's paint output.
+            config_.pipeline->invalidate_all();
+        }
+    } else {
+        const auto pos =
+            std::find_if(roots_.begin(), roots_.end(),
+                         [widget](const auto& p) { return p.get() == widget; });
+        if (pos != roots_.end()) {
+            owned = std::move(*pos);
+            roots_.erase(pos);
+        }
+        if (config_.pipeline != nullptr) {
+            // Non-owning entries drop synchronously (the pipeline never
+            // retains a dangling pointer); structural damage still applies
+            // at the next frame boundary (AVUI-REN-009).
+            config_.pipeline->unmount(std::string(id));
+        }
+    }
+    detach_recursive(*widget);
+
+    if (held_focus && config_.focus != nullptr) {
+        config_.focus->reevaluate("widget-unmounted");
+    }
+    return owned;
+}
+
+void WidgetTree::reparent(Widget& widget, Widget* new_parent) {
+    if (widget.tree_ != this || widget.lifecycle_ != Lifecycle::MOUNTED) {
+        throw WidgetError("widget.tree.reparent: widget '" +
+                          std::string(widget.id()) +
+                          "' is not mounted in this tree (AVUI-WID-003)");
+    }
+    if (new_parent != nullptr &&
+        (new_parent->tree_ != this ||
+         new_parent->lifecycle_ != Lifecycle::MOUNTED)) {
+        throw WidgetError("widget.tree.reparent: new parent is not mounted "
+                          "in this tree (AVUI-WID-003)");
+    }
+    if (new_parent == &widget ||
+        (new_parent != nullptr &&
+         events::within_subtree(*new_parent, widget))) {
+        throw WidgetError("widget.tree.reparent: cycle through '" +
+                          std::string(widget.id()) + "'");
+    }
+    if (widget.parent_ == new_parent ||
+        (widget.parent_ == nullptr && new_parent == nullptr)) {
+        return; // already in place
+    }
+
+    const auto before = effective_visibility(widget);
+
+    std::unique_ptr<Widget> owned;
+    if (widget.parent_ != nullptr) {
+        auto& siblings = widget.parent_->children_;
+        const auto pos =
+            std::find_if(siblings.begin(), siblings.end(),
+                         [&widget](const auto& p) { return p.get() == &widget; });
+        owned = std::move(*pos);
+        siblings.erase(pos);
+    } else {
+        const auto pos =
+            std::find_if(roots_.begin(), roots_.end(),
+                         [&widget](const auto& p) { return p.get() == &widget; });
+        owned = std::move(*pos);
+        roots_.erase(pos);
+    }
+    widget.parent_ = new_parent;
+    if (new_parent != nullptr) {
+        new_parent->children_.push_back(std::move(owned));
+    } else {
+        roots_.push_back(std::move(owned));
+    }
+
+    // The widget stays MOUNTED — no lifecycle re-entry (recorded
+    // interpretation of the "explicit reparent operation").
+    if (config_.tag_index != nullptr) {
+        // Structure changed: document-order ranks derive from the tree.
+        config_.tag_index->notify_unmounted(widget);
+        config_.tag_index->notify_mounted(widget);
+    }
+    if (config_.style_engine != nullptr) {
+        config_.style_engine->invalidate_tree();
+    }
+    if (config_.pipeline != nullptr) {
+        config_.pipeline->invalidate_all();
+    }
+    post_visibility_edges(widget, before);
+}
+
+void WidgetTree::dispose(Widget& widget) {
+    if (widget.lifecycle_ == Lifecycle::MOUNTED) {
+        throw WidgetError("widget.tree.dispose: widget '" +
+                          std::string(widget.id()) +
+                          "' is mounted; unmount first (AVUI-WID-003)");
+    }
+    if (widget.lifecycle_ == Lifecycle::DISPOSED) {
+        return; // idempotent
+    }
+    // on_dispose: synchronous and bounded, non-runtime resources only, and
+    // only when construction completed (file 05 §6.1.1).
+    if (widget.created_) {
+        widget.on_dispose();
+    }
+    if (widget.scope_ != nullptr) {
+        widget.scope_->cancel();
+        widget.scope_->teardown();
+        widget.scope_ = nullptr;
+    }
+    widget.lifecycle_ = Lifecycle::DISPOSED;
+}
+
+Widget* WidgetTree::find(std::string_view id) const {
+    const auto it = id_index_.find(std::string(id));
+    return it == id_index_.end() ? nullptr : it->second.widget;
+}
+
+std::vector<Widget*> WidgetTree::preorder() const {
+    std::vector<Widget*> out;
+    for (const auto& root : roots_) {
+        std::vector<Widget*> subtree;
+        collect_subtree(*root, subtree);
+        out.insert(out.end(), subtree.begin(), subtree.end());
+    }
+    return out;
+}
+
+void WidgetTree::note_frame_committed() {
+    // Table 6.1: on_ready fires at most once per mount, on the first frame
+    // in which the widget was laid out and painted.
+    for (Widget* w : preorder()) {
+        if (w->lifecycle_ == Lifecycle::MOUNTED && !w->ready_fired_) {
+            w->ready_fired_ = true;
+            w->post_hook(Widget::HookKind::Ready);
+        }
+    }
+}
+
+void WidgetTree::suspend_all() {
+    for (Widget* w : preorder()) {
+        w->post_hook(Widget::HookKind::Suspend);
+    }
+}
+
+void WidgetTree::resume_all() {
+    for (Widget* w : preorder()) {
+        w->post_hook(Widget::HookKind::Resume);
+    }
+}
+
+void WidgetTree::mark_invalidated(Widget& widget, InvalidationClass ic) {
+    // Marking only — the runtime schedules the affected work (AVUI-STA-003).
+    switch (ic) {
+    case InvalidationClass::Semantics:
+        break; // the inspector pulls; nothing visual
+    case InvalidationClass::Paint:
+        if (config_.pipeline != nullptr) {
+            config_.pipeline->invalidate(widget.frame_rect());
+        }
+        break;
+    case InvalidationClass::Style:
+        if (config_.style_engine != nullptr) {
+            config_.style_engine->invalidate_state(widget);
+        }
+        if (config_.pipeline != nullptr) {
+            config_.pipeline->invalidate(widget.frame_rect());
+        }
+        break;
+    case InvalidationClass::Arrange:
+    case InvalidationClass::Measure:
+    case InvalidationClass::Tree:
+    case InvalidationClass::Full:
+        if (config_.pipeline != nullptr) {
+            config_.pipeline->invalidate_all();
+        }
+        break;
+    }
+}
+
+Focus WidgetTree::focus_state(const Widget& widget) const {
+    if (config_.focus == nullptr) {
+        return Focus::UNFOCUSED;
+    }
+    return config_.focus->focus_state(widget);
+}
+
+bool WidgetTree::emit_widget_event(Widget& widget, std::string type,
+                                   nlohmann::json payload) {
+    if (config_.emitter == nullptr) {
+        return false;
+    }
+    const Event e = config_.emitter->emit(std::move(type), std::move(payload),
+                                          widget.address());
+    (void)e; // the sink/router fan-out is the application wiring's (M2d)
+    return true;
+}
+
+std::vector<std::pair<Widget*, bool>>
+WidgetTree::effective_visibility(Widget& root) {
+    std::vector<Widget*> all;
+    collect_subtree(root, all);
+    std::vector<std::pair<Widget*, bool>> out;
+    out.reserve(all.size());
+    for (Widget* w : all) {
+        out.emplace_back(w, events::effectively_visible(*w));
+    }
+    return out;
+}
+
+void WidgetTree::post_visibility_edges(
+    Widget& subtree_root, const std::vector<std::pair<Widget*, bool>>& before) {
+    for (const auto& [w, was_visible] : before) {
+        const bool now_visible = events::effectively_visible(*w);
+        if (now_visible == was_visible) {
+            continue;
+        }
+        w->post_hook(now_visible ? Widget::HookKind::Show
+                                 : Widget::HookKind::Hide);
+    }
+    (void)subtree_root;
+}
+
+void WidgetTree::notify_widget_destroyed(Widget& widget) {
+    // Defensive purge (destroyed while mounted — a contract violation):
+    // drop the subtree from the ID index and detach back-pointers. The
+    // roots_/children_ ownership entries are deliberately NOT touched: the
+    // owning unique_ptr may be mid-destruction, and erasing it here would
+    // double-destroy. ~WidgetTree detaches first, so the normal tree-
+    // teardown path never reaches this function.
+    std::vector<Widget*> all;
+    collect_subtree(widget, all);
+    for (Widget* w : all) {
+        id_index_.erase(std::string(w->id()));
+        w->tree_ = nullptr;
+    }
+}
+
+} // namespace avui

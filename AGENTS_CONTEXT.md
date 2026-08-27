@@ -2,11 +2,12 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-08-26 (M0 complete, M1a rendering primitives done,
+steps. Last updated: 2026-08-27 (M0 complete, M1a rendering primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
 M2c layout engine + core container policies done; M2d focus/input/events/
-commands + pipeline wiring done — **M2 COMPLETE**; M3 is current).
+commands + pipeline wiring done — **M2 COMPLETE**; M3a widget base contract
++ reactive properties + registry done; M3b–e remain).
 
 ## 1. What AVUI is
 
@@ -697,6 +698,145 @@ M2d interpretation decisions (recorded by the implementing agent):
   AllowShortCaseLabelsOnASingleLine: true}` — do NOT run bare
   `clang-format -i` (its 2-space LLVM default mangles the repo style).
 
+### M3a — Widget base contract + reactive properties + widget registry (COMPLETE, 440/440 tests green)
+
+Per docs/specs/05-widget-catalog.md §6.1 (AVUI-WID-001…010) and
+docs/specs/02-concepts-model.md §3.4 (AVUI-STA-003…006). Namespace `avui`
+(the Widget is `avui::Widget`); headers `cpp/include/avui/widget/`, sources
+`cpp/src/widget/`. The M2a/M2c/M2d test mocks were deliberately NOT
+refactored (they pin the interface contracts; zero churn on green suites).
+
+- `widget/property.hpp` (header-only, AVUI-STA-003/005/006) —
+  `InvalidationClass` {Semantics, Paint, Style, Arrange, Measure, Tree,
+  Full} (see interpretation notes: file 02 credits these to file 04, which
+  never defines them — this header owns them), `PropertyDeclaration<T>`
+  (initial, normalize/validate, equality policy, invalidation class,
+  serializable/config-eligible flags), `Property<T>` with observer hooks,
+  `PropertyCoordinator` (per-widget host: invalidation sink, diagnostic
+  sink, counters, transaction deferral), `PropertyTransaction` RAII
+  (§3.4.2: values apply immediately, notification + invalidation deferred
+  to the outermost commit; net-zero changes never notify; NO rollback —
+  documented). Cycle detection + depth bound (kMaxObserverChainDepth = 16,
+  the events.max_depth analogue) via a notification stack; rejected
+  reentrant assignments leave state consistent and produce
+  `property.cycle` / `property.reentrancy-depth` diagnostics naming the
+  chain (AVUI-STA-006). Equal normalized assignment is a no-op.
+- `widget/widget.{hpp,cpp}` — `avui::Widget` implementing all four
+  interfaces at once: tags::TaggableNode + layout::LayoutNode +
+  events::Node + render::Paintable (the `taggable_node()`/`layout_node()`
+  Paintable hooks now return `this`; they stay for M1b-only Paintables).
+  Stable ID + provenance, tags via assign_tag/unassign_tag (transactional
+  with the tag index when mounted, AVUI-TAG-013), the four orthogonal
+  dimensions with setters that mark invalidation + invalidate style +
+  reevaluate focus, closed pseudo-state projection (incl. focus via the
+  FocusManager, interaction-dimension value projections), interaction
+  dimensions with declared-value validation (AVUI-WID-004), layout
+  constraints (min/max clamp + box model + collapsed flag), lifecycle FSM
+  UNMOUNTED→MOUNTED→DISPOSING→DISPOSED with the 9 Table 6.1 hooks,
+  style role (carried as a Code-provenance bare tag so `.class` selectors
+  and tag queries match), `style_parts()`, instance style, stale
+  projection, `resolved_style()` (stage-2 cache pull), `emit_event` via
+  the tree emitter (dropped+counted when unmounted), `inspect()` JSON
+  (AVUI-WID-005, read-only), `declare_persistence_field` (AVUI-WID-006 —
+  declaration only; snapshot mechanics TODO(spec file 13)),
+  `structural_path()` (diagnostics only, AVUI-DOM-007). Paint: on_paint +
+  children through the bounded Painter; HIDDEN/COLLAPSED not painted; the
+  §5.4.4 `·` dot at collapsed 1x1. Widget scope (ScopeKind::Widget) created
+  at mount, cancelled by on_unmount, torn down at dispose.
+- `widget/presentation.{hpp,cpp}` — Table 6.4 (AVUI-WID-007…010):
+  `PresentationState` (Normal + the 7 spec states),
+  `PresentationStateMachine` (transitions, configured empty_text defaulting
+  to `(empty)`, golden-exact placeholders: `(empty)`, `loading…` (U+2026,
+  file 04 §5.3.5), and fixed non-color text markers `(stale)`/`(degraded)`/
+  `(error)`/`(unavailable)`/`(denied)` — AVUI-WID-008), `Freshness` +
+  `presentation_for_freshness` hook (AVUI-WID-009; full provider mapping
+  M3b), and the `DataWidget` mixin (machine + availability/stale
+  projections + placeholder paint + inspect). Containment (AVUI-WID-010):
+  the machine never touches focus.
+- `widget/registry.{hpp,cpp}` — `WidgetRegistry` + `WidgetRegistration`
+  (name, type_name spelling, config_schema placeholder, state_version,
+  capabilities map, origin, factory, override_existing), duplicate rules
+  with both-origins diagnostics (§6.5.1, AVUI-WID-035), deterministic
+  sorted enumeration, `create()` for the M4 declarative loader, and the
+  §6.5.2 sketch shape `avui::registry::register_widget<T>(reg)` /
+  `(registry, reg)`. This is the canonical Registry pattern instance;
+  CommandRegistry keeps its M2d API (no forced abstraction).
+- `widget/widget_tree.{hpp,cpp}` — `WidgetTree` (design decision: keeps
+  Application untouched): mount_root/mount/unmount/reparent/dispose, the
+  Application ID index stand-in (AVUI-DOM-006 duplicate diagnostics naming
+  both claimants + provenance, `DuplicateIdError`), tag-index mount/tag
+  notifications, type-name mirroring into `TagIndex::types()`, style
+  invalidate_tree/invalidate_state, focus reevaluation on unmount/hide/
+  disable, non-owning pipeline attach, `note_frame_committed()` on_ready
+  seam, suspend_all/resume_all, invalidation routing (Paint → rect damage;
+  Style → invalidate_state + rect; Arrange/Measure/Tree/Full → full frame;
+  Semantics → nothing visual). Hook dispatch: on_create synchronous before
+  insertion; on_dispose synchronous (Table 6.1); the other 7 hooks posted
+  to Lane::Internal with weak-token liveness guards; hooks queued after
+  on_unmount are dropped and counted (Table 6.1).
+- Pipeline coordinated change (render/pipeline.{hpp,cpp}): mount entries
+  are now `NodeEntry{id, node, owner}`; new `mount_ref(id, Paintable*)`
+  non-owning mount for tree-owned widgets; unmount of a non-owned node
+  drops it from the paint list SYNCHRONOUSLY (external lifetime — the
+  pipeline must never retain a dangling pointer) while keeping structural
+  damage accounting; unmount of a pending mount cancels it outright.
+  Owned-mount semantics unchanged (all M1b/M2d tests untouched).
+- core/state.hpp gained spec-spelling `to_string` for the five dimension
+  enums (inspection/diagnostics).
+- Tests: `cpp/tests/widget/` (test_widgets.hpp shared real-Widget fixtures
+  + 5 suites, 46 tests) and the golden E2E `golden/test_golden_m3a.cpp`
+  with committed golden `golden/data/m3a_widget_tree.jsonl` (mount →
+  `(empty)` → `loading…` → Normal; themed fg pinned).
+
+M3a interpretation decisions (recorded by the implementing agent):
+- **InvalidationClass ownership**: file 02 §3.4.2 says the invalidation
+  classes are "defined in file 04", but file 04 never defines them (draft
+  gap) — `widget/property.hpp` owns the enum.
+- **on_create timing**: C++ cannot virtual-dispatch from the base
+  constructor, so the framework invokes on_create exactly once at the
+  first touchpoint (WidgetTree::mount, whole subtree preorder, before
+  insertion) — the "construction completes" edge of Table 6.1.
+  on_create/on_dispose run synchronously; the other 7 hooks are
+  queue-dispatched (Lane::Internal).
+- **Hook liveness**: queued hook lambdas capture a weak alive-token +
+  raw pointer; destroying a widget before the drain turns pending hooks
+  into no-ops (no dangling). on_unmount arriving after dispose() is
+  dropped and counted.
+- **Style role as tag**: the style role is a bare Code-provenance tag on
+  the widget (default = lowercased type name), reusing the M2b class-tier
+  machinery instead of a parallel concept.
+- **Type-name spellings**: config names are lowercase-hyphenated
+  (`text-input`); the tag/type-registry spelling derives by uppercasing
+  the first char (`Text-input`, valid per §9.2.1). Widget::type_name()
+  returns the registered spelling.
+- **Reparent**: the explicit reparent operation keeps the widget MOUNTED
+  (no lifecycle re-entry — the spec names no hooks for it); tag-index
+  document-order state is refreshed via unmount+mount notifications;
+  visibility edges fire on_show/on_hide if occlusion changed.
+- **Mount/unmount structural discipline**: tree mutations apply immediately
+  on the UI thread (single-writer); only the hooks ride the queue. The
+  pipeline's own structural application still happens at frame boundaries
+  (AVUI-REN-009) via mount_ref/pending lists.
+- **Single-mount instances**: legal transitions make DISPOSING terminal
+  (→ DISPOSED only), so an unmounted widget instance is never remounted;
+  a new instance is created instead (file 05 §6.1.1).
+- **Focus on Loading**: FOC-002 eligibility requires Availability::AVAILABLE,
+  so a Loading placeholder is focus-ineligible (the M2d tuple semantics);
+  Table 6.4's "widget remains focusable" row applies to Empty. Flagged as
+  a spec-clarification candidate (placeholder focus during Loading).
+- **Widget scope teardown**: torn-down widget scopes are not detachable
+  from their parent scope (M0 Scope has no remove-child); they accumulate
+  as inert torn-down children until the parent tears down. Acceptable for
+  M3a; revisit if long-lived views churn many widgets.
+
+Remaining M3 scope: M3b providers + command execution + parsers +
+backpressure (the `test` provider, freshness mapping completion,
+AVUI-WID-009 last-good retention), M3c models, M3d bindings/transforms
+(cyclic computed-dependency diagnostics of AVUI-STA-006 land there),
+M3e the 8 baseline widgets + container widgets + virtualization
+(content-rect clip chains AVUI-REN-004, overlay stack AVUI-REN-013,
+focus-aware cursor resolution AVUI-REN-014 ride with it).
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -710,11 +850,12 @@ M2d interpretation decisions (recorded by the implementing agent):
   + core container policies (M2c), FocusManager + modal trapping, input
   normalization, command system + keymaps, event routing, pub/sub channels,
   and pipeline wiring of the style/layout engines (M2d).
-- **M3** (current): 8 baseline widgets (label, button, text-input, text-area,
-  text-view, progress-bar, list-view, table) + virtualization, providers +
-  command execution + parsers + backpressure, models, bindings/transforms.
-  Inherits the M2d hooks: overlay stack (AVUI-REN-013), focus-aware cursor
-  resolution (AVUI-REN-014), content-rect clip chains (AVUI-REN-004).
+- **M3** (current): widget base contract + reactive properties + widget
+  registry (M3a done); remaining: M3b providers + command execution +
+  parsers + backpressure, M3c models, M3d bindings/transforms, M3e the 8
+  baseline widgets + container widgets + virtualization. Inherits the M2d
+  hooks: overlay stack (AVUI-REN-013), focus-aware cursor resolution
+  (AVUI-REN-014), content-rect clip chains (AVUI-REN-004).
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
   CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
   real backends (Python curses; C++ ANSI/VT; Windows tiered).

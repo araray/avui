@@ -1,0 +1,389 @@
+// Reactive property system — file 02 §3.4.2/§3.4.3 (AVUI-STA-003/005/006).
+//
+// A reactive property is a typed widget value whose changes are observed by
+// the runtime (AVUI-STA-003). The declaration specifies value type and
+// default, optional validation/normalization, an equality/change-detection
+// policy, an invalidation class, serialization/config eligibility, and
+// observer hooks. Assignment NEVER performs terminal output: it marks the
+// declared invalidation class on the host and lets the runtime schedule the
+// affected work (AVUI-STA-003, P-1).
+//
+// Invalidation classes (SEMANTICS/PAINT/STYLE/ARRANGE/MEASURE/TREE/FULL) are
+// credited by file 02 §3.4.2 to "file 04", but file 04 does not actually
+// define them (draft gap) — this header is their C++ owner (interpretation
+// decision, recorded in AGENTS_CONTEXT.md).
+//
+// Rules implemented here (AVUI-STA-006):
+//   - an equal normalized assignment does not invalidate by default;
+//   - observer reentrancy is bounded (kMaxObserverChainDepth) and cycles are
+//     detected and diagnosed with the property chain, never recursed into;
+//   - transactions (§3.4.2) batch related changes so observers and rendering
+//     see the committed result, not intermediate states.
+//
+// Backend-neutral, header-only: no terminal I/O (AVUI-BCK-005).
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace avui {
+
+// --- Invalidation classes (AVUI-STA-003; see header note on ownership) ---
+enum class InvalidationClass : std::uint8_t {
+    Semantics, // semantic-tree/inspection projection changed
+    Paint,     // repaint only; geometry and style unaffected
+    Style,     // style resolution inputs changed (tags, pseudo-states)
+    Arrange,   // arrangement changed; measure results still valid
+    Measure,   // intrinsic size changed; re-measure and re-arrange
+    Tree,      // structural change (mount/unmount/reparent)
+    Full,      // full-frame invalidation
+};
+
+inline const char* to_string(InvalidationClass c) noexcept {
+    switch (c) {
+    case InvalidationClass::Semantics: return "SEMANTICS";
+    case InvalidationClass::Paint:     return "PAINT";
+    case InvalidationClass::Style:     return "STYLE";
+    case InvalidationClass::Arrange:   return "ARRANGE";
+    case InvalidationClass::Measure:   return "MEASURE";
+    case InvalidationClass::Tree:      return "TREE";
+    case InvalidationClass::Full:      return "FULL";
+    }
+    return "?";
+}
+
+// Property validation/normalization failure (AVUI-STA-003): the offending
+// value is rejected; the property keeps its previous value.
+class PropertyError : public std::runtime_error {
+  public:
+    using std::runtime_error::runtime_error;
+};
+
+// Observer reentrancy bound (AVUI-STA-006; the §5.6.6 feedback-loop depth
+// analogue, events.max_depth = 16).
+inline constexpr std::size_t kMaxObserverChainDepth = 16;
+
+class PropertyBase;
+
+// The host a property reports to — one per Widget (the Widget embeds a
+// PropertyCoordinator); standalone in unit tests. Owns invalidation
+// routing, diagnostics, and the transaction deferral list (§3.4.2).
+class PropertyCoordinator {
+  public:
+    // Invalidation routing: the Widget wires this to the tree/pipeline;
+    // marking never performs terminal output (AVUI-STA-003).
+    void set_invalidation_sink(
+        std::function<void(InvalidationClass, const PropertyBase&)> sink) {
+        invalidation_sink_ = std::move(sink);
+    }
+    // Diagnostic sink for cycle/depth rejections (AVUI-STA-006: actionable
+    // diagnostics, counted).
+    void set_diagnostic_sink(std::function<void(std::string)> sink) {
+        diagnostic_sink_ = std::move(sink);
+    }
+
+    void mark_invalidated(InvalidationClass ic, const PropertyBase& p) {
+        ++invalidations_;
+        if (invalidation_sink_) {
+            invalidation_sink_(ic, p);
+        }
+    }
+
+    // --- transactions (§3.4.2) ---
+    bool transaction_active() const noexcept { return tx_depth_ > 0; }
+    void begin_transaction() { ++tx_depth_; }
+    // Outermost commit flushes deferred properties in first-change order.
+    void commit_transaction();
+    // Record a property changed inside a transaction (dedup by identity).
+    void defer(PropertyBase& p);
+
+    std::uint64_t invalidation_count() const noexcept { return invalidations_; }
+    std::uint64_t cycle_rejections() const noexcept { return cycle_rejections_; }
+    std::uint64_t depth_rejections() const noexcept { return depth_rejections_; }
+    std::uint64_t transactions_committed() const noexcept { return tx_committed_; }
+
+    // Diagnostic recording used by the notification machinery.
+    void note_cycle(const std::string& message) {
+        ++cycle_rejections_;
+        if (diagnostic_sink_) {
+            diagnostic_sink_(message);
+        }
+    }
+    void note_depth(const std::string& message) {
+        ++depth_rejections_;
+        if (diagnostic_sink_) {
+            diagnostic_sink_(message);
+        }
+    }
+
+  private:
+    std::function<void(InvalidationClass, const PropertyBase&)> invalidation_sink_;
+    std::function<void(std::string)> diagnostic_sink_;
+    std::size_t tx_depth_ = 0;
+    std::vector<PropertyBase*> deferred_; // first-change order, deduped
+    std::uint64_t invalidations_ = 0;
+    std::uint64_t cycle_rejections_ = 0;
+    std::uint64_t depth_rejections_ = 0;
+    std::uint64_t tx_committed_ = 0;
+};
+
+// Type-erased base: identity, name, invalidation class, and the transaction
+// snapshot/flush hooks the coordinator drives.
+class PropertyBase {
+  public:
+    PropertyBase(const PropertyBase&) = delete;
+    PropertyBase& operator=(const PropertyBase&) = delete;
+    virtual ~PropertyBase() = default;
+
+    const std::string& name() const noexcept { return name_; }
+    InvalidationClass invalidation() const noexcept { return invalidation_; }
+    bool serializable() const noexcept { return serializable_; }
+    bool config_eligible() const noexcept { return config_eligible_; }
+
+  protected:
+    PropertyBase(PropertyCoordinator* host, std::string name,
+                 InvalidationClass invalidation, bool serializable,
+                 bool config_eligible)
+        : host_(host), name_(std::move(name)), invalidation_(invalidation),
+          serializable_(serializable), config_eligible_(config_eligible) {}
+
+    // Transaction plumbing (PropertyCoordinator is the only caller).
+    virtual void capture_pre_tx() = 0;   // snapshot the pre-transaction value
+    virtual bool tx_changed() const = 0; // value differs from the snapshot
+    virtual void flush_tx() = 0;         // notify + invalidate once, if changed
+
+    PropertyCoordinator* host() const noexcept { return host_; }
+
+    // The notification stack (cycle detection + depth bound, AVUI-STA-006).
+    // Function-local static: one chain per program; the runtime is
+    // single-writer (P-1) so notifications never race.
+    static std::vector<const PropertyBase*>& notify_stack() {
+        static std::vector<const PropertyBase*> stack;
+        return stack;
+    }
+
+  private:
+    friend class PropertyCoordinator;
+    PropertyCoordinator* host_;
+    std::string name_;
+    InvalidationClass invalidation_;
+    bool serializable_;
+    bool config_eligible_;
+};
+
+inline void PropertyCoordinator::commit_transaction() {
+    if (tx_depth_ == 0) {
+        return; // unbalanced commit: tolerate, there is nothing to flush
+    }
+    --tx_depth_;
+    if (tx_depth_ > 0) {
+        return; // nested: only the outermost commit flushes
+    }
+    ++tx_committed_;
+    std::vector<PropertyBase*> batch;
+    batch.swap(deferred_);
+    for (PropertyBase* p : batch) {
+        p->flush_tx();
+    }
+}
+
+inline void PropertyCoordinator::defer(PropertyBase& p) {
+    if (std::find(deferred_.begin(), deferred_.end(), &p) == deferred_.end()) {
+        p.capture_pre_tx();
+        deferred_.push_back(&p);
+    }
+}
+
+// RAII transaction scope (§3.4.2): assignments inside apply their values
+// immediately but defer observer notification and invalidation marking to
+// the outermost commit, so observers and rendering see the committed result
+// — including the set-then-revert case, which nets to zero notifications.
+// No rollback: transactions batch notification, they do not snapshot state
+// for undo (spec silent; documented interpretation).
+class PropertyTransaction {
+  public:
+    explicit PropertyTransaction(PropertyCoordinator& host) : host_(&host) {
+        host_->begin_transaction();
+    }
+    ~PropertyTransaction() { commit(); }
+    PropertyTransaction(const PropertyTransaction&) = delete;
+    PropertyTransaction& operator=(const PropertyTransaction&) = delete;
+
+    void commit() {
+        if (host_ != nullptr) {
+            host_->commit_transaction();
+            host_ = nullptr;
+        }
+    }
+
+  private:
+    PropertyCoordinator* host_;
+};
+
+// --- the typed reactive property (AVUI-STA-003) ---
+
+template <typename T>
+struct PropertyDeclaration {
+    T initial{};
+    // Validation + normalization combined: returns the normalized value to
+    // store or throws PropertyError to reject (previous value retained).
+    std::function<T(const T&)> normalize;
+    // Change-detection policy; default operator== (AVUI-STA-003/006).
+    std::function<bool(const T&, const T&)> equals;
+    InvalidationClass invalidation = InvalidationClass::Paint;
+    // Serialization eligibility for avui.snapshot/v1 (mechanics: spec file
+    // 13; only the declaration lives here, AVUI-WID-006).
+    bool serializable = false;
+    // Declarative-construction eligibility (M4 loader).
+    bool config_eligible = false;
+};
+
+template <typename T>
+class Property final : public PropertyBase {
+  public:
+    using Observer = std::function<void(const T& old_value, const T& new_value)>;
+
+    Property(PropertyCoordinator* host, std::string name,
+             PropertyDeclaration<T> decl = {})
+        : PropertyBase(host, std::move(name), decl.invalidation,
+                       decl.serializable, decl.config_eligible),
+          normalize_(std::move(decl.normalize)),
+          equals_(std::move(decl.equals)),
+          value_(std::move(decl.initial)) {}
+
+    const T& get() const noexcept { return value_; }
+
+    // Assign through validation/normalization and change detection. Returns
+    // false when the normalized value equals the current one (no observer
+    // runs, no invalidation is marked — AVUI-STA-006) or when the
+    // assignment was rejected as a notification cycle/depth overflow (the
+    // diagnostic names the property and the active chain). Throws
+    // PropertyError when validation rejects the value.
+    bool set(T value) {
+        T next = normalize_ ? normalize_(value) : std::move(value);
+        const bool equal =
+            equals_ ? equals_(value_, next) : (value_ == next);
+        if (equal) {
+            return false; // equal normalized assignment: no-op (AVUI-STA-006)
+        }
+        if (host() != nullptr && host()->transaction_active()) {
+            host()->defer(*this);
+            value_ = std::move(next);
+            return true;
+        }
+        T old = value_;
+        value_ = std::move(next);
+        if (!notify(old, value_)) {
+            value_ = std::move(old); // cycle/depth rejection: state stays consistent
+            return false;
+        }
+        if (host() != nullptr) {
+            host()->mark_invalidated(invalidation(), *this);
+        }
+        return true;
+    }
+    Property& operator=(T value) {
+        set(std::move(value));
+        return *this;
+    }
+
+    std::uint64_t add_observer(Observer observer) {
+        observers_.emplace_back(next_observer_id_, std::move(observer));
+        return next_observer_id_++;
+    }
+    bool remove_observer(std::uint64_t id) {
+        const auto it =
+            std::find_if(observers_.begin(), observers_.end(),
+                         [id](const auto& e) { return e.first == id; });
+        if (it == observers_.end()) {
+            return false;
+        }
+        observers_.erase(it);
+        return true;
+    }
+    std::size_t observer_count() const noexcept { return observers_.size(); }
+
+  protected:
+    void capture_pre_tx() override { pre_tx_ = value_; }
+    bool tx_changed() const override {
+        if (!pre_tx_.has_value()) {
+            return false;
+        }
+        return equals_ ? !equals_(*pre_tx_, value_) : !(*pre_tx_ == value_);
+    }
+    void flush_tx() override {
+        if (!tx_changed()) {
+            pre_tx_.reset(); // net-zero change: observers never run (§3.4.2)
+            return;
+        }
+        T old = std::move(*pre_tx_);
+        pre_tx_.reset();
+        // The committed value is already stored; a cycle/depth rejection
+        // here cannot roll back sibling commits, so the notification is
+        // skipped with a diagnostic but the value stands (documented).
+        (void)notify(old, value_);
+        if (host() != nullptr) {
+            host()->mark_invalidated(invalidation(), *this);
+        }
+    }
+
+  private:
+    // Bounded, cycle-detected observer notification (AVUI-STA-006). Returns
+    // false when the notification was rejected (cycle or depth overflow).
+    bool notify(const T& old_value, const T& new_value) {
+        if (observers_.empty()) {
+            return true;
+        }
+        auto& stack = notify_stack();
+        const auto on_stack =
+            std::find(stack.begin(), stack.end(), this) != stack.end();
+        if (on_stack || stack.size() >= kMaxObserverChainDepth) {
+            if (host() == nullptr) {
+                return false;
+            }
+            std::string chain;
+            for (const PropertyBase* p : stack) {
+                if (!chain.empty()) {
+                    chain += " -> ";
+                }
+                chain += p->name();
+            }
+            const std::string message =
+                (on_stack ? "property.cycle: observer cycle rejected at '"
+                          : "property.reentrancy-depth: observer chain over "
+                            "depth bound rejected at '") +
+                name() + "' (chain: " + (chain.empty() ? "<root>" : chain) +
+                " -> " + name() + ") (AVUI-STA-006)";
+            if (on_stack) {
+                host()->note_cycle(message);
+            } else {
+                host()->note_depth(message);
+            }
+            return false;
+        }
+        stack.push_back(this);
+        // Snapshot the observer list: observers added mid-notification run
+        // on the next change, removals cannot invalidate the iteration.
+        const auto snapshot = observers_;
+        for (const auto& entry : snapshot) {
+            entry.second(old_value, new_value);
+        }
+        stack.pop_back();
+        return true;
+    }
+
+    std::function<T(const T&)> normalize_;
+    std::function<bool(const T&, const T&)> equals_;
+    T value_;
+    std::optional<T> pre_tx_;
+    std::vector<std::pair<std::uint64_t, Observer>> observers_;
+    std::uint64_t next_observer_id_ = 1;
+};
+
+} // namespace avui

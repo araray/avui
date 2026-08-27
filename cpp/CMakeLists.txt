@@ -56,6 +56,10 @@ add_library(avui_core
     src/text/grapheme.cpp
     src/text/width.cpp
     src/text/sanitize.cpp
+    src/widget/widget.cpp
+    src/widget/presentation.cpp
+    src/widget/registry.cpp
+    src/widget/widget_tree.cpp
 )
 add_library(avui::core ALIAS avui_core)
 target_include_directories(avui_core

@@ -62,19 +62,36 @@ void FramePipeline::mount(std::string id, std::unique_ptr<Paintable> node) {
         throw std::invalid_argument(
             "avui::render::FramePipeline::mount: null node");
     }
-    pending_mounts_.emplace_back(std::move(id), std::move(node));
+    pending_mounts_.push_back(NodeEntry{std::move(id), node.get(),
+                                        std::move(node)});
+}
+
+void FramePipeline::mount_ref(std::string id, Paintable* node) {
+    if (node == nullptr) {
+        throw std::invalid_argument(
+            "avui::render::FramePipeline::mount_ref: null node");
+    }
+    pending_mounts_.push_back(NodeEntry{std::move(id), node, nullptr});
 }
 
 bool FramePipeline::unmount(const std::string& id) {
-    for (const auto& node : nodes_) {
-        if (node.first == id) {
+    for (auto it = nodes_.begin(); it != nodes_.end(); ++it) {
+        if (it->id == id) {
+            if (it->owner == nullptr) {
+                // Non-owned (mount_ref): drop synchronously so the pipeline
+                // never retains a dangling pointer; the pending_unmounts_
+                // record below keeps structural damage accounting intact.
+                nodes_.erase(it);
+            }
             pending_unmounts_.push_back(id);
             return true;
         }
     }
-    for (const auto& node : pending_mounts_) {
-        if (node.first == id) {
-            pending_unmounts_.push_back(id);
+    for (auto it = pending_mounts_.begin(); it != pending_mounts_.end();
+         ++it) {
+        if (it->id == id) {
+            // Never entered the paint list: cancel the mount outright.
+            pending_mounts_.erase(it);
             return true;
         }
     }
@@ -115,7 +132,7 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     pending_mounts_.clear();
     for (const auto& id : pending_unmounts_) {
         for (auto it = nodes_.begin(); it != nodes_.end(); ++it) {
-            if (it->first == id) {
+            if (it->id == id) {
                 nodes_.erase(it);
                 break;
             }
@@ -164,7 +181,7 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
             style_engine_->invalidate_tree();
         }
         for (const auto& node : nodes_) {
-            if (tags::TaggableNode* taggable = node.second->taggable_node()) {
+            if (tags::TaggableNode* taggable = node.node->taggable_node()) {
                 (void)style_engine_->resolve(*taggable);
             }
         }
@@ -200,8 +217,8 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     const std::int64_t arrange_start = timer.elapsed_ms();
     if (!too_small && layout_engine_ == nullptr) {
         for (const auto& node : nodes_) {
-            (void)node.second->measure(viewport_);
-            node.second->arrange(Rect{0, 0, viewport_.width, viewport_.height});
+            (void)node.node->measure(viewport_);
+            node.node->arrange(Rect{0, 0, viewport_.width, viewport_.height});
         }
     }
     metrics.stages.arrange_ms = timer.elapsed_ms() - arrange_start;
@@ -235,7 +252,7 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
             // the content-rect/ancestor clip chain is TODO(AVUI-REN-004, M2).
             Painter painter(next,
                             Rect{0, 0, viewport_.width, viewport_.height});
-            node.second->paint(painter);
+            node.node->paint(painter);
             metrics.painter_dropped += painter.dropped_writes();
         }
     }
@@ -258,7 +275,7 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     std::optional<Cursor> cursor;
     if (!too_small && caps.output.cursor_control) {
         for (const auto& node : nodes_) {
-            cursor = node.second->cursor_request();
+            cursor = node.node->cursor_request();
             if (cursor.has_value()) {
                 break; // first mounted request wins (M1b; focus is M2)
             }
@@ -274,7 +291,7 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     }
     frame.cursor = cursor;
     for (const auto& node : nodes_) {
-        if (auto title = node.second->title_request()) {
+        if (auto title = node.node->title_request()) {
             // Dropped silently (and counted by the backend) when
             // output.title is unadvertised (Table 5.1).
             frame.title = std::move(title);

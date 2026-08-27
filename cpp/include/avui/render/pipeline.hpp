@@ -161,6 +161,13 @@ class FramePipeline {
     void mount(std::string id, std::unique_ptr<Paintable> node);
     bool unmount(const std::string& id);
 
+    // Non-owning mount for externally-owned trees (M3a: the WidgetTree owns
+    // the widget tree; the pipeline observes it). A non-owned node is
+    // dropped from the paint list synchronously on unmount — its lifetime
+    // is external, so the pipeline must never retain a dangling pointer.
+    // Structural damage accounting still applies at the frame boundary.
+    void mount_ref(std::string id, Paintable* node);
+
     // Paint-class invalidation in screen coordinates (stage 1 input).
     void invalidate(Rect r) { pending_damage_.add(r); }
     void invalidate_all() { pending_damage_.promote_full(); }
@@ -223,10 +230,14 @@ class FramePipeline {
     DamageSet pending_damage_;
 
     // Mount order is paint order (base view; the overlay stack of §5.2.8 is
-    // TODO(AVUI-REN-013, M2)).
-    std::vector<std::pair<std::string, std::unique_ptr<Paintable>>> nodes_;
-    std::vector<std::pair<std::string, std::unique_ptr<Paintable>>>
-        pending_mounts_;
+    // TODO(AVUI-REN-013, M2)). `owner` null = non-owning (mount_ref).
+    struct NodeEntry {
+        std::string id;
+        Paintable* node = nullptr;
+        std::unique_ptr<Paintable> owner;
+    };
+    std::vector<NodeEntry> nodes_;
+    std::vector<NodeEntry> pending_mounts_;
     std::vector<std::string> pending_unmounts_;
 
     // M2d wiring (see set_style_engine/set_layout_root).
