@@ -60,10 +60,14 @@ add_executable(avui_tests
     data/test_data_streaming.cpp
     data/test_data_redaction.cpp
     data/test_data_command.cpp
+    data/test_data_models.cpp
+    data/test_data_transforms.cpp
+    data/test_data_binding.cpp
     test_executor.cpp
     golden/test_golden_scenarios.cpp
     golden/test_golden_m2d.cpp
     golden/test_golden_m3a.cpp
+    golden/test_golden_m3d.cpp
 )
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)
 avui_set_warnings(avui_tests)
@@ -80,6 +84,9 @@ target_compile_definitions(avui_tests
 # Parser conformance corpus (AVUI-DAT-023/024).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_PARSER_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/parsers")
+# Transform grammar corpus (§7.6.3, AVUI-DAT-035/036; cross-language parity).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_TRANSFORM_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/transforms")
 
 if(AVUI_ENABLE_CONFY)
     target_sources(avui_tests PRIVATE test_confy_smoke.cpp)

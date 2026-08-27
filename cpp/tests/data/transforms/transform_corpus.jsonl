@@ -1,0 +1,45 @@
+{"name": "literal number", "expr": "42", "accept": true, "input": null, "expect": 42}
+{"name": "literal string", "expr": "'hello'", "accept": true, "input": null, "expect": "hello"}
+{"name": "literal bool/null", "expr": "true", "accept": true, "input": null, "expect": true}
+{"name": "negative literal", "expr": "-2.5", "accept": true, "input": null, "expect": -2.5}
+{"name": "whole value", "expr": "value", "accept": true, "input": {"a": 1}, "expect": {"a": 1}}
+{"name": "path field", "expr": "value.cpu.percent", "accept": true, "input": {"cpu": {"percent": 63}}, "expect": 63}
+{"name": "path index", "expr": "value.items[1]", "accept": true, "input": {"items": [10, 20]}, "expect": 20}
+{"name": "path missing yields null", "expr": "value.nope.deeper", "accept": true, "input": {"a": 1}, "expect": null}
+{"name": "compare numbers", "expr": "value.cpu > 80", "accept": true, "input": {"cpu": 91}, "expect": true}
+{"name": "compare strings", "expr": "value.host == 'edge-01'", "accept": true, "input": {"host": "edge-01"}, "expect": true}
+{"name": "boolean composition", "expr": "value.cpu > 80 and value.mem > 50", "accept": true, "input": {"cpu": 90, "mem": 40}, "expect": false}
+{"name": "or short-circuit", "expr": "value.ok or value.fallback", "accept": true, "input": {"ok": true, "fallback": false}, "expect": true}
+{"name": "not operator", "expr": "not value.ready", "accept": true, "input": {"ready": false}, "expect": true}
+{"name": "not-not precedence", "expr": "not not value", "accept": true, "input": null, "expect": false}
+{"name": "parens group", "expr": "(value.a or value.b) and not value.c", "accept": true, "input": {"a": false, "b": true, "c": false}, "expect": true}
+{"name": "len string (code points)", "expr": "len(value.name)", "accept": true, "input": {"name": "héllo"}, "expect": 5}
+{"name": "len array", "expr": "len(value.rows)", "accept": true, "input": {"rows": [1, 2, 3]}, "expect": 3}
+{"name": "abs", "expr": "abs(value.delta)", "accept": true, "input": {"delta": -3.5}, "expect": 3.5}
+{"name": "min two", "expr": "min(value.a, value.b)", "accept": true, "input": {"a": 7, "b": 2}, "expect": 2}
+{"name": "max three", "expr": "max(1, value.peak, 3)", "accept": true, "input": {"peak": 9}, "expect": 9}
+{"name": "round default", "expr": "round(value.v)", "accept": true, "input": {"v": 2.5}, "expect": 3}
+{"name": "round digits", "expr": "round(value.v, 2)", "accept": true, "input": {"v": 3.14159}, "expect": 3.14}
+{"name": "startswith true", "expr": "startswith(value.path, '/proc')", "accept": true, "input": {"path": "/proc/meminfo"}, "expect": true}
+{"name": "startswith false", "expr": "startswith(value.path, '/sys')", "accept": true, "input": {"path": "/proc/meminfo"}, "expect": false}
+{"name": "match regex", "expr": "match(value.line, 'ERR[0-9]+')", "accept": true, "input": {"line": "code ERR42 here"}, "expect": true}
+{"name": "match regex no hit", "expr": "match(value.line, '^OK$')", "accept": true, "input": {"line": "NOTOK"}, "expect": false}
+{"name": "nested calls", "expr": "round(abs(value.delta), 1) > 2.0", "accept": true, "input": {"delta": -2.25}, "expect": true}
+{"name": "eval error: ordering mixed types", "expr": "value < 'x'", "accept": true, "input": 5, "expect_error": "transform.type"}
+{"name": "eval error: len of number", "expr": "len(value)", "accept": true, "input": 7, "expect_error": "transform.type"}
+{"name": "eval error: bad regex pattern", "expr": "match(value, '[unclosed')", "accept": true, "input": "x", "expect_error": "transform.match"}
+{"name": "reject: attribute-style bare identifier", "expr": "cpu", "accept": false}
+{"name": "reject: unknown function", "expr": "sqrt(value)", "accept": false}
+{"name": "reject: import", "expr": "import os", "accept": false}
+{"name": "reject: dunder name", "expr": "__class__", "accept": false}
+{"name": "reject: dunder path segment", "expr": "value.__proto__", "accept": false}
+{"name": "reject: comprehension", "expr": "value[x for x in y]", "accept": false}
+{"name": "reject: assignment operator", "expr": "value = 1", "accept": false}
+{"name": "reject: arithmetic", "expr": "value.a + 1", "accept": false}
+{"name": "reject: bang", "expr": "!value.ready", "accept": false}
+{"name": "reject: unterminated string", "expr": "'abc", "accept": false}
+{"name": "reject: trailing input", "expr": "value.a value.b", "accept": false}
+{"name": "reject: bare whitelisted name", "expr": "len", "accept": false}
+{"name": "reject: empty", "expr": "", "accept": false}
+{"name": "reject: semicolon", "expr": "value.a; value.b", "accept": false}
+{"name": "reject: method-call spelling", "expr": "value.upper()", "accept": false}

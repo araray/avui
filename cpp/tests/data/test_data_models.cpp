@@ -1,0 +1,454 @@
+// Model layer tests — Table 7.18 (AVUI-DAT-030/031) and the Table 7.13
+// merge policies (AVUI-DAT-024): each kind's semantics, observability
+// through the runtime queue, address assignment, stable-key preservation.
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <avui/core/address.hpp>
+#include <avui/data/models.hpp>
+#include <avui/runtime/application.hpp>
+
+namespace avui::data::test {
+namespace {
+
+using nlohmann::json;
+
+// --- shared helpers ---
+
+TEST(ModelPaths, SplitGetSet) {
+    EXPECT_TRUE(split_path("").empty());
+    const auto path = split_path("a.b[2].c");
+    ASSERT_EQ(path.size(), 4u);
+    EXPECT_EQ(path[0].field, "a");
+    EXPECT_EQ(path[1].field, "b");
+    ASSERT_TRUE(path[2].index.has_value());
+    EXPECT_EQ(*path[2].index, 2u);
+    EXPECT_EQ(path[3].field, "c");
+
+    const json doc = {{"a", {{"b", json::array({1, 2, {{"c", 42}}})}}}};
+    const json* hit = json_path_get(doc, path);
+    ASSERT_NE(hit, nullptr);
+    EXPECT_EQ(*hit, 42);
+    EXPECT_EQ(json_path_get(doc, split_path("a.missing")), nullptr);
+    EXPECT_EQ(json_path_get(doc, split_path("a.b[9]")), nullptr);
+
+    json target = json::object();
+    ASSERT_TRUE(json_path_set(target, split_path("x.y"), 7));
+    EXPECT_EQ(target, json({{"x", {{"y", 7}}}}));
+    // Arrays never grow implicitly.
+    EXPECT_FALSE(json_path_set(target, split_path("x.arr[3]"), 1));
+    // Malformed paths are rejected, never reinterpreted.
+    EXPECT_THROW((void)split_path("a..b"), ModelError);
+    EXPECT_THROW((void)split_path("a[x]"), ModelError);
+    EXPECT_THROW((void)split_path("a[1"), ModelError);
+}
+
+TEST(ModelTypes, JsonTypeMatches) {
+    EXPECT_TRUE(json_type_matches(json("s"), "string"));
+    EXPECT_TRUE(json_type_matches(json(3), "int"));
+    EXPECT_TRUE(json_type_matches(json(3.5), "float"));
+    EXPECT_TRUE(json_type_matches(json(3), "float")); // JSON numbers unify
+    EXPECT_TRUE(json_type_matches(json(3.5), "number"));
+    EXPECT_TRUE(json_type_matches(json(true), "bool"));
+    EXPECT_TRUE(json_type_matches(json::object(), "object"));
+    EXPECT_TRUE(json_type_matches(json::array(), "array"));
+    EXPECT_TRUE(json_type_matches(json(), "null"));
+    EXPECT_TRUE(json_type_matches(json(), "any"));
+    EXPECT_FALSE(json_type_matches(json("s"), "int"));
+    EXPECT_FALSE(json_type_matches(json(1), "unknown-type"));
+    EXPECT_EQ(json_type_name(json(1.5)), "float");
+    EXPECT_EQ(json_type_name(json("x")), "string");
+}
+
+// --- scalar ---
+
+TEST(ScalarModel, TypedValueWithValidation) {
+    ScalarModel m("cpu", "float", 0.0);
+    std::string err;
+    ASSERT_TRUE(m.set(42.5, err));
+    EXPECT_EQ(m.value(), 42.5);
+    // Type mismatch: rejected, previous value retained.
+    EXPECT_FALSE(m.set("not a number", err));
+    EXPECT_NE(err.find("type mismatch"), std::string::npos);
+    EXPECT_EQ(m.value(), 42.5);
+    // Equal assignment is a no-op (no version bump, AVUI-STA-006).
+    const std::uint64_t v = m.version();
+    EXPECT_TRUE(m.set(42.5, err));
+    EXPECT_EQ(m.version(), v);
+
+    ScalarModel bounded("pct", "float", 0.0,
+                        [](const json& value) -> std::optional<std::string> {
+                            const double d = value.get<double>();
+                            if (d < 0.0 || d > 100.0) {
+                                return std::string("out of range");
+                            }
+                            return std::nullopt;
+                        });
+    EXPECT_FALSE(bounded.set(150.0, err));
+    EXPECT_EQ(err, "out of range");
+    EXPECT_TRUE(bounded.set(50.0, err));
+    // A bad initial value fails construction.
+    EXPECT_THROW(ScalarModel("bad", "int", "nope"), ModelError);
+}
+
+TEST(ScalarModel, PathAccess) {
+    ScalarModel m("cfg", "object", {{"net", {{"host", "edge"}}}});
+    EXPECT_EQ(m.value_at("net.host"), "edge");
+    EXPECT_TRUE(m.value_at("net.missing").is_null());
+    std::string err;
+    ASSERT_TRUE(m.set_value_at("net.host", "core", err));
+    EXPECT_EQ(m.value_at("net.host"), "core");
+}
+
+// --- object ---
+
+TEST(ObjectModel, FieldsAndNotification) {
+    ObjectModel m("form", {{"name", "a"}});
+    int notifications = 0;
+    m.subscribe([&notifications](Model&) { ++notifications; });
+    EXPECT_TRUE(m.set_field("name", "b")); // standalone: synchronous
+    EXPECT_EQ(notifications, 1);
+    EXPECT_FALSE(m.set_field("name", "b")); // equal: no notification
+    EXPECT_EQ(notifications, 1);
+    EXPECT_TRUE(m.set_field("age", 3));
+    EXPECT_TRUE(m.remove_field("age"));
+    EXPECT_FALSE(m.remove_field("age"));
+    EXPECT_EQ(m.field_names(), std::vector<std::string>{"name"});
+    EXPECT_THROW(ObjectModel("bad", json::array()), ModelError);
+}
+
+// --- keyed list ---
+
+TEST(KeyedListModel, UpsertRemoveOrderingAndStableKeys) {
+    KeyedListModel m("procs", "pid");
+    ASSERT_TRUE(m.upsert({{"pid", 1}, {"cpu", 10}}));
+    ASSERT_TRUE(m.upsert({{"pid", 2}, {"cpu", 20}}));
+    ASSERT_TRUE(m.upsert({{"pid", 3}, {"cpu", 30}}));
+    // Upsert replaces IN PLACE, preserving order (Table 7.13, AVUI-DAT-031).
+    ASSERT_TRUE(m.upsert({{"pid", 2}, {"cpu", 25}}));
+    ASSERT_EQ(m.size(), 3u);
+    EXPECT_EQ(m.at(1)["cpu"], 25); // position 1 kept
+    EXPECT_EQ(m.at(2)["pid"], 3);
+    // Missing/null keys are counted malformed and skipped.
+    EXPECT_FALSE(m.upsert({{"cpu", 5}}));
+    EXPECT_FALSE(m.upsert({{"pid", nullptr}}));
+    EXPECT_EQ(m.malformed_count(), 2u);
+    // Removal by key; lookup and key enumeration.
+    EXPECT_TRUE(m.remove(1));
+    ASSERT_EQ(m.size(), 2u);
+    EXPECT_EQ(m.keys(), (std::vector<json>{2, 3}));
+    EXPECT_NE(m.get(3), nullptr);
+    EXPECT_FALSE(m.contains_key(99));
+    // Sorting preserves keys (AVUI-DAT-031).
+    m.sort_by([](const json& a, const json& b) {
+        return a["pid"].get<int>() > b["pid"].get<int>();
+    });
+    EXPECT_EQ(m.at(0)["pid"], 3);
+    EXPECT_EQ(m.at(1)["pid"], 2);
+    // replace_all is atomic and counts malformed entries.
+    m.replace_all({{{"pid", 9}}, {{"bad", true}}});
+    ASSERT_EQ(m.size(), 1u);
+    EXPECT_EQ(m.malformed_count(), 3u);
+}
+
+TEST(KeyedListModel, MergeAlgebra) {
+    KeyedListModel m("rows", "k");
+    // Upsert merge: in-place replace + appends, in-batch duplicate collapse.
+    MergeOutcome out = m.apply_merge(
+        json::array({{{"k", "a"}, {"v", 1}},
+                     {{"k", "b"}, {"v", 2}},
+                     {{"k", "a"}, {"v", 3}}}), // duplicate: last wins
+        MergePolicy::Upsert);
+    EXPECT_TRUE(out.ok());
+    EXPECT_EQ(out.applied, 2u);
+    EXPECT_EQ(out.key_collisions, 1u); // counted (AVUI-DAT-024)
+    EXPECT_EQ(m.get("a")->at("v"), 3);
+    EXPECT_EQ(m.at(0)["k"], "a"); // order = first-appearance of survivors
+    out = m.apply_merge(json::array({{{"k", "a"}, {"v", 9}}}),
+                        MergePolicy::Upsert);
+    EXPECT_EQ(m.at(0)["v"], 9); // still first
+    EXPECT_EQ(m.at(1)["k"], "b");
+    // Replace merge: atomic swap.
+    out = m.apply_merge(json::array({{{"k", "z"}}}), MergePolicy::Replace);
+    EXPECT_EQ(m.size(), 1u);
+    EXPECT_EQ(m.at(0)["k"], "z");
+    // Non-array batches are batch-level errors.
+    out = m.apply_merge(json(42), MergePolicy::Upsert);
+    EXPECT_FALSE(out.ok());
+    // Append is inapplicable to keyed lists (unique keys).
+    out = m.apply_merge(json::array(), MergePolicy::Append);
+    EXPECT_FALSE(out.ok());
+}
+
+// --- selection ---
+
+TEST(SelectionModel, CursorAndSelectionPruneWithHost) {
+    auto host = std::make_unique<KeyedListModel>("procs", "pid");
+    KeyedListModel& h = *host;
+    SelectionModel sel("sel", h, h);
+    h.upsert({{"pid", 1}});
+    h.upsert({{"pid", 2}});
+    h.upsert({{"pid", 3}});
+
+    EXPECT_TRUE(sel.set_cursor(2));
+    EXPECT_FALSE(sel.set_cursor(99)); // must exist in the host
+    EXPECT_TRUE(sel.select(1));
+    EXPECT_TRUE(sel.select(2));
+    EXPECT_TRUE(sel.toggle(3));
+    EXPECT_TRUE(sel.toggle(3)); // back off
+    EXPECT_EQ(sel.selected().size(), 2u);
+
+    // Host removal prunes the dangling anchor (AVUI-DAT-031).
+    h.remove(2);
+    EXPECT_FALSE(sel.cursor().has_value());
+    EXPECT_FALSE(sel.is_selected(2));
+    EXPECT_TRUE(sel.is_selected(1));
+
+    h.remove(1);
+    EXPECT_TRUE(sel.selected().empty());
+    // Full replacement keeps surviving keys selected.
+    h.upsert({{"pid", 7}});
+    h.upsert({{"pid", 8}});
+    ASSERT_TRUE(sel.select(7));
+    h.replace_all({{{"pid", 7}, {"cpu", 1}}});
+    EXPECT_TRUE(sel.is_selected(7));
+}
+
+// --- tree ---
+
+TEST(TreeModel, StructureOpsAndCycleGuard) {
+    TreeModel t("fs", "name");
+    std::string err;
+    ASSERT_TRUE(t.add_node({{"name", "root"}}, nullptr, err));
+    ASSERT_TRUE(t.add_node({{"name", "usr"}}, "root", err));
+    ASSERT_TRUE(t.add_node({{"name", "etc"}}, "root", err));
+    ASSERT_TRUE(t.add_node({{"name", "bin"}}, "usr", err));
+    EXPECT_EQ(t.size(), 4u);
+    EXPECT_EQ(t.children_of("root"), (std::vector<json>{"usr", "etc"}));
+    EXPECT_EQ(t.roots(), (std::vector<json>{"root"}));
+    EXPECT_EQ(*t.parent_of("bin"), "usr");
+    // Duplicate keys and missing parents fail.
+    EXPECT_FALSE(t.add_node({{"name", "usr"}}, "root", err));
+    EXPECT_FALSE(t.add_node({{"name", "x"}}, "missing", err));
+    // Move: usr (with bin) under etc.
+    ASSERT_TRUE(t.move_node("usr", "etc", err));
+    EXPECT_EQ(t.children_of("etc"), (std::vector<json>{"usr"}));
+    EXPECT_EQ(*t.parent_of("bin"), "usr"); // subtree intact
+    // Cycles are rejected.
+    EXPECT_FALSE(t.move_node("etc", "usr", err));
+    EXPECT_NE(err.find("cycle"), std::string::npos);
+    EXPECT_FALSE(t.move_node("etc", "bin", err));
+    // Removal takes the whole subtree.
+    EXPECT_EQ(t.remove_node("usr"), 2u);
+    EXPECT_FALSE(t.contains("bin"));
+    EXPECT_EQ(t.size(), 2u);
+}
+
+// --- table ---
+
+TableModel make_table(std::size_t capacity = RecordBuffer::kDefaultCapacity) {
+    return TableModel(
+        "containers", "container",
+        {ColumnMeta{"container", "string", "auto", true, true},
+         ColumnMeta{"cpu_pct", "float", "auto", true, true},
+         ColumnMeta{"mem_bytes", "int", "fixed(12)", false, true}},
+        capacity);
+}
+
+TEST(TableModel, ColumnMetadataAndRowKey) {
+    TableModel t = make_table();
+    ASSERT_EQ(t.columns().size(), 3u);
+    EXPECT_EQ(t.columns()[1].name, "cpu_pct");
+    EXPECT_FALSE(t.columns()[2].sortable); // sort/filter participation
+    EXPECT_EQ(t.columns()[2].width_policy, "fixed(12)");
+    EXPECT_NE(t.column("mem_bytes"), nullptr);
+    EXPECT_EQ(t.column("nope"), nullptr);
+    // Column metadata JSON round-trip.
+    const ColumnMeta round = ColumnMeta::from_json(t.columns()[2].to_json());
+    EXPECT_EQ(round.name, "mem_bytes");
+    EXPECT_FALSE(round.sortable);
+    // The row key must have a matching column declaration.
+    EXPECT_THROW(TableModel("bad", "missing_key",
+                            {ColumnMeta{"other", "string", "auto", true, true}}),
+                 ModelError);
+    EXPECT_THROW(ColumnMeta::from_json(json({{"type", "int"}})), ModelError);
+}
+
+TEST(TableModel, UpsertMergePreservesOrderAndIdentity) {
+    TableModel t = make_table();
+    // The §7.6.6 worked-example shape: ps-style refresh by stable key.
+    MergeOutcome out = t.apply_merge(
+        json::array({{{"container", "a"}, {"cpu_pct", 1.0}},
+                     {{"container", "b"}, {"cpu_pct", 2.0}},
+                     {{"container", "c"}, {"cpu_pct", 3.0}}}),
+        MergePolicy::Upsert);
+    EXPECT_TRUE(out.ok());
+    EXPECT_EQ(t.row_count(), 3u);
+    const BufferedRecord* a_before = t.find_by_key("a");
+    ASSERT_NE(a_before, nullptr);
+    const std::uint64_t a_seq = a_before->seq;
+
+    // Refresh: update a + c, drop b, add d; in-batch duplicate collapses.
+    out = t.apply_merge(json::array({{{"container", "c"}, {"cpu_pct", 3.5}},
+                                     {{"container", "a"}, {"cpu_pct", 1.5}},
+                                     {{"container", "a"}, {"cpu_pct", 1.7}},
+                                     {{"container", "d"}, {"cpu_pct", 4.0}},
+                                     {{"mem_bytes", 5}}}), // no key: malformed
+                        MergePolicy::Upsert);
+    EXPECT_TRUE(out.ok());
+    EXPECT_EQ(out.key_collisions, 1u);
+    EXPECT_EQ(out.malformed, 1u);
+    ASSERT_EQ(t.row_count(), 4u); // b survives (upsert never removes)
+    const BufferedRecord* a_after = t.find_by_key("a");
+    ASSERT_NE(a_after, nullptr);
+    EXPECT_EQ(a_after->seq, a_seq); // record identity preserved (§7.5.1)
+    EXPECT_EQ(a_after->record["cpu_pct"], 1.7); // last in batch wins
+    EXPECT_EQ(t.rows()[0].record["container"], "a"); // buffer order kept
+    EXPECT_EQ(t.rows()[1].record["container"], "b");
+    EXPECT_EQ(t.rows()[2].record["cpu_pct"], 3.5);
+    EXPECT_EQ(t.rows()[3].record["container"], "d"); // new keys append
+    EXPECT_EQ(t.malformed_count(), 1u);
+    EXPECT_EQ(t.key_collisions(), 1u);
+}
+
+TEST(TableModel, ReplaceAppendAndEviction) {
+    TableModel t = make_table(3); // tiny capacity for the eviction check
+    MergeOutcome out = t.apply_merge(json::array({{{"container", "a"}},
+                                                  {{"container", "b"}}}),
+                                     MergePolicy::Replace);
+    EXPECT_EQ(t.row_count(), 2u);
+    out = t.apply_merge(json::array({{{"container", "c"}}}),
+                        MergePolicy::Replace);
+    ASSERT_EQ(t.row_count(), 1u);
+    EXPECT_EQ(t.rows()[0].record["container"], "c");
+    out = t.apply_merge(json::array({{{"container", "d"}},
+                                     {{"container", "e"}},
+                                     {{"container", "f"}}}),
+                        MergePolicy::Append);
+    EXPECT_EQ(out.applied, 3u);
+    EXPECT_EQ(t.row_count(), 3u); // capacity 3, drop-oldest
+    EXPECT_EQ(t.buffer().dropped(), 1u); // silent loss forbidden
+    EXPECT_EQ(t.rows()[0].record["container"], "d");
+}
+
+// --- validation ---
+
+TEST(ValidationModel, FieldErrorsAndFormValidity) {
+    ObjectModel form("form", {{"name", ""}, {"port", 80}});
+    ValidationModel v("form_validation", form);
+    EXPECT_TRUE(v.valid()); // no validators yet
+
+    v.add_validator("name", [](const json& value) -> std::optional<std::string> {
+        if (!value.is_string() || value.get<std::string>().empty()) {
+            return std::string("name is required");
+        }
+        return std::nullopt;
+    });
+    v.add_validator("port", [](const json& value) -> std::optional<std::string> {
+        if (!value.is_number_integer()) {
+            return std::string("port must be an integer");
+        }
+        const auto p = value.get<int>();
+        if (p < 1 || p > 65535) {
+            return std::string("port out of range");
+        }
+        return std::nullopt;
+    });
+    ASSERT_FALSE(v.valid());
+    EXPECT_NE(v.field_error("name"), nullptr);
+    EXPECT_EQ(v.field_error("port"), nullptr);
+
+    std::string err;
+    v.set_field("name", "web", err); // host change revalidates
+    EXPECT_TRUE(v.valid());
+    v.set_field("port", 70000, err);
+    ASSERT_FALSE(v.valid());
+    EXPECT_EQ(*v.field_error("port"), "port out of range");
+    EXPECT_EQ(v.to_json()["valid"], false);
+}
+
+// --- stream/log ---
+
+TEST(StreamModel, BoundedAppendOnlyWithSeq) {
+    StreamModel s("logs", "", 3);
+    EXPECT_EQ(s.append({{"line", "one"}}), IngestResult::Appended);
+    EXPECT_EQ(s.append({{"line", "two"}}), IngestResult::Appended);
+    EXPECT_EQ(s.append({{"line", "three"}}), IngestResult::Appended);
+    EXPECT_EQ(s.append({{"line", "four"}}),
+              IngestResult::AppendedWithEviction);
+    EXPECT_EQ(s.size(), 3u);
+    EXPECT_EQ(s.buffer().dropped(), 1u);
+    // Record identity is monotonic per buffer (§7.5.1).
+    EXPECT_EQ(s.buffer().front().seq, 1u);
+    EXPECT_EQ(s.buffer().back().seq, 3u);
+    EXPECT_TRUE(s.buffer().contains_seq(2));
+    EXPECT_FALSE(s.buffer().contains_seq(0));
+    EXPECT_EQ(s.value_at("records").size(), 3u);
+
+    // Merge: append default; upsert requires a declared key.
+    MergeOutcome out = s.apply_merge(json::array({{"line", "x"}}),
+                                     MergePolicy::Upsert);
+    EXPECT_FALSE(out.ok());
+    StreamModel keyed("events", "id", 8);
+    out = keyed.apply_merge(json::array({{{"id", 1}, {"v", "a"}},
+                                         {{"id", 1}, {"v", "b"}},
+                                         {{"v", "no-key"}}}),
+                            MergePolicy::Upsert);
+    EXPECT_TRUE(out.ok());
+    EXPECT_EQ(out.malformed, 1u);
+    EXPECT_EQ(keyed.buffer().at(0).record["v"], "b");
+}
+
+// --- observability through the runtime queue + registry (AVUI-DAT-030) ---
+
+TEST(ModelObservability, QueueMediatedCoalescedNotification) {
+    VirtualClock clock;
+    Application app("models", clock);
+    ModelRegistry registry(app);
+
+    auto& m = static_cast<ScalarModel&>(
+        registry.add(std::make_unique<ScalarModel>("cpu", "float", 0.0)));
+    std::vector<std::uint64_t> seen_versions;
+    m.subscribe([&m, &seen_versions](Model&) {
+        seen_versions.push_back(m.version());
+    });
+
+    std::string err;
+    m.set(1.0, err); // queued, not synchronous, when wired
+    EXPECT_TRUE(seen_versions.empty());
+    m.set(2.0, err); // coalesced into the pending notification
+    app.drain(16);
+    // One delivery; the observer re-reads the LATEST version (latest-value
+    // coalescing, Table 4.7 lane 2).
+    ASSERT_EQ(seen_versions.size(), 1u);
+    EXPECT_EQ(seen_versions[0], 2u);
+}
+
+TEST(ModelRegistry, AddressesAndEnumeration) {
+    VirtualClock clock;
+    Application app("demo", clock);
+    ModelRegistry registry(app);
+    auto& a = registry.add(std::make_unique<ScalarModel>("cpu", "float", 0.0));
+    registry.add(std::make_unique<ObjectModel>("cfg"));
+    // avui://app/{app}/model/{id} (file 02 §3.5).
+    EXPECT_EQ(a.address(), "avui://app/demo/model/cpu");
+    EXPECT_EQ(registry.address_of("cfg"), "avui://app/demo/model/cfg");
+    EXPECT_TRUE(avui::validate(a.address())); // codec round-trip
+    EXPECT_EQ(registry.model_ids(),
+              (std::vector<std::string>{"cfg", "cpu"})); // sorted
+    EXPECT_THROW(registry.add(std::make_unique<ScalarModel>("cpu", "float", 0.0)),
+                 ModelError); // duplicate
+    EXPECT_NE(registry.lookup("cpu"), nullptr);
+    EXPECT_EQ(registry.lookup("missing"), nullptr);
+    // Ids that cannot form an address segment are rejected at registration.
+    EXPECT_THROW(registry.add(std::make_unique<ScalarModel>("..", "float", 0.0)),
+                 ModelError);
+    // Models exist independently of any provider (AVUI-DAT-030): no
+    // ProviderManager is involved anywhere in this test.
+}
+
+} // namespace
+} // namespace avui::data::test

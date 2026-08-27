@@ -20,6 +20,7 @@ enum class ScopeKind : std::uint8_t {
     Widget,
     Provider,
     Command,
+    Binding, // M3d: per-binding scopes (file 06 §7.6.2 teardown)
 };
 
 class Scope {

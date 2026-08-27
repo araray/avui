@@ -75,6 +75,9 @@ add_library(avui_core
     src/data/streaming.cpp
     src/data/redaction.cpp
     src/data/command.cpp
+    src/data/models.cpp
+    src/data/transforms.cpp
+    src/data/binding.cpp
 )
 add_library(avui::core ALIAS avui_core)
 target_include_directories(avui_core

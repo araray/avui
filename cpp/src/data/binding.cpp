@@ -1,0 +1,1382 @@
+// Binding engine implementation — Schema 7.2 (AVUI-DAT-032/033/034/037),
+// §7.6.4 failure policies, and the Table 7.20 freshness path
+// (AVUI-DAT-038/039).
+#include <avui/data/binding.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <utility>
+
+#include <avui/core/address.hpp>
+#include <avui/data/freshness.hpp>
+#include <avui/data/manager.hpp>
+#include <avui/data/provider.hpp>
+#include <avui/runtime/application.hpp>
+#include <avui/runtime/queue.hpp>
+#include <avui/runtime/scope.hpp>
+#include <avui/widget/presentation.hpp>
+#include <avui/widget/widget.hpp>
+
+namespace avui::data {
+
+// --- enum spellings (Schema 7.2) ---
+
+bool binding_direction_from_string(std::string_view s,
+                                   BindingDirection& out) noexcept {
+    if (s == "one-way") { out = BindingDirection::OneWay; return true; }
+    if (s == "one-way-to-source") {
+        out = BindingDirection::OneWayToSource; return true;
+    }
+    if (s == "two-way") { out = BindingDirection::TwoWay; return true; }
+    return false;
+}
+
+bool null_policy_from_string(std::string_view s, NullPolicy& out) noexcept {
+    if (s == "skip") { out = NullPolicy::Skip; return true; }
+    if (s == "fallback") { out = NullPolicy::Fallback; return true; }
+    if (s == "error") { out = NullPolicy::Error; return true; }
+    return false;
+}
+
+bool error_policy_from_string(std::string_view s, ErrorPolicy& out) noexcept {
+    if (s == "keep-last-good") { out = ErrorPolicy::KeepLastGood; return true; }
+    if (s == "assign-fallback") {
+        out = ErrorPolicy::AssignFallback; return true;
+    }
+    if (s == "mark-target-error") {
+        out = ErrorPolicy::MarkTargetError; return true;
+    }
+    if (s == "disable-binding") {
+        out = ErrorPolicy::DisableBinding; return true;
+    }
+    if (s == "fail-application") {
+        out = ErrorPolicy::FailApplication; return true;
+    }
+    // AVUI-DAT-034: "silent drop" is not a valid value — anything unknown
+    // (including such a spelling) fails validation here.
+    return false;
+}
+
+const char* to_string(BindingDirection d) noexcept {
+    switch (d) {
+    case BindingDirection::OneWay: return "one-way";
+    case BindingDirection::OneWayToSource: return "one-way-to-source";
+    case BindingDirection::TwoWay: return "two-way";
+    }
+    return "?";
+}
+
+const char* to_string(NullPolicy p) noexcept {
+    switch (p) {
+    case NullPolicy::Skip: return "skip";
+    case NullPolicy::Fallback: return "fallback";
+    case NullPolicy::Error: return "error";
+    }
+    return "?";
+}
+
+const char* to_string(ErrorPolicy p) noexcept {
+    switch (p) {
+    case ErrorPolicy::KeepLastGood: return "keep-last-good";
+    case ErrorPolicy::AssignFallback: return "assign-fallback";
+    case ErrorPolicy::MarkTargetError: return "mark-target-error";
+    case ErrorPolicy::DisableBinding: return "disable-binding";
+    case ErrorPolicy::FailApplication: return "fail-application";
+    }
+    return "?";
+}
+
+// --- BindingDeclaration JSON (Schema 7.2) ---
+
+namespace {
+
+std::string require_string(const nlohmann::json& j, std::string_view field) {
+    const auto it = j.find(std::string(field));
+    if (it == j.end() || !it->is_string()) {
+        throw BindingError("binding declaration: '" + std::string(field) +
+                           "' (string) is required");
+    }
+    return it->get<std::string>();
+}
+
+std::size_t json_size(const nlohmann::json& j, std::string_view field,
+                      std::size_t fallback) {
+    const auto it = j.find(std::string(field));
+    if (it == j.end()) {
+        return fallback;
+    }
+    if (!it->is_number_unsigned() && !it->is_number_integer()) {
+        throw BindingError("binding declaration: '" + std::string(field) +
+                           "' must be a non-negative integer");
+    }
+    return static_cast<std::size_t>(it->get<std::uint64_t>());
+}
+
+} // namespace
+
+nlohmann::json BindingDeclaration::to_json() const {
+    nlohmann::json j;
+    j["$schema"] = kSchema;
+    j["id"] = id;
+    j["source"] = source;
+    j["target"] = target;
+    j["type"] = type;
+    j["direction"] = to_string(direction);
+    j["transform"] = transform;
+    j["on_null"] = to_string(on_null);
+    if (fallback.has_value()) {
+        j["fallback"] = *fallback;
+    }
+    j["on_error"] = to_string(on_error);
+    j["disable_after"] = disable_after;
+    if (merge.has_value()) {
+        j["merge"] = to_string(*merge);
+    }
+    if (stale_after.has_value()) {
+        j["stale_after"] = *stale_after;
+    }
+    const char* mode = "?";
+    switch (update_mode) {
+    case UpdateMode::LatestValue: mode = "latest-value"; break;
+    case UpdateMode::EverySample: mode = "every-sample"; break;
+    // The canonical spelling of Table 7.16 (update_mode_from_string).
+    case UpdateMode::SampleEveryN: mode = "sample-every-N"; break;
+    case UpdateMode::Window: mode = "window"; break;
+    }
+    j["update"] = {{"mode", mode},
+                   {"sample_n", sample_n},
+                   {"window", update_window}};
+    const char* overflow = "?";
+    switch (queue_overflow) {
+    case BindingOverflow::CoalesceLatest: overflow = "coalesce-latest"; break;
+    case BindingOverflow::DropOldest: overflow = "drop-oldest"; break;
+    case BindingOverflow::PauseUpstream: overflow = "pause-upstream"; break;
+    }
+    j["queue"] = {{"depth", queue_depth}, {"overflow", overflow}};
+    if (!validate.is_null()) {
+        j["validate"] = validate;
+    }
+    if (location.has_value()) {
+        j["location"] = {{"file", location->file},
+                         {"line", location->line},
+                         {"column", location->column}};
+    }
+    return j;
+}
+
+BindingDeclaration BindingDeclaration::from_json(const nlohmann::json& j) {
+    if (!j.is_object()) {
+        throw BindingError("binding declaration: must be an object");
+    }
+    if (j.contains("$schema") && j["$schema"] != kSchema) {
+        throw BindingError("binding declaration: unsupported schema '" +
+                           j["$schema"].get<std::string>() + "' (expected '" +
+                           kSchema + "')");
+    }
+    BindingDeclaration d;
+    d.id = require_string(j, "id");
+    d.source = require_string(j, "source");
+    d.target = require_string(j, "target");
+    d.type = j.value("type", "");
+    if (const auto it = j.find("direction"); it != j.end()) {
+        if (!it->is_string() ||
+            !binding_direction_from_string(it->get<std::string>(),
+                                           d.direction)) {
+            throw BindingError("binding declaration: invalid direction");
+        }
+    }
+    if (const auto it = j.find("transform"); it != j.end()) {
+        if (!it->is_array()) {
+            throw BindingError("binding declaration: 'transform' must be an "
+                               "array of names/expressions");
+        }
+        for (const auto& t : *it) {
+            if (!t.is_string()) {
+                throw BindingError("binding declaration: transform entries "
+                                   "must be strings");
+            }
+            d.transform.push_back(t.get<std::string>());
+        }
+    }
+    if (const auto it = j.find("on_null"); it != j.end()) {
+        if (!it->is_string() ||
+            !null_policy_from_string(it->get<std::string>(), d.on_null)) {
+            throw BindingError("binding declaration: invalid on_null policy");
+        }
+    }
+    if (const auto it = j.find("fallback"); it != j.end()) {
+        d.fallback = *it;
+    }
+    if (const auto it = j.find("on_error"); it != j.end()) {
+        if (!it->is_string() ||
+            !error_policy_from_string(it->get<std::string>(), d.on_error)) {
+            throw BindingError("binding declaration: invalid on_error policy "
+                               "(silent drop is not a valid value, "
+                               "AVUI-DAT-034)");
+        }
+    }
+    if (const auto it = j.find("disable_after"); it != j.end()) {
+        d.disable_after = json_size(j, "disable_after", 1) == 0
+                              ? 0
+                              : static_cast<std::uint32_t>(
+                                    json_size(j, "disable_after", 1));
+        if (d.disable_after == 0) {
+            throw BindingError("binding declaration: disable_after must be "
+                               "positive");
+        }
+    }
+    if (const auto it = j.find("merge"); it != j.end()) {
+        MergePolicy m;
+        if (!it->is_string() ||
+            !merge_policy_from_string(it->get<std::string>(), m)) {
+            throw BindingError("binding declaration: invalid merge policy");
+        }
+        d.merge = m;
+    }
+    if (const auto it = j.find("stale_after"); it != j.end()) {
+        if (!it->is_number() || it->get<double>() <= 0.0) {
+            throw BindingError("binding declaration: stale_after must be a "
+                               "positive number of seconds");
+        }
+        d.stale_after = it->get<double>();
+    }
+    if (const auto it = j.find("update"); it != j.end()) {
+        const std::string mode = it->value("mode", "latest-value");
+        if (!update_mode_from_string(mode, d.update_mode)) {
+            throw BindingError("binding declaration: invalid update mode '" +
+                               mode + "'");
+        }
+        d.sample_n = static_cast<std::uint32_t>(json_size(*it, "sample_n", 1));
+        d.update_window = json_size(*it, "window", 16);
+        if (d.sample_n == 0 || d.update_window == 0) {
+            throw BindingError("binding declaration: update sample_n/window "
+                               "must be positive");
+        }
+    }
+    if (const auto it = j.find("queue"); it != j.end()) {
+        d.queue_depth = json_size(*it, "depth", 64);
+        if (d.queue_depth == 0) {
+            throw BindingError("binding declaration: queue depth must be "
+                               "positive (bounded, AVUI-DAT-028)");
+        }
+        const std::string overflow = it->value("overflow", "coalesce-latest");
+        if (!binding_overflow_from_string(overflow, d.queue_overflow)) {
+            throw BindingError("binding declaration: invalid queue overflow '"
+                               + overflow + "'");
+        }
+    }
+    if (const auto it = j.find("validate"); it != j.end()) {
+        if (!it->is_object()) {
+            throw BindingError("binding declaration: 'validate' must be an "
+                               "object");
+        }
+        d.validate = *it;
+    }
+    if (const auto it = j.find("location"); it != j.end()) {
+        SourceLocation loc;
+        loc.file = it->value("file", "");
+        loc.line = it->value("line", 0u);
+        loc.column = it->value("column", 0u);
+        d.location = loc;
+    }
+    if (d.id.empty()) {
+        throw BindingError("binding declaration: 'id' must not be empty");
+    }
+    if (d.on_null == NullPolicy::Fallback && !d.fallback.has_value()) {
+        throw BindingError("binding declaration: on_null fallback requires a "
+                           "declared 'fallback' value");
+    }
+    if (d.on_error == ErrorPolicy::AssignFallback && !d.fallback.has_value()) {
+        throw BindingError("binding declaration: on_error assign-fallback "
+                           "requires a declared 'fallback' value");
+    }
+    return d;
+}
+
+// --- references ---
+
+std::string BindingRef::node() const {
+    std::string ns;
+    switch (kind) {
+    case Kind::Provider: ns = "provider"; break;
+    case Kind::Model: ns = "model"; break;
+    case Kind::Widget: ns = "widget"; break;
+    }
+    return ns + ":" + id + (path.empty() ? "" : "." + path);
+}
+
+BindingRef parse_binding_ref(std::string_view text) {
+    const auto colon = text.find(':');
+    if (colon == std::string_view::npos) {
+        throw BindingError("binding reference '" + std::string(text) +
+                           "': missing namespace (provider:/model:/widget:)");
+    }
+    BindingRef ref;
+    const std::string_view ns = text.substr(0, colon);
+    if (ns == "provider") {
+        ref.kind = BindingRef::Kind::Provider;
+    } else if (ns == "model") {
+        ref.kind = BindingRef::Kind::Model;
+    } else if (ns == "widget") {
+        ref.kind = BindingRef::Kind::Widget;
+    } else {
+        throw BindingError("binding reference '" + std::string(text) +
+                           "': unknown namespace '" + std::string(ns) + "'");
+    }
+    const std::string_view rest = text.substr(colon + 1);
+    const auto dot = rest.find('.');
+    ref.id = std::string(rest.substr(0, dot));
+    if (ref.id.empty()) {
+        throw BindingError("binding reference '" + std::string(text) +
+                           "': empty object id");
+    }
+    if (dot != std::string_view::npos) {
+        ref.path = std::string(rest.substr(dot + 1));
+    }
+    return ref;
+}
+
+// --- error records (AVUI-DAT-037) ---
+
+nlohmann::json BindingErrorRecord::to_json() const {
+    nlohmann::json j;
+    j["binding_id"] = binding_id;
+    if (location.has_value()) {
+        j["location"] = {{"file", location->file},
+                         {"line", location->line},
+                         {"column", location->column}};
+    }
+    j["source"] = source;
+    j["target"] = target;
+    j["received_type"] = received_type;
+    j["expected_type"] = expected_type;
+    if (transform_name.has_value()) {
+        j["transform"] = *transform_name;
+    }
+    if (transform_index.has_value()) {
+        j["transform_index"] = *transform_index;
+    }
+    if (sample_sequence.has_value()) {
+        j["sample_sequence"] = *sample_sequence;
+    }
+    j["policy"] = to_string(policy);
+    j["message"] = message;
+    return j;
+}
+
+// --- JSON converters ---
+
+bool json_to_string(const nlohmann::json& j, std::string& out) {
+    if (!j.is_string()) {
+        return false;
+    }
+    out = j.get<std::string>();
+    return true;
+}
+
+bool json_to_double(const nlohmann::json& j, double& out) {
+    if (!j.is_number()) {
+        return false;
+    }
+    out = j.is_number_unsigned() ? static_cast<double>(j.get<std::uint64_t>())
+                                 : j.get<double>();
+    return true;
+}
+
+bool json_to_int64(const nlohmann::json& j, std::int64_t& out) {
+    if (!j.is_number_integer() && !j.is_number_unsigned()) {
+        return false;
+    }
+    out = j.get<std::int64_t>();
+    return true;
+}
+
+bool json_to_bool(const nlohmann::json& j, bool& out) {
+    if (!j.is_boolean()) {
+        return false;
+    }
+    out = j.get<bool>();
+    return true;
+}
+
+nlohmann::json identity_to_json(const nlohmann::json& v) { return v; }
+
+// --- WidgetBindingRegistry ---
+
+void WidgetBindingRegistry::register_widget(std::string id, Widget* widget) {
+    if (widget == nullptr) {
+        throw BindingError("widget binding registry: null widget");
+    }
+    widgets_[std::move(id)].widget = widget;
+}
+
+void WidgetBindingRegistry::unregister_widget(std::string_view id) {
+    widgets_.erase(std::string(id));
+}
+
+void WidgetBindingRegistry::expose(std::string widget_id, std::string property,
+                                   PropertyAdapter adapter) {
+    auto it = widgets_.find(widget_id);
+    if (it == widgets_.end()) {
+        throw BindingError("widget binding registry: unknown widget '" +
+                           widget_id + "'");
+    }
+    it->second.properties[std::move(property)] = std::move(adapter);
+}
+
+Widget* WidgetBindingRegistry::widget(std::string_view id) const {
+    const auto it = widgets_.find(std::string(id));
+    return it != widgets_.end() ? it->second.widget : nullptr;
+}
+
+DataWidget* WidgetBindingRegistry::data_widget(std::string_view id) const {
+    Widget* w = widget(id);
+    return dynamic_cast<DataWidget*>(w);
+}
+
+const PropertyAdapter*
+WidgetBindingRegistry::property(std::string_view widget_id,
+                                std::string_view property) const {
+    const auto it = widgets_.find(std::string(widget_id));
+    if (it == widgets_.end()) {
+        return nullptr;
+    }
+    const auto pit = it->second.properties.find(std::string(property));
+    return pit != it->second.properties.end() ? &pit->second : nullptr;
+}
+
+// --- resolution + validation (shared by Binding and BindingEngine) ---
+
+ResolvedBinding resolve_binding(const BindingDeclaration& decl,
+                                const BindingContext& context,
+                                const TransformRegistry* transforms) {
+    ResolvedBinding r;
+    r.source = parse_binding_ref(decl.source);
+    r.target = parse_binding_ref(decl.target);
+    // The expected type defaults from the target property's declared type
+    // (Table 7.19 `target`); "any" when neither declares one.
+    r.effective_type = decl.type.empty() ? "any" : decl.type;
+
+    // --- resolve the source ---
+    switch (r.source.kind) {
+    case BindingRef::Kind::Provider: {
+        if (context.providers == nullptr) {
+            throw BindingError("binding '" + decl.id +
+                               "': no provider manager in the context");
+        }
+        r.provider = context.providers->lookup(r.source.id);
+        if (r.provider == nullptr) {
+            throw BindingError("binding '" + decl.id + "': unknown provider '" +
+                               r.source.id + "' (source: " + decl.source + ")");
+        }
+        break;
+    }
+    case BindingRef::Kind::Model: {
+        if (context.models == nullptr) {
+            throw BindingError("binding '" + decl.id +
+                               "': no model registry in the context");
+        }
+        r.source_model = context.models->lookup(r.source.id);
+        if (r.source_model == nullptr) {
+            throw BindingError("binding '" + decl.id + "': unknown model '" +
+                               r.source.id + "' (source: " + decl.source + ")");
+        }
+        break;
+    }
+    case BindingRef::Kind::Widget: {
+        if (context.widgets == nullptr) {
+            throw BindingError("binding '" + decl.id +
+                               "': no widget registry in the context");
+        }
+        if (r.source.path.empty()) {
+            throw BindingError("binding '" + decl.id +
+                               "': widget sources require a property path");
+        }
+        r.source_adapter = context.widgets->property(r.source.id, r.source.path);
+        if (r.source_adapter == nullptr) {
+            throw BindingError("binding '" + decl.id +
+                               "': unknown widget source property '" +
+                               r.source.id + "." + r.source.path + "'");
+        }
+        break;
+    }
+    }
+    try {
+        r.source_path = split_path(r.source.path);
+    } catch (const ModelError& e) {
+        throw BindingError("binding '" + decl.id + "': bad source path: " +
+                           e.what());
+    }
+
+    // --- resolve the target ---
+    switch (r.target.kind) {
+    case BindingRef::Kind::Widget: {
+        if (context.widgets == nullptr) {
+            throw BindingError("binding '" + decl.id +
+                               "': no widget registry in the context");
+        }
+        if (r.target.path.empty()) {
+            throw BindingError("binding '" + decl.id +
+                               "': widget targets require a property path");
+        }
+        r.target_adapter = context.widgets->property(r.target.id, r.target.path);
+        if (r.target_adapter == nullptr) {
+            throw BindingError("binding '" + decl.id +
+                               "': unknown widget target property '" +
+                               r.target.id + "." + r.target.path + "'");
+        }
+        r.target_data_widget = context.widgets->data_widget(r.target.id);
+        if (decl.type.empty() && !r.target_adapter->type.empty()) {
+            r.effective_type = r.target_adapter->type;
+        }
+        break;
+    }
+    case BindingRef::Kind::Model: {
+        if (context.models == nullptr) {
+            throw BindingError("binding '" + decl.id +
+                               "': no model registry in the context");
+        }
+        r.target_model = context.models->lookup(r.target.id);
+        if (r.target_model == nullptr) {
+            throw BindingError("binding '" + decl.id + "': unknown model '" +
+                               r.target.id + "' (target: " + decl.target + ")");
+        }
+        r.target_records = dynamic_cast<RecordModel*>(r.target_model);
+        break;
+    }
+    case BindingRef::Kind::Provider:
+        // Providers accept no value writes (parameter rebinding is the
+        // provider's own §7.3.3 surface, not a binding target).
+        throw BindingError("binding '" + decl.id +
+                           "': providers are not writable binding targets");
+    }
+
+    // --- merge rules (Table 7.13 config-time half, AVUI-DAT-024) ---
+    if (decl.merge.has_value()) {
+        if (r.target_records == nullptr) {
+            throw BindingError("binding '" + decl.id +
+                               "': merge applies to record-batch model "
+                               "targets only (inapplicable to scalar "
+                               "bindings, Table 7.19)");
+        }
+        if (*decl.merge == MergePolicy::Upsert &&
+            r.target_records->declared_key().empty()) {
+            throw BindingError("binding '" + decl.id +
+                               "': upsert requires the target model's "
+                               "declared key (Table 7.13)");
+        }
+        if (*decl.merge == MergePolicy::Append &&
+            r.target_model->kind() == ModelKind::KeyedList) {
+            throw BindingError("binding '" + decl.id +
+                               "': append merge is inapplicable to keyed "
+                               "lists (unique keys)");
+        }
+    }
+
+    // --- direction rules (AVUI-DAT-033) ---
+    if (decl.direction != BindingDirection::OneWay) {
+        // The source must accept writes...
+        const bool source_writable =
+            r.source.kind == BindingRef::Kind::Model ||
+            (r.source.kind == BindingRef::Kind::Widget &&
+             r.source_adapter != nullptr && r.source_adapter->assign != nullptr);
+        if (!source_writable) {
+            throw BindingError("binding '" + decl.id +
+                               "': to-source directions require a source "
+                               "that accepts writes");
+        }
+        // ...and the target must be a writable, observable property.
+        if (r.target.kind == BindingRef::Kind::Widget) {
+            if (r.target_adapter->assign == nullptr) {
+                throw BindingError("binding '" + decl.id +
+                                   "': to-source directions require a "
+                                   "writable target property");
+            }
+            if (r.target_adapter->observe == nullptr) {
+                throw BindingError("binding '" + decl.id +
+                                   "': to-source directions require an "
+                                   "observable target property");
+            }
+        }
+        // Model targets are always writable (set_value_at may still reject)
+        // and observable (Model::subscribe).
+    }
+
+    // --- compile the transform chain (§7.6.3, AVUI-DAT-035) ---
+    if (transforms == nullptr) {
+        throw BindingError("binding '" + decl.id +
+                           "': no transform registry in the context");
+    }
+    for (const std::string& entry : decl.transform) {
+        CompiledTransform ct;
+        ct.spelling = entry;
+        if (const TransformFn* fn = transforms->lookup(entry)) {
+            ct.fn = fn;
+        } else {
+            // Registered names are bare identifiers; anything else must be
+            // a valid restricted-grammar expression (D-15).
+            TransformCompileError error;
+            if (!compile_transform(entry, ct.expression, error)) {
+                throw BindingError("binding '" + decl.id + "': transform '" +
+                                   entry +
+                                   "' is neither a registered transform nor "
+                                   "a valid expression: " + error.message);
+            }
+            ct.is_expression = true;
+        }
+        r.chain.push_back(std::move(ct));
+    }
+    return r;
+}
+
+// --- Binding ---
+
+namespace {
+
+// The effective merge policy for a provider-sourced batch binding: the
+// declared value, else the provider kind default (Table 7.13).
+MergePolicy effective_merge(const BindingDeclaration& decl,
+                            const Provider* provider) {
+    if (decl.merge.has_value()) {
+        return *decl.merge;
+    }
+    MergePolicy m = MergePolicy::Replace;
+    if (provider != nullptr) {
+        (void)merge_policy_from_string(provider->config().default_merge, m);
+    }
+    return m;
+}
+
+} // namespace
+
+Binding::Binding(BindingDeclaration declaration, BindingContext context,
+                 BindingServices services, const TransformRegistry* transforms)
+    : decl_(std::move(declaration)), context_(context), services_(services),
+      resolved_(resolve_binding(decl_, context_, transforms)),
+      queue_(BindingQueueConfig{
+          decl_.queue_depth, decl_.queue_overflow,
+          // Append-merge bindings must not rely on the scalar latest-value
+          // default — coalescing would silently collapse record batches
+          // (AVUI-DAT-028 stream/log rule, applied at runtime).
+          (decl_.update_mode == UpdateMode::LatestValue &&
+           decl_.merge.has_value() && *decl_.merge == MergePolicy::Append)
+              ? UpdateMode::EverySample
+              : decl_.update_mode,
+          decl_.sample_n, decl_.update_window}) {
+    if (decl_.type.empty()) {
+        decl_.type = resolved_.effective_type;
+    }
+    if (resolved_.target_adapter != nullptr) {
+        target_adapter_ = *resolved_.target_adapter;
+    }
+    subscribe_source();
+}
+
+Binding::~Binding() {
+    detach();
+}
+
+const BindingQueue::Counters& Binding::queue_counters() const {
+    return queue_.counters();
+}
+
+void Binding::subscribe_source() {
+    std::weak_ptr<bool> alive(alive_);
+    switch (resolved_.source.kind) {
+    case BindingRef::Kind::Provider:
+        sample_sub_ = context_.providers->subscribe(
+            resolved_.source.id, [this, alive](const Sample& sample) {
+                if (auto keep = alive.lock(); keep && *keep) {
+                    on_sample(sample);
+                }
+            });
+        state_sub_ = context_.providers->subscribe_state(
+            resolved_.source.id, [this, alive](const Event& event) {
+                if (auto keep = alive.lock(); keep && *keep) {
+                    on_state_event(event);
+                }
+            });
+        refresh_freshness();
+        break;
+    case BindingRef::Kind::Model:
+        model_sub_ = resolved_.source_model->subscribe([this, alive](Model&) {
+            if (auto keep = alive.lock(); keep && *keep) {
+                on_model_change();
+            }
+        });
+        break;
+    case BindingRef::Kind::Widget:
+        if (resolved_.source_adapter->observe != nullptr &&
+            decl_.direction != BindingDirection::OneWayToSource) {
+            const PropertyAdapter* adapter = resolved_.source_adapter;
+            source_widget_observer_ = adapter->observe([this, alive, adapter] {
+                if (auto keep = alive.lock(); keep && *keep) {
+                    push_value(adapter->current(), 0);
+                }
+            });
+        }
+        break;
+    }
+    // The to-source flow observes the TARGET and writes changes back to the
+    // source (Table 7.19 `direction`, AVUI-DAT-033).
+    if (decl_.direction != BindingDirection::OneWay) {
+        if (resolved_.target.kind == BindingRef::Kind::Widget &&
+            target_adapter_.observe != nullptr) {
+            target_observer_ = target_adapter_.observe([this, alive] {
+                if (auto keep = alive.lock(); keep && *keep) {
+                    on_target_property_change();
+                }
+            });
+        } else if (resolved_.target.kind == BindingRef::Kind::Model) {
+            target_model_sub_ =
+                resolved_.target_model->subscribe([this, alive](Model&) {
+                    if (auto keep = alive.lock(); keep && *keep) {
+                        on_target_property_change();
+                    }
+                });
+        }
+    }
+}
+
+void Binding::detach() {
+    if (!enabled_ && sample_sub_ == 0 && state_sub_ == 0 && model_sub_ == 0 &&
+        target_observer_ == 0 && target_model_sub_ == 0 &&
+        source_widget_observer_ == 0 && stale_timer_ == 0) {
+        *alive_ = false;
+        return; // idempotent
+    }
+    *alive_ = false;
+    enabled_ = false;
+    if (stale_timer_ != 0 && services_.scheduler != nullptr) {
+        services_.scheduler->cancel(stale_timer_);
+        stale_timer_ = 0;
+    }
+    if (sample_sub_ != 0 && context_.providers != nullptr) {
+        context_.providers->unsubscribe(sample_sub_);
+        sample_sub_ = 0;
+    }
+    if (state_sub_ != 0 && context_.providers != nullptr) {
+        context_.providers->unsubscribe(state_sub_);
+        state_sub_ = 0;
+    }
+    if (model_sub_ != 0 && resolved_.source_model != nullptr) {
+        resolved_.source_model->unsubscribe(model_sub_);
+        model_sub_ = 0;
+    }
+    if (target_model_sub_ != 0 && resolved_.target_model != nullptr) {
+        resolved_.target_model->unsubscribe(target_model_sub_);
+        target_model_sub_ = 0;
+    }
+    if (target_observer_ != 0 && target_adapter_.unobserve != nullptr) {
+        target_adapter_.unobserve(target_observer_);
+        target_observer_ = 0;
+    }
+    if (source_widget_observer_ != 0 && resolved_.source_adapter != nullptr &&
+        resolved_.source_adapter->unobserve != nullptr) {
+        resolved_.source_adapter->unobserve(source_widget_observer_);
+        source_widget_observer_ = 0;
+    }
+}
+
+// --- source events ---
+
+void Binding::on_sample(const Sample& sample) {
+    // Sample quality participates in freshness (Table 7.20); track the
+    // display-safe error summary for the error marker.
+    if (sample.quality == SampleQuality::Error &&
+        sample.metadata.contains("error") &&
+        sample.metadata["error"].is_string()) {
+        last_error_ = sample.metadata["error"].get<std::string>();
+    } else if (sample.quality == SampleQuality::Good) {
+        last_error_.clear();
+    }
+    refresh_freshness();
+    if (!enabled_ || decl_.direction == BindingDirection::OneWayToSource) {
+        return;
+    }
+    if (sample.quality != SampleQuality::Good) {
+        // Degraded/stale/error envelopes are presentation territory
+        // (Table 7.20), never assigned over the last-good value.
+        ++counters_.error_samples;
+        return;
+    }
+    const BindingPush pushed = queue_.push(sample);
+    if (pushed == BindingPush::PauseRequested) {
+        // pause-upstream: M3d providers expose no flow-control surface, so
+        // the refusal is counted by the queue and the sample dropped
+        // (recorded decision; provider flow control is future work).
+        return;
+    }
+    post_pump();
+}
+
+void Binding::on_state_event(const Event& event) {
+    const auto& p = event.payload;
+    if (p.contains("error") && p["error"].is_string()) {
+        last_error_ = p["error"].get<std::string>();
+    }
+    refresh_freshness();
+}
+
+void Binding::on_model_change() {
+    if (!enabled_ || decl_.direction == BindingDirection::OneWayToSource) {
+        return;
+    }
+    push_value(resolved_.source_model->value_at(resolved_.source.path),
+               resolved_.source_model->version());
+}
+
+void Binding::push_value(nlohmann::json value, std::uint64_t sequence) {
+    Sample sample;
+    sample.value = std::move(value);
+    sample.timestamp_ms =
+        services_.clock != nullptr ? services_.clock->now_ms() : 0;
+    sample.sequence = sequence;
+    sample.source_id = resolved_.source.node();
+    sample.quality = SampleQuality::Good;
+    if (queue_.push(std::move(sample)) != BindingPush::PauseRequested) {
+        post_pump();
+    }
+}
+
+void Binding::post_pump() {
+    if (pump_posted_ || services_.queue == nullptr) {
+        return;
+    }
+    pump_posted_ = true;
+    std::weak_ptr<bool> alive(alive_);
+    Message msg;
+    msg.lane = Lane::Provider; // lane 2: binding updates (Table 4.7)
+    msg.coalesce_key = "binding-drain:" + decl_.id;
+    msg.fn = [this, alive] {
+        if (auto keep = alive.lock(); keep && *keep) {
+            pump_posted_ = false;
+            pump();
+        }
+    };
+    if (services_.queue->post(std::move(msg)) == PostResult::Rejected) {
+        pump_posted_ = false;
+    }
+}
+
+void Binding::pump() {
+    Sample sample;
+    while (queue_.pop(sample)) {
+        deliver(sample);
+        if (!enabled_) {
+            return; // disable-binding fired mid-pump
+        }
+    }
+}
+
+void Binding::deliver(const Sample& sample) {
+    if (!enabled_) {
+        return;
+    }
+    // --- path extraction (Table 7.19 `source`) ---
+    // Provider envelopes carry the raw sample; the path extracts here.
+    // Model/widget sources push their values ALREADY extracted at
+    // notification time (on_model_change / the property observer), so
+    // extracting again would double-apply the path and land on null.
+    nlohmann::json value = sample.value;
+    if (resolved_.source.kind == BindingRef::Kind::Provider &&
+        !resolved_.source_path.empty()) {
+        const nlohmann::json* hit =
+            json_path_get(value, resolved_.source_path);
+        value = hit != nullptr ? *hit : nlohmann::json();
+    }
+
+    // --- null policy (Table 7.19 `on_null`) ---
+    if (value.is_null()) {
+        switch (decl_.on_null) {
+        case NullPolicy::Skip:
+            ++counters_.null_skips;
+            return;
+        case NullPolicy::Fallback:
+            value = *decl_.fallback; // presence validated by from_json
+            break;
+        case NullPolicy::Error:
+            apply_failure("null or missing source value", "null",
+                          sample.sequence);
+            return;
+        }
+    }
+
+    // --- transform chain (§7.6.3); errors are values here, routed to the
+    // binding error policy (AVUI-DAT-036) ---
+    for (std::size_t i = 0; i < resolved_.chain.size(); ++i) {
+        const CompiledTransform& ct = resolved_.chain[i];
+        TransformResult r = ct.apply(value);
+        if (!r.ok) {
+            apply_failure(std::move(r.error), json_type_name(value),
+                          sample.sequence, ct.spelling, i);
+            return;
+        }
+        value = std::move(r.value);
+    }
+
+    // --- expected-type check (Table 7.19 `type`) ---
+    if (!json_type_matches(value, decl_.type)) {
+        apply_failure("type mismatch (expected '" + decl_.type + "', got " +
+                          json_type_name(value) + ")",
+                      json_type_name(value), sample.sequence);
+        return;
+    }
+
+    // --- target-side validation (Table 7.19 `validate`) ---
+    if (!decl_.validate.is_null()) {
+        std::string why;
+        const auto numeric = [](const nlohmann::json& j) {
+            return j.is_number_unsigned()
+                       ? static_cast<double>(j.get<std::uint64_t>())
+                       : j.get<double>();
+        };
+        if (decl_.validate.contains("min") && value.is_number() &&
+            decl_.validate["min"].is_number() &&
+            numeric(value) < numeric(decl_.validate["min"])) {
+            why = "below validate.min";
+        }
+        if (why.empty() && decl_.validate.contains("max") &&
+            value.is_number() && decl_.validate["max"].is_number() &&
+            numeric(value) > numeric(decl_.validate["max"])) {
+            why = "above validate.max";
+        }
+        if (why.empty() && decl_.validate.contains("enum") &&
+            decl_.validate["enum"].is_array()) {
+            bool found = false;
+            for (const auto& allowed : decl_.validate["enum"]) {
+                if (allowed == value) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                why = "not in validate.enum";
+            }
+        }
+        if (!why.empty()) {
+            // Validation failures route to on_error (Table 7.19 `validate`).
+            apply_failure("target-side validation failed: " + why,
+                          json_type_name(value), sample.sequence);
+            return;
+        }
+    }
+
+    assign(std::move(value), sample.sequence);
+}
+
+void Binding::assign(nlohmann::json value, std::optional<std::uint64_t> seq) {
+    // --- record-batch merge (Table 7.13); the batch IS the value ---
+    if (resolved_.target_records != nullptr && decl_.merge.has_value()) {
+        const MergeOutcome outcome = resolved_.target_records->apply_merge(
+            value, effective_merge(decl_, resolved_.provider));
+        if (!outcome.ok()) {
+            apply_failure(outcome.error, json_type_name(value), seq);
+            return;
+        }
+        ++counters_.updates;
+        counters_.consecutive_failures = 0;
+        return;
+    }
+
+    // --- scalar/object assignment ---
+    std::string error;
+    bool ok = false;
+    applying_ = true; // echo guard for two-way flows (AVUI-DAT-033)
+    if (resolved_.target.kind == BindingRef::Kind::Widget) {
+        // Through the M3a Property machinery: the property's declared
+        // invalidation class is marked like any other assignment.
+        ok = target_adapter_.assign(value, error);
+    } else if (resolved_.target_model != nullptr) {
+        ok = resolved_.target_model->set_value_at(resolved_.target.path, value,
+                                                  error);
+    }
+    applying_ = false;
+    if (!ok) {
+        apply_failure(std::move(error), json_type_name(value), seq);
+        return;
+    }
+    ++counters_.updates;
+    counters_.consecutive_failures = 0;
+}
+
+void Binding::apply_failure(std::string message, std::string received_type,
+                            std::optional<std::uint64_t> seq,
+                            std::optional<std::string> transform_name,
+                            std::optional<std::size_t> transform_index) {
+    // AVUI-DAT-034: silent dropping is forbidden — every failed update
+    // increments the counter and records a diagnostic (§7.6.4).
+    ++counters_.errors;
+    ++counters_.consecutive_failures;
+    BindingErrorRecord record;
+    record.binding_id = decl_.id;
+    record.location = decl_.location;
+    record.source = decl_.source;
+    record.target = decl_.target;
+    record.received_type = std::move(received_type);
+    record.expected_type = decl_.type;
+    record.transform_name = std::move(transform_name);
+    record.transform_index = transform_index;
+    record.sample_sequence = seq;
+    record.policy = decl_.on_error;
+    record.message = message;
+    errors_.push_back(record);
+    if (errors_.size() > 32) { // bounded inspector log (P-7)
+        errors_.pop_front();
+    }
+    if (services_.error_sink != nullptr) {
+        services_.error_sink(record);
+    }
+
+    switch (decl_.on_error) {
+    case ErrorPolicy::KeepLastGood:
+        // Retain the previous value; mark the target stale (§7.6.4).
+        if (resolved_.target_data_widget != nullptr) {
+            resolved_.target_data_widget->set_presentation_state(
+                PresentationState::Stale, {message});
+        }
+        break;
+    case ErrorPolicy::AssignFallback: {
+        std::string fallback_error;
+        applying_ = true;
+        if (resolved_.target.kind == BindingRef::Kind::Widget) {
+            (void)target_adapter_.assign(*decl_.fallback, fallback_error);
+        } else if (resolved_.target_model != nullptr) {
+            (void)resolved_.target_model->set_value_at(resolved_.target.path,
+                                                       *decl_.fallback,
+                                                       fallback_error);
+        }
+        applying_ = false;
+        break; // the failure itself is already recorded above
+    }
+    case ErrorPolicy::MarkTargetError:
+        if (resolved_.target_data_widget != nullptr) {
+            resolved_.target_data_widget->set_presentation_state(
+                PresentationState::Error, {message});
+        }
+        break;
+    case ErrorPolicy::DisableBinding:
+        if (counters_.consecutive_failures >= decl_.disable_after) {
+            detach(); // with the diagnostic recorded above (§7.6.4)
+        }
+        break;
+    case ErrorPolicy::FailApplication:
+        if (services_.error_boundary != nullptr) {
+            services_.error_boundary(record);
+        }
+        break;
+    }
+}
+
+void Binding::on_target_property_change() {
+    if (!enabled_ || applying_ || decl_.direction == BindingDirection::OneWay) {
+        return; // echo guard: our own writes never loop (AVUI-DAT-033)
+    }
+    nlohmann::json value;
+    if (resolved_.target.kind == BindingRef::Kind::Widget) {
+        value = target_adapter_.current();
+    } else if (resolved_.target_model != nullptr) {
+        value = resolved_.target_model->value_at(resolved_.target.path);
+    }
+    write_back(value);
+}
+
+void Binding::write_back(const nlohmann::json& value) {
+    std::string error;
+    bool ok = false;
+    applying_ = true;
+    if (resolved_.source.kind == BindingRef::Kind::Model) {
+        ok = resolved_.source_model->set_value_at(resolved_.source.path, value,
+                                                  error);
+    } else if (resolved_.source.kind == BindingRef::Kind::Widget &&
+               resolved_.source_adapter != nullptr) {
+        ok = resolved_.source_adapter->assign(value, error);
+    }
+    applying_ = false;
+    if (!ok) {
+        apply_failure("write-back failed: " + error, json_type_name(value),
+                      std::nullopt);
+    }
+}
+
+// --- freshness (Table 7.20, AVUI-DAT-038/039) ---
+
+void Binding::refresh_freshness() {
+    // Freshness is the projection of provider lifecycle + sample quality
+    // onto widget presentation; only provider sources with a DataWidget
+    // target participate (§7.6.5).
+    if (resolved_.provider == nullptr || resolved_.target_data_widget == nullptr) {
+        return;
+    }
+    const std::int64_t now =
+        services_.clock != nullptr ? services_.clock->now_ms() : 0;
+    std::optional<std::int64_t> binding_window_ms;
+    if (decl_.stale_after.has_value()) {
+        binding_window_ms = static_cast<std::int64_t>(
+            std::llround(*decl_.stale_after * 1000.0));
+    }
+    const FreshnessEvaluation eval =
+        evaluate_freshness(*resolved_.provider, now, binding_window_ms);
+    PresentationStateMachine::Context context;
+    context.message = last_error_;
+    resolved_.target_data_widget->set_presentation_state(
+        presentation_for_evaluation(eval), std::move(context));
+    arm_stale_timer();
+}
+
+void Binding::arm_stale_timer() {
+    if (stale_timer_ != 0 && services_.scheduler != nullptr) {
+        services_.scheduler->cancel(stale_timer_);
+        stale_timer_ = 0;
+    }
+    if (resolved_.provider == nullptr || resolved_.target_data_widget == nullptr ||
+        services_.scheduler == nullptr ||
+        !resolved_.provider->has_good_sample()) {
+        return;
+    }
+    std::optional<std::int64_t> binding_window_ms;
+    if (decl_.stale_after.has_value()) {
+        binding_window_ms = static_cast<std::int64_t>(
+            std::llround(*decl_.stale_after * 1000.0));
+    }
+    const std::int64_t now =
+        services_.clock != nullptr ? services_.clock->now_ms() : 0;
+    const FreshnessEvaluation eval =
+        evaluate_freshness(*resolved_.provider, now, binding_window_ms);
+    if (!eval.effective_stale_after_ms.has_value() ||
+        eval.freshness == Freshness::Stale) {
+        return;
+    }
+    // Scheduler-driven staleness crossing (AVUI-DAT-039): re-evaluate at
+    // last-good + effective window — the binding-level override stales the
+    // widget even while the provider itself stays READY.
+    const std::int64_t deadline = resolved_.provider->last_good_timestamp_ms() +
+                                  *eval.effective_stale_after_ms;
+    std::weak_ptr<bool> alive(alive_);
+    stale_timer_ = services_.scheduler->call_at(deadline, [this, alive] {
+        if (auto keep = alive.lock(); keep && *keep) {
+            stale_timer_ = 0;
+            refresh_freshness();
+        }
+    });
+}
+
+// --- BindingEngine ---
+
+BindingEngine::BindingEngine(Application& app, BindingContext context,
+                             std::shared_ptr<const TransformRegistry> transforms)
+    : app_(app), context_(context), transforms_(std::move(transforms)) {
+    // Default fail-application boundary: escalate to the application
+    // lifecycle (§7.6.4; the file-14 error boundary is the real owner).
+    error_boundary_ = [this](const BindingErrorRecord& record) {
+        if (app_.can_transition(AppState::FAILED)) {
+            app_.transition(AppState::FAILED,
+                            "binding " + record.binding_id +
+                                " failed: " + record.message);
+        }
+    };
+}
+
+BindingEngine::~BindingEngine() {
+    for (auto& entry : scopes_) {
+        if (entry.second != nullptr && !entry.second->torn_down()) {
+            entry.second->teardown();
+        }
+    }
+    bindings_.clear();
+}
+
+Binding& BindingEngine::add(BindingDeclaration declaration) {
+    validate(declaration);
+    if (const auto cycle = detect_cycle(declaration); cycle.has_value()) {
+        throw BindingError(*cycle);
+    }
+    auto binding = std::make_unique<Binding>(declaration, context_, services(),
+                                             transforms_.get());
+    // Address assignment (file 02 §3.5).
+    const std::string address = "avui://app/" + app_.app_id() + "/binding/" +
+                                encode_segment(declaration.id);
+    try {
+        (void)parse(address);
+    } catch (const AddressError& e) {
+        throw BindingError("binding '" + declaration.id +
+                           "': id cannot form an address: " + e.what());
+    }
+    binding->set_address(address);
+    Binding& ref = *binding;
+    const std::string id = declaration.id;
+    bindings_.emplace(id, std::move(binding));
+    // Per-binding scope: deterministic teardown (§7.6.2).
+    Scope& scope =
+        app_.root_scope().create_child(ScopeKind::Binding, "binding:" + id);
+    Binding* raw = &ref;
+    scope.on_cleanup([raw] { raw->detach(); });
+    scopes_.emplace_back(id, &scope);
+    return ref;
+}
+
+bool BindingEngine::remove(std::string_view id) {
+    const auto it = bindings_.find(std::string(id));
+    if (it == bindings_.end()) {
+        return false;
+    }
+    it->second->detach();
+    bindings_.erase(it);
+    return true;
+}
+
+Binding* BindingEngine::lookup(std::string_view id) const {
+    const auto it = bindings_.find(std::string(id));
+    return it != bindings_.end() ? it->second.get() : nullptr;
+}
+
+std::string BindingEngine::address_of(std::string_view id) const {
+    const Binding* binding = lookup(id);
+    if (binding == nullptr) {
+        throw BindingError("binding engine: unknown binding '" +
+                           std::string(id) + "'");
+    }
+    return binding->address();
+}
+
+std::vector<std::string> BindingEngine::binding_ids() const {
+    std::vector<std::string> ids;
+    ids.reserve(bindings_.size());
+    for (const auto& entry : bindings_) {
+        ids.push_back(entry.first);
+    }
+    return ids;
+}
+
+void BindingEngine::validate(const BindingDeclaration& declaration) const {
+    if (bindings_.count(declaration.id) != 0) {
+        throw BindingError("binding engine: duplicate binding id '" +
+                           declaration.id + "'");
+    }
+    // Full resolution checks, side-effect free (the pre-terminal pipeline
+    // seam, AVUI-DAT-032: invalid targets or incompatible types fail
+    // validation with source-path diagnostics before terminal mode).
+    (void)resolve_binding(declaration, context_, transforms_.get());
+}
+
+void BindingEngine::set_error_sink(
+    std::function<void(const BindingErrorRecord&)> sink) {
+    error_sink_ = std::move(sink);
+}
+
+void BindingEngine::set_error_boundary(
+    std::function<void(const BindingErrorRecord&)> boundary) {
+    error_boundary_ = std::move(boundary);
+}
+
+std::optional<std::string>
+BindingEngine::detect_cycle(const BindingDeclaration& candidate) const {
+    // The (object, path) dependency graph: each binding contributes an edge
+    // source-node → target-node; two-way and to-source bindings
+    // additionally contribute the reverse edge (the write-back flow,
+    // AVUI-DAT-033).
+    std::map<std::string, std::vector<std::pair<std::string, std::string>>>
+        edges; // node → [(node, via binding id)]
+    auto add_edges = [&edges](const BindingDeclaration& d) {
+        const std::string from = parse_binding_ref(d.source).node();
+        const std::string to = parse_binding_ref(d.target).node();
+        edges[from].emplace_back(to, d.id);
+        if (d.direction != BindingDirection::OneWay) {
+            edges[to].emplace_back(from, d.id);
+        }
+    };
+    for (const auto& entry : bindings_) {
+        add_edges(entry.second->declaration());
+    }
+    add_edges(candidate);
+
+    // DFS with an explicit color map; on a back edge report the dependency
+    // path for an actionable diagnostic (AVUI-DAT-033). A cycle counts only
+    // when it involves at least TWO distinct bindings: a single two-way
+    // binding's forward + reverse edge pair is its own legitimate flow
+    // (guarded against echoes at runtime), not a dependency cycle.
+    std::map<std::string, int> color; // 0=unvisited 1=in-stack 2=done
+    std::vector<std::string> stack;
+    std::vector<std::string> edge_stack; // binding id used to arrive at node
+    std::optional<std::string> cycle;
+    std::function<void(const std::string&)> dfs = [&](const std::string& node) {
+        if (cycle.has_value()) {
+            return;
+        }
+        color[node] = 1;
+        stack.push_back(node);
+        for (const auto& edge : edges[node]) {
+            const std::string& next = edge.first;
+            if (color[next] == 1) {
+                // The cycle's edges: the back edge (edge.second) plus the
+                // tree edges from `next` down to the current node.
+                std::vector<std::string> ids{edge.second};
+                std::string path;
+                bool recording = false;
+                std::size_t edge_at = 0; // edge_stack index of stack front
+                for (std::size_t i = 0; i < stack.size(); ++i) {
+                    if (stack[i] == next && !recording) {
+                        recording = true;
+                        edge_at = i;
+                    }
+                    if (recording) {
+                        if (!path.empty()) {
+                            path += " -> ";
+                        }
+                        path += stack[i];
+                        if (i > edge_at && i - 1 < edge_stack.size()) {
+                            ids.push_back(edge_stack[i - 1]);
+                        }
+                    }
+                }
+                const bool single_binding =
+                    std::all_of(ids.begin(), ids.end(), [&](const std::string& b) {
+                        return b == ids.front();
+                    });
+                if (single_binding) {
+                    continue; // one two-way binding's own two flows
+                }
+                if (!path.empty()) {
+                    path += " -> ";
+                }
+                path += next;
+                cycle = "binding.cycle: dependency cycle via binding '" +
+                        edge.second + "': " + path +
+                        " (AVUI-DAT-033: cycles are rejected at graph build)";
+                return;
+            }
+            if (color[next] == 0) {
+                edge_stack.push_back(edge.second);
+                dfs(next);
+                edge_stack.pop_back();
+                if (cycle.has_value()) {
+                    return;
+                }
+            }
+        }
+        stack.pop_back();
+        color[node] = 2;
+    };
+    for (const auto& entry : edges) {
+        if (color[entry.first] == 0) {
+            dfs(entry.first);
+            if (cycle.has_value()) {
+                break;
+            }
+        }
+    }
+    return cycle;
+}
+
+BindingServices BindingEngine::services() {
+    BindingServices s;
+    s.queue = &app_.queue();
+    s.scheduler = &app_.scheduler();
+    s.clock = &app_.clock();
+    s.error_sink = error_sink_;
+    s.error_boundary = error_boundary_;
+    return s;
+}
+
+} // namespace avui::data

@@ -10,7 +10,8 @@ commands + pipeline wiring done — **M2 COMPLETE**; M3a widget base contract
 + reactive properties + registry done; M3b provider core done — manager,
 lifecycle FSM, sample envelope, core provider types, freshness mapping;
 M3c command/process execution layer + parser library + bounded
-buffers/backpressure done; M3d–e remain).
+buffers/backpressure done; M3d model layer + binding engine + transform
+registry done — **M3e remains**).
 
 ## 1. What AVUI is
 
@@ -832,12 +833,11 @@ M3a interpretation decisions (recorded by the implementing agent):
   as inert torn-down children until the parent tears down. Acceptable for
   M3a; revisit if long-lived views churn many widgets.
 
-Remaining M3 scope after M3a (superseded — see the M3b/M3c sections
+Remaining M3 scope after M3a (superseded — see the M3b/M3c/M3d sections
 below): M3b providers landed (manager, FSM, envelope, core types,
 freshness); M3c landed (command/process execution, parsers, buffers,
-backpressure); still open: M3d models/bindings/transforms
-(cyclic computed-dependency diagnostics of AVUI-STA-006 land there),
-M3e the 8 baseline widgets + container widgets + virtualization
+backpressure); M3d landed (models/bindings/transforms);
+still open: M3e the 8 baseline widgets + container widgets + virtualization
 (content-rect clip chains AVUI-REN-004, overlay stack AVUI-REN-013,
 focus-aware cursor resolution AVUI-REN-014 ride with it).
 
@@ -912,11 +912,9 @@ Per docs/specs/06-data-command-sources.md §7.1–7.2 + §7.6.5
   `evaluate_freshness` pure function (no-sample-yet → loading row;
   good/stale/degraded/error; binding-level stale_after precedence over the
   provider window; monotonic only), `presentation_for_evaluation` (through
-  the M3a AVUI-WID-009 hook), and `FreshnessAttachment` — the PROVISIONAL
-  provider→DataWidget wiring (TODO M3d owns real bindings): lane-2
-  state+sample subscriptions plus an attachment-owned scheduler timer that
-  re-evaluates at the effective window crossing, so a binding override
-  stales the widget while the provider stays READY.
+  the M3a AVUI-WID-009 hook), and `FreshnessAttachment` — the provisional
+  provider→DataWidget wiring, REPLACED in M3d by a thin wrapper over a real
+  Schema 7.2 Binding (same public API; see the M3d section).
 - Small additive change: `Application::clock()` accessor (the M0
   Application owned the injected clock without exposing it).
 - Tests: `cpp/tests/data/` (5 suites, 60 tests): envelope round-trip/
@@ -965,12 +963,11 @@ M3b interpretation decisions (recorded by the implementing agent):
 - Torn-down provider scopes stay as inert root-scope children (the M0
   Scope has no remove-child; same caveat as M3a widget scopes).
 
-Remaining M3 scope: **M3d** models
-(Table 7.18), bindings (Schema 7.2, replacing the provisional
-FreshnessAttachment), safe transforms (§7.6.3), binding error policies
-(§7.6.4); **M3e** the 8 baseline widgets. Also staged: `system` provider
+Remaining M3 scope (updated after M3d): **M3e** the 8 baseline widgets.
+Also staged: `system` provider
 full platform counter surface (M3c ships minimal loadavg/meminfo),
-merge-policy consumption of PollResult::replace (bindings),
+per-run `PollResult::replace` consumption (M3d bindings honor the declared
+merge or the provider kind default, not the per-run flag),
 file-13 counter flush.
 
 ### M3c — command/process execution + parsers + bounded buffers/backpressure (COMPLETE, 591/591 tests green)
@@ -1115,6 +1112,115 @@ M3c interpretation decisions (recorded by the implementing agent):
   (`AVUI_PARSER_DATA_DIR` compile definition) and the M3b stub test
   rewritten as `ProcessLayerTypesAreRealFactories`.
 
+### M3d — model layer + binding engine + transform registry (COMPLETE, 646/646 tests green)
+
+Per `docs/specs/06-data-command-sources.md` §7.6 (Tables 7.18–7.20, Schema
+7.2; AVUI-DAT-030…039, plus the AVUI-DAT-024 merge half and the
+AVUI-DAT-028 binding-queue stage).
+
+- `data/models.{hpp,cpp}` — the model layer (AVUI-DAT-030/031): `Model`
+  base with queue-mediated, per-model coalesced change notification on
+  lane 2 (standalone registries notify synchronously, for unit tests) and
+  the `value_at`/`set_value_at` binding seam; `RecordModel` +
+  `MergeOutcome` (Table 7.13: replace/upsert/append as single atomic
+  transactions, malformed/key-collision accounting, AVUI-DAT-024); all 8
+  Table 7.18 kinds — Scalar (typed + validator), Object, KeyedList (upsert
+  replaces in place, buffer order preserved), Selection (cursor/sets with
+  pruning against the host KeySource, bounded at 4096), Tree (stable node
+  keys, cycle-guarded reparenting), Table (column metadata `ColumnMeta` —
+  name/type/width_policy/sortable/filterable — over a §7.5.1 RecordBuffer;
+  `RecordBuffer::replace_at` added for in-place upsert preserving record
+  seq), Validation (per-field errors + form validity over an object model),
+  Stream (append-only bounded buffer, key optional). `ModelRegistry` owns
+  models per Application, assigns `avui://app/{app}/model/{id}`, rejects
+  duplicate/unaddressable ids, enumerates sorted.
+- `data/transforms.{hpp,cpp}` — safe transforms (§7.6.3, AVUI-DAT-035/036,
+  D-15): `TransformResult` (errors are values; transforms are total — no
+  exceptions), shared_ptr-managed `TransformRegistry` (higher-order
+  map/filter resolve nested names through a weak self-ref) with the
+  built-in set (to_number, round, scale, clamp, format_fixed, percent,
+  format_bytes, format_time, path, coalesce, map, filter, project, not),
+  and the restricted value-transform grammar: literals, `value.a[0]` paths,
+  comparisons, `and/or/not`, whitelisted functions len/abs/min/max/round/
+  startswith/match (`match` runs on the 10k-step BudgetRegex, AVUI-DAT-022).
+  Bounds: 512-char source, 64-node parse ceiling, 256-step eval budget —
+  overruns are error VALUES routed to the binding error policy. No
+  arithmetic operators, no unary minus (negative literals OK), dunder names
+  rejected, nothing outside the closed surface parses.
+- `data/binding.{hpp,cpp}` — the binding engine (Schema 7.2
+  `avui.binding/v1`, AVUI-DAT-032/033/034/037): `BindingDeclaration`
+  canonical JSON round-trip; `parse_binding_ref` (`ns:id.path`);
+  `resolve_binding()` (side-effect-free shared validation used by both the
+  `Binding` ctor and `BindingEngine::validate` — the file-07 pre-terminal
+  seam); `Binding` (source subscribe → bounded per-binding `BindingQueue`
+  [Table 7.16 stage 4] → lane-2 coalesced pump → path extract → on_null →
+  transform chain → type check → target-side validate → assign/merge);
+  `PropertyAdapter`/`make_property_adapter<T>` writes through
+  `Property<T>::set` so bound assignments mark their invalidation class
+  exactly like normal assignment (AVUI-STA-003); `WidgetBindingRegistry`;
+  `BindingEngine` per Application — addresses
+  `avui://app/{app}/binding/{id}`, DFS cycle detection over (ns:id.path)
+  nodes with the dependency path in the diagnostic (AVUI-DAT-033),
+  per-binding `ScopeKind::Binding` scopes whose cleanup detaches
+  (deterministic teardown), error sink + fail-application boundary
+  (default: transition the app to FAILED when the lifecycle permits).
+- `data/freshness.{hpp,cpp}` — the M3b provisional `FreshnessAttachment`
+  replaced by the REAL binding path: same public API, now a thin wrapper
+  constructing a Schema 7.2 `Binding` (provider → widget, freshness-only
+  discard sink, owned builtin registry) — all M3b freshness tests run
+  through the binding engine unchanged.
+- Freshness through bindings (Table 7.20, AVUI-DAT-038/039): provider
+  sources with a DataWidget target project loading/normal/stale/degraded/
+  error from lifecycle + sample quality; the binding arms a scheduler timer
+  at last-good + effective window so a binding-level `stale_after` stales
+  the widget even while the provider stays READY.
+- §7.6.4 failure policies (AVUI-DAT-034): keep-last-good (marks target
+  stale), assign-fallback, mark-target-error (availability ERROR),
+  disable-binding (detach after `disable_after` consecutive failures),
+  fail-application (error boundary). Silent dropping is forbidden — not a
+  schema value, not a default; every failure increments counters and
+  records a bounded (32) `BindingErrorRecord` with source location,
+  received/expected types, transform name/index, and sample sequence
+  (AVUI-DAT-037).
+
+M3d interpretation decisions (recorded by the implementing agent):
+- **`disable_after` field name**: §7.6.4 names the disable-binding failure
+  count "declared" without fixing a Schema 7.2 field — added
+  `disable_after` (default 1) as the extension point.
+- **Append-merge auto-upgrade**: a binding declaring merge=append with the
+  latest-value default is upgraded to every-sample at construction —
+  coalescing would silently collapse record batches (AVUI-DAT-028
+  stream/log rule, applied at runtime since the schema default is
+  latest-value).
+- **pause-upstream**: M3d providers expose no flow-control surface, so a
+  refused push is counted (`pause_requests`) and the sample dropped;
+  provider flow control is future work.
+- **Cycle detection granularity**: over ALL bindings at (object, path)
+  nodes; two-way/to-source bindings contribute the reverse (write-back)
+  edge. A cycle counts only when it spans ≥2 distinct bindings — a single
+  two-way binding's own forward+reverse pair is its legitimate flow
+  (runtime echo-guarded), not a dependency cycle.
+- **Keyed-list append merge** rejected at config time (unique keys make
+  append meaningless); upsert onto keyless models and merge onto scalar
+  targets are likewise config-time rejections.
+- **Path extraction happens once**: provider envelopes extract in
+  `deliver()`; model/widget sources push pre-extracted values (observers
+  re-read the model at notification time, so coalesced notifications never
+  deliver stale state).
+- **Schema spellings follow the M3c enums**: update mode `sample-every-N`
+  (capital N, Table 7.16 / `update_mode_from_string`).
+- **`format_time`**: UTC `strftime` over a milliseconds-since-epoch input;
+  **`len`** counts Unicode code points.
+- **Bindings deliver on change, not at subscribe** — no initial-value push;
+  initialization semantics (if wanted) are M3e's call.
+- Tests: 55 new (`data/test_data_models.cpp` 16,
+  `data/test_data_transforms.cpp` 9 + committed 44-case corpus
+  `data/transforms/transform_corpus.jsonl` via `AVUI_TRANSFORM_DATA_DIR`,
+  `data/test_data_binding.cpp` 29 incl. a CommandProvider→jsonl→upsert
+  integration test, `golden/test_golden_m3d.cpp` pinning
+  `loading…` → `63%` → `(stale)` through a real binding). MCP=ON
+  configuration also builds + tests green (647/647 with the smoke test).
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -1132,7 +1238,8 @@ M3c interpretation decisions (recorded by the implementing agent):
   registry (M3a done); provider core (M3b done): provider manager,
   lifecycle FSM, sample envelope, core provider types, freshness mapping;
   command/process execution layer + parser library + bounded buffers/
-  backpressure (M3c done); remaining: M3d models/bindings/transforms, M3e
+  backpressure (M3c done); model layer + binding engine + transform
+  registry (M3d done); remaining: M3e
   the 8 baseline widgets + container widgets + virtualization. Inherits the M2d
   hooks: overlay stack (AVUI-REN-013), focus-aware cursor resolution
   (AVUI-REN-014), content-rect clip chains (AVUI-REN-004).

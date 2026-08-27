@@ -1,0 +1,1322 @@
+// Safe transforms implementation — §7.6.3 (AVUI-DAT-035/036, D-15).
+#include <avui/data/transforms.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <ctime>
+
+#include <avui/data/regex_lite.hpp>
+#include <avui/data/models.hpp> // json_type_name / json_path_get / split_path
+
+namespace avui::data {
+
+// --- TransformRegistry ---
+
+void TransformRegistry::add(std::string name, TransformFn fn,
+                            std::string description, bool overwrite) {
+    if (name.empty() || fn == nullptr) {
+        throw TransformError("transform registry: name and fn are required");
+    }
+    if (!overwrite && transforms_.count(name) != 0) {
+        throw TransformError("transform registry: duplicate transform '" +
+                             name + "'");
+    }
+    transforms_[std::move(name)] = Entry{std::move(fn), std::move(description)};
+}
+
+const TransformFn* TransformRegistry::lookup(std::string_view name) const {
+    const auto it = transforms_.find(std::string(name));
+    return it != transforms_.end() ? &it->second.fn : nullptr;
+}
+
+TransformResult TransformRegistry::apply(std::string_view name,
+                                         const nlohmann::json& input,
+                                         const nlohmann::json& args) const {
+    const TransformFn* fn = lookup(name);
+    if (fn == nullptr) {
+        return TransformResult::failure("transform.unknown: no registered "
+                                        "transform named '" +
+                                        std::string(name) + "'");
+    }
+    return (*fn)(input, args);
+}
+
+std::vector<std::string> TransformRegistry::names() const {
+    std::vector<std::string> out;
+    out.reserve(transforms_.size());
+    for (const auto& entry : transforms_) {
+        out.push_back(entry.first);
+    }
+    return out;
+}
+
+// --- built-in transforms (§7.6.3 source 1) ---
+// Every built-in is a total function: type mismatches are error values.
+
+namespace {
+
+using nlohmann::json;
+
+TransformResult need_number(const json& v, std::string_view fn) {
+    return TransformResult::failure("transform.type: " + std::string(fn) +
+                                    " expects a number, got " +
+                                    json_type_name(v));
+}
+
+double as_double(const json& v) {
+    return v.is_number_unsigned() ? static_cast<double>(v.get<std::uint64_t>())
+                                  : v.get<double>();
+}
+
+// Formatting helper: fixed-precision decimal.
+std::string fixed(double value, int precision) {
+    if (precision < 0) {
+        precision = 0;
+    }
+    if (precision > 9) {
+        precision = 9; // bounded output (P-7)
+    }
+    const double scale = std::pow(10.0, static_cast<double>(precision));
+    const double rounded = std::round(value * scale) / scale;
+    std::string s = std::to_string(rounded);
+    const std::size_t dot = s.find('.');
+    if (precision == 0) {
+        return dot == std::string::npos ? s : s.substr(0, dot);
+    }
+    if (dot == std::string::npos) {
+        s += '.';
+        s.append(static_cast<std::size_t>(precision), '0');
+        return s;
+    }
+    const std::size_t have = s.size() - dot - 1;
+    if (have > static_cast<std::size_t>(precision)) {
+        return s.substr(0, dot + 1 + static_cast<std::size_t>(precision));
+    }
+    s.append(static_cast<std::size_t>(precision) - have, '0');
+    return s;
+}
+
+int arg_int(const json& args, std::string_view key, int fallback) {
+    const auto it = args.find(std::string(key));
+    if (it == args.end() || !it->is_number()) {
+        return fallback;
+    }
+    return it->get<int>();
+}
+
+double arg_number(const json& args, std::string_view key, bool& present) {
+    const auto it = args.find(std::string(key));
+    if (it == args.end() || !it->is_number()) {
+        present = false;
+        return 0.0;
+    }
+    present = true;
+    return as_double(*it);
+}
+
+std::string arg_string(const json& args, std::string_view key) {
+    const auto it = args.find(std::string(key));
+    return it != args.end() && it->is_string() ? it->get<std::string>() : "";
+}
+
+} // namespace
+
+std::shared_ptr<TransformRegistry> TransformRegistry::with_builtins() {
+    auto reg = std::make_shared<TransformRegistry>();
+    auto& r = *reg;
+
+    // --- numeric conversion / rounding / scaling / clamping ---
+    r.add("to_number", [](const json& in, const json&) {
+        if (in.is_number()) {
+            return TransformResult::success(in);
+        }
+        if (in.is_boolean()) {
+            return TransformResult::success(json(in.get<bool>() ? 1 : 0));
+        }
+        if (in.is_string()) {
+            try {
+                std::size_t used = 0;
+                const double d = std::stod(in.get<std::string>(), &used);
+                if (used != in.get<std::string>().size()) {
+                    return TransformResult::failure(
+                        "transform.type: to_number trailing characters in '" +
+                        in.get<std::string>() + "'");
+                }
+                return TransformResult::success(json(d));
+            } catch (...) {
+                return TransformResult::failure(
+                    "transform.type: to_number cannot parse '" +
+                    in.get<std::string>() + "'");
+            }
+        }
+        return TransformResult::failure("transform.type: to_number expects "
+                                        "number/string/bool, got " +
+                                        json_type_name(in));
+    });
+    r.add("round", [](const json& in, const json& args) {
+        if (!in.is_number()) {
+            return need_number(in, "round");
+        }
+        const int digits = arg_int(args, "digits", 0);
+        const double scale = std::pow(10.0, static_cast<double>(digits));
+        return TransformResult::success(
+            json(std::round(as_double(in) * scale) / scale));
+    });
+    r.add("scale", [](const json& in, const json& args) {
+        if (!in.is_number()) {
+            return need_number(in, "scale");
+        }
+        bool has_factor = false, has_offset = false;
+        const double factor = arg_number(args, "factor", has_factor);
+        const double offset = arg_number(args, "offset", has_offset);
+        return TransformResult::success(
+            json(as_double(in) * (has_factor ? factor : 1.0) +
+                 (has_offset ? offset : 0.0)));
+    });
+    r.add("clamp", [](const json& in, const json& args) {
+        if (!in.is_number()) {
+            return need_number(in, "clamp");
+        }
+        bool has_min = false, has_max = false;
+        const double lo = arg_number(args, "min", has_min);
+        const double hi = arg_number(args, "max", has_max);
+        double v = as_double(in);
+        if (has_min) {
+            v = std::max(v, lo);
+        }
+        if (has_max) {
+            v = std::min(v, hi);
+        }
+        return TransformResult::success(json(v));
+    });
+
+    // --- formatting / units / percentages ---
+    r.add("format_fixed", [](const json& in, const json& args) {
+        if (!in.is_number()) {
+            return need_number(in, "format_fixed");
+        }
+        return TransformResult::success(
+            json(fixed(as_double(in), arg_int(args, "precision", 1))));
+    });
+    r.add("percent", [](const json& in, const json& args) {
+        if (!in.is_number()) {
+            return need_number(in, "percent");
+        }
+        bool has_total = false;
+        const double total = arg_number(args, "total", has_total);
+        const double pct =
+            has_total ? (total != 0.0 ? as_double(in) / total * 100.0 : 0.0)
+                      : as_double(in);
+        return TransformResult::success(
+            json(fixed(pct, arg_int(args, "precision", 0)) + "%"));
+    });
+    r.add("format_bytes", [](const json& in, const json&) {
+        if (!in.is_number()) {
+            return need_number(in, "format_bytes");
+        }
+        static const char* kUnits[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+        double v = as_double(in);
+        std::size_t unit = 0;
+        while (v >= 1024.0 && unit + 1 < 5) {
+            v /= 1024.0;
+            ++unit;
+        }
+        return TransformResult::success(json(fixed(v, unit == 0 ? 0 : 1) +
+                                             " " + kUnits[unit]));
+    });
+    r.add("format_time", [](const json& in, const json& args) {
+        // Timestamp formatting: input is epoch MILLISECONDS (display-only
+        // wall time, Schema 7.1 wall_timestamp_ms); format is a strftime
+        // pattern (default "%H:%M:%S"), rendered in UTC for determinism.
+        if (!in.is_number()) {
+            return need_number(in, "format_time");
+        }
+        const std::string fmt = arg_string(args, "format").empty()
+                                    ? "%H:%M:%S"
+                                    : arg_string(args, "format");
+        const std::time_t t =
+            static_cast<std::time_t>(as_double(in) / 1000.0);
+        std::tm tm{};
+        if (::gmtime_r(&t, &tm) == nullptr) {
+            return TransformResult::failure("transform.value: format_time "
+                                            "cannot convert the timestamp");
+        }
+        char buf[128];
+        if (std::strftime(buf, sizeof(buf), fmt.c_str(), &tm) == 0) {
+            return TransformResult::failure("transform.value: format_time "
+                                            "pattern produced no output");
+        }
+        return TransformResult::success(json(std::string(buf)));
+    });
+
+    // --- safe path selection / default-coalesce ---
+    r.add("path", [](const json& in, const json& args) {
+        const std::string p = arg_string(args, "path");
+        try {
+            const json* hit = json_path_get(in, split_path(p));
+            if (hit == nullptr) {
+                return TransformResult::success(json()); // missing → null
+            }
+            return TransformResult::success(*hit);
+        } catch (const ModelError& e) {
+            return TransformResult::failure(std::string("transform.path: ") +
+                                            e.what());
+        }
+    });
+    r.add("coalesce", [](const json& in, const json& args) {
+        if (!in.is_null()) {
+            return TransformResult::success(in);
+        }
+        const auto it = args.find("default");
+        return TransformResult::success(it != args.end() ? *it : json());
+    });
+
+    // --- list map/filter over registered predicates (§7.6.3) ---
+    // map/filter compose only other REGISTERED names — never ad-hoc code.
+    // They resolve through a weak self-reference, so predicates added after
+    // with_builtins() are visible too.
+    std::weak_ptr<TransformRegistry> self(reg);
+    r.add("map", [self](const json& in, const json& args) {
+        if (!in.is_array()) {
+            return TransformResult::failure(
+                "transform.type: map expects an array input");
+        }
+        const std::string name = arg_string(args, "transform");
+        const auto locked = self.lock();
+        if (locked == nullptr || name.empty() || !locked->contains(name)) {
+            return TransformResult::failure(
+                "transform.config: map expects args.transform naming a "
+                "registered transform");
+        }
+        json out = json::array();
+        for (const json& element : in) {
+            TransformResult res = locked->apply(name, element);
+            if (!res.ok) {
+                return res;
+            }
+            out.push_back(std::move(res.value));
+        }
+        return TransformResult::success(out);
+    });
+    r.add("filter", [self](const json& in, const json& args) {
+        if (!in.is_array()) {
+            return TransformResult::failure(
+                "transform.type: filter expects an array input");
+        }
+        const std::string name = arg_string(args, "predicate");
+        const auto locked = self.lock();
+        if (locked == nullptr || name.empty() || !locked->contains(name)) {
+            return TransformResult::failure(
+                "transform.config: filter expects args.predicate naming a "
+                "registered transform");
+        }
+        json out = json::array();
+        for (const json& element : in) {
+            TransformResult res = locked->apply(name, element);
+            if (!res.ok) {
+                return res;
+            }
+            // Truthiness mirrors the grammar: null/false drop, rest keep.
+            const bool keep = res.value.is_boolean()
+                                  ? res.value.get<bool>()
+                                  : !res.value.is_null();
+            if (keep) {
+                out.push_back(element);
+            }
+        }
+        return TransformResult::success(out);
+    });
+    r.add("project", [](const json& in, const json& args) {
+        // Table row projection: keep only the declared columns.
+        const auto it = args.find("columns");
+        if (it == args.end() || !it->is_array()) {
+            return TransformResult::failure(
+                "transform.config: project expects args.columns (array)");
+        }
+        auto project_one = [&it](const json& row) {
+            json out = json::object();
+            if (row.is_object()) {
+                for (const json& col : *it) {
+                    if (col.is_string() && row.contains(col.get<std::string>())) {
+                        out[col.get<std::string>()] = row[col.get<std::string>()];
+                    }
+                }
+            }
+            return out;
+        };
+        if (in.is_array()) {
+            json out = json::array();
+            for (const json& row : in) {
+                out.push_back(project_one(row));
+            }
+            return TransformResult::success(out);
+        }
+        if (in.is_object()) {
+            return TransformResult::success(project_one(in));
+        }
+        return TransformResult::failure(
+            "transform.type: project expects an object or array of objects");
+    });
+
+    // --- boolean composition ---
+    // Truthiness mirrors the grammar's and/or/not: null is falsy, booleans
+    // keep their value, everything else is truthy.
+    r.add("not", [](const json& in, const json&) {
+        const bool truthy =
+            in.is_boolean() ? in.get<bool>() : !in.is_null();
+        return TransformResult::success(json(!truthy));
+    });
+
+    return reg;
+}
+
+// --- the restricted value-transform grammar (§7.6.3 source 2) ---
+
+const std::vector<std::string>& transform_function_whitelist() {
+    static const std::vector<std::string> kWhitelist = {
+        "len", "abs", "min", "max", "round", "startswith", "match",
+    };
+    return kWhitelist;
+}
+
+namespace {
+
+struct Token {
+    enum class Kind : std::uint8_t {
+        End,
+        Number,
+        String,
+        Ident,
+        LParen,
+        RParen,
+        Comma,
+        Dot,
+        LBracket,
+        RBracket,
+        Eq,
+        Ne,
+        Lt,
+        Le,
+        Gt,
+        Ge,
+    };
+    Kind kind = Kind::End;
+    std::string text;      // Ident text / raw number / unescaped string
+    double number = 0.0;   // Number
+    bool integer = false;  // Number: integral literal
+    std::size_t pos = 0;   // byte offset
+};
+
+struct Lexer {
+    std::string_view src;
+    std::size_t pos = 0;
+    TransformCompileError error;
+
+    bool fail(std::string message, std::size_t at) {
+        error.message = std::move(message);
+        error.position = at;
+        return false;
+    }
+
+    static bool ident_start(char c) {
+        return std::isalpha(static_cast<unsigned char>(c)) || c == '_';
+    }
+    static bool ident_char(char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+    }
+
+    bool next(Token& out) {
+        while (pos < src.size() &&
+               std::isspace(static_cast<unsigned char>(src[pos]))) {
+            ++pos;
+        }
+        out.pos = pos;
+        if (pos >= src.size()) {
+            out.kind = Token::Kind::End;
+            return true;
+        }
+        const char c = src[pos];
+        // Numbers (a leading '-' belongs to the literal only when directly
+        // followed by a digit: there is no unary-minus operator, §7.6.3).
+        if (std::isdigit(static_cast<unsigned char>(c)) ||
+            (c == '-' && pos + 1 < src.size() &&
+             std::isdigit(static_cast<unsigned char>(src[pos + 1])))) {
+            const std::size_t start = pos;
+            if (src[pos] == '-') {
+                ++pos;
+            }
+            while (pos < src.size() &&
+                   std::isdigit(static_cast<unsigned char>(src[pos]))) {
+                ++pos;
+            }
+            out.integer = true;
+            if (pos < src.size() && src[pos] == '.') {
+                out.integer = false;
+                ++pos;
+                while (pos < src.size() &&
+                       std::isdigit(static_cast<unsigned char>(src[pos]))) {
+                    ++pos;
+                }
+            }
+            if (pos < src.size() && (src[pos] == 'e' || src[pos] == 'E')) {
+                out.integer = false;
+                ++pos;
+                if (pos < src.size() && (src[pos] == '+' || src[pos] == '-')) {
+                    ++pos;
+                }
+                while (pos < src.size() &&
+                       std::isdigit(static_cast<unsigned char>(src[pos]))) {
+                    ++pos;
+                }
+            }
+            out.kind = Token::Kind::Number;
+            out.text = std::string(src.substr(start, pos - start));
+            try {
+                out.number = std::stod(out.text);
+            } catch (...) {
+                return fail("transform grammar: malformed number '" + out.text +
+                                "'",
+                            start);
+            }
+            return true;
+        }
+        if (c == '\'' || c == '"') {
+            const char quote = c;
+            const std::size_t start = pos++;
+            std::string text;
+            while (pos < src.size() && src[pos] != quote) {
+                if (src[pos] == '\\' && pos + 1 < src.size()) {
+                    const char esc = src[pos + 1];
+                    switch (esc) {
+                    case 'n': text += '\n'; break;
+                    case 't': text += '\t'; break;
+                    case '\\': text += '\\'; break;
+                    case '\'': text += '\''; break;
+                    case '"': text += '"'; break;
+                    default:
+                        return fail(std::string("transform grammar: unknown "
+                                                "escape '\\") +
+                                        esc + "'",
+                                    pos);
+                    }
+                    pos += 2;
+                } else {
+                    text += src[pos++];
+                }
+            }
+            if (pos >= src.size()) {
+                return fail("transform grammar: unterminated string", start);
+            }
+            ++pos; // closing quote
+            out.kind = Token::Kind::String;
+            out.text = std::move(text);
+            return true;
+        }
+        if (ident_start(c)) {
+            const std::size_t start = pos;
+            while (pos < src.size() && ident_char(src[pos])) {
+                ++pos;
+            }
+            out.kind = Token::Kind::Ident;
+            out.text = std::string(src.substr(start, pos - start));
+            return true;
+        }
+        ++pos;
+        switch (c) {
+        case '(': out.kind = Token::Kind::LParen; return true;
+        case ')': out.kind = Token::Kind::RParen; return true;
+        case ',': out.kind = Token::Kind::Comma; return true;
+        case '.': out.kind = Token::Kind::Dot; return true;
+        case '[': out.kind = Token::Kind::LBracket; return true;
+        case ']': out.kind = Token::Kind::RBracket; return true;
+        case '=':
+            if (pos < src.size() && src[pos] == '=') {
+                ++pos;
+                out.kind = Token::Kind::Eq;
+                return true;
+            }
+            return fail("transform grammar: '=' is not an operator (did you "
+                        "mean '==')",
+                        pos - 1);
+        case '!':
+            if (pos < src.size() && src[pos] == '=') {
+                ++pos;
+                out.kind = Token::Kind::Ne;
+                return true;
+            }
+            return fail("transform grammar: '!' is not an operator (use "
+                        "'not')",
+                        pos - 1);
+        case '<':
+            if (pos < src.size() && src[pos] == '=') {
+                ++pos;
+                out.kind = Token::Kind::Le;
+            } else {
+                out.kind = Token::Kind::Lt;
+            }
+            return true;
+        case '>':
+            if (pos < src.size() && src[pos] == '=') {
+                ++pos;
+                out.kind = Token::Kind::Ge;
+            } else {
+                out.kind = Token::Kind::Gt;
+            }
+            return true;
+        default:
+            return fail(std::string("transform grammar: unexpected "
+                                    "character '") +
+                            c + "'",
+                        pos - 1);
+        }
+    }
+};
+
+} // namespace
+
+struct TransformParser {
+    Lexer lexer;
+    TransformGrammarLimits limits;
+    Token cur;
+    std::size_t nodes = 0;
+
+    bool fail(std::string message, std::size_t at) {
+        return lexer.fail(std::move(message), at);
+    }
+
+    bool advance() { return lexer.next(cur); }
+
+    TransformExpression::NodePtr make_node(TransformExpression::Node::Kind k,
+                                           bool& ok) {
+        ++nodes;
+        if (nodes > limits.max_nodes) {
+            // Parse-time node ceiling (AVUI-DAT-036).
+            fail("transform grammar: expression exceeds the node ceiling (" +
+                     std::to_string(limits.max_nodes) + ")",
+                 cur.pos);
+            ok = false;
+            return nullptr;
+        }
+        auto node = std::make_unique<TransformExpression::Node>();
+        node->kind = k;
+        ok = true;
+        return node;
+    }
+
+    // expr := or_expr
+    bool parse(TransformExpression& out) {
+        if (!advance()) {
+            return false;
+        }
+        bool ok = false;
+        auto root = parse_or(ok);
+        if (!ok) {
+            return false;
+        }
+        if (cur.kind != Token::Kind::End) {
+            return fail("transform grammar: trailing input after the "
+                        "expression",
+                        cur.pos);
+        }
+        out.root_ = std::move(root);
+        out.node_count_ = nodes;
+        return true;
+    }
+
+    TransformExpression::NodePtr parse_or(bool& ok) {
+        auto lhs = parse_and(ok);
+        if (!ok) {
+            return nullptr;
+        }
+        while (cur.kind == Token::Kind::Ident && cur.text == "or") {
+            if (!advance()) {
+                ok = false;
+                return nullptr;
+            }
+            auto node = make_node(TransformExpression::Node::Kind::Logical, ok);
+            if (!ok) {
+                return nullptr;
+            }
+            node->op = "or";
+            node->lhs = std::move(lhs);
+            node->rhs = parse_and(ok);
+            if (!ok) {
+                return nullptr;
+            }
+            lhs = std::move(node);
+        }
+        return lhs;
+    }
+
+    TransformExpression::NodePtr parse_and(bool& ok) {
+        auto lhs = parse_not(ok);
+        if (!ok) {
+            return nullptr;
+        }
+        while (cur.kind == Token::Kind::Ident && cur.text == "and") {
+            if (!advance()) {
+                ok = false;
+                return nullptr;
+            }
+            auto node = make_node(TransformExpression::Node::Kind::Logical, ok);
+            if (!ok) {
+                return nullptr;
+            }
+            node->op = "and";
+            node->lhs = std::move(lhs);
+            node->rhs = parse_not(ok);
+            if (!ok) {
+                return nullptr;
+            }
+            lhs = std::move(node);
+        }
+        return lhs;
+    }
+
+    TransformExpression::NodePtr parse_not(bool& ok) {
+        if (cur.kind == Token::Kind::Ident && cur.text == "not") {
+            const std::size_t at = cur.pos;
+            if (!advance()) {
+                ok = false;
+                return nullptr;
+            }
+            auto node = make_node(TransformExpression::Node::Kind::Not, ok);
+            if (!ok) {
+                return nullptr;
+            }
+            node->lhs = parse_not(ok);
+            if (!ok) {
+                return nullptr;
+            }
+            (void)at;
+            return node;
+        }
+        return parse_compare(ok);
+    }
+
+    TransformExpression::NodePtr parse_compare(bool& ok) {
+        auto lhs = parse_primary(ok);
+        if (!ok) {
+            return nullptr;
+        }
+        // Non-associative comparisons: at most one operator per level.
+        std::string op;
+        switch (cur.kind) {
+        case Token::Kind::Eq: op = "=="; break;
+        case Token::Kind::Ne: op = "!="; break;
+        case Token::Kind::Lt: op = "<"; break;
+        case Token::Kind::Le: op = "<="; break;
+        case Token::Kind::Gt: op = ">"; break;
+        case Token::Kind::Ge: op = ">="; break;
+        default: return lhs;
+        }
+        if (!advance()) {
+            ok = false;
+            return nullptr;
+        }
+        auto node = make_node(TransformExpression::Node::Kind::Compare, ok);
+        if (!ok) {
+            return nullptr;
+        }
+        node->op = std::move(op);
+        node->lhs = std::move(lhs);
+        node->rhs = parse_primary(ok);
+        if (!ok) {
+            return nullptr;
+        }
+        return node;
+    }
+
+    TransformExpression::NodePtr parse_primary(bool& ok) {
+        switch (cur.kind) {
+        case Token::Kind::Number: {
+            auto node = make_node(TransformExpression::Node::Kind::Literal, ok);
+            if (!ok) {
+                return nullptr;
+            }
+            if (cur.integer) {
+                node->value = static_cast<std::int64_t>(cur.number);
+            } else {
+                node->value = cur.number;
+            }
+            ok = advance();
+            return ok ? std::move(node) : nullptr;
+        }
+        case Token::Kind::String: {
+            auto node = make_node(TransformExpression::Node::Kind::Literal, ok);
+            if (!ok) {
+                return nullptr;
+            }
+            node->value = std::move(cur.text);
+            ok = advance();
+            return ok ? std::move(node) : nullptr;
+        }
+        case Token::Kind::LParen: {
+            if (!advance()) {
+                ok = false;
+                return nullptr;
+            }
+            auto inner = parse_or(ok);
+            if (!ok) {
+                return nullptr;
+            }
+            if (cur.kind != Token::Kind::RParen) {
+                fail("transform grammar: expected ')'", cur.pos);
+                ok = false;
+                return nullptr;
+            }
+            ok = advance();
+            return ok ? std::move(inner) : nullptr;
+        }
+        case Token::Kind::Ident:
+            return parse_ident(ok);
+        default:
+            fail("transform grammar: expected a value, path, or function "
+                 "call",
+                 cur.pos);
+            ok = false;
+            return nullptr;
+        }
+    }
+
+    TransformExpression::NodePtr parse_ident(bool& ok) {
+        const std::string name = cur.text;
+        const std::size_t at = cur.pos;
+        // Dunder names are forbidden everywhere (AVUI-DAT-035).
+        if (name.size() >= 2 && name[0] == '_' && name[1] == '_') {
+            fail("transform grammar: dunder name '" + name + "' is forbidden",
+                 at);
+            ok = false;
+            return nullptr;
+        }
+        if (name == "true" || name == "false") {
+            auto node = make_node(TransformExpression::Node::Kind::Literal, ok);
+            if (!ok) {
+                return nullptr;
+            }
+            node->value = name == "true";
+            ok = advance();
+            return ok ? std::move(node) : nullptr;
+        }
+        if (name == "null") {
+            auto node = make_node(TransformExpression::Node::Kind::Literal, ok);
+            if (!ok) {
+                return nullptr;
+            }
+            node->value = nullptr;
+            ok = advance();
+            return ok ? std::move(node) : nullptr;
+        }
+        if (name == "value") {
+            // Path reference into the bound value: value[.field | [index]]*
+            auto node = make_node(TransformExpression::Node::Kind::Path, ok);
+            if (!ok) {
+                return nullptr;
+            }
+            if (!advance()) {
+                ok = false;
+                return nullptr;
+            }
+            while (true) {
+                if (cur.kind == Token::Kind::Dot) {
+                    if (!advance()) {
+                        ok = false;
+                        return nullptr;
+                    }
+                    if (cur.kind != Token::Kind::Ident) {
+                        fail("transform grammar: expected a field name after "
+                             "'.'",
+                             cur.pos);
+                        ok = false;
+                        return nullptr;
+                    }
+                    if (cur.text.size() >= 2 && cur.text[0] == '_' &&
+                        cur.text[1] == '_') {
+                        fail("transform grammar: dunder path segment '" +
+                                 cur.text + "' is forbidden",
+                             cur.pos);
+                        ok = false;
+                        return nullptr;
+                    }
+                    TransformExpression::PathStep step;
+                    step.field = std::move(cur.text);
+                    node->path.push_back(std::move(step));
+                    if (!advance()) {
+                        ok = false;
+                        return nullptr;
+                    }
+                    continue;
+                }
+                if (cur.kind == Token::Kind::LBracket) {
+                    if (!advance()) {
+                        ok = false;
+                        return nullptr;
+                    }
+                    if (cur.kind != Token::Kind::Number || !cur.integer ||
+                        cur.number < 0) {
+                        fail("transform grammar: expected a non-negative "
+                             "integer index",
+                             cur.pos);
+                        ok = false;
+                        return nullptr;
+                    }
+                    TransformExpression::PathStep step;
+                    step.index = static_cast<std::size_t>(cur.number);
+                    if (!advance()) {
+                        ok = false;
+                        return nullptr;
+                    }
+                    if (cur.kind != Token::Kind::RBracket) {
+                        fail("transform grammar: expected ']'", cur.pos);
+                        ok = false;
+                        return nullptr;
+                    }
+                    node->path.push_back(std::move(step));
+                    if (!advance()) {
+                        ok = false;
+                        return nullptr;
+                    }
+                    continue;
+                }
+                break;
+            }
+            return node;
+        }
+        // Function call: the only other legal use of an identifier, and only
+        // from the closed whitelist (AVUI-DAT-035: no name lookups outside
+        // the whitelist).
+        const auto& whitelist = transform_function_whitelist();
+        if (std::find(whitelist.begin(), whitelist.end(), name) ==
+            whitelist.end()) {
+            fail("transform grammar: unknown name '" + name +
+                     "' (only 'value', literals, and the whitelisted "
+                     "functions are available)",
+                 at);
+            ok = false;
+            return nullptr;
+        }
+        if (!advance()) {
+            ok = false;
+            return nullptr;
+        }
+        if (cur.kind != Token::Kind::LParen) {
+            fail("transform grammar: whitelisted function '" + name +
+                     "' must be called",
+                 cur.pos);
+            ok = false;
+            return nullptr;
+        }
+        auto node = make_node(TransformExpression::Node::Kind::Call, ok);
+        if (!ok) {
+            return nullptr;
+        }
+        node->function = name;
+        if (!advance()) {
+            ok = false;
+            return nullptr;
+        }
+        if (cur.kind != Token::Kind::RParen) {
+            while (true) {
+                auto arg = parse_or(ok);
+                if (!ok) {
+                    return nullptr;
+                }
+                node->args.push_back(std::move(arg));
+                if (cur.kind == Token::Kind::Comma) {
+                    if (!advance()) {
+                        ok = false;
+                        return nullptr;
+                    }
+                    continue;
+                }
+                break;
+            }
+        }
+        if (cur.kind != Token::Kind::RParen) {
+            fail("transform grammar: expected ')' after the arguments of '" +
+                     name + "'",
+                 cur.pos);
+            ok = false;
+            return nullptr;
+        }
+        ok = advance();
+        return ok ? std::move(node) : nullptr;
+    }
+};
+
+bool compile_transform(std::string_view source, TransformExpression& out,
+                       TransformCompileError& error,
+                       const TransformGrammarLimits& limits) {
+    if (source.empty()) {
+        error.message = "transform grammar: empty expression";
+        return false;
+    }
+    if (source.size() > limits.max_source_chars) {
+        error.message = "transform grammar: expression exceeds the source "
+                        "length bound (" +
+                        std::to_string(limits.max_source_chars) + ")";
+        return false;
+    }
+    TransformParser parser;
+    parser.lexer.src = source;
+    parser.limits = limits;
+    if (!parser.parse(out)) {
+        error = parser.lexer.error;
+        if (error.message.empty()) {
+            error.message = "transform grammar: parse failed";
+        }
+        return false;
+    }
+    return true;
+}
+
+// --- evaluation ---
+
+namespace {
+
+struct Evaluator {
+    TransformGrammarLimits limits;
+    std::uint64_t steps = 0;
+    std::string error;
+
+    bool budget() {
+        ++steps;
+        if (steps > limits.max_eval_steps) {
+            error = "transform.budget: evaluation step budget (" +
+                    std::to_string(limits.max_eval_steps) + ") exhausted";
+            return false;
+        }
+        return true;
+    }
+
+    static bool truthy(const nlohmann::json& v) {
+        if (v.is_boolean()) {
+            return v.get<bool>();
+        }
+        return !v.is_null(); // null is falsy; everything else truthy
+    }
+
+    // Total comparison: numbers numerically, strings lexicographically,
+    // bools/null by equality; ordering of mismatched or unordered types is
+    // an error value (never a crash, AVUI-DAT-035).
+    bool compare(const std::string& op, const nlohmann::json& a,
+                 const nlohmann::json& b, nlohmann::json& out) {
+        const bool ordered = op == "<" || op == "<=" || op == ">" || op == ">=";
+        int cmp = 0; // -1, 0, +1
+        if (a.is_number() && b.is_number()) {
+            const double da = as_double(a), db = as_double(b);
+            cmp = da < db ? -1 : (da > db ? 1 : 0);
+        } else if (a.is_string() && b.is_string()) {
+            const auto& sa = a.get_ref<const std::string&>();
+            const auto& sb = b.get_ref<const std::string&>();
+            cmp = sa < sb ? -1 : (sa > sb ? 1 : 0);
+        } else if (a.is_boolean() && b.is_boolean()) {
+            if (ordered) {
+                error = "transform.type: cannot order booleans with '" + op +
+                        "'";
+                return false;
+            }
+            cmp = a.get<bool>() == b.get<bool>() ? 0 : 1;
+        } else if (a.is_null() || b.is_null()) {
+            if (ordered) {
+                error = "transform.type: cannot order null with '" + op + "'";
+                return false;
+            }
+            cmp = a.is_null() == b.is_null() ? 0 : 1;
+        } else {
+            if (ordered) {
+                error = "transform.type: cannot order " +
+                        json_type_name(a) + " with '" + op + "'";
+                return false;
+            }
+            out = (op == "==") ? nlohmann::json(a == b)
+                               : nlohmann::json(a != b);
+            return true;
+        }
+        bool result = false;
+        if (op == "==") {
+            result = cmp == 0;
+        } else if (op == "!=") {
+            result = cmp != 0;
+        } else if (op == "<") {
+            result = cmp < 0;
+        } else if (op == "<=") {
+            result = cmp <= 0;
+        } else if (op == ">") {
+            result = cmp > 0;
+        } else {
+            result = cmp >= 0;
+        }
+        out = result;
+        return true;
+    }
+
+    bool eval_node(const TransformExpression::Node& node,
+                   const nlohmann::json& input, nlohmann::json& out) {
+        if (!budget()) {
+            return false;
+        }
+        using Kind = TransformExpression::Node::Kind;
+        switch (node.kind) {
+        case Kind::Literal:
+            out = node.value;
+            return true;
+        case Kind::Path: {
+            const nlohmann::json* cur = &input;
+            for (const auto& step : node.path) {
+                if (step.index.has_value()) {
+                    if (!cur->is_array() || *step.index >= cur->size()) {
+                        out = nullptr; // missing path → null (on_null policy)
+                        return true;
+                    }
+                    cur = &(*cur)[*step.index];
+                } else {
+                    if (!cur->is_object() || !cur->contains(step.field)) {
+                        out = nullptr;
+                        return true;
+                    }
+                    cur = &(*cur)[step.field];
+                }
+            }
+            out = *cur;
+            return true;
+        }
+        case Kind::Compare: {
+            nlohmann::json a, b;
+            if (!eval_node(*node.lhs, input, a) ||
+                !eval_node(*node.rhs, input, b)) {
+                return false;
+            }
+            return compare(node.op, a, b, out);
+        }
+        case Kind::Logical: {
+            nlohmann::json a;
+            if (!eval_node(*node.lhs, input, a)) {
+                return false;
+            }
+            if (node.op == "and") {
+                if (!truthy(a)) {
+                    out = false; // short-circuit
+                    return true;
+                }
+                nlohmann::json b;
+                if (!eval_node(*node.rhs, input, b)) {
+                    return false;
+                }
+                out = truthy(b);
+                return true;
+            }
+            if (truthy(a)) {
+                out = true;
+                return true;
+            }
+            nlohmann::json b;
+            if (!eval_node(*node.rhs, input, b)) {
+                return false;
+            }
+            out = truthy(b);
+            return true;
+        }
+        case Kind::Not: {
+            nlohmann::json a;
+            if (!eval_node(*node.lhs, input, a)) {
+                return false;
+            }
+            out = !truthy(a);
+            return true;
+        }
+        case Kind::Call:
+            return eval_call(node, input, out);
+        }
+        error = "transform.internal: unknown node kind";
+        return false;
+    }
+
+    bool eval_args(const TransformExpression::Node& node,
+                   const nlohmann::json& input,
+                   std::vector<nlohmann::json>& values) {
+        values.reserve(node.args.size());
+        for (const auto& arg : node.args) {
+            nlohmann::json v;
+            if (!eval_node(*arg, input, v)) {
+                return false;
+            }
+            values.push_back(std::move(v));
+        }
+        return true;
+    }
+
+    bool arity(const TransformExpression::Node& node, std::size_t min,
+               std::size_t max) {
+        if (node.args.size() < min || node.args.size() > max) {
+            error = "transform.arity: " + node.function + " expects " +
+                    std::to_string(min) +
+                    (min == max ? "" : ".." + std::to_string(max)) +
+                    " argument(s), got " + std::to_string(node.args.size());
+            return false;
+        }
+        return true;
+    }
+
+    bool eval_call(const TransformExpression::Node& node,
+                   const nlohmann::json& input, nlohmann::json& out) {
+        std::vector<nlohmann::json> args;
+        if (!eval_args(node, input, args)) {
+            return false;
+        }
+        const std::string& fn = node.function;
+        if (fn == "len") {
+            if (!arity(node, 1, 1)) {
+                return false;
+            }
+            const nlohmann::json& v = args[0];
+            if (v.is_string()) {
+                // Length in Unicode code points (not bytes).
+                std::size_t count = 0;
+                for (const unsigned char c : v.get_ref<const std::string&>()) {
+                    if ((c & 0xC0) != 0x80) {
+                        ++count;
+                    }
+                }
+                out = static_cast<std::int64_t>(count);
+                return true;
+            }
+            if (v.is_array() || v.is_object()) {
+                out = static_cast<std::int64_t>(v.size());
+                return true;
+            }
+            error = "transform.type: len expects a string, array, or object";
+            return false;
+        }
+        if (fn == "abs") {
+            if (!arity(node, 1, 1)) {
+                return false;
+            }
+            if (!args[0].is_number()) {
+                error = "transform.type: abs expects a number";
+                return false;
+            }
+            out = std::fabs(as_double(args[0]));
+            return true;
+        }
+        if (fn == "min" || fn == "max") {
+            if (!arity(node, 1, node.args.size())) {
+                return false;
+            }
+            double best = 0.0;
+            for (std::size_t i = 0; i < args.size(); ++i) {
+                if (!args[i].is_number()) {
+                    error = "transform.type: " + fn + " expects numbers";
+                    return false;
+                }
+                const double v = as_double(args[i]);
+                if (i == 0) {
+                    best = v;
+                } else {
+                    best = fn == "min" ? std::min(best, v) : std::max(best, v);
+                }
+            }
+            out = best;
+            return true;
+        }
+        if (fn == "round") {
+            if (!arity(node, 1, 2)) {
+                return false;
+            }
+            if (!args[0].is_number()) {
+                error = "transform.type: round expects a number";
+                return false;
+            }
+            double digits = 0.0;
+            if (args.size() == 2) {
+                if (!args[1].is_number()) {
+                    error = "transform.type: round digits must be a number";
+                    return false;
+                }
+                digits = as_double(args[1]);
+            }
+            const double scale = std::pow(10.0, digits);
+            out = std::round(as_double(args[0]) * scale) / scale;
+            return true;
+        }
+        if (fn == "startswith") {
+            if (!arity(node, 2, 2)) {
+                return false;
+            }
+            if (!args[0].is_string() || !args[1].is_string()) {
+                error = "transform.type: startswith expects two strings";
+                return false;
+            }
+            const auto& s = args[0].get_ref<const std::string&>();
+            const auto& prefix = args[1].get_ref<const std::string&>();
+            out = s.size() >= prefix.size() &&
+                  s.compare(0, prefix.size(), prefix) == 0;
+            return true;
+        }
+        if (fn == "match") {
+            if (!arity(node, 2, 2)) {
+                return false;
+            }
+            if (!args[0].is_string() || !args[1].is_string()) {
+                error = "transform.type: match expects subject and pattern "
+                        "strings";
+                return false;
+            }
+            // Budget-bounded regex (AVUI-DAT-022/036): an over-budget or
+            // uncompilable pattern is an error value, never a hang.
+            BudgetRegex re;
+            BudgetRegex::CompileError cerr;
+            if (!BudgetRegex::compile(args[1].get<std::string>(), re, cerr)) {
+                error = "transform.match: pattern does not compile: " +
+                        cerr.message;
+                return false;
+            }
+            const BudgetRegex::MatchResult m =
+                re.search(args[0].get<std::string>(), limits.match_regex_budget);
+            if (m.budget_exceeded) {
+                error = "transform.budget: match pattern too slow";
+                return false;
+            }
+            out = m.matched;
+            return true;
+        }
+        error = "transform.internal: unimplemented whitelisted function '" +
+                fn + "'";
+        return false;
+    }
+};
+
+} // namespace
+
+TransformResult TransformExpression::eval(const nlohmann::json& input) const {
+    return eval(input, TransformGrammarLimits{});
+}
+
+TransformResult
+TransformExpression::eval(const nlohmann::json& input,
+                          const TransformGrammarLimits& limits) const {
+    if (root_ == nullptr) {
+        return TransformResult::failure("transform.internal: empty expression");
+    }
+    Evaluator ev;
+    ev.limits = limits;
+    nlohmann::json out;
+    if (!ev.eval_node(*root_, input, out)) {
+        return TransformResult::failure(std::move(ev.error));
+    }
+    return TransformResult::success(std::move(out));
+}
+
+TransformResult eval_transform(std::string_view source,
+                               const nlohmann::json& input,
+                               const TransformGrammarLimits& limits) {
+    TransformExpression expr;
+    TransformCompileError error;
+    if (!compile_transform(source, expr, error, limits)) {
+        return TransformResult::failure(error.message);
+    }
+    return expr.eval(input, limits);
+}
+
+} // namespace avui::data

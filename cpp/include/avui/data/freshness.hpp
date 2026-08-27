@@ -16,17 +16,21 @@
 // a provider that has never produced shows the loading presentation, never
 // the stale one (Table 7.20 no-sample-yet row).
 //
-// The FreshnessAttachment below is the PROVISIONAL M3b path wiring a
-// provider to a DataWidget directly; the real source→target binding engine
-// (Schema 7.2) is M3d — TODO(AVUI-DAT-032, M3d).
+// The FreshnessAttachment below is the convenience wrapper for the common
+// "watch one provider on one widget" case; since M3d it is implemented as a
+// real Schema 7.2 Binding (provider → widget, freshness-only value sink)
+// through the binding engine path (AVUI-DAT-032), replacing the provisional
+// M3b wiring.
 //
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 
+#include <avui/data/binding.hpp>
 #include <avui/data/manager.hpp>
 #include <avui/widget/presentation.hpp>
 
@@ -64,16 +68,19 @@ FreshnessEvaluation evaluate_freshness(
     std::optional<std::int64_t> binding_stale_after_ms =
         std::nullopt) noexcept;
 
-// PROVISIONAL (M3b) — the binding engine of M3d owns the real path
-// (Schema 7.2; TODO(AVUI-DAT-032, M3d)). Attaches a DataWidget to a
-// provider so the widget's presentation reflects provider freshness: state
-// transitions and samples arrive over the manager's lane-2 fan-out, and an
-// attachment-owned scheduler timer re-evaluates at the effective stale
-// window crossing (so a binding-level stale_after override stales the
-// widget even while the provider itself stays READY, AVUI-DAT-039).
+// Convenience wrapper (M3d: implemented through the real binding engine,
+// AVUI-DAT-032): attaches a DataWidget to a provider via a Schema 7.2
+// Binding so the widget's presentation reflects provider freshness — state
+// transitions and samples arrive over the manager's lane-2 fan-out, the
+// binding's bounded queue fronts delivery, and a binding-owned scheduler
+// timer re-evaluates at the effective stale window crossing (so a
+// binding-level stale_after override stales the widget even while the
+// provider itself stays READY, AVUI-DAT-039).
 //
-// Delivery is queue-mediated: the widget updates when the runtime queue
-// drains (single-writer discipline, AVUI-DAT-001). Detach by destruction.
+// The wrapped binding's value sink is a discard sink: the attachment is
+// freshness-only (real value delivery uses Binding directly). Delivery is
+// queue-mediated: the widget updates when the runtime queue drains
+// (single-writer discipline, AVUI-DAT-001). Detach by destruction.
 class FreshnessAttachment {
   public:
     FreshnessAttachment(ProviderManager& manager, std::string provider_id,
@@ -85,21 +92,16 @@ class FreshnessAttachment {
     FreshnessAttachment(const FreshnessAttachment&) = delete;
     FreshnessAttachment& operator=(const FreshnessAttachment&) = delete;
 
-    // Re-evaluate and apply now (also called internally on every event).
+    // Re-evaluate and apply now.
     void refresh();
 
   private:
-    void arm_window_timer();
-
-    ProviderManager* manager_;
-    std::string provider_id_;
-    DataWidget* widget_;
-    std::optional<std::int64_t> binding_stale_after_ms_;
-    ProviderManager::SubscriptionId sample_sub_ = 0;
-    ProviderManager::SubscriptionId state_sub_ = 0;
-    Scheduler::TimerId window_timer_ = 0;
-    std::string last_error_; // display-safe error summary for the marker
-    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+    WidgetBindingRegistry targets_;
+    nlohmann::json last_value_; // the discard sink's retained value
+    // Owns the transform registry the wrapped binding resolves against
+    // (bindings hold non-owning registry pointers).
+    std::shared_ptr<TransformRegistry> builtin_registry_;
+    std::unique_ptr<Binding> binding_;
 };
 
 } // namespace avui::data

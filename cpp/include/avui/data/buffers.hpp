@@ -75,6 +75,13 @@ class RecordBuffer {
     std::size_t consume_oldest(std::size_t n);
     void clear();
 
+    // Upsert-in-place (Table 7.13, M3d): replaces the record at `index`
+    // while preserving its seq and buffer position, so scroll/selection
+    // anchors keyed on record identity survive the refresh (AVUI-DAT-031).
+    void replace_at(std::size_t index, nlohmann::json record) {
+        records_.at(index).record = std::move(record);
+    }
+
     std::size_t size() const { return records_.size(); }
     bool empty() const { return records_.empty(); }
     const BufferedRecord& at(std::size_t index) const { return records_[index]; }

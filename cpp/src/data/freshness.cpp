@@ -81,93 +81,49 @@ evaluate_freshness(const Provider& provider, std::int64_t now_ms,
 
 FreshnessAttachment::FreshnessAttachment(
     ProviderManager& manager, std::string provider_id, DataWidget& widget,
-    std::optional<std::int64_t> binding_stale_after_ms)
-    : manager_(&manager), provider_id_(std::move(provider_id)),
-      widget_(&widget), binding_stale_after_ms_(binding_stale_after_ms) {
-    std::weak_ptr<bool> alive(alive_);
-    // Sample quality participates in freshness (Table 7.20: sample
-    // quality: degraded/error rows).
-    sample_sub_ = manager_->subscribe(
-        provider_id_, [this, alive](const Sample& sample) {
-            if (auto keep = alive.lock(); keep && *keep) {
-                if (sample.quality == SampleQuality::Error &&
-                    sample.metadata.contains("error")) {
-                    last_error_ =
-                        sample.metadata.at("error").get<std::string>();
-                } else if (sample.quality == SampleQuality::Good) {
-                    last_error_.clear();
-                }
-                refresh();
-            }
-        });
-    state_sub_ = manager_->subscribe_state(
-        provider_id_, [this, alive](const Event& event) {
-            if (auto keep = alive.lock(); keep && *keep) {
-                const auto& p = event.payload;
-                if (p.contains("error") && p.at("error").is_string()) {
-                    last_error_ = p.at("error").get<std::string>();
-                }
-                refresh();
-            }
-        });
-    refresh();
+    std::optional<std::int64_t> binding_stale_after_ms) {
+    // The real binding path (M3d, AVUI-DAT-032): a Schema 7.2 binding from
+    // the provider to a discard sink on the widget; the binding owns the
+    // lane-2 subscriptions, the bounded queue, and the stale-crossing timer.
+    targets_.register_widget(std::string(widget.id()), &widget);
+    PropertyAdapter sink;
+    sink.type = "any";
+    sink.assign = [this](const nlohmann::json& value, std::string&) {
+        last_value_ = value; // discard sink: freshness-only attachment
+        return true;
+    };
+    sink.current = [this] { return last_value_; };
+    targets_.expose(std::string(widget.id()), "value", std::move(sink));
+
+    BindingDeclaration decl;
+    decl.id = "freshness:" + provider_id;
+    decl.source = "provider:" + provider_id;
+    decl.target = "widget:" + std::string(widget.id()) + ".value";
+    decl.type = "any";
+    decl.on_error = ErrorPolicy::KeepLastGood;
+    if (binding_stale_after_ms.has_value()) {
+        decl.stale_after =
+            static_cast<double>(*binding_stale_after_ms) / 1000.0;
+    }
+
+    BindingContext context;
+    context.providers = &manager;
+    context.widgets = &targets_;
+    BindingServices services;
+    services.queue = &manager.queue();
+    services.scheduler = &manager.scheduler();
+    services.clock = &manager.app().clock();
+    builtin_registry_ = TransformRegistry::with_builtins();
+    binding_ = std::make_unique<Binding>(std::move(decl), context, services,
+                                         builtin_registry_.get());
 }
 
-FreshnessAttachment::~FreshnessAttachment() {
-    *alive_ = false;
-    if (window_timer_ != 0) {
-        manager_->scheduler().cancel(window_timer_);
-        window_timer_ = 0;
-    }
-    if (sample_sub_ != 0) {
-        manager_->unsubscribe(sample_sub_);
-    }
-    if (state_sub_ != 0) {
-        manager_->unsubscribe(state_sub_);
-    }
-}
+FreshnessAttachment::~FreshnessAttachment() = default;
 
 void FreshnessAttachment::refresh() {
-    const Provider* provider = manager_->lookup(provider_id_);
-    if (provider == nullptr) {
-        return;
+    if (binding_ != nullptr) {
+        binding_->refresh_freshness();
     }
-    const FreshnessEvaluation eval = evaluate_freshness(
-        *provider, manager_->scheduler().now_ms(), binding_stale_after_ms_);
-    PresentationStateMachine::Context context;
-    context.message = last_error_;
-    widget_->set_presentation_state(presentation_for_evaluation(eval),
-                                    std::move(context));
-    arm_window_timer();
-}
-
-void FreshnessAttachment::arm_window_timer() {
-    if (window_timer_ != 0) {
-        manager_->scheduler().cancel(window_timer_);
-        window_timer_ = 0;
-    }
-    const Provider* provider = manager_->lookup(provider_id_);
-    if (provider == nullptr || !provider->has_good_sample()) {
-        return;
-    }
-    const FreshnessEvaluation eval = evaluate_freshness(
-        *provider, manager_->scheduler().now_ms(), binding_stale_after_ms_);
-    if (!eval.effective_stale_after_ms.has_value() ||
-        eval.freshness == Freshness::Stale) {
-        return;
-    }
-    // Scheduler-driven staleness crossing (AVUI-DAT-039): re-evaluate at
-    // last-good + effective window, even when the crossing is earlier than
-    // the provider's own window (binding override precedence).
-    const std::int64_t deadline = provider->last_good_timestamp_ms() +
-                                  *eval.effective_stale_after_ms;
-    std::weak_ptr<bool> alive(alive_);
-    window_timer_ = manager_->scheduler().call_at(deadline, [this, alive] {
-        if (auto keep = alive.lock(); keep && *keep) {
-            window_timer_ = 0;
-            refresh();
-        }
-    });
 }
 
 } // namespace avui::data
