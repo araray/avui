@@ -1,0 +1,151 @@
+// commands/keymap.hpp implementation (§5.6.6/§5.6.8, Table 5.10,
+// AVUI-CMD-003/004, AVUI-EVT-009).
+#include <avui/commands/keymap.hpp>
+
+namespace avui::commands {
+
+const char* to_string(KeymapLayer layer) noexcept {
+    switch (layer) {
+    case KeymapLayer::Framework: return "framework";
+    case KeymapLayer::Application: return "application";
+    case KeymapLayer::View: return "view";
+    case KeymapLayer::ModalScope: return "modal/scope";
+    case KeymapLayer::Widget: return "widget";
+    case KeymapLayer::UserOverride: return "user";
+    }
+    return "framework";
+}
+
+std::string KeymapConflict::message() const {
+    return "keymap conflict (AVUI-CMD-004): chord '" + chord +
+           "' bound twice "
+           "in layer '" +
+           to_string(layer) + "' scope '" + scope +
+           "' (first: " + first_provenance + ", second: " + second_provenance +
+           ")";
+}
+
+Keymap::Keymap() = default;
+
+const std::vector<KeyBinding>& Keymap::emergency_bindings() {
+    // Reserved emergency bindings (§5.6.6, AVUI-EVT-009 [DS:EVT-030]):
+    // always present in the effective set, evaluated by the runtime before
+    // any widget handler, never shadowed or overridden.
+    static const std::vector<KeyBinding> kEmergency = {
+        KeyBinding{KeymapLayer::Framework, input::make_chord("Q", {"ctrl"}), "",
+                   "app.quit", nullptr, nullptr, "avui:emergency"},
+        KeyBinding{KeymapLayer::Framework, input::make_chord("F10"), "",
+                   "app.quit", nullptr, nullptr, "avui:emergency"},
+        KeyBinding{KeymapLayer::Framework, input::make_chord("\\", {"ctrl"}),
+                   "", "app.diagnostics_dump", nullptr, nullptr,
+                   "avui:emergency"},
+    };
+    return kEmergency;
+}
+
+bool Keymap::is_emergency(const input::KeyChord& chord) {
+    for (const KeyBinding& b : emergency_bindings()) {
+        if (b.chord == chord) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Keymap::add_binding(KeyBinding binding) {
+    if (is_emergency(binding.chord)) {
+        return false; // reserved: no layer can shadow or override (§5.6.6)
+    }
+    for (const KeyBinding& existing : bindings_) {
+        if (existing.chord == binding.chord &&
+            existing.layer == binding.layer &&
+            existing.scope == binding.scope) {
+            conflicts_.push_back(KeymapConflict{
+                binding.chord.canonical(), binding.layer, binding.scope,
+                existing.provenance, binding.provenance});
+            return false; // first binding stays (AVUI-CMD-004)
+        }
+    }
+    bindings_.push_back(std::move(binding));
+    return true;
+}
+
+bool Keymap::scope_matches(const KeyBinding& b, const KeyContext& ctx) const {
+    switch (b.layer) {
+    case KeymapLayer::Framework:
+    case KeymapLayer::Application:
+    case KeymapLayer::UserOverride:
+        // Interpretation: user overrides with an empty scope are global;
+        // with a scope they follow the view/scope/widget matching below.
+        if (b.scope.empty()) {
+            return true;
+        }
+        break;
+    case KeymapLayer::View:
+    case KeymapLayer::ModalScope:
+    case KeymapLayer::Widget: break;
+    }
+    switch (b.layer) {
+    case KeymapLayer::View: return b.scope == ctx.view_id;
+    case KeymapLayer::ModalScope: return b.scope == ctx.scope_id;
+    case KeymapLayer::Widget: {
+        // Matches when the scope names the focused widget or one of its
+        // ancestors (the leaf→root chain of the §5.6.6 lookup order).
+        for (const events::Node* n = ctx.focused; n != nullptr;
+             n = n->parent_node()) {
+            if (n->id() == b.scope) {
+                return true;
+            }
+        }
+        return false;
+    }
+    case KeymapLayer::UserOverride:
+        // Scoped user override: match against view, scope, or widget chain.
+        return b.scope == ctx.view_id || b.scope == ctx.scope_id || [&] {
+            for (const events::Node* n = ctx.focused; n != nullptr;
+                 n = n->parent_node()) {
+                if (n->id() == b.scope) {
+                    return true;
+                }
+            }
+            return false;
+        }();
+    case KeymapLayer::Framework:
+    case KeymapLayer::Application: return b.scope.empty();
+    }
+    return false;
+}
+
+const KeyBinding* Keymap::effective(const input::KeyChord& chord,
+                                    const KeyContext& ctx) const {
+    // Reserved emergency bindings are always effective (AVUI-EVT-009).
+    for (const KeyBinding& b : emergency_bindings()) {
+        if (b.chord == chord) {
+            return &b;
+        }
+    }
+    // Highest layer first (Table 5.10): user, widget, modal/scope, view,
+    // application, framework. A non-matching predicate neither fires nor
+    // shadows (§5.6.6 phase 1).
+    static constexpr KeymapLayer high_to_low[] = {
+        KeymapLayer::UserOverride, KeymapLayer::Widget,
+        KeymapLayer::ModalScope,   KeymapLayer::View,
+        KeymapLayer::Application,  KeymapLayer::Framework};
+    for (const KeymapLayer layer : high_to_low) {
+        for (const KeyBinding& b : bindings_) {
+            if (b.layer != layer || !(b.chord == chord)) {
+                continue;
+            }
+            if (!scope_matches(b, ctx)) {
+                continue;
+            }
+            if (b.when && !b.when(ctx)) {
+                continue; // neither fires nor shadows
+            }
+            return &b;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace avui::commands

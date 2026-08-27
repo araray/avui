@@ -35,7 +35,15 @@ add_executable(avui_tests
     layout/test_layout_fallback.cpp
     layout/test_layout_oscillation.cpp
     layout/test_layout_inspect.cpp
+    input/test_input_normalizer.cpp
+    focus/test_focus_manager.cpp
+    commands/test_commands.cpp
+    commands/test_keymap.cpp
+    events/test_events_router.cpp
+    events/test_events_channels.cpp
+    test_pipeline_wiring.cpp
     golden/test_golden_scenarios.cpp
+    golden/test_golden_m2d.cpp
 )
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)
 avui_set_warnings(avui_tests)

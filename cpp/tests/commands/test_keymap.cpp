@@ -1,0 +1,164 @@
+// Keymap layer/precedence tests (§5.6.6 phase 1, Table 5.10,
+// AVUI-CMD-003/004, AVUI-EVT-009).
+#include <gtest/gtest.h>
+
+#include <string>
+
+#include <avui/commands/keymap.hpp>
+
+#include "../events/mock_widget.hpp"
+
+namespace avui::commands::test {
+namespace {
+
+using events::test::MockWidget;
+using input::make_chord;
+using input::parse_key_chord;
+
+struct KeymapFixture : ::testing::Test {
+    // root(view "main") ── panel ── editor (focused)
+    MockWidget root{"root", "View"};
+    Keymap km;
+
+    KeymapFixture() {
+        auto panel = std::make_unique<MockWidget>("panel", "View");
+        panel->add_child(
+            std::make_unique<MockWidget>("editor", "TextInput", true));
+        root.add_child(std::move(panel));
+    }
+
+    KeyContext ctx() {
+        KeyContext c;
+        c.view_id = "main";
+        c.scope_id = "main";
+        c.focused = root.find("editor");
+        return c;
+    }
+
+    static KeyBinding binding(KeymapLayer layer, std::string chord,
+                              std::string scope, std::string command,
+                              std::string provenance) {
+        KeyBinding b;
+        b.layer = layer;
+        b.chord = parse_key_chord(chord);
+        b.scope = std::move(scope);
+        b.command = std::move(command);
+        b.provenance = std::move(provenance);
+        return b;
+    }
+};
+
+TEST_F(KeymapFixture, HigherLayerShadowsLower) {
+    // Table 5.10 low → high: framework < application < view < modal/scope <
+    // widget < user overrides.
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::Framework, "Ctrl+S", "",
+                                       "file.save", "framework")));
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::Application, "Ctrl+S", "",
+                                       "app.save_all", "app.toml")));
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::View, "Ctrl+S", "main",
+                                       "view.save", "view.toml")));
+
+    const KeyBinding* eff = km.effective(parse_key_chord("Ctrl+S"), ctx());
+    ASSERT_NE(eff, nullptr);
+    EXPECT_EQ(eff->command, "view.save"); // view shadows application+framework
+
+    // Outside the view's scope the application binding is effective.
+    KeyContext other = ctx();
+    other.view_id = "settings";
+    other.scope_id = "settings";
+    eff = km.effective(parse_key_chord("Ctrl+S"), other);
+    ASSERT_NE(eff, nullptr);
+    EXPECT_EQ(eff->command, "app.save_all");
+
+    // Widget layer (scoped to the focused chain) shadows view; user
+    // overrides shadow everything.
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::Widget, "Ctrl+S", "editor",
+                                       "text.save_snippet", "code")));
+    EXPECT_EQ(km.effective(parse_key_chord("Ctrl+S"), ctx())->command,
+              "text.save_snippet");
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::UserOverride, "Ctrl+S", "",
+                                       "user.macro", "user.toml")));
+    EXPECT_EQ(km.effective(parse_key_chord("Ctrl+S"), ctx())->command,
+              "user.macro");
+}
+
+TEST_F(KeymapFixture, WidgetLayerMatchesFocusedAncestorChain) {
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::Widget, "Ctrl+B", "panel",
+                                       "panel.toggle_bold", "code")));
+    // "panel" is an ancestor of the focused "editor" (leaf→root chain).
+    const KeyBinding* eff = km.effective(parse_key_chord("Ctrl+B"), ctx());
+    ASSERT_NE(eff, nullptr);
+    EXPECT_EQ(eff->command, "panel.toggle_bold");
+
+    // Unrelated widget scope does not match.
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::Widget, "Ctrl+B",
+                                       "statusbar", "status.toggle", "code")));
+    // (same chord+layer, different scope: not a conflict; panel still wins)
+    EXPECT_EQ(km.effective(parse_key_chord("Ctrl+B"), ctx())->command,
+              "panel.toggle_bold");
+}
+
+TEST_F(KeymapFixture, NonMatchingPredicateNeitherFiresNorShadows) {
+    // §5.6.6 phase 1: a higher-layer binding whose context predicate
+    // evaluates false leaves the lower-layer binding effective.
+    EXPECT_TRUE(km.add_binding(
+        binding(KeymapLayer::Application, "Ctrl+Z", "", "app.undo", "app")));
+    KeyBinding b =
+        binding(KeymapLayer::UserOverride, "Ctrl+Z", "", "user.undo", "user");
+    b.when = [](const KeyContext& kc) { return kc.view_id == "modal-run"; };
+    EXPECT_TRUE(km.add_binding(std::move(b)));
+
+    const KeyBinding* eff = km.effective(parse_key_chord("Ctrl+Z"), ctx());
+    ASSERT_NE(eff, nullptr);
+    EXPECT_EQ(eff->command, "app.undo"); // predicate false: no shadowing
+
+    KeyContext modal = ctx();
+    modal.view_id = "modal-run";
+    eff = km.effective(parse_key_chord("Ctrl+Z"), modal);
+    ASSERT_NE(eff, nullptr);
+    EXPECT_EQ(eff->command, "user.undo"); // predicate true: shadows now
+}
+
+TEST_F(KeymapFixture, SameLayerSameScopeConflictIsAConfigurationError) {
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::Application, "Ctrl+W", "",
+                                       "view.close", "a.toml")));
+    EXPECT_FALSE(km.add_binding(binding(KeymapLayer::Application, "Ctrl+W", "",
+                                        "app.close_all", "b.toml")));
+    ASSERT_EQ(km.conflicts().size(), 1u);
+    const KeymapConflict& c = km.conflicts().front();
+    EXPECT_EQ(c.chord, "Ctrl+W");
+    EXPECT_EQ(c.layer, KeymapLayer::Application);
+    EXPECT_EQ(c.first_provenance, "a.toml");
+    EXPECT_EQ(c.second_provenance, "b.toml");
+    EXPECT_NE(c.message().find("AVUI-CMD-004"), std::string::npos);
+    // The first binding stays.
+    EXPECT_EQ(km.effective(parse_key_chord("Ctrl+W"), ctx())->command,
+              "view.close");
+}
+
+TEST_F(KeymapFixture, EmergencyBindingsUnshadowable) {
+    // AVUI-EVT-009 [DS:EVT-030]: quit (Ctrl+Q / F10) and diagnostics dump
+    // (Ctrl+\) are reserved; no layer can shadow or override them.
+    EXPECT_TRUE(Keymap::is_emergency(parse_key_chord("Ctrl+Q")));
+    EXPECT_TRUE(Keymap::is_emergency(parse_key_chord("F10")));
+    EXPECT_TRUE(Keymap::is_emergency(parse_key_chord("Ctrl+\\")));
+    EXPECT_FALSE(Keymap::is_emergency(parse_key_chord("Ctrl+W")));
+
+    EXPECT_FALSE(km.add_binding(binding(KeymapLayer::UserOverride, "Ctrl+Q", "",
+                                        "user.remap", "user.toml")));
+    EXPECT_TRUE(km.conflicts().empty()); // rejected, not a conflict
+
+    const KeyBinding* eff = km.effective(parse_key_chord("Ctrl+Q"), ctx());
+    ASSERT_NE(eff, nullptr);
+    EXPECT_EQ(eff->command, "app.quit");
+    eff = km.effective(parse_key_chord("Ctrl+\\"), ctx());
+    ASSERT_NE(eff, nullptr);
+    EXPECT_EQ(eff->command, "app.diagnostics_dump");
+}
+
+TEST_F(KeymapFixture, UnboundKeyHasNoEffectiveBinding) {
+    EXPECT_EQ(km.effective(parse_key_chord("Ctrl+Alt+F9"), ctx()), nullptr);
+}
+
+} // namespace
+} // namespace avui::commands::test

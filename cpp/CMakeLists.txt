@@ -33,6 +33,14 @@ add_library(avui_core
     src/tags/tag.cpp
     src/tags/predicate.cpp
     src/tags/index.cpp
+    src/events/node.cpp
+    src/events/router.cpp
+    src/events/channels.cpp
+    src/input/keys.cpp
+    src/input/normalizer.cpp
+    src/focus/focus_manager.cpp
+    src/commands/commands.cpp
+    src/commands/keymap.cpp
     src/style/tokens.cpp
     src/style/selector.cpp
     src/style/theme.cpp

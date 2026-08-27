@@ -1,0 +1,221 @@
+// Command system tests (§5.6.7, AVUI-CMD-001/002).
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+#include <avui/commands/commands.hpp>
+#include <avui/runtime/scheduler.hpp>
+
+#include "../events/mock_widget.hpp"
+
+namespace avui::commands::test {
+namespace {
+
+struct CommandsFixture : ::testing::Test {
+    VirtualClock clock;
+    std::uint64_t seq = 0;
+    EventEmitter emitter{[this] { return ++seq; }, clock, "command-router"};
+    CommandRegistry reg{emitter};
+    std::vector<Event> events;
+    events::test::MockWidget button{"ok", "Button", true};
+
+    CommandsFixture() {
+        reg.set_event_sink([this](const Event& e) { events.push_back(e); });
+    }
+
+    CommandContext ctx() {
+        CommandContext c;
+        c.target = &button;
+        c.view_id = "main";
+        c.scope_id = "main";
+        return c;
+    }
+};
+
+TEST_F(CommandsFixture, RegistrationAndLookup) {
+    EXPECT_TRUE(reg.register_command("app.quit", "Quit the application"));
+    EXPECT_TRUE(reg.is_registered("app.quit"));
+    EXPECT_FALSE(reg.register_command("app.quit", "duplicate")); // taken
+    EXPECT_FALSE(reg.register_command("noNamespace", "bad"));    // not dotted
+    EXPECT_FALSE(reg.register_command("App.Quit", "bad"));       // case
+    const auto* meta = reg.lookup("app.quit");
+    ASSERT_NE(meta, nullptr);
+    EXPECT_EQ(meta->title, "Quit the application");
+    EXPECT_EQ(reg.lookup("nope.missing"), nullptr);
+}
+
+TEST_F(CommandsFixture, ArgSchemaValidation) {
+    reg.register_command("table.sort", "Sort",
+                         {ArgField{"column", ArgKind::String, true},
+                          ArgField{"ascending", ArgKind::Boolean, false}});
+    reg.add_handler(
+        "table.sort", HandlerTier::Application, "", nullptr,
+        [](const CommandContext&) { return CommandResult::completed(); });
+
+    // Missing required argument.
+    CommandResult r = reg.invoke("table.sort", {{"ascending", true}}, ctx());
+    EXPECT_EQ(r.status, CommandStatus::Failed);
+    // Wrong kind.
+    r = reg.invoke("table.sort", {{"column", 3}}, ctx());
+    EXPECT_EQ(r.status, CommandStatus::Failed);
+    // Unknown argument.
+    r = reg.invoke("table.sort", {{"column", "x"}, {"bogus", 1}}, ctx());
+    EXPECT_EQ(r.status, CommandStatus::Failed);
+    // Valid.
+    r = reg.invoke("table.sort", {{"column", "x"}, {"ascending", false}},
+                   ctx());
+    EXPECT_EQ(r.status, CommandStatus::Completed);
+    // Command with no schema rejects arguments.
+    reg.register_command("app.quit", "Quit");
+    reg.add_handler(
+        "app.quit", HandlerTier::Application, "", nullptr,
+        [](const CommandContext&) { return CommandResult::completed(); });
+    r = reg.invoke("app.quit", {{"force", true}}, ctx());
+    EXPECT_EQ(r.status, CommandStatus::Failed);
+    r = reg.invoke("app.quit", nullptr, ctx());
+    EXPECT_EQ(r.status, CommandStatus::Completed);
+}
+
+TEST_F(CommandsFixture, EnablementQueryableWithoutExecution) {
+    reg.register_command("view.next", "Next view");
+    int predicate_calls = 0;
+    int handler_calls = 0;
+    reg.add_handler(
+        "view.next", HandlerTier::Application, "",
+        [&predicate_calls](const CommandContext&) {
+            ++predicate_calls;
+            return false; // disabled
+        },
+        [&handler_calls](const CommandContext&) {
+            ++handler_calls;
+            return CommandResult::completed();
+        });
+
+    EXPECT_FALSE(reg.is_enabled("view.next", ctx()));
+    EXPECT_EQ(predicate_calls, 1);
+    EXPECT_EQ(handler_calls, 0); // AVUI-CMD-002: no execution
+
+    const CommandResult r = reg.invoke("view.next", nullptr, ctx());
+    EXPECT_EQ(r.status, CommandStatus::Disabled);
+    EXPECT_EQ(handler_calls, 0); // disabled handler never ran
+    EXPECT_TRUE(events.empty()); // no command.invoked for a disabled command
+}
+
+TEST_F(CommandsFixture, HandlerPrecedenceApplicationViewWidget) {
+    reg.register_command("overlay.dismiss", "Dismiss");
+    std::vector<std::string> fired;
+    reg.add_handler("overlay.dismiss", HandlerTier::WidgetLocal, "ok", nullptr,
+                    [&fired](const CommandContext&) {
+                        fired.push_back("widget");
+                        return CommandResult::completed();
+                    });
+    reg.add_handler("overlay.dismiss", HandlerTier::Application, "", nullptr,
+                    [&fired](const CommandContext&) {
+                        fired.push_back("app");
+                        return CommandResult::completed();
+                    });
+    reg.add_handler("overlay.dismiss", HandlerTier::ViewScope, "main", nullptr,
+                    [&fired](const CommandContext&) {
+                        fired.push_back("view");
+                        return CommandResult::completed();
+                    });
+
+    // Application-global wins over view/scope and widget-local (§5.6.7).
+    reg.invoke("overlay.dismiss", nullptr, ctx());
+    EXPECT_EQ(fired, (std::vector<std::string>{"app"}));
+}
+
+TEST_F(CommandsFixture, HandlerPrecedenceFallsToNextWhenDisabled) {
+    reg.register_command("overlay.dismiss", "Dismiss");
+    std::vector<std::string> fired;
+    reg.add_handler(
+        "overlay.dismiss", HandlerTier::Application, "",
+        [](const CommandContext&) { return false; }, // disabled
+        [&fired](const CommandContext&) {
+            fired.push_back("app");
+            return CommandResult::completed();
+        });
+    reg.add_handler("overlay.dismiss", HandlerTier::ViewScope, "main", nullptr,
+                    [&fired](const CommandContext&) {
+                        fired.push_back("view");
+                        return CommandResult::completed();
+                    });
+    reg.invoke("overlay.dismiss", nullptr, ctx());
+    EXPECT_EQ(fired, (std::vector<std::string>{"view"}));
+
+    // Scope narrowing: a ViewScope handler for another view does not match.
+    CommandContext other = ctx();
+    other.view_id = "settings";
+    other.scope_id = "settings";
+    EXPECT_FALSE(reg.is_enabled("overlay.dismiss", other));
+}
+
+TEST_F(CommandsFixture, CorrelationIdsPropagateToEvents) {
+    reg.register_command("app.quit", "Quit");
+    reg.add_handler("app.quit", HandlerTier::Application, "", nullptr,
+                    [](const CommandContext&) {
+                        return CommandResult::completed({{"bye", true}});
+                    });
+    CommandContext c = ctx();
+    c.trace_id = "tr-from-key-event";
+    const CommandResult r = reg.invoke("app.quit", nullptr, std::move(c));
+    EXPECT_EQ(r.status, CommandStatus::Completed);
+    EXPECT_EQ(r.correlation_id, "tr-from-key-event");
+
+    // command.invoked + command.completed, both carrying the trace ID.
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].type, "command.invoked");
+    EXPECT_EQ(events[1].type, "command.completed");
+    for (const Event& e : events) {
+        EXPECT_EQ(e.trace_id, "tr-from-key-event");
+        EXPECT_EQ(e.payload["correlation"], "tr-from-key-event");
+        EXPECT_EQ(e.payload["command"], "app.quit");
+    }
+    EXPECT_EQ(events[1].payload["result"]["bye"], true);
+}
+
+TEST_F(CommandsFixture, AsyncHandlerCompletionAndCancellation) {
+    reg.register_command("provider.refresh", "Refresh");
+    reg.add_handler("provider.refresh", HandlerTier::Application, "", nullptr,
+                    [](const CommandContext&) {
+                        return CommandResult::pending(); // async
+                    });
+    const CommandResult r = reg.invoke("provider.refresh", nullptr, ctx());
+    EXPECT_EQ(r.status, CommandStatus::Pending);
+    EXPECT_EQ(reg.pending_count(), 1u);
+    EXPECT_EQ(events.back().type, "command.invoked");
+
+    // Async completion by correlation ID.
+    EXPECT_TRUE(reg.complete(r.correlation_id,
+                             CommandResult::completed({{"rows", 3}})));
+    EXPECT_EQ(reg.pending_count(), 0u);
+    EXPECT_EQ(events.back().type, "command.completed");
+    EXPECT_EQ(events.back().payload["result"]["rows"], 3);
+
+    // Cancellation path.
+    const CommandResult r2 = reg.invoke("provider.refresh", nullptr, ctx());
+    EXPECT_TRUE(reg.cancel(r2.correlation_id, "user aborted"));
+    EXPECT_EQ(events.back().type, "command.cancelled");
+    EXPECT_EQ(events.back().payload["reason"], "user aborted");
+
+    EXPECT_FALSE(reg.complete("cmd-bogus", CommandResult::completed()));
+}
+
+TEST_F(CommandsFixture, UnknownCommandAndHandlerExceptions) {
+    EXPECT_EQ(reg.invoke("nope.missing", nullptr, ctx()).status,
+              CommandStatus::Unknown);
+
+    reg.register_command("app.crash", "Boom");
+    reg.add_handler("app.crash", HandlerTier::Application, "", nullptr,
+                    [](const CommandContext&) -> CommandResult {
+                        throw std::runtime_error("handler blew up");
+                    });
+    const CommandResult r = reg.invoke("app.crash", nullptr, ctx());
+    EXPECT_EQ(r.status, CommandStatus::Failed); // never propagates
+    EXPECT_EQ(events.back().type, "command.failed");
+    EXPECT_EQ(events.back().payload["error"], "handler blew up");
+}
+
+} // namespace
+} // namespace avui::commands::test

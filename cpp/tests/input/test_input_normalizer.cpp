@@ -1,0 +1,288 @@
+// Input normalization tests (§5.6.5, AVUI-EVT-004/005) + key naming.
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+#include <avui/input/normalizer.hpp>
+#include <avui/runtime/scheduler.hpp>
+
+namespace avui::input::test {
+namespace {
+
+// --- key naming table (§5.6.5 stable names) ---
+
+TEST(KeyNaming, CanonicalChords) {
+    EXPECT_EQ(make_chord("Enter").canonical(), "Enter");
+    EXPECT_EQ(make_chord("Tab", {"shift"}).canonical(), "Shift+Tab");
+    EXPECT_EQ(make_chord("c", {"ctrl"}).canonical(), "Ctrl+C");
+    EXPECT_EQ(make_chord("F24").canonical(), "F24");
+    EXPECT_EQ(make_chord("Left", {"shift", "ctrl"}).canonical(),
+              "Ctrl+Shift+Left");
+    EXPECT_EQ(make_chord("\\", {"ctrl"}).canonical(), "Ctrl+\\");
+}
+
+TEST(KeyNaming, ParseRoundTrip) {
+    for (const char* spelling :
+         {"Enter", "Shift+Tab", "Ctrl+C", "F1", "F24", "Ctrl+Alt+Delete", "Up",
+          "PageDown", "Space", "Ctrl+\\", "Alt+-", "Ctrl++"}) {
+        EXPECT_EQ(parse_key_chord(spelling).canonical(), spelling) << spelling;
+    }
+}
+
+TEST(KeyNaming, RejectsUnknown) {
+    EXPECT_THROW(parse_key_chord(""), KeyError);
+    EXPECT_THROW(make_chord("F25"), KeyError);
+    EXPECT_THROW(make_chord("Banana"), KeyError);
+    EXPECT_THROW(make_chord("A", {"hyper"}), KeyError);
+    // A bare "+" chord spells the '+' key itself.
+    EXPECT_EQ(parse_key_chord("+").canonical(), "+");
+    EXPECT_EQ(parse_key_chord("Ctrl+").canonical(), "Ctrl++");
+}
+
+struct NormFixture : ::testing::Test {
+    VirtualClock clock;
+    std::uint64_t seq = 0;
+    EventEmitter emitter{[this] { return ++seq; }, clock, "backend:test"};
+    NormalizerConfig config;
+    InputNormalizer norm{clock, emitter, config};
+
+    std::vector<Event> feed(std::string_view bytes) {
+        return norm.feed(bytes).events;
+    }
+    std::vector<std::string> types(const std::vector<Event>& evs) {
+        std::vector<std::string> out;
+        for (const Event& e : evs) {
+            out.push_back(e.type);
+        }
+        return out;
+    }
+};
+
+TEST_F(NormFixture, PrintableTextEvents) {
+    const auto evs = feed("hi");
+    ASSERT_EQ(evs.size(), 2u);
+    EXPECT_EQ(types(evs),
+              (std::vector<std::string>{"input.text", "input.text"}));
+    EXPECT_EQ(evs[0].payload["text"], "h");
+    EXPECT_EQ(evs[1].payload["text"], "i");
+}
+
+TEST_F(NormFixture, Utf8MultibyteSplitAcrossReads) {
+    // U+1F600 = F0 9F 98 80, split mid-sequence (§5.3.1 grapheme-safe).
+    auto evs = feed("\xF0\x9F");
+    EXPECT_TRUE(evs.empty()); // held, nothing partial emitted
+    evs = feed("\x98\x80");
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].type, "input.text");
+    EXPECT_EQ(evs[0].payload["text"], "\xF0\x9F\x98\x80");
+}
+
+TEST_F(NormFixture, GraphemeClustersStayWhole) {
+    // "👨‍👩‍👧" (ZWJ family) is ONE grapheme cluster → one text
+    // event.
+    const auto evs = feed("\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2"
+                          "\x80\x8D\xF0\x9F\x91\xA7");
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].payload["text"].get<std::string>().size(), 18u);
+}
+
+TEST_F(NormFixture, NamedControlKeys) {
+    struct Case {
+        const char* bytes;
+        const char* key;
+    };
+    for (const auto& c : std::vector<Case>{{"\r", "Enter"},
+                                           {"\n", "Enter"},
+                                           {"\t", "Tab"},
+                                           {"\x7F", "Backspace"},
+                                           {"\x01", "Ctrl+A"},
+                                           {"\x03", "Ctrl+C"},
+                                           {"\x1A", "Ctrl+Z"},
+                                           {"\x1C", "Ctrl+\\"}}) {
+        auto evs = feed(c.bytes);
+        ASSERT_EQ(evs.size(), 1u) << c.key;
+        EXPECT_EQ(evs[0].type, "input.key.pressed");
+        EXPECT_EQ(evs[0].payload["key"], c.key);
+        EXPECT_EQ(evs[0].payload["repeat"], false);
+    }
+    // NUL byte (Ctrl+Space) — needs an explicit-length view; "\x00" is empty.
+    {
+        const auto evs = feed(std::string_view("\0", 1));
+        ASSERT_EQ(evs.size(), 1u);
+        EXPECT_EQ(evs[0].payload["key"], "Ctrl+Space");
+    }
+    // Ctrl+C carries its modifier set (Schema 5.3).
+    const auto evs = feed("\x03");
+    EXPECT_EQ(evs[0].modifiers, (std::vector<std::string>{"ctrl"}));
+}
+
+TEST_F(NormFixture, CsiFunctionKeysAndModifiers) {
+    struct Case {
+        const char* bytes;
+        const char* key;
+    };
+    for (const auto& c :
+         std::vector<Case>{{"\x1b[A", "Up"},
+                           {"\x1b[B", "Down"},
+                           {"\x1b[C", "Right"},
+                           {"\x1b[D", "Left"},
+                           {"\x1b[H", "Home"},
+                           {"\x1b[F", "End"},
+                           {"\x1b[Z", "Shift+Tab"},
+                           {"\x1b[2~", "Insert"},
+                           {"\x1b[3~", "Delete"},
+                           {"\x1b[5~", "PageUp"},
+                           {"\x1b[6~", "PageDown"},
+                           {"\x1b[15~", "F5"},
+                           {"\x1b[24~", "F12"},
+                           {"\x1b[1;5A", "Ctrl+Up"},
+                           {"\x1b[1;2D", "Shift+Left"},
+                           {"\x1b[3;4~", "Alt+Shift+Delete"},
+                           {"\x1b[1;8H", "Ctrl+Alt+Shift+Home"}}) {
+        auto evs = feed(c.bytes);
+        ASSERT_EQ(evs.size(), 1u) << c.key;
+        EXPECT_EQ(evs[0].payload["key"], c.key) << c.bytes;
+    }
+}
+
+TEST_F(NormFixture, Ss3FunctionKeys) {
+    for (const auto& c :
+         std::vector<std::pair<const char*, const char*>>{{"\x1bOP", "F1"},
+                                                          {"\x1bOQ", "F2"},
+                                                          {"\x1bOR", "F3"},
+                                                          {"\x1bOS", "F4"},
+                                                          {"\x1bOH", "Home"}}) {
+        auto evs = feed(c.first);
+        ASSERT_EQ(evs.size(), 1u);
+        EXPECT_EQ(evs[0].payload["key"], c.second);
+    }
+}
+
+// Escape disambiguation (DS:EVT-031): under the VirtualClock.
+TEST_F(NormFixture, LoneEscResolvesAfterEscDelay) {
+    EXPECT_TRUE(feed("\x1b").empty()); // within the 25 ms window: held
+    clock.advance_ms(24);
+    EXPECT_TRUE(norm.poll_timeouts().events.empty());
+    clock.advance_ms(1); // t = 25 ms
+    const auto evs = norm.poll_timeouts().events;
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].payload["key"], "Esc");
+}
+
+TEST_F(NormFixture, AltChordVsEscThenKey) {
+    // Alt+X: ESC followed by 'x' inside the window.
+    auto evs = feed("\x1bx");
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].payload["key"], "Alt+X");
+    EXPECT_EQ(evs[0].modifiers, (std::vector<std::string>{"alt"}));
+
+    // ESC, window elapses, then 'x': Esc key, then text.
+    EXPECT_TRUE(feed("\x1b").empty());
+    clock.advance_ms(30);
+    evs = norm.poll_timeouts().events;
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].payload["key"], "Esc");
+    evs = feed("x");
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].type, "input.text");
+    EXPECT_EQ(evs[0].payload["text"], "x");
+}
+
+TEST_F(NormFixture, AltShiftLetter) {
+    const auto evs = feed("\x1b"
+                          "X");
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].payload["key"], "Alt+Shift+X");
+}
+
+TEST_F(NormFixture, BracketedPaste) {
+    auto evs = feed("\x1b[200~hello ");
+    EXPECT_TRUE(evs.empty()); // until the terminator
+    evs = feed("world\x1b[201~");
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].type, "input.paste");
+    EXPECT_EQ(evs[0].payload["text"], "hello world");
+    EXPECT_EQ(evs[0].payload["size"], 11);
+    EXPECT_EQ(evs[0].payload["truncated"], false);
+}
+
+TEST_F(NormFixture, BracketedPasteCapTruncates) {
+    // A tiny cap for the test (production default is 1 MiB, §5.6.5).
+    NormalizerConfig tiny;
+    tiny.paste_cap_bytes = 4;
+    InputNormalizer small(clock, emitter, tiny);
+    auto all = small.feed("\x1b[200~abcdefgh\x1b[201~").events;
+    // The paste event: payload capped at 4 bytes, truncated flagged.
+    ASSERT_EQ(all.size(), 1u);
+    EXPECT_EQ(all[0].type, "input.paste");
+    EXPECT_EQ(all[0].payload["text"], "abcd");
+    EXPECT_EQ(all[0].payload["size"], 8); // received before capping
+    EXPECT_EQ(all[0].payload["truncated"], true);
+}
+
+TEST_F(NormFixture, SgrMouse) {
+    // SGR 1006: press left at (1-based) col 5 row 3.
+    auto evs = feed("\x1b[<0;5;3M");
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].type, "input.mouse.pressed");
+    EXPECT_EQ(evs[0].payload["button"], "left");
+    EXPECT_EQ(evs[0].payload["x"], 4);
+    EXPECT_EQ(evs[0].payload["y"], 2);
+
+    evs = feed("\x1b[<0;5;3m"); // release
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].type, "input.mouse.released");
+
+    evs = feed("\x1b[<64;1;1M"); // wheel up
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].type, "input.mouse.wheel");
+    EXPECT_EQ(evs[0].payload["delta_y"], 1);
+
+    evs = feed("\x1b[<16;2;2M"); // ctrl+left press
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].modifiers, (std::vector<std::string>{"ctrl"}));
+}
+
+TEST_F(NormFixture, MouseMotionCoalesces) {
+    const auto evs = feed("\x1b[<35;1;1M\x1b[<35;2;1M\x1b[<35;3;1M");
+    ASSERT_EQ(evs.size(), 1u); // coalesced to the latest position
+    EXPECT_EQ(evs[0].type, "input.mouse.moved");
+    EXPECT_EQ(evs[0].payload["x"], 2);
+}
+
+TEST_F(NormFixture, X10MouseFallback) {
+    // ESC [ M cb cx cy, bytes offset by 32: button 0 (left), col 10, row 4.
+    std::string bytes = "\x1b[M";
+    bytes += static_cast<char>(32 + 0);
+    bytes += static_cast<char>(32 + 10);
+    bytes += static_cast<char>(32 + 4);
+    const auto evs = feed(bytes);
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].type, "input.mouse.pressed");
+    EXPECT_EQ(evs[0].payload["button"], "left");
+    EXPECT_EQ(evs[0].payload["x"], 9);
+    EXPECT_EQ(evs[0].payload["y"], 3);
+}
+
+TEST_F(NormFixture, EofRequestsShutdownAndFlushes) {
+    EXPECT_TRUE(feed("\x1b").empty()); // held ESC
+    const NormalizeResult r = norm.end_of_input();
+    EXPECT_TRUE(r.shutdown_requested); // §5.6.5 → file 03 §4.3.3
+    ASSERT_EQ(r.events.size(), 1u);    // the held ESC resolves to Esc
+    EXPECT_EQ(r.events[0].payload["key"], "Esc");
+}
+
+TEST_F(NormFixture, HeldSequenceTimesOutToEscPlusText) {
+    // Incomplete CSI held past the window: Esc, then the rest as text.
+    EXPECT_TRUE(feed("\x1b[1").empty());
+    clock.advance_ms(30);
+    const auto evs = norm.poll_timeouts().events;
+    ASSERT_EQ(evs.size(), 3u);
+    EXPECT_EQ(evs[0].payload["key"], "Esc");
+    EXPECT_EQ(evs[1].payload["text"], "[");
+    EXPECT_EQ(evs[2].payload["text"], "1");
+}
+
+} // namespace
+} // namespace avui::input::test

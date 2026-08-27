@@ -5,7 +5,8 @@ update it before committing: current state, decisions made, known gaps, next
 steps. Last updated: 2026-08-26 (M0 complete, M1a rendering primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
-M2c layout engine + core container policies done).
+M2c layout engine + core container policies done; M2d focus/input/events/
+commands + pipeline wiring done — **M2 COMPLETE**; M3 is current).
 
 ## 1. What AVUI is
 
@@ -569,7 +570,132 @@ Remaining for M2d: FocusManager + modal FSM (§5.6.1/2), input normalization,
 commands + keymaps, event routing consuming `compile_combined`, and pipeline
 wiring of the LayoutEngine into measure/arrange (stages 3/4), the style
 stage (stage 2, AVUI-STY-003), overlay stack, and focus-aware cursor
-resolution.
+resolution. → **all landed in M2d below** except the overlay stack
+(AVUI-REN-013) and focus-aware cursor resolution (AVUI-REN-014), which ride
+with the M3 widget tree.
+
+### M2d — focus, input, events, commands + pipeline wiring (COMPLETE, 389/389 tests green)
+
+Per docs/specs/04-rendering-layout-input.md §5.6 (AVUI-FOC-001…008,
+AVUI-EVT-001…013, AVUI-CMD-001…004). New namespaces `avui::events`,
+`avui::focus`, `avui::input`, `avui::commands`:
+
+- `events/node.{hpp,cpp}` — the single abstract tree node for focus,
+  routing, and hit testing (the M2d stand-in the M3 Widget implements once,
+  alongside TaggableNode/LayoutNode): orthogonal state-dimension projections
+  (mounted/visibility/enablement/availability), focusable + tab_index,
+  frame_rect, PointerPolicy {Auto, None, ChildrenOnly}, clips_children,
+  address(), activation_command(). Free helpers chain_to/effectively_visible/
+  within_subtree/preorder/hit_test (roots base-first, topmost overlay LAST;
+  children last-first; zero-sized never hit, AVUI-DOM-003). A destroy-
+  listener hook (~Node notifies; listeners compare pointers, never
+  dereference) backs AVUI-FOC-004 dangling-focus protection and AVUI-EVT-011
+  capture-revoked-on-unmount. Accessors are named parent_node()/child_node()
+  because TaggableNode's parent()/child() differ only in return type — a
+  single class cannot implement both spellings.
+- `focus/focus_manager.{hpp,cpp}` — the central FocusManager (FOC-001):
+  eligibility 6-tuple (FOC-002), deterministic traversal tab_index-ascending
+  then preorder with Tab/Shift-Tab wrap and optional spatial navigation
+  (FOC-003/008), relocation next→previous→default/root→first-eligible→none+
+  diagnostic (FOC-004), scope stack with per-scope history (FOC-005; the
+  inactive scope's `focused` member IS its history), the ordered sequence
+  focus.request (cancellable via delivery returning false) → focus.out →
+  focus.within → focus.in (FOC-006), the modal trap FSM
+  UNTRAPPED/TRAPPING/TRAPPED/RESTORING with violation counting, empty-modal
+  unwind + focus.trap.empty, outside-press Reject/Dismiss policies, atomic
+  suspend/restore of the whole stack for view switches, and an oscillation
+  bound via Config::max_depth=16 (D01:FOC-010). Destroyed focused widgets
+  are pointer-cleared automatically via the node destroy listener;
+  reevaluate() relocates from the null anchor.
+- `input/keys.{hpp,cpp}` — KeyChord with canonical spellings (modifier
+  order Ctrl,Alt,Shift,Meta; letters uppercase; F1–F24) + parse_key_chord
+  (trailing-+ handled: "Ctrl++").
+- `input/normalizer.{hpp,cpp}` — the byte-stream decoder (EVT-004/005,
+  Schema 5.3): Clock-injected 25 ms ESCDELAY (pending buffer; feed()
+  resolves a held sequence once elapsed ≥ delay; poll_timeouts();
+  end_of_input() → shutdown_requested), CSI/SS3 function keys with modifier
+  params, X10 + SGR-1006 mouse, bracketed paste with a 1 MiB cap (truncated
+  flag), mouse-motion coalescing within one feed, one input.text event per
+  grapheme cluster via text::graphemes.
+- `commands/commands.{hpp,cpp}` — CommandRegistry (CMD-001…004): metadata
+  registry + ArgSchema validation (unknown args rejected), HandlerTier
+  {Application, ViewScope, WidgetLocal} first-enabled-wins precedence,
+  is_enabled never executes (CMD-002), Pending + complete()/cancel() by
+  correlation id, command.invoked/completed/failed/cancelled events with
+  trace_id propagation (auto "cmd-N" when empty).
+- `commands/keymap.{hpp,cpp}` — the six Table 5.10 layers (CMD-003);
+  effective() walks high→low with scope matching (the Widget layer matches
+  the focused chain including ancestors) and when-predicates (false ⇒
+  neither fires nor shadows); reserved emergency bindings Ctrl+Q/F10 →
+  app.quit and Ctrl+\ → app.diagnostics_dump are unshadowable (EVT-009;
+  add_binding rejects them silently); a same chord+layer+scope duplicate is
+  a KeymapConflict configuration error naming both provenances (CMD-004).
+- `events/router.{hpp,cpp}` — capture → target → bubble routing (EVT-006)
+  with handled/default-prevented/stop-propagation semantics, handler
+  exceptions → widget.error event + diagnostic, never propagate (EVT-007),
+  dispatch depth cap 16 with drop+log-once-per-cycle (EVT-008), emergency
+  bindings fire before any widget handler (EVT-009), hit testing + pointer
+  capture with eligibility revocation (cancel event) and exactly-once
+  activation when press target == release target (EVT-010/011),
+  keyboard/pointer activation convergence on the same semantic command
+  (EVT-012), and input.key.unhandled when nothing claims a key.
+- `events/channels.{hpp,cpp}` — ChannelHub pub/sub (EVT-013, TAG-012):
+  lifecycle-scoped subscriptions via Scope::on_cleanup, combined
+  `event-pattern @ tag-query` selectors through tags::compile_combined;
+  keyboard-matching patterns (Any, exact input.key.*, globs input /
+  input.key) are rejected with a "channel.keyboard" diagnostic and
+  input.key.* is refused at publish (D01:EVT-022).
+- Pipeline wiring (render/pipeline.{hpp,cpp}): Paintable gained defaulted
+  taggable_node()/layout_node() dual-interface hooks (M3 Widget implements
+  all interfaces directly and the hooks disappear); set_style_engine runs
+  stage-2 resolution over mounted taggable duals with invalidate_tree on
+  structural changes (AVUI-STY-003); set_layout_root runs LayoutEngine::run
+  for stages 3/4 instead of the legacy per-node full-viewport
+  measure/arrange (AVUI-LAY-009), applying oscillation-fallback geometry
+  recursively — the caller must set LayoutEngine Config::min_size=nullopt
+  because the pipeline owns the too-small gate; FrameMetrics gained
+  layout_passes/layout_oscillated.
+- Tests: cpp/tests/{input,focus,commands,events}/ + test_pipeline_wiring.cpp
+  (73 unit tests) and the golden E2E golden/test_golden_m2d.cpp (2
+  scenarios: keyboard Tab traversal + Enter activation; SGR-1006 mouse
+  click activation convergence — the goldens m2d_focus_activation /
+  m2d_mouse_activation.jsonl show the non-color focus indication (brackets,
+  AVUI-FOC-007) and theme-resolved styles in the committed cells).
+
+M2d interpretation decisions (recorded by the implementing agent):
+- PointerPolicy: None = the whole subtree is pointer-transparent;
+  ChildrenOnly = the widget itself is never hit but its children are (the
+  spec names the three policies without defining the none/children-only
+  subtree split).
+- The relocation anchor is the PREORDER position of the lost widget;
+  tab_index reordering does not change the anchor (FOC-004).
+- A cancelled focus.request leaves focus unchanged and emits only the
+  vetoed request event — no out/in traffic.
+- Dangling-focus/capture safety is automatic via events::Node destroy
+  listeners (FocusManager watches every ScopeState::focused, Router watches
+  capture_/press_target_; dead nodes are pointer-compared only). A dying
+  capturer is cleared silently — no cancel event can be delivered to it.
+- Key decoding: 0x00 → Ctrl+Space, 0x08 → Ctrl+H (Backspace is 0x7F only),
+  0x0A/0x0D → Enter; F13–F24 use the rxvt tilde codes CSI 25/26/28/29/31–38~.
+- Bracketed-paste payload size counts bytes received; excess is truncated +
+  flagged, never unbounded (P-7).
+- input.text events are per grapheme cluster of each feed; a combining mark
+  split across feeds starts a new cluster (documented caveat; the M3 input
+  pump feeds complete reads).
+- Nested Config structs with NSDMI members cannot be a defaulted `= {}`
+  argument in-class under GCC; FocusManager/Router use a two-constructor
+  pattern instead.
+- gtest fixtures must be uniquely named per translation unit (a shared
+  `Fixture` class name collides at link time); M2d uses NormFixture /
+  FocusFixture / ModalFixture / CommandsFixture / KeymapFixture /
+  RouterFixture / ChannelsFixture / WiringFixture.
+- scripts/format-check.sh is still broken repo-wide (known pre-existing
+  issue: no pinned .clang-format; clang-format 14 defaults ≠ repo style).
+  M2d files were formatted with an explicit repo-approximating style:
+  `{BasedOnStyle: LLVM, IndentWidth: 4, ContinuationIndentWidth: 4,
+  PointerAlignment: Left, PackConstructorInitializers: NextLine,
+  AllowShortCaseLabelsOnASingleLine: true}` — do NOT run bare
+  `clang-format -i` (its 2-space LLVM default mangles the repo style).
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -579,13 +705,16 @@ resolution.
   (`avui.event/v1`), golden-test harness (M1a/M1b), Unicode text engine
   (UAX #29/#11, bundled 15.1.0 tables, M1c). The `test` provider rolls into
   M3 (providers).
-- **M2** (current): core containers (stack/dock/overlay/scroll), FocusManager
-  + modal trapping, input normalization, command system + keymaps, tag
-  predicate core + tag index (**M2a DONE**), style/theme engine
-  (**M2b DONE**), layout engine + core container policies (**M2c DONE**).
-- **M3**: 8 baseline widgets (label, button, text-input, text-area, text-view,
-  progress-bar, list-view, table) + virtualization, providers + command
-  execution + parsers + backpressure, models, bindings/transforms.
+- **M2** (COMPLETE): core containers (stack/dock/overlay/scroll), tag
+  predicate core + tag index (M2a), style/theme engine (M2b), layout engine
+  + core container policies (M2c), FocusManager + modal trapping, input
+  normalization, command system + keymaps, event routing, pub/sub channels,
+  and pipeline wiring of the style/layout engines (M2d).
+- **M3** (current): 8 baseline widgets (label, button, text-input, text-area,
+  text-view, progress-bar, list-view, table) + virtualization, providers +
+  command execution + parsers + backpressure, models, bindings/transforms.
+  Inherits the M2d hooks: overlay stack (AVUI-REN-013), focus-aware cursor
+  resolution (AVUI-REN-014), content-rect clip chains (AVUI-REN-004).
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
   CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
   real backends (Python curses; C++ ANSI/VT; Windows tiered).

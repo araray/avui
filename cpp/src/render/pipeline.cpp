@@ -3,7 +3,9 @@
 
 #include <stdexcept>
 
+#include <avui/layout/engine.hpp>
 #include <avui/layout/fallback.hpp>
+#include <avui/style/engine.hpp>
 
 namespace avui::render {
 namespace {
@@ -11,14 +13,31 @@ namespace {
 // Millisecond stopwatch over the pipeline's Clock (VirtualClock-friendly:
 // a clock that does not advance reports 0 ms per stage).
 class StageTimer {
-public:
-    explicit StageTimer(const Clock& clock) : clock_(clock), start_(clock.now_ms()) {}
+  public:
+    explicit StageTimer(const Clock& clock)
+        : clock_(clock), start_(clock.now_ms()) {}
     std::int64_t elapsed_ms() const { return clock_.now_ms() - start_; }
 
-private:
+  private:
     const Clock& clock_;
     std::int64_t start_;
 };
+
+// Apply the AVUI-LAY-009 data-level fallback geometry to the tree (the
+// engine retains the last stable snapshot; the pipeline presents it).
+void apply_fallback_geometry(layout::LayoutNode& node,
+                             layout::LayoutContext& ctx,
+                             const std::map<std::string, Rect>& geometry) {
+    const auto it = geometry.find(std::string(node.id()));
+    if (it != geometry.end()) {
+        node.arrange(ctx, it->second);
+    }
+    for (std::size_t i = 0; i < node.child_count(); ++i) {
+        if (layout::LayoutNode* child = node.child(i)) {
+            apply_fallback_geometry(*child, ctx, geometry);
+        }
+    }
+}
 
 } // namespace
 
@@ -40,7 +59,8 @@ FramePipeline::FramePipeline(backend::Backend& backend, Clock& clock,
 
 void FramePipeline::mount(std::string id, std::unique_ptr<Paintable> node) {
     if (node == nullptr) {
-        throw std::invalid_argument("avui::render::FramePipeline::mount: null node");
+        throw std::invalid_argument(
+            "avui::render::FramePipeline::mount: null node");
     }
     pending_mounts_.emplace_back(std::move(id), std::move(node));
 }
@@ -64,7 +84,8 @@ bool FramePipeline::unmount(const std::string& id) {
 std::optional<FrameMetrics> FramePipeline::render_frame() {
     // Idle = zero work (AVUI-REN-008): no damage and no queued structural
     // mutation means no frame, and the backend is never touched.
-    const bool structural = !pending_mounts_.empty() || !pending_unmounts_.empty();
+    const bool structural =
+        !pending_mounts_.empty() || !pending_unmounts_.empty();
     if (pending_damage_.empty() && !structural &&
         backend_.size() == viewport_) {
         return std::nullopt;
@@ -86,7 +107,8 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     // --- Stage 1: invalidation collection (§5.2.5, AVUI-REN-007) ---
     StageTimer timer(clock_);
     // Structural mutations apply at the frame boundary (AVUI-REN-009).
-    const bool structural = !pending_mounts_.empty() || !pending_unmounts_.empty();
+    const bool structural =
+        !pending_mounts_.empty() || !pending_unmounts_.empty();
     for (auto& m : pending_mounts_) {
         nodes_.push_back(std::move(m));
     }
@@ -105,12 +127,13 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     // size fields (the backend already did), bump the geometry epoch, and
     // promote full-frame damage.
     const Size backend_size = backend_.size();
-    if (backend_size != viewport_) {
+    const bool size_changed = backend_size != viewport_;
+    if (size_changed) {
         viewport_ = backend_size;
         ++epoch_;
         pending_damage_ = DamageSet(viewport_);
         pending_damage_.promote_full(); // epoch bump forces full damage
-        committed_.reset(); // size mismatch: no valid diff base
+        committed_.reset();             // size mismatch: no valid diff base
     }
     if (structural) {
         pending_damage_.promote_full();
@@ -128,35 +151,66 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     // centered too-small message is committed instead. Input routing and
     // shutdown are unaffected (the pipeline owns neither); recovery after a
     // resize passes through the AVUI-BCK-011 full-frame path above.
-    const bool too_small =
-        config_.min_size.has_value() &&
-        layout::below_min_size(viewport_, *config_.min_size);
+    bool too_small = config_.min_size.has_value() &&
+                     layout::below_min_size(viewport_, *config_.min_size);
     metrics.too_small = too_small;
 
-    // --- Stage 2: style resolution ---
-    // TODO(AVUI-STY-003, M2): cascade + theme resolution for nodes whose
-    // style inputs changed. Hook point only in M1b.
-    metrics.stages.style_ms = timer.elapsed_ms() - metrics.stages.invalidation_ms;
-
-    // --- Stage 3: measure (bottom-up) ---
-    const std::int64_t measure_start = timer.elapsed_ms();
-    if (!too_small) {
+    // --- Stage 2: style resolution (AVUI-STY-003) ---
+    // M2d wiring: when a StyleEngine is attached, every mounted node with a
+    // taggable dual is (re)resolved under the engine's cache; structural
+    // mutations invalidate the tree (ancestor chains changed, AVUI-STA-006).
+    if (style_engine_ != nullptr) {
+        if (structural) {
+            style_engine_->invalidate_tree();
+        }
         for (const auto& node : nodes_) {
-            (void)node.second->measure(viewport_);
+            if (tags::TaggableNode* taggable = node.second->taggable_node()) {
+                (void)style_engine_->resolve(*taggable);
+            }
         }
     }
-    metrics.stages.measure_ms = timer.elapsed_ms() - measure_start;
+    metrics.stages.style_ms =
+        timer.elapsed_ms() - metrics.stages.invalidation_ms;
 
-    // --- Stage 4: arrange (top-down) ---
-    // M1b: every node receives the full viewport; integer track
-    // distribution (§5.4.3) is M2c (avui/layout).
+    // --- Stage 3: measure (bottom-up) + Stage 4: arrange (top-down) ---
+    // M2d wiring: with a layout root attached, both stages run through the
+    // LayoutEngine settle loop (AVUI-LAY-009); otherwise the legacy per-node
+    // full-viewport measure/arrange of M1b applies.
+    const std::int64_t measure_start = timer.elapsed_ms();
+    bool layout_too_small = false;
+    if (!too_small && layout_engine_ != nullptr && layout_root_ != nullptr) {
+        layout::LayoutContext ctx;
+        ctx.epoch = epoch_;
+        ctx.cause = !layout_ran_once_ ? layout::InvalidationCause::Initial
+                    : size_changed    ? layout::InvalidationCause::Resize
+                    : structural      ? layout::InvalidationCause::Mount
+                                 : layout::InvalidationCause::ContentChange;
+        const layout::LayoutResult result =
+            layout_engine_->run(ctx, *layout_root_, viewport_);
+        layout_ran_once_ = true;
+        metrics.layout_passes = result.passes;
+        metrics.layout_oscillated = result.oscillated;
+        if (result.oscillated) {
+            // Present the deterministic fallback geometry (AVUI-LAY-009).
+            apply_fallback_geometry(*layout_root_, ctx, result.geometry);
+        }
+        layout_too_small = result.too_small;
+    }
+    metrics.stages.measure_ms = timer.elapsed_ms() - measure_start;
     const std::int64_t arrange_start = timer.elapsed_ms();
-    if (!too_small) {
+    if (!too_small && layout_engine_ == nullptr) {
         for (const auto& node : nodes_) {
+            (void)node.second->measure(viewport_);
             node.second->arrange(Rect{0, 0, viewport_.width, viewport_.height});
         }
     }
     metrics.stages.arrange_ms = timer.elapsed_ms() - arrange_start;
+    // The engine's gate should be disabled when the pipeline gate is used
+    // (set_layout_root contract); honor either signal.
+    if (layout_too_small && !too_small) {
+        too_small = true;
+        metrics.too_small = true;
+    }
 
     // --- Stage 5: paint ---
     const std::int64_t paint_start = timer.elapsed_ms();
@@ -179,7 +233,8 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
         for (const auto& node : nodes_) {
             // Bounded painter clipped to the terminal bounds (AVUI-REN-004);
             // the content-rect/ancestor clip chain is TODO(AVUI-REN-004, M2).
-            Painter painter(next, Rect{0, 0, viewport_.width, viewport_.height});
+            Painter painter(next,
+                            Rect{0, 0, viewport_.width, viewport_.height});
             node.second->paint(painter);
             metrics.painter_dropped += painter.dropped_writes();
         }

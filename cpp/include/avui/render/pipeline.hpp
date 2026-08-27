@@ -34,6 +34,17 @@
 #include <avui/render/display_list.hpp>
 #include <avui/runtime/scheduler.hpp>
 
+namespace avui::tags {
+class TaggableNode;
+}
+namespace avui::layout {
+class LayoutNode;
+class LayoutEngine;
+} // namespace avui::layout
+namespace avui::style {
+class StyleEngine;
+} // namespace avui::style
+
 namespace avui::render {
 
 // Minimal paintable tree node — an M1b stand-in for the Widget contract
@@ -41,7 +52,7 @@ namespace avui::render {
 // idempotent (AVUI-REN-006); paint performs no backend I/O and no state
 // mutation (AVUI-REN-004).
 class Paintable {
-public:
+  public:
     virtual ~Paintable() = default;
 
     // Bottom-up intrinsic measurement under constraints (stage 3).
@@ -54,12 +65,26 @@ public:
     // (stage 5; the ancestor clip chain is TODO(AVUI-REN-004, M2)).
     virtual void paint(Painter& painter) const = 0;
 
+    // --- M2d pipeline wiring (style stage 2 / layout stages 3-4) ---
+    // Dual-interface hooks: a node that also implements tags::TaggableNode
+    // takes part in StyleEngine resolution (AVUI-STY-003); a tree rooted in
+    // a layout::LayoutNode is measured/arranged by the LayoutEngine
+    // (AVUI-LAY-009) instead of the legacy per-node viewport calls.
+    // Defaults keep M1b-only Paintables valid. The M3 Widget implements
+    // all three directly and these hooks disappear (TODO, M3).
+    virtual tags::TaggableNode* taggable_node() { return nullptr; }
+    virtual layout::LayoutNode* layout_node() { return nullptr; }
+
     // Stage-7 requests (§5.2.8). M1b resolution: the first mounted node's
     // non-null request wins. TODO(AVUI-REN-014, M2): only the focused
     // widget's request, ignored when obscured by a higher overlay, via the
     // FocusManager.
-    virtual std::optional<Cursor> cursor_request() const { return std::nullopt; }
-    virtual std::optional<std::string> title_request() const { return std::nullopt; }
+    virtual std::optional<Cursor> cursor_request() const {
+        return std::nullopt;
+    }
+    virtual std::optional<std::string> title_request() const {
+        return std::nullopt;
+    }
 };
 
 struct PipelineConfig {
@@ -100,7 +125,7 @@ struct FrameMetrics {
     StageTimings stages;
     std::size_t damage_rects = 0;
     std::int64_t damaged_area = 0;
-    std::uint64_t cells_written = 0;  // cells emitted to the backend
+    std::uint64_t cells_written = 0;   // cells emitted to the backend
     std::uint64_t painter_dropped = 0; // out-of-clip writes (AVUI-REN-004)
     std::size_t diff_runs = 0;
     std::size_t diff_moves = 0;
@@ -108,10 +133,14 @@ struct FrameMetrics {
     // True when the frame carried the too-small fallback message instead of
     // normal painting (§5.4.4, AVUI-LAY-007; gated on PipelineConfig).
     bool too_small = false;
+    // Layout settle-loop observability (AVUI-LAY-009/010) when a layout root
+    // is wired; zero/false for the legacy per-node path.
+    std::uint32_t layout_passes = 0;
+    bool layout_oscillated = false;
 };
 
 class FramePipeline {
-public:
+  public:
     FramePipeline(backend::Backend& backend, Clock& clock,
                   PipelineConfig config = {});
 
@@ -149,14 +178,38 @@ public:
         frame_observer_ = std::move(observer);
     }
 
-    const std::optional<FrameMetrics>& last_metrics() const { return last_metrics_; }
+    // --- M2d engine wiring (minimal; the real Widget contract lands in M3) ---
+
+    // Style stage 2 (AVUI-STY-003): when set, every mounted Paintable with a
+    // taggable_node() dual is resolved through the engine each frame (the
+    // engine's cache makes unchanged nodes cheap); structural mutations
+    // trigger invalidate_tree(). Nodes pull their resolved style in paint().
+    void set_style_engine(style::StyleEngine* engine) {
+        style_engine_ = engine;
+    }
+
+    // Layout stages 3/4 (AVUI-LAY-009): when set, measure/arrange run
+    // through the LayoutEngine settle loop over `root` (whose nodes are the
+    // layout_node() duals of the mounted Paintables) instead of the legacy
+    // per-node full-viewport measure/arrange. The engine's own min_size gate
+    // should be disabled (Config::min_size = std::nullopt) — the pipeline's
+    // PipelineConfig::min_size owns the too-small fallback presentation.
+    void set_layout_root(layout::LayoutNode* root,
+                         layout::LayoutEngine* engine) {
+        layout_root_ = root;
+        layout_engine_ = engine;
+    }
+
+    const std::optional<FrameMetrics>& last_metrics() const {
+        return last_metrics_;
+    }
     std::uint64_t epoch() const { return epoch_; }
     std::uint64_t frames_committed() const { return frames_committed_; }
     // Damage accumulated since the last frame (test/introspection hook).
     const DamageSet& pending_damage() const { return pending_damage_; }
     Size viewport() const { return viewport_; }
 
-private:
+  private:
     std::optional<FrameMetrics> run_pipeline();
 
     backend::Backend& backend_;
@@ -172,11 +225,18 @@ private:
     // Mount order is paint order (base view; the overlay stack of §5.2.8 is
     // TODO(AVUI-REN-013, M2)).
     std::vector<std::pair<std::string, std::unique_ptr<Paintable>>> nodes_;
-    std::vector<std::pair<std::string, std::unique_ptr<Paintable>>> pending_mounts_;
+    std::vector<std::pair<std::string, std::unique_ptr<Paintable>>>
+        pending_mounts_;
     std::vector<std::string> pending_unmounts_;
 
-    std::optional<Canvas> committed_; // diff base; advances only on a
-                                      // successful commit (AVUI-REN-012)
+    // M2d wiring (see set_style_engine/set_layout_root).
+    style::StyleEngine* style_engine_ = nullptr;
+    layout::LayoutNode* layout_root_ = nullptr;
+    layout::LayoutEngine* layout_engine_ = nullptr;
+    bool layout_ran_once_ = false;
+
+    std::optional<Canvas> committed_;  // diff base; advances only on a
+                                       // successful commit (AVUI-REN-012)
     std::int64_t last_commit_ms_ = -1; // -1: no frame committed yet
     std::uint64_t frames_committed_ = 0;
     std::optional<FrameMetrics> last_metrics_;
