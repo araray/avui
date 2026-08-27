@@ -1264,3 +1264,19 @@ M3d interpretation decisions (recorded by the implementing agent):
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.
+
+## 8. Incident log (2026-08-27)
+
+Four coder subagent runs died mid-flight for environmental reasons (billing
+quota 403 ×2, 2h timeout ×1, session closed ×1). M2a/M3b/M3c were resumed and
+completed fine. The M3e run (baseline widgets) died unrecoverably, leaving
+PARTIAL uncommitted files in the tree: `cpp/include/avui/widgets/{containers,
+text_util,virtualization}.hpp`, `cpp/src/widgets/virtualization.cpp`, plus
+small uncommitted edits to `render/canvas.{hpp,cpp}` and
+`widget/widget.{hpp,cpp}`. These are NOT wired into CMake, have no tests, and
+are unvetted — the next M3e agent must review them first: salvage what is
+sound, rewrite what is not, then wire into the build. The tree builds and all
+646 tests pass with these files present-but-unwired.
+
+Efficiency lesson: milestone chunks are now split smaller (M3e runs as two
+agents) so an infra death strands less work.
