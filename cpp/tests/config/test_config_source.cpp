@@ -209,6 +209,17 @@ TEST(ConfigSource, SourceBoundsFailAsContentDiagnostics) {
     EXPECT_NE(diagnostic(too_many, "AVC-SOURCE-LIMIT"), nullptr);
 }
 
+TEST(ConfigSource, InvalidUtf8IsRejectedBeforeYamlConversion) {
+    std::string bytes = "schema: avui.app/v1\nx-value: ";
+    bytes.push_back(static_cast<char>(0xC0));
+    bytes.push_back(static_cast<char>(0xAF));
+    const SourceResult result = parse_app_source(bytes, "invalid-utf8.yaml");
+    EXPECT_FALSE(result.ok());
+    ASSERT_NE(diagnostic(result, "AVC-SYNTAX"), nullptr);
+    EXPECT_NE(diagnostic(result, "AVC-SYNTAX")->message.find("UTF-8"),
+              std::string::npos);
+}
+
 TEST(ConfigSource, FileIoFaultsAreSeparatedFromContentFailures) {
     const std::filesystem::path missing =
         std::filesystem::temp_directory_path() /
@@ -229,6 +240,9 @@ x-paths: {"a/b~c": value}
     ASSERT_TRUE(result.ok());
     EXPECT_EQ(result.document->location_for("/x-paths/a~1b~0c").file,
               "paths.yaml");
+    EXPECT_EQ(
+        result.document->location_for("/x-paths/a~1b~0c/generated-child"),
+        result.document->location_for("/x-paths/a~1b~0c"));
 }
 
 } // namespace

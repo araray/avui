@@ -16,6 +16,8 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <avui/text/utf8.hpp>
+
 namespace avui::config {
 namespace {
 
@@ -200,7 +202,7 @@ struct Converter {
         diagnostics.push_back(
             Diagnostic{std::move(code), DiagnosticSeverity::Error,
                        std::move(message), location(source_name, node.Mark()),
-                       std::move(path), std::move(suggestion)});
+                       std::move(path), std::move(suggestion), {}});
     }
 
     nlohmann::json scalar(const YAML::Node& node, const std::string& path) {
@@ -368,7 +370,7 @@ void check_schema(SourceResult& result) {
             "required key 'schema' is missing; AVUI does not infer document "
             "versions",
             result.document->location_for(""), "",
-            std::string("use a mapping with schema: avui.app/v1")});
+            std::string("use a mapping with schema: avui.app/v1"), {}});
         return;
     }
     const auto schema = result.document->value.find("schema");
@@ -378,7 +380,7 @@ void check_schema(SourceResult& result) {
             "required key 'schema' is missing; AVUI does not infer document "
             "versions",
             result.document->location_for(""), "",
-            std::string("add schema: avui.app/v1")});
+            std::string("add schema: avui.app/v1"), {}});
         return;
     }
     if (!schema->is_string() || schema->get<std::string>() != kAppSchema) {
@@ -386,7 +388,7 @@ void check_schema(SourceResult& result) {
             std::string(kSchemaUnknownCode), DiagnosticSeverity::Error,
             "schema must equal the exact identifier 'avui.app/v1'",
             result.document->location_for("/schema"), "/schema",
-            std::string("replace with avui.app/v1")});
+            std::string("replace with avui.app/v1"), {}});
     }
 }
 
@@ -417,17 +419,46 @@ nlohmann::json Diagnostic::to_json() const {
     };
     out["suggestion"] = suggestion.has_value() ? nlohmann::json(*suggestion)
                                                : nlohmann::json(nullptr);
+    out["import_chain"] = nlohmann::json::array();
+    for (const SourceLocation& site : import_chain) {
+        out["import_chain"].push_back(
+            {{"file", site.file}, {"line", site.line}, {"column", site.column}});
+    }
     return out;
 }
 
 SourceLocation
 SourceDocument::location_for(std::string_view object_path) const {
-    const auto found = provenance.find(std::string(object_path));
-    if (found != provenance.end()) {
-        return found->second;
+    std::string path(object_path);
+    while (true) {
+        const auto found = provenance.find(path);
+        if (found != provenance.end()) {
+            return found->second;
+        }
+        if (path.empty()) {
+            break;
+        }
+        const std::size_t separator = path.rfind('/');
+        path.resize(separator == std::string::npos ? 0 : separator);
     }
-    const auto root = provenance.find("");
-    return root != provenance.end() ? root->second : SourceLocation{};
+    return SourceLocation{};
+}
+
+std::vector<SourceLocation>
+SourceDocument::import_chain_for(std::string_view object_path) const {
+    std::string path(object_path);
+    while (true) {
+        const auto found = import_chains.find(path);
+        if (found != import_chains.end()) {
+            return found->second;
+        }
+        if (path.empty()) {
+            break;
+        }
+        const std::size_t separator = path.rfind('/');
+        path.resize(separator == std::string::npos ? 0 : separator);
+    }
+    return {};
 }
 
 bool SourceResult::has_errors() const noexcept {
@@ -446,7 +477,16 @@ SourceResult parse_app_source(std::string_view text, std::string source_name,
             std::string(kLimitCode), DiagnosticSeverity::Error,
             "source exceeds the configured byte ceiling of " +
                 std::to_string(limits.max_bytes),
-            SourceLocation{std::move(source_name), 1, 1}, "", std::nullopt});
+            SourceLocation{std::move(source_name), 1, 1}, "", std::nullopt,
+            {}});
+        return result;
+    }
+    if (!text::is_valid_utf8(text)) {
+        result.diagnostics.push_back(Diagnostic{
+            std::string(kSyntaxCode), DiagnosticSeverity::Error,
+            "configuration source is not valid UTF-8",
+            SourceLocation{std::move(source_name), 1, 1}, "", std::nullopt,
+            {}});
         return result;
     }
     try {
@@ -455,7 +495,7 @@ SourceResult parse_app_source(std::string_view text, std::string source_name,
             result.diagnostics.push_back(Diagnostic{
                 std::string(kSyntaxCode), DiagnosticSeverity::Error,
                 "an AVUI source must contain exactly one YAML/JSON document",
-                location(source_name, roots[1].Mark()), "", std::nullopt});
+                location(source_name, roots[1].Mark()), "", std::nullopt, {}});
             return result;
         }
         const YAML::Node root = roots.empty() ? YAML::Node{} : roots.front();
@@ -463,16 +503,19 @@ SourceResult parse_app_source(std::string_view text, std::string source_name,
         converter.source_name = source_name;
         converter.limits = limits;
         converter.document.value = converter.convert(root, "", 0);
+        converter.document.source_bytes = text.size();
+        converter.document.node_count = converter.node_count;
         result.document = std::move(converter.document);
         result.diagnostics = std::move(converter.diagnostics);
     } catch (const YAML::ParserException& error) {
         result.diagnostics.push_back(Diagnostic{
             std::string(kSyntaxCode), DiagnosticSeverity::Error, error.msg,
-            location(source_name, error.mark), "", std::nullopt});
+            location(source_name, error.mark), "", std::nullopt, {}});
     } catch (const YAML::Exception& error) {
         result.diagnostics.push_back(Diagnostic{
             std::string(kSyntaxCode), DiagnosticSeverity::Error, error.what(),
-            SourceLocation{std::move(source_name), 1, 1}, "", std::nullopt});
+            SourceLocation{std::move(source_name), 1, 1}, "", std::nullopt,
+            {}});
     }
     check_schema(result);
     return result;
@@ -486,7 +529,7 @@ SourceResult load_app_source(const std::string& path, SourceLimits limits) {
         result.diagnostics.push_back(
             Diagnostic{std::string(kIoCode), DiagnosticSeverity::Error,
                        "cannot open configuration source for reading",
-                       SourceLocation{path, 1, 1}, "", std::nullopt});
+                       SourceLocation{path, 1, 1}, "", std::nullopt, {}});
         return result;
     }
     std::string bytes;
@@ -504,7 +547,7 @@ SourceResult load_app_source(const std::string& path, SourceLimits limits) {
                 Diagnostic{std::string(kLimitCode), DiagnosticSeverity::Error,
                            "source exceeds the configured byte ceiling of " +
                                std::to_string(limits.max_bytes),
-                           SourceLocation{path, 1, 1}, "", std::nullopt});
+                           SourceLocation{path, 1, 1}, "", std::nullopt, {}});
             return result;
         }
     }
@@ -513,7 +556,7 @@ SourceResult load_app_source(const std::string& path, SourceLimits limits) {
         result.diagnostics.push_back(
             Diagnostic{std::string(kIoCode), DiagnosticSeverity::Error,
                        "failed while reading configuration source",
-                       SourceLocation{path, 1, 1}, "", std::nullopt});
+                       SourceLocation{path, 1, 1}, "", std::nullopt, {}});
         return result;
     }
     return parse_app_source(bytes, path, limits);

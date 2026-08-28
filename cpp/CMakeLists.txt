@@ -23,6 +23,7 @@ find_package(yaml-cpp 0.7 REQUIRED)
 add_library(avui_core
     src/core/address.cpp
     src/config/source.cpp
+    src/config/composition.cpp
     src/render/style.cpp
     src/render/canvas.cpp
     src/render/display_list.cpp

@@ -21,7 +21,9 @@ widget types are implemented; M3e-7 built-in registry/full-pipeline golden
 integration complete; M3e-8 overlay composition, cursor/title precedence, and
 composed-root hit testing complete — **M3 COMPLETE**; M4a-1 safe bounded YAML
 1.2/JSON source parsing, provenance, closed tags, and exact schema-ID
-validation complete — **M4 ACTIVE**).
+validation complete; M4a-2 bounded local include composition, aliasing, typed
+merge/`!append`, import chains, and typed explicit interpolation complete —
+**M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -1741,9 +1743,52 @@ M3e-6 implementation decisions:
   empty, and multi-document inputs are never inferred (AVUI-CFG-004). Eleven
   focused tests pin serialization parity, YAML 1.2 typing, tag hostility,
   duplicates, provenance escaping, bounds, diagnostics, and I/O separation.
-- Still open in M4: include/package composition (stage 3), interpolation
-  (stage 4), generated structural schema and stages 5-10, profile/trust/lint
-  artifacts, construction, the stable CLI command set, and real backends.
+- M4a-2 subsequently completed local-file composition and interpolation.
+  Package/lockfile composition remains staged with M5; generated structural
+  schema and stages 5-10, profile/trust/lint artifacts, construction, the
+  stable CLI command set, and real backends remain open in M4.
+
+### M4a-2 — Local include composition + interpolation (COMPLETE, 778/778 tests green; M4 ACTIVE)
+
+- `config/composition.{hpp,cpp}` implements the local/offline portion of Table
+  8.8 stages 3-4. `load_composed_app()` loads relative and `file:` imports
+  under explicit roots, detects cycles with the full canonical path and import
+  sites, preserves source provenance across expansion, and enforces independent
+  per-document parser bounds plus whole-graph defaults of depth 32, 100,000
+  nodes, and 16 MiB (AVUI-CFG-016/017/027). Absolute/root-escaping and network
+  sources are rejected; `pkg:` imports produce a stable diagnostic until the
+  manifest/lockfile resolver lands with config packages in M5.
+- Import aliases namespace provider/model/transform/command/view declarations,
+  widget and binding IDs, theme names, and matching closed-prefix references.
+  Mappings deep-merge, scalar values replace, sequences replace, and an overlay
+  sequence tagged `!append` concatenates at either an import or root overlay
+  boundary. Shape mismatches are accumulated diagnostics naming both source
+  locations (AVUI-CFG-018).
+- Stage 4 recognizes only `${env:}`, `${file:}`, `${arg:}`, `${cfg:}`, and
+  `${secret:}`. Whole-scalar substitutions preserve JSON type, embedded values
+  stringify deterministically, env/arg `:-` defaults are supported, and values
+  are never recursively interpolated. `${cfg:}` references resolve as a DAG
+  with the full object-path cycle reported. UTF-8 file reads are relative to
+  the node's originating document, confined to configured roots, and capped at
+  64 KiB by default (AVUI-CFG-019).
+- Secret expressions remain exact opaque references and are tracked by object
+  path, including through `${cfg:}` copies; no provider is invoked and no
+  secret value enters diagnostics or normalization data (AVUI-CFG-020).
+  Structured interpolation values receive complete inherited provenance so
+  later schema diagnostics can still identify their authoring expression.
+- `Diagnostic` JSON now includes `import_chain`; `SourceDocument` retains
+  import-chain, secret-path, byte, and node metadata and falls back to nearest
+  ancestor metadata for generated descendant paths. Source input is rejected
+  if it is not strict UTF-8 before yaml-cpp conversion.
+- Ten composition tests cover alias/reference rewriting, provenance, replace
+  and append overlays, mismatch locations, include cycles and bounds, closed
+  roots/sources, typed/nonrecursive interpolation, cfg cycles, origin-relative
+  files, secret preservation, and accumulated faults. Together with the 12
+  source tests, the warning-free full gate is 778/778 C++ + 1/1 Python green.
+- Next implementation target: generated `avui.app/v1` structural artifacts and
+  the stage 5 validator, followed by registry/reference/semantic/security/
+  construction-plan stages 6-10. The stable CLI should consume this single
+  pipeline rather than growing a second parser path.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -1763,9 +1808,9 @@ M3e-6 implementation decisions:
   transforms; all eight baseline widgets, core containers, virtualization,
   clip chains, 12 built-in factories, full-pipeline golden coverage, and the
   overlay stack with cursor/title/hit-test integration.
-- **M4** (current): M4a-1 safe YAML 1.2/JSON source parsing and exact schema-ID
-  validation done. Next: include/interpolation expansion, generated schema and
-  validation stages 5-10, trust/profile/lint artifacts, `avui` CLI
+- **M4** (current): M4a-1 source parsing/schema identification and M4a-2
+  local include composition/typed interpolation are done. Next: generated
+  schema and validation stages 5-10, trust/profile/lint artifacts, `avui` CLI
   (validate/inspect/explain-layout/doctor first, then run/record/replay), and
   real backends (Python curses; C++ ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config

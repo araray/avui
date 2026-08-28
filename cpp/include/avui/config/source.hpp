@@ -42,6 +42,8 @@ struct Diagnostic {
     // RFC 6901 JSON Pointer into the expanded document; empty means root.
     std::string object_path;
     std::optional<std::string> suggestion;
+    // Import sites from the root document to the file containing `location`.
+    std::vector<SourceLocation> import_chain;
 
     nlohmann::json to_json() const;
 };
@@ -59,11 +61,18 @@ struct SourceDocument {
     // Provenance is indexed by RFC 6901 JSON Pointer. Every converted node,
     // including the root at "", has an entry.
     std::map<std::string, SourceLocation> provenance;
+    std::map<std::string, std::vector<SourceLocation>> import_chains;
     // Paths of sequences explicitly tagged !append. The tag is composition
     // metadata and never leaks into the abstract JSON-compatible model.
     std::set<std::string> append_sequences;
+    // Whole or embedded ${secret:...} references discovered at stage 4.
+    std::set<std::string> secret_paths;
+    std::size_t source_bytes = 0;
+    std::size_t node_count = 0;
 
     SourceLocation location_for(std::string_view object_path) const;
+    std::vector<SourceLocation>
+    import_chain_for(std::string_view object_path) const;
 };
 
 struct SourceResult {
