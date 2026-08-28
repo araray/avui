@@ -225,6 +225,9 @@ class Widget : public tags::TaggableNode,
     // interfaces directly (the M1b stand-in contract, now satisfied).
     tags::TaggableNode* taggable_node() override { return this; }
     layout::LayoutNode* layout_node() override { return this; }
+    // A mounted root resolves the focused descendant's local request, so a
+    // nested editor can own the one effective terminal cursor (AVUI-REN-014).
+    std::optional<Cursor> cursor_request() const override;
 
     // --- paint (§6.1.1 item 7; AVUI-REN-004/005/006) ---
     // Paints self (on_paint) then children (paint_children); HIDDEN/COLLAPSED
@@ -325,6 +328,11 @@ class Widget : public tags::TaggableNode,
     virtual void on_arrange(layout::LayoutContext& ctx, Rect content);
     // The paint extension point; bounded Painter only (AVUI-REN-004).
     virtual void on_paint(Painter& painter) const;
+    // Focus-local cursor request. Editors return a viewport-clipped cursor;
+    // Widget::cursor_request ignores it unless this widget is focused.
+    virtual std::optional<Cursor> on_cursor_request() const {
+        return std::nullopt;
+    }
 
   protected:
     // Child painting (AVUI-REN-004): the default paints children with the

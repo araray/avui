@@ -49,6 +49,8 @@ class TransformRegistry;
 }
 namespace widgets {
 class ModalConfirmationService;
+class TextValidatorRegistry;
+class ClipboardService;
 }
 
 class WidgetTree {
@@ -77,6 +79,10 @@ class WidgetTree {
         // owns the visual Dialog/focus trap and resolves on the runtime queue;
         // declarative state contains only prompt text (AVUI-WID-014).
         widgets::ModalConfirmationService* confirmations = nullptr;
+        // Registered-only validation and platform clipboard seams used by
+        // text editors (file 05 §6.2.3).
+        widgets::TextValidatorRegistry* text_validators = nullptr;
+        widgets::ClipboardService* clipboard = nullptr;
         // Safe registered transforms used by value-formatting widgets such as
         // ProgressBar (AVUI-WID-016/AVUI-DAT-035).
         const data::TransformRegistry* transforms = nullptr;
@@ -89,6 +95,8 @@ class WidgetTree {
         const WidgetRegistry* registry = nullptr;
         // Widget event emission (Schema 5.3); null → emit_event drops.
         const EventEmitter* emitter = nullptr;
+        // Application-facing delivery for stamped widget semantic events.
+        std::function<void(const Event&)> widget_event_sink;
         // Widget scopes (file 03 §4.4.2) hang off this scope; when null the
         // tree's own view scope is the parent.
         Scope* parent_scope = nullptr;
@@ -115,6 +123,12 @@ class WidgetTree {
     events::Router* router() const { return config_.router; }
     widgets::ModalConfirmationService* confirmation_service() const {
         return config_.confirmations;
+    }
+    widgets::TextValidatorRegistry* text_validator_registry() const {
+        return config_.text_validators;
+    }
+    widgets::ClipboardService* clipboard_service() const {
+        return config_.clipboard;
     }
     const data::TransformRegistry* transform_registry() const {
         return config_.transforms;

@@ -65,6 +65,9 @@ struct ArgField {
     std::string name;
     ArgKind kind = ArgKind::Any;
     bool required = false;
+    // Sensitive arguments reach the selected handler unchanged, but their
+    // command.invoked projection is an explicit redaction marker.
+    bool sensitive = false;
 };
 
 // Validate `args` against the schema: unknown argument, missing required

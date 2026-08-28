@@ -74,6 +74,7 @@ GlyphSet GlyphSet::ascii() {
     g.busy_mark = "*";
     g.progress_fill = "#";
     g.progress_track = "-";
+    g.password_mask = "*";
     return g;
 }
 
@@ -94,6 +95,7 @@ GlyphSet GlyphSet::light() {
     g.busy_mark = "\xE2\x97\x8C";        // ◌
     g.progress_fill = "\xE2\x96\x88";    // █
     g.progress_track = "\xE2\x96\x91";   // ░
+    g.password_mask = "\xE2\x80\xA2";    // •
     return g;
 }
 

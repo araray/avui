@@ -151,9 +151,11 @@ TEST(StyleTheme, GlyphContents) {
     EXPECT_EQ(a.top_left, "+");
     EXPECT_EQ(a.error_mark, "x");   // ✕ fallback (AVUI-STY-005)
     EXPECT_EQ(a.stale_mark, "o");   // ○ fallback
+    EXPECT_EQ(a.password_mask, "*");
     const GlyphSet h = GlyphSet::heavy();
     EXPECT_EQ(h.error_mark, "\xE2\x9C\x95"); // ✕
     EXPECT_EQ(h.stale_mark, "\xE2\x97\x8B"); // ○
+    EXPECT_EQ(h.password_mask, "\xE2\x80\xA2"); // •
     EXPECT_TRUE(h.requires_utf8());
     EXPECT_FALSE(a.requires_utf8());
 }

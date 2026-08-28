@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-08-27 (M0 complete, M1a rendering primitives done,
+steps. Last updated: 2026-08-28 (M0 complete, M1a rendering primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
 M2c layout engine + core container policies done; M2d focus/input/events/
@@ -12,8 +12,9 @@ lifecycle FSM, sample envelope, core provider types, freshness mapping;
 M3c command/process execution layer + parser library + bounded
 buffers/backpressure done; M3d model layer + binding engine + transform
 registry done; M3e-1 integrated Label, real container widgets, content clip
-chains, and virtualization primitives; M3e-2 Button + ProgressBar complete —
-**M3e remains active with five baseline widget types left**).
+chains, and virtualization primitives; M3e-2 Button + ProgressBar complete;
+M3e-3 TextInput + focused cursor/privacy complete — **M3e remains active with
+four baseline widget types left**).
 
 ## 1. What AVUI is
 
@@ -1325,6 +1326,56 @@ which prevents stale Button handlers after unmount.
   cases, transform formatting/accessibility, visible formatter failure, and
   timer lifecycle.
 
+### M3e-3 — TextInput + focused cursor/privacy (COMPLETE, 684/684 tests green)
+
+- `widgets/text_input.{hpp,cpp}` — complete baseline single-line TextInput:
+  reactive value/placeholder/read-only/password/validator/max-length/mode
+  properties; grapheme-domain cursor and selection; grapheme-safe insert,
+  delete, Home/End, Ctrl+Left/Right word movement, click positioning, and drag
+  selection; horizontal cursor keeping; and controlled candidate events versus
+  uncontrolled local mutation.
+- All eight semantic text commands are registered with typed schemas,
+  widget-local enablement predicates, and detachable handlers. Routed text,
+  paste, keyboard, pointer, focus, clipboard, submit, and lifecycle paths share
+  those commands and injected `ClipboardService` / `TextValidatorRegistry`
+  seams. Widget semantic events now have an explicit application-facing sink
+  in `WidgetTree` rather than being stamped and discarded.
+- Validation resolves registered names only. Missing validators and caught
+  exceptions produce the INVALID interaction state, a bounded display-safe
+  accessible description, a counted failure, and `text.validation_failed`;
+  arbitrary validation code is never deserialized or looked up dynamically.
+- Password values use capability-aware mask glyphs and are absent from
+  inspection/accessibility content and persistence declarations. Sensitive
+  command arguments are redacted at the command recording boundary, with the
+  target's dynamic password policy authoritative even if compatible metadata
+  was registered first. Router journals likewise retain text/paste event
+  metadata while replacing password payloads, and password validation messages
+  are fixed rather than trusting validator text that might echo the candidate.
+- `Widget::cursor_request` now resolves the focused descendant's local request,
+  completing AVUI-REN-014 for nested editors. TextInput requests a clipped bar
+  cursor only while focused, editable, visible, enabled, and available.
+- Rendering covers placeholder dimming, explicit selection reversal,
+  read-only distinction, invalid styling, masked text, wide-grapheme clipping,
+  and the declared `cursor`/`selection`/`placeholder`/`invalid` parts.
+- Thirteen new tests cover Unicode clusters and max length, routed commands,
+  word movement, selection/clipboard, controlled mode, paste bounds, pointer
+  drag and horizontal scrolling, validator failure/missing cases, password
+  record sweeps, exact canvas rows, read-only/disabled behavior, nested cursor
+  ownership, command redaction, and lifecycle detachment. Default build:
+  684/684 C++ + 1/1 Python green.
+
+M3e-3 implementation decisions:
+- `max_length == 0` means unbounded/default. The draft declares a non-negative
+  grapheme bound but no optional representation or default; this preserves an
+  unconstrained default while positive values remain exact bounds.
+- ASCII word separators/punctuation form runs; non-ASCII graphemes remain in
+  word runs. This keeps Ctrl+Left/Right deterministic without splitting
+  Unicode clusters while a future UAX #29 word-break table can refine grouping
+  without changing the public grapheme-domain cursor API.
+- Clipboard and validator operations are injected runtime services. This keeps
+  the widget backend-neutral and prevents validator names from becoming an
+  arbitrary import/execution surface.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -1345,9 +1396,9 @@ which prevents stale Button handlers after unmount.
   backpressure (M3c done); model layer + binding engine + transform
   registry (M3d done); M3e-1 done: Label, container widgets, content clip
   chains, and virtualization primitives; M3e-2 Button + ProgressBar done.
-  Remaining M3e baseline types: TextInput, TextArea, TextView, ListView, and Table,
-  followed by built-in registry/golden integration. Overlay-stack composition
-  (AVUI-REN-013) and focus-aware cursor resolution (AVUI-REN-014) also remain.
+  M3e-3 TextInput + focused descendant cursor resolution done. Remaining M3e
+  baseline types: TextArea, TextView, ListView, and Table, followed by built-in
+  registry/golden integration. Overlay-stack composition (AVUI-REN-013) remains.
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
   CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
   real backends (Python curses; C++ ANSI/VT; Windows tiered).

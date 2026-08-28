@@ -290,9 +290,21 @@ CommandResult CommandRegistry::invoke(std::string_view id, nlohmann::json args,
         return result; // no command.invoked: nothing was invoked
     }
 
-    // args digest: the canonical JSON rendering (Table 5.9 command row).
+    // Record a redacted projection while the handler keeps the original
+    // typed values. Target privacy is authoritative even when compatible
+    // metadata was pre-registered without a sensitivity annotation.
+    nlohmann::json recorded_args = ctx.args;
+    for (const ArgField& field : meta->arg_schema) {
+        if (field.sensitive && recorded_args.contains(field.name)) {
+            recorded_args[field.name] = "[REDACTED]";
+        }
+    }
+    if (ctx.target != nullptr && ctx.target->redacts_text_input() &&
+        recorded_args.contains("text")) {
+        recorded_args["text"] = "[REDACTED]";
+    }
     emit_command_event("command.invoked", id, correlation,
-                       {{"args", ctx.args}});
+                       {{"args", std::move(recorded_args)}});
 
     CommandResult handler_result;
     try {

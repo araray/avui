@@ -175,6 +175,33 @@ TEST_F(CommandsFixture, CorrelationIdsPropagateToEvents) {
     EXPECT_EQ(events[1].payload["result"]["bye"], true);
 }
 
+TEST_F(CommandsFixture, SensitiveArgumentsAreRedactedOnlyInRecords) {
+    ASSERT_TRUE(reg.register_command(
+        "text.insert", "Insert text",
+        {ArgField{"text", ArgKind::String, true, true},
+         ArgField{"source", ArgKind::String, false, false}}));
+    nlohmann::json handler_args;
+    reg.add_handler(
+        "text.insert", HandlerTier::Application, "", nullptr,
+        [&](const CommandContext& context) {
+            handler_args = context.args;
+            return CommandResult::completed();
+        });
+
+    EXPECT_EQ(reg.invoke("text.insert",
+                         {{"text", "correct horse battery staple"},
+                          {"source", "keyboard"}},
+                         ctx())
+                  .status,
+              CommandStatus::Completed);
+    EXPECT_EQ(handler_args["text"], "correct horse battery staple");
+    ASSERT_GE(events.size(), 2u);
+    EXPECT_EQ(events[0].type, "command.invoked");
+    EXPECT_EQ(events[0].payload["args"]["text"], "[REDACTED]");
+    EXPECT_EQ(events[0].payload["args"]["source"], "keyboard");
+    EXPECT_EQ(events[0].serialize().find("correct horse"), std::string::npos);
+}
+
 TEST_F(CommandsFixture, LifecycleObserversCanSubscribeAndDetach) {
     reg.register_command("app.quit", "Quit");
     reg.add_handler("app.quit", HandlerTier::Application, "", nullptr,

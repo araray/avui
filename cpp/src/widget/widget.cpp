@@ -420,6 +420,18 @@ void Widget::paint(Painter& painter) const {
     paint_children(painter);
 }
 
+std::optional<Cursor> Widget::cursor_request() const {
+    if (tree_ == nullptr || tree_->focus_manager() == nullptr) {
+        return std::nullopt;
+    }
+    const events::Node* focused = tree_->focus_manager()->focused();
+    if (focused == nullptr || !events::within_subtree(*focused, *this)) {
+        return std::nullopt;
+    }
+    const Widget* widget = dynamic_cast<const Widget*>(focused);
+    return widget != nullptr ? widget->on_cursor_request() : std::nullopt;
+}
+
 void Widget::on_paint(Painter&) const {}
 
 void Widget::paint_children(Painter& painter) const {

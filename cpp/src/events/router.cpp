@@ -343,7 +343,15 @@ void Router::dispatch(Event event, const Node& target) {
     }
 
     if (journal_) {
-        journal_(event);
+        if (target.redacts_text_input() &&
+            (event.type == "input.text" || event.type == "input.paste") &&
+            event.payload.is_object() && event.payload.contains("text")) {
+            Event recorded = event;
+            recorded.payload["text"] = "[REDACTED]";
+            journal_(recorded);
+        } else {
+            journal_(event);
+        }
     }
     leave_dispatch();
 }

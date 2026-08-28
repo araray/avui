@@ -444,7 +444,9 @@ bool WidgetTree::emit_widget_event(Widget& widget, std::string type,
     }
     const Event e = config_.emitter->emit(std::move(type), std::move(payload),
                                           widget.address());
-    (void)e; // the sink/router fan-out is the application wiring's (M2d)
+    if (config_.widget_event_sink) {
+        config_.widget_event_sink(e);
+    }
     return true;
 }
 

@@ -32,7 +32,7 @@ bool require_bool(const nlohmann::json& j, const char* key) {
 
 // Exact Table 5.9 names (AVUI-EVT-003). `focus.scope.*` and `user.*` are
 // prefixes and handled separately.
-constexpr std::array<const char*, 25> kTaxonomy = {
+constexpr std::array<const char*, 28> kTaxonomy = {
     "app.lifecycle.changed",
     "view.state.changed",
     "view.resized",
@@ -58,6 +58,9 @@ constexpr std::array<const char*, 25> kTaxonomy = {
     "provider.sample",
     "timer.fired",
     "widget.activated", // file 05 Button semantic event (AVUI-WID-013)
+    "text.changed",
+    "text.submitted",
+    "text.validation_failed",
 };
 
 // Dotted segments must be non-empty lowercase [a-z0-9_]+ (Schema 5.3 type

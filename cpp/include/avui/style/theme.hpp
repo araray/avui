@@ -94,6 +94,7 @@ struct GlyphSet {
     std::string busy_mark;
     std::string progress_fill;
     std::string progress_track;
+    std::string password_mask;
 
     bool requires_utf8() const noexcept {
         return kind != GlyphSetKind::Ascii;
@@ -120,7 +121,8 @@ struct GlyphSet {
                unavailable_mark == o.unavailable_mark &&
                busy_mark == o.busy_mark &&
                progress_fill == o.progress_fill &&
-               progress_track == o.progress_track;
+               progress_track == o.progress_track &&
+               password_mask == o.password_mask;
     }
 };
 
