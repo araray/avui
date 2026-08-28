@@ -68,7 +68,9 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   providers + parsers + backpressure, models, bindings/transforms, built-in
   factories, and overlay-stack composition. *(complete)*
 - **M4 — Declarative CLI**: `avui.app/v1` loader + validation + trust profiles,
-  `avui` CLI (`validate`, `inspect`, `run`, …), real backends. *(next)*
+  `avui` CLI (`validate`, `inspect`, `run`, …), real backends. *(current:
+  bounded safe YAML 1.2/JSON source parsing and exact schema-ID validation
+  are implemented.)*
 - **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group
   operations, config packages.
 - **M6 — Optional/deferred**: process isolation, MCP/AHP control plane,

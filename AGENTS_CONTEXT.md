@@ -19,7 +19,9 @@ and M3e-4c stable multiline edit substrate complete; M3e-4d TextArea complete
 and M3e-5 ListView complete; M3e-6 Table complete — all eight baseline C++
 widget types are implemented; M3e-7 built-in registry/full-pipeline golden
 integration complete; M3e-8 overlay composition, cursor/title precedence, and
-composed-root hit testing complete — **M3 COMPLETE; M4 is next**).
+composed-root hit testing complete — **M3 COMPLETE**; M4a-1 safe bounded YAML
+1.2/JSON source parsing, provenance, closed tags, and exact schema-ID
+validation complete — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -110,6 +112,11 @@ scripts/test.sh                               # ctest + pytest
   JSON/TOML only, mandatory-key validation only. AVUI's YAML 1.2 parsing and
   `avui.app/v1` JSON-Schema validation will live in the AVUI layer (M4) —
   decided with the user; do NOT add YAML upstream.
+- **yaml-cpp** 0.7+: required by AVUI itself for the M4 YAML 1.2 syntax front
+  end. AVUI never calls yaml-cpp's language-object conversion or permissive
+  scalar conversions: `config/source.cpp` owns the safe closed-tag/core-schema
+  conversion into the JSON-compatible abstract model. JSON traverses the same
+  parser because it is a YAML 1.2 subset (AVUI-CFG-003/005).
 - **cmcpd/libcmcp** v0.1.0 (pre-1.0, API unstable — pinned via submodule):
   MCP spec 2026-07-28 exactly (AVUI's pin), client AND server, stdio +
   Streamable HTTP, zero-dep core, Apache-2.0. C11 callback API; AVUI will want
@@ -1708,6 +1715,36 @@ M3e-6 implementation decisions:
 - Final gate: warning-free build, 756/756 C++ + 1/1 Python green,
   `git diff --check` clean, and no terminal APIs in `avui_core`.
 
+### M4a-1 — Safe declarative source front end (COMPLETE, 767/767 tests green; M4 ACTIVE)
+
+- `config/source.{hpp,cpp}` implements Table 8.8 stages 1-2 as a shared C++
+  entry point for later `run`, `validate`, `inspect`, normalization, and
+  reload paths. YAML 1.2 and JSON produce the same `nlohmann::json`-compatible
+  abstract model (AVUI-CFG-003); every converted node records file/line/column
+  provenance under an RFC 6901 object path.
+- The parser uses yaml-cpp only for syntax and source marks. AVUI performs its
+  own YAML 1.2 core-scalar conversion, so YAML 1.1 legacy booleans such as
+  `yes`/`ON` stay strings; quoted scalars keep string type; decimal/hex/octal,
+  finite floats, booleans, and nulls are typed deterministically. Explicit
+  core tags with invalid values and non-finite numbers are rejected.
+- Safe-loader rules are enforced before structural validation: exactly one
+  document, scalar string mapping keys, no duplicates, no language-native or
+  arbitrary custom tags, and a closed custom tag set containing only sequence
+  `!append` (recorded as composition metadata, absent from the data model).
+  This is data conversion only and cannot instantiate or execute content
+  (AVUI-CFG-005/028).
+- Source parsing is bounded at the registered include ceilings: 16 MiB,
+  100,000 nodes, and depth 32 by default. File-read faults are distinguished
+  from content failures for the stable CLI exit-code mapping. Diagnostics have
+  stable code/severity/message/location/object-path/suggestion JSON fields.
+- Stage 2 requires exact `schema: avui.app/v1`; missing, mistyped, nonmapping,
+  empty, and multi-document inputs are never inferred (AVUI-CFG-004). Eleven
+  focused tests pin serialization parity, YAML 1.2 typing, tag hostility,
+  duplicates, provenance escaping, bounds, diagnostics, and I/O separation.
+- Still open in M4: include/package composition (stage 3), interpolation
+  (stage 4), generated structural schema and stages 5-10, profile/trust/lint
+  artifacts, construction, the stable CLI command set, and real backends.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -1726,8 +1763,10 @@ M3e-6 implementation decisions:
   transforms; all eight baseline widgets, core containers, virtualization,
   clip chains, 12 built-in factories, full-pipeline golden coverage, and the
   overlay stack with cursor/title/hit-test integration.
-- **M4** (next): `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
-  CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
+- **M4** (current): M4a-1 safe YAML 1.2/JSON source parsing and exact schema-ID
+  validation done. Next: include/interpolation expansion, generated schema and
+  validation stages 5-10, trust/profile/lint artifacts, `avui` CLI
+  (validate/inspect/explain-layout/doctor first, then run/record/replay), and
   real backends (Python curses; C++ ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.

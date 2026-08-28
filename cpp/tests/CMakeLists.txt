@@ -3,6 +3,7 @@
 add_executable(avui_tests
     test_geometry.cpp
     test_address.cpp
+    config/test_config_source.cpp
     test_queue.cpp
     test_scope.cpp
     test_scheduler.cpp

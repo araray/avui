@@ -14,9 +14,15 @@ option(AVUI_BUILD_TESTS "Build AVUI/C++ tests" ON)
 option(AVUI_ENABLE_CONFY "Wire confy-cpp for configuration management" ON)
 option(AVUI_ENABLE_MCP "Build the optional MCP adapter module (D-27: disabled by default, independently removable)" OFF)
 
+# Safe YAML 1.2 syntax front end for the declarative source model
+# (AVUI-CFG-003/005). AVUI performs its own closed-tag/core-schema conversion;
+# yaml-cpp is used only for syntax and source marks.
+find_package(yaml-cpp 0.7 REQUIRED)
+
 # --- avui_core: no terminal dependency allowed in this target (Table 2.8) ---
 add_library(avui_core
     src/core/address.cpp
+    src/config/source.cpp
     src/render/style.cpp
     src/render/canvas.cpp
     src/render/display_list.cpp
@@ -97,6 +103,7 @@ target_include_directories(avui_core
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
 avui_set_warnings(avui_core)
+target_link_libraries(avui_core PRIVATE yaml-cpp)
 
 # --- confy-cpp (configuration management) ---
 if(AVUI_ENABLE_CONFY)
