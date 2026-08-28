@@ -12,8 +12,8 @@ lifecycle FSM, sample envelope, core provider types, freshness mapping;
 M3c command/process execution layer + parser library + bounded
 buffers/backpressure done; M3d model layer + binding engine + transform
 registry done; M3e-1 integrated Label, real container widgets, content clip
-chains, and virtualization primitives; M3e-2 Button is complete — **M3e
-remains active with six baseline widget types left**).
+chains, and virtualization primitives; M3e-2 Button + ProgressBar complete —
+**M3e remains active with five baseline widget types left**).
 
 ## 1. What AVUI is
 
@@ -1275,7 +1275,7 @@ M3e-1 implementation decisions:
 - `marquee_speed` defaults to 5 cells/s and `marquee_gap` to 2 cells because
   the draft spec names the knobs but pins no defaults.
 
-### M3e-2 — Button complete; ProgressBar ACTIVE (664/664 tests green)
+### M3e-2 — Button + ProgressBar (COMPLETE, 671/671 tests green)
 
 Foundation landed first for AVUI-WID-013/AVUI-EVT-011/012: the event router
 now distinguishes the physical release hit from the pointer-capture routing
@@ -1306,7 +1306,24 @@ which prevents stale Button handlers after unmount.
 - Five Button tests cover mnemonic/accessibility painting, Enter/Space/pointer
   exact-once activation, key repeat and pointer-capture drag-out, disabled
   diagnostics, correlated async busy/warnings, confirm cancel/accept, and
-  lifecycle detachment. ProgressBar is the immediate next implementation.
+  lifecycle detachment.
+- `widgets/progress_bar.{hpp,cpp}` — complete baseline data ProgressBar:
+  reactive min/max/value/indeterminate/label/formatter/orientation, explicit
+  clamp-or-error policy, atomic range changes, registered transform formatting,
+  horizontal track/fill/label style parts, capability-aware glyphs, formatted
+  visual + accessible range text, and all DataWidget presentation states.
+- Zero-span ranges paint an empty track with value text and never divide;
+  out-of-range values clamp by default or throw without changing the stored
+  value under the error policy. Unknown formatters become visible error values
+  and inspector diagnostics; they never execute ad-hoc code.
+- Indeterminate motion advances only on 100 ms Scheduler ticks, damages only
+  the content rect, pauses for suspension/non-normal data presentation, and
+  cancels safely after detach. Reduced motion arms no timer and renders the
+  static busy glyph plus `working…` text (AVUI-TXT-007).
+- Seven ProgressBar tests include exact headless canvas rows for determinate,
+  zero-span, reduced-motion, and loading presentation, plus clamp/error range
+  cases, transform formatting/accessibility, visible formatter failure, and
+  timer lifecycle.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -1327,8 +1344,8 @@ which prevents stale Button handlers after unmount.
   command/process execution layer + parser library + bounded buffers/
   backpressure (M3c done); model layer + binding engine + transform
   registry (M3d done); M3e-1 done: Label, container widgets, content clip
-  chains, and virtualization primitives; M3e-2 Button done. Remaining M3e
-  baseline types: TextInput, TextArea, TextView, ProgressBar, ListView, and Table,
+  chains, and virtualization primitives; M3e-2 Button + ProgressBar done.
+  Remaining M3e baseline types: TextInput, TextArea, TextView, ListView, and Table,
   followed by built-in registry/golden integration. Overlay-stack composition
   (AVUI-REN-013) and focus-aware cursor resolution (AVUI-REN-014) also remain.
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
