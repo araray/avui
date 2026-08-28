@@ -39,7 +39,8 @@ closed reference resolution, generated-catalog semantic linting, and inert
 security/capability enforcement plus deterministic construction planning and
 post-build invariants (stages 1–10), backed by shared C++/Python corpora — the
 full Table 8.8 pipeline has cross-runtime parity; the Python `avui` entry point
-now exposes full-pipeline `validate`/`check` plus canonical `config normalize`
+now exposes full-pipeline `validate`/`check`, canonical `config normalize`,
+generated-artifact `schema`, and tool/artifact/ABI-status `version`
 — **M4 ACTIVE**).
 
 ## 1. What AVUI is
@@ -2367,6 +2368,35 @@ M3e-6 implementation decisions:
   replay, migration/reload, and real backends remain after those tooling
   surfaces.
 
+### M4f-2 — Schema and version CLI (COMPLETE, 850 C++ / 161 Python tests green; M4 ACTIVE)
+
+- `avui schema [--kind app|profiles|lints]` publishes the generated artifacts
+  required by AVUI-CLI-012. JSON is the default and is emitted byte-for-byte
+  from the packaged resource—not parsed and reserialized—so the CLI cannot
+  silently diverge from the validator's exact application schema, profile
+  matrix, or lint catalog. `app` is the default kind; `--format text` provides
+  a compact human identifier/count summary while JSON retains each artifact's
+  own versioned shape.
+- `python/avui/config_schema.py` now owns the closed kind-to-resource mapping
+  and cached `published_schema_text()` accessor; the existing parsed accessors
+  load through the same text source. Existing generator-drift tests continue
+  to prove the packaged resources equal the repository publications.
+- `avui version` reports package/tool `0.0.0`, `avui.app/v1`,
+  `avui.profiles/v1`, and `avui.lints/v1` in text or versioned
+  `avui.version/v1` JSON. The stable C ABI is not implemented and its owning
+  spec file 11 does not exist, so the report explicitly uses
+  `{status: not-published, version: null}` instead of inventing an ABI number.
+  This is a real capability/status report; AVUI-CLI-012's ABI-version portion
+  remains open until the ABI exists.
+- Five new parametrized acceptance cases verify all three exact artifact byte
+  streams, default/human schema behavior, and both version formats. Final gate:
+  850/850 C++ + 161/161 Python green; affected Python formatting, `ruff`,
+  strict `mypy`, and `git diff --check` are clean.
+- Next: implement the full-pipeline `inspect` report with resolved sections,
+  closed references, provenance/import chains, provider/binding graph,
+  effective profile, trust, capability classification, and parsed control
+  enablement. Keep secret references opaque and execute/load nothing.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2393,10 +2423,10 @@ M3e-6 implementation decisions:
   M4d-1/2 complete registered widget schemas/defaults and inert construction-
   plan/post-build stage 10; M4e-1/2/3/4/5/6 complete Python stages 1–10 plus
   shared diagnostic/composition/resolution/semantic/security/construction
-  corpora; M4f-1 exposes `validate`/`check` and canonical `config normalize`.
-  Next: schema/version/inspect, then explain-layout/doctor,
-  run/record/replay/migrate/reload, and real backends (Python curses; C++
-  ANSI/VT; Windows tiered).
+  corpora; M4f-1 exposes `validate`/`check` and canonical `config normalize`;
+  M4f-2 publishes schema/version metadata. Next: inspect, then
+  explain-layout/doctor, run/record/replay/migrate/reload, and real backends
+  (Python curses; C++ ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

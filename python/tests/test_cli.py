@@ -11,7 +11,9 @@ from pathlib import Path
 import pytest
 import yaml  # type: ignore[import-untyped]
 
+import avui
 from avui.cli import main
+from avui.config_schema import published_schema_text
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,6 +30,51 @@ def minimal_source(extra: str = "") -> str:
         "application: {name: Demo, id: com.example.demo, profile: core}\n"
         f"{extra}"
     )
+
+
+@pytest.mark.parametrize("kind", ["app", "profiles", "lints"])
+def test_schema_emits_exact_published_artifact(
+    kind: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["schema", "--kind", kind]) == 0
+    assert capsys.readouterr().out == published_schema_text(kind)
+
+
+def test_schema_defaults_to_app_and_has_human_summary(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["schema"]) == 0
+    assert capsys.readouterr().out == published_schema_text("app")
+
+    assert main(["schema", "--kind", "profiles", "--format", "text"]) == 0
+    assert capsys.readouterr().out == (
+        "kind: profiles\nschema: avui.profiles/v1\nprofiles: 6\n"
+    )
+
+
+def test_version_reports_all_owned_versions_without_inventing_an_abi(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["version", "--format", "json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report == {
+        "schema": "avui.version/v1",
+        "tool": {"name": "avui", "version": avui.__version__},
+        "artifacts": {
+            "app": "avui.app/v1",
+            "profiles": "avui.profiles/v1",
+            "lints": "avui.lints/v1",
+        },
+        "abi": {"status": "not-published", "version": None},
+    }
+
+    assert main(["version"]) == 0
+    text = capsys.readouterr().out
+    assert f"avui {avui.__version__}\n" in text
+    assert "application schema: avui.app/v1\n" in text
+    assert "profile matrix: avui.profiles/v1\n" in text
+    assert "lint catalog: avui.lints/v1\n" in text
+    assert "ABI: not-published\n" in text
 
 
 def test_validate_and_check_emit_versioned_json(

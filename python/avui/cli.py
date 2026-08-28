@@ -12,7 +12,13 @@ from typing import Any, Sequence, TextIO, cast
 
 import yaml  # type: ignore[import-untyped]
 
-from avui.config_schema import profile_matrix
+from avui import __version__
+from avui.config_schema import (
+    app_schema,
+    lint_catalog,
+    profile_matrix,
+    published_schema_text,
+)
 
 from .config import (
     CompositionOptions,
@@ -29,6 +35,7 @@ from .config import (
 )
 
 _VALIDATION_SCHEMA = "avui.validation/v1"
+_VERSION_SCHEMA = "avui.version/v1"
 
 
 class _Parser(argparse.ArgumentParser):
@@ -187,6 +194,69 @@ def _canonical_text(value: dict[str, Any], output_format: str) -> str:
     )
 
 
+def _artifact_identifier(kind: str, artifact: dict[str, Any]) -> str:
+    field = "x-avui-schema" if kind == "app" else "schema"
+    identifier = artifact.get(field)
+    if not isinstance(identifier, str):
+        raise ValueError(f"published {kind} artifact has no version identifier")
+    return identifier
+
+
+def _schema(args: argparse.Namespace) -> int:
+    loaders = {
+        "app": app_schema,
+        "profiles": profile_matrix,
+        "lints": lint_catalog,
+    }
+    artifact = loaders[args.kind]()
+    if args.output_format == "json":
+        sys.stdout.write(published_schema_text(args.kind))
+        return 0
+    identifier = _artifact_identifier(args.kind, artifact)
+    sys.stdout.write(f"kind: {args.kind}\nschema: {identifier}\n")
+    if args.kind == "profiles":
+        profiles = artifact.get("profiles")
+        count = len(profiles) if isinstance(profiles, dict) else 0
+        sys.stdout.write(f"profiles: {count}\n")
+    elif args.kind == "lints":
+        lints = artifact.get("lints")
+        count = len(lints) if isinstance(lints, list) else 0
+        sys.stdout.write(f"lints: {count}\n")
+    return 0
+
+
+def _version_report() -> dict[str, Any]:
+    return {
+        "schema": _VERSION_SCHEMA,
+        "tool": {"name": "avui", "version": __version__},
+        "artifacts": {
+            "app": _artifact_identifier("app", app_schema()),
+            "profiles": _artifact_identifier("profiles", profile_matrix()),
+            "lints": _artifact_identifier("lints", lint_catalog()),
+        },
+        "abi": {
+            "status": "not-published",
+            "version": None,
+        },
+    }
+
+
+def _version(args: argparse.Namespace) -> int:
+    report = _version_report()
+    if args.output_format == "json":
+        json.dump(report, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
+        sys.stdout.write("\n")
+        return 0
+    artifacts = report["artifacts"]
+    abi = report["abi"]
+    sys.stdout.write(f"avui {report['tool']['version']}\n")
+    sys.stdout.write(f"application schema: {artifacts['app']}\n")
+    sys.stdout.write(f"profile matrix: {artifacts['profiles']}\n")
+    sys.stdout.write(f"lint catalog: {artifacts['lints']}\n")
+    sys.stdout.write(f"ABI: {abi['status']}\n")
+    return 0
+
+
 def _atomic_write(path: Path, contents: str) -> None:
     temporary_name: str | None = None
     try:
@@ -285,6 +355,20 @@ def _add_loading_flags(parser: argparse.ArgumentParser) -> None:
 def _build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="avui")
     commands = parser.add_subparsers(dest="command", required=True)
+
+    schema = commands.add_parser("schema")
+    schema.add_argument("--kind", choices=("app", "profiles", "lints"), default="app")
+    schema.add_argument(
+        "--format", dest="output_format", choices=("text", "json"), default="json"
+    )
+    schema.set_defaults(handler=_schema)
+
+    version = commands.add_parser("version")
+    version.add_argument(
+        "--format", dest="output_format", choices=("text", "json"), default="text"
+    )
+    version.set_defaults(handler=_version)
+
     validate = commands.add_parser("validate", aliases=["check"])
     _add_loading_flags(validate)
     validate.set_defaults(handler=_validate)

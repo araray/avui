@@ -75,7 +75,8 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   the complete inert ten-stage validation/construction-plan pipeline are
   implemented with shared C++/Python conformance corpora. Python exposes the
   first real CLI surfaces: `validate`/`check` with stable text or JSON reports,
-  and deterministic, idempotent `config normalize`. Inspection, layout
+  deterministic, idempotent `config normalize`, exact generated-artifact
+  `schema` output, and truthful `version` reporting. Inspection, layout
   explanation, runtime commands, and real terminal backends remain.)*
 - **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group
   operations, config packages.
