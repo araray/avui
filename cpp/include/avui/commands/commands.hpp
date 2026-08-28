@@ -49,6 +49,11 @@ class CommandError : public std::runtime_error {
 // `table.sort`), same lexical discipline as event types (Schema 5.3).
 bool valid_command_id(std::string_view id);
 
+// Declarative command declaration IDs use the broader stable-identity grammar
+// of file 07 (they may be simple names, imported paths, or mixed case). They
+// are aliases to registered semantic command IDs, never handler identities.
+bool valid_command_alias_id(std::string_view id);
+
 // --- typed argument schema (AVUI-CMD-001) ---
 
 enum class ArgKind : std::uint8_t {
@@ -151,6 +156,31 @@ class CommandRegistry {
     };
     const Metadata* lookup(std::string_view id) const;
 
+    // Declarative command aliases are data-only adapters: fixed arguments and
+    // an optional live target resolver forwarding to a registered semantic
+    // command. Aliases may chain and shadow a semantic command of the same
+    // spelling, implementing file 07 §8.2.2's document-first resolution.
+    // Invocation resolves the complete chain before selecting one handler, so
+    // async completion has one correlation record and one public alias ID.
+    using AliasTargetResolver = std::function<const events::Node*()>;
+    struct AliasMetadata {
+        std::string id;
+        std::string target;
+        std::string title;
+        std::string description;
+        nlohmann::json fixed_args = nlohmann::json::object();
+    };
+    bool register_alias(std::string id, std::string target,
+                        nlohmann::json fixed_args = nlohmann::json::object(),
+                        AliasTargetResolver target_resolver = {},
+                        std::string title = {}, std::string description = {});
+    bool remove_alias(std::string_view id);
+    bool is_alias(std::string_view id) const;
+    const AliasMetadata* alias_metadata(std::string_view id) const;
+    // Checks the full alias chain, target metadata, and merged fixed argument
+    // schema without executing an enablement predicate or handler.
+    bool validate_alias(std::string_view id, std::string& error) const;
+
     // Registers a handler at a precedence tier. `scope_id` scopes ViewScope
     // handlers to a view/scope and WidgetLocal handlers to a widget ID
     // (empty = matches all contexts at that tier). `enabled` may be null
@@ -196,9 +226,24 @@ class CommandRegistry {
         std::string correlation_id;
     };
 
+    struct AliasEntry {
+        AliasMetadata metadata;
+        AliasTargetResolver target_resolver;
+    };
+
+    struct ResolvedInvocation {
+        std::string command_id;
+        nlohmann::json args;
+        CommandContext context;
+    };
+
     // First handler whose tier/scope matches and whose predicate reports
     // enabled; nullptr when disabled (AVUI-CMD-002).
     bool tier_matches(const HandlerEntry& h, const CommandContext& ctx) const;
+    const AliasEntry* lookup_alias_entry(std::string_view id) const;
+    std::optional<ResolvedInvocation>
+    resolve_invocation(std::string_view id, nlohmann::json args,
+                       CommandContext context, std::string& error) const;
     Event emit_command_event(std::string type, std::string_view command_id,
                              const std::string& correlation_id,
                              nlohmann::json extra);
@@ -209,6 +254,7 @@ class CommandRegistry {
         observers_;
     std::uint64_t next_observer_id_ = 1;
     std::vector<Metadata> commands_; // registration order
+    std::vector<AliasEntry> aliases_; // declaration order; aliases shadow IDs
     std::vector<std::pair<std::string, HandlerEntry>> handlers_; // by cmd id
     std::uint64_t next_handler_id_ = 1;
     std::vector<PendingInvocation> pending_;

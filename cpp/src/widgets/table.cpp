@@ -2093,7 +2093,8 @@ void Table::register_commands() {
     ensure("table.select_all", "Select all table records");
     ensure("table.select_clear", "Clear table selection");
     ensure("table.sort", "Sort table",
-           {{"column", commands::ArgKind::String, true},
+           {{"column", commands::ArgKind::String, false},
+            {"key", commands::ArgKind::String, false},
             {"direction", commands::ArgKind::String, false},
             {"nulls", commands::ArgKind::String, false},
             {"multi", commands::ArgKind::Boolean, false}});
@@ -2179,8 +2180,15 @@ void Table::register_commands() {
         return commands::CommandResult::completed();
     });
     add("table.sort", [this](const commands::CommandContext& context) {
-        const std::string column = context.args.value("column", "");
-        const std::string direction = context.args.value("direction", "cycle");
+        const std::string column = context.args.contains("column")
+                                       ? context.args.value("column", "")
+                                       : context.args.value("key", "");
+        std::string direction = context.args.value("direction", "cycle");
+        if (direction == "ascending") {
+            direction = "asc";
+        } else if (direction == "descending") {
+            direction = "desc";
+        }
         const bool multi = context.args.value("multi", false);
         if (direction == "cycle") {
             if (!cycle_sort(column, multi)) {

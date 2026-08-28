@@ -2,6 +2,7 @@
 #include <avui/commands/commands.hpp>
 
 #include <algorithm>
+#include <set>
 
 namespace avui::commands {
 
@@ -21,6 +22,24 @@ bool valid_command_id(std::string_view id) {
         }
     }
     return id.find("..") == std::string_view::npos;
+}
+
+bool valid_command_alias_id(std::string_view id) {
+    if (id.empty() || id.size() > 128 ||
+        !((id.front() >= 'A' && id.front() <= 'Z') ||
+          (id.front() >= 'a' && id.front() <= 'z'))) {
+        return false;
+    }
+    for (const char byte : id) {
+        const bool valid = (byte >= 'A' && byte <= 'Z') ||
+                           (byte >= 'a' && byte <= 'z') ||
+                           (byte >= '0' && byte <= '9') || byte == '.' ||
+                           byte == '_' || byte == '/' || byte == '-';
+        if (!valid) {
+            return false;
+        }
+    }
+    return true;
 }
 
 namespace {
@@ -128,6 +147,132 @@ CommandRegistry::lookup(std::string_view id) const {
     return nullptr;
 }
 
+const CommandRegistry::AliasEntry*
+CommandRegistry::lookup_alias_entry(std::string_view id) const {
+    const auto found =
+        std::find_if(aliases_.begin(), aliases_.end(), [id](const auto& alias) {
+            return alias.metadata.id == id;
+        });
+    return found == aliases_.end() ? nullptr : &*found;
+}
+
+bool CommandRegistry::register_alias(std::string id, std::string target,
+                                     nlohmann::json fixed_args,
+                                     AliasTargetResolver target_resolver,
+                                     std::string title,
+                                     std::string description) {
+    if (!valid_command_alias_id(id) || target.empty() || is_alias(id) ||
+        (!fixed_args.is_null() && !fixed_args.is_object())) {
+        return false;
+    }
+    if (fixed_args.is_null()) {
+        fixed_args = nlohmann::json::object();
+    }
+    aliases_.push_back(AliasEntry{AliasMetadata{
+                                      std::move(id), std::move(target),
+                                      std::move(title), std::move(description),
+                                      std::move(fixed_args)},
+                                  std::move(target_resolver)});
+    return true;
+}
+
+bool CommandRegistry::remove_alias(std::string_view id) {
+    const auto found =
+        std::find_if(aliases_.begin(), aliases_.end(), [id](const auto& alias) {
+            return alias.metadata.id == id;
+        });
+    if (found == aliases_.end()) {
+        return false;
+    }
+    aliases_.erase(found);
+    return true;
+}
+
+bool CommandRegistry::is_alias(std::string_view id) const {
+    return lookup_alias_entry(id) != nullptr;
+}
+
+const CommandRegistry::AliasMetadata*
+CommandRegistry::alias_metadata(std::string_view id) const {
+    const AliasEntry* alias = lookup_alias_entry(id);
+    return alias == nullptr ? nullptr : &alias->metadata;
+}
+
+std::optional<CommandRegistry::ResolvedInvocation>
+CommandRegistry::resolve_invocation(std::string_view id, nlohmann::json args,
+                                    CommandContext context,
+                                    std::string& error) const {
+    std::vector<const AliasEntry*> chain;
+    std::set<std::string> visited;
+    std::string target(id);
+    while (const AliasEntry* alias = lookup_alias_entry(target)) {
+        if (!visited.insert(target).second) {
+            error = "declarative command alias cycle at '" + target + "'";
+            return std::nullopt;
+        }
+        chain.push_back(alias);
+        target = alias->metadata.target;
+        if (chain.size() > aliases_.size()) {
+            error = "declarative command alias chain exceeds its bound";
+            return std::nullopt;
+        }
+    }
+    if (lookup(target) == nullptr) {
+        error = "unregistered command '" + target + "'";
+        return std::nullopt;
+    }
+
+    if (!chain.empty()) {
+        if (!args.is_null() && !args.is_object()) {
+            error = "declarative command invocation arguments must be an "
+                    "object";
+            return std::nullopt;
+        }
+        nlohmann::json merged = nlohmann::json::object();
+        // Inner declarations provide defaults; outer declarations override
+        // them, and invocation-time arguments are the final override.
+        for (auto alias = chain.rbegin(); alias != chain.rend(); ++alias) {
+            merged.update((*alias)->metadata.fixed_args);
+            if ((*alias)->target_resolver) {
+                const events::Node* resolved = (*alias)->target_resolver();
+                if (resolved == nullptr) {
+                    error = "declarative command alias '" +
+                            (*alias)->metadata.id + "' target is unavailable";
+                    return std::nullopt;
+                }
+                context.target = resolved;
+            }
+        }
+        if (args.is_object()) {
+            merged.update(args);
+        }
+        args = std::move(merged);
+    }
+    return ResolvedInvocation{std::move(target), std::move(args),
+                              std::move(context)};
+}
+
+bool CommandRegistry::validate_alias(std::string_view id,
+                                     std::string& error) const {
+    if (!is_alias(id)) {
+        error = "no declarative command alias '" + std::string(id) + "'";
+        return false;
+    }
+    auto resolved = resolve_invocation(id, nullptr, CommandContext{}, error);
+    if (!resolved.has_value()) {
+        return false;
+    }
+    try {
+        validate_args(lookup(resolved->command_id)->arg_schema,
+                      resolved->args);
+    } catch (const CommandError& exception) {
+        error = exception.what();
+        return false;
+    }
+    error.clear();
+    return true;
+}
+
 std::uint64_t CommandRegistry::add_handler(std::string command_id,
                                            HandlerTier tier,
                                            std::string scope_id,
@@ -176,7 +321,9 @@ bool CommandRegistry::tier_matches(const HandlerEntry& h,
 
 bool CommandRegistry::is_enabled(std::string_view id,
                                  const CommandContext& ctx) const {
-    if (!is_registered(id)) {
+    std::string error;
+    auto resolved = resolve_invocation(id, nullptr, ctx, error);
+    if (!resolved.has_value()) {
         return false;
     }
     // Precedence application-global → view/scope → widget-local (§5.6.7);
@@ -186,10 +333,11 @@ bool CommandRegistry::is_enabled(std::string_view id,
                                             HandlerTier::WidgetLocal};
     for (const HandlerTier tier : order) {
         for (const auto& [cmd, h] : handlers_) {
-            if (cmd != id || h.tier != tier || !tier_matches(h, ctx)) {
+            if (cmd != resolved->command_id || h.tier != tier ||
+                !tier_matches(h, resolved->context)) {
                 continue;
             }
-            if (!h.enabled || h.enabled(ctx)) {
+            if (!h.enabled || h.enabled(resolved->context)) {
                 return true;
             }
         }
@@ -239,12 +387,17 @@ bool CommandRegistry::remove_observer(std::uint64_t observer_id) {
 CommandResult CommandRegistry::invoke(std::string_view id, nlohmann::json args,
                                       CommandContext ctx) {
     CommandResult result;
-    const Metadata* meta = lookup(id);
-    if (meta == nullptr) {
+    const std::string public_id(id);
+    std::string resolution_error;
+    auto resolved = resolve_invocation(id, std::move(args), std::move(ctx),
+                                       resolution_error);
+    if (!resolved.has_value()) {
         result.status = CommandStatus::Unknown;
-        result.error = "unregistered command '" + std::string(id) + "'";
+        result.error = std::move(resolution_error);
         return result;
     }
+    const Metadata* meta = lookup(resolved->command_id);
+    ctx = std::move(resolved->context);
 
     // Correlation/trace ID: inherited from the triggering context or
     // assigned deterministically from the registry's own domain.
@@ -253,14 +406,14 @@ CommandResult CommandRegistry::invoke(std::string_view id, nlohmann::json args,
     }
     const std::string correlation = ctx.trace_id;
     result.correlation_id = correlation;
-    ctx.args = std::move(args);
+    ctx.args = std::move(resolved->args);
 
     try {
         validate_args(meta->arg_schema, ctx.args);
     } catch (const CommandError& ex) {
         result.status = CommandStatus::Failed;
         result.error = ex.what();
-        emit_command_event("command.failed", id, correlation,
+        emit_command_event("command.failed", public_id, correlation,
                            {{"error", result.error}});
         return result;
     }
@@ -272,7 +425,8 @@ CommandResult CommandRegistry::invoke(std::string_view id, nlohmann::json args,
     const HandlerEntry* selected = nullptr;
     for (const HandlerTier tier : order) {
         for (const auto& [cmd, h] : handlers_) {
-            if (cmd != id || h.tier != tier || !tier_matches(h, ctx)) {
+            if (cmd != resolved->command_id || h.tier != tier ||
+                !tier_matches(h, ctx)) {
                 continue;
             }
             if (!h.enabled || h.enabled(ctx)) {
@@ -286,7 +440,7 @@ CommandResult CommandRegistry::invoke(std::string_view id, nlohmann::json args,
     }
     if (selected == nullptr) {
         result.status = CommandStatus::Disabled;
-        result.error = "no enabled handler for '" + std::string(id) + "'";
+        result.error = "no enabled handler for '" + public_id + "'";
         return result; // no command.invoked: nothing was invoked
     }
 
@@ -303,7 +457,7 @@ CommandResult CommandRegistry::invoke(std::string_view id, nlohmann::json args,
         recorded_args.contains("text")) {
         recorded_args["text"] = "[REDACTED]";
     }
-    emit_command_event("command.invoked", id, correlation,
+    emit_command_event("command.invoked", public_id, correlation,
                        {{"args", std::move(recorded_args)}});
 
     CommandResult handler_result;
@@ -318,18 +472,18 @@ CommandResult CommandRegistry::invoke(std::string_view id, nlohmann::json args,
 
     switch (handler_result.status) {
     case CommandStatus::Completed:
-        emit_command_event("command.completed", id, correlation,
+        emit_command_event("command.completed", public_id, correlation,
                            {{"result", handler_result.value}});
         break;
     case CommandStatus::Pending:
-        pending_.push_back(PendingInvocation{std::string(id), correlation});
+        pending_.push_back(PendingInvocation{public_id, correlation});
         break;
     case CommandStatus::Cancelled:
-        emit_command_event("command.cancelled", id, correlation,
+        emit_command_event("command.cancelled", public_id, correlation,
                            {{"reason", handler_result.error}});
         break;
     default:
-        emit_command_event("command.failed", id, correlation,
+        emit_command_event("command.failed", public_id, correlation,
                            {{"error", handler_result.error}});
         break;
     }

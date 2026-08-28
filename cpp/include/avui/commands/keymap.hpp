@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <avui/events/node.hpp>
@@ -54,6 +55,16 @@ using ContextPredicate = std::function<bool(const KeyContext&)>;
 // dispatches the semantic command of §5.6.7 (the normal case), `action` is
 // an inline handler escape hatch (returns true = handled).
 struct KeyBinding {
+    KeyBinding() = default;
+    KeyBinding(KeymapLayer layer_value, input::KeyChord chord_value,
+               std::string scope_value, std::string command_value,
+               std::function<bool(const KeyContext&)> action_value,
+               ContextPredicate when_value, std::string provenance_value)
+        : layer(layer_value), chord(std::move(chord_value)),
+          scope(std::move(scope_value)), command(std::move(command_value)),
+          action(std::move(action_value)), when(std::move(when_value)),
+          provenance(std::move(provenance_value)) {}
+
     KeymapLayer layer = KeymapLayer::Application;
     input::KeyChord chord;
     // Scope of effect: empty for framework/application layers; a view ID for
@@ -64,6 +75,12 @@ struct KeyBinding {
     std::function<bool(const KeyContext&)> action; // inline, may be null
     ContextPredicate when;                         // may be null
     std::string provenance; // config/code source, for AVUI-CMD-004 errors
+    // A compiler may prove two simple state predicates mutually exclusive.
+    // The pair is diagnostic metadata only; arbitrary distinct selectors are
+    // still conservatively overlapping (AVUI-CMD-004).
+    std::string exclusive_dimension;
+    std::string exclusive_value;
+    std::uint64_t registration_id = 0; // assigned by Keymap
 };
 
 // AVUI-CMD-004 configuration error: two bindings for the same key in the
@@ -88,6 +105,11 @@ class Keymap {
     // (§5.6.6) are rejected without a conflict entry — they can never shadow
     // or override (AVUI-EVT-009).
     bool add_binding(KeyBinding binding);
+    // Tracked variant used by live declarative graphs so reload/teardown can
+    // remove exactly their bindings without disturbing framework/widget
+    // defaults already present in the Keymap.
+    std::optional<std::uint64_t> add_binding_tracked(KeyBinding binding);
+    bool remove_binding(std::uint64_t registration_id);
 
     // Phase one of §5.6.6: the effective binding for `chord` in `ctx` — the
     // highest layer whose scope matches and whose predicate holds; lower
@@ -110,6 +132,7 @@ class Keymap {
 
     std::vector<KeyBinding> bindings_; // excludes emergency (those live apart)
     std::vector<KeymapConflict> conflicts_;
+    std::uint64_t next_registration_id_ = 1;
 };
 
 } // namespace avui::commands

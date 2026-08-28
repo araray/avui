@@ -102,6 +102,81 @@ TEST_F(CommandsFixture, EnablementQueryableWithoutExecution) {
     EXPECT_TRUE(events.empty()); // no command.invoked for a disabled command
 }
 
+TEST_F(CommandsFixture, DeclarativeAliasesMergeArgsAndOverrideTargetContext) {
+    ASSERT_TRUE(reg.register_command(
+        "app.capture", "Capture",
+        {ArgField{"message", ArgKind::String, true},
+         ArgField{"count", ArgKind::Integer, false}}));
+    nlohmann::json received;
+    const events::Node* target = nullptr;
+    reg.add_handler(
+        "app.capture", HandlerTier::WidgetLocal, "ok", nullptr,
+        [&](const CommandContext& context) {
+            received = context.args;
+            target = context.target;
+            return CommandResult::completed();
+        });
+    ASSERT_TRUE(reg.register_alias(
+        "capture-now", "app.capture", {{"message", "fixed"}},
+        [this] { return static_cast<const events::Node*>(&button); }));
+    std::string error;
+    EXPECT_TRUE(reg.validate_alias("capture-now", error)) << error;
+    EXPECT_TRUE(reg.is_enabled("capture-now", CommandContext{}));
+
+    const CommandResult result =
+        reg.invoke("capture-now", {{"count", 2}}, CommandContext{});
+    EXPECT_EQ(result.status, CommandStatus::Completed);
+    EXPECT_EQ(received,
+              nlohmann::json({{"count", 2}, {"message", "fixed"}}));
+    EXPECT_EQ(target, &button);
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].payload.at("command"), "capture-now");
+    EXPECT_EQ(events[1].payload.at("command"), "capture-now");
+    EXPECT_TRUE(reg.remove_alias("capture-now"));
+    EXPECT_FALSE(reg.is_alias("capture-now"));
+}
+
+TEST_F(CommandsFixture, AliasChainsKeepOnePendingCorrelationLifecycle) {
+    ASSERT_TRUE(reg.register_command("app.async", "Async"));
+    reg.add_handler("app.async", HandlerTier::Application, "", nullptr,
+                    [](const CommandContext&) {
+                        return CommandResult::pending();
+                    });
+    ASSERT_TRUE(reg.register_alias("inner", "app.async"));
+    ASSERT_TRUE(reg.register_alias("outer", "inner"));
+    std::string error;
+    EXPECT_TRUE(reg.validate_alias("outer", error)) << error;
+
+    const CommandResult invoked =
+        reg.invoke("outer", nullptr, CommandContext{});
+    EXPECT_EQ(invoked.status, CommandStatus::Pending);
+    EXPECT_EQ(reg.pending_count(), 1u);
+    ASSERT_TRUE(reg.complete(invoked.correlation_id,
+                             CommandResult::completed("done")));
+    EXPECT_EQ(reg.pending_count(), 0u);
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].type, "command.invoked");
+    EXPECT_EQ(events[1].type, "command.completed");
+    EXPECT_EQ(events[0].payload.at("command"), "outer");
+    EXPECT_EQ(events[1].payload.at("command"), "outer");
+}
+
+TEST_F(CommandsFixture, AliasValidationRejectsCyclesAndArgumentMismatch) {
+    ASSERT_TRUE(reg.register_command(
+        "app.count", "Count",
+        {ArgField{"count", ArgKind::Integer, true}}));
+    ASSERT_TRUE(reg.register_alias("bad-args", "app.count",
+                                   {{"count", "many"}}));
+    std::string error;
+    EXPECT_FALSE(reg.validate_alias("bad-args", error));
+    EXPECT_NE(error.find("expected integer"), std::string::npos);
+
+    ASSERT_TRUE(reg.register_alias("cycle-a", "cycle-b"));
+    ASSERT_TRUE(reg.register_alias("cycle-b", "cycle-a"));
+    EXPECT_FALSE(reg.validate_alias("cycle-a", error));
+    EXPECT_NE(error.find("cycle"), std::string::npos);
+}
+
 TEST_F(CommandsFixture, HandlerPrecedenceApplicationViewWidget) {
     reg.register_command("overlay.dismiss", "Dismiss");
     std::vector<std::string> fired;

@@ -501,6 +501,8 @@ bool overlapping_keymap_scope(const nlohmann::json& left,
         static const std::map<std::string, std::string> dimensions = {
             {"state:available", "availability"},
             {"state:unavailable", "availability"},
+            {"state:loading", "availability"},
+            {"state:error", "availability"},
             {"state:enabled", "enablement"},
             {"state:disabled", "enablement"},
             {"state:visible", "visibility"},

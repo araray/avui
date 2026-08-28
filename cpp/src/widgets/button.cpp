@@ -32,6 +32,21 @@ std::string variant_name(ButtonVariant value) {
     return "default";
 }
 
+std::string normalized_bound_command(std::string value) {
+    if (value.rfind("command:", 0) == 0) {
+        value.erase(0, 8);
+    }
+    if (!value.empty() &&
+        ((!commands::valid_command_id(value) &&
+          !commands::valid_command_alias_id(value)) ||
+         value == "widget.activate")) {
+        throw PropertyError(
+            "button.command: expected a registered semantic command or "
+            "declarative command alias other than widget.activate");
+    }
+    return value;
+}
+
 } // namespace
 
 Button::Button(WidgetConfig config)
@@ -46,14 +61,7 @@ Button::Button(WidgetConfig config)
           PropertyDeclaration<std::string> d;
           d.invalidation = InvalidationClass::Semantics;
           d.normalize = [](const std::string& value) {
-              if (!value.empty() &&
-                  (!commands::valid_command_id(value) ||
-                   value == "widget.activate")) {
-                  throw PropertyError(
-                      "button.command: expected a registered namespaced "
-                      "command other than widget.activate");
-              }
-              return value;
+              return normalized_bound_command(value);
           };
           d.config_eligible = true;
           return d;
@@ -175,12 +183,7 @@ std::string Button::display_text() const {
 std::string Button::accessible_name() const { return display_text(); }
 
 void Button::set_command(std::string command, nlohmann::json args) {
-    if (!command.empty() &&
-        (!commands::valid_command_id(command) || command == "widget.activate")) {
-        throw PropertyError(
-            "button.command: expected a registered namespaced command other "
-            "than widget.activate");
-    }
+    command = normalized_bound_command(std::move(command));
     if (!args.is_null() && !args.is_object()) {
         throw PropertyError("button.command_args: expected a JSON object");
     }

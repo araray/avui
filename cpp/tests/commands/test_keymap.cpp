@@ -136,6 +136,33 @@ TEST_F(KeymapFixture, SameLayerSameScopeConflictIsAConfigurationError) {
               "view.close");
 }
 
+TEST_F(KeymapFixture, ProvenExclusivePredicatesCoexistAndTrackedRemovalIsExact) {
+    KeyBinding enabled = binding(KeymapLayer::Application, "Ctrl+E", "",
+                                 "app.enabled", "enabled.yaml");
+    enabled.when = [](const KeyContext&) { return true; };
+    enabled.exclusive_dimension = "enablement";
+    enabled.exclusive_value = "enabled";
+    const auto enabled_id = km.add_binding_tracked(std::move(enabled));
+    ASSERT_TRUE(enabled_id.has_value());
+
+    KeyBinding disabled = binding(KeymapLayer::Application, "Ctrl+E", "",
+                                  "app.disabled", "disabled.yaml");
+    disabled.when = [](const KeyContext&) { return false; };
+    disabled.exclusive_dimension = "enablement";
+    disabled.exclusive_value = "disabled";
+    const auto disabled_id = km.add_binding_tracked(std::move(disabled));
+    ASSERT_TRUE(disabled_id.has_value());
+    EXPECT_TRUE(km.conflicts().empty());
+    ASSERT_NE(km.effective(parse_key_chord("Ctrl+E"), ctx()), nullptr);
+    EXPECT_EQ(km.effective(parse_key_chord("Ctrl+E"), ctx())->command,
+              "app.enabled");
+
+    EXPECT_TRUE(km.remove_binding(*enabled_id));
+    EXPECT_EQ(km.effective(parse_key_chord("Ctrl+E"), ctx()), nullptr);
+    EXPECT_TRUE(km.remove_binding(*disabled_id));
+    EXPECT_FALSE(km.remove_binding(*disabled_id));
+}
+
 TEST_F(KeymapFixture, EmergencyBindingsUnshadowable) {
     // AVUI-EVT-009 [DS:EVT-030]: quit (Ctrl+Q / F10) and diagnostics dump
     // (Ctrl+\) are reserved; no layer can shadow or override them.

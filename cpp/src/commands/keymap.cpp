@@ -2,6 +2,8 @@
 // AVUI-CMD-003/004, AVUI-EVT-009).
 #include <avui/commands/keymap.hpp>
 
+#include <algorithm>
+
 namespace avui::commands {
 
 const char* to_string(KeymapLayer layer) noexcept {
@@ -52,21 +54,47 @@ bool Keymap::is_emergency(const input::KeyChord& chord) {
     return false;
 }
 
-bool Keymap::add_binding(KeyBinding binding) {
+std::optional<std::uint64_t>
+Keymap::add_binding_tracked(KeyBinding binding) {
     if (is_emergency(binding.chord)) {
-        return false; // reserved: no layer can shadow or override (§5.6.6)
+        return std::nullopt; // reserved: never shadowed (§5.6.6)
     }
     for (const KeyBinding& existing : bindings_) {
         if (existing.chord == binding.chord &&
             existing.layer == binding.layer &&
             existing.scope == binding.scope) {
+            const bool mutually_exclusive =
+                !existing.exclusive_dimension.empty() &&
+                existing.exclusive_dimension == binding.exclusive_dimension &&
+                existing.exclusive_value != binding.exclusive_value;
+            if (mutually_exclusive) {
+                continue;
+            }
             conflicts_.push_back(KeymapConflict{
                 binding.chord.canonical(), binding.layer, binding.scope,
                 existing.provenance, binding.provenance});
-            return false; // first binding stays (AVUI-CMD-004)
+            return std::nullopt; // first binding stays (AVUI-CMD-004)
         }
     }
+    binding.registration_id = next_registration_id_++;
+    const std::uint64_t id = binding.registration_id;
     bindings_.push_back(std::move(binding));
+    return id;
+}
+
+bool Keymap::add_binding(KeyBinding binding) {
+    return add_binding_tracked(std::move(binding)).has_value();
+}
+
+bool Keymap::remove_binding(std::uint64_t registration_id) {
+    const auto found = std::find_if(
+        bindings_.begin(), bindings_.end(), [registration_id](const auto& b) {
+            return b.registration_id == registration_id;
+        });
+    if (found == bindings_.end()) {
+        return false;
+    }
+    bindings_.erase(found);
     return true;
 }
 

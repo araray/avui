@@ -49,8 +49,10 @@ the direct ANSI/VT Backend transaction, normalized-input, enhancement, and
 resize-settle contract; M4g-4 completes bounded live probes, secure per-TERM
 cache, late-response filtering, and real PTY/VT-parser conformance; M4g-5
 completes the backend-neutral single-writer runtime session, bounded loop,
-ordered first-frame/startup/shutdown ownership, and real PTY runtime path
-— **M4 ACTIVE**).
+ordered first-frame/startup/shutdown ownership, and real PTY runtime path;
+M4h-1…7 now turn validated plans into typed widget/model/binding/provider
+graphs plus native declarative command aliases and tracked live keymaps —
+**M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -2872,6 +2874,47 @@ M3e-6 implementation decisions:
   links, then assemble/mount the selected view into RuntimeSession. Byte decode
   policies should land with the command/provider parsing pass.
 
+### M4h-7 — Declarative command aliases + live keymaps (COMPLETE, 929 C++ / 164 Python tests green; M4 ACTIVE)
+
+- Added `config::instantiate_command_graph`, which consumes exact/unique/total
+  `command_order`, registers every document command as a data-only alias, and
+  attaches tracked application-layer key bindings to the live `Keymap`.
+  Construction invokes no handler and performs no input or terminal work.
+  Semantic target commands must already be registered, so the mounted host
+  orders this step after widget `on_mount` hooks register their command
+  metadata/handlers. The supplied CommandRegistry, Keymap, and optional widget
+  forest must outlive the graph; graph teardown removes only its own aliases
+  and bindings in reverse order.
+- `CommandRegistry` now resolves bounded alias chains natively rather than
+  simulating them with nested proxy invocations. Inner fixed arguments form
+  defaults, outer aliases override them, and invocation arguments override
+  both. One final semantic handler is selected, so synchronous/async result,
+  cancellation, correlation, redaction, and `command.*` events retain exactly
+  one public alias lifecycle. Document aliases shadow same-spelled registered
+  commands per AVUI-CFG-009, carry live title/description/fixed-argument
+  metadata, and remain distinct from namespaced semantic handler IDs.
+- The file-07 worked `args.widget` convention resolves through the constructed
+  forest, becomes `CommandContext::target`, and is removed before typed target
+  argument validation. Button command properties accept and normalize either
+  `command:<id>` references or resolved declarative alias IDs. Table's sort
+  command accepts the worked-example `key` plus `ascending`/`descending`
+  spellings alongside its existing `column` and `asc`/`desc` API.
+- Keymap `when` supports the documented `state:*` orthogonal projections and
+  the shared bounded widget selector compiler. Only proven distinct values of
+  one state dimension may share a chord/layer/scope; arbitrary selectors remain
+  conservatively conflicting. Bindings receive tracked IDs for exact graph
+  teardown, while Ctrl+Q/F10/Ctrl+\\ remain unshadowable emergency bindings.
+- Tests cover fixed-argument/widget-target alias dispatch, alias-chain async
+  correlation, cycle/schema rejection, metadata, tracked keymap removal,
+  exclusive predicates, exact order, missing targets, invalid selectors,
+  emergency-chord rejection, Button reference normalization, and the complete
+  worked Table sort alias against a mounted widget. Final gate: 929/929 C++ +
+  164/164 Python green; warning build, core terminal-dependency scan, and diff
+  check are clean.
+- Next: construct scalar/stream widget-model shorthand links, then assemble,
+  mount, and activate the selected view as the standalone RuntimeSession host.
+  Byte decode policies remain paired with the provider/parser follow-up.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2913,8 +2956,9 @@ M3e-6 implementation decisions:
   M4h-4 constructs the explicit reactive binding graph with initial model/
   widget synchronization; M4h-5 completes every built-in writable binding
   adapter, including Table's union-shaped filter; M4h-6 constructs the inert
-  provider graph and starts it only after dependent subscribers exist. Next:
-  command/keymap graph, mounted `run` host, and C++ Windows tiering;
+  provider graph and starts it only after dependent subscribers exist; M4h-7
+  adds native declarative command aliases and live tracked keymaps. Next:
+  shorthand links, mounted `run` host, and C++ Windows tiering;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).
