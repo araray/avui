@@ -45,7 +45,7 @@ enum class InvalidationCause : std::uint8_t {
 
 const char* to_string(InvalidationCause cause);
 
-struct LayoutRecorder; // inspect.hpp
+class LayoutRecorder; // inspect.hpp
 
 // Per-pass layout context handed to measure/arrange. `recorder` is the
 // optional AVUI-LAY-010 inspection sink; `reduced_motion` is the

@@ -24,6 +24,9 @@
 namespace avui {
 
 class RuntimeSession;
+namespace tags {
+class SelectionManager;
+}
 
 // §4.3.1 application lifecycle states (uppercase names per spec).
 enum class AppState : std::uint8_t {
@@ -138,9 +141,12 @@ public:
 
 private:
     friend class RuntimeSession;
+    friend class tags::SelectionManager;
 
     bool claim_runtime_session();
     void release_runtime_session();
+    bool claim_selection_manager();
+    void release_selection_manager();
     void run_step(const std::string& name, const std::function<void(Application&)>& action);
     void execute_startup_steps();
 
@@ -162,6 +168,7 @@ private:
     std::map<std::string, std::vector<StepHookEntry>> step_hooks_;
     StepHookId next_step_hook_id_ = 0;
     bool runtime_session_bound_ = false;
+    bool selection_manager_bound_ = false;
     bool first_frame_committed_ = false;
     std::vector<std::string> executed_steps_;
     std::string shutdown_reason_;

@@ -87,7 +87,9 @@ void validate_args(const std::vector<ArgField>& schema,
     if (!args.is_object()) {
         throw CommandError("command arguments must be a JSON object");
     }
-    for (const auto& [key, value] : args.items()) {
+    for (const auto& item : args.items()) {
+        const std::string& key = item.key();
+        const nlohmann::json& value = item.value();
         const auto it =
             std::find_if(schema.begin(), schema.end(),
                          [&](const ArgField& f) { return f.name == key; });

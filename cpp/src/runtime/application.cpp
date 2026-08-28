@@ -161,6 +161,18 @@ void Application::release_runtime_session() {
     runtime_session_bound_ = false;
 }
 
+bool Application::claim_selection_manager() {
+    if (selection_manager_bound_) {
+        return false;
+    }
+    selection_manager_bound_ = true;
+    return true;
+}
+
+void Application::release_selection_manager() {
+    selection_manager_bound_ = false;
+}
+
 void Application::confirm_first_frame_committed() {
     if (state_ != AppState::STARTING) {
         throw LifecycleError(state_, "confirm first frame commit", app_id_);

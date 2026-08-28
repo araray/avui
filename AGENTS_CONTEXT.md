@@ -77,6 +77,11 @@ theme-file watching with off-writer validation and atomic queue-side apply,
 failure-preserving recovery, and the stable `--theme NAME|PATH` native/Python
 runner override, completing AVUI-CFG-022 and the live-reload half of
 AVUI-STY-007 (**M4 ACTIVE**).
+M5a-1 begins the staged surface with Application-scoped named live/frozen
+selection sets, exact `avui.selection/v1` serialization, generation/revision
+tracking, dangling detection, document ranks, and deterministic membership
+reasons (AVUI-TAG-016…018; **M5 ACTIVE alongside the remaining gated M4
+surface**).
 
 ## 1. What AVUI is
 
@@ -3530,6 +3535,72 @@ M3e-6 implementation decisions:
   security matrix remain gated by missing files 10/13/14 and must not be
   invented from their flag spellings alone.
 
+### M5a-1 — Named live/frozen selection sets (COMPLETE, 1001 C++ / 173 Python tests green; M5 ACTIVE)
+
+- The post-M4 CLI audit found that `config migrate` cannot yet be implemented
+  honestly. The published configuration contract has only `avui.app/v1`, no
+  second schema revision or pure transform chain, and no normative destination
+  naming/`--out` rule for migration. An identity rewrite would falsely claim
+  the migration chain report required by AVUI-CLI-005. Leave migration gated
+  until a second version and destination contract exist; never mutate input or
+  invent a v1-to-v1 migration (AVUI-CFG-012, AVUI-CLI-005).
+- Added the Application-scoped `tags::SelectionManager` and immutable-identity
+  `tags::SelectionSet` objects. Exactly one manager may claim an Application at
+  a time, so stable set IDs and author names cannot be split across competing
+  registries. Duplicate ID/name diagnostics include both existing and incoming
+  claimants; convenience `live`/`freeze` creation uses the authored name as the
+  stable ID, while the full API keeps Schema 9.1's distinct `id`/`name` fields.
+- Selection creation compiles only through `compile_widget_targeting`, stores
+  its normalized query, stamps the Application sequence and injected monotonic
+  clock, canonicalizes `avui://app/{app}/selection/{set}`, and rejects invalid
+  UTF-8 names. Member addresses come from an injected widget-address resolver
+  to keep the tag core independent of WidgetTree, then are parsed and required
+  to identify the exact selected widget in the same Application before their
+  canonical form is stored (AVUI-TAG-016, AVUI-CTL-003/004/007).
+- Frozen sets capture stable widget IDs, addresses, global preorder ranks, and
+  reasons once; their generation/revision/membership never change. Later
+  unmounts remain visible in the member list, partition current stats into
+  `matched` and `dangling`, and are therefore ready for the group-operation
+  layer to skip rather than fail. Live sets re-resolve lazily at most once per
+  tag-index generation, update ranks/reasons/order, and bump revision exactly
+  when the identity membership changes—not for an irrelevant tag mutation,
+  provenance-only duplicate assignment, or reorder of the same IDs
+  (AVUI-TAG-017, AVUI-DOM-007/008).
+- `Matcher::match_reasons` now returns deduplicated positive atom descriptions
+  in expression order. Negated filters stay out of mixed-query reasons, so the
+  worked `prod,!deprecated` case records `tag:prod`; a purely negative query
+  falls back to its normalized expression description so every member remains
+  explainable. `TagIndex` now exposes mounted-ID lookup and global document
+  rank, and each selection retains its latest query plan for inspector/devtools
+  consumers (AVUI-TAG-018; AVUI-TAG-015 plumbing).
+- `SelectionSet::to_json` emits exactly Schema 9.1 (`avui.selection/v1`) with
+  deterministic member order and all creation, revision, generation, member,
+  reason, rank, and stats fields. The missing file-13 devtools overlay and
+  file-10 control-plane transport are still extension consumers; do not invent
+  their UI/protocol contracts. The selection core exposes all required data
+  without depending on either gated subsystem.
+- Clang sanitizer construction exposed two pre-existing portability defects:
+  command argument validation no longer captures a structured-binding name in
+  a lambda (not portable in the C++17 floor), and `LayoutRecorder` now has a
+  class-consistent forward declaration, avoiding a Microsoft-ABI tag mismatch
+  warning. Neither changes runtime semantics (AVUI-CPP-001).
+- Nine new conformance tests cover exact schema/address/creation stamps,
+  document ranks and reasons, frozen dangling behavior, live generation and
+  exact revision accounting, same-membership reordering, duplicate claimants,
+  single-registry ownership/release, invalid queries/UTF-8/resolver addresses,
+  cross-Application/object-class rejection, and one-pass percent encoding.
+  Final verification is warning-clean: 1001/1001 C++ and 173/173 Python tests
+  pass; the 22 relevant selection/Application/command tests pass under ASan +
+  UBSan with leak detection; Ruff and strict mypy pass; all five changed
+  production translation units compile as C++17 with MinGW-w64's POSIX-thread
+  toolchain; diff and changed-core terminal-dependency scans are clean.
+- Next: implement the smallest complete group-operations subset atop stable
+  selection membership, beginning with the uniform structured result and the
+  total show/hide/collapse plus enable/disable operations (AVUI-TAG-019 and the
+  applicable Table 9.8 rows). Keep command invocation, provider refresh,
+  export/snapshot, and external-capability enforcement separated where their
+  file-10/13 contracts are still absent.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3590,13 +3661,16 @@ M3e-6 implementation decisions:
   an embedding supply real value-free doctor reachability probes; M4j-5
   completes theme/style-only live reload and the native/Python
   `--theme NAME|PATH` path without opening broader configuration reload.
-  Next: audit the remaining ungated stable surface, beginning with whether
-  `config migrate` is fully specified by the current single-version contract.
+  The remaining-CLI audit is complete: `config migrate` is gated because the
+  only published version is v1 and no transform chain or output destination is
+  specified; an identity migration is forbidden.
   The file-10/13/14-owned record/replay, broader reload/persistence, and
   security-matrix surfaces remain open; Python curses remains required for the
   Python core path.
-- **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
-  packages/lockfile, Python VT/Windows backends.
+- **M5** (ACTIVE): M5a-1 completes the C++ named live/frozen selection-set
+  core and exact `avui.selection/v1` output (AVUI-TAG-016…018). Next is the
+  ungated group-operation foundation/total state operations; staged widgets,
+  config packages/lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).
 

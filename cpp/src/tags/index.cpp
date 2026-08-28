@@ -203,6 +203,11 @@ bool TagIndex::is_mounted(const TaggableNode& node) const {
     return by_node_.find(&node) != by_node_.end();
 }
 
+const TaggableNode* TagIndex::find(std::string_view id) const {
+    const auto it = by_id_.find(std::string(id));
+    return it == by_id_.end() ? nullptr : it->second;
+}
+
 const std::vector<TagAssignment>*
 TagIndex::assignments(const TaggableNode& node) const {
     const auto it = by_node_.find(&node);
@@ -241,6 +246,15 @@ void TagIndex::ensure_order() const {
 std::size_t TagIndex::rank_of(const TaggableNode& node) const {
     const auto it = rank_.find(&node);
     return it == rank_.end() ? ~std::size_t{0} : it->second;
+}
+
+std::optional<std::size_t>
+TagIndex::document_rank(const TaggableNode& node) const {
+    ensure_order();
+    const auto it = rank_.find(&node);
+    if (it == rank_.end())
+        return std::nullopt;
+    return it->second;
 }
 
 // --- query planning (AVUI-TAG-014) ---

@@ -88,6 +88,9 @@ public:
 
     std::uint64_t generation() const noexcept { return generation_; }
     bool is_mounted(const TaggableNode& node) const;
+    // ID lookup consumed by frozen-selection dangling checks. Returns only
+    // currently mounted nodes.
+    const TaggableNode* find(std::string_view id) const;
     std::size_t mounted_count() const noexcept { return by_node_.size(); }
 
     // Per-widget tag list with provenance (§9.3.1); nullptr when unmounted.
@@ -100,6 +103,9 @@ public:
     // Evaluate a compiled matcher against the current generation; results in
     // deterministic document order (AVUI-DOM-008, AVUI-TAG-009).
     QueryResult query(const Matcher& matcher) const;
+
+    // Global preorder rank at the current structural generation.
+    std::optional<std::size_t> document_rank(const TaggableNode& node) const;
 
 private:
     struct Planned { // one plannable term's candidate set

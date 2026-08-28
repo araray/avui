@@ -75,6 +75,7 @@ add_library(avui_core
     src/tags/tag.cpp
     src/tags/predicate.cpp
     src/tags/index.cpp
+    src/tags/selection.cpp
     src/events/node.cpp
     src/events/router.cpp
     src/events/channels.cpp

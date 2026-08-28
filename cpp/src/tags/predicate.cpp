@@ -168,9 +168,51 @@ bool eval(const Expr& e, const TaggableNode& n) {
     return false;
 }
 
+void collect_positive_reasons(const Expr& e, const TaggableNode& n,
+                              std::vector<std::string>& out) {
+    switch (e.kind) {
+    case Expr::Kind::Atom:
+        if (eval_atom(e.atom, n))
+            out.push_back(describe(e.atom));
+        return;
+    case Expr::Kind::Not:
+        // A negative predicate is a filter, not a positive membership
+        // reason. Purely negative queries receive the whole expression as a
+        // fallback below so their members remain explainable.
+        return;
+    case Expr::Kind::And:
+        for (const Expr& child : e.children)
+            collect_positive_reasons(child, n, out);
+        return;
+    case Expr::Kind::Or:
+        for (const Expr& child : e.children) {
+            if (eval(child, n))
+                collect_positive_reasons(child, n, out);
+        }
+        return;
+    }
+}
+
 } // namespace
 
 bool Matcher::matches(const TaggableNode& node) const { return eval(root_, node); }
+
+std::vector<std::string>
+Matcher::match_reasons(const TaggableNode& node) const {
+    std::vector<std::string> reasons;
+    if (!matches(node))
+        return reasons;
+    collect_positive_reasons(root_, node, reasons);
+    std::vector<std::string> unique;
+    unique.reserve(reasons.size());
+    for (std::string& reason : reasons) {
+        if (std::find(unique.begin(), unique.end(), reason) == unique.end())
+            unique.push_back(std::move(reason));
+    }
+    if (unique.empty())
+        unique.push_back(describe(root_));
+    return unique;
+}
 
 // --- the compiler ---
 

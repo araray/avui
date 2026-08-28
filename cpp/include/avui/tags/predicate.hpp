@@ -150,6 +150,12 @@ struct CompileResult;
 class Matcher {
 public:
     bool matches(const TaggableNode& node) const;
+    // Deterministic positive atoms whose truth established a successful
+    // match, in expression order (AVUI-TAG-018). Negated predicates are
+    // omitted when a positive reason exists; a purely negative match falls
+    // back to the normalized expression description so every selected
+    // member remains explainable.
+    std::vector<std::string> match_reasons(const TaggableNode& node) const;
     const Expr& root() const noexcept { return root_; }
     const std::string& normalized_text() const noexcept { return normalized_; }
     std::size_t atom_count() const noexcept { return atoms_; }
