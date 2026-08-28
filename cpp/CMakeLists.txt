@@ -60,6 +60,9 @@ add_library(avui_core
     src/widget/presentation.cpp
     src/widget/registry.cpp
     src/widget/widget_tree.cpp
+    src/widgets/containers.cpp
+    src/widgets/label.cpp
+    src/widgets/virtualization.cpp
     src/data/sample.cpp
     src/data/provider.cpp
     src/data/manager.cpp

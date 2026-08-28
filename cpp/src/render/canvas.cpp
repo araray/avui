@@ -71,6 +71,15 @@ Painter::Painter(Canvas& canvas, Rect clip)
     : canvas_(&canvas), origin_(clip.origin),
       clip_(clip.intersection(Rect{0, 0, canvas.size().width, canvas.size().height})) {}
 
+Painter::Painter(Canvas& canvas, Rect clip, Point origin)
+    : canvas_(&canvas), origin_(origin),
+      clip_(clip.intersection(Rect{0, 0, canvas.size().width, canvas.size().height})) {}
+
+Painter Painter::sub_painter(Rect clip_rect) const {
+    // Same canvas, same origin, clip narrowed (AVUI-REN-004 clip chain).
+    return Painter(*canvas_, clip_.intersection(clip_rect), origin_);
+}
+
 void Painter::put(Point rel, std::string grapheme, std::uint8_t width,
                   const Style& style) {
     const Point p{origin_.x + rel.x, origin_.y + rel.y};
@@ -122,7 +131,11 @@ void Painter::fill(Rect rel, const Style& style) {
 }
 
 void Painter::clear(const Style& style) {
-    fill(Rect{0, 0, clip_.size.width, clip_.size.height}, style);
+    // A sub-painter retains its parent's origin while narrowing the clip,
+    // so the clip's top-left is not necessarily relative coordinate {0,0}.
+    fill(Rect{clip_.origin.x - origin_.x, clip_.origin.y - origin_.y,
+              clip_.size.width, clip_.size.height},
+         style);
 }
 
 } // namespace avui

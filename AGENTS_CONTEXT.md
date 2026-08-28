@@ -11,7 +11,9 @@ commands + pipeline wiring done — **M2 COMPLETE**; M3a widget base contract
 lifecycle FSM, sample envelope, core provider types, freshness mapping;
 M3c command/process execution layer + parser library + bounded
 buffers/backpressure done; M3d model layer + binding engine + transform
-registry done — **M3e remains**).
+registry done; M3e-1 integrated Label, real container widgets, content clip
+chains, and virtualization primitives — **M3e remains active with seven
+baseline widget types left**).
 
 ## 1. What AVUI is
 
@@ -1221,6 +1223,58 @@ M3d interpretation decisions (recorded by the implementing agent):
   `loading…` → `63%` → `(stale)` through a real binding). MCP=ON
   configuration also builds + tests green (647/647 with the smoke test).
 
+### M3e-1 — Label + container widgets + virtualization primitives (COMPLETE, 658/658 tests green)
+
+First practical M3e slice, recovered from the abandoned partial worktree and
+reviewed before integration (AVUI-WID-012, AVUI-WID-028…031,
+AVUI-REN-004, AVUI-LAY-002).
+
+- `widgets/containers.{hpp,cpp}` — real `Widget` wrappers for the M2c Stack,
+  Dock, Overlay, and ScrollLayout policies. Children paint through a
+  content-rect sub-painter; ScrollView retains a raw requested offset across
+  pre-layout calls and clamps it only after arrangement refreshes the content
+  extent. This fixed the abandoned version's lost pre-arrange scroll request.
+- `render/canvas.{hpp,cpp}` + `widget/widget.{hpp,cpp}` — `Painter::sub_painter`
+  retains the parent coordinate origin while narrowing the clip; dropped-write
+  accounting folds back into the parent. `Widget::paint_children` is the
+  container override seam. `Painter::clear` now clears a narrowed sub-painter's
+  actual clip rather than assuming its origin is `{0,0}`.
+- `widgets/text_util.hpp` — shared grapheme-boundary first-line extraction,
+  cluster truncation, display-cell measurement, and start/middle/end ellipsis.
+- `widgets/virtualization.{hpp,cpp}` — pure visible-range + overscan
+  computation, O(visible rows) render-window iteration, stable-key scroll/
+  cursor anchoring, and the bounded 4096-key selection set.
+- `widgets/label.{hpp,cpp}` — the baseline Label/Text widget: reactive text,
+  alignment, grapheme-safe ellipsis and max-length, embedded-newline marker,
+  selectable/focusable projection, inspection accessibility name, loop/bounce
+  marquee, and reduced-motion static fallback. Marquee ticks are scheduler/
+  queue mediated and damage only the content rect.
+- `widget/widget_tree.{hpp,cpp}` — scheduler, command-registry, and router
+  service seams for M3e widgets, plus content-rect paint invalidation.
+  `commands/commands.{hpp,cpp}` adds detachable lifecycle observers so Button
+  can track async completion by correlation ID without replacing the registry's
+  event sink.
+- Tests: 12 new cases across `widgets/test_{containers,label,virtualization}.cpp`
+  and `commands/test_commands.cpp`. They cover all four container wrappers,
+  scroll clipping and retained offsets, sub-painter clearing/accounting,
+  Label Unicode/ellipsis/alignment/property/marquee/reduced-motion behavior,
+  observer detach, visible windows, stable-key reanchoring, and selection
+  bounds. Default build: 658/658 C++ + 1/1 Python green.
+
+M3e-1 implementation decisions:
+- A sub-painter's clip is in canvas coordinates and its origin stays identical
+  to its parent. Widgets continue painting in the tree's absolute layout
+  coordinates; narrowing the clip never rebases children.
+- ScrollView keeps the caller's requested offset separately from the effective
+  clamped offset. This preserves scroll-to-before-first-layout and allows a
+  request to become reachable after later model growth.
+- A Label retains the Scheduler pointer only while its repeating timer is
+  armed. This is necessary because WidgetTree detaches `tree()` before the
+  queued `on_unmount` hook runs; destructor cancellation plus a weak liveness
+  guard covers both pending timers and already-queued ticks.
+- `marquee_speed` defaults to 5 cells/s and `marquee_gap` to 2 cells because
+  the draft spec names the knobs but pins no defaults.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -1239,10 +1293,11 @@ M3d interpretation decisions (recorded by the implementing agent):
   lifecycle FSM, sample envelope, core provider types, freshness mapping;
   command/process execution layer + parser library + bounded buffers/
   backpressure (M3c done); model layer + binding engine + transform
-  registry (M3d done); remaining: M3e
-  the 8 baseline widgets + container widgets + virtualization. Inherits the M2d
-  hooks: overlay stack (AVUI-REN-013), focus-aware cursor resolution
-  (AVUI-REN-014), content-rect clip chains (AVUI-REN-004).
+  registry (M3d done); M3e-1 done: Label, container widgets, content clip
+  chains, and virtualization primitives. Remaining M3e baseline types:
+  Button, TextInput, TextArea, TextView, ProgressBar, ListView, and Table,
+  followed by built-in registry/golden integration. Overlay-stack composition
+  (AVUI-REN-013) and focus-aware cursor resolution (AVUI-REN-014) also remain.
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
   CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
   real backends (Python curses; C++ ANSI/VT; Windows tiered).
@@ -1264,19 +1319,16 @@ M3d interpretation decisions (recorded by the implementing agent):
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.
+- `scripts/format-check.sh` is not currently a usable gate: no repository
+  `.clang-format` matches the established style, so the command reports the
+  whole tree. Do not mechanically reformat the project as part of feature work.
 
-## 8. Incident log (2026-08-27)
+## 8. Resolved worktree incident (2026-08-27)
 
-Four coder subagent runs died mid-flight for environmental reasons (billing
-quota 403 ×2, 2h timeout ×1, session closed ×1). M2a/M3b/M3c were resumed and
-completed fine. The M3e run (baseline widgets) died unrecoverably, leaving
-PARTIAL uncommitted files in the tree: `cpp/include/avui/widgets/{containers,
-text_util,virtualization}.hpp`, `cpp/src/widgets/virtualization.cpp`, plus
-small uncommitted edits to `render/canvas.{hpp,cpp}` and
-`widget/widget.{hpp,cpp}`. These are NOT wired into CMake, have no tests, and
-are unvetted — the next M3e agent must review them first: salvage what is
-sound, rewrite what is not, then wire into the build. The tree builds and all
-646 tests pass with these files present-but-unwired.
-
-Efficiency lesson: milestone chunks are now split smaller (M3e runs as two
-agents) so an infra death strands less work.
+Earlier interrupted runs left unvetted M3e files outside CMake. M3e-1 audited
+and integrated that work, added the missing Label/container implementations
+found in the tree, and covered it with tests. Two defects were found during the
+recovery: narrowed Painter clear used the wrong relative origin, and a
+pre-layout ScrollView request was clamped away against a stale empty extent.
+Both are fixed and regression-tested. There is no longer abandoned or unwired
+M3e-1 code; continue from the remaining-type list in the Backlog above.

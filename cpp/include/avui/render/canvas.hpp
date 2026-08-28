@@ -89,10 +89,22 @@ public:
     // Clear the whole clip to blank cells of the given style.
     void clear(const Style& style = Style{});
 
+    // Content-rect clip chain (AVUI-REN-004, M3e): a painter over the same
+    // canvas with the SAME origin and the clip intersected with `clip_rect`
+    // (canvas coordinates, intersected again with this painter's clip).
+    // Containers use it to confine children to their content rect (scroll
+    // viewports, pinned table regions). The sub-painter's drops are counted
+    // separately; fold them back with absorb_dropped() so the pipeline's
+    // per-frame accounting stays complete.
+    Painter sub_painter(Rect clip_rect) const;
+    void absorb_dropped(std::uint64_t n) { dropped_ += n; }
+
     // Production clip-and-count accounting (AVUI-REN-004).
     std::uint64_t dropped_writes() const { return dropped_; }
 
 private:
+    Painter(Canvas& canvas, Rect clip, Point origin);
+
     Canvas* canvas_;
     Point origin_;
     Rect clip_;

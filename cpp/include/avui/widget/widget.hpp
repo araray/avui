@@ -227,9 +227,9 @@ class Widget : public tags::TaggableNode,
     layout::LayoutNode* layout_node() override { return this; }
 
     // --- paint (§6.1.1 item 7; AVUI-REN-004/005/006) ---
-    // Paints self (on_paint) then children through the same bounded
-    // Painter; HIDDEN/COLLAPSED subtrees are not painted (Table 3.7).
-    // The content-rect ancestor clip chain is TODO(AVUI-REN-004, M3e).
+    // Paints self (on_paint) then children (paint_children); HIDDEN/COLLAPSED
+    // subtrees are not painted (Table 3.7). Containers confine children to
+    // their content rect through the sub-painter clip chain (AVUI-REN-004).
     void paint(Painter& painter) const override;
 
     // --- events::Node surface (§6.1.1 item 6) ---
@@ -261,6 +261,10 @@ class Widget : public tags::TaggableNode,
     // The frozen resolved style for this widget from the style engine's
     // stage-2 cache (AVUI-STY-003); a default Style when unwired.
     const Style& resolved_style() const;
+    // Resolved style for a named sub-target (§6.1.1 item 4 style parts,
+    // e.g. "cursor", "selection"); the base resolved style when no style
+    // engine is wired or the part carries no rule.
+    const Style& resolved_part_style(std::string_view part) const;
 
     // --- inspection (AVUI-WID-005): read-only, never invalidates ---
     virtual nlohmann::json inspect() const;
@@ -306,6 +310,10 @@ class Widget : public tags::TaggableNode,
     // The widget scope (file 03 §4.4.2) this widget's tasks/subscriptions
     // belong to; nullptr until mounted (and when the tree has no scope).
     Scope* widget_scope() const noexcept { return scope_; }
+    // The owning tree (nullptr until mounted); widgets reach the scheduler,
+    // command-registry, and router services of WidgetTree::Config through it
+    // (M3e animation/activation wiring).
+    WidgetTree* tree() const noexcept { return tree_; }
 
     // on_measure/on_arrange are the LayoutNode extension points: pure and
     // idempotent (AVUI-REN-006), in display cells. Default: zero intrinsic.
@@ -318,10 +326,16 @@ class Widget : public tags::TaggableNode,
     virtual void on_paint(Painter& painter) const;
 
   protected:
+    // Child painting (AVUI-REN-004): the default paints children with the
+    // widget's own painter; containers override to paint them through a
+    // clipped sub-painter (the content-rect clip chain, M3e).
+    virtual void paint_children(Painter& painter) const;
     // Freshness projection setter for the DataWidget presentation machine.
     void set_stale_projection(bool v);
     // Invalidation routing (AVUI-STA-003): marks, never draws.
     void mark_invalidated(InvalidationClass ic);
+    // Animation-tick damage confined to the content rect (AVUI-WID-012).
+    void mark_content_paint_invalidated();
 
   private:
     friend class WidgetTree;

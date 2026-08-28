@@ -1,0 +1,209 @@
+// AVUI container widgets (M3e) — see the header for the contract notes.
+// Measure/arrange delegate to the M2c policies (AVUI-LAY-002); the policies
+// take the FRAME rect and apply the box model themselves, so on_arrange
+// forwards arranged_rect() (the same call shape the M2c layout tests pin).
+// Backend-neutral: no terminal I/O (AVUI-BCK-005).
+#include <avui/widgets/containers.hpp>
+
+#include <utility>
+
+namespace avui::widgets {
+
+namespace detail {
+
+WidgetConfig container_config(WidgetConfig config, std::string type_name) {
+    if (config.type_name.empty() || config.type_name == "Widget") {
+        // The registered external spelling (AVUI-WID-002); the style role
+        // then defaults to the lowercased type name (M3a rule).
+        config.type_name = std::move(type_name);
+    }
+    return config;
+}
+
+// Shared child painting through the content-rect clip chain (AVUI-REN-004):
+// same origin, clip narrowed to the container's content rect; sub-painter
+// drops are folded back into the parent's accounting.
+void paint_children_clipped(const Widget& self, Painter& painter,
+                            Rect content) {
+    Painter sub = painter.sub_painter(content);
+    for (std::size_t i = 0; i < self.child_count(); ++i) {
+        self.child_widget(i)->paint(sub);
+    }
+    painter.absorb_dropped(sub.dropped_writes());
+}
+
+} // namespace detail
+
+// ---------------------------------------------------------------------------
+// Stack
+// ---------------------------------------------------------------------------
+
+Stack::Stack(WidgetConfig config, layout::Axis axis)
+    : Widget(detail::container_config(std::move(config), "Stack")) {
+    policy_.axis = axis;
+}
+
+void Stack::set_axis(layout::Axis axis) {
+    if (policy_.axis != axis) {
+        policy_.axis = axis;
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void Stack::set_gap(std::int32_t gap) {
+    if (policy_.gap != gap) {
+        policy_.gap = gap;
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void Stack::set_cross_fill(bool fill) {
+    if (policy_.cross_fill != fill) {
+        policy_.cross_fill = fill;
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void Stack::set_track(std::size_t child_index, layout::Length track) {
+    if (child_index >= policy_.tracks.size()) {
+        policy_.tracks.resize(child_index + 1, layout::Length::auto_());
+    }
+    policy_.tracks[child_index] = track;
+    mark_invalidated(InvalidationClass::Measure);
+}
+
+Size Stack::on_measure(layout::LayoutContext& ctx, Size available) {
+    return policy_.measure(ctx, *this, available);
+}
+
+void Stack::on_arrange(layout::LayoutContext& ctx, Rect) {
+    policy_.arrange(ctx, *this, arranged_rect());
+}
+
+void Stack::paint_children(Painter& painter) const {
+    detail::paint_children_clipped(*this, painter, content_rect());
+}
+
+// ---------------------------------------------------------------------------
+// Dock
+// ---------------------------------------------------------------------------
+
+Dock::Dock(WidgetConfig config)
+    : Widget(detail::container_config(std::move(config), "Dock")) {}
+
+void Dock::set_edge(std::size_t child_index, layout::DockEdge edge) {
+    if (child_index >= policy_.edges.size()) {
+        policy_.edges.resize(child_index + 1, layout::DockEdge::Top);
+    }
+    policy_.edges[child_index] = edge;
+    mark_invalidated(InvalidationClass::Measure);
+}
+
+void Dock::set_extent(std::size_t child_index, layout::Length extent) {
+    if (child_index >= policy_.extents.size()) {
+        policy_.extents.resize(child_index + 1, layout::Length::auto_());
+    }
+    policy_.extents[child_index] = extent;
+    mark_invalidated(InvalidationClass::Measure);
+}
+
+Size Dock::on_measure(layout::LayoutContext& ctx, Size available) {
+    return policy_.measure(ctx, *this, available);
+}
+
+void Dock::on_arrange(layout::LayoutContext& ctx, Rect) {
+    policy_.arrange(ctx, *this, arranged_rect());
+}
+
+void Dock::paint_children(Painter& painter) const {
+    detail::paint_children_clipped(*this, painter, content_rect());
+}
+
+// ---------------------------------------------------------------------------
+// Overlay
+// ---------------------------------------------------------------------------
+
+Overlay::Overlay(WidgetConfig config)
+    : Widget(detail::container_config(std::move(config), "Overlay")) {}
+
+void Overlay::set_placement(std::size_t child_index, Point origin, Size size) {
+    if (child_index >= policy_.placements.size()) {
+        policy_.placements.resize(child_index + 1);
+    }
+    policy_.placements[child_index] = layout::OverlayLayout::Placement{origin, size};
+    mark_invalidated(InvalidationClass::Arrange);
+}
+
+Size Overlay::on_measure(layout::LayoutContext& ctx, Size available) {
+    return policy_.measure(ctx, *this, available);
+}
+
+void Overlay::on_arrange(layout::LayoutContext& ctx, Rect) {
+    policy_.arrange(ctx, *this, arranged_rect());
+}
+
+void Overlay::paint_children(Painter& painter) const {
+    detail::paint_children_clipped(*this, painter, content_rect());
+}
+
+// ---------------------------------------------------------------------------
+// ScrollView
+// ---------------------------------------------------------------------------
+
+ScrollView::ScrollView(WidgetConfig config)
+    : Widget(detail::container_config(std::move(config), "Scroll-view")) {}
+
+void ScrollView::set_scroll_axes(bool x, bool y) {
+    if (policy_.scroll_x != x || policy_.scroll_y != y) {
+        policy_.scroll_x = x;
+        policy_.scroll_y = y;
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void ScrollView::scroll_to(std::int32_t x, std::int32_t y) {
+    // The request is retained verbatim and re-applied at every arrange
+    // against the fresh content extent; the policy's effective offset is
+    // clamped (against the last known extent) for immediate readers.
+    requested_offset_ = Point{x, y};
+    policy_.set_offsets(x, y);
+    mark_invalidated(InvalidationClass::Paint);
+}
+
+void ScrollView::scroll_by(std::int32_t dx, std::int32_t dy) {
+    scroll_to(policy_.offset_x + dx, policy_.offset_y + dy);
+}
+
+Size ScrollView::on_measure(layout::LayoutContext& ctx, Size available) {
+    return policy_.measure(ctx, *this, available);
+}
+
+void ScrollView::on_arrange(layout::LayoutContext& ctx, Rect) {
+    // Re-apply the requested offset against the FRESH extent (a scroll
+    // requested before the first arrange, or before a model growth, clamps
+    // here — the request is never silently lost).
+    // set_offsets() clamps against the previous extent, so assign the raw
+    // request before arrange(); arrange refreshes the extent and performs
+    // the authoritative clamp.
+    policy_.offset_x = requested_offset_.x;
+    policy_.offset_y = requested_offset_.y;
+    policy_.arrange(ctx, *this, arranged_rect());
+}
+
+nlohmann::json ScrollView::inspect() const {
+    nlohmann::json j = Widget::inspect();
+    j["scroll"] = {{"offset_x", policy_.offset_x},
+                   {"offset_y", policy_.offset_y},
+                   {"viewport", {{"width", policy_.viewport().width},
+                                 {"height", policy_.viewport().height}}},
+                   {"content_extent",
+                    {{"width", policy_.content_extent().width},
+                     {"height", policy_.content_extent().height}}}};
+    return j;
+}
+
+void ScrollView::paint_children(Painter& painter) const {
+    detail::paint_children_clipped(*this, painter, content_rect());
+}
+
+} // namespace avui::widgets

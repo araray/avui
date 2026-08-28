@@ -57,15 +57,17 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
 
 - **M0 — Core substrate**: runtime queue, scopes/cancellation, scheduler +
   virtual clock, application lifecycle FSM, `avui://` addressing, state
-  dimensions. *(this is the current state of `cpp/`)*
+  dimensions. *(complete)*
 - **M1 — Headless rendering**: backend interface + headless backend,
   Cell/Canvas/DisplayList (`avui.display/v1`), damage/diff, frame pipeline,
-  Unicode text engine, golden-test harness.
+  Unicode text engine, golden-test harness. *(complete)*
 - **M2 — Layout + interaction**: core containers (stack/dock/overlay/scroll),
   FocusManager, input normalization, commands/keymaps, tag predicate core,
-  style/theme engine.
+  style/theme engine. *(complete)*
 - **M3 — Baseline widgets + data**: 8 baseline widgets with virtualization,
-  providers + parsers + backpressure, models, bindings/transforms.
+  providers + parsers + backpressure, models, bindings/transforms. *(current:
+  the data stack is complete; Label, container widgets, and virtualization
+  primitives are integrated; seven baseline widget types remain.)*
 - **M4 — Declarative CLI**: `avui.app/v1` loader + validation + trust profiles,
   `avui` CLI (`validate`, `inspect`, `run`, …), real backends.
 - **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group

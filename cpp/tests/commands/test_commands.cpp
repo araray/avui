@@ -175,6 +175,28 @@ TEST_F(CommandsFixture, CorrelationIdsPropagateToEvents) {
     EXPECT_EQ(events[1].payload["result"]["bye"], true);
 }
 
+TEST_F(CommandsFixture, LifecycleObserversCanSubscribeAndDetach) {
+    reg.register_command("app.quit", "Quit");
+    reg.add_handler("app.quit", HandlerTier::Application, "", nullptr,
+                    [](const CommandContext&) {
+                        return CommandResult::completed();
+                    });
+
+    std::vector<std::string> observed;
+    const std::uint64_t observer = reg.add_observer(
+        [&](const Event& e) { observed.push_back(e.type); });
+    reg.invoke("app.quit", nullptr, ctx());
+    EXPECT_EQ(observed,
+              (std::vector<std::string>{"command.invoked",
+                                        "command.completed"}));
+
+    EXPECT_TRUE(reg.remove_observer(observer));
+    EXPECT_FALSE(reg.remove_observer(observer));
+    observed.clear();
+    reg.invoke("app.quit", nullptr, ctx());
+    EXPECT_TRUE(observed.empty());
+}
+
 TEST_F(CommandsFixture, AsyncHandlerCompletionAndCancellation) {
     reg.register_command("provider.refresh", "Refresh");
     reg.add_handler("provider.refresh", HandlerTier::Application, "", nullptr,

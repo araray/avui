@@ -26,10 +26,13 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/core/state.hpp>
+#include <avui/commands/commands.hpp>
+#include <avui/events/router.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/render/pipeline.hpp>
 #include <avui/runtime/event.hpp>
 #include <avui/runtime/queue.hpp>
+#include <avui/runtime/scheduler.hpp>
 #include <avui/runtime/scope.hpp>
 #include <avui/style/engine.hpp>
 #include <avui/tags/index.hpp>
@@ -53,6 +56,16 @@ class WidgetTree {
         // When set, mounted roots are attached to the pipeline non-owningly
         // (mount_ref) and unmounted roots are dropped from it.
         render::FramePipeline* pipeline = nullptr;
+        // Scheduler for widget-driven animations (M3e: label marquee,
+        // progress-bar indeterminate; AVUI-WID-012/016, C-11) and the
+        // reduced-motion preference projection (AVUI-TXT-007).
+        Scheduler* scheduler = nullptr;
+        // Command registry for widget-local activation handlers (M3e button:
+        // the `widget.activate` generic activation path, file 05 §6.2.2).
+        commands::CommandRegistry* commands = nullptr;
+        // Event router for widget pointer/key handlers (M3e: the button's
+        // PRESSED interaction dimension tracks pointer press/release).
+        events::Router* router = nullptr;
         // Registered type names are mirrored into the tag index's
         // TypeRegistry at mount (file 05 ↔ file 08 stand-in wiring).
         const WidgetRegistry* registry = nullptr;
@@ -77,6 +90,11 @@ class WidgetTree {
     tags::TagIndex* tag_index() const { return config_.tag_index; }
     style::StyleEngine* style_engine() const { return config_.style_engine; }
     focus::FocusManager* focus_manager() const { return config_.focus; }
+    Scheduler* scheduler() const { return config_.scheduler; }
+    commands::CommandRegistry* command_registry() const {
+        return config_.commands;
+    }
+    events::Router* router() const { return config_.router; }
 
     // --- mounting (UNMOUNTED → MOUNTED, AVUI-WID-003) ---
     // Runs on_create (once, synchronously, before insertion), rejects
@@ -128,6 +146,9 @@ class WidgetTree {
     // --- services used by Widget ---
     // Invalidation routing (AVUI-STA-003): marks damage, never draws.
     void mark_invalidated(Widget& widget, InvalidationClass ic);
+    // Content-rect paint damage (AVUI-WID-012: scheduler-driven animations
+    // damage only the widget's content rect, never the whole frame).
+    void mark_paint_invalidated(Widget& widget, Rect rect);
     // Focus state projection (AVUI-FOC-001; UNFOCUSED without a manager).
     Focus focus_state(const Widget& widget) const;
     // Widget event emission through the configured emitter (Schema 5.3).

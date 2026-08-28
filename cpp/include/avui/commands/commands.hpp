@@ -128,6 +128,14 @@ class CommandRegistry {
         sink_ = std::move(sink);
     }
 
+    // Command-lifecycle observers (M3e, AVUI-WID-013): every emitted
+    // command.* event (invoked/completed/failed/cancelled) is also fanned
+    // out to registered observers, so widgets track asynchronous command
+    // completion by correlation ID (e.g. a button's busy state) without
+    // owning the single sink. Observers must not invoke commands.
+    std::uint64_t add_observer(std::function<void(const Event&)> observer);
+    bool remove_observer(std::uint64_t observer_id);
+
     // --- registration (metadata registry, AVUI-CMD-001) ---
     // Registers command metadata; false when the ID is taken or malformed.
     bool register_command(std::string id, std::string title,
@@ -192,6 +200,9 @@ class CommandRegistry {
 
     EventEmitter emitter_;
     std::function<void(const Event&)> sink_;
+    std::vector<std::pair<std::uint64_t, std::function<void(const Event&)>>>
+        observers_;
+    std::uint64_t next_observer_id_ = 1;
     std::vector<Metadata> commands_; // registration order
     std::vector<std::pair<std::string, HandlerEntry>> handlers_; // by cmd id
     std::vector<PendingInvocation> pending_;

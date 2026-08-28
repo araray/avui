@@ -1,0 +1,144 @@
+// Real Widget wrappers around the M2c container policies, including the
+// content-rect Painter clip chain (AVUI-LAY-002, AVUI-REN-004).
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <avui/render/canvas.hpp>
+#include <avui/widgets/containers.hpp>
+
+namespace avui::widgets::test {
+namespace {
+
+WidgetConfig config(std::string id) {
+    WidgetConfig c;
+    c.id = std::move(id);
+    return c;
+}
+
+class Rows final : public Widget {
+  public:
+    Rows(std::string id, std::vector<std::string> rows)
+        : Widget(config(std::move(id))), rows_(std::move(rows)) {}
+
+    Size on_measure(layout::LayoutContext&, Size available) override {
+        std::size_t width = 0;
+        for (const std::string& row : rows_) {
+            width = std::max(width, row.size());
+        }
+        return Size{std::min<std::int32_t>(static_cast<std::int32_t>(width),
+                                           available.width),
+                    std::min<std::int32_t>(
+                        static_cast<std::int32_t>(rows_.size()),
+                        available.height)};
+    }
+
+    void on_paint(Painter& painter) const override {
+        for (std::size_t y = 0; y < rows_.size(); ++y) {
+            painter.write_text(
+                Point{content_rect().origin.x,
+                      content_rect().origin.y + static_cast<std::int32_t>(y)},
+                rows_[y], resolved_style());
+        }
+    }
+
+  private:
+    std::vector<std::string> rows_;
+};
+
+std::string canvas_row(const Canvas& canvas, std::int32_t y) {
+    std::string out;
+    for (std::int32_t x = 0; x < canvas.size().width; ++x) {
+        out += canvas.cell(Point{x, y}).grapheme;
+    }
+    return out;
+}
+
+TEST(WidgetContainers, StackDockAndOverlayDelegateGeometry) {
+    layout::LayoutContext ctx;
+
+    Stack stack(config("stack"), layout::Axis::Horizontal);
+    stack.set_gap(1);
+    stack.set_track(0, layout::Length::cells(3));
+    stack.set_track(1, layout::Length::fill());
+    stack.add_child(std::make_unique<Rows>("left",
+                                           std::vector<std::string>{"L"}));
+    stack.add_child(std::make_unique<Rows>("right",
+                                           std::vector<std::string>{"R"}));
+    stack.measure(ctx, Size{10, 2});
+    stack.arrange(ctx, Rect{0, 0, 10, 2});
+    EXPECT_EQ(stack.type_name(), "Stack");
+    EXPECT_EQ(stack.style_role(), "stack");
+    EXPECT_EQ(stack.child_widget(0)->arranged_rect(), (Rect{0, 0, 3, 2}));
+    EXPECT_EQ(stack.child_widget(1)->arranged_rect(), (Rect{4, 0, 6, 2}));
+
+    Dock dock(config("dock"));
+    dock.set_edge(0, layout::DockEdge::Top);
+    dock.set_edge(1, layout::DockEdge::Fill);
+    dock.set_extent(0, layout::Length::cells(1));
+    dock.add_child(std::make_unique<Rows>("bar",
+                                          std::vector<std::string>{"B"}));
+    dock.add_child(std::make_unique<Rows>("body",
+                                          std::vector<std::string>{"X"}));
+    dock.measure(ctx, Size{8, 4});
+    dock.arrange(ctx, Rect{0, 0, 8, 4});
+    EXPECT_EQ(dock.child_widget(0)->arranged_rect(), (Rect{0, 0, 8, 1}));
+    EXPECT_EQ(dock.child_widget(1)->arranged_rect(), (Rect{0, 1, 8, 3}));
+
+    Overlay overlay(config("overlay"));
+    overlay.set_placement(0, Point{2, 1}, Size{4, 2});
+    overlay.add_child(std::make_unique<Rows>(
+        "panel", std::vector<std::string>{"PPPP", "PPPP"}));
+    overlay.measure(ctx, Size{8, 4});
+    overlay.arrange(ctx, Rect{0, 0, 8, 4});
+    EXPECT_EQ(overlay.child_widget(0)->arranged_rect(), (Rect{2, 1, 4, 2}));
+}
+
+TEST(WidgetContainers, ScrollViewClipsPaintToItsViewport) {
+    ScrollView scroll(config("scroll"));
+    scroll.set_scroll_axes(false, true);
+    Widget& rows = scroll.add_child(std::make_unique<Rows>(
+        "rows", std::vector<std::string>{"AAAA", "BBBB", "CCCC", "DDDD",
+                                               "EEEE"}));
+    scroll.scroll_to(0, 2); // retained across the first arrange
+
+    layout::LayoutContext ctx;
+    scroll.measure(ctx, Size{4, 2});
+    scroll.arrange(ctx, Rect{0, 0, 4, 2});
+    EXPECT_EQ(rows.arranged_rect(), (Rect{0, -2, 4, 5}));
+    EXPECT_EQ(scroll.offset_y(), 2);
+
+    Canvas canvas(Size{4, 2});
+    Painter painter(canvas, Rect{0, 0, 4, 2});
+    scroll.paint(painter);
+    EXPECT_EQ(canvas_row(canvas, 0), "CCCC");
+    EXPECT_EQ(canvas_row(canvas, 1), "DDDD");
+    EXPECT_EQ(painter.dropped_writes(), 12u);
+}
+
+TEST(WidgetContainers, SubPainterClearUsesTheNarrowedClip) {
+    Canvas canvas(Size{8, 2});
+    Painter parent(canvas, Rect{2, 0, 6, 2});
+    Style base;
+    base.bg = Color::named(1);
+    parent.fill(Rect{0, 0, 6, 2}, base);
+
+    Painter sub = parent.sub_painter(Rect{4, 0, 2, 2});
+    Style cleared;
+    cleared.bg = Color::named(2);
+    sub.clear(cleared);
+    parent.absorb_dropped(sub.dropped_writes());
+
+    EXPECT_EQ(canvas.cell(Point{3, 0}).style, base);
+    EXPECT_EQ(canvas.cell(Point{4, 0}).style, cleared);
+    EXPECT_EQ(canvas.cell(Point{5, 1}).style, cleared);
+    EXPECT_EQ(canvas.cell(Point{6, 1}).style, base);
+    EXPECT_EQ(parent.dropped_writes(), 0u);
+}
+
+} // namespace
+} // namespace avui::widgets::test

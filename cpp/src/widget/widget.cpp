@@ -402,12 +402,16 @@ void Widget::paint(Painter& painter) const {
         return;
     }
     on_paint(painter);
+    paint_children(painter);
+}
+
+void Widget::on_paint(Painter&) const {}
+
+void Widget::paint_children(Painter& painter) const {
     for (const auto& child : children_) {
         child->paint(painter);
     }
 }
-
-void Widget::on_paint(Painter&) const {}
 
 // --- events::Node surface ---
 
@@ -465,6 +469,13 @@ const Style& Widget::resolved_style() const {
         return fallback;
     }
     return tree_->style_engine()->resolve(*this);
+}
+
+const Style& Widget::resolved_part_style(std::string_view part) const {
+    if (tree_ == nullptr || tree_->style_engine() == nullptr) {
+        return resolved_style();
+    }
+    return tree_->style_engine()->resolve_part(*this, part);
 }
 
 // --- inspection (AVUI-WID-005) ---
@@ -636,6 +647,12 @@ void Widget::run_hook(HookKind kind) {
 void Widget::mark_invalidated(InvalidationClass ic) {
     if (tree_ != nullptr) {
         tree_->mark_invalidated(*this, ic);
+    }
+}
+
+void Widget::mark_content_paint_invalidated() {
+    if (tree_ != nullptr) {
+        tree_->mark_paint_invalidated(*this, content_);
     }
 }
 

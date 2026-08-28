@@ -197,7 +197,28 @@ Event CommandRegistry::emit_command_event(std::string type,
     if (sink_) {
         sink_(e);
     }
+    for (const auto& [observer_id, observer] : observers_) {
+        (void)observer_id;
+        observer(e);
+    }
     return e;
+}
+
+std::uint64_t CommandRegistry::add_observer(
+    std::function<void(const Event&)> observer) {
+    const std::uint64_t id = next_observer_id_++;
+    observers_.emplace_back(id, std::move(observer));
+    return id;
+}
+
+bool CommandRegistry::remove_observer(std::uint64_t observer_id) {
+    for (auto it = observers_.begin(); it != observers_.end(); ++it) {
+        if (it->first == observer_id) {
+            observers_.erase(it);
+            return true;
+        }
+    }
+    return false;
 }
 
 CommandResult CommandRegistry::invoke(std::string_view id, nlohmann::json args,
