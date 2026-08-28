@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -74,7 +75,9 @@ class WidgetTree {
         // the `widget.activate` generic activation path, file 05 §6.2.2).
         commands::CommandRegistry* commands = nullptr;
         // Event router for widget pointer/key handlers (M3e: the button's
-        // PRESSED interaction dimension tracks pointer press/release).
+        // PRESSED interaction dimension tracks pointer press/release). Root
+        // stacking is synchronized after structural changes so hit testing
+        // sees base roots first and overlay roots low-to-high (AVUI-EVT-010).
         events::Router* router = nullptr;
         // Modal confirmation presenter used by Button `confirm`. The service
         // owns the visual Dialog/focus trap and resolves on the runtime queue;
@@ -156,6 +159,12 @@ class WidgetTree {
     // ID/tag/type indexes, and posts on_mount (+ on_show for visible
     // widgets) to the runtime queue. Returns the mounted widget.
     Widget& mount_root(std::unique_ptr<Widget> widget);
+    // A root hosted above the base view in the render overlay stack. Widget
+    // lifecycle/indexing is identical to an ordinary root; composition and
+    // optional modal dimming are owned by FramePipeline (AVUI-REN-013).
+    Widget& mount_overlay_root(
+        std::unique_ptr<Widget> widget,
+        render::OverlayOptions options = render::OverlayOptions{});
     Widget& mount(Widget& parent, std::unique_ptr<Widget> widget);
 
     // --- unmounting (MOUNTED → DISPOSING) ---
@@ -222,12 +231,14 @@ class WidgetTree {
         tags::Provenance provenance; // of the ID assignment (AVUI-TAG-002)
     };
 
-    Widget& mount_at(Widget* parent, std::unique_ptr<Widget> widget);
+    Widget& mount_at(Widget* parent, std::unique_ptr<Widget> widget,
+                     std::optional<render::OverlayOptions> overlay);
     void attach_recursive(Widget& widget, Widget* parent);
     void detach_recursive(Widget& widget);
     static void collect_subtree(Widget& root, std::vector<Widget*>& out);
     void register_subtree(Widget& root);
     void unregister_subtree(Widget& root);
+    void sync_router_roots();
     void post_visibility_edges(
         Widget& subtree_root,
         const std::vector<std::pair<Widget*, bool>>& before);
@@ -236,6 +247,7 @@ class WidgetTree {
     Config config_;
     Scope owned_view_scope_; // parent for widget scopes when none configured
     std::vector<std::unique_ptr<Widget>> roots_; // mount order = doc order
+    std::unordered_set<std::string> overlay_roots_;
     std::unordered_map<std::string, IdClaim> id_index_; // file 02 §3.3.1
 };
 

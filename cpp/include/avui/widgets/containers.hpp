@@ -81,8 +81,7 @@ class Dock final : public Widget {
 // ---------------------------------------------------------------------------
 // Overlay (`overlay`, Table 5.6): children at explicit geometry, stacked in
 // declaration order (the substrate for floating panels and the §5.2.8
-// overlay stack; the pipeline-level overlay compose is
-// TODO(AVUI-REN-013)).
+// pipeline overlay stack of AVUI-REN-013).
 class Overlay final : public Widget {
   public:
     explicit Overlay(WidgetConfig config);

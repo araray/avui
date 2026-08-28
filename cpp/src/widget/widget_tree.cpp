@@ -25,6 +25,17 @@ WidgetTree::WidgetTree(Config config)
 }
 
 WidgetTree::~WidgetTree() {
+    // Drop every external observer before destroying the roots. Non-owning
+    // pipeline entries disappear synchronously; their queued damage records
+    // compare pointer identity only and never dereference the dead widgets.
+    if (config_.router != nullptr) {
+        config_.router->set_roots({});
+    }
+    if (config_.pipeline != nullptr) {
+        for (const auto& root : roots_) {
+            (void)config_.pipeline->unmount(std::string(root->id()));
+        }
+    }
     // Detach before destroying the roots so ~Widget never purges indexes of
     // a tree that is itself mid-destruction.
     for (const auto& root : roots_) {
@@ -103,7 +114,12 @@ void WidgetTree::unregister_subtree(Widget& root) {
 }
 
 Widget& WidgetTree::mount_root(std::unique_ptr<Widget> widget) {
-    return mount_at(nullptr, std::move(widget));
+    return mount_at(nullptr, std::move(widget), std::nullopt);
+}
+
+Widget& WidgetTree::mount_overlay_root(
+    std::unique_ptr<Widget> widget, render::OverlayOptions options) {
+    return mount_at(nullptr, std::move(widget), std::move(options));
 }
 
 Widget& WidgetTree::mount(Widget& parent, std::unique_ptr<Widget> widget) {
@@ -112,10 +128,12 @@ Widget& WidgetTree::mount(Widget& parent, std::unique_ptr<Widget> widget) {
                           std::string(parent.id()) +
                           "' is not mounted in this tree (AVUI-WID-003)");
     }
-    return mount_at(&parent, std::move(widget));
+    return mount_at(&parent, std::move(widget), std::nullopt);
 }
 
-Widget& WidgetTree::mount_at(Widget* parent, std::unique_ptr<Widget> widget) {
+Widget& WidgetTree::mount_at(
+    Widget* parent, std::unique_ptr<Widget> widget,
+    std::optional<render::OverlayOptions> overlay) {
     if (widget == nullptr) {
         throw WidgetError("widget.tree.mount: null widget");
     }
@@ -187,6 +205,9 @@ Widget& WidgetTree::mount_at(Widget* parent, std::unique_ptr<Widget> widget) {
         parent->children_.push_back(std::move(widget));
     } else {
         roots_.push_back(std::move(widget));
+        if (overlay.has_value()) {
+            overlay_roots_.emplace(std::string(ref.id()));
+        }
     }
     register_subtree(ref);
 
@@ -208,10 +229,18 @@ Widget& WidgetTree::mount_at(Widget* parent, std::unique_ptr<Widget> widget) {
     // full-frame damage (fine-grained subtree damage is TODO(AVUI-REN-010)).
     if (config_.pipeline != nullptr) {
         if (parent == nullptr) {
-            config_.pipeline->mount_ref(std::string(ref.id()), &ref);
+            if (overlay.has_value()) {
+                config_.pipeline->mount_overlay_ref(
+                    std::string(ref.id()), &ref, std::move(*overlay));
+            } else {
+                config_.pipeline->mount_ref(std::string(ref.id()), &ref);
+            }
         } else {
             config_.pipeline->invalidate_all();
         }
+    }
+    if (parent == nullptr) {
+        sync_router_roots();
     }
     return ref;
 }
@@ -261,6 +290,8 @@ std::unique_ptr<Widget> WidgetTree::unmount(std::string_view id) {
             // at the next frame boundary (AVUI-REN-009).
             config_.pipeline->unmount(std::string(id));
         }
+        overlay_roots_.erase(std::string(id));
+        sync_router_roots();
     }
     detach_recursive(*widget);
 
@@ -294,6 +325,11 @@ void WidgetTree::reparent(Widget& widget, Widget* new_parent) {
     }
 
     const auto before = effective_visibility(widget);
+    const bool was_root = widget.parent_ == nullptr;
+    const bool becomes_root = new_parent == nullptr;
+    // Reparenting an overlay root into the base tree intentionally ends its
+    // overlay-stack membership.
+    overlay_roots_.erase(std::string(widget.id()));
 
     std::unique_ptr<Widget> owned;
     if (widget.parent_ != nullptr) {
@@ -328,8 +364,18 @@ void WidgetTree::reparent(Widget& widget, Widget* new_parent) {
         config_.style_engine->invalidate_tree();
     }
     if (config_.pipeline != nullptr) {
-        config_.pipeline->invalidate_all();
+        if (was_root && !becomes_root) {
+            // Stop painting the former root separately; its new parent now
+            // owns its paint traversal.
+            (void)config_.pipeline->unmount(std::string(widget.id()));
+            config_.pipeline->invalidate_all();
+        } else if (!was_root && becomes_root) {
+            config_.pipeline->mount_ref(std::string(widget.id()), &widget);
+        } else {
+            config_.pipeline->invalidate_all();
+        }
     }
+    sync_router_roots();
     post_visibility_edges(widget, before);
 }
 
@@ -368,6 +414,30 @@ std::vector<Widget*> WidgetTree::preorder() const {
         out.insert(out.end(), subtree.begin(), subtree.end());
     }
     return out;
+}
+
+void WidgetTree::sync_router_roots() {
+    if (config_.router == nullptr) {
+        return;
+    }
+    std::vector<const events::Node*> ordered;
+    ordered.reserve(roots_.size());
+    // Render composition always paints every base root before overlays,
+    // regardless of their interleaved mount history. Mirror that exact order
+    // for AVUI-EVT-010 hit testing (Router searches this vector in reverse).
+    for (const auto& root : roots_) {
+        if (overlay_roots_.find(std::string(root->id())) ==
+            overlay_roots_.end()) {
+            ordered.push_back(root.get());
+        }
+    }
+    for (const auto& root : roots_) {
+        if (overlay_roots_.find(std::string(root->id())) !=
+            overlay_roots_.end()) {
+            ordered.push_back(root.get());
+        }
+    }
+    config_.router->set_roots(std::move(ordered));
 }
 
 void WidgetTree::note_frame_committed() {

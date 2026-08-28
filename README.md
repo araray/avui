@@ -65,14 +65,10 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   FocusManager, input normalization, commands/keymaps, tag predicate core,
   style/theme engine. *(complete)*
 - **M3 — Baseline widgets + data**: 8 baseline widgets with virtualization,
-  providers + parsers + backpressure, models, bindings/transforms. *(current:
-  the data stack is complete; Label, Button, ProgressBar, TextInput, TextArea,
-  TextView, ListView, Table, container widgets, and virtualization primitives
-  are implemented; all 12 core widget/container factories are registered and
-  the baseline set is pinned by a full-pipeline golden; overlay-stack
-  composition remains.)*
+  providers + parsers + backpressure, models, bindings/transforms, built-in
+  factories, and overlay-stack composition. *(complete)*
 - **M4 — Declarative CLI**: `avui.app/v1` loader + validation + trust profiles,
-  `avui` CLI (`validate`, `inspect`, `run`, …), real backends.
+  `avui` CLI (`validate`, `inspect`, `run`, …), real backends. *(next)*
 - **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group
   operations, config packages.
 - **M6 — Optional/deferred**: process isolation, MCP/AHP control plane,

@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,6 +31,14 @@ public:
     // Bounds-checked cell access.
     const Cell& cell(Point p) const;
 
+    // Composition-time coverage (AVUI-REN-013): a fresh Canvas starts with
+    // no covered cells; every explicit set/clear marks the cells it writes.
+    // Overlay composition uses this sideband mask to distinguish a painted
+    // blank (opaque) from an untouched blank (transparent). It is not part
+    // of Canvas equality or the serialized DisplayList.
+    bool touched(Point p) const;
+    std::optional<Rect> touched_bounds() const;
+
     // Wide-aware write in canvas coordinates (AVUI-REN-002): painting over
     // either half of an existing wide grapheme clears its full footprint, and
     // writing a width-2 cell writes the lead plus its continuation. A width-2
@@ -39,6 +48,10 @@ public:
     // Reset the whole canvas to blank cells with the given style.
     void clear(const Style& style = Style{});
 
+    // Merge a style over every resolved cell without changing grapheme
+    // footprints. Used only for modal dimming during overlay composition.
+    void merge_style(const Style& style);
+
     bool operator==(const Canvas& other) const {
         return size_ == other.size_ && cells_ == other.cells_;
     }
@@ -47,12 +60,14 @@ public:
 private:
     Size size_;
     std::vector<Cell> cells_;
+    std::vector<bool> touched_;
 
     std::size_t index_of(Point p) const {
         return static_cast<std::size_t>(p.y) * static_cast<std::size_t>(size_.width) +
                static_cast<std::size_t>(p.x);
     }
     void blank_at(std::size_t index);
+    void touch(std::size_t index) { touched_[index] = true; }
 };
 
 class Painter {

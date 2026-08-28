@@ -16,10 +16,10 @@ chains, and virtualization primitives; M3e-2 Button + ProgressBar complete;
 M3e-3 TextInput + focused cursor/privacy complete; M3e-4a TextArea/TextView
 bounded text-buffer and wrap-cache substrate complete; M3e-4b TextView complete
 and M3e-4c stable multiline edit substrate complete; M3e-4d TextArea complete
-and M3e-5 ListView complete; M3e-6 Table complete — **all eight baseline C++
+and M3e-5 ListView complete; M3e-6 Table complete — all eight baseline C++
 widget types are implemented; M3e-7 built-in registry/full-pipeline golden
-integration complete; M3e remains active only for the overlay-stack
-composition gap**).
+integration complete; M3e-8 overlay composition, cursor/title precedence, and
+composed-root hit testing complete — **M3 COMPLETE; M4 is next**).
 
 ## 1. What AVUI is
 
@@ -264,9 +264,9 @@ M1b interpretation decisions (recorded by the implementing agent):
   ("profile-db"/"env"/"override").
 - Mount/unmount in M1b promote full-frame damage; fine-grained subtree
   damage needs the real widget tree (M2).
-- Cursor/title resolution: first mounted node's request wins, clipped to
-  the viewport, gated on output.cursor_control/output.title; focus and
-  overlay-obscuring rules are M2 (AVUI-REN-014).
+- Cursor/title resolution at this historical milestone used the first mounted
+  node, clipped to the viewport and capability-gated. Focus-aware,
+  overlay-obscuring precedence subsequently landed in M3e-8 (AVUI-REN-014).
 - Headless snapshot DisplayLists use the backend-local commit index as
   `seq` (the backend owns no application sequence domain); the pipeline's
   observer-captured DisplayLists carry the Application seq and are the
@@ -342,11 +342,10 @@ M1c interpretation decisions (recorded by the implementing agent):
   the local clang-format 14 disagrees with whatever formatted it. Not an M1c
   regression; fix by pinning a .clang-format + reformat (separate task).
 
-Still open from M1 staging: the `test` provider rolls into M3 (providers).
-M2 inherits the pipeline hook points marked TODO: style cascade (stage 2,
-AVUI-STY-003), overlay stack (stage 6, AVUI-REN-013), focus-aware cursor
-resolution (AVUI-REN-014), content-rect clip chains (AVUI-REN-004), event
-routing (AVUI-EVT-006).
+Historical M1 staging list: the `test` provider and the pipeline hook points
+for style cascade, overlay composition, focus-aware cursor resolution,
+content-rect clip chains, and event routing all subsequently landed by M3e-8
+(AVUI-STY-003, AVUI-REN-013/014, AVUI-REN-004, AVUI-EVT-006).
 
 ### M2a — tag algebra (COMPLETE, 217/217 tests green)
 
@@ -400,9 +399,11 @@ M2a interpretation decisions (recorded by the implementing agent):
   named provenance (the composable reading of Table 9.3).
 - Document-order ranks derive from a preorder walk of the mounted roots,
   cached per structural generation (mount/unmount dirties; tag mutations do
-  not); root order = mount order stands in for the overlay stack until M2/M3
-  overlays exist. Indexed sets are ranked at query time (O(candidates log
-  candidates)), consistent with the AVUI-TAG-014 cost bound.
+  not). The historical mount-order stand-in is now backed by explicit overlay
+  membership: WidgetTree synchronizes render and hit-test roots as all base
+  roots followed by overlays in their mount order. Indexed sets are ranked at
+  query time (O(candidates log candidates)), consistent with the
+  AVUI-TAG-014 cost bound.
 - Unknown-type atoms compile to match-nothing with the lint warning; the
   matcher binds the type at compile time, so later registration requires
   recompilation (compile-once, AVUI-TAG-009).
@@ -579,13 +580,10 @@ M2c interpretation decisions (recorded by the implementing agent):
   the spec; min size default 20×5 (LAY-007), configurable via
   `PipelineConfig::min_size`.
 
-Remaining for M2d: FocusManager + modal FSM (§5.6.1/2), input normalization,
-commands + keymaps, event routing consuming `compile_combined`, and pipeline
-wiring of the LayoutEngine into measure/arrange (stages 3/4), the style
-stage (stage 2, AVUI-STY-003), overlay stack, and focus-aware cursor
-resolution. → **all landed in M2d below** except the overlay stack
-(AVUI-REN-013) and focus-aware cursor resolution (AVUI-REN-014), which ride
-with the M3 widget tree.
+Historical M2d staging list: FocusManager/modal FSM, input normalization,
+commands/keymaps, event routing, and style/layout pipeline wiring landed in
+M2d below. Overlay composition and focus-aware cursor precedence rode with the
+real widget tree and landed in M3e-8 (AVUI-REN-013/014).
 
 ### M2d — focus, input, events, commands + pipeline wiring (COMPLETE, 389/389 tests green)
 
@@ -841,13 +839,10 @@ M3a interpretation decisions (recorded by the implementing agent):
   as inert torn-down children until the parent tears down. Acceptable for
   M3a; revisit if long-lived views churn many widgets.
 
-Remaining M3 scope after M3a (superseded — see the M3b/M3c/M3d sections
-below): M3b providers landed (manager, FSM, envelope, core types,
-freshness); M3c landed (command/process execution, parsers, buffers,
-backpressure); M3d landed (models/bindings/transforms);
-still open: M3e the 8 baseline widgets + container widgets + virtualization
-(content-rect clip chains AVUI-REN-004, overlay stack AVUI-REN-013,
-focus-aware cursor resolution AVUI-REN-014 ride with it).
+Historical M3 scope after M3a (superseded): M3b providers, M3c process/
+parsers/backpressure, M3d models/bindings/transforms, and M3e baseline widgets,
+containers, virtualization, clip chains, overlay composition, and cursor
+precedence have all landed. See the detailed sections below.
 
 ### M3b — provider core: manager, lifecycle FSM, envelope, types, freshness (COMPLETE, 500/500 tests green)
 
@@ -971,8 +966,8 @@ M3b interpretation decisions (recorded by the implementing agent):
 - Torn-down provider scopes stay as inert root-scope children (the M0
   Scope has no remove-child; same caveat as M3a widget scopes).
 
-Remaining M3 scope (updated after M3d): **M3e** the 8 baseline widgets.
-Also staged: `system` provider
+Historical M3 scope after M3d was M3e; it is now complete through M3e-8.
+Still staged beyond that milestone: `system` provider
 full platform counter surface (M3c ships minimal loadavg/meminfo),
 per-run `PollResult::replace` consumption (M3d bindings honor the declared
 merge or the provider kind default, not the per-run flag),
@@ -1670,6 +1665,49 @@ M3e-6 implementation decisions:
   748/748 C++ + 1/1 Python green; `git diff --check` and the terminal-API sweep
   also pass.
 
+### M3e-8 — Overlay-stack composition (COMPLETE, 756/756 tests green; M3 COMPLETE)
+
+- `render::Canvas` now tracks a bounded, nonsemantic touched-cell mask beside
+  its resolved cells. Fresh overlay cells are transparent at composition time;
+  explicit blanks are opaque, and wide-cell writes/anti-ghost clearing mark
+  the complete footprint. The sideband mask is deliberately excluded from
+  Canvas equality and DisplayList serialization, so committed frames remain
+  fully resolved and opaque (AVUI-REN-013).
+- `FramePipeline` exposes owned and non-owning overlay mounts with
+  `OverlayOptions`. Stage 5 paints each overlay into a private Canvas; stage 6
+  composes them low-to-high. Modal entries merge a configurable dim style over
+  every lower layer before painting their content. Multiple independent roots
+  receive viewport measure/arrange even when a base LayoutEngine root is
+  configured.
+- Nonmodal close damage uses the last touched bounding rect; modal close
+  promotes the viewport because dimming affected every lower cell. Pending
+  non-owning unmounts retain pointer identity as well as ID, so replacing a
+  root with a new same-ID instance before the frame boundary cannot erase the
+  replacement.
+- Unmounting the Paintable that owns the configured `layout_root` now clears
+  the pipeline's layout engine/root pointers synchronously. This is required
+  for non-owning WidgetTree teardown: the structural frame that removes the
+  root must not run layout through a widget whose owner has already gone away.
+- Cursor and title resolution runs after composition: highest unobscured
+  overlay wins, then the base view; a modal or explicitly covered cell blocks
+  lower cursor requests, and requests are viewport/capability gated
+  (AVUI-REN-014). `WidgetTree` keeps `events::Router` roots synchronized to the
+  same base-first, overlays-low-to-high order after mount, unmount, reparent,
+  and teardown, preserving topmost-first pointer hit testing (AVUI-EVT-010).
+  Tree destruction also drops every non-owning pipeline root before widget
+  ownership disappears, so later frame passes cannot retain dangling nodes.
+- `golden/test_golden_overlays.cpp` and `golden/data/overlay_stack.jsonl` pin
+  four frames: base plus notice, modal panel open, modal close restoration,
+  and notice close restoration. Unit/integration coverage also pins explicit
+  transparency, wide footprints, exact close damage, cursor/title precedence,
+  same-ID replacement, and automatic router ordering.
+- Modal rendering and focus trapping remain intentionally separate seams: a
+  dialog/presenter mounts the overlay and coordinates the existing
+  `FocusManager` scope push/pop, since default focus and outside-dismiss policy
+  are interaction concerns rather than render options.
+- Final gate: warning-free build, 756/756 C++ + 1/1 Python green,
+  `git diff --check` clean, and no terminal APIs in `avui_core`.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -1683,20 +1721,12 @@ M3e-6 implementation decisions:
   + core container policies (M2c), FocusManager + modal trapping, input
   normalization, command system + keymaps, event routing, pub/sub channels,
   and pipeline wiring of the style/layout engines (M2d).
-- **M3** (current): widget base contract + reactive properties + widget
-  registry (M3a done); provider core (M3b done): provider manager,
-  lifecycle FSM, sample envelope, core provider types, freshness mapping;
-  command/process execution layer + parser library + bounded buffers/
-  backpressure (M3c done); model layer + binding engine + transform
-  registry (M3d done); M3e-1 done: Label, container widgets, content clip
-  chains, and virtualization primitives; M3e-2 Button + ProgressBar done.
-  M3e-3 TextInput + focused descendant cursor resolution done. M3e-4a shared
-  TextArea/TextView bounded buffer + wrap cache substrate done; M3e-4b TextView,
-  M3e-4c stable editor mutation, M3e-4d TextArea, M3e-5 ListView, and M3e-6
-  Table done. M3e-7 built-in registry plus full baseline golden integration is
-  done. All eight baseline widget types and all 12 core factories are wired.
-  Remaining M3e work: overlay-stack composition (AVUI-REN-013).
-- **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
+- **M3** (COMPLETE): widget base/reactive properties/registry; providers;
+  command/process execution, parsers, and backpressure; models, bindings, and
+  transforms; all eight baseline widgets, core containers, virtualization,
+  clip chains, 12 built-in factories, full-pipeline golden coverage, and the
+  overlay stack with cursor/title/hit-test integration.
+- **M4** (next): `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
   CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
   real backends (Python curses; C++ ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config

@@ -39,6 +39,24 @@ void apply_fallback_geometry(layout::LayoutNode& node,
     }
 }
 
+// Untouched overlay cells are transparent; touched cells (including explicit
+// blanks) replace lower content. Continuations are installed with their wide
+// lead so Canvas::set_cell never sees an orphan width-0 cell.
+void composite_overlay(Canvas& destination, const Canvas& overlay) {
+    for (std::int32_t y = 0; y < destination.size().height; ++y) {
+        for (std::int32_t x = 0; x < destination.size().width; ++x) {
+            const Point point{x, y};
+            if (!overlay.touched(point)) {
+                continue;
+            }
+            const Cell& cell = overlay.cell(point);
+            if (!cell.continuation) {
+                destination.set_cell(point, cell);
+            }
+        }
+    }
+}
+
 } // namespace
 
 FramePipeline::FramePipeline(backend::Backend& backend, Clock& clock,
@@ -63,7 +81,20 @@ void FramePipeline::mount(std::string id, std::unique_ptr<Paintable> node) {
             "avui::render::FramePipeline::mount: null node");
     }
     pending_mounts_.push_back(NodeEntry{std::move(id), node.get(),
-                                        std::move(node)});
+                                        std::move(node), false,
+                                        OverlayOptions{}, std::nullopt});
+}
+
+void FramePipeline::mount_overlay(std::string id,
+                                  std::unique_ptr<Paintable> node,
+                                  OverlayOptions options) {
+    if (node == nullptr) {
+        throw std::invalid_argument(
+            "avui::render::FramePipeline::mount_overlay: null node");
+    }
+    pending_mounts_.push_back(NodeEntry{
+        std::move(id), node.get(), std::move(node), true, std::move(options),
+        std::nullopt});
 }
 
 void FramePipeline::mount_ref(std::string id, Paintable* node) {
@@ -71,19 +102,37 @@ void FramePipeline::mount_ref(std::string id, Paintable* node) {
         throw std::invalid_argument(
             "avui::render::FramePipeline::mount_ref: null node");
     }
-    pending_mounts_.push_back(NodeEntry{std::move(id), node, nullptr});
+    pending_mounts_.push_back(NodeEntry{std::move(id), node, nullptr, false,
+                                        OverlayOptions{}, std::nullopt});
+}
+
+void FramePipeline::mount_overlay_ref(std::string id, Paintable* node,
+                                      OverlayOptions options) {
+    if (node == nullptr) {
+        throw std::invalid_argument(
+            "avui::render::FramePipeline::mount_overlay_ref: null node");
+    }
+    pending_mounts_.push_back(NodeEntry{std::move(id), node, nullptr, true,
+                                        std::move(options), std::nullopt});
 }
 
 bool FramePipeline::unmount(const std::string& id) {
     for (auto it = nodes_.begin(); it != nodes_.end(); ++it) {
         if (it->id == id) {
+            if (it->node->layout_node() == layout_root_) {
+                layout_root_ = nullptr;
+                layout_engine_ = nullptr;
+                layout_ran_once_ = false;
+            }
+            PendingUnmount pending{id, it->node, it->overlay,
+                                     it->last_overlay_damage};
             if (it->owner == nullptr) {
                 // Non-owned (mount_ref): drop synchronously so the pipeline
                 // never retains a dangling pointer; the pending_unmounts_
                 // record below keeps structural damage accounting intact.
                 nodes_.erase(it);
             }
-            pending_unmounts_.push_back(id);
+            pending_unmounts_.push_back(std::move(pending));
             return true;
         }
     }
@@ -91,11 +140,24 @@ bool FramePipeline::unmount(const std::string& id) {
          ++it) {
         if (it->id == id) {
             // Never entered the paint list: cancel the mount outright.
+            if (it->node->layout_node() == layout_root_) {
+                layout_root_ = nullptr;
+                layout_engine_ = nullptr;
+                layout_ran_once_ = false;
+            }
             pending_mounts_.erase(it);
             return true;
         }
     }
     return false;
+}
+
+std::size_t FramePipeline::overlay_count() const {
+    std::size_t count = 0;
+    for (const NodeEntry& node : nodes_) {
+        count += node.overlay ? 1u : 0u;
+    }
+    return count;
 }
 
 std::optional<FrameMetrics> FramePipeline::render_frame() {
@@ -126,13 +188,21 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     // Structural mutations apply at the frame boundary (AVUI-REN-009).
     const bool structural =
         !pending_mounts_.empty() || !pending_unmounts_.empty();
+    bool full_structural_damage = !pending_mounts_.empty();
     for (auto& m : pending_mounts_) {
         nodes_.push_back(std::move(m));
     }
     pending_mounts_.clear();
-    for (const auto& id : pending_unmounts_) {
+    for (const PendingUnmount& pending : pending_unmounts_) {
+        if (pending.overlay) {
+            if (pending.damage.has_value()) {
+                pending_damage_.add(*pending.damage);
+            }
+        } else {
+            full_structural_damage = true;
+        }
         for (auto it = nodes_.begin(); it != nodes_.end(); ++it) {
-            if (it->id == id) {
+            if (it->id == pending.id && it->node == pending.node) {
                 nodes_.erase(it);
                 break;
             }
@@ -152,7 +222,7 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
         pending_damage_.promote_full(); // epoch bump forces full damage
         committed_.reset();             // size mismatch: no valid diff base
     }
-    if (structural) {
+    if (full_structural_damage) {
         pending_damage_.promote_full();
     }
 
@@ -212,6 +282,16 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
             apply_fallback_geometry(*layout_root_, ctx, result.geometry);
         }
         layout_too_small = result.too_small;
+        // Additional base roots and overlay roots are separate from the
+        // configured base layout tree. Each root receives the viewport and
+        // arranges its own descendants.
+        for (const NodeEntry& node : nodes_) {
+            if (node.node->layout_node() != layout_root_) {
+                (void)node.node->measure(viewport_);
+                node.node->arrange(
+                    Rect{0, 0, viewport_.width, viewport_.height});
+            }
+        }
     }
     metrics.stages.measure_ms = timer.elapsed_ms() - measure_start;
     const std::int64_t arrange_start = timer.elapsed_ms();
@@ -232,6 +312,11 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     // --- Stage 5: paint ---
     const std::int64_t paint_start = timer.elapsed_ms();
     Canvas next(viewport_);
+    struct PaintedOverlay {
+        NodeEntry* entry = nullptr;
+        Canvas canvas;
+    };
+    std::vector<PaintedOverlay> overlays;
     if (too_small) {
         // The §5.4.4 fallback presentation: the centered message, clipped
         // when even it does not fit.
@@ -248,21 +333,43 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
         }
     } else {
         for (const auto& node : nodes_) {
+            if (node.overlay) {
+                continue;
+            }
             // Bounded painter clipped to the terminal bounds (AVUI-REN-004);
-            // the content-rect/ancestor clip chain is TODO(AVUI-REN-004, M2).
             Painter painter(next,
                             Rect{0, 0, viewport_.width, viewport_.height});
             node.node->paint(painter);
             metrics.painter_dropped += painter.dropped_writes();
         }
+        overlays.reserve(nodes_.size());
+        for (NodeEntry& node : nodes_) {
+            if (!node.overlay) {
+                continue;
+            }
+            overlays.push_back(PaintedOverlay{&node, Canvas(viewport_)});
+            Canvas& layer = overlays.back().canvas;
+            Painter painter(layer,
+                            Rect{0, 0, viewport_.width, viewport_.height});
+            node.node->paint(painter);
+            metrics.painter_dropped += painter.dropped_writes();
+            node.last_overlay_damage =
+                node.overlay_options.modal
+                    ? std::optional<Rect>{Rect{0, 0, viewport_.width,
+                                               viewport_.height}}
+                    : layer.touched_bounds();
+        }
     }
     metrics.stages.paint_ms = timer.elapsed_ms() - paint_start;
 
     // --- Stage 6: overlay compose ---
-    // TODO(AVUI-REN-013, M2): overlay stack (dialogs, menus, tooltips,
-    // notifications, drag previews) composited painter's-algorithm with
-    // modal dimming. M1b has a single resolved opaque canvas.
     const std::int64_t compose_start = timer.elapsed_ms();
+    for (const PaintedOverlay& overlay : overlays) {
+        if (overlay.entry->overlay_options.modal) {
+            next.merge_style(overlay.entry->overlay_options.dim_style);
+        }
+        composite_overlay(next, overlay.canvas);
+    }
     DisplayList frame = display_list_from_canvas(next);
     frame.seq = seq_source_();
     frame.epoch = epoch_;
@@ -273,29 +380,64 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     const std::int64_t cursor_start = timer.elapsed_ms();
     const auto& caps = backend_.capabilities();
     std::optional<Cursor> cursor;
+    const auto cursor_in_viewport = [this](const Cursor& request) {
+        const Point point = request.at;
+        return point.x >= 0 && point.y >= 0 && point.x < viewport_.width &&
+               point.y < viewport_.height;
+    };
+    const auto obscured_by_overlays =
+        [&overlays](Point point, std::size_t first) {
+            for (std::size_t index = first; index < overlays.size(); ++index) {
+                if (overlays[index].entry->overlay_options.modal ||
+                    overlays[index].canvas.touched(point)) {
+                    return true;
+                }
+            }
+            return false;
+        };
     if (!too_small && caps.output.cursor_control) {
-        for (const auto& node : nodes_) {
-            cursor = node.node->cursor_request();
-            if (cursor.has_value()) {
-                break; // first mounted request wins (M1b; focus is M2)
+        // Highest unobscured overlay request wins. Widget::cursor_request()
+        // already filters to the FocusManager's focused descendant; the
+        // explicit ordering also keeps legacy Paintables deterministic.
+        for (std::size_t i = overlays.size(); i > 0; --i) {
+            const std::optional<Cursor> request =
+                overlays[i - 1].entry->node->cursor_request();
+            if (request.has_value() && cursor_in_viewport(*request) &&
+                !obscured_by_overlays(request->at, i)) {
+                cursor = request;
+                break;
             }
         }
-        if (cursor.has_value()) {
-            // Clipped to the viewport (AVUI-REN-014).
-            const Point p = cursor->at;
-            if (p.x < 0 || p.y < 0 || p.x >= viewport_.width ||
-                p.y >= viewport_.height) {
-                cursor.reset();
+        if (!cursor.has_value()) {
+            for (const NodeEntry& node : nodes_) {
+                if (node.overlay) {
+                    continue;
+                }
+                const std::optional<Cursor> request =
+                    node.node->cursor_request();
+                if (request.has_value() && cursor_in_viewport(*request) &&
+                    !obscured_by_overlays(request->at, 0)) {
+                    cursor = request;
+                    break;
+                }
             }
         }
     }
     frame.cursor = cursor;
-    for (const auto& node : nodes_) {
-        if (auto title = node.node->title_request()) {
-            // Dropped silently (and counted by the backend) when
-            // output.title is unadvertised (Table 5.1).
+    for (std::size_t i = overlays.size(); i > 0; --i) {
+        if (auto title = overlays[i - 1].entry->node->title_request()) {
             frame.title = std::move(title);
             break;
+        }
+    }
+    for (const NodeEntry& node : nodes_) {
+        if (!frame.title.has_value() && !node.overlay) {
+            if (auto title = node.node->title_request()) {
+                // Dropped silently (and counted by the backend) when
+                // output.title is unadvertised (Table 5.1).
+                frame.title = std::move(title);
+                break;
+            }
         }
     }
     metrics.stages.cursor_ms = timer.elapsed_ms() - cursor_start;

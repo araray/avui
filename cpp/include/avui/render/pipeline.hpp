@@ -10,12 +10,10 @@
 // contract interface — no terminal I/O (AVUI-BCK-005). It is drivable
 // entirely on a VirtualClock plus the headless backend for golden tests.
 //
-// Deliberate M1b minimality: `Paintable` is an internal stand-in for the
-// real Widget contract (M2/M3); the style cascade (stage 2, AVUI-STY-003,
-// M2), the overlay stack (stage 6, AVUI-REN-013, M2), and focus-aware
-// cursor resolution (stage 7, AVUI-REN-014, M2) are hook points marked
-// TODO. Structural mutations are queued and applied at the next frame
-// boundary (AVUI-REN-009).
+// `Paintable` is the legacy stand-in retained under the real Widget contract.
+// Style/layout wiring, the composition-time overlay stack (AVUI-REN-013), and
+// focus-aware Widget cursor requests all converge here. Structural mutations
+// are queued and applied at the next frame boundary (AVUI-REN-009).
 #pragma once
 
 #include <cstdint>
@@ -75,10 +73,10 @@ class Paintable {
     virtual tags::TaggableNode* taggable_node() { return nullptr; }
     virtual layout::LayoutNode* layout_node() { return nullptr; }
 
-    // Stage-7 requests (§5.2.8). M1b resolution: the first mounted node's
-    // non-null request wins. TODO(AVUI-REN-014, M2): only the focused
-    // widget's request, ignored when obscured by a higher overlay, via the
-    // FocusManager.
+    // Stage-7 requests (§5.2.8). Widget implementations expose only their
+    // FocusManager-focused descendant's request; the pipeline then resolves
+    // the highest unobscured overlay/base request and clips it to the
+    // viewport (AVUI-REN-014). Legacy Paintables remain deterministic.
     virtual std::optional<Cursor> cursor_request() const {
         return std::nullopt;
     }
@@ -99,6 +97,18 @@ struct PipelineConfig {
     // centered too-small message is committed instead; recovery resumes
     // with a full frame. std::nullopt (default) keeps M1b behavior.
     std::optional<Size> min_size;
+};
+
+// One entry on the §5.2.8 overlay stack. Mount order is z-order low→high.
+// Untouched cells in an overlay's private paint Canvas are transparent during
+// composition; explicitly painted blanks are opaque. A modal entry merges its
+// dim_style over every already-composed lower layer before its own content is
+// applied. The non-color Dim default keeps modal state visible in mono.
+struct OverlayOptions {
+    bool modal = false;
+    Style dim_style;
+
+    OverlayOptions() { dim_style.attrs = dim_style.attrs.with(Attr::Dim); }
 };
 
 // Per-stage timings in milliseconds (stage 10, AVUI-REN-007). Measured with
@@ -159,6 +169,10 @@ class FramePipeline {
     // promotes full-frame damage in M1b (fine-grained subtree damage needs
     // the real widget tree, TODO(AVUI-REN-010, M2)).
     void mount(std::string id, std::unique_ptr<Paintable> node);
+    // Overlay roots use the same structural boundary but paint into private
+    // transparent layers composed low→high at stage 6 (AVUI-REN-013).
+    void mount_overlay(std::string id, std::unique_ptr<Paintable> node,
+                       OverlayOptions options = {});
     bool unmount(const std::string& id);
 
     // Non-owning mount for externally-owned trees (M3a: the WidgetTree owns
@@ -167,6 +181,8 @@ class FramePipeline {
     // is external, so the pipeline must never retain a dangling pointer.
     // Structural damage accounting still applies at the frame boundary.
     void mount_ref(std::string id, Paintable* node);
+    void mount_overlay_ref(std::string id, Paintable* node,
+                           OverlayOptions options = {});
 
     // Paint-class invalidation in screen coordinates (stage 1 input).
     void invalidate(Rect r) { pending_damage_.add(r); }
@@ -212,6 +228,7 @@ class FramePipeline {
     }
     std::uint64_t epoch() const { return epoch_; }
     std::uint64_t frames_committed() const { return frames_committed_; }
+    std::size_t overlay_count() const;
     // Damage accumulated since the last frame (test/introspection hook).
     const DamageSet& pending_damage() const { return pending_damage_; }
     Size viewport() const { return viewport_; }
@@ -229,16 +246,25 @@ class FramePipeline {
     std::uint64_t epoch_ = 0;
     DamageSet pending_damage_;
 
-    // Mount order is paint order (base view; the overlay stack of §5.2.8 is
-    // TODO(AVUI-REN-013, M2)). `owner` null = non-owning (mount_ref).
+    // Base entries paint first. Overlay entries paint to private layers and
+    // compose in their mount order. `owner` null = non-owning mount_ref.
     struct NodeEntry {
         std::string id;
         Paintable* node = nullptr;
         std::unique_ptr<Paintable> owner;
+        bool overlay = false;
+        OverlayOptions overlay_options;
+        std::optional<Rect> last_overlay_damage;
+    };
+    struct PendingUnmount {
+        std::string id;
+        Paintable* node = nullptr;
+        bool overlay = false;
+        std::optional<Rect> damage;
     };
     std::vector<NodeEntry> nodes_;
     std::vector<NodeEntry> pending_mounts_;
-    std::vector<std::string> pending_unmounts_;
+    std::vector<PendingUnmount> pending_unmounts_;
 
     // M2d wiring (see set_style_engine/set_layout_root).
     style::StyleEngine* style_engine_ = nullptr;

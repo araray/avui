@@ -54,6 +54,7 @@ struct WidgetIntegrationFixture : ::testing::Test {
         c.style_engine = &styles;
         c.focus = &focus;
         c.pipeline = &pipeline;
+        c.router = &router;
         c.emitter = &emitter;
         c.parent_scope = &app.root_scope();
         c.address_prefix = "avui://app/itest/view/main/widget/";
@@ -270,6 +271,76 @@ TEST_F(WidgetIntegrationFixture, HiddenSubtreeIsNotPaintedNorFocusable) {
     second->set_visibility(Visibility::VISIBLE);
     app.drain(64);
     EXPECT_EQ(std::count(log.begin(), log.end(), "show:second"), 2);
+}
+
+TEST_F(WidgetIntegrationFixture, OverlayRootUsesLifecycleAndPipelineStack) {
+    auto [root, first, second] = mount_canonical();
+    (void)first;
+    (void)second;
+    app.drain(64);
+
+    render::OverlayOptions options;
+    options.modal = true;
+    Widget& overlay = tree->mount_overlay_root(
+        std::make_unique<TestLabel>("dialog", "OVR", log), options);
+    app.drain(64);
+    ASSERT_TRUE(render());
+    EXPECT_EQ(pipeline.overlay_count(), 1u);
+    EXPECT_EQ(tree->find("dialog"), &overlay);
+    EXPECT_EQ(backend.committed_canvas().cell(Point{0, 0}).grapheme, "O");
+    EXPECT_FALSE(backend.committed_canvas()
+                     .cell(Point{0, 0})
+                     .style.attrs.has(Attr::Dim));
+    EXPECT_TRUE(backend.committed_canvas()
+                    .cell(Point{4, 0})
+                    .style.attrs.has(Attr::Dim));
+
+    // WidgetTree keeps Router roots in the same order as composition: the
+    // topmost overlay receives pointer input without separate application
+    // wiring (AVUI-EVT-010).
+    bool overlay_pressed = false;
+    bool base_pressed = false;
+    router.add_handler(overlay, "input.mouse.pressed",
+                       [&overlay_pressed](events::EventContext&) {
+                           overlay_pressed = true;
+                       });
+    router.add_handler(*root, "input.mouse.pressed",
+                       [&base_pressed](events::EventContext&) {
+                           base_pressed = true;
+                       });
+    router.dispatch_input(emitter.emit(
+        "input.mouse.pressed",
+        {{"x", 5}, {"y", 2}, {"button", "left"}, {"capture", false}}));
+    EXPECT_TRUE(overlay_pressed);
+    EXPECT_FALSE(base_pressed);
+    router.dispatch_input(emitter.emit(
+        "input.mouse.released",
+        {{"x", 5}, {"y", 2}, {"button", "left"}, {"capture", false}}));
+
+    clock.advance_ms(40);
+    std::unique_ptr<Widget> owned = tree->unmount("dialog");
+    ASSERT_NE(owned, nullptr);
+    ASSERT_TRUE(render());
+    EXPECT_EQ(pipeline.overlay_count(), 0u);
+    EXPECT_EQ(backend.committed_canvas().cell(Point{0, 0}).grapheme, "A");
+    EXPECT_EQ(root->child_count(), 2u);
+
+    router.dispatch_input(emitter.emit(
+        "input.mouse.pressed",
+        {{"x", 5}, {"y", 2}, {"button", "left"}, {"capture", false}}));
+    EXPECT_TRUE(base_pressed);
+
+    // Destruction drops non-owning pipeline and router roots before their
+    // Widget owners disappear; a later frame/input pass sees an empty view.
+    base_pressed = false;
+    tree.reset();
+    clock.advance_ms(40);
+    ASSERT_TRUE(render());
+    EXPECT_EQ(backend.committed_canvas().cell(Point{0, 0}), Cell::blank());
+    router.dispatch_input(emitter.emit(
+        "input.mouse.pressed",
+        {{"x", 5}, {"y", 2}, {"button", "left"}, {"capture", false}}));
+    EXPECT_FALSE(base_pressed);
 }
 
 } // namespace

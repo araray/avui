@@ -14,6 +14,7 @@ namespace {
 
 using avui::Cell;
 using avui::Canvas;
+using avui::Cursor;
 using avui::Painter;
 using avui::Point;
 using avui::Rect;
@@ -28,8 +29,11 @@ using avui::render::PipelineConfig;
 // Minimal scripted paintable: writes its text at its point every frame.
 class TextNode : public Paintable {
 public:
-    TextNode(std::string text, Point at) : text_(std::move(text)), at_(at) {}
+    TextNode(std::string text, Point at, Style style = {})
+        : text_(std::move(text)), at_(at), style_(style) {}
     void set_text(std::string t) { text_ = std::move(t); }
+    void set_cursor(Cursor cursor) { cursor_ = cursor; }
+    void set_title(std::string title) { title_ = std::move(title); }
 
     Size measure(Size available) override {
         return Size{std::min<std::int32_t>(
@@ -37,14 +41,19 @@ public:
                     1};
     }
     void arrange(Rect r) override { arranged_ = r; }
-    void paint(Painter& p) const override { p.write_text(at_, text_, Style{}); }
+    void paint(Painter& p) const override { p.write_text(at_, text_, style_); }
+    std::optional<Cursor> cursor_request() const override { return cursor_; }
+    std::optional<std::string> title_request() const override { return title_; }
 
     Rect arranged() const { return arranged_; }
 
 private:
     std::string text_;
     Point at_;
+    Style style_;
     Rect arranged_;
+    std::optional<Cursor> cursor_;
+    std::optional<std::string> title_;
 };
 
 struct Fixture {
@@ -230,6 +239,137 @@ TEST(RenderPipeline, StructuralMutationAppliesAtFrameBoundary) {
     EXPECT_EQ(f.backend.committed_canvas().cell(Point{0, 0}).grapheme, " ");
     EXPECT_EQ(f.backend.committed_canvas().cell(Point{0, 1}).grapheme, "b");
     EXPECT_FALSE(f.pipeline.unmount("main/missing"));
+}
+
+TEST(RenderPipeline, NonOwnedSameIdReplacementSurvivesFrameBoundary) {
+    Fixture f;
+    TextNode old_node("old", Point{0, 0});
+    TextNode new_node("new", Point{0, 0});
+    f.pipeline.mount_ref("same", &old_node);
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+
+    f.clock.advance_ms(50);
+    ASSERT_TRUE(f.pipeline.unmount("same"));
+    f.pipeline.mount_ref("same", &new_node);
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    EXPECT_EQ(f.backend.committed_canvas().cell(Point{0, 0}).grapheme, "n");
+}
+
+TEST(RenderPipeline, OverlayStackComposesTransparencyAndModalDimming) {
+    Fixture f;
+    f.pipeline.mount("base", std::make_unique<TextNode>("abcdef", Point{0, 0}));
+
+    Style underline;
+    underline.attrs = underline.attrs.with(avui::Attr::Underline);
+    f.pipeline.mount_overlay(
+        "low", std::make_unique<TextNode>("12", Point{1, 0}, underline));
+    avui::render::OverlayOptions modal;
+    modal.modal = true;
+    f.pipeline.mount_overlay(
+        "modal", std::make_unique<TextNode>("M ", Point{2, 0}), modal);
+
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    EXPECT_EQ(f.pipeline.overlay_count(), 2u);
+    const Canvas& canvas = f.backend.committed_canvas();
+    EXPECT_EQ(canvas.cell(Point{0, 0}).grapheme, "a");
+    EXPECT_TRUE(canvas.cell(Point{0, 0}).style.attrs.has(avui::Attr::Dim));
+    EXPECT_EQ(canvas.cell(Point{1, 0}).grapheme, "1");
+    EXPECT_TRUE(
+        canvas.cell(Point{1, 0}).style.attrs.has(avui::Attr::Underline));
+    EXPECT_TRUE(canvas.cell(Point{1, 0}).style.attrs.has(avui::Attr::Dim));
+    EXPECT_EQ(canvas.cell(Point{2, 0}).grapheme, "M");
+    EXPECT_FALSE(canvas.cell(Point{2, 0}).style.attrs.has(avui::Attr::Dim));
+    // The explicitly painted blank is opaque; an untouched cell remains the
+    // dimmed base. Transparency exists only in this composition step.
+    EXPECT_EQ(canvas.cell(Point{3, 0}).grapheme, " ");
+    EXPECT_FALSE(canvas.cell(Point{3, 0}).style.attrs.has(avui::Attr::Dim));
+    EXPECT_EQ(canvas.cell(Point{4, 0}).grapheme, "e");
+    EXPECT_TRUE(canvas.cell(Point{4, 0}).style.attrs.has(avui::Attr::Dim));
+}
+
+TEST(RenderPipeline, OverlayCompositionPreservesWideCellFootprints) {
+    Fixture f;
+    f.pipeline.mount("base", std::make_unique<TextNode>("abcd", Point{0, 0}));
+    f.pipeline.mount_overlay(
+        "wide", std::make_unique<TextNode>("你", Point{1, 0}));
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    EXPECT_EQ(f.backend.committed_canvas().cell(Point{1, 0}).grapheme, "你");
+    EXPECT_EQ(f.backend.committed_canvas().cell(Point{1, 0}).width, 2);
+    EXPECT_TRUE(
+        f.backend.committed_canvas().cell(Point{2, 0}).continuation);
+
+    // A higher layer covering only the old continuation must clear the whole
+    // lower wide footprint before installing its narrow cell.
+    f.clock.advance_ms(50);
+    f.pipeline.mount_overlay(
+        "narrow", std::make_unique<TextNode>("X", Point{2, 0}));
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    EXPECT_EQ(f.backend.committed_canvas().cell(Point{1, 0}), Cell::blank());
+    EXPECT_EQ(f.backend.committed_canvas().cell(Point{2, 0}).grapheme, "X");
+}
+
+TEST(RenderPipeline, ClosingOverlayDamagesOnlyItsLastPaintedFootprint) {
+    Fixture f;
+    f.pipeline.mount("base",
+                     std::make_unique<TextNode>("under", Point{5, 2}));
+    f.pipeline.mount_overlay(
+        "tip", std::make_unique<TextNode>("tip", Point{5, 2}));
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    EXPECT_EQ(f.backend.committed_canvas().cell(Point{5, 2}).grapheme, "t");
+
+    f.clock.advance_ms(50);
+    ASSERT_TRUE(f.pipeline.unmount("tip"));
+    const std::optional<avui::render::FrameMetrics> closed =
+        f.pipeline.render_frame();
+    ASSERT_TRUE(closed.has_value());
+    EXPECT_EQ(closed->damage_rects, 1u);
+    EXPECT_EQ(closed->damaged_area, 3);
+    EXPECT_EQ(f.pipeline.overlay_count(), 0u);
+    EXPECT_EQ(f.backend.committed_canvas().cell(Point{5, 2}).grapheme, "u");
+
+    // An overlay that painted nothing has no footprint to damage on close.
+    f.clock.advance_ms(50);
+    f.pipeline.mount_overlay(
+        "empty", std::make_unique<TextNode>("", Point{0, 0}));
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    f.clock.advance_ms(50);
+    ASSERT_TRUE(f.pipeline.unmount("empty"));
+    const std::optional<avui::render::FrameMetrics> empty_closed =
+        f.pipeline.render_frame();
+    ASSERT_TRUE(empty_closed.has_value());
+    EXPECT_EQ(empty_closed->damage_rects, 0u);
+    EXPECT_EQ(empty_closed->damaged_area, 0);
+}
+
+TEST(RenderPipeline, EffectiveCursorAndTitleRespectHigherOverlays) {
+    Fixture f;
+    auto base = std::make_unique<TextNode>("base", Point{0, 0});
+    base->set_cursor(
+        Cursor{Point{1, 0}, avui::CursorShape::Bar, true, false});
+    base->set_title("base-title");
+    f.pipeline.mount("base", std::move(base));
+    f.pipeline.mount_overlay(
+        "blocker", std::make_unique<TextNode>("XX", Point{1, 0}));
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    EXPECT_FALSE(f.backend.recorded_frames().back().cursor.has_value());
+
+    f.clock.advance_ms(50);
+    ASSERT_TRUE(f.pipeline.unmount("blocker"));
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    ASSERT_TRUE(f.backend.recorded_frames().back().cursor.has_value());
+    EXPECT_EQ(f.backend.recorded_frames().back().cursor->at, (Point{1, 0}));
+    EXPECT_EQ(f.backend.current_title(), "base-title");
+
+    f.clock.advance_ms(50);
+    auto top = std::make_unique<TextNode>("top", Point{6, 1});
+    top->set_cursor(
+        Cursor{Point{7, 1}, avui::CursorShape::Underline, true, false});
+    top->set_title("overlay-title");
+    f.pipeline.mount_overlay("top", std::move(top));
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    ASSERT_TRUE(f.backend.recorded_frames().back().cursor.has_value());
+    EXPECT_EQ(f.backend.recorded_frames().back().cursor->at, (Point{7, 1}));
+    EXPECT_EQ(f.backend.current_title(), "overlay-title");
 }
 
 } // namespace

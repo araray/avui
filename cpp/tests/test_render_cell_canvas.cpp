@@ -96,6 +96,27 @@ TEST(RenderCanvas, OutOfBoundsAccessThrows) {
     EXPECT_NO_THROW(canvas.cell(Point{3, 1}));
 }
 
+TEST(RenderCanvas, TracksExplicitCoverageForOverlayComposition) {
+    Canvas canvas{Size{8, 2}};
+    EXPECT_FALSE(canvas.touched(Point{0, 0}));
+    EXPECT_FALSE(canvas.touched_bounds().has_value());
+
+    canvas.set_cell(Point{2, 0}, Cell::blank());
+    canvas.set_cell(Point{5, 1}, Cell::wide_lead("你"));
+    EXPECT_TRUE(canvas.touched(Point{2, 0}));
+    EXPECT_TRUE(canvas.touched(Point{5, 1}));
+    EXPECT_TRUE(canvas.touched(Point{6, 1}));
+    EXPECT_FALSE(canvas.touched(Point{3, 0}));
+    EXPECT_EQ(canvas.touched_bounds(), (Rect{2, 0, 5, 2}));
+
+    Style dim;
+    dim.attrs = dim.attrs.with(Attr::Dim);
+    canvas.merge_style(dim);
+    EXPECT_TRUE(canvas.cell(Point{5, 1}).style.attrs.has(Attr::Dim));
+    EXPECT_TRUE(canvas.cell(Point{6, 1}).continuation);
+    EXPECT_FALSE(canvas.touched(Point{0, 0}));
+}
+
 TEST(RenderPainter, OriginOffsetAndClip) {
     Canvas canvas{Size{20, 5}};
     Painter p{canvas, Rect{5, 2, 10, 2}}; // origin (5,2), clip [5,15)x[2,4)

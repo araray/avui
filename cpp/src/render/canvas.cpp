@@ -1,6 +1,7 @@
 // Canvas + bounded Painter implementation (AVUI-REN-002/003/004).
 #include <avui/render/canvas.hpp>
 
+#include <algorithm>
 #include <stdexcept>
 
 #include <avui/text/grapheme.hpp>
@@ -8,9 +9,10 @@
 namespace avui {
 
 Canvas::Canvas(Size size) : size_(size) {
-    cells_.assign(static_cast<std::size_t>(size.width) *
-                      static_cast<std::size_t>(size.height),
-                  Cell::blank());
+    const std::size_t cell_count = static_cast<std::size_t>(size.width) *
+                                   static_cast<std::size_t>(size.height);
+    cells_.assign(cell_count, Cell::blank());
+    touched_.assign(cell_count, false);
 }
 
 const Cell& Canvas::cell(Point p) const {
@@ -20,7 +22,40 @@ const Cell& Canvas::cell(Point p) const {
     return cells_[index_of(p)];
 }
 
-void Canvas::blank_at(std::size_t index) { cells_[index] = Cell::blank(); }
+bool Canvas::touched(Point p) const {
+    if (!in_bounds(p)) {
+        throw std::out_of_range("avui::Canvas::touched: point outside canvas");
+    }
+    return touched_[index_of(p)];
+}
+
+std::optional<Rect> Canvas::touched_bounds() const {
+    std::int32_t left = size_.width;
+    std::int32_t top = size_.height;
+    std::int32_t right = 0;
+    std::int32_t bottom = 0;
+    bool any = false;
+    for (std::int32_t y = 0; y < size_.height; ++y) {
+        for (std::int32_t x = 0; x < size_.width; ++x) {
+            if (!touched_[index_of(Point{x, y})]) {
+                continue;
+            }
+            any = true;
+            left = std::min(left, x);
+            top = std::min(top, y);
+            right = std::max(right, x + 1);
+            bottom = std::max(bottom, y + 1);
+        }
+    }
+    return any ? std::optional<Rect>{Rect{left, top, right - left,
+                                         bottom - top}}
+               : std::nullopt;
+}
+
+void Canvas::blank_at(std::size_t index) {
+    cells_[index] = Cell::blank();
+    touch(index);
+}
 
 void Canvas::set_cell(Point p, Cell c) {
     if (!in_bounds(p)) {
@@ -47,6 +82,8 @@ void Canvas::set_cell(Point p, Cell c) {
         c.continuation = false;
         cells_[idx] = std::move(c);
         cells_[idx + 1] = Cell::wide_continuation(cells_[idx].style);
+        touch(idx);
+        touch(idx + 1);
         return;
     }
 
@@ -57,6 +94,7 @@ void Canvas::set_cell(Point p, Cell c) {
         c.grapheme = " ";
     }
     cells_[idx] = std::move(c);
+    touch(idx);
 }
 
 void Canvas::clear(const Style& style) {
@@ -64,6 +102,13 @@ void Canvas::clear(const Style& style) {
     blank.style = style;
     for (auto& c : cells_) {
         c = blank;
+    }
+    std::fill(touched_.begin(), touched_.end(), true);
+}
+
+void Canvas::merge_style(const Style& style) {
+    for (Cell& cell : cells_) {
+        cell.style = cell.style.merge(style);
     }
 }
 
