@@ -415,7 +415,7 @@ TEST_F(CommandFixture, SandboxFailuresCannotEchoResolvedSecrets) {
 // --- overlap policies (Table 7.10) ---
 
 // A fake whose run blocks until released; records invocations.
-struct Gate {
+struct Gate : std::enable_shared_from_this<Gate> {
     std::mutex m;
     std::condition_variable cv;
     int started = 0;
@@ -423,16 +423,20 @@ struct Gate {
     bool cancel_seen = false;
 
     ExecFn fn() {
-        return [this](const ExecSpec&, std::shared_ptr<ProcessCancellation> c,
+        const std::shared_ptr<Gate> self = shared_from_this();
+        return [self](const ExecSpec&,
+                      std::shared_ptr<ProcessCancellation> c,
                       const OutputChunkSink&) {
-            std::unique_lock<std::mutex> lock(m);
-            const int n = ++started;
-            cv.notify_all();
-            if (n < release_after) {
-                cv.wait_for(lock, 2s, [&] { return started >= release_after; });
+            std::unique_lock<std::mutex> lock(self->m);
+            const int n = ++self->started;
+            self->cv.notify_all();
+            if (n < self->release_after) {
+                self->cv.wait_for(lock, 2s, [&] {
+                    return self->started >= self->release_after;
+                });
             }
             if (c->requested()) {
-                cancel_seen = true;
+                self->cancel_seen = true;
                 ExecResult r;
                 r.outcome = ExecOutcome::Cancelled;
                 return r;

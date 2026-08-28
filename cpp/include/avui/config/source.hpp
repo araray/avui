@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
@@ -78,6 +79,10 @@ struct SourceDocument {
 struct SourceResult {
     std::optional<SourceDocument> document;
     std::vector<Diagnostic> diagnostics;
+    // Stable fingerprint of the bytes presented to the parser. Watchers use
+    // it to suppress duplicate validation work/diagnostics while still
+    // detecting same-size, same-timestamp file replacements.
+    std::uint64_t source_fingerprint = 0;
     // I/O/environment faults map to CLI exit 2; document-content failures map
     // to exit 1 (AVUI-CLI-003).
     bool environment_error = false;
@@ -85,6 +90,18 @@ struct SourceResult {
     bool has_errors() const noexcept;
     bool ok() const noexcept { return document.has_value() && !has_errors(); }
 };
+
+// Parse arbitrary declarative data with the same safe, bounded YAML 1.2
+// front end as application documents, but without imposing an application
+// schema identifier. This is the shared entry point for separately versioned
+// pure-data documents such as avui.theme/v1.
+SourceResult parse_data_source(std::string_view text,
+                               std::string source_name = "<memory>",
+                               SourceLimits limits = {});
+
+// Bounded file counterpart of parse_data_source().
+SourceResult load_data_source(const std::string& path,
+                              SourceLimits limits = {});
 
 // Parse text as safe YAML 1.2 core-schema input. JSON is accepted through the
 // same front end because it is a YAML 1.2 subset (AVUI-CFG-003). This performs

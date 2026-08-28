@@ -54,6 +54,7 @@ struct Options {
   std::optional<std::string> profile;
   std::optional<TrustStance> trust;
   std::optional<std::uint32_t> fps;
+  std::optional<std::string> theme;
   std::optional<ColorLevel> colors;
   std::optional<OutputFormat> format;
   std::optional<std::string> widget_selector;
@@ -72,6 +73,7 @@ void print_usage(std::ostream &stream) {
             "                [--trust {inspect-only,restricted,trusted}] "
             "[--strict]\n"
             "                [--fps N] [--ascii] "
+            "[--theme NAME|PATH] "
             "[--colors {auto,truecolor,256,16,8,mono}]\n"
             "                [--render-once]\n"
             "       avui-run CONFIG --explain-layout "
@@ -209,6 +211,8 @@ Options parse_options(int argc, char **argv) {
         options.strict = true;
       } else if (name == "--fps") {
         options.fps = parse_fps(take_value(index, argc, argv, name, attached));
+      } else if (name == "--theme") {
+        options.theme = take_value(index, argc, argv, name, attached);
       } else if (name == "--ascii") {
         require_boolean_option(name, attached);
         options.ascii = true;
@@ -266,16 +270,18 @@ Options parse_options(int argc, char **argv) {
   }
   if (options.mode == RunnerMode::ExplainLayout &&
       (options.render_once || options.fps.has_value() || options.ascii ||
-       options.colors.has_value() || options.profile.has_value() ||
-       options.trust.has_value() || options.no_shell || options.strict ||
-       !options.arguments.empty() || !options.plugin_paths.empty())) {
+       options.colors.has_value() || options.theme.has_value() ||
+       options.profile.has_value() || options.trust.has_value() ||
+       options.no_shell || options.strict || !options.arguments.empty() ||
+       !options.plugin_paths.empty())) {
     throw UsageError("--explain-layout accepts only --widget and --format");
   }
   if (options.mode == RunnerMode::Doctor &&
       (options.render_once || options.fps.has_value() || options.ascii ||
-       options.colors.has_value() || options.profile.has_value() ||
-       options.trust.has_value() || options.no_shell || options.strict ||
-       !options.arguments.empty() || options.widget_selector.has_value())) {
+       options.colors.has_value() || options.theme.has_value() ||
+       options.profile.has_value() || options.trust.has_value() ||
+       options.no_shell || options.strict || !options.arguments.empty() ||
+       options.widget_selector.has_value())) {
     throw UsageError("--doctor accepts only --plugin-path and --format");
   }
   return options;
@@ -299,6 +305,79 @@ std::set<std::string> trusted_capabilities() {
     }
   }
   return grants;
+}
+
+void configure_theme_override(const Options &options,
+                              const avui::config::SourceDocument &document,
+                              avui::config::RuntimeHostConfig &host_config) {
+  if (!options.theme.has_value()) {
+    return;
+  }
+
+  const nlohmann::json *selected = nullptr;
+  std::size_t selected_index = 0;
+  const auto themes = document.value.find("themes");
+  if (themes != document.value.end() && themes->is_array()) {
+    for (std::size_t index = 0; index < themes->size(); ++index) {
+      const nlohmann::json &candidate = (*themes)[index];
+      if (!candidate.is_object()) {
+        continue;
+      }
+      const auto name = candidate.find("name");
+      if (name != candidate.end() && name->is_string() &&
+          name->get_ref<const std::string &>() == *options.theme) {
+        selected = &candidate;
+        selected_index = index;
+        break;
+      }
+    }
+  }
+
+  if (selected == nullptr) {
+    host_config.theme_path = std::filesystem::path(*options.theme);
+    return;
+  }
+
+  const auto path = selected->find("path");
+  if (path != selected->end() && path->is_string()) {
+    std::filesystem::path resolved(path->get<std::string>());
+    if (resolved.is_relative()) {
+      const std::string source =
+          document
+              .location_for("/themes/" + std::to_string(selected_index) +
+                            "/path")
+              .file;
+      const std::filesystem::path base =
+          !source.empty() && source.front() != '<'
+              ? std::filesystem::path(source).parent_path()
+              : options.config.parent_path();
+      resolved = base / resolved;
+    }
+    host_config.theme_path = resolved.lexically_normal();
+    return;
+  }
+
+  nlohmann::json theme_document = nlohmann::json::object();
+  const auto styles = selected->find("styles");
+  if (styles != selected->end()) {
+    if (!styles->is_object()) {
+      throw ContentError("inline theme styles must be an object");
+    }
+    theme_document = *styles;
+  }
+  theme_document["schema"] = std::string(avui::style::Theme::kSchema);
+  theme_document["name"] = *options.theme;
+  theme_document["version"] = selected->value("version", "1.0.0");
+  const auto tokens = selected->find("tokens");
+  if (tokens != selected->end()) {
+    theme_document["tokens"] = *tokens;
+  }
+  try {
+    host_config.theme = avui::style::Theme::from_json(theme_document);
+  } catch (const std::exception &error) {
+    throw ContentError("inline theme '" + *options.theme +
+                       "' is invalid: " + error.what());
+  }
 }
 
 void write_diagnostics(const avui::config::ConstructionResult &result,
@@ -645,18 +724,19 @@ int run(const Options &options) {
   avui::config::RuntimeHostConfig host_config;
   host_config.target_fps = options.fps;
   host_config.activate_providers = !explain_layout;
-  if (options.ascii) {
-    avui::style::Theme theme;
-    theme.name = "avui-cli-ascii";
-    theme.version = "1.0.0";
-    theme.requested_glyph_set = avui::style::GlyphSetKind::Ascii;
-    host_config.theme = std::move(theme);
-  }
+  host_config.force_ascii = options.ascii;
 
   std::unique_ptr<avui::config::DeclarativeRuntimeHost> host;
   try {
+    configure_theme_override(options, *result.source.document, host_config);
     host = std::make_unique<avui::config::DeclarativeRuntimeHost>(
         std::move(*result.plan), *backend, clock, std::move(host_config));
+  } catch (const ContentError &error) {
+    std::cerr << "avui: cannot select theme: " << error.what() << '\n';
+    return 1;
+  } catch (const avui::config::RuntimeHostError &error) {
+    std::cerr << "avui: cannot construct application: " << error.what() << '\n';
+    return error.environment_error() ? 2 : 1;
   } catch (const std::exception &error) {
     std::cerr << "avui: cannot construct application: " << error.what() << '\n';
     return 1;

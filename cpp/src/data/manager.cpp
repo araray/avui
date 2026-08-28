@@ -110,8 +110,18 @@ void ProviderManager::stop(std::string_view id, std::string reason) {
     Entry& entry = entry_of(id);
     entry.provider->stop(std::move(reason));
     entry.pending.reset();
-    if (entry.scope != nullptr && !entry.scope->torn_down()) {
+    // The application root owns provider scopes. A normal application
+    // shutdown tears down and destroys those children before an embedding
+    // necessarily destroys its ProviderManager. The provider's registered
+    // scope cleanup has already stopped it in that state, so consult the
+    // still-live root marker before touching the non-owning child pointer
+    // (AVUI-RUN-035/036, AVUI-DAT-003).
+    if (!app_.root_scope().torn_down() && entry.scope != nullptr &&
+        !entry.scope->torn_down()) {
         entry.scope->teardown();
+    }
+    if (app_.root_scope().torn_down()) {
+        entry.scope = nullptr;
     }
 }
 

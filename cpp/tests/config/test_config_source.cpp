@@ -51,6 +51,26 @@ views:
               "demo.json");
 }
 
+TEST(ConfigSource, GenericDataDocumentsReuseSafetyWithoutAppSchemaPolicy) {
+    const std::string first =
+        "schema: avui.theme/v1\nname: night\nversion: 1.0.0\n";
+    const SourceResult data = parse_data_source(first, "night.yaml");
+    ASSERT_TRUE(data.ok());
+    EXPECT_EQ(data.document->value.at("schema"), "avui.theme/v1");
+    EXPECT_NE(data.source_fingerprint, 0u);
+
+    const SourceResult same = parse_data_source(first, "copy.yaml");
+    EXPECT_EQ(same.source_fingerprint, data.source_fingerprint);
+    const SourceResult changed = parse_data_source(
+        "schema: avui.theme/v1\nname: dawn\nversion: 1.0.0\n",
+        "dawn.yaml");
+    EXPECT_NE(changed.source_fingerprint, data.source_fingerprint);
+
+    const SourceResult app = parse_app_source(first, "night.yaml");
+    EXPECT_FALSE(app.ok());
+    EXPECT_NE(diagnostic(app, "AVC-SCHEMA-UNKNOWN"), nullptr);
+}
+
 TEST(ConfigSource, Yaml12CoreScalarsAndQuotedStringsStayDistinct) {
     const SourceResult result = parse_app_source(R"(
 schema: avui.app/v1

@@ -1075,6 +1075,7 @@ void TextArea::paint_row(Painter& painter, const VisibleRow& row,
                          std::int32_t y) const {
     const TextLine& source = buffer_->line(row.line_index);
     const std::string value = buffer_->plain_line(row.line_index);
+    const std::string_view value_view(value);
     const auto clusters = text::grapheme_clusters(value);
     const Style base = resolved_style();
     std::vector<Style> styles(clusters.size(), base);
@@ -1151,7 +1152,7 @@ void TextArea::paint_row(Painter& painter, const VisibleRow& row,
         wrap_value_ == TextWrap::None ? horizontal_scroll_ : 0;
     for (std::size_t index = row.row.grapheme_start;
          index < row.row.grapheme_end && index < clusters.size(); ++index) {
-        const std::string_view cluster = value.substr(
+        const std::string_view cluster = value_view.substr(
             clusters[index].byte_offset, clusters[index].byte_length);
         const std::uint32_t width =
             std::max<std::uint32_t>(1, text::grapheme_width(cluster));

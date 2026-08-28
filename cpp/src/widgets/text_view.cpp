@@ -795,6 +795,7 @@ std::optional<TextLocation> TextView::location_at(Point point) const {
     }
     const VisibleRow& row = rows[static_cast<std::size_t>(row_index)];
     const std::string value = buffer_->plain_line(row.line_index);
+    const std::string_view value_view(value);
     const auto clusters = text::grapheme_clusters(value);
     const std::int64_t clicked =
         static_cast<std::int64_t>(point.x - row_text_x(row)) +
@@ -807,7 +808,8 @@ std::optional<TextLocation> TextView::location_at(Point point) const {
     for (std::size_t i = row.row.grapheme_start;
          i < row.row.grapheme_end && i < clusters.size(); ++i) {
         const std::string_view cluster =
-            value.substr(clusters[i].byte_offset, clusters[i].byte_length);
+            value_view.substr(clusters[i].byte_offset,
+                              clusters[i].byte_length);
         const std::uint32_t width = std::max<std::uint32_t>(
             1, static_cast<std::uint32_t>(text::grapheme_width(cluster)));
         if (clicked < static_cast<std::int64_t>(cell + width)) {
@@ -828,6 +830,7 @@ void TextView::paint_row(Painter& painter, const VisibleRow& row,
             ? text::sanitize_sgr(source.bytes, base)
             : text::StyledText{buffer_->plain_line(row.line_index), {}};
     const std::string& value = styled.text;
+    const std::string_view value_view(value);
     const auto clusters = text::grapheme_clusters(value);
     std::vector<Style> styles(clusters.size(), base);
 
@@ -909,7 +912,8 @@ void TextView::paint_row(Painter& painter, const VisibleRow& row,
     for (std::size_t i = row.row.grapheme_start;
          i < row.row.grapheme_end && i < clusters.size(); ++i) {
         const std::string_view cluster =
-            value.substr(clusters[i].byte_offset, clusters[i].byte_length);
+            value_view.substr(clusters[i].byte_offset,
+                              clusters[i].byte_length);
         const std::uint32_t width = std::max<std::uint32_t>(
             1, static_cast<std::uint32_t>(text::grapheme_width(cluster)));
         if (row_cell + width <= skip) {

@@ -27,6 +27,17 @@ constexpr std::string_view kSchemaUnknownCode = "AVC-SCHEMA-UNKNOWN";
 constexpr std::string_view kLimitCode = "AVC-SOURCE-LIMIT";
 constexpr std::string_view kIoCode = "AVC-IO-READ";
 
+std::uint64_t fingerprint(std::string_view bytes) noexcept {
+    // FNV-1a is deterministic across platforms and needs no process-global
+    // state. This is a change detector, not a security/content identity.
+    std::uint64_t hash = UINT64_C(14695981039346656037);
+    for (const unsigned char byte : bytes) {
+        hash ^= byte;
+        hash *= UINT64_C(1099511628211);
+    }
+    return hash;
+}
+
 SourceLocation location(std::string_view file, const YAML::Mark& mark) {
     SourceLocation out;
     out.file = std::string(file);
@@ -469,9 +480,10 @@ bool SourceResult::has_errors() const noexcept {
                        });
 }
 
-SourceResult parse_app_source(std::string_view text, std::string source_name,
-                              SourceLimits limits) {
+SourceResult parse_data_source(std::string_view text, std::string source_name,
+                               SourceLimits limits) {
     SourceResult result;
+    result.source_fingerprint = fingerprint(text);
     if (text.size() > limits.max_bytes) {
         result.diagnostics.push_back(Diagnostic{
             std::string(kLimitCode), DiagnosticSeverity::Error,
@@ -517,11 +529,10 @@ SourceResult parse_app_source(std::string_view text, std::string source_name,
             SourceLocation{std::move(source_name), 1, 1}, "", std::nullopt,
             {}});
     }
-    check_schema(result);
     return result;
 }
 
-SourceResult load_app_source(const std::string& path, SourceLimits limits) {
+SourceResult load_data_source(const std::string& path, SourceLimits limits) {
     SourceResult result;
     std::ifstream stream(path, std::ios::binary);
     if (!stream) {
@@ -543,6 +554,7 @@ SourceResult load_app_source(const std::string& path, SourceLimits limits) {
             bytes.append(buffer, static_cast<std::size_t>(count));
         }
         if (bytes.size() > limits.max_bytes) {
+            result.source_fingerprint = fingerprint(bytes);
             result.diagnostics.push_back(
                 Diagnostic{std::string(kLimitCode), DiagnosticSeverity::Error,
                            "source exceeds the configured byte ceiling of " +
@@ -552,6 +564,7 @@ SourceResult load_app_source(const std::string& path, SourceLimits limits) {
         }
     }
     if (!stream.eof()) {
+        result.source_fingerprint = fingerprint(bytes);
         result.environment_error = true;
         result.diagnostics.push_back(
             Diagnostic{std::string(kIoCode), DiagnosticSeverity::Error,
@@ -559,7 +572,21 @@ SourceResult load_app_source(const std::string& path, SourceLimits limits) {
                        SourceLocation{path, 1, 1}, "", std::nullopt, {}});
         return result;
     }
-    return parse_app_source(bytes, path, limits);
+    return parse_data_source(bytes, path, limits);
+}
+
+SourceResult parse_app_source(std::string_view text, std::string source_name,
+                              SourceLimits limits) {
+    SourceResult result =
+        parse_data_source(text, std::move(source_name), limits);
+    check_schema(result);
+    return result;
+}
+
+SourceResult load_app_source(const std::string& path, SourceLimits limits) {
+    SourceResult result = load_data_source(path, limits);
+    check_schema(result);
+    return result;
 }
 
 } // namespace avui::config

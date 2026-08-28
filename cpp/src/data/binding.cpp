@@ -1279,11 +1279,19 @@ BindingEngine::BindingEngine(Application& app, BindingContext context,
 }
 
 BindingEngine::~BindingEngine() {
-    for (auto& entry : scopes_) {
-        if (entry.second != nullptr && !entry.second->torn_down()) {
-            entry.second->teardown();
+    // Application shutdown tears down and destroys every child Scope before
+    // an embedding necessarily destroys the engine. In that state scopes_
+    // contains intentionally non-owning, expired pointers; the root marker is
+    // the only safe predicate to consult (AVUI-RUN-035/036). Before root
+    // teardown the children are still owned and may be torn down here.
+    if (!app_.root_scope().torn_down()) {
+        for (auto& entry : scopes_) {
+            if (entry.second != nullptr && !entry.second->torn_down()) {
+                entry.second->teardown();
+            }
         }
     }
+    scopes_.clear();
     bindings_.clear();
 }
 
@@ -1317,11 +1325,29 @@ Binding& BindingEngine::add(BindingDeclaration declaration) {
 }
 
 bool BindingEngine::remove(std::string_view id) {
-    const auto it = bindings_.find(std::string(id));
+    const std::string owned_id(id);
+    const auto it = bindings_.find(owned_id);
     if (it == bindings_.end()) {
         return false;
     }
     it->second->detach();
+
+    const auto scope =
+        std::find_if(scopes_.begin(), scopes_.end(),
+                     [&owned_id](const auto& entry) {
+                         return entry.first == owned_id;
+                     });
+    if (scope != scopes_.end()) {
+        // Retire the cleanup callback while the Binding is still alive. The
+        // callback captures it non-owningly and would otherwise fire from a
+        // later root/engine teardown after bindings_.erase() (AVUI-RUN-035,
+        // file 06 §7.6.2).
+        if (!app_.root_scope().torn_down() && scope->second != nullptr &&
+            !scope->second->torn_down()) {
+            scope->second->teardown();
+        }
+        scopes_.erase(scope);
+    }
     bindings_.erase(it);
     return true;
 }

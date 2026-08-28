@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include <avui/config/provider_runtime.hpp>
+#include <avui/config/theme_runtime.hpp>
 #include <avui/config/validation.hpp>
 #include <avui/runtime/session.hpp>
 #include <avui/style/theme.hpp>
@@ -36,6 +38,9 @@ class FocusManager;
 }
 namespace render {
 class FramePipeline;
+}
+namespace style {
+class StyleEngine;
 }
 namespace widgets {
 class ClipboardService;
@@ -56,12 +61,15 @@ class RuntimeWidgetForest;
 
 class RuntimeHostError : public std::runtime_error {
   public:
-    RuntimeHostError(std::string object_path, std::string detail);
+    RuntimeHostError(std::string object_path, std::string detail,
+                     bool environment_error = false);
 
     const std::string& object_path() const noexcept { return object_path_; }
+    bool environment_error() const noexcept { return environment_error_; }
 
   private:
     std::string object_path_;
+    bool environment_error_ = false;
 };
 
 struct RuntimeHostConfig {
@@ -81,9 +89,19 @@ struct RuntimeHostConfig {
     const WidgetRegistry* widget_registry = nullptr;
     RuntimeProviderServices providers;
 
-    // Null selects AVUI's minimal built-in theme. Theme compilation remains
-    // off-terminal and happens before the RuntimeSession is constructed.
+    // Null selects AVUI's minimal built-in theme. An injected Theme and a
+    // theme_path are mutually exclusive. File loading/initial compilation
+    // remains off-terminal; an external file is watched after startup unless
+    // watch_theme is disabled (AVUI-CFG-022).
     std::optional<style::Theme> theme;
+    std::optional<std::filesystem::path> theme_path;
+    bool watch_theme = true;
+    std::int64_t theme_poll_interval_ms = 250;
+    SourceLimits theme_source_limits;
+    std::shared_ptr<ThreadExecutor> theme_executor;
+    // Used by --ascii without replacing a selected/injected theme, and
+    // preserved across every file reload.
+    bool force_ascii = false;
 
     widgets::ModalConfirmationService* confirmations = nullptr;
     widgets::TextValidatorRegistry* text_validators = nullptr;
@@ -121,6 +139,7 @@ class DeclarativeRuntimeHost {
     const Application& application() const noexcept;
     RuntimeSession& session() noexcept;
     render::FramePipeline& pipeline() noexcept;
+    style::StyleEngine& styles() noexcept;
     WidgetTree& tree() noexcept;
     focus::FocusManager& focus() noexcept;
     commands::CommandRegistry& commands() noexcept;

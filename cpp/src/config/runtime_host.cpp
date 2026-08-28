@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <sstream>
 #include <utility>
 
 #include <avui/commands/commands.hpp>
@@ -41,6 +42,12 @@ std::string error_message(std::string_view path, std::string_view detail) {
 
 [[noreturn]] void fail(std::string path, std::string detail) {
     throw RuntimeHostError(std::move(path), std::move(detail));
+}
+
+[[noreturn]] void fail(std::string path, std::string detail,
+                       bool environment_error) {
+    throw RuntimeHostError(std::move(path), std::move(detail),
+                           environment_error);
 }
 
 const nlohmann::json& require_object_member(const nlohmann::json& object,
@@ -139,8 +146,53 @@ std::uint32_t target_fps(const ConstructionPlan& plan,
     return static_cast<std::uint32_t>(value);
 }
 
-style::CompiledTheme compile_initial_theme(const RuntimeHostConfig& config,
-                                           const tags::TypeRegistry& types) {
+struct InitialTheme {
+    style::CompiledTheme theme;
+    std::uint64_t source_fingerprint = 0;
+};
+
+std::string format_theme_diagnostic(const Diagnostic& diagnostic) {
+    std::ostringstream message;
+    if (!diagnostic.location.file.empty()) {
+        message << diagnostic.location.file << ':' << diagnostic.location.line
+                << ':' << diagnostic.location.column << ": ";
+    }
+    message << to_string(diagnostic.severity) << ' ' << diagnostic.code << ": "
+            << diagnostic.message;
+    if (diagnostic.suggestion.has_value()) {
+        message << "; suggestion: " << *diagnostic.suggestion;
+    }
+    return message.str();
+}
+
+InitialTheme compile_initial_theme(const RuntimeHostConfig& config,
+                                   const tags::TypeRegistry& types) {
+    if (config.theme.has_value() && config.theme_path.has_value()) {
+        fail("/themes",
+             "an injected theme and a theme file path are mutually exclusive");
+    }
+    if (config.theme_path.has_value()) {
+        ThemeLoadOptions options;
+        options.source_limits = config.theme_source_limits;
+        options.force_ascii = config.force_ascii;
+        ThemeLoadResult result =
+            load_theme_file(*config.theme_path, types, options);
+        if (!result.ok()) {
+            std::string detail = "initial theme file did not compile";
+            const auto diagnostic = std::find_if(
+                result.diagnostics.begin(), result.diagnostics.end(),
+                [](const Diagnostic& item) {
+                    return item.severity == DiagnosticSeverity::Error;
+                });
+            if (diagnostic != result.diagnostics.end()) {
+                detail += ": " + format_theme_diagnostic(*diagnostic);
+            }
+            fail("/themes", std::move(detail), result.environment_error);
+        }
+        return InitialTheme{std::move(*result.theme),
+                            result.source_fingerprint};
+    }
+
     style::Theme theme;
     if (config.theme.has_value()) {
         theme = *config.theme;
@@ -149,6 +201,9 @@ style::CompiledTheme compile_initial_theme(const RuntimeHostConfig& config,
         theme.version = "1.0.0";
         theme.glyph_sets.push_back(style::GlyphSet::light());
         theme.requested_glyph_set = style::GlyphSetKind::Light;
+    }
+    if (config.force_ascii) {
+        theme.requested_glyph_set = style::GlyphSetKind::Ascii;
     }
     style::ThemeCompileResult result = style::compile_theme(theme, &types);
     if (!result.ok()) {
@@ -163,15 +218,17 @@ style::CompiledTheme compile_initial_theme(const RuntimeHostConfig& config,
         }
         fail("/themes", std::move(detail));
     }
-    return std::move(*result.theme);
+    return InitialTheme{std::move(*result.theme), 0};
 }
 
 } // namespace
 
 RuntimeHostError::RuntimeHostError(std::string object_path,
-                                   std::string detail)
+                                   std::string detail,
+                                   bool environment_error)
     : std::runtime_error(error_message(object_path, detail)),
-      object_path_(std::move(object_path)) {}
+      object_path_(std::move(object_path)),
+      environment_error_(environment_error) {}
 
 class DeclarativeRuntimeHost::Impl {
   public:
@@ -196,6 +253,9 @@ class DeclarativeRuntimeHost::Impl {
         // If the UI writer was started, RuntimeSession owns the finally-safe
         // shutdown. Keep every captured service alive until it has run.
         session_.reset();
+        if (theme_watcher_ != nullptr) {
+            theme_watcher_->stop();
+        }
         for (const Application::StepHookId id : hooks_) {
             if (id != 0) {
                 (void)app_.remove_step_hook(id);
@@ -209,6 +269,7 @@ class DeclarativeRuntimeHost::Impl {
         model_graph_.reset();
         provider_graph_.reset();
         transform_graph_.reset();
+        theme_watcher_.reset();
     }
 
     void diagnose(std::string message) {
@@ -216,7 +277,16 @@ class DeclarativeRuntimeHost::Impl {
             diagnostics_.push_back(message);
         }
         if (config_.diagnostic_sink) {
-            config_.diagnostic_sink(std::move(message));
+            try {
+                config_.diagnostic_sink(std::move(message));
+            } catch (...) {
+                if (diagnostics_.size() <
+                    config_.max_recorded_diagnostics) {
+                    diagnostics_.push_back(
+                        "runtime diagnostic sink threw; the original "
+                        "diagnostic was retained internally");
+                }
+            }
         }
     }
 
@@ -311,10 +381,33 @@ class DeclarativeRuntimeHost::Impl {
         pipeline_ = std::make_unique<render::FramePipeline>(
             backend_, app_.clock(), pipeline_config);
 
+        InitialTheme initial_theme =
+            compile_initial_theme(config_, tag_index_.types());
+        initial_theme_fingerprint_ = initial_theme.source_fingerprint;
         style_engine_ = std::make_unique<style::StyleEngine>(
-            compile_initial_theme(config_, tag_index_.types()),
-            backend::CapabilityProfile{});
+            std::move(initial_theme.theme), backend::CapabilityProfile{});
         pipeline_->set_style_engine(style_engine_.get());
+
+        if (config_.theme_path.has_value() && config_.watch_theme) {
+            ThemeFileWatcher::Config watcher_config;
+            watcher_config.path = *config_.theme_path;
+            watcher_config.poll_interval_ms = config_.theme_poll_interval_ms;
+            watcher_config.load.source_limits = config_.theme_source_limits;
+            watcher_config.load.force_ascii = config_.force_ascii;
+            watcher_config.executor = config_.theme_executor;
+            watcher_config.apply = [this](style::CompiledTheme theme) {
+                // One Lane::Internal callback performs the style swap and
+                // frame invalidation as one writer-side transaction.
+                style_engine_->apply_theme_change(std::move(theme), nullptr);
+                pipeline_->invalidate_all();
+            };
+            watcher_config.diagnostic = [this](Diagnostic diagnostic) {
+                diagnose(format_theme_diagnostic(diagnostic));
+            };
+            theme_watcher_ = std::make_unique<ThemeFileWatcher>(
+                app_.scheduler(), app_.queue(), tag_index_.types(),
+                std::move(watcher_config));
+        }
 
         layout::LayoutEngine::Config layout_config;
         layout_config.min_size = std::nullopt;
@@ -456,6 +549,9 @@ class DeclarativeRuntimeHost::Impl {
             [this](Application&) { tree_->note_frame_committed(); });
         hooks_[5] = app_.set_step_hook(
             "cancel_providers_workers", [this](Application&) {
+                if (theme_watcher_ != nullptr) {
+                    theme_watcher_->stop();
+                }
                 if (provider_graph_ != nullptr) {
                     provider_graph_->stop();
                 }
@@ -467,6 +563,11 @@ class DeclarativeRuntimeHost::Impl {
             }
             if (tree_ != nullptr && !mounted_root_id_.empty()) {
                 mounted_root_ = tree_->unmount(mounted_root_id_);
+            }
+        });
+        hooks_[7] = app_.set_step_hook("enter_event_loop", [this](Application&) {
+            if (theme_watcher_ != nullptr) {
+                theme_watcher_->start(initial_theme_fingerprint_);
             }
         });
     }
@@ -549,13 +650,15 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<RuntimeBindingGraph> binding_graph_;
     std::unique_ptr<render::FramePipeline> pipeline_;
     std::unique_ptr<style::StyleEngine> style_engine_;
+    std::unique_ptr<ThemeFileWatcher> theme_watcher_;
+    std::uint64_t initial_theme_fingerprint_ = 0;
     std::unique_ptr<layout::LayoutEngine> layout_engine_;
     std::unique_ptr<WidgetTree> tree_;
     std::unique_ptr<RuntimeCommandGraph> command_graph_;
     std::unique_ptr<RuntimeSession> session_;
     std::unique_ptr<Widget> mounted_root_;
     std::string mounted_root_id_;
-    std::array<Application::StepHookId, 7> hooks_{};
+    std::array<Application::StepHookId, 8> hooks_{};
     std::vector<std::string> diagnostics_;
 };
 
@@ -603,6 +706,10 @@ RuntimeSession& DeclarativeRuntimeHost::session() noexcept {
 
 render::FramePipeline& DeclarativeRuntimeHost::pipeline() noexcept {
     return *impl_->pipeline_;
+}
+
+style::StyleEngine& DeclarativeRuntimeHost::styles() noexcept {
+    return *impl_->style_engine_;
 }
 
 WidgetTree& DeclarativeRuntimeHost::tree() noexcept { return *impl_->tree_; }

@@ -444,6 +444,8 @@ def test_run_delegates_to_native_runner_with_stable_flags(
                 "--strict",
                 "--fps",
                 "45",
+                "--theme",
+                "night",
                 "--ascii",
                 "--colors",
                 "256",
@@ -466,6 +468,8 @@ def test_run_delegates_to_native_runner_with_stable_flags(
             "--strict",
             "--fps",
             "45",
+            "--theme",
+            "night",
             "--ascii",
             "--colors",
             "256",
@@ -692,6 +696,80 @@ def test_native_runner_renders_plain_text_explicitly_and_for_term_dumb(
     assert "\x1b" not in automatic.stdout
     assert automatic.stdout.isascii()
     assert "TERM=dumb; using render-once/plain-text mode" in automatic.stderr
+
+
+def test_native_runner_selects_named_and_file_themes_with_stable_exit_codes(
+    tmp_path: Path,
+) -> None:
+    runner = ROOT / "build" / "cpp" / "avui-run"
+    if not runner.is_file():
+        pytest.skip("native ANSI/VT runner was not built")
+
+    config = tmp_path / "theme-app.yaml"
+    write_config(
+        config,
+        minimal_source(
+            "themes:\n"
+            "  - name: inline-night\n"
+            "    version: 1.0.0\n"
+            "    styles:\n"
+            "      glyphs: {requested: ascii, sets: [ascii]}\n"
+            "  - {name: file-night, path: external-theme.yaml}\n"
+            "views:\n"
+            "  main:\n"
+            "    children: [{type: label, id: status, text: Themed}]\n"
+        ),
+    )
+    environment = {**os.environ, "TERM": "xterm-256color"}
+
+    named = subprocess.run(
+        [runner, config, "--theme", "inline-night", "--render-once"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert named.returncode == 0
+    assert "Themed" in named.stdout
+
+    external = tmp_path / "external-theme.yaml"
+    write_config(
+        external,
+        "schema: avui.theme/v1\n"
+        "name: external\n"
+        "version: 1.0.0\n"
+        "glyphs: {requested: ascii, sets: [ascii]}\n",
+    )
+    file_selected = subprocess.run(
+        [runner, config, "--theme", "file-night", "--render-once"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert file_selected.returncode == 0
+    assert "Themed" in file_selected.stdout
+
+    write_config(external, "schema: wrong/v1\nname: broken\nversion: 1\n")
+    invalid = subprocess.run(
+        [runner, config, "--theme", str(external), "--render-once"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert invalid.returncode == 1
+    assert "AVC-THEME-STRUCTURE" in invalid.stderr
+
+    missing = subprocess.run(
+        [runner, config, "--theme", str(tmp_path / "missing-theme.yaml")],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert missing.returncode == 2
+    assert "AVC-IO-READ" in missing.stderr
 
 
 def test_native_explain_layout_is_structured_filtered_and_non_executing(

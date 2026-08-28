@@ -1,7 +1,14 @@
 // End-to-end declarative plan -> mounted backend-neutral runtime host tests.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <functional>
 #include <string_view>
+#include <thread>
 
 #include <avui/backend/headless.hpp>
 #include <avui/commands/commands.hpp>
@@ -11,6 +18,7 @@
 #include <avui/config/runtime_host.hpp>
 #include <avui/events/channels.hpp>
 #include <avui/focus/focus_manager.hpp>
+#include <avui/style/engine.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/label.hpp>
@@ -18,6 +26,50 @@
 
 namespace avui::config::test {
 namespace {
+
+class RuntimeThemeFile {
+  public:
+    RuntimeThemeFile() {
+        static std::atomic<std::uint64_t> sequence{0};
+        const auto instant =
+            std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto thread = std::hash<std::thread::id>{}(
+            std::this_thread::get_id());
+        path_ = std::filesystem::temp_directory_path() /
+                ("avui-runtime-host-theme-" + std::to_string(instant) + "-" +
+                 std::to_string(thread) + "-" +
+                 std::to_string(++sequence) + ".yaml");
+    }
+
+    ~RuntimeThemeFile() {
+        std::error_code ignored;
+        (void)std::filesystem::remove(path_, ignored);
+    }
+
+    void write(std::string_view bytes) const {
+        std::ofstream stream(path_, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(stream.good());
+        stream << bytes;
+        stream.close();
+        ASSERT_TRUE(stream.good());
+    }
+
+    const std::filesystem::path& path() const noexcept { return path_; }
+
+  private:
+    std::filesystem::path path_;
+};
+
+void wait_for_theme_worker(const std::shared_ptr<ThreadExecutor>& executor,
+                           std::uint64_t completed) {
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(2);
+    while (executor->counters().completed < completed &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+    }
+    ASSERT_GE(executor->counters().completed, completed);
+}
 
 ConstructionPlan plan_from(std::string_view source) {
     SourceResult parsed = parse_app_source(source, "runtime-host-test.yaml");
@@ -244,6 +296,88 @@ TEST(ConfigRuntimeHost, RejectsInvalidInjectedThemeOffTerminal) {
         FAIL() << "expected initial theme failure";
     } catch (const RuntimeHostError& error) {
         EXPECT_EQ(error.object_path(), "/themes");
+    }
+    EXPECT_FALSE(backend.initialized());
+}
+
+TEST(ConfigRuntimeHost,
+     ThemeFileHotReloadIsAtomicAndInvalidEditLeavesApplicationRunning) {
+    RuntimeThemeFile file;
+    file.write(R"(
+schema: avui.theme/v1
+name: initial-file-theme
+version: 1.0.0
+defaults: {fg: {n: 1}}
+)");
+    VirtualClock clock;
+    backend::HeadlessBackend backend;
+    auto executor = std::make_shared<ThreadExecutor>(1, 1);
+    RuntimeHostConfig config;
+    config.theme_path = file.path();
+    config.theme_poll_interval_ms = 1;
+    config.theme_executor = executor;
+    config.diagnostic_sink = [](std::string) {
+        throw std::runtime_error("hostile diagnostic observer");
+    };
+    DeclarativeRuntimeHost host(complete_plan(), backend, clock,
+                                std::move(config));
+
+    EXPECT_FALSE(backend.initialized());
+    EXPECT_EQ(host.styles().theme().name, "initial-file-theme");
+    host.start();
+    const std::uint64_t initial_frames = host.pipeline().frames_committed();
+
+    file.write("schema: wrong/v1\nname: invalid\nversion: 1\n");
+    clock.advance_ms(1);
+    (void)host.run_cycle(); // timer submits bounded worker check
+    wait_for_theme_worker(executor, 1);
+    (void)host.run_cycle(); // internal completion reports, does not apply
+    EXPECT_EQ(host.application().state(), AppState::RUNNING);
+    EXPECT_EQ(host.styles().theme().name, "initial-file-theme");
+    EXPECT_EQ(host.styles().theme_epoch(), 0u);
+    ASSERT_FALSE(host.diagnostics().empty());
+    EXPECT_NE(std::find_if(host.diagnostics().begin(), host.diagnostics().end(),
+                           [](const std::string& message) {
+                               return message.find("AVC-THEME-STRUCTURE") !=
+                                      std::string::npos;
+                           }),
+              host.diagnostics().end());
+
+    file.write(R"(
+schema: avui.theme/v1
+name: recovered-file-theme
+version: 1.0.1
+defaults: {fg: {n: 2}}
+)");
+    clock.advance_ms(1);
+    (void)host.run_cycle();
+    wait_for_theme_worker(executor, 2);
+    (void)host.run_cycle();
+    EXPECT_EQ(host.application().state(), AppState::RUNNING);
+    EXPECT_EQ(host.styles().theme().name, "recovered-file-theme");
+    EXPECT_EQ(host.styles().theme_epoch(), 1u);
+    clock.advance_ms(20); // make the target-fps frame deadline eligible
+    (void)host.run_cycle();
+    EXPECT_GT(host.pipeline().frames_committed(), initial_frames);
+
+    EXPECT_NE(host.request_shutdown("theme reload test complete"),
+              PostResult::Rejected);
+    (void)host.run_cycle();
+}
+
+TEST(ConfigRuntimeHost, MissingInitialThemeFileFailsOffTerminalAsEnvironment) {
+    RuntimeThemeFile file;
+    VirtualClock clock;
+    backend::HeadlessBackend backend;
+    RuntimeHostConfig config;
+    config.theme_path = file.path();
+    try {
+        DeclarativeRuntimeHost host(complete_plan(), backend, clock,
+                                    std::move(config));
+        FAIL() << "expected missing initial theme failure";
+    } catch (const RuntimeHostError& error) {
+        EXPECT_EQ(error.object_path(), "/themes");
+        EXPECT_TRUE(error.environment_error());
     }
     EXPECT_FALSE(backend.initialized());
 }

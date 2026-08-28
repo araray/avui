@@ -75,8 +75,9 @@ struct TableFixture : ::testing::Test {
     ItemRendererRegistry renderers;
     std::vector<Event> widget_events;
     std::vector<std::string> diagnostics;
-    std::unique_ptr<WidgetTree> tree;
+    // External models outlive the widgets that subscribe to them.
     std::unique_ptr<data::TableModel> model;
+    std::unique_ptr<WidgetTree> tree;
     Table* table = nullptr;
 
     void SetUp() override {

@@ -26,6 +26,7 @@ struct ProvidersFixture : ::testing::Test {
     // final stop transitions synchronously.
     std::vector<Event> state_events;
     std::vector<std::unique_ptr<std::vector<Sample>>> sinks_;
+    events::ChannelHub channels;
     ProviderManager manager{app};
 
     ProvidersFixture() {
@@ -358,8 +359,7 @@ TEST_F(ProvidersFixture, FileTailAppendsAndDetectsRotation) {
 TEST_F(ProvidersFixture, ChannelNormalizesChannelRecords) {
     // Table 7.7: the core channel provider applies ordinary push-provider
     // mechanics to an in-process channel subscription (AVUI-DAT-010).
-    events::ChannelHub hub;
-    manager.add(std::make_unique<ChannelProvider>(base_config("feed"), hub,
+    manager.add(std::make_unique<ChannelProvider>(base_config("feed"), channels,
                                                   "user.metrics"));
     auto* got = watch("feed");
     manager.start("feed");
@@ -368,8 +368,8 @@ TEST_F(ProvidersFixture, ChannelNormalizesChannelRecords) {
 
     EventEmitter emitter{[this] { return app.next_sequence(); }, clock,
                          "test:channel"};
-    hub.publish(emitter.emit("user.metrics", {{"cpu", 12}}), nullptr);
-    hub.publish(emitter.emit("user.other"), nullptr); // filtered out
+    channels.publish(emitter.emit("user.metrics", {{"cpu", 12}}), nullptr);
+    channels.publish(emitter.emit("user.other"), nullptr); // filtered out
     pump();
 
     ASSERT_EQ(got->size(), 1u);
@@ -379,10 +379,9 @@ TEST_F(ProvidersFixture, ChannelNormalizesChannelRecords) {
 }
 
 TEST_F(ProvidersFixture, ChannelSelectorErrorsFailStart) {
-    events::ChannelHub hub;
     // Keyboard-category patterns are refused (D01:EVT-022): the provider
     // surfaces that as an initialization error (STARTING → FAILED).
-    manager.add(std::make_unique<ChannelProvider>(base_config("kbd"), hub,
+    manager.add(std::make_unique<ChannelProvider>(base_config("kbd"), channels,
                                                   "input.key.pressed"));
     manager.start("kbd");
     pump();

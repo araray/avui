@@ -72,6 +72,11 @@ provider readiness, completing AVUI-CLI-011; M4j-4 adds an injected, bounded
 secret-provider contract, point-of-use resolution for native runtime
 consumers, exact-value output redaction, and real read-only doctor probes,
 completing AVUI-CFG-020 (**M4 ACTIVE**).
+M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
+theme-file watching with off-writer validation and atomic queue-side apply,
+failure-preserving recovery, and the stable `--theme NAME|PATH` native/Python
+runner override, completing AVUI-CFG-022 and the live-reload half of
+AVUI-STY-007 (**M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3455,6 +3460,76 @@ M3e-6 implementation decisions:
   leading known gap; broader reload, record/replay, persistence, and the
   security matrix must remain behind their missing file-10/13/14 contracts.
 
+### M4j-5 — Theme/style-only live reload (COMPLETE, 992 C++ / 173 Python tests green; M4 ACTIVE)
+
+- Split the safe bounded YAML 1.2/JSON front end into schema-neutral
+  `parse_data_source`/`load_data_source` and application-schema wrappers.
+  Separately versioned pure-data documents now reuse the same UTF-8, closed-
+  tag, duplicate-key, depth/node/byte, provenance, and environment/content
+  fault rules without being forced through `avui.app/v1`. Every parse result
+  carries a deterministic FNV-1a byte fingerprint used only as a watcher
+  change detector, never as a security or content identity (AVUI-CFG-003/005).
+- Added `config::load_theme_file`: it accepts safe YAML or JSON with the exact
+  existing `avui.theme/v1` identifier, converts structural exceptions and
+  style-compiler diagnostics into the common value-based diagnostic contract,
+  compiles selectors against an immutable type-registry snapshot, and supports
+  a persistent ASCII glyph override. Initial theme-file I/O and compilation
+  happen during inert host construction before backend acquisition; missing
+  files remain environment faults and invalid documents remain content faults.
+- Added a one-document `ThemeFileWatcher` with a private one-thread/one-slot
+  executor by default or injected shared executor. Monotonic scheduler polling
+  only submits bounded work; reads, safe parsing, and theme compilation never
+  run on the UI writer. One check may be in flight, intervening ticks coalesce
+  to one rescan, unchanged fingerprints do not bump the theme epoch, executor
+  and runtime-queue rejection are counted/retried, and shutdown invalidates all
+  queued/worker callbacks without raw-owner dereference (AVUI-RUN-040).
+- Worker results cross back only through one `Lane::Internal` callback. A valid
+  result swaps the compiled StyleEngine theme, drops its cache, increments its
+  epoch, promotes the frame pipeline to full damage, and repaints on the next
+  eligible frame. Parse, I/O, structural, or semantic failures only record
+  bounded diagnostics and retain the previous theme/epoch; identical failures
+  are not spammed, and a later valid edit recovers without restarting. Both
+  watcher-level and host-level diagnostic observers are exception-contained,
+  so even a throwing observer cannot turn a failed reload into lifecycle
+  teardown (AVUI-CFG-022, AVUI-STY-007).
+- `DeclarativeRuntimeHost` now owns the selected external theme and watcher
+  across the normative enter-loop/cancel-workers lifecycle, exposes the live
+  StyleEngine for embedding inspection, rejects conflicting injected/file
+  themes off-terminal, and preserves `--ascii` across every later reload
+  instead of replacing the selected theme with a synthetic one.
+- Added the stable `--theme NAME|PATH` spelling to the native runner and Python
+  bridge. A declared name selects either inline theme data (`styles` is the
+  `avui.theme/v1` body plus declaration-level tokens/name/version) or an
+  external file; named relative paths resolve from their provenance-bearing
+  source file, including imported declarations. An unmatched spelling is an
+  explicit path. Initial malformed themes exit 1, missing/unreadable paths
+  exit 2, and valid file themes become live-watched. `--theme` remains rejected
+  by tooling modes where Table 8.11 does not apply (AVUI-CLI-003/008).
+- Acceptance/failure-injection coverage pins YAML loading, byte bounds through
+  the shared parser, ASCII persistence, queue-only delivery, unchanged-file
+  suppression, invalid-edit preservation, throwing diagnostic observers,
+  recovery/repaint, off-terminal initial failure, named inline/file selection,
+  relative path resolution, and content/environment exit codes. Verification
+  exposed and fixed two latent structured-lifetime defects: provider/binding
+  managers no longer dereference application-owned child scopes after root
+  teardown, and removing a binding retires its scope cleanup before destroying
+  the binding. The same sanitizer audit fixed three temporary-backed
+  `string_view` slices in TextView/TextArea and corrected test
+  fixtures whose injected models/channels/async gates did not satisfy their
+  documented owner-lifetime contracts (AVUI-RUN-035/036).
+- Final verification is warning-clean: 992/992 C++ and 173/173 Python tests
+  pass; the monolithic 948-test C++ binary passes under AddressSanitizer; the
+  runtime-host hot-reload acceptance passes 200 consecutive CTest runs; Ruff
+  and strict package mypy pass; all eight changed production translation units
+  compile as C++17 with the MinGW-w64 POSIX-thread toolchain; native-runner
+  format/diff checks and the changed-core terminal-dependency scan are clean.
+- Next: re-audit the remaining ungated core-1.0/stable-1.0 surface and take the
+  smallest complete slice. `config migrate` is the leading CLI candidate if
+  the current single-version contract is sufficient to implement it honestly;
+  explicit broad `reload`, record/replay, persistence/state, MCP/AHP, and the
+  security matrix remain gated by missing files 10/13/14 and must not be
+  invented from their flag spellings alone.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3512,11 +3587,14 @@ M3e-6 implementation decisions:
   non-executing, equivalent text/JSON `explain-layout` output; M4j-3 completes
   the read-only `doctor` report and its five required environment checks;
   M4j-4 completes point-of-use secret-provider injection/resolution and lets
-  an embedding supply real value-free doctor reachability probes. Next: audit
-  the remaining ungated core-1.0 requirements, beginning with theme/style-only
-  hot reload (AVUI-CFG-022). The file-10/13/14-owned record/replay, broader
-  reload/persistence, and security-matrix surfaces remain open; Python curses
-  remains required for the Python core path.
+  an embedding supply real value-free doctor reachability probes; M4j-5
+  completes theme/style-only live reload and the native/Python
+  `--theme NAME|PATH` path without opening broader configuration reload.
+  Next: audit the remaining ungated stable surface, beginning with whether
+  `config migrate` is fully specified by the current single-version contract.
+  The file-10/13/14-owned record/replay, broader reload/persistence, and
+  security-matrix surfaces remain open; Python curses remains required for the
+  Python core path.
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
