@@ -1,0 +1,165 @@
+// Golden E2E (M3e): construct every baseline widget through the core
+// registry, mount the resulting real widget tree, run layout and the full
+// headless frame pipeline, and pin their representative rendering in one
+// compact display-list fixture.
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+
+#include <avui/data/transforms.hpp>
+#include <avui/layout/engine.hpp>
+#include <avui/style/engine.hpp>
+#include <avui/style/theme.hpp>
+#include <avui/tags/index.hpp>
+#include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/builtins.hpp>
+#include <avui/widgets/button.hpp>
+#include <avui/widgets/containers.hpp>
+#include <avui/widgets/label.hpp>
+#include <avui/widgets/list_view.hpp>
+#include <avui/widgets/progress_bar.hpp>
+#include <avui/widgets/table.hpp>
+#include <avui/widgets/text_area.hpp>
+#include <avui/widgets/text_input.hpp>
+#include <avui/widgets/text_view.hpp>
+
+#include "golden_harness.hpp"
+
+namespace avui::golden {
+namespace {
+
+backend::CapabilityProfile m3e_caps() {
+    backend::CapabilityProfile profile;
+    profile.color.level = ColorLevel::TrueColor;
+    profile.unicode.utf8 = true;
+    return profile;
+}
+
+std::unique_ptr<Widget> create_widget(WidgetRegistry& registry,
+                                      std::string_view name, std::string id) {
+    WidgetConfig config;
+    config.id = std::move(id);
+    std::unique_ptr<Widget> widget = registry.create(name, std::move(config));
+    if (widget == nullptr) {
+        throw WidgetError("missing golden widget factory: " +
+                          std::string(name));
+    }
+    return widget;
+}
+
+TEST(GoldenM3e, BuiltinRegistryBaselineWidgetsReachHeadlessPipeline) {
+    Harness harness({48, 8});
+
+    WidgetRegistry registry;
+    const RegistrationResult registered =
+        widgets::register_builtin_widgets(registry);
+    ASSERT_TRUE(registered.ok) << registered.diagnostic;
+
+    auto root_owner = create_widget(registry, "stack", "baseline-root");
+    auto* root = dynamic_cast<widgets::Stack*>(root_owner.get());
+    ASSERT_NE(root, nullptr);
+    root->set_axis(layout::Axis::Vertical);
+
+    auto label_owner = create_widget(registry, "label", "baseline-label");
+    auto* label = dynamic_cast<widgets::Label*>(label_owner.get());
+    ASSERT_NE(label, nullptr);
+    label->set_text("Avui baseline");
+    root->add_child(std::move(label_owner));
+
+    auto button_owner = create_widget(registry, "button", "baseline-button");
+    auto* button = dynamic_cast<widgets::Button*>(button_owner.get());
+    ASSERT_NE(button, nullptr);
+    button->set_text("&Run");
+    root->add_child(std::move(button_owner));
+
+    auto input_owner = create_widget(registry, "text-input", "baseline-input");
+    auto* input = dynamic_cast<widgets::TextInput*>(input_owner.get());
+    ASSERT_NE(input, nullptr);
+    input->set_value("query");
+    root->add_child(std::move(input_owner));
+
+    auto area_owner = create_widget(registry, "text-area", "baseline-area");
+    auto* area = dynamic_cast<widgets::TextArea*>(area_owner.get());
+    ASSERT_NE(area, nullptr);
+    area->set_text("edit me");
+    root->add_child(std::move(area_owner));
+
+    auto view_owner = create_widget(registry, "text-view", "baseline-view");
+    auto* view = dynamic_cast<widgets::TextView*>(view_owner.get());
+    ASSERT_NE(view, nullptr);
+    view->set_text("stream ready");
+    root->add_child(std::move(view_owner));
+
+    auto progress_owner =
+        create_widget(registry, "progress-bar", "baseline-progress");
+    auto* progress = dynamic_cast<widgets::ProgressBar*>(progress_owner.get());
+    ASSERT_NE(progress, nullptr);
+    progress->set_value(65.0);
+    progress->set_formatter("percent");
+    root->add_child(std::move(progress_owner));
+
+    auto list_owner = create_widget(registry, "list-view", "baseline-list");
+    auto* list = dynamic_cast<widgets::ListView*>(list_owner.get());
+    ASSERT_NE(list, nullptr);
+    ASSERT_TRUE(
+        list->model().upsert({{"id", "alpha"}, {"text", "Alpha item"}}));
+    root->add_child(std::move(list_owner));
+
+    auto table_owner = create_widget(registry, "table", "baseline-table");
+    auto* table = dynamic_cast<widgets::Table*>(table_owner.get());
+    ASSERT_NE(table, nullptr);
+    table->header_property().set(false);
+    const data::MergeOutcome merged = table->model().apply_merge(
+        nlohmann::json::array({{{"id", "row-1"}}}), data::MergePolicy::Replace);
+    ASSERT_TRUE(merged.ok());
+    ASSERT_EQ(merged.applied, 1u);
+    root->add_child(std::move(table_owner));
+
+    for (std::size_t index = 0; index < root->child_count(); ++index) {
+        root->set_track(index, layout::Length::cells(1));
+    }
+
+    tags::TagIndex tag_index;
+    style::Theme theme;
+    theme.name = "m3e-golden";
+    theme.version = "1.0.0";
+    theme.defaults.fg =
+        style::ColorRef{Color::rgb(210, 220, 230), std::nullopt};
+    tags::TypeRegistry types;
+    types.register_type("View");
+    for (const std::string& name : widgets::builtin_widget_names()) {
+        types.register_type(registry.lookup(name)->type_name);
+    }
+    style::ThemeCompileResult compiled = style::compile_theme(theme, &types);
+    ASSERT_TRUE(compiled.ok());
+    style::StyleEngine styles(std::move(*compiled.theme), m3e_caps());
+    layout::LayoutEngine layout{layout::LayoutEngine::Config{4, std::nullopt}};
+
+    WidgetTree::Config tree_config;
+    std::shared_ptr<data::TransformRegistry> transforms =
+        data::TransformRegistry::with_builtins();
+    tree_config.queue = &harness.app().queue();
+    tree_config.tag_index = &tag_index;
+    tree_config.style_engine = &styles;
+    tree_config.pipeline = &harness.pipeline();
+    tree_config.emitter = &harness.emitter();
+    tree_config.transforms = transforms.get();
+    tree_config.address_prefix = "avui://app/golden/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    Widget& root_ref = tree.mount_root(std::move(root_owner));
+    harness.pipeline().set_style_engine(&styles);
+    harness.pipeline().set_layout_root(&root_ref, &layout);
+    harness.app().drain(128);
+
+    ASSERT_TRUE(harness.render());
+    tree.note_frame_committed();
+    harness.app().drain(128);
+
+    harness.expect_golden("m3e_baseline_widgets");
+}
+
+} // namespace
+} // namespace avui::golden

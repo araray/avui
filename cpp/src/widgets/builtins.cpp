@@ -1,0 +1,92 @@
+// Core widget registration implementation (AVUI-WID-002/035).
+#include <avui/widgets/builtins.hpp>
+
+#include <utility>
+
+#include <avui/widgets/button.hpp>
+#include <avui/widgets/containers.hpp>
+#include <avui/widgets/label.hpp>
+#include <avui/widgets/list_view.hpp>
+#include <avui/widgets/progress_bar.hpp>
+#include <avui/widgets/table.hpp>
+#include <avui/widgets/text_area.hpp>
+#include <avui/widgets/text_input.hpp>
+#include <avui/widgets/text_view.hpp>
+
+namespace avui::widgets {
+namespace {
+
+template <typename T>
+WidgetRegistration registration(std::string name, std::string type_name) {
+    WidgetRegistration value;
+    value.name = std::move(name);
+    value.type_name = std::move(type_name);
+    value.config_schema = "avui.widget/" + value.name + ".config/v1";
+    value.state_version = 1;
+    value.origin = "core";
+    value.configured_factory =
+        [name = value.name, type_name = value.type_name](WidgetConfig config) {
+            if (config.id.empty()) {
+                config.id = name + "-prototype";
+            }
+            if (config.type_name.empty() || config.type_name == "Widget") {
+                config.type_name = type_name;
+            }
+            return std::make_unique<T>(std::move(config));
+        };
+    return value;
+}
+
+} // namespace
+
+const std::vector<std::string>& builtin_widget_names() {
+    static const std::vector<std::string> names = {
+        "button",  "dock",         "label",       "list-view",
+        "overlay", "progress-bar", "scroll-view", "stack",
+        "table",   "text-area",    "text-input",  "text-view",
+    };
+    return names;
+}
+
+RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
+    for (const std::string& name : builtin_widget_names()) {
+        if (const WidgetRegistration* existing = registry.lookup(name)) {
+            return {false, "widget.registry.builtins: '" + name +
+                               "' already belongs to origin '" +
+                               existing->origin + "'; no built-ins registered"};
+        }
+    }
+
+    std::vector<WidgetRegistration> registrations;
+    registrations.reserve(builtin_widget_names().size());
+    registrations.push_back(registration<Button>("button", "Button"));
+    registrations.push_back(registration<Dock>("dock", "Dock"));
+    registrations.push_back(registration<Label>("label", "Label"));
+    registrations.push_back(registration<ListView>("list-view", "ListView"));
+    registrations.push_back(registration<Overlay>("overlay", "Overlay"));
+    registrations.push_back(
+        registration<ProgressBar>("progress-bar", "ProgressBar"));
+    registrations.push_back(
+        registration<ScrollView>("scroll-view", "ScrollView"));
+    registrations.push_back(registration<Stack>("stack", "Stack"));
+    registrations.push_back(registration<Table>("table", "Table"));
+    registrations.push_back(registration<TextArea>("text-area", "TextArea"));
+    registrations.push_back(registration<TextInput>("text-input", "TextInput"));
+    registrations.push_back(registration<TextView>("text-view", "TextView"));
+
+    for (WidgetRegistration& value : registrations) {
+        const RegistrationResult result = registry.add(std::move(value));
+        if (!result.ok) {
+            return result;
+        }
+    }
+    return {true, "registered " +
+                      std::to_string(builtin_widget_names().size()) +
+                      " core widget types"};
+}
+
+RegistrationResult register_builtin_widgets() {
+    return register_builtin_widgets(registry::default_widget_registry());
+}
+
+} // namespace avui::widgets

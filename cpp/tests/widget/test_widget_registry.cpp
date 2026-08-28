@@ -5,11 +5,16 @@
 // shape.
 #include <gtest/gtest.h>
 
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <avui/widget/registry.hpp>
+#include <avui/widgets/builtins.hpp>
+#include <avui/widgets/list_view.hpp>
+#include <avui/widgets/table.hpp>
 
 #include "test_widgets.hpp"
 
@@ -43,6 +48,11 @@ class Sparkline final : public Widget {
         c.style_role = "sparkline";
         return c;
     }
+};
+
+class ConfiguredProbe final : public Widget {
+  public:
+    explicit ConfiguredProbe(WidgetConfig config) : Widget(std::move(config)) {}
 };
 
 TEST_F(RegistryFixture, RegisterLookupAndCreate) {
@@ -148,6 +158,103 @@ TEST_F(RegistryFixture, NamesEnumerateDeterministically) {
     EXPECT_EQ(registry.names(),
               (std::vector<std::string>{"alpha", "mid", "zeta"}));
     EXPECT_EQ(registry.size(), 3u);
+}
+
+TEST_F(RegistryFixture, ConfigAwareFactoryPreservesValidatedConfiguration) {
+    WidgetRegistration registration = make_registration("configured-probe");
+    registration.type_name = "ConfiguredProbe";
+    ASSERT_TRUE(registry::register_widget<ConfiguredProbe>(
+                    registry, std::move(registration))
+                    .ok);
+
+    WidgetConfig config;
+    config.id = "from-loader";
+    config.style_role = "probe";
+    config.focusable = true;
+    std::unique_ptr<Widget> widget =
+        registry.create("configured-probe", std::move(config));
+
+    ASSERT_NE(widget, nullptr);
+    EXPECT_EQ(widget->id(), "from-loader");
+    EXPECT_EQ(widget->type_name(), "ConfiguredProbe");
+    EXPECT_TRUE(widget->focusable());
+}
+
+TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
+    const RegistrationResult result = widgets::register_builtin_widgets(registry);
+    ASSERT_TRUE(result.ok) << result.diagnostic;
+
+    const std::vector<std::string> expected_names = {
+        "button",      "dock",        "label",       "list-view",
+        "overlay",     "progress-bar", "scroll-view", "stack",
+        "table",       "text-area",   "text-input",  "text-view",
+    };
+    const std::map<std::string, std::string> expected_types = {
+        {"button", "Button"},           {"dock", "Dock"},
+        {"label", "Label"},             {"list-view", "ListView"},
+        {"overlay", "Overlay"},         {"progress-bar", "ProgressBar"},
+        {"scroll-view", "ScrollView"},  {"stack", "Stack"},
+        {"table", "Table"},             {"text-area", "TextArea"},
+        {"text-input", "TextInput"},     {"text-view", "TextView"},
+    };
+    EXPECT_EQ(widgets::builtin_widget_names(), expected_names);
+    EXPECT_EQ(registry.names(), expected_names);
+
+    for (const std::string& name : expected_names) {
+        const WidgetRegistration* registration = registry.lookup(name);
+        ASSERT_NE(registration, nullptr) << name;
+        EXPECT_EQ(registration->type_name, expected_types.at(name));
+        EXPECT_EQ(registration->config_schema,
+                  "avui.widget/" + name + ".config/v1");
+        EXPECT_EQ(registration->state_version, 1u);
+        EXPECT_EQ(registration->origin, "core");
+
+        WidgetConfig config;
+        config.id = "builtin-" + name;
+        std::unique_ptr<Widget> widget =
+            registry.create(name, std::move(config));
+        ASSERT_NE(widget, nullptr) << name;
+        EXPECT_EQ(widget->id(), "builtin-" + name);
+        EXPECT_EQ(widget->type_name(), expected_types.at(name));
+
+        std::unique_ptr<Widget> prototype = registry.create(name);
+        ASSERT_NE(prototype, nullptr) << name;
+        EXPECT_EQ(prototype->id(), name + "-prototype");
+        EXPECT_EQ(prototype->type_name(), expected_types.at(name));
+    }
+
+    WidgetConfig list_config;
+    list_config.id = "owned-list";
+    auto list = registry.create("list-view", std::move(list_config));
+    auto* list_view = dynamic_cast<widgets::ListView*>(list.get());
+    ASSERT_NE(list_view, nullptr);
+    EXPECT_TRUE(list_view->model().upsert({{"id", "one"}, {"text", "One"}}));
+    EXPECT_EQ(list_view->model().size(), 1u);
+
+    WidgetConfig table_config;
+    table_config.id = "owned-table";
+    auto table = registry.create("table", std::move(table_config));
+    auto* table_view = dynamic_cast<widgets::Table*>(table.get());
+    ASSERT_NE(table_view, nullptr);
+    EXPECT_EQ(table_view->model()
+                  .apply_merge(nlohmann::json::array({{{"id", "one"}}}),
+                               data::MergePolicy::Replace)
+                  .applied,
+              1u);
+    EXPECT_EQ(table_view->model().rows().size(), 1u);
+}
+
+TEST_F(RegistryFixture, BuiltinRegistrationPreflightsConflictsAtomically) {
+    ASSERT_TRUE(registry::register_widget<Sparkline>(
+                    registry, make_registration("label", "plugin:test"))
+                    .ok);
+
+    const RegistrationResult result = widgets::register_builtin_widgets(registry);
+    EXPECT_FALSE(result.ok);
+    EXPECT_NE(result.diagnostic.find("label"), std::string::npos);
+    EXPECT_NE(result.diagnostic.find("plugin:test"), std::string::npos);
+    EXPECT_EQ(registry.size(), 1u);
+    EXPECT_EQ(registry.lookup("label")->origin, "plugin:test");
 }
 
 TEST(RegistryDefault, FreeFunctionSketchShapeWorks) {

@@ -17,8 +17,9 @@ M3e-3 TextInput + focused cursor/privacy complete; M3e-4a TextArea/TextView
 bounded text-buffer and wrap-cache substrate complete; M3e-4b TextView complete
 and M3e-4c stable multiline edit substrate complete; M3e-4d TextArea complete
 and M3e-5 ListView complete; M3e-6 Table complete — **all eight baseline C++
-widget types are implemented; M3e remains active for built-in registry/golden
-integration and the overlay-stack composition gap**).
+widget types are implemented; M3e-7 built-in registry/full-pipeline golden
+integration complete; M3e remains active only for the overlay-stack
+composition gap**).
 
 ## 1. What AVUI is
 
@@ -1636,6 +1637,39 @@ M3e-6 implementation decisions:
   work is generation-guarded, and the UI can render the explicit sorting state
   before the provider-lane computation runs.
 
+### M3e-7 — Built-in registry + baseline golden integration (COMPLETE, 748/748 tests green)
+
+- `widgets/builtins.{hpp,cpp}` atomically preflights and registers the complete
+  core set of 12 stable external names: the eight baseline widgets plus Stack,
+  Dock, Overlay, and ScrollView. Each registration has origin `core`, state
+  version 1, exact public type spelling, and the stable
+  `avui.widget/<name>.config/v1` schema ID.
+- `WidgetRegistration` now supports a config-aware factory alongside the
+  existing zero-argument factory from the custom-widget sketch. Both
+  `WidgetRegistry::create(name, config)` and legacy prototype construction are
+  supported. Registry-created widgets preserve the loader-validated ID, tags,
+  constraints, and explicit configuration; prototype IDs are deterministic
+  `<name>-prototype` values. `register_widget<T>` selects a `WidgetConfig`
+  constructor when available and remains source-compatible with
+  default-constructible custom widgets.
+- Declaratively constructed ListView and Table instances own safe empty model
+  defaults while their existing injected-model constructors remain unchanged.
+  Their default model IDs derive from the widget ID; ListView uses an `id`
+  keyed list and Table begins with an `id` key/column. Applications may mutate
+  these owned models through the same public model APIs.
+- `golden/test_golden_m3e.cpp` builds a real Stack and all eight baseline
+  children exclusively through the built-in registry, gives each
+  representative content (including owned list/table rows), and sends the
+  tree through WidgetTree, LayoutEngine, StyleEngine, FramePipeline, and the
+  Headless backend. The committed `m3e_baseline_widgets.jsonl` fixture pins the
+  resulting display list.
+- Registry coverage verifies all names/metadata/type spellings, configured and
+  zero-argument construction, owned collection models, and conflict preflight
+  atomicity. The golden is regenerated only with `AVUI_UPDATE_GOLDEN=1` and
+  passes normally from the checked-in fixture. The warning-free full gate is
+  748/748 C++ + 1/1 Python green; `git diff --check` and the terminal-API sweep
+  also pass.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -1659,9 +1693,9 @@ M3e-6 implementation decisions:
   M3e-3 TextInput + focused descendant cursor resolution done. M3e-4a shared
   TextArea/TextView bounded buffer + wrap cache substrate done; M3e-4b TextView,
   M3e-4c stable editor mutation, M3e-4d TextArea, M3e-5 ListView, and M3e-6
-  Table done. All eight baseline widget types are implemented. Remaining M3e
-  work: built-in registry/golden integration and overlay-stack composition
-  (AVUI-REN-013).
+  Table done. M3e-7 built-in registry plus full baseline golden integration is
+  done. All eight baseline widget types and all 12 core factories are wired.
+  Remaining M3e work: overlay-stack composition (AVUI-REN-013).
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
   CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
   real backends (Python curses; C++ ANSI/VT; Windows tiered).

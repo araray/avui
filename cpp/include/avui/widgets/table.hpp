@@ -105,6 +105,7 @@ class Table final : public DataWidget {
     static constexpr std::size_t kDefaultAutoSampleBound = 1000;
     static constexpr std::uint64_t kRegexRowBudget = 50'000;
 
+    explicit Table(WidgetConfig config);
     Table(WidgetConfig config, data::TableModel& model);
     ~Table() override;
 
@@ -191,6 +192,7 @@ class Table final : public DataWidget {
     void on_enter_presentation_state(PresentationState state) override;
 
   private:
+    Table(WidgetConfig config, std::shared_ptr<data::TableModel> owned_model);
     struct CompiledFilter {
         std::string column; // empty = global over all filterable cells
         bool negate = false;
@@ -257,6 +259,7 @@ class Table final : public DataWidget {
     void detach_runtime_services();
     void diagnose(std::string message) const;
 
+    std::shared_ptr<data::TableModel> owned_model_;
     data::TableModel& model_;
     std::uint64_t model_subscription_ = 0;
     std::vector<TableColumnSpec> columns_;

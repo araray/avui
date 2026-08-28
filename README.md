@@ -68,7 +68,9 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   providers + parsers + backpressure, models, bindings/transforms. *(current:
   the data stack is complete; Label, Button, ProgressBar, TextInput, TextArea,
   TextView, ListView, Table, container widgets, and virtualization primitives
-  are implemented; built-in registry/golden integration is next.)*
+  are implemented; all 12 core widget/container factories are registered and
+  the baseline set is pinned by a full-pipeline golden; overlay-stack
+  composition remains.)*
 - **M4 — Declarative CLI**: `avui.app/v1` loader + validation + trust profiles,
   `avui` CLI (`validate`, `inspect`, `run`, …), real backends.
 - **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group

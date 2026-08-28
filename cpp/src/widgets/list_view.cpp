@@ -206,8 +206,20 @@ WidgetConfig ListView::list_config(WidgetConfig config) {
     return config;
 }
 
+ListView::ListView(WidgetConfig config)
+    : ListView(config,
+               std::make_shared<data::KeyedListModel>(
+                   (config.id.empty() ? "list-view" : config.id) + ".model",
+                   "id")) {}
+
+ListView::ListView(WidgetConfig config,
+                   std::shared_ptr<data::KeyedListModel> owned_model)
+    : ListView(std::move(config), *owned_model) {
+    owned_model_ = std::move(owned_model);
+}
+
 ListView::ListView(WidgetConfig config, data::KeyedListModel& model)
-    : DataWidget(list_config(std::move(config))), model_(model),
+    : DataWidget(list_config(std::move(config))), owned_model_(), model_(model),
       selection_mode_(
           &properties(), "selection",
           [] {

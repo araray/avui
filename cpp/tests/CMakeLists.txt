@@ -80,6 +80,7 @@ add_executable(avui_tests
     golden/test_golden_m2d.cpp
     golden/test_golden_m3a.cpp
     golden/test_golden_m3d.cpp
+    golden/test_golden_m3e.cpp
 )
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)
 avui_set_warnings(avui_tests)

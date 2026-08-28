@@ -127,8 +127,21 @@ WidgetConfig Table::table_config(WidgetConfig config) {
     return config;
 }
 
+Table::Table(WidgetConfig config)
+    : Table(config,
+            std::make_shared<data::TableModel>(
+                (config.id.empty() ? "table" : config.id) + ".model", "id",
+                std::vector<data::ColumnMeta>{
+                    {"id", "string", "auto", true, true}})) {}
+
+Table::Table(WidgetConfig config,
+             std::shared_ptr<data::TableModel> owned_model)
+    : Table(std::move(config), *owned_model) {
+    owned_model_ = std::move(owned_model);
+}
+
 Table::Table(WidgetConfig config, data::TableModel& model)
-    : DataWidget(table_config(std::move(config))), model_(model),
+    : DataWidget(table_config(std::move(config))), owned_model_(), model_(model),
       header_(&properties(), "header",
               [] {
                   PropertyDeclaration<bool> declaration;

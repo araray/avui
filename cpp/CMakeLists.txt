@@ -62,6 +62,7 @@ add_library(avui_core
     src/widget/registry.cpp
     src/widget/widget_tree.cpp
     src/widgets/containers.cpp
+    src/widgets/builtins.cpp
     src/widgets/label.cpp
     src/widgets/button.cpp
     src/widgets/progress_bar.cpp

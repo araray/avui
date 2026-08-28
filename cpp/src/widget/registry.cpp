@@ -44,7 +44,8 @@ RegistrationResult WidgetRegistry::add(WidgetRegistration registration) {
                            "' is not a valid widget type name (lowercase "
                            "hyphenated, e.g. 'text-input') (AVUI-WID-002)"};
     }
-    if (registration.factory == nullptr) {
+    if (registration.factory == nullptr &&
+        registration.configured_factory == nullptr) {
         return {false, "widget.registry.factory: '" + registration.name +
                            "' registers no factory (AVUI-WID-002)"};
     }
@@ -81,7 +82,27 @@ const WidgetRegistration* WidgetRegistry::lookup(std::string_view name) const {
 
 std::unique_ptr<Widget> WidgetRegistry::create(std::string_view name) const {
     const WidgetRegistration* r = lookup(name);
-    return r == nullptr ? nullptr : r->factory();
+    if (r == nullptr) {
+        return nullptr;
+    }
+    if (r->factory) {
+        return r->factory();
+    }
+    WidgetConfig config;
+    config.id = std::string(name) + "-prototype";
+    return r->configured_factory(std::move(config));
+}
+
+std::unique_ptr<Widget> WidgetRegistry::create(std::string_view name,
+                                               WidgetConfig config) const {
+    const WidgetRegistration* r = lookup(name);
+    if (r == nullptr) {
+        return nullptr;
+    }
+    if (r->configured_factory) {
+        return r->configured_factory(std::move(config));
+    }
+    return r->factory();
 }
 
 std::vector<std::string> WidgetRegistry::names() const {

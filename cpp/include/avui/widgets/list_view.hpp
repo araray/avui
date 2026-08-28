@@ -40,6 +40,7 @@ enum class ListFilterCase : std::uint8_t { Smart, Sensitive, Insensitive };
 
 class ListView final : public DataWidget {
   public:
+    explicit ListView(WidgetConfig config);
     ListView(WidgetConfig config, data::KeyedListModel& model);
     ~ListView() override;
 
@@ -108,6 +109,8 @@ class ListView final : public DataWidget {
     void on_enter_presentation_state(PresentationState state) override;
 
   private:
+    ListView(WidgetConfig config,
+             std::shared_ptr<data::KeyedListModel> owned_model);
     static WidgetConfig list_config(WidgetConfig config);
     static std::string mode_name(ListSelectionMode mode);
     static std::string mode_name(ListSortMode mode);
@@ -136,6 +139,7 @@ class ListView final : public DataWidget {
     void detach_runtime_services();
     void diagnose(std::string message) const;
 
+    std::shared_ptr<data::KeyedListModel> owned_model_;
     data::KeyedListModel& model_;
     std::uint64_t model_subscription_ = 0;
     std::vector<std::size_t> indices_;

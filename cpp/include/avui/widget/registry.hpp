@@ -49,8 +49,11 @@ struct WidgetRegistration {
     // Registering authority for duplicate diagnostics ("core", "plugin:<id>",
     // "app", …).
     std::string origin;
-    // The widget factory (declarative construction seam for the M4 loader).
+    // Backward-compatible zero-argument prototype factory (the §6.5.2
+    // custom-widget sketch). Built-ins use `configured_factory` so the M4
+    // loader can preserve the validated widget ID, tags, and constraints.
     std::function<std::unique_ptr<Widget>()> factory;
+    std::function<std::unique_ptr<Widget>(WidgetConfig)> configured_factory;
     // Explicit override request (§6.5.1: duplicate registration fails unless
     // an explicit override is requested).
     bool override_existing = false;
@@ -81,6 +84,10 @@ class WidgetRegistry {
     // the name is unregistered (the AVUI-WID-002 validation error case is
     // the loader's diagnostic).
     std::unique_ptr<Widget> create(std::string_view name) const;
+    // Config-aware construction seam used by built-ins and the M4 loader.
+    // A legacy zero-argument factory is still accepted and ignores config.
+    std::unique_ptr<Widget> create(std::string_view name,
+                                   WidgetConfig config) const;
     // Deterministic enumeration (sorted names).
     std::vector<std::string> names() const;
     std::size_t size() const noexcept { return by_name_.size(); }
@@ -101,8 +108,26 @@ RegistrationResult register_widget(WidgetRegistry& reg,
                                    WidgetRegistration registration) {
     static_assert(std::is_base_of<Widget, T>::value,
                   "register_widget<T>: T must derive from avui::Widget");
-    if (!registration.factory) {
-        registration.factory = [] { return std::make_unique<T>(); };
+    if (!registration.factory && !registration.configured_factory) {
+        if constexpr (std::is_constructible<T, WidgetConfig>::value) {
+            const std::string type_name =
+                registration.type_name.empty()
+                    ? registered_type_spelling(registration.name)
+                    : registration.type_name;
+            registration.configured_factory =
+                [type_name](WidgetConfig config) {
+                    if (config.type_name.empty() ||
+                        config.type_name == "Widget") {
+                        config.type_name = type_name;
+                    }
+                    return std::make_unique<T>(std::move(config));
+                };
+        } else {
+            static_assert(std::is_default_constructible<T>::value,
+                          "register_widget<T>: T must accept WidgetConfig or "
+                          "be default constructible");
+            registration.factory = [] { return std::make_unique<T>(); };
+        }
     }
     return reg.add(std::move(registration));
 }
