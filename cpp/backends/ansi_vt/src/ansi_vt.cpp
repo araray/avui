@@ -108,9 +108,10 @@ InputModes negotiate_modes(const InputModes& requested,
 AnsiVtBackend::AnsiVtBackend() : AnsiVtBackend(Config{}) {}
 
 AnsiVtBackend::AnsiVtBackend(Config config)
-    : config_(std::move(config)), terminal_(make_posix_terminal_transport()),
+    : config_(std::move(config)), terminal_(make_native_terminal_transport()),
       clock_(&owned_clock_),
-      emitter_([this] { return ++local_seq_; }, *clock_, "backend:ansi-vt"),
+      emitter_([this] { return ++local_seq_; }, *clock_,
+               "backend:" + std::string(terminal_->backend_name())),
       normalizer_(*clock_, emitter_, config_.normalizer) {}
 
 AnsiVtBackend::AnsiVtBackend(std::unique_ptr<TerminalTransport> transport,
@@ -118,8 +119,10 @@ AnsiVtBackend::AnsiVtBackend(std::unique_ptr<TerminalTransport> transport,
                              std::function<std::uint64_t()> seq_source,
                              Config config)
     : config_(std::move(config)), terminal_(std::move(transport)),
-      clock_(&clock), emitter_(std::move(seq_source), *clock_,
-                              "backend:ansi-vt"),
+      clock_(&clock),
+      emitter_(std::move(seq_source), *clock_,
+               terminal_ ? "backend:" + std::string(terminal_->backend_name())
+                         : "backend:invalid"),
       normalizer_(*clock_, emitter_, config_.normalizer) {
     if (!terminal_) {
         throw std::invalid_argument(
@@ -172,8 +175,11 @@ const CapabilityProfile& AnsiVtBackend::initialize() {
             config_.environment.value_or(EnvHints::from_process_env());
         request.terminfo = terminal_->terminfo_hints();
         request.size = terminal_->query_size();
-        request.backend_name = "ansi-vt";
+        request.backend_name = std::string(terminal_->backend_name());
         request.backend_version = config_.backend_version;
+        request.platform_source = std::string(terminal_->discovery_source());
+        request.terminal_cache_key =
+            std::string(terminal_->terminal_cache_key());
         request.color_level_override = config_.color_level_override;
         request.probe_timeout_ms = config_.probe_timeout_ms;
         profile_ = discover_profile(request);
@@ -527,7 +533,8 @@ void AnsiVtBackend::note_recoverable_commit_failure() {
         config_.fatal_after_recoverable_commits) {
         throw BackendError(
             BackendErrorKind::Fatal, "commit",
-            "repeated output failure for backend ansi-vt profile " +
+            "repeated output failure for backend " + profile_.backend.name +
+                " profile " +
                 profile_.terminal.profile);
     }
 }
@@ -612,6 +619,8 @@ InputModes AnsiVtBackend::set_input_modes(const InputModes& requested) {
         return input_modes_;
     }
     input_modes_ = effective;
+    terminal_->input_modes_changed(input_modes_.focus_events,
+                                   input_modes_.mouse);
     return input_modes_;
 }
 

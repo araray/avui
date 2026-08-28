@@ -444,6 +444,10 @@ std::unique_ptr<TerminalTransport> make_posix_terminal_transport() {
     return make_posix_terminal_transport_for_fds(STDIN_FILENO, STDOUT_FILENO);
 }
 
+std::unique_ptr<TerminalTransport> make_native_terminal_transport() {
+    return make_posix_terminal_transport();
+}
+
 std::unique_ptr<TerminalTransport>
 make_posix_terminal_transport_for_fds(int input_fd, int output_fd) {
     return std::make_unique<PosixTerminalTransport>(input_fd, output_fd);

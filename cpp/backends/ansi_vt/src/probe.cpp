@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <charconv>
 #include <cstdlib>
 #include <string_view>
@@ -10,9 +9,24 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#if !defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0601
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0601
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <nlohmann/json.hpp>
 
@@ -207,8 +221,42 @@ std::string probe_query(bool width) {
     return query;
 }
 
-std::optional<nlohmann::json>
-read_cache_document(const std::filesystem::path& path) {
+std::optional<std::string>
+read_cache_bytes(const std::filesystem::path& path) {
+#ifdef _WIN32
+    HANDLE file = ::CreateFileW(
+        path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return std::nullopt;
+    }
+    FILE_ATTRIBUTE_TAG_INFO attributes{};
+    LARGE_INTEGER size{};
+    if (!::GetFileInformationByHandleEx(file, FileAttributeTagInfo,
+                                        &attributes, sizeof(attributes)) ||
+        (attributes.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+        (attributes.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
+        !::GetFileSizeEx(file, &size) || size.QuadPart < 0 ||
+        static_cast<std::uint64_t>(size.QuadPart) > kMaxCacheBytes) {
+        ::CloseHandle(file);
+        return std::nullopt;
+    }
+    std::string bytes(static_cast<std::size_t>(size.QuadPart), '\0');
+    std::size_t offset = 0;
+    while (offset < bytes.size()) {
+        const DWORD wanted = static_cast<DWORD>(std::min<std::size_t>(
+            bytes.size() - offset, static_cast<std::size_t>(MAXDWORD)));
+        DWORD received = 0;
+        if (!::ReadFile(file, bytes.data() + offset, wanted, &received,
+                        nullptr) || received == 0) {
+            ::CloseHandle(file);
+            return std::nullopt;
+        }
+        offset += received;
+    }
+    ::CloseHandle(file);
+    return bytes;
+#else
     int flags = O_RDONLY | O_CLOEXEC;
 #ifdef O_NOFOLLOW
     flags |= O_NOFOLLOW;
@@ -240,8 +288,18 @@ read_cache_document(const std::filesystem::path& path) {
         }
     }
     ::close(fd);
+    return bytes;
+#endif
+}
+
+std::optional<nlohmann::json>
+read_cache_document(const std::filesystem::path& path) {
+    const std::optional<std::string> bytes = read_cache_bytes(path);
+    if (!bytes.has_value()) {
+        return std::nullopt;
+    }
     try {
-        nlohmann::json document = nlohmann::json::parse(bytes);
+        nlohmann::json document = nlohmann::json::parse(*bytes);
         if (!document.is_object() || document.value("version", 0) != 1 ||
             !document.contains("entries") ||
             !document.at("entries").is_object()) {
@@ -363,11 +421,34 @@ std::optional<ActiveProbeResults> probe_from_json(const nlohmann::json& value) {
 }
 
 bool secure_parent(const std::filesystem::path& parent) {
+#ifdef _WIN32
+    const DWORD attributes = ::GetFileAttributesW(parent.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+           (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
+           (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
+#else
     struct stat info {};
     return ::lstat(parent.c_str(), &info) == 0 && S_ISDIR(info.st_mode) &&
            info.st_uid == ::geteuid() && (info.st_mode & 0022) == 0;
+#endif
 }
 
+#ifdef _WIN32
+bool write_all_handle(HANDLE file, std::string_view bytes) {
+    std::size_t offset = 0;
+    while (offset < bytes.size()) {
+        const DWORD wanted = static_cast<DWORD>(std::min<std::size_t>(
+            bytes.size() - offset, static_cast<std::size_t>(MAXDWORD)));
+        DWORD written = 0;
+        if (!::WriteFile(file, bytes.data() + offset, wanted, &written,
+                         nullptr) || written == 0) {
+            return false;
+        }
+        offset += written;
+    }
+    return true;
+}
+#else
 bool write_all_fd(int fd, std::string_view bytes) {
     std::size_t offset = 0;
     while (offset < bytes.size()) {
@@ -383,6 +464,7 @@ bool write_all_fd(int fd, std::string_view bytes) {
     }
     return true;
 }
+#endif
 
 } // namespace
 
@@ -423,6 +505,15 @@ ProbeRun run_active_probes(TerminalTransport& terminal, const Clock& clock,
 }
 
 std::filesystem::path default_probe_cache_path() {
+#ifdef _WIN32
+    if (const wchar_t* local = ::_wgetenv(L"LOCALAPPDATA")) {
+        if (*local != L'\0') {
+            return std::filesystem::path(local) / L"AVUI" /
+                   L"terminal-probes.json";
+        }
+    }
+    return {};
+#else
     if (const char* xdg = std::getenv("XDG_CACHE_HOME")) {
         if (*xdg != '\0') {
             return std::filesystem::path(xdg) / "avui" /
@@ -436,6 +527,7 @@ std::filesystem::path default_probe_cache_path() {
         }
     }
     return {};
+#endif
 }
 
 std::optional<ActiveProbeResults>
@@ -482,12 +574,14 @@ void store_probe_cache(const std::filesystem::path& path,
             if (!std::filesystem::create_directories(parent, error) || error) {
                 return;
             }
+#ifndef _WIN32
             std::filesystem::permissions(
                 parent, std::filesystem::perms::owner_all,
                 std::filesystem::perm_options::replace, error);
             if (error) {
                 return;
             }
+#endif
         }
         if (!secure_parent(parent)) {
             return;
@@ -511,6 +605,36 @@ void store_probe_cache(const std::filesystem::path& path,
         }
 
         std::filesystem::path temporary;
+#ifdef _WIN32
+        HANDLE file = INVALID_HANDLE_VALUE;
+        for (int attempt = 0; attempt < 8 && file == INVALID_HANDLE_VALUE;
+             ++attempt) {
+            temporary = path;
+            temporary += L".tmp." + std::to_wstring(::GetCurrentProcessId()) +
+                         L"." + std::to_wstring(attempt);
+            file = ::CreateFileW(
+                temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr);
+            if (file == INVALID_HANDLE_VALUE) {
+                const DWORD code = ::GetLastError();
+                if (code != ERROR_FILE_EXISTS && code != ERROR_ALREADY_EXISTS) {
+                    return;
+                }
+            }
+        }
+        if (file == INVALID_HANDLE_VALUE) {
+            return;
+        }
+        const bool written =
+            write_all_handle(file, bytes) && ::FlushFileBuffers(file) != FALSE;
+        const bool closed = ::CloseHandle(file) != FALSE;
+        if (!written || !closed ||
+            !::MoveFileExW(temporary.c_str(), path.c_str(),
+                           MOVEFILE_REPLACE_EXISTING |
+                               MOVEFILE_WRITE_THROUGH)) {
+            (void)::DeleteFileW(temporary.c_str());
+        }
+#else
         int fd = -1;
         for (int attempt = 0; attempt < 8 && fd < 0; ++attempt) {
             temporary = path;
@@ -530,6 +654,7 @@ void store_probe_cache(const std::filesystem::path& path,
         if (!written || !closed || ::rename(temporary.c_str(), path.c_str()) < 0) {
             (void)::unlink(temporary.c_str());
         }
+#endif
     } catch (...) {
         // Cache is an optional acceleration. Discovery degrades without it.
     }

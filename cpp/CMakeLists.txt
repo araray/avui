@@ -11,7 +11,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(warnings)
 
 option(AVUI_BUILD_TESTS "Build AVUI/C++ tests" ON)
-option(AVUI_BUILD_ANSI_VT "Build the direct POSIX ANSI/VT backend" ON)
+option(AVUI_BUILD_ANSI_VT "Build the direct native ANSI/VT backend" ON)
 option(AVUI_ENABLE_CONFY "Wire confy-cpp for configuration management" ON)
 option(AVUI_ENABLE_MCP "Build the optional MCP adapter module (D-27: disabled by default, independently removable)" OFF)
 
@@ -143,13 +143,20 @@ avui_set_warnings(avui_core)
 target_link_libraries(avui_core PRIVATE yaml-cpp)
 
 # --- Direct ANSI/VT backend: separate terminal-dependent target ---
-if(AVUI_BUILD_ANSI_VT AND UNIX)
-    add_library(avui_backend_ansi_vt
+if(AVUI_BUILD_ANSI_VT AND (UNIX OR WIN32))
+    set(AVUI_ANSI_VT_SOURCES
         backends/ansi_vt/src/ansi_vt.cpp
-        backends/ansi_vt/src/posix_terminal.cpp
         backends/ansi_vt/src/probe.cpp
-        backends/ansi_vt/src/terminfo.cpp
-    )
+        backends/ansi_vt/src/windows_input.cpp)
+    if(UNIX)
+        list(APPEND AVUI_ANSI_VT_SOURCES
+            backends/ansi_vt/src/posix_terminal.cpp
+            backends/ansi_vt/src/terminfo.cpp)
+    elseif(WIN32)
+        list(APPEND AVUI_ANSI_VT_SOURCES
+            backends/ansi_vt/src/windows_terminal.cpp)
+    endif()
+    add_library(avui_backend_ansi_vt ${AVUI_ANSI_VT_SOURCES})
     add_library(avui::ansi_vt ALIAS avui_backend_ansi_vt)
     target_include_directories(avui_backend_ansi_vt
         PUBLIC
@@ -160,16 +167,18 @@ if(AVUI_BUILD_ANSI_VT AND UNIX)
     target_link_libraries(avui_backend_ansi_vt PUBLIC avui_core)
     avui_set_warnings(avui_backend_ansi_vt)
 
-    find_package(Curses QUIET)
-    if(CURSES_FOUND)
-        target_compile_definitions(avui_backend_ansi_vt
-            PRIVATE AVUI_ANSI_VT_HAS_TERMINFO=1)
-        target_include_directories(avui_backend_ansi_vt
-            PRIVATE ${CURSES_INCLUDE_DIRS})
-        target_link_libraries(avui_backend_ansi_vt PRIVATE ${CURSES_LIBRARIES})
-    else()
-        target_compile_definitions(avui_backend_ansi_vt
-            PRIVATE AVUI_ANSI_VT_HAS_TERMINFO=0)
+    if(UNIX)
+        find_package(Curses QUIET)
+        if(CURSES_FOUND)
+            target_compile_definitions(avui_backend_ansi_vt
+                PRIVATE AVUI_ANSI_VT_HAS_TERMINFO=1)
+            target_include_directories(avui_backend_ansi_vt
+                PRIVATE ${CURSES_INCLUDE_DIRS})
+            target_link_libraries(avui_backend_ansi_vt PRIVATE ${CURSES_LIBRARIES})
+        else()
+            target_compile_definitions(avui_backend_ansi_vt
+                PRIVATE AVUI_ANSI_VT_HAS_TERMINFO=0)
+        endif()
     endif()
 
     add_executable(avui-run apps/avui_run.cpp)

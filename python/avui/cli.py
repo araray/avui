@@ -403,7 +403,8 @@ def _native_runner() -> Path | None:
     installed = shutil.which("avui-run")
     if installed is not None:
         return Path(installed)
-    development = Path(__file__).resolve().parents[2] / "build" / "cpp" / "avui-run"
+    runner_name = "avui-run.exe" if os.name == "nt" else "avui-run"
+    development = Path(__file__).resolve().parents[2] / "build" / "cpp" / runner_name
     return development if development.is_file() else None
 
 

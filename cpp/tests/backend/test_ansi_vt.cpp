@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
@@ -12,7 +13,9 @@
 #include <utility>
 #include <vector>
 
+#ifndef _WIN32
 #include <sys/stat.h>
+#endif
 
 #include <avui/backend/ansi_vt.hpp>
 
@@ -41,6 +44,15 @@ public:
         acquired_ = false;
     }
     bool acquired() const noexcept override { return acquired_; }
+    std::string_view backend_name() const noexcept override {
+        return backend_name_value;
+    }
+    std::string_view discovery_source() const noexcept override {
+        return discovery_source_value;
+    }
+    std::string_view terminal_cache_key() const noexcept override {
+        return terminal_cache_key_value;
+    }
 
     Size query_size() const override { return reported_size; }
     TerminfoHints terminfo_hints() const override { return terminfo; }
@@ -88,15 +100,31 @@ public:
         return true;
     }
 
+    void input_modes_changed(bool focus_events, MouseMode mouse) override {
+        native_focus_events = focus_events;
+        native_mouse = mouse;
+        ++native_mode_changes;
+    }
+    std::uint64_t input_bytes_dropped() const noexcept override {
+        return native_input_bytes_dropped;
+    }
+
     bool acquired_ = false;
     bool input_restored = false;
+    std::string backend_name_value = "ansi-vt";
+    std::string discovery_source_value = "terminfo";
+    std::string terminal_cache_key_value;
     Size reported_size{20, 5};
     TerminfoHints terminfo;
     std::deque<ReadResult> reads;
     std::deque<WriteAction> write_actions;
     std::size_t resize_notifications = 0;
     std::size_t wait_calls = 0;
+    std::size_t native_mode_changes = 0;
+    std::uint64_t native_input_bytes_dropped = 0;
     std::int64_t last_wait_timeout_ms = -1;
+    bool native_focus_events = false;
+    MouseMode native_mouse = MouseMode::None;
     std::vector<std::string> writes;
     std::vector<std::string> operations;
 };
@@ -104,12 +132,32 @@ public:
 class TempDirectory {
 public:
     TempDirectory() {
-        char pattern[] = "/tmp/avui-probe-cache-XXXXXX";
-        const char* created = ::mkdtemp(pattern);
-        if (created == nullptr) {
-            throw std::runtime_error("mkdtemp failed");
+        const auto nonce = std::chrono::steady_clock::now()
+                               .time_since_epoch()
+                               .count();
+        const std::filesystem::path base =
+            std::filesystem::temp_directory_path();
+        std::error_code error;
+        for (int attempt = 0; attempt < 32; ++attempt) {
+            path_ = base / ("avui-probe-cache-" + std::to_string(nonce) +
+                            "-" + std::to_string(attempt));
+            if (std::filesystem::create_directory(path_, error)) {
+#ifndef _WIN32
+                std::filesystem::permissions(
+                    path_, std::filesystem::perms::owner_all,
+                    std::filesystem::perm_options::replace, error);
+                if (error) {
+                    break;
+                }
+#endif
+                return;
+            }
+            if (error && error != std::errc::file_exists) {
+                break;
+            }
+            error.clear();
         }
-        path_ = created;
+        throw std::runtime_error("temporary directory creation failed");
     }
     ~TempDirectory() {
         std::error_code ignored;
@@ -175,6 +223,37 @@ TEST(AnsiVtBackend, InitializeDiscoversAndShutdownRestoresInFixedOrder) {
     EXPECT_NE(fixture.terminal->writes[1].find("\x1b[?1049l"),
               std::string::npos);
     EXPECT_EQ(fixture.terminal->writes[2], "\x1b[?25h");
+}
+
+TEST(AnsiVtBackend, NativeTransportPublishesWindowsPlatformEvidence) {
+    AnsiVtBackend::Config config;
+    config.environment = EnvHints{};
+    BackendFixture fixture(config);
+    fixture.terminal->backend_name_value = "windows-console";
+    fixture.terminal->discovery_source_value = "windows-console";
+    fixture.terminal->terminal_cache_key_value = "windows-console-vt";
+    fixture.terminal->terminfo.truecolor = true;
+    fixture.terminal->terminfo.cursor_shape = true;
+    fixture.terminal->terminfo.mouse_mode = MouseMode::Sgr1006;
+    fixture.terminal->terminfo.focus_events = true;
+    fixture.terminal->terminfo.bracketed_paste = false;
+    fixture.terminal->terminfo.keyboard_protocol = KeyboardProtocol::Legacy;
+    fixture.terminal->terminfo.hyperlinks = false;
+    fixture.terminal->terminfo.synchronized_output = false;
+    fixture.terminal->terminfo.utf8 = true;
+
+    const CapabilityProfile& profile = fixture.backend->initialize();
+    EXPECT_EQ(profile.backend.name, "windows-console");
+    EXPECT_EQ(profile.color.level, ColorLevel::TrueColor);
+    EXPECT_TRUE(profile.output.cursor_shape);
+    EXPECT_EQ(profile.input.mouse, MouseMode::Sgr1006);
+    EXPECT_TRUE(profile.input.focus_events);
+    EXPECT_FALSE(profile.input.bracketed_paste);
+    EXPECT_TRUE(profile.unicode.utf8);
+    EXPECT_EQ(profile.terminal.cache_key, "windows-console-vt");
+    EXPECT_EQ(profile.discovery.sources,
+              (std::vector<std::string>{"windows-console"}));
+    EXPECT_EQ(profile.to_json()["backend"]["name"], "windows-console");
 }
 
 TEST(AnsiVtBackend, DumbTerminalRefusesInteractiveAndRollsBack) {
@@ -292,6 +371,9 @@ TEST(AnsiVtBackend, InputModesAreCapabilityNegotiatedAndReversible) {
     requested.mouse = MouseMode::Sgr1006;
     requested.keyboard_enhancement = true;
     EXPECT_EQ(fixture.backend->set_input_modes(requested), requested);
+    EXPECT_EQ(fixture.terminal->native_mode_changes, 1u);
+    EXPECT_TRUE(fixture.terminal->native_focus_events);
+    EXPECT_EQ(fixture.terminal->native_mouse, MouseMode::Sgr1006);
     ASSERT_EQ(fixture.terminal->writes.size(), 2u);
     EXPECT_EQ(fixture.terminal->writes[1],
               "\x1b[?2004h\x1b[?1004h"
@@ -299,6 +381,9 @@ TEST(AnsiVtBackend, InputModesAreCapabilityNegotiatedAndReversible) {
               "\x1b[?1000h\x1b[?1006h\x1b[>1u");
 
     EXPECT_EQ(fixture.backend->set_input_modes(InputModes{}), InputModes{});
+    EXPECT_EQ(fixture.terminal->native_mode_changes, 2u);
+    EXPECT_FALSE(fixture.terminal->native_focus_events);
+    EXPECT_EQ(fixture.terminal->native_mouse, MouseMode::None);
     ASSERT_EQ(fixture.terminal->writes.size(), 3u);
     EXPECT_EQ(fixture.terminal->writes[2],
               "\x1b[?2004l\x1b[?1004l"
@@ -386,8 +471,10 @@ TEST(AnsiVtBackend, InputQueueBoundIsEnforcedAndCounted) {
     fixture.backend->initialize();
     fixture.terminal->reads.push_back(
         ReadResult{ReadStatus::Data, "abc"});
+    fixture.terminal->native_input_bytes_dropped = 7;
     ASSERT_TRUE(fixture.backend->poll_event().has_value());
     EXPECT_EQ(fixture.backend->input_events_dropped(), 2u);
+    EXPECT_EQ(fixture.backend->input_bytes_dropped(), 7u);
 }
 
 TEST(AnsiVtBackend, LiveProbesRefineCapabilitiesAndPreserveUserInput) {
@@ -442,9 +529,11 @@ TEST(AnsiVtBackend, ProbeCacheAvoidsASecondTerminalRoundTrip) {
         first.backend->shutdown();
     }
     ASSERT_TRUE(std::filesystem::exists(cache));
+#ifndef _WIN32
     struct stat info {};
     ASSERT_EQ(::stat(cache.c_str(), &info), 0);
     EXPECT_EQ(info.st_mode & 0777, 0600);
+#endif
 
     BackendFixture second(config);
     const CapabilityProfile& profile = second.backend->initialize();
@@ -501,8 +590,10 @@ TEST(AnsiVtBackend, CacheKeepsIndependentPerTermEntriesAndRejectsBadMode) {
     EXPECT_TRUE(loaded_kitty->cached);
     EXPECT_EQ(loaded_kitty->keyboard_protocol, KeyboardProtocol::Kitty);
 
+#ifndef _WIN32
     ASSERT_EQ(::chmod(cache.c_str(), 0666), 0);
     EXPECT_FALSE(load_probe_cache(cache, "xterm-kitty").has_value());
+#endif
 }
 
 } // namespace

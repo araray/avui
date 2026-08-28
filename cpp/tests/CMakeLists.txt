@@ -137,24 +137,30 @@ include(GoogleTest)
 gtest_discover_tests(avui_tests)
 
 if(TARGET avui_backend_ansi_vt)
-    add_executable(avui_ansi_vt_tests
+    set(AVUI_ANSI_VT_TEST_SOURCES
         backend/test_ansi_vt.cpp
-        backend/test_posix_terminal.cpp
-    )
+        backend/test_windows_input.cpp)
+    if(UNIX)
+        list(APPEND AVUI_ANSI_VT_TEST_SOURCES
+            backend/test_posix_terminal.cpp)
+    endif()
+    add_executable(avui_ansi_vt_tests ${AVUI_ANSI_VT_TEST_SOURCES})
     target_include_directories(avui_ansi_vt_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../backends/ansi_vt/src)
     target_link_libraries(avui_ansi_vt_tests PRIVATE
         avui_backend_ansi_vt GTest::gtest_main)
-    find_library(AVUI_UTIL_LIBRARY util)
-    if(AVUI_UTIL_LIBRARY)
-        target_link_libraries(avui_ansi_vt_tests PRIVATE ${AVUI_UTIL_LIBRARY})
-    endif()
-    if(CURSES_FOUND)
-        target_compile_definitions(avui_ansi_vt_tests
-            PRIVATE AVUI_TEST_HAS_TERMINFO=1)
-    else()
-        target_compile_definitions(avui_ansi_vt_tests
-            PRIVATE AVUI_TEST_HAS_TERMINFO=0)
+    if(UNIX)
+        find_library(AVUI_UTIL_LIBRARY util)
+        if(AVUI_UTIL_LIBRARY)
+            target_link_libraries(avui_ansi_vt_tests PRIVATE ${AVUI_UTIL_LIBRARY})
+        endif()
+        if(CURSES_FOUND)
+            target_compile_definitions(avui_ansi_vt_tests
+                PRIVATE AVUI_TEST_HAS_TERMINFO=1)
+        else()
+            target_compile_definitions(avui_ansi_vt_tests
+                PRIVATE AVUI_TEST_HAS_TERMINFO=0)
+        endif()
     endif()
     avui_set_warnings(avui_ansi_vt_tests)
     gtest_discover_tests(avui_ansi_vt_tests)

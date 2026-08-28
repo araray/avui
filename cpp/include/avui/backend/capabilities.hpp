@@ -132,6 +132,7 @@ struct TerminfoHints {
     std::optional<std::int64_t> colors;
     std::optional<bool> truecolor;
     std::optional<bool> cursor_control;
+    std::optional<bool> cursor_shape;
     std::optional<bool> bold;
     std::optional<bool> dim;
     std::optional<bool> italic;
@@ -141,6 +142,14 @@ struct TerminfoHints {
     std::optional<bool> strike;
     std::optional<bool> title;
     std::optional<bool> mouse;
+    std::optional<MouseMode> mouse_mode;
+    std::optional<bool> focus_events;
+    std::optional<bool> bracketed_paste;
+    std::optional<KeyboardProtocol> keyboard_protocol;
+    std::optional<bool> hyperlinks;
+    std::optional<bool> synchronized_output;
+    std::optional<bool> utf8;
+    std::optional<bool> emoji_wide;
 };
 
 // Results of the bounded startup probes owned by a concrete backend. The
@@ -167,6 +176,11 @@ struct DiscoveryRequest {
     Size size{80, 24};
     std::string backend_name = "headless";
     std::string backend_version = "1.0";
+    // Stable discovery-source spelling for the platform observation layer
+    // ("terminfo" on POSIX, "windows-console" on Win32).
+    std::string platform_source = "terminfo";
+    // Platform identity used when TERM is absent (notably Windows Console).
+    std::string terminal_cache_key;
     std::int64_t probe_timeout_ms = CapabilityProfile::kProbeTimeoutMs;
     // Explicit override (Table 5.1 lists it as a detection source); when set
     // it wins over every discovered layer for color.level.

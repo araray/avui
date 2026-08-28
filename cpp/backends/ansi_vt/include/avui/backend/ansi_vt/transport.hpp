@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -34,6 +35,16 @@ public:
     virtual void release() noexcept = 0;
     virtual bool acquired() const noexcept = 0;
 
+    // Stable capability-profile identity for the concrete platform adapter.
+    // No native handle or platform constant crosses this seam.
+    virtual std::string_view backend_name() const noexcept {
+        return "ansi-vt";
+    }
+    virtual std::string_view discovery_source() const noexcept {
+        return "terminfo";
+    }
+    virtual std::string_view terminal_cache_key() const noexcept { return {}; }
+
     virtual Size query_size() const = 0;
     virtual TerminfoHints terminfo_hints() const = 0;
 
@@ -54,10 +65,28 @@ public:
     // Drain/coalesce the signal-safe resize notification source. Dimensions
     // are deliberately re-read later by query_size(), after backend debounce.
     virtual bool consume_resize_notification() = 0;
+
+    // Console-event transports may need the effective negotiated modes to
+    // translate native mouse/focus records into the same VT byte stream used
+    // by the shared normalizer. Byte-stream transports need no extra work.
+    virtual void input_modes_changed(bool focus_events, MouseMode mouse) {
+        (void)focus_events;
+        (void)mouse;
+    }
+
+    // Bytes discarded by a bounded native-input staging buffer. This stays
+    // zero for transports that feed the normalizer directly.
+    virtual std::uint64_t input_bytes_dropped() const noexcept { return 0; }
 };
 
-// Production POSIX transport over the process standard input/output streams.
-// The factory is inert; no terminal state changes until acquire().
+// Production transport for the current platform. The factory is inert; no
+// terminal state changes until acquire(). POSIX supplies termios/self-pipe
+// handling; Windows supplies Console VT modes/events and bounded waits.
+std::unique_ptr<TerminalTransport> make_native_terminal_transport();
+
+// Explicit POSIX factory retained for embedding/tests on POSIX systems.
+#ifndef _WIN32
 std::unique_ptr<TerminalTransport> make_posix_terminal_transport();
+#endif
 
 } // namespace avui::backend::ansi_vt

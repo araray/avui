@@ -1,6 +1,7 @@
-// Production direct ANSI/VT Backend for POSIX terminals (Table 5.2). Terminal
-// dependencies live in the separate avui_backend_ansi_vt target; consumers
-// see only backend-neutral AVUI records and the transport test seam.
+// Production direct ANSI/VT Backend for POSIX terminals and the preferred
+// Windows Console VT tier (Table 5.2, AVUI-BCK-009). Terminal dependencies
+// live in the separate avui_backend_ansi_vt target; consumers see only
+// backend-neutral AVUI records and the transport test seam.
 #pragma once
 
 #include <cstddef>
@@ -88,6 +89,9 @@ public:
     }
     std::uint64_t input_events_dropped() const noexcept {
         return input_events_dropped_;
+    }
+    std::uint64_t input_bytes_dropped() const noexcept {
+        return terminal_ ? terminal_->input_bytes_dropped() : 0;
     }
     std::uint64_t cleanup_errors() const noexcept { return cleanup_errors_; }
 

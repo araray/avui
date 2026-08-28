@@ -395,6 +395,8 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
     if (env.term.has_value()) {
         profile.terminal.term = *env.term;
         profile.terminal.cache_key = *env.term;
+    } else if (!request.terminal_cache_key.empty()) {
+        profile.terminal.cache_key = request.terminal_cache_key;
     }
 
     if (request.probe_timeout_ms <= 0) {
@@ -426,6 +428,7 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
         }
         assign_if(request.terminfo.cursor_control,
                   profile.output.cursor_control);
+        assign_if(request.terminfo.cursor_shape, profile.output.cursor_shape);
         assign_if(request.terminfo.bold, profile.attributes.bold);
         assign_if(request.terminfo.dim, profile.attributes.dim);
         assign_if(request.terminfo.italic, profile.attributes.italic);
@@ -434,7 +437,19 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
         assign_if(request.terminfo.blink, profile.attributes.blink);
         assign_if(request.terminfo.strike, profile.attributes.strike);
         assign_if(request.terminfo.title, profile.output.title);
-        if (request.terminfo.mouse.has_value()) {
+        assign_if(request.terminfo.focus_events, profile.input.focus_events);
+        assign_if(request.terminfo.bracketed_paste,
+                  profile.input.bracketed_paste);
+        assign_if(request.terminfo.keyboard_protocol,
+                  profile.input.keyboard_protocol);
+        assign_if(request.terminfo.hyperlinks, profile.output.hyperlinks);
+        assign_if(request.terminfo.synchronized_output,
+                  profile.output.synchronized_output);
+        assign_if(request.terminfo.utf8, profile.unicode.utf8);
+        assign_if(request.terminfo.emoji_wide, profile.unicode.emoji_wide);
+        if (request.terminfo.mouse_mode.has_value()) {
+            profile.input.mouse = *request.terminfo.mouse_mode;
+        } else if (request.terminfo.mouse.has_value()) {
             if (!*request.terminfo.mouse) {
                 profile.input.mouse = MouseMode::None;
             } else if (profile.input.mouse == MouseMode::None) {
@@ -509,7 +524,7 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
     // Publish sources in the normative layer order independent of the merge
     // mechanics above.
     if (request.terminfo.available) {
-        push_source(profile.discovery.sources, "terminfo");
+        push_source(profile.discovery.sources, request.platform_source);
     }
     if (env_contributed) {
         push_source(profile.discovery.sources, "env");
