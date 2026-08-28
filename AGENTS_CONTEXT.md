@@ -40,7 +40,8 @@ security/capability enforcement plus deterministic construction planning and
 post-build invariants (stages 1–10), backed by shared C++/Python corpora — the
 full Table 8.8 pipeline has cross-runtime parity; the Python `avui` entry point
 now exposes full-pipeline `validate`/`check`, canonical `config normalize`,
-generated-artifact `schema`, and tool/artifact/ABI-status `version`
+generated-artifact `schema`, tool/artifact/ABI-status `version`, and resolved,
+redacted, provenance-rich `inspect`
 — **M4 ACTIVE**).
 
 ## 1. What AVUI is
@@ -2397,6 +2398,57 @@ M3e-6 implementation decisions:
   effective profile, trust, capability classification, and parsed control
   enablement. Keep secret references opaque and execute/load nothing.
 
+### M4f-3 — Resolved inspection CLI (COMPLETE, 850 C++ / 164 Python tests green; M4 ACTIVE)
+
+- `python/avui/config/inspection.py` exports `INSPECTION_SCHEMA` and
+  `build_app_inspection()`. Its deterministic `avui.inspect/v1` model contains
+  the resolved include-expanded/interpolated document, top-level section
+  summaries, effective profile, explicit inspect-only stance, executable-
+  artifact/required/requested-capability classification, parsed control block,
+  the inert construction plan, and accumulated diagnostics. The report shape
+  is explicitly versioned but remains provisional pending missing spec file
+  15's final observability/conformance schema ownership (AVUI-CLI-007).
+- Reference inspection walks only schema-owned reference fields—it never scans
+  literal payloads or extension values as references. It reports object path,
+  spelling, closed namespace, longest resolved symbol, property suffix,
+  document-vs-typed-registry origin, exact source location, and import chain.
+  Named binding transforms are included when they resolve; restricted
+  expressions remain expressions rather than being mislabeled as symbols.
+- Graph output contains typed/source-located provider and model nodes,
+  dependency-first provider-source/model-host edges, and binding edges with
+  ID, direction, endpoints, transform chain, and provenance. A full sorted
+  provenance table records every expanded node, declaring file, import chain,
+  and whether the node is an opaque secret reference. Imported aliased names
+  retain their included-file locations and importing root chain.
+- Both resolved documents and copied construction plans use conservative
+  key-based redaction for inline password/token/secret/credential/API-key/
+  authorization values, including inside `x-` trees. `${secret:...}` strings
+  remain opaque references and are intentionally preserved. Diagnostics never
+  print declaration contents. This is the safe behavior available before
+  missing spec file 14 publishes the full redaction matrix.
+- `avui inspect <config>` always runs the one stages-1–10 loader with the
+  non-executing inspect-only stance. It supports the spec-owned `--set`,
+  `--no-shell`, and text/JSON formats; it does not expose profile/trust
+  elevation, and no declared command/provider/plugin/control transport is
+  invoked. Content-invalid documents return exit 1 with a partial resolved
+  report; I/O faults return exit 2 with the same stable envelope. Text output
+  gives a compact section/reference/graph/provenance summary plus diagnostics.
+  `--plugin-path` remains unexposed until missing spec file 14 defines plugin
+  manifest discovery; accepting a no-op search flag would be misleading.
+- Three acceptance tests cover include alias provenance, document and registry
+  references, all graph families, parsed control state, executable
+  classification, hostile command non-execution, text/JSON equivalence of the
+  important fields, inline redaction with secret-reference preservation, and
+  partial content/environment reports. Final gate: 850/850 C++ + 164/164
+  Python green; affected Python formatting, `ruff`, strict `mypy`, and
+  `git diff --check` are clean.
+- Next: the remaining CLI surfaces depend on capabilities not yet present.
+  `explain-layout` requires real per-widget measure/arrange derivations,
+  `doctor` needs real backend/plugin/secret discovery, run/record/replay need a
+  Python runtime/backend, and reload/migration need missing files 13/versioned
+  migrations. Advance M4 with the real terminal backend/runtime seam rather
+  than shipping fabricated reports or no-op commands.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2424,9 +2476,10 @@ M3e-6 implementation decisions:
   plan/post-build stage 10; M4e-1/2/3/4/5/6 complete Python stages 1–10 plus
   shared diagnostic/composition/resolution/semantic/security/construction
   corpora; M4f-1 exposes `validate`/`check` and canonical `config normalize`;
-  M4f-2 publishes schema/version metadata. Next: inspect, then
-  explain-layout/doctor, run/record/replay/migrate/reload, and real backends
-  (Python curses; C++ ANSI/VT; Windows tiered).
+  M4f-2 publishes schema/version metadata; M4f-3 adds resolved/redacted
+  inspection. Next: the real terminal backend/runtime seam, which then enables
+  explain-layout/doctor/run/record/replay; migrate/reload also await their
+  missing owning specs (Python curses; C++ ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

@@ -29,6 +29,7 @@ from .config import (
     SemanticValidationOptions,
     StructuralValidationOptions,
     TrustStance,
+    build_app_inspection,
     classify_app_security,
     load_fully_validated_app,
     normalize_app_document,
@@ -134,18 +135,7 @@ def _validation_json(
 def _write_validation_text(
     result: ConstructionResult, config: Path, stream: TextIO
 ) -> None:
-    for diagnostic in result.source.diagnostics:
-        location = diagnostic.location
-        file_name = location.file or str(config)
-        stream.write(
-            f"{file_name}:{location.line}:{location.column}: "
-            f"{diagnostic.severity.value} {diagnostic.code}: {diagnostic.message}"
-        )
-        if diagnostic.object_path:
-            stream.write(f" [{diagnostic.object_path}]")
-        stream.write("\n")
-        if diagnostic.suggestion:
-            stream.write(f"  suggestion: {diagnostic.suggestion}\n")
+    _write_diagnostics(result, config, stream)
     classification = _classification(result)
     artifact = "executable" if classification["executable_artifact"] else "inert"
     required = cast(list[str], classification["required_capabilities"])
@@ -158,6 +148,23 @@ def _write_validation_text(
         f"requested capabilities: {', '.join(requested) if requested else 'none'}\n"
     )
     stream.write(f"{'valid' if result.ok else 'invalid'}: {config}\n")
+
+
+def _write_diagnostics(
+    result: ConstructionResult, config: Path, stream: TextIO
+) -> None:
+    for diagnostic in result.source.diagnostics:
+        location = diagnostic.location
+        file_name = location.file or str(config)
+        stream.write(
+            f"{file_name}:{location.line}:{location.column}: "
+            f"{diagnostic.severity.value} {diagnostic.code}: {diagnostic.message}"
+        )
+        if diagnostic.object_path:
+            stream.write(f" [{diagnostic.object_path}]")
+        stream.write("\n")
+        if diagnostic.suggestion:
+            stream.write(f"  suggestion: {diagnostic.suggestion}\n")
 
 
 def _validate(args: argparse.Namespace) -> int:
@@ -177,6 +184,63 @@ def _validate(args: argparse.Namespace) -> int:
         sys.stdout.write("\n")
     else:
         _write_validation_text(result, args.config, sys.stdout)
+    return _exit_code(result)
+
+
+def _write_inspection_text(report: dict[str, Any], stream: TextIO) -> None:
+    classification = report["classification"]
+    artifact = "executable" if classification["executable_artifact"] else "inert"
+    stream.write(f"inspection: {report['config']}\n")
+    stream.write(f"status: {'valid' if report['ok'] else 'invalid'}\n")
+    stream.write(f"profile: {report['profile'] or 'unresolved'}\n")
+    stream.write(f"trust: {report['trust']}\n")
+    stream.write(f"classification: {artifact}\n")
+    sections = report["sections"]
+    stream.write(f"sections ({len(sections)}):\n")
+    for section in sections:
+        stream.write(f"  {section['name']}: {section['kind']} ({section['size']})\n")
+    references = report["references"]
+    stream.write(f"references ({len(references)}):\n")
+    for reference in references:
+        target = reference["target"] or "unresolved"
+        property_path = reference["property_path"]
+        suffix = f".{property_path}" if property_path else ""
+        stream.write(
+            f"  {reference['object_path']}: {reference['spelling']} -> "
+            f"{reference['namespace'] or 'invalid'}:{target}{suffix}\n"
+        )
+    graphs = report["graphs"]
+    stream.write(
+        "graph: "
+        f"{len(graphs['providers']['nodes'])} providers / "
+        f"{len(graphs['providers']['edges'])} dependencies, "
+        f"{len(graphs['models']['nodes'])} models / "
+        f"{len(graphs['models']['edges'])} host edges, "
+        f"{len(graphs['bindings']['edges'])} bindings\n"
+    )
+    files = {
+        item["location"]["file"]
+        for item in report["provenance"]
+        if item["location"]["file"]
+    }
+    stream.write(
+        f"provenance: {len(report['provenance'])} nodes across {len(files)} files\n"
+    )
+
+
+def _inspect(args: argparse.Namespace) -> int:
+    try:
+        result = _load(args)
+    except ValueError as error:
+        sys.stderr.write(f"avui: {error}\n")
+        return 2
+    report = build_app_inspection(result, args.config, TrustStance.INSPECT_ONLY)
+    if args.output_format == "json":
+        json.dump(report, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
+        sys.stdout.write("\n")
+    else:
+        _write_inspection_text(report, sys.stdout)
+        _write_diagnostics(result, args.config, sys.stdout)
     return _exit_code(result)
 
 
@@ -352,6 +416,26 @@ def _add_loading_flags(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_inspection_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("config", type=Path)
+    parser.add_argument(
+        "--set",
+        dest="assignments",
+        metavar="KEY=VALUE",
+        action="append",
+        default=[],
+    )
+    parser.add_argument("--no-shell", action="store_true")
+    parser.add_argument(
+        "--format", dest="output_format", choices=("text", "json"), default="text"
+    )
+    parser.set_defaults(
+        profile=None,
+        trust=TrustStance.INSPECT_ONLY.value,
+        strict=False,
+    )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="avui")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -368,6 +452,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--format", dest="output_format", choices=("text", "json"), default="text"
     )
     version.set_defaults(handler=_version)
+
+    inspect = commands.add_parser("inspect")
+    _add_inspection_flags(inspect)
+    inspect.set_defaults(handler=_inspect)
 
     validate = commands.add_parser("validate", aliases=["check"])
     _add_loading_flags(validate)

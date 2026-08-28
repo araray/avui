@@ -77,6 +77,154 @@ def test_version_reports_all_owned_versions_without_inventing_an_abi(
     assert "ABI: not-published\n" in text
 
 
+def test_inspect_reports_resolved_document_references_graphs_and_provenance(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    component = tmp_path / "component.yaml"
+    write_config(
+        component,
+        "schema: avui.app/v1\n"
+        "application: {name: Component, id: com.example.component, profile: trusted}\n"
+        "providers: {base: {type: static, value: 7}}\n",
+    )
+    marker = tmp_path / "must-not-exist"
+    config = tmp_path / "app.yaml"
+    write_config(
+        config,
+        "schema: avui.app/v1\n"
+        "application: {name: Demo, id: com.example.demo, profile: trusted}\n"
+        "imports: [{from: component.yaml, as: metrics}]\n"
+        "providers:\n"
+        "  local: {type: static, value: 2}\n"
+        "  combined: {type: combined, sources: [provider:metrics/base, provider:local]}\n"
+        f"  job: {{type: command, argv: [/usr/bin/touch, {marker}]}}\n"
+        "models:\n"
+        "  host: {type: scalar}\n"
+        "  child: {type: selection, host: model:host}\n"
+        "bindings:\n"
+        "  - {id: show, source: provider:combined.value, target: widget:status.text, transform: [to_number]}\n"
+        "commands: {next: {command: command:list.cursor_move}}\n"
+        "keymaps: [{key: n, command: command:next}]\n"
+        "themes: [{name: night, styles: {}}]\n"
+        "views:\n"
+        "  main:\n"
+        "    focus: apply\n"
+        "    children:\n"
+        "      - type: stack\n"
+        "        id: root\n"
+        "        children:\n"
+        "          - {type: label, id: status, text: Ready, theme: theme:night}\n"
+        "          - {type: button, id: apply, text: Apply, command: command:next}\n"
+        "control: {mcp: {enabled: false}}\n",
+    )
+
+    assert main(["inspect", str(config), "--format", "json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["schema"] == "avui.inspect/v1"
+    assert report["ok"] is True
+    assert report["profile"] == "trusted"
+    assert report["trust"] == "inspect-only"
+    assert report["classification"]["executable_artifact"] is True
+    assert "imports" not in report["document"]
+    assert report["document"]["providers"]["metrics/base"]["value"] == 7
+    references = {item["object_path"]: item for item in report["references"]}
+    assert references["/providers/combined/sources/0"]["target"] == "metrics/base"
+    binding_target = references["/bindings/0/target"]
+    assert binding_target["namespace"] == "widget"
+    assert binding_target["target"] == "status"
+    assert binding_target["property_path"] == "text"
+    assert binding_target["origin"] == "document"
+    assert binding_target["resolved"] is True
+    assert references["/bindings/0/transform/0"]["origin"] == "registry"
+    assert references["/commands/next/command"]["origin"] == "registry"
+    provider_graph = report["graphs"]["providers"]
+    assert [node["id"] for node in provider_graph["nodes"]] == [
+        "combined",
+        "job",
+        "local",
+        "metrics/base",
+    ]
+    assert {(edge["from"], edge["to"]) for edge in provider_graph["edges"]} == {
+        ("local", "combined"),
+        ("metrics/base", "combined"),
+    }
+    assert report["graphs"]["bindings"]["edges"][0]["id"] == "show"
+    provider_path = next(
+        item
+        for item in report["provenance"]
+        if item["object_path"] == "/providers/metrics~1base"
+    )
+    assert provider_path["location"]["file"] == str(component)
+    assert provider_path["import_chain"][0]["file"] == str(config)
+    assert report["control"] == {"mcp": {"enabled": False}}
+    assert report["construction_plan"]["provider_order"] == [
+        "metrics/base",
+        "local",
+        "combined",
+        "job",
+    ]
+    assert not marker.exists()
+
+    assert main(["inspect", str(config)]) == 0
+    text = capsys.readouterr().out
+    assert f"inspection: {config}\n" in text
+    assert "profile: trusted\n" in text
+    assert "classification: executable\n" in text
+    assert "4 providers / 2 dependencies" in text
+    assert not marker.exists()
+
+
+def test_inspect_redacts_inline_sensitive_values_but_keeps_secret_references(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "secrets.yaml"
+    write_config(
+        config,
+        minimal_source(
+            "x-private:\n"
+            "  token: do-not-print-this\n"
+            '  credential: "${secret:vault/key}"\n'
+        ),
+    )
+    assert main(["inspect", str(config), "--format", "json"]) == 0
+    output = capsys.readouterr().out
+    assert "do-not-print-this" not in output
+    report = json.loads(output)
+    assert report["document"]["x-private"] == {
+        "credential": "${secret:vault/key}",
+        "token": "[REDACTED]",
+    }
+    assert report["construction_plan"]["declarations"]["extensions"]["x-private"] == {
+        "credential": "${secret:vault/key}",
+        "token": "[REDACTED]",
+    }
+
+
+def test_inspect_reports_partial_content_errors_and_environment_faults(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    invalid = tmp_path / "invalid.yaml"
+    write_config(
+        invalid,
+        "schema: avui.app/v1\n"
+        "application: {name: Demo, id: bad, profile: core}\n"
+        "bindings: [{id: broken, source: provider:missing, target: widget:nope.text}]\n",
+    )
+    assert main(["inspect", str(invalid), "--format", "json"]) == 1
+    content = json.loads(capsys.readouterr().out)
+    assert content["ok"] is False
+    assert content["document"]["application"]["id"] == "bad"
+    assert content["references"][0]["resolved"] is False
+    assert "AVC-REFERENCE-DANGLING" in {item["code"] for item in content["diagnostics"]}
+
+    missing = tmp_path / "missing.yaml"
+    assert main(["inspect", str(missing), "--format", "json"]) == 2
+    environment = json.loads(capsys.readouterr().out)
+    assert environment["environment_error"] is True
+    assert environment["document"] is None
+    assert environment["diagnostics"][0]["code"] == "AVC-IO-READ"
+
+
 def test_validate_and_check_emit_versioned_json(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

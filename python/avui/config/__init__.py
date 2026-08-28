@@ -8,6 +8,7 @@ from .construction import (
     build_app_construction_plan,
     load_fully_validated_app,
 )
+from .inspection import INSPECTION_SCHEMA, build_app_inspection
 from .normalize import normalize_app_document
 from .source import (
     APP_SCHEMA,
@@ -54,6 +55,7 @@ __all__ = [
     "ConstructionResult",
     "DeclarativeCatalog",
     "Diagnostic",
+    "INSPECTION_SCHEMA",
     "Severity",
     "SourceDocument",
     "SourceLimits",
@@ -66,6 +68,7 @@ __all__ = [
     "StructuralValidationOptions",
     "TrustStance",
     "build_app_construction_plan",
+    "build_app_inspection",
     "classify_app_security",
     "load_app_source",
     "load_composed_app",
