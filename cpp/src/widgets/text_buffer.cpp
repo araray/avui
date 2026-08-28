@@ -195,6 +195,23 @@ void TextBuffer::set_text(std::string_view bytes) {
     finish_stream();
 }
 
+std::size_t TextBuffer::consume_front_lines(std::size_t count) {
+    const std::size_t removable = lines_.empty() ? 0 : lines_.size() - 1;
+    const std::size_t removed = std::min(count, removable);
+    if (removed == 0) {
+        return 0;
+    }
+    const std::uint64_t first_id = lines_.front().id;
+    for (std::size_t index = 0; index < removed; ++index) {
+        lines_.pop_front();
+    }
+    dropped_lines_ += removed;
+    ++revision_;
+    notify(TextBufferChange{TextBufferChangeKind::LinesEvicted, first_id, 0,
+                            removed});
+    return removed;
+}
+
 void TextBuffer::append_bytes(std::string_view bytes) {
     append_decoded(decoder_.feed(bytes));
 }

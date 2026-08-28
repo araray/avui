@@ -75,6 +75,31 @@ TEST(TextBuffer, RetentionDropsOldestAndKeepsStableLineIdentities) {
     EXPECT_EQ(buffer.dropped_lines(), 1u);
 }
 
+TEST(TextBuffer, ExplicitFrontConsumptionPreservesRetainedLineIdentities) {
+    TextBuffer buffer;
+    buffer.set_text("one\ntwo\nthree");
+    const std::uint64_t two = buffer.line(1).id;
+    const std::uint64_t three = buffer.line(2).id;
+    std::vector<TextBufferChange> changes;
+    buffer.add_observer(
+        [&](const TextBufferChange& change) { changes.push_back(change); });
+
+    EXPECT_EQ(buffer.consume_front_lines(1), 1u);
+    ASSERT_EQ(buffer.size(), 2u);
+    EXPECT_EQ(buffer.text(), "two\nthree");
+    EXPECT_EQ(buffer.line(0).id, two);
+    EXPECT_EQ(buffer.line(1).id, three);
+    ASSERT_EQ(changes.size(), 1u);
+    EXPECT_EQ(changes[0].kind, TextBufferChangeKind::LinesEvicted);
+    EXPECT_EQ(changes[0].count, 1u);
+    EXPECT_EQ(buffer.dropped_lines(), 1u);
+
+    EXPECT_EQ(buffer.consume_front_lines(99), 1u);
+    ASSERT_EQ(buffer.size(), 1u);
+    EXPECT_EQ(buffer.line(0).id, three);
+    EXPECT_EQ(buffer.consume_front_lines(1), 0u);
+}
+
 TEST(TextBuffer, ObserversDetachAndDescribeMutationKinds) {
     TextBuffer buffer;
     std::vector<TextBufferChangeKind> changes;

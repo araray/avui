@@ -85,6 +85,11 @@ class TextBuffer {
     void set_text(std::string_view bytes);
     void append_bytes(std::string_view bytes);
     void finish_stream();
+    // Removes up to `count` complete leading lines while retaining at least
+    // one line. Remaining line identities stay stable; one LinesEvicted
+    // notification carries the actual count. Used when a bound stream model
+    // evicts whole records from its front.
+    std::size_t consume_front_lines(std::size_t count);
     // Replaces a grapheme-domain range with display-safe multiline text.
     // Unaffected lines retain identity/revision; the returned point is the
     // insertion end before the preserved suffix. Throws when either stable

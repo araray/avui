@@ -56,9 +56,10 @@ class RuntimeBindingGraph {
 };
 
 // Registers every config-eligible reactive property in the forest, validates
-// exact binding_order coverage, instantiates bindings, and explicitly queues
-// initial model/widget source synchronization. Models and widgets must outlive
-// the returned graph.
+// exact binding_order coverage, instantiates explicit bindings plus the
+// ProgressBar/TextView `model` shorthands, and explicitly queues initial
+// model/widget source synchronization. Models and widgets must outlive the
+// returned graph.
 std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
     const ConstructionPlan& plan, Application& application,
     data::ModelRegistry& models, RuntimeWidgetForest& forest,

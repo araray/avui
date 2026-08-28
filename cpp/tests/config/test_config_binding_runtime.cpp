@@ -11,7 +11,9 @@
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/containers.hpp>
 #include <avui/widgets/label.hpp>
+#include <avui/widgets/progress_bar.hpp>
 #include <avui/widgets/table.hpp>
+#include <avui/widgets/text_view.hpp>
 
 namespace avui::config::test {
 namespace {
@@ -92,6 +94,137 @@ TEST(ConfigBindingRuntime, SynchronizesInitialValueThenTracksModelChanges) {
     live.pump();
     EXPECT_EQ(label->text_property().get(), "Updated");
     EXPECT_EQ(live.bindings->engine().lookup("show")->counters().updates, 2u);
+}
+
+TEST(ConfigBindingRuntime, WidgetModelShorthandsUseBindingLifecycle) {
+    LiveConfig live(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+models:
+  progress.value: {type: scalar, value_type: float, value: 25}
+  logs.live:
+    type: stream
+    buffer: {capacity: 2, eviction: drop-oldest}
+    values: [one, two]
+views:
+  main:
+    children:
+      - {type: progress-bar, id: progress, model: model:progress.value}
+      - {type: text-view, id: logs, model: model:logs.live, follow: false}
+)");
+    auto* progress =
+        dynamic_cast<widgets::ProgressBar*>(live.forest.find("progress"));
+    auto* logs = dynamic_cast<widgets::TextView*>(live.forest.find("logs"));
+    auto* value =
+        dynamic_cast<data::ScalarModel*>(live.models->find("progress.value"));
+    auto* stream =
+        dynamic_cast<data::StreamModel*>(live.models->find("logs.live"));
+    ASSERT_NE(progress, nullptr);
+    ASSERT_NE(logs, nullptr);
+    ASSERT_NE(value, nullptr);
+    ASSERT_NE(stream, nullptr);
+
+    EXPECT_EQ(progress->value(), 0.0);
+    EXPECT_TRUE(logs->buffer().empty());
+    live.pump();
+    EXPECT_EQ(progress->value(), 25.0);
+    EXPECT_EQ(logs->buffer().text(), "one\ntwo\n");
+    ASSERT_EQ(logs->buffer().size(), 3u);
+    const std::uint64_t retained_two = logs->buffer().line(1).id;
+
+    std::string error;
+    ASSERT_TRUE(value->set(50.0, error)) << error;
+    EXPECT_EQ(stream->append("three"),
+              data::IngestResult::AppendedWithEviction);
+    live.pump();
+    EXPECT_EQ(progress->value(), 50.0);
+    EXPECT_EQ(logs->buffer().text(), "two\nthree\n");
+    ASSERT_EQ(logs->buffer().size(), 3u);
+    EXPECT_EQ(logs->buffer().line(0).id, retained_two);
+
+    // A direct buffer edit invalidates the projection's record accounting;
+    // the next model delivery repairs it from the authoritative window.
+    logs->set_text("intruder");
+    EXPECT_EQ(stream->append("four"),
+              data::IngestResult::AppendedWithEviction);
+    live.pump();
+    EXPECT_EQ(logs->buffer().text(), "three\nfour\n");
+    EXPECT_EQ(live.bindings->engine()
+                  .lookup("widget-model/progress")
+                  ->counters()
+                  .updates,
+              2u);
+    EXPECT_EQ(live.bindings->engine()
+                  .lookup("widget-model/logs")
+                  ->counters()
+                  .errors,
+              0u);
+}
+
+TEST(ConfigBindingRuntime, WidgetModelShorthandsRequireCompatibleModelKinds) {
+    const auto expect_runtime_error = [](std::string_view source,
+                                         std::string_view widget_id) {
+        const ConstructionPlan plan = plan_from(source);
+        VirtualClock clock;
+        Application application("binding-shorthand-kind", clock);
+        auto models = instantiate_model_graph(plan, application);
+        WidgetRegistry registry = builtins();
+        try {
+            (void)instantiate_widget_forest(
+                plan, registry,
+                RuntimeWidgetServices{&models->registry()});
+            FAIL() << "expected an incompatible model-kind failure";
+        } catch (const RuntimeConstructionError& error) {
+            EXPECT_EQ(error.widget_id(), widget_id);
+            EXPECT_NE(std::string(error.what()).find("requires"),
+                      std::string::npos);
+        }
+    };
+
+    expect_runtime_error(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+models: {logs: {type: stream}}
+views: {main: {children: [{type: progress-bar, id: progress, model: model:logs}]}}
+)", "progress");
+    expect_runtime_error(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+models: {value: {type: scalar, value: text}}
+views: {main: {children: [{type: text-view, id: logs, model: model:value}]}}
+)", "logs");
+}
+
+TEST(ConfigBindingRuntime, RejectsTwoWritersForWidgetModelShorthand) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+models:
+  first: {type: scalar, value: 1}
+  second: {type: scalar, value: 2}
+bindings:
+  - {id: explicit, source: model:second, target: widget:progress.value}
+views:
+  main:
+    children:
+      - {type: progress-bar, id: progress, model: model:first}
+)");
+    VirtualClock clock;
+    Application application("binding-shorthand-conflict", clock);
+    auto models = instantiate_model_graph(plan, application);
+    WidgetRegistry registry = builtins();
+    RuntimeWidgetForest forest = instantiate_widget_forest(
+        plan, registry, RuntimeWidgetServices{&models->registry()});
+
+    try {
+        (void)instantiate_binding_graph(plan, application, models->registry(),
+                                        forest);
+        FAIL() << "expected a shorthand writer conflict";
+    } catch (const BindingConstructionError& error) {
+        EXPECT_EQ(error.binding_id(), "widget-model/progress");
+        EXPECT_NE(std::string(error.what()).find("both write"),
+                  std::string::npos);
+    }
 }
 
 TEST(ConfigBindingRuntime, GenericPropertyObservationSupportsTwoWayFlow) {

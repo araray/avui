@@ -2,6 +2,8 @@
 // AVUI-DAT-032/033/034/037).
 #include <avui/config/binding_runtime.hpp>
 
+#include <algorithm>
+#include <deque>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -12,6 +14,7 @@
 #include <avui/layout/units.hpp>
 #include <avui/widgets/containers.hpp>
 #include <avui/widgets/table.hpp>
+#include <avui/widgets/text_view.hpp>
 
 namespace avui::config {
 namespace {
@@ -53,6 +56,198 @@ data::PropertyAdapter write_adapter(
             error = failure.what();
             return false;
         }
+    };
+    return adapter;
+}
+
+class StreamTextProjection {
+  public:
+    explicit StreamTextProjection(widgets::TextView& view) : view_(view) {}
+
+    bool assign(const json& value, std::string& error) {
+        std::deque<Record> current;
+        if (!decode(value, current, error)) {
+            return false;
+        }
+        // TextBuffer also enforces its own line bound. If it evicted between
+        // model deliveries, its visible front no longer necessarily matches
+        // our record boundary accounting, so re-project the authoritative
+        // model window instead of consuming the wrong retained lines.
+        if (initialized_ &&
+            (!incremental_safe_ ||
+             view_.buffer().revision() != observed_revision_ ||
+             view_.buffer().dropped_lines() != observed_dropped_lines_)) {
+            rebuild(current);
+            records_ = std::move(current);
+            observe_buffer();
+            return true;
+        }
+        if (!initialized_) {
+            rebuild(current);
+            initialized_ = true;
+            records_ = std::move(current);
+            observe_buffer();
+            return true;
+        }
+        if (current.empty()) {
+            if (!records_.empty()) {
+                rebuild(current);
+            }
+            records_.clear();
+            observe_buffer();
+            return true;
+        }
+        if (records_.empty()) {
+            const std::uint64_t dropped_before =
+                view_.buffer().dropped_lines();
+            append(current.begin(), current.end());
+            incremental_safe_ =
+                view_.buffer().dropped_lines() == dropped_before;
+            records_ = std::move(current);
+            observe_buffer();
+            return true;
+        }
+
+        const auto retained = std::find_if(
+            records_.begin(), records_.end(), [&](const Record& record) {
+                return record.sequence == current.front().sequence;
+            });
+        if (retained == records_.end()) {
+            rebuild(current);
+            records_ = std::move(current);
+            observe_buffer();
+            return true;
+        }
+        const std::size_t removed = static_cast<std::size_t>(
+            std::distance(records_.begin(), retained));
+        const std::size_t old_remaining = records_.size() - removed;
+        if (current.size() < old_remaining) {
+            rebuild(current);
+            records_ = std::move(current);
+            observe_buffer();
+            return true;
+        }
+        for (std::size_t index = 0; index < old_remaining; ++index) {
+            const Record& before = records_[removed + index];
+            const Record& after = current[index];
+            if (before.sequence != after.sequence ||
+                before.text != after.text) {
+                rebuild(current);
+                records_ = std::move(current);
+                observe_buffer();
+                return true;
+            }
+        }
+
+        std::size_t removed_lines = 0;
+        for (std::size_t index = 0; index < removed; ++index) {
+            removed_lines += records_[index].lines;
+        }
+        const std::uint64_t dropped_before = view_.buffer().dropped_lines();
+        const std::size_t actually_removed =
+            view_.buffer().consume_front_lines(removed_lines);
+        if (actually_removed != removed_lines) {
+            rebuild(current);
+            records_ = std::move(current);
+            observe_buffer();
+            return true;
+        }
+        append(current.begin() + static_cast<std::ptrdiff_t>(old_remaining),
+               current.end());
+        incremental_safe_ =
+            view_.buffer().dropped_lines() ==
+            dropped_before + static_cast<std::uint64_t>(actually_removed);
+        records_ = std::move(current);
+        observe_buffer();
+        return true;
+    }
+
+  private:
+    struct Record {
+        std::uint64_t sequence = 0;
+        std::string text;
+        std::size_t lines = 0;
+    };
+
+    static std::string render_record(const json& record) {
+        std::string rendered =
+            record.is_string() ? record.get<std::string>() : record.dump();
+        if (rendered.empty() || rendered.back() != '\n') {
+            rendered.push_back('\n');
+        }
+        return rendered;
+    }
+
+    static bool decode(const json& value, std::deque<Record>& records,
+                       std::string& error) {
+        if (!value.is_object() || !value.contains("records") ||
+            !value.at("records").is_array()) {
+            error = "text-view.model: expected a stream-model projection";
+            return false;
+        }
+        for (std::size_t index = 0; index < value.at("records").size();
+             ++index) {
+            const json& item = value.at("records")[index];
+            if (!item.is_object() || !item.contains("seq") ||
+                (!item.at("seq").is_number_unsigned() &&
+                 !item.at("seq").is_number_integer()) ||
+                !item.contains("record")) {
+                error = "text-view.model.records/" + std::to_string(index) +
+                        ": expected {seq, record}";
+                return false;
+            }
+            if (!item.at("seq").is_number_unsigned() &&
+                item.at("seq").get<std::int64_t>() < 0) {
+                error = "text-view.model.records/" + std::to_string(index) +
+                        ": seq must be non-negative";
+                return false;
+            }
+            Record record;
+            record.sequence = item.at("seq").get<std::uint64_t>();
+            record.text = render_record(item.at("record"));
+            record.lines = static_cast<std::size_t>(
+                std::count(record.text.begin(), record.text.end(), '\n'));
+            records.push_back(std::move(record));
+        }
+        return true;
+    }
+
+    template <typename Iterator>
+    void append(Iterator begin, Iterator end) {
+        for (auto record = begin; record != end; ++record) {
+            view_.append_bytes(record->text);
+        }
+    }
+
+    void rebuild(const std::deque<Record>& records) {
+        const std::uint64_t dropped_before = view_.buffer().dropped_lines();
+        view_.set_text("");
+        append(records.begin(), records.end());
+        incremental_safe_ =
+            view_.buffer().dropped_lines() == dropped_before;
+    }
+
+    void observe_buffer() {
+        observed_revision_ = view_.buffer().revision();
+        observed_dropped_lines_ = view_.buffer().dropped_lines();
+    }
+
+    widgets::TextView& view_;
+    std::deque<Record> records_;
+    std::uint64_t observed_revision_ = 0;
+    std::uint64_t observed_dropped_lines_ = 0;
+    bool incremental_safe_ = true;
+    bool initialized_ = false;
+};
+
+data::PropertyAdapter stream_text_adapter(widgets::TextView& view) {
+    auto projection = std::make_shared<StreamTextProjection>(view);
+    data::PropertyAdapter adapter;
+    adapter.type = "object";
+    adapter.current = [] { return json(nullptr); };
+    adapter.assign = [projection = std::move(projection)](
+                         const json& value, std::string& error) {
+        return projection->assign(value, error);
     };
     return adapter;
 }
@@ -580,6 +775,10 @@ std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
     if (order == plan.value.end() || !order->is_array()) {
         fail({}, "/binding_order", "plan binding order must be an array");
     }
+    const auto widgets = plan.value.find("widgets");
+    if (widgets == plan.value.end() || !widgets->is_array()) {
+        fail({}, "/widgets", "plan widgets must be an array");
+    }
 
     auto graph = std::unique_ptr<RuntimeBindingGraph>(
         new RuntimeBindingGraph(application, models, providers));
@@ -600,6 +799,10 @@ std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
             }
         }
         expose_builtin_write_adapters(graph->widgets(), id, *widget);
+        if (auto* text_view = dynamic_cast<widgets::TextView*>(widget)) {
+            graph->widgets().expose(id, "__model_stream",
+                                    stream_text_adapter(*text_view));
+        }
     }
 
     struct PlannedBinding {
@@ -660,6 +863,72 @@ std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
                          std::to_string(planned.index),
                      "binding declaration is absent from binding_order");
             }
+        }
+    }
+
+    // Widget `model` is syntax sugar for an ordinary one-way binding. Keep it
+    // inside BindingEngine so initial delivery, queueing, observer lifetime,
+    // and error accounting are identical to explicit declarations.
+    for (std::size_t index = 0; index < widgets->size(); ++index) {
+        const json& planned_widget = (*widgets)[index];
+        const std::string plan_path = "/widgets/" + std::to_string(index);
+        if (!planned_widget.is_object() ||
+            !planned_widget.contains("config") ||
+            !planned_widget.at("config").is_object()) {
+            fail({}, plan_path, "planned widget/config must be objects");
+        }
+        const json& config = planned_widget.at("config");
+        if (!config.contains("model")) {
+            continue;
+        }
+        if (!planned_widget.contains("id") ||
+            !planned_widget.at("id").is_string() ||
+            planned_widget.at("id").get<std::string>().empty() ||
+            !planned_widget.contains("type") ||
+            !planned_widget.at("type").is_string() ||
+            !config.at("model").is_string()) {
+            fail({}, plan_path, "model-bound widget plan is malformed");
+        }
+
+        const std::string widget_id =
+            planned_widget.at("id").get<std::string>();
+        const std::string type = planned_widget.at("type").get<std::string>();
+        if (type != "progress-bar" && type != "text-view") {
+            continue;
+        }
+        const std::string object_path =
+            planned_widget.value("object_path", plan_path);
+        const std::string source = config.at("model").get<std::string>();
+        const std::string target =
+            "widget:" + widget_id +
+            (type == "progress-bar" ? ".value" : ".__model_stream");
+        const std::string implicit_id = "widget-model/" + widget_id;
+
+        if (by_id.count(implicit_id) != 0) {
+            fail(implicit_id, object_path + "/model",
+                 "implicit widget-model binding id conflicts with an explicit binding");
+        }
+        for (const auto& [explicit_id, planned] : by_id) {
+            const auto explicit_target = planned.value->find("target");
+            if (explicit_target != planned.value->end() &&
+                explicit_target->is_string() &&
+                explicit_target->get<std::string>() == target) {
+                fail(implicit_id, object_path + "/model",
+                     "model shorthand and explicit binding '" + explicit_id +
+                         "' both write " + target);
+            }
+        }
+
+        data::BindingDeclaration declaration;
+        declaration.id = implicit_id;
+        declaration.source = source;
+        declaration.target = target;
+        declaration.type = type == "progress-bar" ? "number" : "object";
+        try {
+            live_order.push_back(
+                &graph->engine().add(std::move(declaration)));
+        } catch (const std::exception& error) {
+            fail(implicit_id, object_path + "/model", error.what());
         }
     }
     for (data::Binding* binding : live_order) {

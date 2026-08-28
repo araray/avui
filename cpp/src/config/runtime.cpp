@@ -439,9 +439,17 @@ void apply_special_config(Widget& widget, const json& config,
         reject_reference("buffer");
     } else if (type == "text-view") {
         reject_reference("buffer");
-        reject_reference("model");
+        if (injected_model && config.contains("model")) {
+            consumed.insert("model");
+        } else {
+            reject_reference("model");
+        }
     } else if (type == "progress-bar") {
-        reject_reference("model");
+        if (injected_model && config.contains("model")) {
+            consumed.insert("model");
+        } else {
+            reject_reference("model");
+        }
     } else if (type == "list-view") {
         if (injected_model) {
             for (const std::string member : {"model", "items", "row_key"}) {
@@ -640,6 +648,36 @@ std::unique_ptr<Widget> create_planned_widget(
     RuntimeWidgetServices services, std::string_view widget_id,
     std::string_view object_path, bool& injected_model) {
     injected_model = false;
+    if (type == "progress-bar" && config_value.contains("model")) {
+        if (registration.origin != "core" ||
+            registration.type_name != "ProgressBar") {
+            fail(widget_id, object_path,
+                 "overridden progress-bar factory exposes no model-binding "
+                 "adapter");
+        }
+        data::Model& model = referenced_model(
+            config_value, "model", services.models, widget_id, object_path);
+        if (dynamic_cast<data::ScalarModel*>(&model) == nullptr) {
+            fail(widget_id, child_path(object_path, "model"),
+                 "progress-bar requires a scalar model");
+        }
+        injected_model = true;
+    }
+    if (type == "text-view" && config_value.contains("model")) {
+        if (registration.origin != "core" ||
+            registration.type_name != "TextView") {
+            fail(widget_id, object_path,
+                 "overridden text-view factory exposes no model-binding "
+                 "adapter");
+        }
+        data::Model& model = referenced_model(
+            config_value, "model", services.models, widget_id, object_path);
+        if (dynamic_cast<data::StreamModel*>(&model) == nullptr) {
+            fail(widget_id, child_path(object_path, "model"),
+                 "text-view requires a stream model");
+        }
+        injected_model = true;
+    }
     if (type == "list-view" &&
         (config_value.contains("model") || config_value.contains("items"))) {
         if (registration.origin != "core" ||

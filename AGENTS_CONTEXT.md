@@ -50,9 +50,9 @@ resize-settle contract; M4g-4 completes bounded live probes, secure per-TERM
 cache, late-response filtering, and real PTY/VT-parser conformance; M4g-5
 completes the backend-neutral single-writer runtime session, bounded loop,
 ordered first-frame/startup/shutdown ownership, and real PTY runtime path;
-M4h-1…7 now turn validated plans into typed widget/model/binding/provider
-graphs plus native declarative command aliases and tracked live keymaps —
-**M4 ACTIVE**).
+M4h-1…8 now turn validated plans into typed widget/model/binding/provider
+graphs plus native declarative command aliases, tracked live keymaps, and
+scalar/stream widget-model shorthand bindings — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -2915,6 +2915,36 @@ M3e-6 implementation decisions:
   mount, and activate the selected view as the standalone RuntimeSession host.
   Byte decode policies remain paired with the provider/parser follow-up.
 
+### M4h-8 — Scalar/stream widget-model shorthand links (COMPLETE, 933 C++ / 164 Python tests green; M4 ACTIVE)
+
+- `progress-bar.model` now requires a whole `ScalarModel` and becomes a
+  generated one-way BindingEngine declaration targeting the normal reactive
+  `value` property. `text-view.model` likewise requires a whole `StreamModel`
+  and projects its sequenced bounded record window through an internal typed
+  TextView adapter. Generated bindings use deterministic
+  `widget-model/<widget-id>` identities, queue initial delivery with explicit
+  bindings, share their observer/error/lifetime behavior, and reject explicit
+  declarations that would become a second writer for the same target.
+- Stream records render as raw text when strings and compact JSON otherwise,
+  with one terminating line boundary per record. Pure suffix appends update the
+  TextBuffer incrementally. Drop-oldest model eviction removes the exact
+  complete front-line span through the new `TextBuffer::consume_front_lines`,
+  preserving every retained line ID so paused follow anchors and selections do
+  not jump. Changed/upserted windows, direct buffer mutation, and independent
+  TextBuffer retention fall back to an authoritative bounded rebuild rather
+  than applying stale record-boundary accounting.
+- Widget-forest construction validates core-factory ownership, whole-model
+  references, and compatible model kinds before the terminal is acquired.
+  Tests cover initial/update delivery, dotted model IDs, bounded stream
+  eviction with stable retained identities, direct-buffer repair, incompatible
+  model kinds, duplicate writers, and explicit front-consumption notification
+  accounting. Final gate: 933/933 C++ + 164/164 Python green; warning build,
+  core terminal-dependency scan, and diff check are clean.
+- Next: assemble, mount, and activate a selected declarative view as the
+  standalone RuntimeSession/CLI `run` host. Byte decode policies remain paired
+  with the provider/parser follow-up; C++ Windows backend tiers follow the
+  mounted POSIX path.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2957,8 +2987,9 @@ M3e-6 implementation decisions:
   widget synchronization; M4h-5 completes every built-in writable binding
   adapter, including Table's union-shaped filter; M4h-6 constructs the inert
   provider graph and starts it only after dependent subscribers exist; M4h-7
-  adds native declarative command aliases and live tracked keymaps. Next:
-  shorthand links, mounted `run` host, and C++ Windows tiering;
+  adds native declarative command aliases and live tracked keymaps; M4h-8
+  wires ProgressBar scalar and TextView bounded-stream model shorthands through
+  the same binding lifecycle. Next: mounted `run` host and C++ Windows tiering;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).
