@@ -1,0 +1,839 @@
+// Live declarative widget construction (AVUI-CFG-027/028).
+#include <avui/config/runtime.hpp>
+
+#include <algorithm>
+#include <cstdint>
+#include <set>
+#include <sstream>
+#include <utility>
+
+#include <avui/layout/units.hpp>
+#include <avui/widgets/containers.hpp>
+#include <avui/widgets/table.hpp>
+#include <avui/widgets/text_area.hpp>
+#include <avui/widgets/text_view.hpp>
+
+namespace avui::config {
+namespace {
+
+using json = nlohmann::json;
+
+std::string error_message(std::string_view widget_id,
+                          std::string_view object_path,
+                          std::string_view detail) {
+    std::string message = "config.runtime-construction";
+    if (!widget_id.empty()) {
+        message += ": widget '" + std::string(widget_id) + "'";
+    }
+    if (!object_path.empty()) {
+        message += " at " + std::string(object_path);
+    }
+    message += ": " + std::string(detail);
+    return message;
+}
+
+[[noreturn]] void fail(std::string_view widget_id,
+                       std::string_view object_path,
+                       std::string detail) {
+    throw RuntimeConstructionError(std::string(widget_id),
+                                   std::string(object_path),
+                                   std::move(detail));
+}
+
+std::string child_path(std::string_view path, std::string_view member) {
+    return std::string(path) + "/" + std::string(member);
+}
+
+std::string required_string(const json& value, std::string_view member,
+                            std::string_view widget_id,
+                            std::string_view object_path) {
+    const auto found = value.find(std::string(member));
+    if (found == value.end() || !found->is_string()) {
+        fail(widget_id, child_path(object_path, member),
+             "expected a string");
+    }
+    return found->get<std::string>();
+}
+
+std::int32_t required_int32(const json& value, std::string_view member,
+                            std::string_view widget_id,
+                            std::string_view object_path) {
+    const auto found = value.find(std::string(member));
+    if (found == value.end() || !found->is_number_integer()) {
+        fail(widget_id, child_path(object_path, member),
+             "expected an integer");
+    }
+    try {
+        return found->get<std::int32_t>();
+    } catch (const json::exception& error) {
+        fail(widget_id, child_path(object_path, member), error.what());
+    }
+}
+
+bool required_bool(const json& value, std::string_view member,
+                   std::string_view widget_id,
+                   std::string_view object_path) {
+    const auto found = value.find(std::string(member));
+    if (found == value.end() || !found->is_boolean()) {
+        fail(widget_id, child_path(object_path, member),
+             "expected a boolean");
+    }
+    return found->get<bool>();
+}
+
+std::string source_location(const json& source) {
+    if (!source.is_object()) {
+        return {};
+    }
+    const std::string file = source.value("file", "");
+    if (file.empty()) {
+        return {};
+    }
+    std::ostringstream out;
+    out << file;
+    if (source.contains("line") && source["line"].is_number_unsigned()) {
+        out << ':' << source["line"].get<std::uint64_t>();
+        if (source.contains("column") &&
+            source["column"].is_number_unsigned()) {
+            out << ':' << source["column"].get<std::uint64_t>();
+        }
+    }
+    return out.str();
+}
+
+layout::Length config_length(const json& value, std::string_view widget_id,
+                             std::string_view object_path) {
+    try {
+        if (value.is_number_integer()) {
+            return layout::Length::cells(value.get<std::int32_t>());
+        }
+        return layout::length_from_json(value);
+    } catch (const std::exception& error) {
+        fail(widget_id, object_path, error.what());
+    }
+}
+
+std::vector<widgets::TextHighlightRule>
+highlight_rules(const json& value, std::string_view widget_id,
+                std::string_view object_path) {
+    if (!value.is_array()) {
+        fail(widget_id, object_path, "highlight must be an array");
+    }
+    std::vector<widgets::TextHighlightRule> rules;
+    rules.reserve(value.size());
+    for (std::size_t index = 0; index < value.size(); ++index) {
+        const json& item = value[index];
+        const std::string path =
+            std::string(object_path) + "/" + std::to_string(index);
+        if (!item.is_object()) {
+            fail(widget_id, path, "highlight rule must be an object");
+        }
+        static const std::set<std::string> members = {
+            "case_sensitive", "name", "needle"};
+        for (auto member = item.begin(); member != item.end(); ++member) {
+            if (members.count(member.key()) == 0) {
+                fail(widget_id, child_path(path, member.key()),
+                     "unknown highlight-rule member");
+            }
+        }
+        widgets::TextHighlightRule rule;
+        rule.name = required_string(item, "name", widget_id, path);
+        rule.needle = required_string(item, "needle", widget_id, path);
+        const auto sensitive = item.find("case_sensitive");
+        if (sensitive != item.end()) {
+            if (!sensitive->is_boolean()) {
+                fail(widget_id, child_path(path, "case_sensitive"),
+                     "expected a boolean");
+            }
+            rule.case_sensitive = sensitive->get<bool>();
+        }
+        rules.push_back(std::move(rule));
+    }
+    return rules;
+}
+
+widgets::TableColumnSpec table_column(const json& value,
+                                      std::string_view widget_id,
+                                      std::string_view object_path) {
+    if (!value.is_object()) {
+        fail(widget_id, object_path, "table column must be an object");
+    }
+    static const std::set<std::string> members = {
+        "cell_renderer", "filterable", "header",     "hidden",
+        "key",           "max_width",  "min_width", "missing_text",
+        "sortable",      "type",       "width"};
+    for (auto member = value.begin(); member != value.end(); ++member) {
+        if (members.count(member.key()) == 0) {
+            fail(widget_id, child_path(object_path, member.key()),
+                 "unknown table-column member");
+        }
+    }
+    widgets::TableColumnSpec column;
+    column.key = required_string(value, "key", widget_id, object_path);
+    if (value.contains("header")) {
+        column.header =
+            required_string(value, "header", widget_id, object_path);
+    }
+    if (value.contains("type")) {
+        column.type = required_string(value, "type", widget_id, object_path);
+    }
+    if (value.contains("width")) {
+        column.width = config_length(value.at("width"), widget_id,
+                                     child_path(object_path, "width"));
+    }
+    if (value.contains("min_width")) {
+        column.min_width =
+            required_int32(value, "min_width", widget_id, object_path);
+    }
+    if (value.contains("max_width")) {
+        column.max_width =
+            required_int32(value, "max_width", widget_id, object_path);
+    }
+    if (value.contains("hidden")) {
+        column.hidden =
+            required_bool(value, "hidden", widget_id, object_path);
+    }
+    if (value.contains("sortable")) {
+        column.sortable =
+            required_bool(value, "sortable", widget_id, object_path);
+    }
+    if (value.contains("filterable")) {
+        column.filterable =
+            required_bool(value, "filterable", widget_id, object_path);
+    }
+    if (value.contains("missing_text")) {
+        column.missing_text =
+            required_string(value, "missing_text", widget_id, object_path);
+    }
+    if (value.contains("cell_renderer")) {
+        column.cell_renderer =
+            required_string(value, "cell_renderer", widget_id, object_path);
+    }
+    return column;
+}
+
+std::vector<widgets::TableSortDescriptor>
+table_sort(const json& value, std::string_view widget_id,
+           std::string_view object_path) {
+    if (!value.is_array()) {
+        fail(widget_id, object_path, "table sort must be an array");
+    }
+    std::vector<widgets::TableSortDescriptor> result;
+    result.reserve(value.size());
+    for (std::size_t index = 0; index < value.size(); ++index) {
+        const json& item = value[index];
+        const std::string path =
+            std::string(object_path) + "/" + std::to_string(index);
+        if (!item.is_object()) {
+            fail(widget_id, path, "table sort descriptor must be an object");
+        }
+        static const std::set<std::string> members = {"column", "direction",
+                                                       "nulls"};
+        for (auto member = item.begin(); member != item.end(); ++member) {
+            if (members.count(member.key()) == 0) {
+                fail(widget_id, child_path(path, member.key()),
+                     "unknown table-sort member");
+            }
+        }
+        widgets::TableSortDescriptor descriptor;
+        descriptor.column = required_string(item, "column", widget_id, path);
+        const std::string direction = item.value("direction", "asc");
+        if (direction == "asc") {
+            descriptor.direction = widgets::TableSortDirection::Asc;
+        } else if (direction == "desc") {
+            descriptor.direction = widgets::TableSortDirection::Desc;
+        } else {
+            fail(widget_id, child_path(path, "direction"),
+                 "expected 'asc' or 'desc'");
+        }
+        const std::string nulls = item.value("nulls", "last");
+        if (nulls == "first") {
+            descriptor.nulls = widgets::TableNulls::First;
+        } else if (nulls == "last") {
+            descriptor.nulls = widgets::TableNulls::Last;
+        } else {
+            fail(widget_id, child_path(path, "nulls"),
+                 "expected 'first' or 'last'");
+        }
+        result.push_back(std::move(descriptor));
+    }
+    return result;
+}
+
+void apply_container_config(Widget& widget, const json& config,
+                            std::string_view widget_id,
+                            std::string_view object_path,
+                            std::set<std::string>& consumed) {
+    if (auto* stack = dynamic_cast<widgets::Stack*>(&widget)) {
+        const std::string axis = required_string(config, "axis", widget_id,
+                                                 object_path);
+        if (axis != "horizontal" && axis != "vertical") {
+            fail(widget_id, child_path(object_path, "axis"),
+                 "expected 'horizontal' or 'vertical'");
+        }
+        stack->set_axis(axis == "horizontal" ? layout::Axis::Horizontal
+                                              : layout::Axis::Vertical);
+        stack->set_gap(required_int32(config, "gap", widget_id, object_path));
+        stack->set_cross_fill(
+            required_bool(config, "cross_fill", widget_id, object_path));
+        const json& tracks = config.at("tracks");
+        for (std::size_t index = 0; index < tracks.size(); ++index) {
+            stack->set_track(
+                index, config_length(tracks[index], widget_id,
+                                     child_path(object_path, "tracks") + "/" +
+                                         std::to_string(index)));
+        }
+        consumed.insert({"axis", "gap", "cross_fill", "tracks"});
+        return;
+    }
+    if (auto* dock = dynamic_cast<widgets::Dock*>(&widget)) {
+        const json& edges = config.at("edges");
+        for (std::size_t index = 0; index < edges.size(); ++index) {
+            if (!edges[index].is_string()) {
+                fail(widget_id,
+                     child_path(object_path, "edges") + "/" +
+                         std::to_string(index),
+                     "expected a dock edge string");
+            }
+            const std::string edge = edges[index].get<std::string>();
+            if (edge != "top" && edge != "bottom" && edge != "left" &&
+                edge != "right" && edge != "fill") {
+                fail(widget_id,
+                     child_path(object_path, "edges") + "/" +
+                         std::to_string(index),
+                     "expected top, bottom, left, right, or fill");
+            }
+            const layout::DockEdge value =
+                edge == "bottom" ? layout::DockEdge::Bottom
+                : edge == "left" ? layout::DockEdge::Left
+                : edge == "right" ? layout::DockEdge::Right
+                : edge == "fill" ? layout::DockEdge::Fill
+                                   : layout::DockEdge::Top;
+            dock->set_edge(index, value);
+        }
+        const json& extents = config.at("extents");
+        for (std::size_t index = 0; index < extents.size(); ++index) {
+            dock->set_extent(
+                index, config_length(extents[index], widget_id,
+                                     child_path(object_path, "extents") + "/" +
+                                         std::to_string(index)));
+        }
+        consumed.insert({"edges", "extents"});
+        return;
+    }
+    if (auto* overlay = dynamic_cast<widgets::Overlay*>(&widget)) {
+        const json& placements = config.at("placements");
+        for (std::size_t index = 0; index < placements.size(); ++index) {
+            const json& placement = placements[index];
+            const std::string path = child_path(object_path, "placements") +
+                                     "/" + std::to_string(index);
+            if (!placement.is_object()) {
+                fail(widget_id, path, "overlay placement must be an object");
+            }
+            overlay->set_placement(
+                index,
+                Point{required_int32(placement, "x", widget_id, path),
+                      required_int32(placement, "y", widget_id, path)},
+                Size{required_int32(placement, "width", widget_id, path),
+                     required_int32(placement, "height", widget_id, path)});
+        }
+        consumed.insert("placements");
+        return;
+    }
+    if (auto* scroll = dynamic_cast<widgets::ScrollView*>(&widget)) {
+        scroll->set_scroll_axes(
+            required_bool(config, "scroll_x", widget_id, object_path),
+            required_bool(config, "scroll_y", widget_id, object_path));
+        scroll->scroll_to(
+            required_int32(config, "offset_x", widget_id, object_path),
+            required_int32(config, "offset_y", widget_id, object_path));
+        consumed.insert({"scroll_x", "scroll_y", "offset_x", "offset_y"});
+    }
+}
+
+void apply_special_config(Widget& widget, const json& config,
+                          std::string_view type, std::string_view widget_id,
+                          std::string_view object_path,
+                          std::set<std::string>& consumed) {
+    apply_container_config(widget, config, widget_id, object_path, consumed);
+
+    if (auto* area = dynamic_cast<widgets::TextArea*>(&widget)) {
+        std::string error;
+        if (!area->set_highlights(
+                highlight_rules(config.at("highlight"), widget_id,
+                                child_path(object_path, "highlight")),
+                &error)) {
+            fail(widget_id, child_path(object_path, "highlight"), error);
+        }
+        consumed.insert("highlight");
+    }
+    if (auto* view = dynamic_cast<widgets::TextView*>(&widget)) {
+        std::string error;
+        if (!view->set_highlights(
+                highlight_rules(config.at("highlight"), widget_id,
+                                child_path(object_path, "highlight")),
+                &error)) {
+            fail(widget_id, child_path(object_path, "highlight"), error);
+        }
+        consumed.insert("highlight");
+    }
+    if (auto* table = dynamic_cast<widgets::Table*>(&widget)) {
+        const json& columns = config.at("columns");
+        if (!columns.empty()) {
+            std::vector<widgets::TableColumnSpec> values;
+            values.reserve(columns.size());
+            for (std::size_t index = 0; index < columns.size(); ++index) {
+                values.push_back(table_column(
+                    columns[index], widget_id,
+                    child_path(object_path, "columns") + "/" +
+                        std::to_string(index)));
+            }
+            table->set_columns(std::move(values));
+        }
+        const json& sort = config.at("sort");
+        if (!sort.empty() &&
+            !table->set_sort(table_sort(sort, widget_id,
+                                        child_path(object_path, "sort")),
+                             false)) {
+            fail(widget_id, child_path(object_path, "sort"),
+                 "table rejected the sort descriptors");
+        }
+        const auto filter = config.find("filter");
+        if (filter != config.end() && filter->is_object()) {
+            for (auto column = filter->begin(); column != filter->end();
+                 ++column) {
+                if (!column.value().is_string()) {
+                    fail(widget_id,
+                         child_path(child_path(object_path, "filter"),
+                                    column.key()),
+                         "column filter must be a string");
+                }
+                if (!table->set_column_filter(
+                        column.key(), column.value().get<std::string>())) {
+                    fail(widget_id,
+                         child_path(child_path(object_path, "filter"),
+                                    column.key()),
+                         "table rejected the column filter");
+                }
+            }
+            consumed.insert("filter");
+        }
+        consumed.insert({"columns", "sort"});
+        if (!config.at("renderers").empty()) {
+            fail(widget_id, child_path(object_path, "renderers"),
+                 "inline renderer declarations have no executable runtime "
+                 "form; use registered renderer names");
+        }
+        consumed.insert("renderers");
+    }
+
+    const auto reject_reference = [&](std::string_view member) {
+        if (config.contains(std::string(member))) {
+            fail(widget_id, child_path(object_path, member),
+                 "requires the application model/buffer graph constructor");
+        }
+    };
+    if (type == "text-area") {
+        reject_reference("buffer");
+    } else if (type == "text-view") {
+        reject_reference("buffer");
+        reject_reference("model");
+    } else if (type == "progress-bar") {
+        reject_reference("model");
+    } else if (type == "list-view") {
+        reject_reference("model");
+        reject_reference("items");
+        reject_reference("row_key");
+    } else if (type == "table") {
+        reject_reference("model");
+        reject_reference("row_key");
+    }
+}
+
+void apply_progress_properties(Widget& widget, const json& config,
+                               std::string_view widget_id,
+                               std::string_view object_path,
+                               std::set<std::string>& consumed) {
+    if (!config.contains("min") || !config.contains("max")) {
+        return;
+    }
+    PropertyBase* min_property = widget.properties().find("min");
+    PropertyBase* max_property = widget.properties().find("max");
+    if (min_property == nullptr || max_property == nullptr ||
+        widget.properties().find("value") == nullptr ||
+        widget.properties().find("clamp_policy") == nullptr) {
+        fail(widget_id, object_path,
+             "progress-bar factory does not expose the required live "
+             "properties");
+    }
+    const double desired_min = config.at("min").get<double>();
+    const double desired_max = config.at("max").get<double>();
+    const double current_min = min_property->value_json().get<double>();
+    const double current_max = max_property->value_json().get<double>();
+    const auto assign = [&](std::string_view name) {
+        try {
+            widget.properties().assign_config(name,
+                                              config.at(std::string(name)));
+            consumed.insert(std::string(name));
+        } catch (const std::exception& error) {
+            fail(widget_id, child_path(object_path, name), error.what());
+        }
+    };
+    if (desired_min > current_max) {
+        assign("max");
+        assign("min");
+    } else if (desired_max < current_min) {
+        assign("min");
+        assign("max");
+    } else {
+        assign("min");
+        assign("max");
+    }
+    assign("value");
+    assign("clamp_policy");
+}
+
+void apply_widget_config(Widget& widget, const json& config,
+                         std::string_view type, std::string_view widget_id,
+                         std::string_view object_path) {
+    if (!config.is_object()) {
+        fail(widget_id, object_path, "widget config must be an object");
+    }
+    std::set<std::string> consumed = {"children", "classes", "id", "slots",
+                                      "tags",     "type"};
+
+    if (config.contains("constraints")) {
+        if (!config.at("constraints").is_object() ||
+            !config.at("constraints").empty()) {
+            fail(widget_id, child_path(object_path, "constraints"),
+                 "non-empty declarative constraints have no specified live "
+                 "shape in avui.app/v1");
+        }
+        consumed.insert("constraints");
+    }
+    if (config.contains("style")) {
+        if (!config.at("style").is_object() ||
+            !config.at("style").empty()) {
+            fail(widget_id, child_path(object_path, "style"),
+                 "non-empty instance style has no specified live shape in "
+                 "avui.app/v1");
+        }
+        consumed.insert("style");
+    }
+    if (config.contains("theme")) {
+        fail(widget_id, child_path(object_path, "theme"),
+             "per-widget theme selection is not a live Widget contract");
+    }
+
+    apply_special_config(widget, config, type, widget_id, object_path,
+                         consumed);
+    if (type == "progress-bar") {
+        apply_progress_properties(widget, config, widget_id, object_path,
+                                  consumed);
+    }
+
+    for (auto member = config.begin(); member != config.end(); ++member) {
+        const std::string& name = member.key();
+        if (consumed.count(name) != 0 || name.rfind("x-", 0) == 0) {
+            continue;
+        }
+        if (widget.properties().find(name) == nullptr) {
+            fail(widget_id, child_path(object_path, name),
+                 "registered widget factory exposes no live config adapter");
+        }
+        try {
+            widget.properties().assign_config(name, member.value());
+        } catch (const std::exception& error) {
+            fail(widget_id, child_path(object_path, name), error.what());
+        }
+    }
+}
+
+std::vector<tags::TagAssignment>
+config_tags(const json& config, std::string_view widget_id,
+            std::string_view object_path) {
+    std::vector<tags::TagAssignment> result;
+    for (const std::string member : {"tags", "classes"}) {
+        const auto values = config.find(member);
+        if (values == config.end()) {
+            continue;
+        }
+        if (!values->is_array()) {
+            fail(widget_id, child_path(object_path, member),
+                 "expected an array");
+        }
+        for (std::size_t index = 0; index < values->size(); ++index) {
+            if (!(*values)[index].is_string()) {
+                fail(widget_id,
+                     child_path(object_path, member) + "/" +
+                         std::to_string(index),
+                     "expected a tag string");
+            }
+            try {
+                tags::Tag tag = tags::Tag::parse(
+                    (*values)[index].get<std::string>(),
+                    child_path(object_path, member) + "/" +
+                        std::to_string(index));
+                tags::validate_assignment(tag, tags::Provenance::Config);
+                const tags::TagAssignment assignment{
+                    std::move(tag), tags::Provenance::Config};
+                if (std::find(result.begin(), result.end(), assignment) ==
+                    result.end()) {
+                    result.push_back(assignment);
+                }
+            } catch (const std::exception& error) {
+                fail(widget_id,
+                     child_path(object_path, member) + "/" +
+                         std::to_string(index),
+                     error.what());
+            }
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+RuntimeConstructionError::RuntimeConstructionError(std::string widget_id,
+                                                   std::string object_path,
+                                                   std::string detail)
+    : std::runtime_error(
+          error_message(widget_id, object_path, std::move(detail))),
+      widget_id_(std::move(widget_id)), object_path_(std::move(object_path)) {}
+
+Widget* RuntimeWidgetForest::find(std::string_view id) const {
+    const auto found = widgets_.find(std::string(id));
+    return found == widgets_.end() ? nullptr : found->second;
+}
+
+RuntimeView* RuntimeWidgetForest::find_view(std::string_view id) {
+    const auto found = std::find_if(
+        views_.begin(), views_.end(), [id](const RuntimeView& view) {
+            return view.id == id;
+        });
+    return found == views_.end() ? nullptr : &*found;
+}
+
+const RuntimeView* RuntimeWidgetForest::find_view(std::string_view id) const {
+    const auto found = std::find_if(
+        views_.begin(), views_.end(), [id](const RuntimeView& view) {
+            return view.id == id;
+        });
+    return found == views_.end() ? nullptr : &*found;
+}
+
+RuntimeWidgetForest instantiate_widget_forest(
+    const ConstructionPlan& plan, const WidgetRegistry& registry) {
+    RuntimeWidgetForest result;
+    if (!plan.value.is_object()) {
+        fail({}, {}, "construction plan must be an object");
+    }
+    const auto views = plan.value.find("views");
+    const auto widgets = plan.value.find("widgets");
+    if (views == plan.value.end() || !views->is_array()) {
+        fail({}, "/views", "construction plan views must be an array");
+    }
+    if (widgets == plan.value.end() || !widgets->is_array()) {
+        fail({}, "/widgets", "construction plan widgets must be an array");
+    }
+
+    std::map<std::string, RuntimeView*> views_by_id;
+    std::map<std::string, std::vector<std::string>> expected_roots;
+    result.views_.reserve(views->size());
+    for (std::size_t index = 0; index < views->size(); ++index) {
+        const json& planned = (*views)[index];
+        const std::string path = "/views/" + std::to_string(index);
+        if (!planned.is_object()) {
+            fail({}, path, "planned view must be an object");
+        }
+        RuntimeView view;
+        view.id = required_string(planned, "id", {}, path);
+        const auto focus = planned.find("focus_entry");
+        if (focus != planned.end() && !focus->is_null()) {
+            if (!focus->is_string()) {
+                fail({}, child_path(path, "focus_entry"),
+                     "expected a string or null");
+            }
+            view.focus_entry = focus->get<std::string>();
+        }
+        const auto roots = planned.find("roots");
+        if (roots == planned.end() || !roots->is_array()) {
+            fail({}, child_path(path, "roots"),
+                 "planned view roots must be an array");
+        }
+        std::vector<std::string> root_ids;
+        root_ids.reserve(roots->size());
+        for (std::size_t root = 0; root < roots->size(); ++root) {
+            if (!(*roots)[root].is_string()) {
+                fail({}, child_path(path, "roots") + "/" +
+                             std::to_string(root),
+                     "planned root id must be a string");
+            }
+            root_ids.push_back((*roots)[root].get<std::string>());
+        }
+        result.views_.push_back(std::move(view));
+        RuntimeView& stored = result.views_.back();
+        if (!views_by_id.emplace(stored.id, &stored).second) {
+            fail({}, path, "duplicate planned view id '" + stored.id + "'");
+        }
+        expected_roots.emplace(stored.id, std::move(root_ids));
+    }
+
+    std::map<std::string, std::string> widget_views;
+    for (std::size_t index = 0; index < widgets->size(); ++index) {
+        const json& planned = (*widgets)[index];
+        const std::string plan_path = "/widgets/" + std::to_string(index);
+        if (!planned.is_object()) {
+            fail({}, plan_path, "planned widget must be an object");
+        }
+        const std::string id = required_string(planned, "id", {}, plan_path);
+        const std::string type =
+            required_string(planned, "type", id, plan_path);
+        const std::string view_id =
+            required_string(planned, "view", id, plan_path);
+        const std::string object_path = planned.value("object_path", plan_path);
+        const auto view = views_by_id.find(view_id);
+        if (view == views_by_id.end()) {
+            fail(id, object_path,
+                 "references unknown planned view '" + view_id + "'");
+        }
+        if (result.widgets_.count(id) != 0) {
+            fail(id, object_path, "duplicate widget id in construction plan");
+        }
+        const WidgetRegistration* registration = registry.lookup(type);
+        if (registration == nullptr) {
+            fail(id, object_path,
+                 "widget type '" + type + "' is not registered");
+        }
+        if (!registration->configured_factory) {
+            fail(id, object_path,
+                 "widget type '" + type +
+                     "' has no config-aware declarative factory");
+        }
+        const auto config_value = planned.find("config");
+        if (config_value == planned.end() || !config_value->is_object()) {
+            fail(id, child_path(object_path, "config"),
+                 "planned widget config must be an object");
+        }
+        WidgetConfig config;
+        config.id = id;
+        config.id_provenance = tags::Provenance::Config;
+        config.type_name = registration->type_name;
+        config.focusable = planned.value("focusable", false);
+        config.tags = config_tags(*config_value, id, object_path);
+        config.source_location = source_location(planned.value("source", json{}));
+
+        std::unique_ptr<Widget> widget;
+        try {
+            widget = registry.create(type, std::move(config));
+        } catch (const RuntimeConstructionError&) {
+            throw;
+        } catch (const std::exception& error) {
+            fail(id, object_path,
+                 "registered factory for '" + type + "' failed: " +
+                     error.what());
+        }
+        if (widget == nullptr) {
+            fail(id, object_path,
+                 "registered factory for '" + type + "' returned null");
+        }
+        if (widget->id() != id) {
+            fail(id, object_path,
+                 "registered factory did not preserve the validated widget "
+                 "id");
+        }
+        if (widget->type_name() != registration->type_name) {
+            fail(id, object_path,
+                 "registered factory produced type spelling '" +
+                     std::string(widget->type_name()) + "' instead of '" +
+                     registration->type_name + "'");
+        }
+        try {
+            apply_widget_config(*widget, *config_value, type, id, object_path);
+        } catch (const RuntimeConstructionError&) {
+            throw;
+        } catch (const std::exception& error) {
+            fail(id, object_path, error.what());
+        }
+
+        Widget* raw = widget.get();
+        const auto parent = planned.find("parent");
+        const std::string relation = planned.value("relation", "");
+        if (parent == planned.end() || parent->is_null()) {
+            if (relation.rfind("root-slot:", 0) == 0) {
+                fail(id, object_path,
+                     "named view-slot attachment requires a registered slot "
+                     "adapter; plain Widget roots cannot represent it");
+            }
+            const std::string expected =
+                "root:" + std::to_string(view->second->roots.size());
+            if (relation != expected) {
+                fail(id, object_path,
+                     "planned root relation must be '" + expected + "'");
+            }
+            view->second->roots.push_back(std::move(widget));
+        } else {
+            if (!parent->is_string()) {
+                fail(id, object_path, "planned parent must be a string or null");
+            }
+            const std::string parent_id = parent->get<std::string>();
+            Widget* parent_widget = result.find(parent_id);
+            if (parent_widget == nullptr) {
+                fail(id, object_path,
+                     "parent '" + parent_id +
+                         "' must precede its child in the construction plan");
+            }
+            if (widget_views.at(parent_id) != view_id) {
+                fail(id, object_path,
+                     "parent '" + parent_id + "' belongs to a different view");
+            }
+            if (relation.rfind("slot:", 0) == 0) {
+                fail(id, object_path,
+                     "named-slot attachment requires a registered slot "
+                     "adapter; plain Widget children cannot represent it");
+            }
+            const std::string expected =
+                "child:" + std::to_string(parent_widget->child_count());
+            if (relation != expected) {
+                fail(id, object_path,
+                     "planned child relation must be '" + expected + "'");
+            }
+            try {
+                parent_widget->add_child(std::move(widget));
+            } catch (const std::exception& error) {
+                fail(id, object_path,
+                     "cannot attach to parent '" + parent_id + "': " +
+                         error.what());
+            }
+        }
+        result.widgets_.emplace(id, raw);
+        widget_views.emplace(id, view_id);
+    }
+
+    for (const RuntimeView& view : result.views_) {
+        std::vector<std::string> actual_roots;
+        actual_roots.reserve(view.roots.size());
+        for (const auto& root : view.roots) {
+            actual_roots.emplace_back(root->id());
+        }
+        if (actual_roots != expected_roots.at(view.id)) {
+            fail({}, "/views",
+                 "constructed roots for view '" + view.id +
+                     "' do not match its planned roots");
+        }
+        if (view.focus_entry.has_value()) {
+            const auto target = widget_views.find(*view.focus_entry);
+            if (target == widget_views.end()) {
+                fail({}, "/views", "focus entry '" + *view.focus_entry +
+                                        "' does not name a constructed widget");
+            }
+            if (target->second != view.id) {
+                fail({}, "/views", "focus entry '" + *view.focus_entry +
+                                        "' belongs to a different view");
+            }
+        }
+    }
+    return result;
+}
+
+} // namespace avui::config

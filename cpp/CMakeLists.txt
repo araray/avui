@@ -50,6 +50,7 @@ add_library(avui_core
     src/config/validation.cpp
     src/config/security.cpp
     src/config/construction.cpp
+    src/config/runtime.cpp
     src/render/style.cpp
     src/render/canvas.cpp
     src/render/display_list.cpp

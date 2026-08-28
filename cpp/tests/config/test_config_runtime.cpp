@@ -1,0 +1,252 @@
+// Live ConstructionPlan -> Widget forest tests (AVUI-CFG-027/028).
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <string_view>
+
+#include <avui/config/runtime.hpp>
+#include <avui/widgets/builtins.hpp>
+#include <avui/widgets/containers.hpp>
+#include <avui/widgets/label.hpp>
+#include <avui/widgets/progress_bar.hpp>
+#include <avui/widgets/table.hpp>
+#include <avui/widgets/text_area.hpp>
+
+namespace avui::config::test {
+namespace {
+
+ConstructionPlan plan_from(std::string_view source) {
+    SourceResult parsed = parse_app_source(source, "runtime-test.yaml");
+    if (!parsed.document.has_value()) {
+        throw std::runtime_error("test source did not parse");
+    }
+    ConstructionResult built =
+        build_app_construction_plan(std::move(*parsed.document));
+    if (!built.ok()) {
+        throw std::runtime_error("test source did not produce a clean plan");
+    }
+    return std::move(*built.plan);
+}
+
+WidgetRegistry builtins() {
+    WidgetRegistry registry;
+    const RegistrationResult registered = widgets::register_builtin_widgets(registry);
+    if (!registered.ok) {
+        throw std::runtime_error(registered.diagnostic);
+    }
+    return registry;
+}
+
+bool has_config_tag(const Widget& widget, std::string_view text) {
+    return std::any_of(
+        widget.tag_assignments().begin(), widget.tag_assignments().end(),
+        [text](const tags::TagAssignment& assignment) {
+            return assignment.tag.text() == text &&
+                   assignment.provenance == tags::Provenance::Config;
+        });
+}
+
+TEST(ConfigRuntime, BuildsOwnedPreorderForestAndAppliesLiveProperties) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - type: stack
+        id: layout
+        axis: horizontal
+        gap: 2
+        cross_fill: false
+        tracks: [cells(8), "*"]
+        tags: [User.Panel]
+        classes: [metrics]
+        children:
+          - {type: label, id: status, text: Ready, align: right, selectable: true, x-note: retained}
+          - {type: button, id: apply, text: Apply, variant: primary}
+)");
+    WidgetRegistry registry = builtins();
+    RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
+
+    ASSERT_EQ(forest.views().size(), 1u);
+    ASSERT_EQ(forest.views()[0].roots.size(), 1u);
+    EXPECT_EQ(forest.widget_count(), 3u);
+    EXPECT_EQ(forest.views()[0].focus_entry, "status");
+
+    auto* layout = dynamic_cast<widgets::Stack*>(forest.find("layout"));
+    auto* status = dynamic_cast<widgets::Label*>(forest.find("status"));
+    ASSERT_NE(layout, nullptr);
+    ASSERT_NE(status, nullptr);
+    ASSERT_NE(forest.find("apply"), nullptr);
+    EXPECT_EQ(layout->axis(), layout::Axis::Horizontal);
+    EXPECT_EQ(layout->gap(), 2);
+    EXPECT_FALSE(layout->cross_fill());
+    EXPECT_EQ(layout->child_count(), 2u);
+    EXPECT_EQ(layout->child_widget(0), status);
+    EXPECT_EQ(status->parent_widget(), layout);
+    EXPECT_EQ(status->text_property().get(), "Ready");
+    EXPECT_EQ(status->properties().config_values().at("align"), "right");
+    EXPECT_TRUE(status->focusable());
+    EXPECT_TRUE(has_config_tag(*layout, "user.panel"));
+    EXPECT_TRUE(has_config_tag(*layout, "metrics"));
+    EXPECT_EQ(layout->id_provenance(), tags::Provenance::Config);
+    EXPECT_EQ(layout->source_location(), "runtime-test.yaml:7:9");
+}
+
+TEST(ConfigRuntime, ProgressAssignmentHandlesValidDisjointRangeAtomically) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - {type: progress-bar, id: progress, min: 200, max: 300, value: 250, clamp_policy: error}
+)");
+    WidgetRegistry registry = builtins();
+    RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
+    auto* progress =
+        dynamic_cast<widgets::ProgressBar*>(forest.find("progress"));
+    ASSERT_NE(progress, nullptr);
+    EXPECT_DOUBLE_EQ(progress->min_property().get(), 200.0);
+    EXPECT_DOUBLE_EQ(progress->max_property().get(), 300.0);
+    EXPECT_DOUBLE_EQ(progress->value_property().get(), 250.0);
+    EXPECT_EQ(progress->clamp_policy_property().get(), "error");
+}
+
+TEST(ConfigRuntime, AppliesExplicitHighlightTableAndScrollAdapters) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - type: text-area
+        id: editor
+        highlight:
+          - {name: warning, needle: WARN, case_sensitive: false}
+      - type: table
+        id: rows
+        columns:
+          - {key: name, header: Name, width: cells(12), min_width: 3}
+        sort:
+          - {column: name, direction: desc, nulls: first}
+      - {type: scroll-view, id: viewport, scroll_x: true, scroll_y: false, offset_x: 4, offset_y: 0}
+)");
+    WidgetRegistry registry = builtins();
+    RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
+
+    auto* editor = dynamic_cast<widgets::TextArea*>(forest.find("editor"));
+    auto* table = dynamic_cast<widgets::Table*>(forest.find("rows"));
+    auto* scroll =
+        dynamic_cast<widgets::ScrollView*>(forest.find("viewport"));
+    ASSERT_NE(editor, nullptr);
+    ASSERT_NE(table, nullptr);
+    ASSERT_NE(scroll, nullptr);
+    ASSERT_EQ(editor->highlights().size(), 1u);
+    EXPECT_EQ(editor->highlights()[0].name, "warning");
+    EXPECT_FALSE(editor->highlights()[0].case_sensitive);
+    ASSERT_EQ(table->columns().size(), 1u);
+    EXPECT_EQ(table->columns()[0].key, "name");
+    EXPECT_EQ(table->columns()[0].width, layout::Length::cells(12));
+    ASSERT_EQ(table->sorting().size(), 1u);
+    EXPECT_EQ(table->sorting()[0].direction,
+              widgets::TableSortDirection::Desc);
+    EXPECT_EQ(table->sorting()[0].nulls, widgets::TableNulls::First);
+    EXPECT_TRUE(scroll->scroll_x());
+    EXPECT_FALSE(scroll->scroll_y());
+}
+
+TEST(ConfigRuntime, RejectsEveryConfigMemberWithoutALiveAdapter) {
+    WidgetRegistry registry = builtins();
+    const ConstructionPlan style = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: label, id: title, style: {fg: red}}]}}
+)");
+    try {
+        (void)instantiate_widget_forest(style, registry);
+        FAIL() << "expected a runtime construction failure";
+    } catch (const RuntimeConstructionError& error) {
+        EXPECT_EQ(error.widget_id(), "title");
+        EXPECT_EQ(error.object_path(), "/views/main/children/0/style");
+    }
+
+    const ConstructionPlan model = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+models: {rows: {type: table, key: id}}
+views: {main: {children: [{type: table, id: table, model: model:rows}]}}
+)");
+    try {
+        (void)instantiate_widget_forest(model, registry);
+        FAIL() << "expected a runtime construction failure";
+    } catch (const RuntimeConstructionError& error) {
+        EXPECT_EQ(error.widget_id(), "table");
+        EXPECT_EQ(error.object_path(), "/views/main/children/0/model");
+    }
+}
+
+TEST(ConfigRuntime, RequiresAConfigAwareFactoryAndPreorderParent) {
+    WidgetRegistry registry;
+    WidgetRegistration legacy;
+    legacy.name = "legacy";
+    legacy.type_name = "Legacy";
+    legacy.origin = "test";
+    legacy.factory = [] {
+        WidgetConfig config;
+        config.id = "ignored";
+        return std::make_unique<Widget>(std::move(config));
+    };
+    ASSERT_TRUE(registry.add(std::move(legacy)).ok);
+
+    ConstructionPlan legacy_plan{{
+        {"views", {{{"id", "main"}, {"focus_entry", nullptr}}}},
+        {"widgets",
+         {{{"id", "value"},
+           {"type", "legacy"},
+           {"view", "main"},
+           {"parent", nullptr},
+           {"relation", "root:0"},
+           {"focusable", false},
+           {"config", {{"type", "legacy"}, {"id", "value"}}},
+           {"object_path", "/views/main/children/0"},
+           {"source", {{"file", "manual"}, {"line", 1}, {"column", 1}}}}}},
+    }};
+    EXPECT_THROW(instantiate_widget_forest(legacy_plan, registry),
+                 RuntimeConstructionError);
+
+    registry = builtins();
+    ConstructionPlan child_first{{
+        {"views", {{{"id", "main"}, {"focus_entry", nullptr}}}},
+        {"widgets",
+         {{{"id", "child"},
+           {"type", "label"},
+           {"view", "main"},
+           {"parent", "parent"},
+           {"relation", "child:0"},
+           {"focusable", false},
+           {"config", {{"type", "label"}, {"id", "child"}}},
+           {"object_path", "/child"},
+           {"source", nlohmann::json::object()}},
+          {{"id", "parent"},
+           {"type", "stack"},
+           {"view", "main"},
+           {"parent", nullptr},
+           {"relation", "root:0"},
+           {"focusable", false},
+           {"config",
+            {{"type", "stack"},
+             {"id", "parent"},
+             {"axis", "vertical"},
+             {"gap", 0},
+             {"cross_fill", true},
+             {"tracks", nlohmann::json::array()}}},
+           {"object_path", "/parent"},
+           {"source", nlohmann::json::object()}}}},
+    }};
+    EXPECT_THROW(instantiate_widget_forest(child_first, registry),
+                 RuntimeConstructionError);
+}
+
+} // namespace
+} // namespace avui::config::test

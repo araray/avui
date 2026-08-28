@@ -2695,6 +2695,43 @@ M3e-6 implementation decisions:
   error; it must never silently render widget defaults in place of validated
   configuration.
 
+### M4h-2 — Validated plan to live widget forests (COMPLETE, 905 C++ / 164 Python tests green; M4 ACTIVE)
+
+- Added the backend-neutral `config::instantiate_widget_forest` boundary.
+  It invokes only config-aware registered factories and turns the deterministic
+  flat stage-10 preorder into per-view owned root forests, preserving child and
+  root declaration order, parentage, configuration ID provenance, source
+  location, focus entry, and stable lookup by widget ID. It does not mount a
+  tree, start providers, or touch a terminal.
+- Every live widget is checked against the factory's validated ID and registered
+  type spelling. The builder verifies view/root metadata, preorder parent
+  availability, exact `root:N`/`child:N` relations, same-view parent/focus
+  ownership, and rejects unrepresentable named slots. Legacy zero-argument
+  factories are not declaratively accepted because they cannot promise to
+  preserve validated configuration.
+- Common `tags` and `classes` become normalized Config-provenance tag
+  assignments; `x-*` extension data is intentionally inert per AVUI-CFG-015.
+  All reactive fields assign through M4h-1. Explicit adapters cover Stack,
+  Dock, Overlay, and ScrollView policies; TextArea/TextView highlight rules;
+  and Table columns, sort descriptors, and string/per-column filters. Progress
+  ranges use dependency-safe assignment ordering so a valid range disjoint
+  from the constructor default cannot fail mid-application.
+- The live boundary never silently substitutes constructor defaults. A
+  non-empty open-shape `constraints`/instance `style`, per-widget `theme`,
+  inline renderer body, named slot without an adapter, model/buffer reference,
+  or any unknown/unexposed field raises `RuntimeConstructionError` carrying
+  the widget ID and exact object path. Model/buffer references are explicitly
+  reserved for the next application-graph constructor, which must instantiate
+  declarations before selecting injected widget constructors.
+- Five tests cover real nested forests and provenance, disjoint progress
+  ranges, highlights/table/container adapters, unsupported-field diagnostics,
+  config-aware factory enforcement, and malformed plan ordering. Final gate:
+  905/905 C++ + 164/164 Python green; warning-enabled build, core terminal-
+  dependency scan, and `git diff --check` are clean.
+- Next: construct the declared model graph and inject referenced models/buffers
+  into data widgets, then assemble/mount the selected view into the existing
+  `WidgetTree` + `RuntimeSession` host.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2731,7 +2768,8 @@ M3e-6 implementation decisions:
   bounded startup probes/cache and real PTY/VT-parser conformance; M4g-5
   completes the backend-neutral single-writer runtime session and real PTY
   runner path; M4h-1 adds the typed declarative property-assignment seam.
-  Next: declarative widget-forest/`run` construction plus C++ Windows tiering;
+  M4h-2 turns validated plans into strict owned widget forests. Next:
+  declarative model/binding graph and mounted `run` host plus C++ Windows tiering;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).
