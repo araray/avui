@@ -28,8 +28,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
+#include <list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -339,6 +339,8 @@ class SelectionModel final : public Model {
 // --- 5. tree ---
 class TreeModel final : public Model, public KeySource {
   public:
+    static constexpr std::size_t kMaxNodes = 1'000'000;
+
     // Node keys are extracted from the declared key field of each node
     // value (an object) — the same stable-key rule as the keyed list.
     TreeModel(std::string id, std::string node_key_field);
@@ -349,6 +351,13 @@ class TreeModel final : public Model, public KeySource {
     // missing/duplicate or the parent does not exist.
     bool add_node(nlohmann::json value, const nlohmann::json& parent,
                   std::string& error);
+    // Atomically appends a whole sibling batch beneath one parent. The
+    // parent must already exist, every child must have a distinct usable
+    // key, and the model bound must remain satisfied. A rejected batch does
+    // not mutate the tree; a successful batch emits one change notification.
+    bool add_children(const nlohmann::json& parent,
+                      std::vector<nlohmann::json> values,
+                      std::string& error);
     // Removes the node and its whole subtree; returns the removed count.
     std::size_t remove_node(const nlohmann::json& key);
     // Reparents a subtree; rejected (false) when it would create a cycle.
@@ -381,7 +390,11 @@ class TreeModel final : public Model, public KeySource {
                     const nlohmann::json& key) const;
 
     std::string node_key_field_;
-    std::deque<Node> nodes_; // stable storage; children link by key value
+    using NodeList = std::list<Node>;
+    using NodeIndex = std::map<nlohmann::json, NodeList::iterator>;
+
+    NodeList nodes_; // stable storage; insertion order is inspection order
+    NodeIndex index_; // stable key -> node; logarithmic lookup
     std::vector<nlohmann::json> roots_;
 };
 

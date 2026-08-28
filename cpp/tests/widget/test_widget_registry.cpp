@@ -15,6 +15,7 @@
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/list_view.hpp>
 #include <avui/widgets/table.hpp>
+#include <avui/widgets/tree_view.hpp>
 
 #include "test_widgets.hpp"
 
@@ -219,7 +220,7 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         "button",      "checkbox",     "dock",        "label",
         "list-view",   "overlay",      "progress-bar", "radio-group",
         "scroll-view", "stack",        "table",       "text-area",
-        "text-input",  "text-view",    "toggle",
+        "text-input",  "text-view",    "toggle",      "tree-view",
     };
     const std::map<std::string, std::string> expected_types = {
         {"button", "Button"},          {"checkbox", "Checkbox"},
@@ -230,6 +231,7 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         {"stack", "Stack"},            {"table", "Table"},
         {"text-area", "TextArea"},     {"text-input", "TextInput"},
         {"text-view", "TextView"},     {"toggle", "Toggle"},
+        {"tree-view", "TreeView"},
     };
     EXPECT_EQ(widgets::builtin_widget_names(), expected_names);
     EXPECT_EQ(registry.names(), expected_names);

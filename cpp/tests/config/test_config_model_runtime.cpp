@@ -10,6 +10,7 @@
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/list_view.hpp>
 #include <avui/widgets/table.hpp>
+#include <avui/widgets/tree_view.hpp>
 
 namespace avui::config::test {
 namespace {
@@ -157,7 +158,7 @@ views: {}
 TEST(ConfigModelRuntime, InjectsWholeCollectionModelsBeforeWidgetConstruction) {
     const ConstructionPlan plan = plan_from(R"(
 schema: avui.app/v1
-application: {name: Demo, id: com.example.demo, profile: core}
+application: {name: Demo, id: com.example.demo, profile: dashboard}
 models:
   items:
     type: keyed-list
@@ -170,11 +171,20 @@ models:
       - {key: id, name: Identifier, type: int}
       - {key: secret, type: string, hidden: true}
     values: [{id: 1, secret: hidden}]
+  nodes:
+    type: tree
+    node_key: slug
+    parent_key: parent
+    values:
+      - {slug: child, label: Child, parent: root}
+      - {slug: root, label: Root, parent: null}
 views:
   main:
     children:
       - {type: list-view, id: list, model: model:items, row_key: slug}
       - {type: table, id: table, model: model:rows, row_key: id}
+      - {type: tree-view, id: tree, nodes: model:nodes, node_key: slug, lazy: true, indent: 3, connectors: ascii}
+      - {type: tree-view, id: empty-tree, node_key: slug}
 )");
     VirtualClock clock;
     Application application("injected", clock);
@@ -187,15 +197,64 @@ views:
 
     auto* list = dynamic_cast<widgets::ListView*>(forest.find("list"));
     auto* table = dynamic_cast<widgets::Table*>(forest.find("table"));
+    auto* tree = dynamic_cast<widgets::TreeView*>(forest.find("tree"));
+    auto* empty_tree =
+        dynamic_cast<widgets::TreeView*>(forest.find("empty-tree"));
     ASSERT_NE(list, nullptr);
     ASSERT_NE(table, nullptr);
+    ASSERT_NE(tree, nullptr);
+    ASSERT_NE(empty_tree, nullptr);
     EXPECT_EQ(&list->model(), graph->find("items"));
     EXPECT_EQ(&table->model(), graph->find("rows"));
+    EXPECT_EQ(&tree->model(), graph->find("nodes"));
     EXPECT_EQ(list->model().size(), 1u);
     EXPECT_EQ(table->model().row_count(), 1u);
     ASSERT_EQ(table->columns().size(), 2u);
     EXPECT_EQ(table->columns()[0].header, "Identifier");
     EXPECT_TRUE(table->columns()[1].hidden);
+    EXPECT_EQ(tree->model().size(), 2u);
+    EXPECT_EQ(tree->model().node_key_field(), "slug");
+    EXPECT_TRUE(tree->lazy());
+    EXPECT_EQ(tree->indent(), 3);
+    EXPECT_EQ(tree->connectors(), "ascii");
+    EXPECT_EQ(empty_tree->model().node_key_field(), "slug");
+    EXPECT_EQ(empty_tree->model().size(), 0u);
+}
+
+TEST(ConfigModelRuntime, RejectsWrongTreeViewModelKindAndMismatchedKey) {
+    const auto reject = [](std::string_view source) {
+        const ConstructionPlan plan = plan_from(source);
+        VirtualClock clock;
+        Application application("invalid-tree-view", clock);
+        auto graph = instantiate_model_graph(plan, application);
+        WidgetRegistry registry = builtins();
+        EXPECT_THROW(instantiate_widget_forest(
+                         plan, registry,
+                         RuntimeWidgetServices{&graph->registry()}),
+                     RuntimeConstructionError);
+    };
+
+    reject(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+models:
+  items: {type: keyed-list, key: id, values: [{id: root}]}
+views:
+  main:
+    children: [{type: tree-view, id: tree, nodes: model:items}]
+)");
+    reject(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+models:
+  nodes:
+    type: tree
+    node_key: id
+    values: [{id: root}]
+views:
+  main:
+    children: [{type: tree-view, id: tree, nodes: model:nodes, node_key: slug}]
+)");
 }
 
 TEST(ConfigModelRuntime, RejectsInapplicableOrUnrepresentableDeclarations) {

@@ -104,6 +104,7 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.widget_types.count("label"));
     EXPECT_TRUE(catalog.widget_types.count("table"));
     EXPECT_TRUE(catalog.widget_types.count("checkbox"));
+    EXPECT_TRUE(catalog.widget_types.count("tree-view"));
     EXPECT_TRUE(catalog.provider_types.count("command-stream"));
     EXPECT_TRUE(catalog.provider_types.count("http"));
     EXPECT_TRUE(catalog.model_types.count("selection"));
@@ -111,11 +112,30 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.transform_types.count("clamp"));
     EXPECT_TRUE(catalog.command_names.count("table.sort"));
     EXPECT_TRUE(catalog.command_names.count("form.toggle"));
+    EXPECT_TRUE(catalog.command_names.count("tree.expand"));
     EXPECT_TRUE(catalog.child_container_types.count("stack"));
     EXPECT_FALSE(catalog.child_container_types.count("label"));
     ASSERT_TRUE(catalog.widget_config_schemas.count("label"));
     EXPECT_EQ(catalog.widget_config_schemas.at("label").at("$id"),
               "avui.widget/label.config/v1");
+}
+
+TEST(ConfigValidation, TreeViewUsesDashboardAndTrustedProfiles) {
+    const SourceResult core = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: tree-view, id: files}]}}
+)YAML");
+    EXPECT_EQ(diagnostic_count(core, "AVC-REGISTRY-PROFILE-DENIED"), 1u);
+
+    const SourceResult dashboard = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views: {main: {children: [{type: tree-view, id: files}]}}
+)YAML");
+    EXPECT_EQ(diagnostic_count(dashboard, "AVC-REGISTRY-PROFILE-DENIED"),
+              0u);
+    EXPECT_EQ(diagnostic_count(dashboard, "AVC-REGISTRY-TYPE"), 0u);
 }
 
 TEST(ConfigValidation, StagedFormControlsRequireFullCatalogProfile) {

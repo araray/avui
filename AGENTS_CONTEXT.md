@@ -118,6 +118,11 @@ semantic checked state, group-owned radio selection, converged keyboard/
 pointer commands, pre-commit bound-command rollback, distinct monochrome
 states, accessibility and persistence metadata, and C++/Python declarative
 catalog/profile parity (AVUI-WID-023; **M5 ACTIVE**).
+M5b-2 completes TreeView with an indexed bounded tree model, stable-key
+visible-node projection, expand/collapse and parent/child navigation, scoped
+lazy branch loading/error/retry, viewport-bounded rendering, accessibility,
+persistence declarations, and C++/Python declarative/runtime parity
+(AVUI-WID-022/028…031; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3969,6 +3974,59 @@ M3e-6 implementation decisions:
   terminal-dependency scans are clean. The isolated sanitizer and cross-
   compiler temporary directories were removed after verification.
 
+### M5b-2 — TreeView (COMPLETE, AVUI-WID-022/028…031; 1042 C++ / 174 Python tests green; M5 ACTIVE)
+
+- Added the backend-neutral `TreeView` built-in over `TreeModel`. Its
+  flattened visible-node projection is iterative and stable-keyed; cursor,
+  scroll anchor, multi-selection, and expanded state survive model changes by
+  key and prune removed keys. Up/Down/Page/Home/End plus platform-conventional
+  Left/Right parent/child behavior, Enter expansion, Space selection, wheel
+  scrolling, and pointer selection all converge through semantic `tree.*`
+  commands. Clicking a disclosure glyph toggles without moving the cursor.
+- Expand/collapse/selection and branch-failure events use the registered
+  `tree.node_expanded`, `tree.node_collapsed`, `tree.selection_changed`, and
+  `tree.branch_error` taxonomy. Expansion and selection have explicit
+  persistence-field declarations. Inspection exposes the `tree`/`treeitem`
+  accessibility hierarchy with level, expanded, sibling position/set size,
+  selection, cursor, and branch-state descriptions.
+- Lazy loading is an explicit application seam rather than a serialized
+  callable: with `lazy: true`, a node value carrying the bounded data hint
+  `has_children: true` enters branch-local Loading on first expansion and
+  emits `tree.node_expanded` with `loading: true`; the application then calls
+  `complete_branch_load(key, children, error)` or
+  `fail_branch_load(key, message)`. Completion accepts only a currently
+  loading branch and appends all children atomically; failure marks only that
+  branch with the Table 6.4 error marker and retry affordance. Right/expand on
+  an errored expanded branch starts a new request. Empty completion resolves
+  the hint to a leaf and removes meaningless expansion state. This concrete
+  hook shape is the local interpretation of the otherwise transport-agnostic
+  AVUI-WID-022 contract.
+- `TreeModel` now uses stable `std::list` storage plus a JSON-key index instead
+  of linear scans, performs subtree checks iteratively, enforces a 1,000,000-
+  node P-7 bound, and exposes atomic `add_children` with whole-batch
+  validation and one notification. This keeps visible projection practical
+  and avoids recursive stack failure on deep trees.
+- Painting is O(viewport rows): the full semantic projection is separate from
+  the five-row render/accessibility window used in the 100,001-visible-node
+  test. ASCII/light/heavy/double/rounded/dashed connector selection is
+  capability-gated through the theme glyph sets, with conservative ASCII when
+  no capability profile or requested set is available. Indentation is bounded
+  to 1…16 cells; labels and branch messages pass through bounded sanitization.
+- The built-in registry now has 16 typed factories and matching C++/Python
+  schema documents. `nodes`, `node_key`, `lazy`, `indent`, and `connectors`
+  have live construction adapters; referenced models must be `TreeModel` and
+  declared keys must match. An owned empty tree is available when only
+  `node_key` is declared. Per Table 8.6, `tree-view` is admitted by
+  `dashboard`, `agent-repl`, and `trusted`, while `core`, `restricted`, and
+  `embedded-minimal` remain unchanged.
+- Final verification is warning-clean: 1042/1042 C++ and 174/174 Python tests
+  pass; 15 focused tree/model/registry/config tests pass under ASan + UBSan
+  with leak detection; Ruff and strict mypy pass; all seven affected
+  production translation units compile as C++17 with the MinGW-w64 POSIX-
+  thread toolchain; generated-schema drift, diff, placeholder, and changed-
+  core terminal-dependency scans are clean. The isolated sanitizer and cross-
+  compiler temporary directories were removed after verification.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4048,9 +4106,11 @@ M3e-6 implementation decisions:
   (AVUI-TAG-019); M5a-8 completes shared selector-consumer parity and the
   implementable legacy-mapping audit (AVUI-TAG-024/025), while AVUI-TAG-026
   remains gated on files 10/13. M5b-1 completes Checkbox/RadioGroup/Toggle and
-  their declarative catalog/profile integration (AVUI-WID-023). Next: the
-  next independently implementable staged widget surface (TreeView is the
-  leading candidate); export/snapshot, filtered-inspector control, migration
+  their declarative catalog/profile integration (AVUI-WID-023); M5b-2
+  completes TreeView, its indexed model substrate, and declarative runtime
+  integration (AVUI-WID-022/028…031). Next: Select/Menu/CommandPalette over
+  the existing keyed-list, overlay, focus, and command-enable infrastructure
+  (AVUI-WID-024); export/snapshot, filtered-inspector control, migration
   fixtures, tag telemetry, the remaining staged widgets, config packages/
   lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

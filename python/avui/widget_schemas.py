@@ -332,5 +332,32 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
             True,
         ),
         "toggle": _boolean_form_schema("toggle"),
+        "tree-view": _widget_schema(
+            "tree-view",
+            {
+                "nodes": _nonempty_string(),
+                "node_key": _nonempty_string(),
+                "lazy": _bindable(_boolean(False)),
+                "indent": _bindable(
+                    _defaulted(
+                        {"type": "integer", "minimum": 1, "maximum": 16}, 2
+                    )
+                ),
+                "connectors": _bindable(
+                    _enum(
+                        [
+                            "auto",
+                            "ascii",
+                            "light",
+                            "heavy",
+                            "double",
+                            "rounded",
+                            "dashed",
+                        ],
+                        "auto",
+                    )
+                ),
+            },
+        ),
     }
     return MappingProxyType(schemas)

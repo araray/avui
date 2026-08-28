@@ -247,6 +247,42 @@ TEST(TreeModel, StructureOpsAndCycleGuard) {
     EXPECT_EQ(t.size(), 2u);
 }
 
+TEST(TreeModel, ChildBatchesAreAtomicIndexedAndSingleNotification) {
+    TreeModel tree("remote", "id");
+    std::string error;
+    ASSERT_TRUE(tree.add_node({{"id", "root"}}, nullptr, error));
+    std::uint64_t notifications = 0;
+    tree.subscribe([&](Model&) { ++notifications; });
+    const std::uint64_t before = tree.version();
+
+    EXPECT_FALSE(tree.add_children(
+        "root", {{{"id", "a"}}, {{"id", "a"}}}, error));
+    EXPECT_NE(error.find("duplicate"), std::string::npos);
+    EXPECT_EQ(tree.size(), 1u);
+    EXPECT_EQ(tree.version(), before);
+    EXPECT_EQ(notifications, 0u);
+
+    ASSERT_TRUE(tree.add_children(
+        "root", {{{"id", "a"}}, {{"id", "b"}}, {{"id", 3}}}, error))
+        << error;
+    EXPECT_EQ(tree.size(), 4u);
+    EXPECT_EQ(tree.children_of("root"),
+              (std::vector<json>{"a", "b", 3}));
+    EXPECT_TRUE(tree.contains(3));
+    EXPECT_EQ(tree.version(), before + 1);
+    EXPECT_EQ(notifications, 1u);
+
+    EXPECT_FALSE(tree.add_children("root", {{{"id", "b"}}}, error));
+    EXPECT_EQ(tree.size(), 4u);
+    EXPECT_EQ(tree.version(), before + 1);
+
+    std::vector<json> oversized(TreeModel::kMaxNodes);
+    EXPECT_FALSE(tree.add_children("root", std::move(oversized), error));
+    EXPECT_NE(error.find("bound"), std::string::npos);
+    EXPECT_EQ(tree.size(), 4u);
+    EXPECT_EQ(tree.version(), before + 1);
+}
+
 // --- table ---
 
 TableModel make_table(std::size_t capacity = RecordBuffer::kDefaultCapacity) {

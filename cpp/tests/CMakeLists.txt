@@ -79,6 +79,7 @@ add_executable(avui_tests
     widgets/test_text_view.cpp
     widgets/test_text_area.cpp
     widgets/test_list_view.cpp
+    widgets/test_tree_view.cpp
     widgets/test_table.cpp
     widgets/test_virtualization.cpp
     data/test_data_sample.cpp

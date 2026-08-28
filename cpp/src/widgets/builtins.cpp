@@ -13,6 +13,7 @@
 #include <avui/widgets/text_area.hpp>
 #include <avui/widgets/text_input.hpp>
 #include <avui/widgets/text_view.hpp>
+#include <avui/widgets/tree_view.hpp>
 
 namespace avui::widgets {
 namespace {
@@ -47,7 +48,7 @@ const std::vector<std::string>& builtin_widget_names() {
         "button",      "checkbox",     "dock",        "label",
         "list-view",   "overlay",      "progress-bar", "radio-group",
         "scroll-view", "stack",        "table",       "text-area",
-        "text-input",  "text-view",    "toggle",
+        "text-input",  "text-view",    "toggle",      "tree-view",
     };
     return names;
 }
@@ -82,6 +83,7 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
     registrations.push_back(registration<TextInput>("text-input", "TextInput"));
     registrations.push_back(registration<TextView>("text-view", "TextView"));
     registrations.push_back(registration<Toggle>("toggle", "Toggle"));
+    registrations.push_back(registration<TreeView>("tree-view", "TreeView"));
 
     for (WidgetRegistration& value : registrations) {
         const RegistrationResult result = registry.add(std::move(value));

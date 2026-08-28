@@ -51,7 +51,7 @@ def diagnostic(result: SourceResult, code: str) -> Diagnostic | None:
 
 def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     catalog = core_declarative_catalog()
-    assert {"checkbox", "label", "radio-group", "table", "toggle"} <= (
+    assert {"checkbox", "label", "radio-group", "table", "toggle", "tree-view"} <= (
         catalog.widget_types
     )
     assert {"command-stream", "http", "callable"} <= catalog.provider_types
@@ -64,6 +64,7 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "form.select_option",
         "form.toggle",
         "table.sort",
+        "tree.expand",
         "widget.activate",
     } <= catalog.command_names
     assert catalog.child_container_types == {
@@ -73,7 +74,7 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "stack",
     }
     assert "label" not in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 15
+    assert len(catalog.widget_config_schemas) == 16
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )

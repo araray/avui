@@ -675,6 +675,16 @@ DeclarativeCatalog core_declarative_catalog() {
                              "table.select_clear",
                              "table.select_toggle",
                              "table.sort",
+                             "tree.collapse",
+                             "tree.cursor_child",
+                             "tree.cursor_edge",
+                             "tree.cursor_move",
+                             "tree.cursor_page",
+                             "tree.cursor_parent",
+                             "tree.expand",
+                             "tree.select_clear",
+                             "tree.select_toggle",
+                             "tree.toggle",
                              "text.copy",
                              "text.cut",
                              "text.delete",
@@ -700,7 +710,7 @@ DeclarativeCatalog core_declarative_catalog() {
     catalog.focusable_widget_types = {
         "button",      "checkbox",  "list-view", "radio-group",
         "table",       "text-area", "text-input", "text-view",
-        "toggle"};
+        "toggle",      "tree-view"};
     return catalog;
 }
 

@@ -254,6 +254,23 @@ json list_view_schema() {
          {"item_renderer", bindable(defaulted(string_rule(), ""))}});
 }
 
+json tree_view_schema() {
+    return widget_schema(
+        "tree-view",
+        {{"nodes", model_reference()},
+         {"node_key", nonempty_string()},
+         {"lazy", bindable(boolean_rule(false))},
+         {"indent",
+          bindable(defaulted({{"type", "integer"},
+                              {"minimum", 1},
+                              {"maximum", 16}},
+                             2))},
+         {"connectors",
+          bindable(enum_rule({"auto", "ascii", "light", "heavy",
+                              "double", "rounded", "dashed"},
+                             "auto"))}});
+}
+
 json table_schema() {
     return widget_schema(
         "table",
@@ -350,6 +367,7 @@ const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
         {"text-input", text_input_schema()},
         {"text-view", text_view_schema()},
         {"toggle", boolean_form_schema("toggle")},
+        {"tree-view", tree_view_schema()},
     };
     return schemas;
 }

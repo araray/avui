@@ -13,6 +13,7 @@
 #include <avui/widgets/table.hpp>
 #include <avui/widgets/text_area.hpp>
 #include <avui/widgets/text_view.hpp>
+#include <avui/widgets/tree_view.hpp>
 
 namespace avui::config {
 namespace {
@@ -473,6 +474,17 @@ void apply_special_config(Widget& widget, const json& config,
             reject_reference("model");
             reject_reference("row_key");
         }
+    } else if (type == "tree-view") {
+        if (injected_model) {
+            for (const std::string member : {"nodes", "node_key"}) {
+                if (config.contains(member)) {
+                    consumed.insert(member);
+                }
+            }
+        } else {
+            reject_reference("nodes");
+            reject_reference("node_key");
+        }
     }
 }
 
@@ -736,6 +748,43 @@ std::unique_ptr<Widget> create_planned_widget(
         }
         injected_model = true;
         return std::make_unique<widgets::Table>(std::move(config), *table);
+    }
+    if (type == "tree-view" && config_value.contains("nodes")) {
+        if (registration.origin != "core" ||
+            registration.type_name != "TreeView") {
+            fail(widget_id, object_path,
+                 "overridden tree-view factory exposes no model-injection "
+                 "adapter");
+        }
+        data::Model& model = referenced_model(
+            config_value, "nodes", services.models, widget_id, object_path);
+        auto* tree = dynamic_cast<data::TreeModel*>(&model);
+        if (tree == nullptr) {
+            fail(widget_id, child_path(object_path, "nodes"),
+                 "tree-view requires a tree model");
+        }
+        if (config_value.contains("node_key")) {
+            const std::string key = required_string(
+                config_value, "node_key", widget_id, object_path);
+            if (key != tree->node_key_field()) {
+                fail(widget_id, child_path(object_path, "node_key"),
+                     "does not match the referenced model key '" +
+                         tree->node_key_field() + "'");
+            }
+        }
+        injected_model = true;
+        return std::make_unique<widgets::TreeView>(std::move(config), *tree);
+    }
+    if (type == "tree-view" && config_value.contains("node_key")) {
+        if (registration.origin != "core" ||
+            registration.type_name != "TreeView") {
+            fail(widget_id, object_path,
+                 "overridden tree-view factory exposes no node-key adapter");
+        }
+        injected_model = true;
+        return std::make_unique<widgets::TreeView>(
+            std::move(config), required_string(config_value, "node_key",
+                                               widget_id, object_path));
     }
     return registration.configured_factory(std::move(config));
 }

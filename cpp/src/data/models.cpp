@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
+#include <set>
 
 #include <avui/core/address.hpp>
 #include <avui/runtime/application.hpp>
@@ -710,36 +712,29 @@ TreeModel::TreeModel(std::string id, std::string node_key_field)
 }
 
 TreeModel::Node* TreeModel::find_node(const nlohmann::json& key) {
-    for (Node& n : nodes_) {
-        if (n.key == key) {
-            return &n;
-        }
-    }
-    return nullptr;
+    const auto found = index_.find(key);
+    return found == index_.end() ? nullptr : &*found->second;
 }
 
 const TreeModel::Node* TreeModel::find_node(const nlohmann::json& key) const {
-    for (const Node& n : nodes_) {
-        if (n.key == key) {
-            return &n;
-        }
-    }
-    return nullptr;
+    const auto found = index_.find(key);
+    return found == index_.end() ? nullptr : &*found->second;
 }
 
 bool TreeModel::in_subtree(const nlohmann::json& root,
                            const nlohmann::json& key) const {
-    const Node* node = find_node(root);
-    if (node == nullptr) {
-        return false;
-    }
-    if (node->key == key) {
-        return true;
-    }
-    for (const nlohmann::json& child : node->children) {
-        if (in_subtree(child, key)) {
+    std::vector<nlohmann::json> stack{root};
+    while (!stack.empty()) {
+        nlohmann::json current = std::move(stack.back());
+        stack.pop_back();
+        const Node* node = find_node(current);
+        if (node == nullptr) {
+            continue;
+        }
+        if (node->key == key) {
             return true;
         }
+        stack.insert(stack.end(), node->children.begin(), node->children.end());
     }
     return false;
 }
@@ -757,6 +752,10 @@ bool TreeModel::add_node(nlohmann::json value, const nlohmann::json& parent,
         error = "tree '" + id() + "': duplicate node key";
         return false;
     }
+    if (nodes_.size() >= kMaxNodes) {
+        error = "tree '" + id() + "': node bound reached";
+        return false;
+    }
     Node* parent_node = nullptr;
     if (!parent.is_null()) {
         parent_node = find_node(parent);
@@ -766,13 +765,55 @@ bool TreeModel::add_node(nlohmann::json value, const nlohmann::json& parent,
         }
     }
     nodes_.push_back(Node{key, parent, std::move(value), {}});
+    index_.emplace(key, std::prev(nodes_.end()));
     if (parent_node != nullptr) {
-        // nodes_ is a deque: push_back may not invalidate, but re-find to be
-        // safe against container changes.
-        find_node(parent)->children.push_back(key);
+        parent_node->children.push_back(key);
     } else {
         roots_.push_back(key);
     }
+    notify_change();
+    return true;
+}
+
+bool TreeModel::add_children(const nlohmann::json& parent,
+                             std::vector<nlohmann::json> values,
+                             std::string& error) {
+    Node* parent_node = find_node(parent);
+    if (parent_node == nullptr) {
+        error = "tree '" + id() + "': parent key not found";
+        return false;
+    }
+    if (values.size() > kMaxNodes - nodes_.size()) {
+        error = "tree '" + id() + "': node bound reached";
+        return false;
+    }
+    std::set<nlohmann::json> batch_keys;
+    for (const nlohmann::json& value : values) {
+        if (!value.is_object() || !value.contains(node_key_field_) ||
+            !usable_record_key(value[node_key_field_])) {
+            error = "tree '" + id() + "': child value lacks a usable '" +
+                    node_key_field_ + "' key";
+            return false;
+        }
+        const nlohmann::json& key = value[node_key_field_];
+        if (find_node(key) != nullptr || !batch_keys.insert(key).second) {
+            error = "tree '" + id() + "': duplicate child node key";
+            return false;
+        }
+    }
+    if (values.empty()) {
+        return true;
+    }
+    std::vector<nlohmann::json> keys;
+    keys.reserve(values.size());
+    for (nlohmann::json& value : values) {
+        nlohmann::json key = value[node_key_field_];
+        nodes_.push_back(Node{key, parent, std::move(value), {}});
+        index_.emplace(key, std::prev(nodes_.end()));
+        keys.push_back(std::move(key));
+    }
+    parent_node->children.insert(parent_node->children.end(), keys.begin(),
+                                 keys.end());
     notify_change();
     return true;
 }
@@ -803,13 +844,13 @@ std::size_t TreeModel::remove_node(const nlohmann::json& key) {
     } else if (Node* p = find_node(parent)) {
         detach(p->children);
     }
-    nodes_.erase(std::remove_if(nodes_.begin(), nodes_.end(),
-                                [&doomed](const Node& n) {
-                                    return std::find(doomed.begin(),
-                                                     doomed.end(),
-                                                     n.key) != doomed.end();
-                                }),
-                 nodes_.end());
+    for (const nlohmann::json& doomed_key : doomed) {
+        const auto found = index_.find(doomed_key);
+        if (found != index_.end()) {
+            nodes_.erase(found->second);
+            index_.erase(found);
+        }
+    }
     notify_change();
     return doomed.size();
 }

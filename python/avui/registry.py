@@ -67,6 +67,9 @@ _WIDGETS = (
         "text-view", focusable=True, config_schema=_SCHEMAS["text-view"]
     ),
     WidgetRegistration("toggle", focusable=True, config_schema=_SCHEMAS["toggle"]),
+    WidgetRegistration(
+        "tree-view", focusable=True, config_schema=_SCHEMAS["tree-view"]
+    ),
 )
 
 _PROVIDERS = tuple(
@@ -134,6 +137,16 @@ _COMMANDS = tuple(
         "table.select_clear",
         "table.select_toggle",
         "table.sort",
+        "tree.collapse",
+        "tree.cursor_child",
+        "tree.cursor_edge",
+        "tree.cursor_move",
+        "tree.cursor_page",
+        "tree.cursor_parent",
+        "tree.expand",
+        "tree.select_clear",
+        "tree.select_toggle",
+        "tree.toggle",
         "text.copy",
         "text.cut",
         "text.delete",
