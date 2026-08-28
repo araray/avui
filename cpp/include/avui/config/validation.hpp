@@ -26,6 +26,7 @@ struct DeclarativeCatalog {
     // Widget types that admit ordered children, and the exact named slots
     // admitted by any slot-based registered type (AVUI-CFG-008).
     std::set<std::string> child_container_types;
+    std::set<std::string> focusable_widget_types;
     std::map<std::string, std::set<std::string>> widget_slots;
 };
 
@@ -48,6 +49,25 @@ SourceResult validate_app_registry(SourceDocument document,
 // children/slot composition.
 SourceResult validate_app_references(SourceDocument document,
                                      RegistryValidationOptions options = {});
+
+struct SemanticValidationOptions {
+    DeclarativeCatalog catalog = core_declarative_catalog();
+    // Promote catalog entries whose default severity is `error-leaning`.
+    bool strict = false;
+    std::size_t max_diagnostics = 256;
+};
+
+// Stage 8: cross-node semantic invariants plus the generated closed lint
+// catalog. Suppressions come only from settings.lint.disable.
+SourceResult validate_app_semantics(SourceDocument document,
+                                    SemanticValidationOptions options = {});
+
+SourceResult load_semantically_validated_app(
+    const std::filesystem::path& root_path,
+    CompositionOptions composition_options = {},
+    StructuralValidationOptions structural_options = {},
+    RegistryValidationOptions registry_options = {},
+    SemanticValidationOptions semantic_options = {});
 
 // Shared stages 1-7 entry point. All stages remain off-terminal and inert.
 SourceResult

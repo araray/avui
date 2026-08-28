@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include <avui/data/exec.hpp>
 #include <avui/data/registry.hpp>
 #include <avui/data/transforms.hpp>
 #include <avui/widgets/builtins.hpp>
@@ -25,6 +26,11 @@ constexpr std::string_view kReferenceDanglingCode = "AVC-REFERENCE-DANGLING";
 constexpr std::string_view kReferenceDuplicateCode = "AVC-REFERENCE-DUPLICATE";
 constexpr std::string_view kReferenceChildrenCode = "AVC-REFERENCE-CHILDREN";
 constexpr std::string_view kReferenceSlotCode = "AVC-REFERENCE-SLOT";
+constexpr std::string_view kSemanticDuplicateCode = "AVC-SEMANTIC-DUPLICATE";
+constexpr std::string_view kSemanticExecutionCode = "AVC-SEMANTIC-EXECUTION";
+constexpr std::string_view kSemanticBindingCode = "AVC-SEMANTIC-BINDING";
+constexpr std::string_view kSemanticLintCode = "AVC-SEMANTIC-LINT";
+constexpr std::string_view kSemanticTreeCode = "AVC-SEMANTIC-TREE";
 constexpr std::string_view kDiagnosticLimitCode = "AVC-DIAGNOSTIC-LIMIT";
 
 std::string pointer_escape(std::string_view key) {
@@ -56,12 +62,13 @@ class DiagnosticSink {
 
     void add(std::string_view code, std::string message,
              const std::string& path,
-             std::optional<std::string> suggestion = std::nullopt) {
+             std::optional<std::string> suggestion = std::nullopt,
+             DiagnosticSeverity severity = DiagnosticSeverity::Error) {
         if (diagnostics_.size() < maximum_) {
             diagnostics_.push_back(Diagnostic{
-                std::string(code), DiagnosticSeverity::Error,
-                std::move(message), document_.location_for(path), path,
-                std::move(suggestion), document_.import_chain_for(path)});
+                std::string(code), severity, std::move(message),
+                document_.location_for(path), path, std::move(suggestion),
+                document_.import_chain_for(path)});
             return;
         }
         if (!limit_reported_) {
@@ -100,6 +107,27 @@ std::set<std::string> strings_at(const nlohmann::json& value) {
 
 bool contains(const std::set<std::string>& values, std::string_view value) {
     return values.find(std::string(value)) != values.end();
+}
+
+std::string string_value(const nlohmann::json& object, std::string_view key,
+                         std::string fallback = {}) {
+    if (!object.is_object()) {
+        return fallback;
+    }
+    const auto found = object.find(std::string(key));
+    return found != object.end() && found->is_string()
+               ? found->get<std::string>()
+               : fallback;
+}
+
+bool bool_value(const nlohmann::json& object, std::string_view key,
+                bool fallback = false) {
+    if (!object.is_object()) {
+        return fallback;
+    }
+    const auto found = object.find(std::string(key));
+    return found != object.end() && found->is_boolean() ? found->get<bool>()
+                                                        : fallback;
 }
 
 std::string choices(const std::set<std::string>& values) {
@@ -295,16 +323,24 @@ std::set<std::string> theme_names(const nlohmann::json& document,
     return result;
 }
 
-bool resolves(std::string_view body, const std::set<std::string>& symbols) {
+std::optional<std::string>
+resolved_symbol(std::string_view body, const std::set<std::string>& symbols) {
+    std::optional<std::string> best;
     for (const std::string& symbol : symbols) {
         if (body == symbol ||
             (body.size() > symbol.size() &&
              body.substr(0, symbol.size()) == symbol &&
              (body[symbol.size()] == '.' || body[symbol.size()] == '/'))) {
-            return true;
+            if (!best.has_value() || symbol.size() > best->size()) {
+                best = symbol;
+            }
         }
     }
-    return false;
+    return best;
+}
+
+bool resolves(std::string_view body, const std::set<std::string>& symbols) {
+    return resolved_symbol(body, symbols).has_value();
 }
 
 void validate_reference(
@@ -357,6 +393,223 @@ void validate_reference_array(
     for (std::size_t index = 0; index < value.size(); ++index) {
         validate_reference(value[index], index_path(path, index),
                            allowed_prefixes, symbols, sink);
+    }
+}
+
+std::optional<std::string>
+reference_symbol(const nlohmann::json& value, std::string_view prefix,
+                 const std::set<std::string>& symbols) {
+    if (!value.is_string()) {
+        return std::nullopt;
+    }
+    const std::string spelling = value.get<std::string>();
+    const std::string marker = std::string(prefix) + ":";
+    if (spelling.rfind(marker, 0) != 0) {
+        return std::nullopt;
+    }
+    return resolved_symbol(std::string_view(spelling).substr(marker.size()),
+                           symbols);
+}
+
+std::set<std::string> lint_suppressions(const nlohmann::json& document) {
+    std::set<std::string> result;
+    const auto settings = document.find("settings");
+    if (settings == document.end() || !settings->is_object()) {
+        return result;
+    }
+    const auto lint = settings->find("lint");
+    if (lint == settings->end() || !lint->is_object()) {
+        return result;
+    }
+    const auto disabled = lint->find("disable");
+    if (disabled == lint->end() || !disabled->is_array()) {
+        return result;
+    }
+    for (const auto& id : *disabled) {
+        if (id.is_string()) {
+            result.insert(id.get<std::string>());
+        }
+    }
+    return result;
+}
+
+const nlohmann::json* lint_definition(std::string_view id) {
+    const auto& lints = lint_catalog_document().at("lints");
+    for (const auto& lint : lints) {
+        if (lint.at("id").get<std::string>() == id) {
+            return &lint;
+        }
+    }
+    return nullptr;
+}
+
+std::string
+interpolate_message(std::string message,
+                    const std::map<std::string, std::string>& replacements) {
+    for (const auto& [name, value] : replacements) {
+        const std::string marker = "{" + name + "}";
+        std::size_t offset = 0;
+        while ((offset = message.find(marker, offset)) != std::string::npos) {
+            message.replace(offset, marker.size(), value);
+            offset += value.size();
+        }
+    }
+    return message;
+}
+
+void emit_lint(DiagnosticSink& sink, const std::set<std::string>& suppressed,
+               bool strict, std::string_view id, const std::string& path,
+               const std::map<std::string, std::string>& replacements) {
+    if (contains(suppressed, id)) {
+        return;
+    }
+    const nlohmann::json* definition = lint_definition(id);
+    if (definition == nullptr) {
+        return;
+    }
+    const std::string declared_severity =
+        definition->at("severity").get<std::string>();
+    DiagnosticSeverity severity = DiagnosticSeverity::Warning;
+    if (declared_severity == "info") {
+        severity = DiagnosticSeverity::Info;
+    } else if (declared_severity == "error-leaning" && strict) {
+        severity = DiagnosticSeverity::Error;
+    }
+    sink.add(id,
+             interpolate_message(definition->at("message").get<std::string>(),
+                                 replacements),
+             path, definition->at("remediation").get<std::string>(), severity);
+}
+
+bool overlapping_keymap_scope(const nlohmann::json& left,
+                              const nlohmann::json& right) {
+    const std::string left_when =
+        left.contains("when") && left.at("when").is_string()
+            ? left.at("when").get<std::string>()
+            : "";
+    const std::string right_when =
+        right.contains("when") && right.at("when").is_string()
+            ? right.at("when").get<std::string>()
+            : "";
+    if (left_when.empty() || right_when.empty() || left_when == right_when) {
+        return true;
+    }
+    const auto state_dimension = [](const std::string& predicate) {
+        static const std::map<std::string, std::string> dimensions = {
+            {"state:available", "availability"},
+            {"state:unavailable", "availability"},
+            {"state:enabled", "enablement"},
+            {"state:disabled", "enablement"},
+            {"state:visible", "visibility"},
+            {"state:hidden", "visibility"},
+            {"state:collapsed", "visibility"},
+        };
+        const auto found = dimensions.find(predicate);
+        return found == dimensions.end() ? std::string() : found->second;
+    };
+    const std::string left_dimension = state_dimension(left_when);
+    const std::string right_dimension = state_dimension(right_when);
+    // Two different values of one orthogonal state dimension cannot hold at
+    // once. All other distinct selectors are conservatively considered
+    // potentially overlapping; avoiding a warning requires a provable split.
+    return left_dimension.empty() || left_dimension != right_dimension;
+}
+
+bool tree_has_focusable(const nlohmann::json& widget,
+                        const DeclarativeCatalog& catalog) {
+    bool found = false;
+    walk_widgets(
+        widget, "",
+        [&found, &catalog](const nlohmann::json& node, const std::string&) {
+            const auto type = node.find("type");
+            if (type != node.end() && type->is_string() &&
+                contains(catalog.focusable_widget_types,
+                         type->get<std::string>())) {
+                found = true;
+            }
+        });
+    return found;
+}
+
+bool command_has_handler(const std::string& name,
+                         const nlohmann::json& commands,
+                         const DeclarativeCatalog& catalog,
+                         std::set<std::string>& visiting) {
+    if (contains(catalog.command_names, name)) {
+        return true;
+    }
+    if (!commands.is_object() || !commands.contains(name) ||
+        !commands.at(name).is_object() || !visiting.insert(name).second) {
+        return false;
+    }
+    const auto reference = commands.at(name).find("command");
+    if (reference == commands.at(name).end()) {
+        visiting.erase(name);
+        return false;
+    }
+    std::set<std::string> names;
+    for (auto command = commands.begin(); command != commands.end();
+         ++command) {
+        names.insert(command.key());
+    }
+    names.insert(catalog.command_names.begin(), catalog.command_names.end());
+    const std::optional<std::string> target =
+        reference_symbol(*reference, "command", names);
+    const bool result =
+        target.has_value() &&
+        command_has_handler(*target, commands, catalog, visiting);
+    visiting.erase(name);
+    return result;
+}
+
+std::string ascii_lower(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(), [](char byte) {
+        return byte >= 'A' && byte <= 'Z' ? static_cast<char>(byte + 32) : byte;
+    });
+    return value;
+}
+
+bool looks_sensitive_key(std::string_view key) {
+    const std::string lowered = ascii_lower(std::string(key));
+    for (const std::string_view marker :
+         {"password", "passwd", "token", "secret", "credential", "api_key",
+          "api-key", "authorization"}) {
+        if (lowered.find(marker) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void lint_inline_secrets(const nlohmann::json& value, const std::string& path,
+                         const std::set<std::string>& suppressed, bool strict,
+                         const std::set<std::string>& secret_paths,
+                         DiagnosticSink& sink) {
+    if (value.is_array()) {
+        for (std::size_t index = 0; index < value.size(); ++index) {
+            lint_inline_secrets(value[index], index_path(path, index),
+                                suppressed, strict, secret_paths, sink);
+        }
+        return;
+    }
+    if (!value.is_object()) {
+        return;
+    }
+    for (auto member = value.begin(); member != value.end(); ++member) {
+        if (member.key().rfind("x-", 0) == 0) {
+            continue;
+        }
+        const std::string member_path = child_path(path, member.key());
+        if (looks_sensitive_key(member.key()) && member->is_string() &&
+            !contains(secret_paths, member_path)) {
+            const std::string text = member->get<std::string>();
+            if (!text.empty() && text.rfind("${secret:", 0) != 0) {
+                emit_lint(sink, suppressed, strict, "AVL-SECRET-INLINE",
+                          member_path, {{"path", member_path}});
+            }
+        }
+        lint_inline_secrets(*member, member_path, suppressed, strict,
+                            secret_paths, sink);
     }
 }
 
@@ -421,6 +674,8 @@ DeclarativeCatalog core_declarative_catalog() {
                              "view.toggle_wrap",
                              "widget.activate"};
     catalog.child_container_types = {"dock", "overlay", "scroll-view", "stack"};
+    catalog.focusable_widget_types = {"button",    "list-view",  "table",
+                                      "text-area", "text-input", "text-view"};
     return catalog;
 }
 
@@ -675,6 +930,23 @@ SourceResult validate_app_references(SourceDocument document,
         }
     }
 
+    const auto views = document.value.find("views");
+    if (views != document.value.end() && views->is_object()) {
+        for (auto view = views->begin(); view != views->end(); ++view) {
+            if (!view->is_object()) {
+                continue;
+            }
+            const auto focus = view->find("focus");
+            if (focus != view->end() && focus->is_string() &&
+                !contains(symbols["widget"], focus->get<std::string>())) {
+                sink.add(kReferenceDanglingCode,
+                         "view focus target '" + focus->get<std::string>() +
+                             "' does not name a widget",
+                         child_path(child_path("/views", view.key()), "focus"));
+            }
+        }
+    }
+
     for_each_widget(document.value, [&sink, &options,
                                      &symbols](const nlohmann::json& widget,
                                                const std::string& path) {
@@ -725,6 +997,330 @@ SourceResult validate_app_references(SourceDocument document,
     return result;
 }
 
+SourceResult validate_app_semantics(SourceDocument document,
+                                    SemanticValidationOptions options) {
+    DiagnosticSink sink(document, options.max_diagnostics);
+    const std::set<std::string> suppressed = lint_suppressions(document.value);
+    for (const std::string& id : suppressed) {
+        if (lint_definition(id) == nullptr) {
+            sink.add(kSemanticLintCode,
+                     "lint suppression '" + id +
+                         "' is not present in avui.lints/v1",
+                     "/settings/lint/disable");
+        }
+    }
+    const std::set<std::string> provider_names =
+        declaration_names(document.value, "providers");
+    const std::set<std::string> model_names =
+        declaration_names(document.value, "models");
+    std::map<std::string, std::vector<std::size_t>> provider_bindings;
+    std::set<std::string> used_providers;
+
+    const auto providers = document.value.find("providers");
+    if (providers != document.value.end() && providers->is_object()) {
+        for (auto provider = providers->begin(); provider != providers->end();
+             ++provider) {
+            if (!provider->is_object()) {
+                continue;
+            }
+            const std::string path = child_path("/providers", provider.key());
+            const std::string type =
+                provider->contains("type") && provider->at("type").is_string()
+                    ? provider->at("type").get<std::string>()
+                    : "";
+            if (type == "command" || type == "command-stream") {
+                const bool shell = bool_value(*provider, "shell");
+                const bool argv = provider->contains("argv");
+                const bool cmd = provider->contains("cmd");
+                const bool command = provider->contains("command");
+                const std::size_t forms = static_cast<std::size_t>(argv) +
+                                          static_cast<std::size_t>(cmd) +
+                                          static_cast<std::size_t>(command);
+                const bool valid_form =
+                    shell ? (!argv && forms == 1 && (cmd || command))
+                          : (!command && forms == 1 && (argv || cmd));
+                if (!valid_form || (argv && provider->at("argv").is_array() &&
+                                    provider->at("argv").empty())) {
+                    sink.add(kSemanticExecutionCode,
+                             shell ? "shell command provider requires exactly "
+                                     "one cmd/command string and no argv"
+                                   : "command provider requires exactly one "
+                                     "non-empty argv or cmd form",
+                             path);
+                }
+                if (!shell && cmd && provider->at("cmd").is_string()) {
+                    std::vector<std::string> tokens;
+                    data::TokenizeError error;
+                    if (!data::shlex_split(
+                            provider->at("cmd").get<std::string>(), tokens,
+                            error)) {
+                        sink.add(kSemanticExecutionCode,
+                                 "cmd tokenization failed at byte " +
+                                     std::to_string(error.position) + ": " +
+                                     error.message,
+                                 child_path(path, "cmd"));
+                    }
+                }
+                if (shell) {
+                    emit_lint(sink, suppressed, options.strict,
+                              "AVL-COMMAND-SHELL", child_path(path, "shell"),
+                              {{"name", provider.key()}});
+                }
+            }
+            if (string_value(*provider, "overlap") == "parallel" &&
+                !provider->contains("max_parallel")) {
+                sink.add(kSemanticExecutionCode,
+                         "overlap: parallel requires max_parallel", path,
+                         "add a positive max_parallel bound");
+            }
+            if (type == "combined") {
+                const auto sources = provider->find("sources");
+                if (sources == provider->end() || !sources->is_array() ||
+                    sources->size() < 2) {
+                    sink.add(kSemanticExecutionCode,
+                             "combined provider requires at least two sources",
+                             child_path(path, "sources"));
+                } else {
+                    for (const auto& source : *sources) {
+                        const auto symbol = reference_symbol(source, "provider",
+                                                             provider_names);
+                        if (symbol.has_value()) {
+                            used_providers.insert(*symbol);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    const auto bindings = document.value.find("bindings");
+    const auto models = document.value.find("models");
+    std::set<std::string> binding_ids;
+    if (bindings != document.value.end() && bindings->is_array()) {
+        for (std::size_t index = 0; index < bindings->size(); ++index) {
+            const auto& binding = (*bindings)[index];
+            if (!binding.is_object()) {
+                continue;
+            }
+            const std::string path = index_path("/bindings", index);
+            if (const auto id = binding.find("id");
+                id != binding.end() && id->is_string() &&
+                !binding_ids.insert(id->get<std::string>()).second) {
+                sink.add(kSemanticDuplicateCode,
+                         "duplicate binding id '" + id->get<std::string>() +
+                             "'",
+                         child_path(path, "id"));
+            }
+            if (const auto source = binding.find("source");
+                source != binding.end()) {
+                const auto symbol =
+                    reference_symbol(*source, "provider", provider_names);
+                if (symbol.has_value()) {
+                    used_providers.insert(*symbol);
+                    provider_bindings[*symbol].push_back(index);
+                }
+            }
+            const std::string on_null =
+                string_value(binding, "on_null", "skip");
+            const std::string on_error =
+                string_value(binding, "on_error", "keep-last-good");
+            if ((on_null == "fallback" || on_error == "assign-fallback") &&
+                !binding.contains("fallback")) {
+                sink.add(kSemanticBindingCode,
+                         "fallback policy requires a fallback value", path,
+                         "add fallback or choose a different policy");
+            }
+            if (const auto update = binding.find("update");
+                update != binding.end() && update->is_object()) {
+                const std::string mode = string_value(*update, "mode");
+                if (mode == "sample-every-N" && !update->contains("n")) {
+                    sink.add(kSemanticBindingCode,
+                             "sample-every-N update mode requires n",
+                             child_path(path, "update"));
+                }
+                if (mode == "window" && !update->contains("window")) {
+                    sink.add(kSemanticBindingCode,
+                             "window update mode requires window",
+                             child_path(path, "update"));
+                }
+            }
+            if (string_value(binding, "merge", "replace") == "upsert") {
+                const auto target = binding.find("target");
+                const auto symbol =
+                    target == binding.end()
+                        ? std::optional<std::string>{}
+                        : reference_symbol(*target, "model", model_names);
+                bool keyed = false;
+                if (symbol.has_value() && models != document.value.end() &&
+                    models->is_object()) {
+                    const auto model = models->find(*symbol);
+                    keyed = model != models->end() && model->is_object() &&
+                            model->contains("key") &&
+                            model->at("key").is_string() &&
+                            !model->at("key").get<std::string>().empty();
+                }
+                if (!keyed) {
+                    sink.add(kSemanticBindingCode,
+                             "upsert binding target requires a model with a "
+                             "declared key",
+                             child_path(path, "merge"));
+                }
+            }
+        }
+    }
+
+    if (providers != document.value.end() && providers->is_object()) {
+        for (auto provider = providers->begin(); provider != providers->end();
+             ++provider) {
+            const std::string path = child_path("/providers", provider.key());
+            if (!contains(used_providers, provider.key())) {
+                emit_lint(sink, suppressed, options.strict,
+                          "AVL-PROVIDER-UNUSED", path,
+                          {{"name", provider.key()}});
+                continue;
+            }
+            bool binding_has_stale = false;
+            for (const std::size_t index : provider_bindings[provider.key()]) {
+                binding_has_stale = binding_has_stale ||
+                                    (*bindings)[index].contains("stale_after");
+            }
+            if (provider->is_object() && !provider->contains("stale_after") &&
+                !binding_has_stale) {
+                emit_lint(sink, suppressed, options.strict,
+                          "AVL-PROVIDER-NO-STALE-POLICY", path,
+                          {{"name", provider.key()}});
+            }
+        }
+    }
+
+    const auto keymaps = document.value.find("keymaps");
+    if (keymaps != document.value.end() && keymaps->is_array()) {
+        for (std::size_t right = 0; right < keymaps->size(); ++right) {
+            if (!(*keymaps)[right].is_object() ||
+                !(*keymaps)[right].contains("key") ||
+                !(*keymaps)[right].at("key").is_string()) {
+                continue;
+            }
+            for (std::size_t left = 0; left < right; ++left) {
+                if (!(*keymaps)[left].is_object() ||
+                    string_value((*keymaps)[left], "key") !=
+                        (*keymaps)[right].at("key").get<std::string>() ||
+                    !overlapping_keymap_scope((*keymaps)[left],
+                                              (*keymaps)[right])) {
+                    continue;
+                }
+                emit_lint(
+                    sink, suppressed, options.strict, "AVL-HOTKEY-DUPLICATE",
+                    child_path(index_path("/keymaps", right), "key"),
+                    {{"chord", (*keymaps)[right].at("key").get<std::string>()},
+                     {"a", string_value((*keymaps)[left], "command")},
+                     {"b", string_value((*keymaps)[right], "command")}});
+                break;
+            }
+        }
+    }
+
+    const auto commands = document.value.find("commands");
+    if (commands != document.value.end() && commands->is_object()) {
+        for (auto command = commands->begin(); command != commands->end();
+             ++command) {
+            std::set<std::string> visiting;
+            if (!command_has_handler(command.key(), *commands, options.catalog,
+                                     visiting)) {
+                emit_lint(sink, suppressed, options.strict,
+                          "AVL-COMMAND-NO-HANDLER",
+                          child_path("/commands", command.key()),
+                          {{"name", command.key()}});
+            }
+        }
+    }
+
+    const auto views = document.value.find("views");
+    if (views != document.value.end() && views->is_object()) {
+        for (auto view = views->begin(); view != views->end(); ++view) {
+            if (!view->is_object()) {
+                continue;
+            }
+            const std::string path = child_path("/views", view.key());
+            if (view->contains("children") && view->contains("slots")) {
+                sink.add(kSemanticTreeCode,
+                         "view must compose its root by children or slots, not "
+                         "both",
+                         path);
+            }
+            bool focusable = view->contains("focus");
+            const auto test_roots = [&focusable, &options](const auto& roots) {
+                if (roots.is_array()) {
+                    for (const auto& root : roots) {
+                        focusable = focusable ||
+                                    tree_has_focusable(root, options.catalog);
+                    }
+                } else if (roots.is_object()) {
+                    for (const auto& root : roots) {
+                        focusable = focusable ||
+                                    tree_has_focusable(root, options.catalog);
+                    }
+                }
+            };
+            if (view->contains("children")) {
+                test_roots(view->at("children"));
+            }
+            if (view->contains("slots")) {
+                test_roots(view->at("slots"));
+            }
+            if (!focusable) {
+                emit_lint(sink, suppressed, options.strict, "AVL-FOCUS-NONE",
+                          path, {{"view", view.key()}});
+            }
+        }
+    }
+
+    if (models != document.value.end() && models->is_object()) {
+        for_each_widget(
+            document.value,
+            [&sink, &suppressed, &options, &model_names,
+             &models](const nlohmann::json& widget, const std::string& path) {
+                if (string_value(widget, "type") != "table" ||
+                    !widget.contains("model")) {
+                    return;
+                }
+                const auto symbol =
+                    reference_symbol(widget.at("model"), "model", model_names);
+                if (!symbol.has_value()) {
+                    return;
+                }
+                const auto model = models->find(*symbol);
+                if (model != models->end() && model->is_object() &&
+                    !model->contains("key")) {
+                    emit_lint(sink, suppressed, options.strict,
+                              "AVL-TABLE-NO-KEY", child_path(path, "model"),
+                              {{"id", string_value(widget, "id")}});
+                }
+            });
+    }
+
+    for_each_widget(document.value, [&sink](const nlohmann::json& widget,
+                                            const std::string& path) {
+        if (string_value(widget, "type") != "scroll-view") {
+            return;
+        }
+        const auto children = widget.find("children");
+        if (children != widget.end() && children->is_array() &&
+            children->size() > 1) {
+            sink.add(kSemanticTreeCode, "scroll-view accepts at most one child",
+                     child_path(path, "children"));
+        }
+    });
+
+    lint_inline_secrets(document.value, "", suppressed, options.strict,
+                        document.secret_paths, sink);
+
+    SourceResult result;
+    result.document = std::move(document);
+    result.diagnostics = sink.take();
+    return result;
+}
+
 SourceResult load_resolved_app(const std::filesystem::path& root_path,
                                CompositionOptions composition_options,
                                StructuralValidationOptions structural_options,
@@ -749,6 +1345,28 @@ SourceResult load_resolved_app(const std::filesystem::path& root_path,
         result.diagnostics.end(),
         std::make_move_iterator(references.diagnostics.begin()),
         std::make_move_iterator(references.diagnostics.end()));
+    return result;
+}
+
+SourceResult
+load_semantically_validated_app(const std::filesystem::path& root_path,
+                                CompositionOptions composition_options,
+                                StructuralValidationOptions structural_options,
+                                RegistryValidationOptions registry_options,
+                                SemanticValidationOptions semantic_options) {
+    SourceResult result = load_resolved_app(
+        root_path, std::move(composition_options),
+        std::move(structural_options), std::move(registry_options));
+    if (!result.document.has_value()) {
+        return result;
+    }
+    SourceResult semantics = validate_app_semantics(
+        std::move(*result.document), std::move(semantic_options));
+    result.document = std::move(semantics.document);
+    result.diagnostics.insert(
+        result.diagnostics.end(),
+        std::make_move_iterator(semantics.diagnostics.begin()),
+        std::make_move_iterator(semantics.diagnostics.end()));
     return result;
 }
 

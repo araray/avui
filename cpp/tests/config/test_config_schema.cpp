@@ -113,6 +113,18 @@ TEST(ConfigSchema, EmbeddedProfilesExactlyMatchPublishedGeneratedFile) {
     EXPECT_EQ(profile_matrix_document()["profiles"].size(), 6u);
 }
 
+TEST(ConfigSchema, EmbeddedLintsExactlyMatchPublishedGeneratedFile) {
+    const std::filesystem::path path =
+        std::filesystem::path(AVUI_SCHEMA_DATA_DIR) / "avui.lints.v1.json";
+    std::ifstream stream(path, std::ios::binary);
+    ASSERT_TRUE(stream.good());
+    const std::string published{std::istreambuf_iterator<char>(stream),
+                                std::istreambuf_iterator<char>()};
+    EXPECT_EQ(lint_catalog_json(), published);
+    EXPECT_EQ(lint_catalog_document()["schema"], "avui.lints/v1");
+    EXPECT_EQ(lint_catalog_document()["lints"].size(), 9u);
+}
+
 TEST(ConfigSchema, WorkedModelPassesTheGeneratedStructuralSchema) {
     const SourceResult result = structurally_validate(R"(
 schema: avui.app/v1

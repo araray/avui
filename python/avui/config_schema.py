@@ -22,3 +22,11 @@ def profile_matrix() -> dict[str, Any]:
 
     resource = files("avui.schemas").joinpath("avui.profiles.v1.json")
     return json.loads(resource.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def lint_catalog() -> dict[str, Any]:
+    """Return the generated closed ``avui.lints/v1`` catalog."""
+
+    resource = files("avui.schemas").joinpath("avui.lints.v1.json")
+    return json.loads(resource.read_text(encoding="utf-8"))

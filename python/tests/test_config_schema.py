@@ -9,7 +9,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from avui.config_schema import app_schema, profile_matrix
+from avui.config_schema import app_schema, lint_catalog, profile_matrix
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -61,3 +61,29 @@ def test_python_publishes_the_same_closed_profile_matrix() -> None:
             assert parent not in seen
             seen.add(parent)
             parent = profiles[parent].get("extends")
+
+
+def test_python_publishes_the_same_closed_lint_catalog() -> None:
+    published = json.loads(
+        (ROOT / "schemas/avui.lints.v1.json").read_text(encoding="utf-8")
+    )
+    assert lint_catalog() == published
+    assert published["schema"] == "avui.lints/v1"
+    ids = [entry["id"] for entry in published["lints"]]
+    assert len(ids) == len(set(ids)) == 9
+    assert set(ids) == {
+        "AVL-PROVIDER-UNUSED",
+        "AVL-WIDGET-UNREACHABLE",
+        "AVL-HOTKEY-DUPLICATE",
+        "AVL-FOCUS-NONE",
+        "AVL-COMMAND-NO-HANDLER",
+        "AVL-PROVIDER-NO-STALE-POLICY",
+        "AVL-COMMAND-SHELL",
+        "AVL-TABLE-NO-KEY",
+        "AVL-SECRET-INLINE",
+    }
+    assert {entry["severity"] for entry in published["lints"]} <= {
+        "info",
+        "warning",
+        "error-leaning",
+    }

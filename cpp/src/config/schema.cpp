@@ -442,6 +442,16 @@ const nlohmann::json& profile_matrix_document() {
     return profiles;
 }
 
+std::string_view lint_catalog_json() noexcept {
+    return generated::kLintCatalogJson;
+}
+
+const nlohmann::json& lint_catalog_document() {
+    static const nlohmann::json lints =
+        nlohmann::json::parse(generated::kLintCatalogJson);
+    return lints;
+}
+
 SourceResult validate_app_structure(SourceDocument document,
                                     StructuralValidationOptions options) {
     SourceResult result;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the shared avui.app/v1 structural JSON Schema.
+"""Generate the shared AVUI declarative schema, profiles, and lint catalog.
 
 The Python data model in this file is the single source for the published
 artifact consumed by AVUI/C++ and AVUI/Python (AVUI-CFG-003/006).  Keep model
@@ -22,6 +22,10 @@ APP_OUTPUTS = (
 PROFILE_OUTPUTS = (
     ROOT / "schemas" / "avui.profiles.v1.json",
     ROOT / "python" / "avui" / "schemas" / "avui.profiles.v1.json",
+)
+LINT_OUTPUTS = (
+    ROOT / "schemas" / "avui.lints.v1.json",
+    ROOT / "python" / "avui" / "schemas" / "avui.lints.v1.json",
 )
 
 Json = dict[str, Any]
@@ -603,6 +607,82 @@ def generated_profiles() -> Json:
     }
 
 
+def generated_lints() -> Json:
+    """Return the closed normative AVUI-CFG-031 lint catalog."""
+
+    return {
+        "schema": "avui.lints/v1",
+        "lints": [
+            {
+                "id": "AVL-PROVIDER-UNUSED",
+                "severity": "warning",
+                "message": "provider '{name}' is declared but no binding references it",
+                "remediation": "bind it, or remove the declaration",
+            },
+            {
+                "id": "AVL-WIDGET-UNREACHABLE",
+                "severity": "warning",
+                "message": "widget '{id}' is not reachable from any view root",
+                "remediation": "attach it to a container/slot or remove it",
+            },
+            {
+                "id": "AVL-HOTKEY-DUPLICATE",
+                "severity": "error-leaning",
+                "message": (
+                    "key '{chord}' is bound by both '{a}' and '{b}' in overlapping scope"
+                ),
+                "remediation": "rebind one, or narrow its 'when' selector",
+            },
+            {
+                "id": "AVL-FOCUS-NONE",
+                "severity": "error-leaning",
+                "message": "view '{view}' contains no focusable widget",
+                "remediation": "add a focusable widget or set an explicit focus target",
+            },
+            {
+                "id": "AVL-COMMAND-NO-HANDLER",
+                "severity": "warning",
+                "message": "command '{name}' is declared but no registered handler exists",
+                "remediation": "register a handler or reference a registered command:",
+            },
+            {
+                "id": "AVL-PROVIDER-NO-STALE-POLICY",
+                "severity": "info",
+                "message": (
+                    "provider '{name}' has no stale_after policy; bound widgets cannot "
+                    "show staleness"
+                ),
+                "remediation": "set stale_after per [file 06]",
+            },
+            {
+                "id": "AVL-COMMAND-SHELL",
+                "severity": "warning",
+                "message": (
+                    "command source '{name}' declares shell: true; document is an "
+                    "executable artifact"
+                ),
+                "remediation": "prefer argv form; see AVUI-CFG-001/002",
+            },
+            {
+                "id": "AVL-TABLE-NO-KEY",
+                "severity": "warning",
+                "message": "table '{id}' binds a model without a stable row key",
+                "remediation": (
+                    "declare key: on the model to preserve selection across updates"
+                ),
+            },
+            {
+                "id": "AVL-SECRET-INLINE",
+                "severity": "warning",
+                "message": "'{path}' looks like an inline credential",
+                "remediation": (
+                    "replace with a ${secret:provider/path} reference"
+                ),
+            },
+        ],
+    }
+
+
 def encoded(document: Json) -> str:
     return json.dumps(document, indent=2, sort_keys=True) + "\n"
 
@@ -615,7 +695,7 @@ def main() -> int:
     parser.add_argument("--stdout", action="store_true", help="write artifact to stdout")
     parser.add_argument(
         "--kind",
-        choices=("app", "profiles"),
+        choices=("app", "profiles", "lints"),
         default="app",
         help="artifact selected by --stdout (all artifacts are generated/checked)",
     )
@@ -623,9 +703,11 @@ def main() -> int:
     artifacts = (
         (APP_OUTPUTS, encoded(generated_schema())),
         (PROFILE_OUTPUTS, encoded(generated_profiles())),
+        (LINT_OUTPUTS, encoded(generated_lints())),
     )
     if args.stdout:
-        print(artifacts[0 if args.kind == "app" else 1][1], end="")
+        selected = {"app": 0, "profiles": 1, "lints": 2}[args.kind]
+        print(artifacts[selected][1], end="")
         return 0
     stale: list[Path] = []
     for outputs, artifact in artifacts:

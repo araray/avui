@@ -7,6 +7,7 @@ add_executable(avui_tests
     config/test_config_composition.cpp
     config/test_config_schema.cpp
     config/test_config_validation.cpp
+    config/test_config_semantic.cpp
     test_queue.cpp
     test_scope.cpp
     test_scheduler.cpp

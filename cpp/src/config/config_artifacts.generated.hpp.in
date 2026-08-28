@@ -11,4 +11,7 @@ inline constexpr std::string_view kAppSchemaJson =
 inline constexpr std::string_view kProfileMatrixJson =
     R"AVUI_PROFILES(@AVUI_PROFILE_MATRIX_JSON@)AVUI_PROFILES";
 
+inline constexpr std::string_view kLintCatalogJson =
+    R"AVUI_LINTS(@AVUI_LINT_CATALOG_JSON@)AVUI_LINTS";
+
 } // namespace avui::config::generated

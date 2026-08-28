@@ -1,0 +1,59 @@
+{
+  "lints": [
+    {
+      "id": "AVL-PROVIDER-UNUSED",
+      "message": "provider '{name}' is declared but no binding references it",
+      "remediation": "bind it, or remove the declaration",
+      "severity": "warning"
+    },
+    {
+      "id": "AVL-WIDGET-UNREACHABLE",
+      "message": "widget '{id}' is not reachable from any view root",
+      "remediation": "attach it to a container/slot or remove it",
+      "severity": "warning"
+    },
+    {
+      "id": "AVL-HOTKEY-DUPLICATE",
+      "message": "key '{chord}' is bound by both '{a}' and '{b}' in overlapping scope",
+      "remediation": "rebind one, or narrow its 'when' selector",
+      "severity": "error-leaning"
+    },
+    {
+      "id": "AVL-FOCUS-NONE",
+      "message": "view '{view}' contains no focusable widget",
+      "remediation": "add a focusable widget or set an explicit focus target",
+      "severity": "error-leaning"
+    },
+    {
+      "id": "AVL-COMMAND-NO-HANDLER",
+      "message": "command '{name}' is declared but no registered handler exists",
+      "remediation": "register a handler or reference a registered command:",
+      "severity": "warning"
+    },
+    {
+      "id": "AVL-PROVIDER-NO-STALE-POLICY",
+      "message": "provider '{name}' has no stale_after policy; bound widgets cannot show staleness",
+      "remediation": "set stale_after per [file 06]",
+      "severity": "info"
+    },
+    {
+      "id": "AVL-COMMAND-SHELL",
+      "message": "command source '{name}' declares shell: true; document is an executable artifact",
+      "remediation": "prefer argv form; see AVUI-CFG-001/002",
+      "severity": "warning"
+    },
+    {
+      "id": "AVL-TABLE-NO-KEY",
+      "message": "table '{id}' binds a model without a stable row key",
+      "remediation": "declare key: on the model to preserve selection across updates",
+      "severity": "warning"
+    },
+    {
+      "id": "AVL-SECRET-INLINE",
+      "message": "'{path}' looks like an inline credential",
+      "remediation": "replace with a ${secret:provider/path} reference",
+      "severity": "warning"
+    }
+  ],
+  "schema": "avui.lints/v1"
+}

@@ -25,7 +25,8 @@ validation complete; M4a-2 bounded local include composition, aliasing, typed
 merge/`!append`, import chains, and typed explicit interpolation complete —
 M4b-1 shared generated `avui.app/v1` schema publication and the C++ structural
 validator (Table 8.8 stage 5) complete; M4b-2 generated profile metadata and
-inert registry/reference validation (stages 6–7) complete — **M4 ACTIVE**).
+inert registry/reference validation (stages 6–7) complete; M4c-1 generated
+lint catalog and semantic validation (stage 8) complete — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -1869,11 +1870,52 @@ M3e-6 implementation decisions:
   end-to-end stage accumulation. Final gate: warning-free build, 800/800 C++
   + 4/4 Python green, generated outputs byte-identical, lint and
   `git diff --check` clean.
-- Next: stage 8 semantic/lint rules, stage 9 trust/capability/path hygiene,
-  then the stage-10 off-terminal construction plan. Registry-specific widget
-  configuration schemas/default materialization must be completed before
-  stage 10 is considered done; the common stage-5 tree intentionally remains
-  open for those registered properties.
+- Stage 8 subsequently landed in M4c-1. Next are stage 9 trust/capability/path
+  hygiene and the stage-10 off-terminal construction plan. Registry-specific
+  widget configuration schemas/default materialization must be completed
+  before stage 10 is considered done; the common stage-5 tree intentionally
+  remains open for those registered properties.
+
+### M4c-1 — Generated lint catalog + semantic validation (COMPLETE, 812/812 tests green; M4 ACTIVE)
+
+- The generator now publishes the exact closed nine-entry `avui.lints/v1`
+  catalog from Schema 8.3 to `schemas/` and `avui.schemas`; CMake embeds it
+  beside the app schema and profile matrix (AVUI-CFG-031). C++ diagnostics
+  obtain default severity, message template, and remediation from this
+  artifact. Python verifies artifact identity, unique/closed IDs, and the
+  closed severity set.
+- `validate_app_semantics()` implements Table 8.8 stage 8. Per-document
+  suppression accepts only catalog IDs at `settings.lint.disable`; unknown
+  IDs are stable semantic errors. `--strict` promotion is represented by the
+  option that changes only `error-leaning` catalog warnings into errors.
+- Implemented lint rules cover unused providers, definitely overlapping
+  duplicate hotkeys (including conservative overlap unless distinct values of
+  one orthogonal state dimension prove disjoint), views with no focusable
+  widget, document command chains that never reach registered handler
+  metadata, bound providers without any effective stale policy, shell command
+  providers, table widgets bound to models without stable keys, and likely
+  inline credentials. Inline-secret linting ignores `x-` subtrees and paths
+  already marked as `${secret:}` interpolation. The unreachable-widget entry
+  is published but is vacuous for the current document model because widgets
+  can only be declared beneath a view root; stage 10 must apply it if a custom
+  construction-plan source can introduce detached nodes.
+- Hard cross-node checks cover unique binding IDs, mutually exclusive and
+  non-empty command execution forms, safe `cmd` shlex validation, bounded
+  parallel overlap, minimum combined-provider inputs, fallback/update/upsert
+  binding dependencies, exclusive view `children`/`slots`, and the one-child
+  ScrollView invariant. Structurally invalid fields are skipped safely so
+  stage-8 accumulation cannot crash after stage-5 defects.
+- `load_semantically_validated_app()` is the inert stages-1–8 entry point.
+  Eleven semantic tests plus the artifact test cover strict/suppression
+  behavior, severity, usage/staleness, hotkey scope, command-chain cycles,
+  execution forms/tokenization, binding dependencies, table keys, secret
+  marking/extension opacity, unknown suppressions, tree composition, and
+  malformed preceding-stage values. Final gate: warning-free build, 812/812
+  C++ + 5/5 Python green, generator drift/lint and `git diff --check` clean.
+- Next implementation target: stage 9 trust/capability/executable-artifact and
+  source/path hygiene. Stage 9 must consume `avui.profiles/v1` and explicit
+  grants; it must not treat the non-executing tooling posture as execution or
+  start providers/plugins/control transports during validation.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -1896,11 +1938,11 @@ M3e-6 implementation decisions:
 - **M4** (current): M4a-1 source parsing/schema identification and M4a-2
   local include composition/typed interpolation are done; M4b-1 publishes the
   shared generated schema and completes C++ stage 5; M4b-2 publishes the
-  profile matrix and completes stages 6–7. Next: semantic/security/
-  construction-plan stages 8–10, registered widget configuration schemas,
-  Python validation parity, lint artifacts, `avui` CLI (validate/inspect/
-  explain-layout/doctor first, then run/record/replay), and real backends
-  (Python curses; C++ ANSI/VT; Windows tiered).
+  profile matrix and completes stages 6–7; M4c-1 publishes the lint catalog
+  and completes stage 8. Next: security/construction-plan stages 9–10,
+  registered widget configuration schemas, Python validation parity, `avui`
+  CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
+  and real backends (Python curses; C++ ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

@@ -25,6 +25,8 @@ std::string_view app_schema_json() noexcept;
 const nlohmann::json& app_schema_document();
 std::string_view profile_matrix_json() noexcept;
 const nlohmann::json& profile_matrix_document();
+std::string_view lint_catalog_json() noexcept;
+const nlohmann::json& lint_catalog_document();
 
 // Validate one include-expanded/interpolated document against the generated
 // JSON Schema. No registry lookup, construction, plugin loading, provider
