@@ -40,8 +40,9 @@ security/capability enforcement plus deterministic construction planning and
 post-build invariants (stages 1–10), backed by shared C++/Python corpora — the
 full Table 8.8 pipeline has cross-runtime parity; the Python `avui` entry point
 now exposes full-pipeline `validate`/`check`, canonical `config normalize`,
-generated-artifact `schema`, tool/artifact/ABI-status `version`, and resolved,
-redacted, provenance-rich `inspect`; M4g-1 completes the backend-neutral typed
+generated-artifact `schema`, tool/artifact/ABI-status `version`, resolved,
+redacted, provenance-rich `inspect`, and a stable bridge from `avui run` to
+the native ANSI/VT runtime; M4g-1 completes the backend-neutral typed
 capability-discovery contract, deterministic layered merge, and hardened
 `TERM=dumb` posture; M4g-2 adds the separate warning-clean ANSI/VT target and
 its production POSIX terminal-session/restoration substrate; M4g-3 completes
@@ -50,11 +51,12 @@ resize-settle contract; M4g-4 completes bounded live probes, secure per-TERM
 cache, late-response filtering, and real PTY/VT-parser conformance; M4g-5
 completes the backend-neutral single-writer runtime session, bounded loop,
 ordered first-frame/startup/shutdown ownership, and real PTY runtime path;
-M4h-1…10 now turn validated plans into typed widget/model/binding/provider
+M4h-1…11 now turn validated plans into typed widget/model/binding/provider
 graphs plus native declarative command aliases, tracked live keymaps, and
 scalar/stream widget-model shorthand bindings, with named restricted
 transforms compiled into the shared live registry and a backend-neutral
-mounted runtime host owning ordered activation/restoration — **M4 ACTIVE**).
+mounted runtime host owning ordered activation/restoration, then expose that
+host as the real `avui-run` executable — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3020,6 +3022,58 @@ M3e-6 implementation decisions:
   remain paired with the provider/parser follow-up; C++ Windows backend tiers
   follow the mounted POSIX runner.
 
+### M4h-11 — Native declarative `run` path (COMPLETE, 944 C++ / 167 Python tests green; M4 ACTIVE)
+
+- Added the warning-clean POSIX `avui-run` executable, linked only to the
+  separate ANSI/VT target. It parses the currently implemented stable run
+  flags (`--set`, `--no-shell`, `--profile`, `--trust`, `--strict`, `--fps`,
+  `--ascii`, and `--colors`), executes the complete Table 8.8 validation and
+  construction pipeline before terminal acquisition, then hands the clean
+  plan to `DeclarativeRuntimeHost` for the blocking single-writer loop
+  (AVUI-CLI-002/003/008).
+- Run posture now enforces AVUI-CFG-026: no explicit trust flag means the
+  effective profile is `restricted` regardless of the document or an
+  unaccompanied `--profile`; an explicit stance is attributable, and the
+  effective trust, profile, executable/inert classification, and required
+  capabilities are printed before any execution. `inspect-only` completes
+  validation but refuses execution. Trusted posture receives the published
+  allowlisted capability set, matching the existing validation CLI policy.
+- CLI values are typed with JSON-first `--set` parsing. `--ascii` selects the
+  built-in ASCII glyph set and forces the 8-color tier; `--colors` and `--fps`
+  override backend/runtime defaults. Usage errors and environment faults exit
+  2, validation/construction/refused-execution failures exit 1, and clean
+  termination exits 0. Runtime exceptions are reported only after the
+  RuntimeSession restoration path has run.
+- Python `avui run` is the stable front door and forwards directly to
+  `avui-run`, locating it through `AVUI_RUNNER`, `PATH`, or the repository
+  build tree. The bridge inherits terminal streams and propagates the native
+  exit code. Python's inert command catalog now includes the host-owned
+  `app.quit` and `app.diagnostics_dump` names, closing the cross-runtime
+  validation drift found by the first runnable example.
+- Added `examples/hello.yaml`, which exercises a static provider, live binding,
+  declarative command alias/keymap, focus, rendering, and orderly quit under
+  the default restricted posture. A real PTY smoke run rendered the bound
+  value, accepted `Ctrl-X`, and emitted the complete alternate-screen/input-
+  mode restoration sequence. Non-terminal launch emits no terminal bytes and
+  returns environment exit 2.
+- The runner intentionally does not advertise theme loading, persistence,
+  plugin loading, logs, recording/replay, reload, doctor, or layout inspection
+  before their actual mechanisms exist; several are owned by missing spec
+  files 11–14. This is a known remaining CLI surface, not a stubbed behavior.
+  The native executable is currently POSIX-only because the available backend
+  is ANSI/VT under `UNIX`.
+- Final gate: warning-clean build; 944/944 C++ and 167/167 Python tests green;
+  Ruff and strict mypy clean; direct Python/C++ example validation clean;
+  native help/unknown-flag/content/environment/inspect-only exit-code tests
+  green; core terminal-dependency scan and diff check remain to be rerun after
+  this context update.
+- Next: implement the C++ Windows backend tiers without leaking platform APIs
+  into `avui_core`; then continue the remaining M4 CLI surfaces as their owned
+  runtime mechanisms/specifications become available. Reconcile printable
+  text versus single-character declarative hotkeys when advancing the input
+  contract: legacy terminals correctly emit printable input as `input.text`,
+  while the file-07 example currently spells a bare `s` keymap.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3066,8 +3120,9 @@ M3e-6 implementation decisions:
   wires ProgressBar scalar and TextView bounded-stream model shorthands through
   the same binding lifecycle; M4h-9 compiles declarative named transforms into
   the shared runtime registry; M4h-10 mounts and activates the selected view
-  through the complete backend-neutral declarative runtime host. Next: native
-  ANSI/VT executable + stable CLI `run`, then C++ Windows tiering;
+  through the complete backend-neutral declarative runtime host; M4h-11 adds
+  the native POSIX runner and stable Python `avui run` bridge with restricted-
+  by-default trust enforcement. Next: C++ Windows backend tiers;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).

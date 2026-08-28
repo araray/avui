@@ -56,7 +56,12 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert {"selection", "table"} <= catalog.model_types
     assert {"jsonl", "regex"} <= catalog.parser_types
     assert {"clamp", "project"} <= catalog.transform_types
-    assert {"table.sort", "widget.activate"} <= catalog.command_names
+    assert {
+        "app.diagnostics_dump",
+        "app.quit",
+        "table.sort",
+        "widget.activate",
+    } <= catalog.command_names
     assert catalog.child_container_types == {
         "dock",
         "overlay",

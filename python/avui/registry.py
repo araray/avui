@@ -103,6 +103,8 @@ _TRANSFORMS = tuple(
 _COMMANDS = tuple(
     NamedRegistration(name)
     for name in (
+        "app.diagnostics_dump",
+        "app.quit",
         "list.cursor_edge",
         "list.cursor_move",
         "list.cursor_page",

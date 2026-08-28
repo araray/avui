@@ -171,6 +171,10 @@ if(AVUI_BUILD_ANSI_VT AND UNIX)
         target_compile_definitions(avui_backend_ansi_vt
             PRIVATE AVUI_ANSI_VT_HAS_TERMINFO=0)
     endif()
+
+    add_executable(avui-run apps/avui_run.cpp)
+    target_link_libraries(avui-run PRIVATE avui_backend_ansi_vt)
+    avui_set_warnings(avui-run)
 endif()
 
 # --- confy-cpp (configuration management) ---

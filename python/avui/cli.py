@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -394,6 +396,50 @@ def _normalize(args: argparse.Namespace) -> int:
     return 0
 
 
+def _native_runner() -> Path | None:
+    override = os.environ.get("AVUI_RUNNER")
+    if override:
+        return Path(override)
+    installed = shutil.which("avui-run")
+    if installed is not None:
+        return Path(installed)
+    development = Path(__file__).resolve().parents[2] / "build" / "cpp" / "avui-run"
+    return development if development.is_file() else None
+
+
+def _run(args: argparse.Namespace) -> int:
+    runner = _native_runner()
+    if runner is None:
+        sys.stderr.write(
+            "avui: native runner not found; build AVUI or set AVUI_RUNNER\n"
+        )
+        return 2
+
+    command = [str(runner), str(args.config)]
+    for assignment in args.assignments:
+        command.extend(("--set", assignment))
+    if args.no_shell:
+        command.append("--no-shell")
+    if args.profile is not None:
+        command.extend(("--profile", args.profile))
+    if args.trust is not None:
+        command.extend(("--trust", args.trust))
+    if args.strict:
+        command.append("--strict")
+    if args.fps is not None:
+        command.extend(("--fps", str(args.fps)))
+    if args.ascii:
+        command.append("--ascii")
+    if args.colors != "auto":
+        command.extend(("--colors", args.colors))
+
+    try:
+        return subprocess.run(command, check=False).returncode
+    except OSError as error:
+        sys.stderr.write(f"avui: cannot start native runner: {error}\n")
+        return 2
+
+
 def _add_loading_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("config", type=Path)
     parser.add_argument(
@@ -436,6 +482,32 @@ def _add_inspection_flags(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_run_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("config", type=Path)
+    parser.add_argument(
+        "--set",
+        dest="assignments",
+        metavar="KEY=VALUE",
+        action="append",
+        default=[],
+    )
+    parser.add_argument("--no-shell", action="store_true")
+    parser.add_argument("--profile")
+    parser.add_argument(
+        "--trust",
+        choices=[item.value for item in TrustStance],
+        default=None,
+    )
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--fps", type=int)
+    parser.add_argument("--ascii", action="store_true")
+    parser.add_argument(
+        "--colors",
+        choices=("auto", "truecolor", "256", "16", "8", "mono"),
+        default="auto",
+    )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="avui")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -456,6 +528,10 @@ def _build_parser() -> argparse.ArgumentParser:
     inspect = commands.add_parser("inspect")
     _add_inspection_flags(inspect)
     inspect.set_defaults(handler=_inspect)
+
+    run = commands.add_parser("run")
+    _add_run_flags(run)
+    run.set_defaults(handler=_run)
 
     validate = commands.add_parser("validate", aliases=["check"])
     _add_loading_flags(validate)

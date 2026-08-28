@@ -12,6 +12,7 @@ import pytest
 import yaml  # type: ignore[import-untyped]
 
 import avui
+import avui.cli as cli
 from avui.cli import main
 from avui.config_schema import published_schema_text
 
@@ -410,6 +411,139 @@ def test_validate_never_executes_declared_command(
     )
     capsys.readouterr()
     assert not marker.exists()
+
+
+def test_run_delegates_to_native_runner_with_stable_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "app.yaml"
+    write_config(config, minimal_source())
+    native = tmp_path / "avui-run"
+    calls: list[list[str]] = []
+
+    monkeypatch.setattr(cli, "_native_runner", lambda: native)
+
+    def invoke(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
+        assert check is False
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 7)
+
+    monkeypatch.setattr(cli.subprocess, "run", invoke)
+    assert (
+        main(
+            [
+                "run",
+                str(config),
+                "--set",
+                "answer=42",
+                "--no-shell",
+                "--profile",
+                "core",
+                "--trust",
+                "trusted",
+                "--strict",
+                "--fps",
+                "45",
+                "--ascii",
+                "--colors",
+                "256",
+            ]
+        )
+        == 7
+    )
+    assert calls == [
+        [
+            str(native),
+            str(config),
+            "--set",
+            "answer=42",
+            "--no-shell",
+            "--profile",
+            "core",
+            "--trust",
+            "trusted",
+            "--strict",
+            "--fps",
+            "45",
+            "--ascii",
+            "--colors",
+            "256",
+        ]
+    ]
+
+
+def test_run_omits_implicit_trust_and_reports_missing_runner(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = tmp_path / "app.yaml"
+    write_config(config, minimal_source())
+    calls: list[list[str]] = []
+
+    monkeypatch.setattr(cli, "_native_runner", lambda: Path("/native/avui-run"))
+
+    def invoke(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
+        assert check is False
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(cli.subprocess, "run", invoke)
+    assert main(["run", str(config)]) == 0
+    assert calls == [["/native/avui-run", str(config)]]
+
+    monkeypatch.setattr(cli, "_native_runner", lambda: None)
+    assert main(["run", str(config)]) == 2
+    assert "native runner not found" in capsys.readouterr().err
+
+
+def test_native_runner_preserves_usage_environment_and_content_exit_codes(
+    tmp_path: Path,
+) -> None:
+    runner = ROOT / "build" / "cpp" / "avui-run"
+    if not runner.is_file():
+        pytest.skip("native ANSI/VT runner was not built")
+
+    help_result = subprocess.run(
+        [runner, "--help"], check=False, capture_output=True, text=True
+    )
+    assert help_result.returncode == 0
+    assert help_result.stdout.startswith("usage: avui-run")
+
+    usage = subprocess.run(
+        [runner, "--invented"], check=False, capture_output=True, text=True
+    )
+    assert usage.returncode == 2
+    assert "unknown option" in usage.stderr
+
+    missing = subprocess.run(
+        [runner, tmp_path / "missing.yaml"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert missing.returncode == 2
+    assert "AVC-IO-READ" in missing.stderr
+
+    invalid = tmp_path / "invalid.yaml"
+    write_config(invalid, "schema: avui.app/v1\napplication: {id: bad}\n")
+    rejected = subprocess.run(
+        [runner, invalid], check=False, capture_output=True, text=True
+    )
+    assert rejected.returncode == 1
+    assert "AVC-STRUCTURE-REQUIRED" in rejected.stderr
+
+    valid = tmp_path / "valid.yaml"
+    write_config(valid, minimal_source())
+    inspect_only = subprocess.run(
+        [runner, valid, "--trust", "inspect-only"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert inspect_only.returncode == 1
+    assert "trust=inspect-only (explicit)" in inspect_only.stderr
+    assert "does not permit execution" in inspect_only.stderr
 
 
 def test_normalize_expands_imports_and_materializes_defaults(
