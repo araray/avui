@@ -1,0 +1,73 @@
+{
+  "schema": "avui.config-conformance/v1",
+  "stage": "6-7",
+  "cases": [
+    {
+      "name": "registered-types-and-closed-references",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: dashboard}\nproviders: {source: {type: static, value: 1}}\nmodels: {state: {type: scalar}}\ntransforms: {positive: \"value > 0\"}\nbindings:\n  - {id: feed, source: \"provider:source.value\", target: \"model:state.value\", transform: [positive]}\n  - {id: paint, source: \"model:state.value\", target: \"widget:grid.value\"}\ncommands: {sort: {command: \"command:table.sort\"}}\nkeymaps: [{key: s, command: \"command:sort\"}]\nthemes: [{name: night, styles: {}}]\nviews: {main: {children: [{type: table, id: grid, model: \"model:state\", theme: \"theme:night\"}]}}\n",
+      "codes": []
+    },
+    {
+      "name": "registry-and-profile-errors-accumulate",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nproviders:\n  code: {type: callable}\n  net: {type: http, url: \"https://example.invalid\"}\n  mystery: {type: invented}\nmodels: {state: {type: invented}}\nviews: {main: {children: [{type: invented, id: mystery}]}}\n",
+      "codes": [
+        "AVC-REGISTRY-TYPE",
+        "AVC-REGISTRY-TYPE",
+        "AVC-REGISTRY-TYPE",
+        "AVC-REGISTRY-TYPE",
+        "AVC-REGISTRY-PROFILE-DENIED"
+      ]
+    },
+    {
+      "name": "dangling-references",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nproviders: {source: {type: static, value: 1}}\nmodels: {state: {type: scalar}}\nbindings: [{id: broken, source: \"provider:missing.value\", target: \"widget:nope.text\"}]\ncommands: {go: {command: \"command:nope\"}}\nviews: {main: {children: [{type: label, id: status}]}}\n",
+      "codes": [
+        "AVC-REFERENCE-DANGLING",
+        "AVC-REFERENCE-DANGLING",
+        "AVC-REFERENCE-DANGLING"
+      ]
+    },
+    {
+      "name": "duplicate-and-invalid-widget-composition",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews:\n  main:\n    children:\n      - {type: label, id: same, children: [{type: label, id: child}]}\n      - {type: label, id: same, slots: {title: {type: label, id: slotted}}}\n",
+      "codes": [
+        "AVC-REFERENCE-DUPLICATE",
+        "AVC-REFERENCE-CHILDREN",
+        "AVC-REFERENCE-SLOT"
+      ]
+    },
+    {
+      "name": "hostile-transform",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\ntransforms: {hostile: \"__import__('os')\"}\n",
+      "codes": ["AVC-REGISTRY-TRANSFORM"]
+    },
+    {
+      "name": "profile-override",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: trusted}\nproviders: {job: {type: command, argv: [/bin/true]}}\n",
+      "profile_override": "restricted",
+      "codes": ["AVC-REGISTRY-PROFILE-DENIED"]
+    },
+    {
+      "name": "injected-plugin-metadata",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: trusted}\nplugins: [{name: charts, version: \"1.0.0\"}]\n",
+      "plugin_names": ["charts"],
+      "codes": []
+    },
+    {
+      "name": "injected-slot-metadata",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: trusted}\nviews:\n  main:\n    children:\n      - type: panel\n        id: panel\n        slots:\n          header: {type: label, id: header}\n          footer: {type: label, id: footer}\n",
+      "widget_slots": {"panel": ["header", "body"]},
+      "codes": ["AVC-REGISTRY-PROFILE-DENIED", "AVC-REFERENCE-SLOT"]
+    },
+    {
+      "name": "bounded-registry-diagnostics",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nproviders:\n  one: {type: no-one}\n  two: {type: no-two}\n  three: {type: no-three}\n",
+      "max_diagnostics": 2,
+      "codes": [
+        "AVC-REGISTRY-TYPE",
+        "AVC-REGISTRY-TYPE",
+        "AVC-DIAGNOSTIC-LIMIT"
+      ]
+    }
+  ]
+}

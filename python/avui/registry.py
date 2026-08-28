@@ -1,0 +1,164 @@
+"""Typed built-in registry metadata shared by runtime and declarative tools."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from .widget_schemas import builtin_widget_config_schemas
+
+
+@dataclass(frozen=True, slots=True)
+class WidgetRegistration:
+    """Non-executing metadata for one registered widget type."""
+
+    name: str
+    child_container: bool = False
+    focusable: bool = False
+    slots: frozenset[str] = frozenset()
+    config_schema: Mapping[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderRegistration:
+    """Non-executing metadata for one registered provider type."""
+
+    name: str
+    declarative: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class NamedRegistration:
+    """Stable name metadata for a transform or semantic command."""
+
+    name: str
+
+
+_SCHEMAS = builtin_widget_config_schemas()
+_WIDGETS = (
+    WidgetRegistration("button", focusable=True, config_schema=_SCHEMAS["button"]),
+    WidgetRegistration("dock", child_container=True, config_schema=_SCHEMAS["dock"]),
+    WidgetRegistration("label", config_schema=_SCHEMAS["label"]),
+    WidgetRegistration(
+        "list-view", focusable=True, config_schema=_SCHEMAS["list-view"]
+    ),
+    WidgetRegistration(
+        "overlay", child_container=True, config_schema=_SCHEMAS["overlay"]
+    ),
+    WidgetRegistration("progress-bar", config_schema=_SCHEMAS["progress-bar"]),
+    WidgetRegistration(
+        "scroll-view", child_container=True, config_schema=_SCHEMAS["scroll-view"]
+    ),
+    WidgetRegistration("stack", child_container=True, config_schema=_SCHEMAS["stack"]),
+    WidgetRegistration("table", focusable=True, config_schema=_SCHEMAS["table"]),
+    WidgetRegistration(
+        "text-area", focusable=True, config_schema=_SCHEMAS["text-area"]
+    ),
+    WidgetRegistration(
+        "text-input", focusable=True, config_schema=_SCHEMAS["text-input"]
+    ),
+    WidgetRegistration(
+        "text-view", focusable=True, config_schema=_SCHEMAS["text-view"]
+    ),
+)
+
+_PROVIDERS = tuple(
+    ProviderRegistration(name, declarative=name != "callable")
+    for name in (
+        "static",
+        "callable",
+        "timer",
+        "file",
+        "command",
+        "command-stream",
+        "system",
+        "http",
+        "stream-socket",
+        "channel",
+        "combined",
+        "test",
+    )
+)
+
+_TRANSFORMS = tuple(
+    NamedRegistration(name)
+    for name in (
+        "to_number",
+        "round",
+        "scale",
+        "clamp",
+        "format_fixed",
+        "percent",
+        "format_bytes",
+        "format_time",
+        "path",
+        "coalesce",
+        "map",
+        "filter",
+        "project",
+        "not",
+    )
+)
+
+_COMMANDS = tuple(
+    NamedRegistration(name)
+    for name in (
+        "list.cursor_edge",
+        "list.cursor_move",
+        "list.cursor_page",
+        "list.filter",
+        "list.filter_clear",
+        "list.select_all",
+        "list.select_clear",
+        "list.select_toggle",
+        "list.sort_cycle",
+        "model.export",
+        "table.autowidth",
+        "table.cursor_edge",
+        "table.cursor_move",
+        "table.cursor_page",
+        "table.filter",
+        "table.resize_column",
+        "table.select_all",
+        "table.select_clear",
+        "table.select_toggle",
+        "table.sort",
+        "text.copy",
+        "text.cut",
+        "text.delete",
+        "text.insert",
+        "text.move_boundary",
+        "text.move_cursor",
+        "text.move_line",
+        "text.move_page",
+        "text.paste",
+        "text.select",
+        "text.submit",
+        "view.follow_toggle",
+        "view.scroll_document",
+        "view.scroll_horizontal",
+        "view.scroll_line",
+        "view.scroll_page",
+        "view.search",
+        "view.search_next",
+        "view.search_prev",
+        "view.toggle_wrap",
+        "widget.activate",
+    )
+)
+
+
+def core_widget_registrations() -> tuple[WidgetRegistration, ...]:
+    return _WIDGETS
+
+
+def core_provider_registrations() -> tuple[ProviderRegistration, ...]:
+    return _PROVIDERS
+
+
+def builtin_transform_registrations() -> tuple[NamedRegistration, ...]:
+    return _TRANSFORMS
+
+
+def builtin_command_registrations() -> tuple[NamedRegistration, ...]:
+    return _COMMANDS

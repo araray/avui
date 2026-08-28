@@ -18,22 +18,36 @@ from .structure import (
     validate_app_structure,
     validate_schema_fragment,
 )
+from .validation import (
+    DeclarativeCatalog,
+    RegistryValidationOptions,
+    core_declarative_catalog,
+    load_resolved_app,
+    validate_app_references,
+    validate_app_registry,
+)
 
 __all__ = [
     "APP_SCHEMA",
     "CompositionOptions",
+    "DeclarativeCatalog",
     "Diagnostic",
     "Severity",
     "SourceDocument",
     "SourceLimits",
     "SourceLocation",
     "SourceResult",
+    "RegistryValidationOptions",
     "StructuralValidationOptions",
     "load_app_source",
     "load_composed_app",
+    "load_resolved_app",
     "load_structurally_validated_app",
     "parse_app_source",
     "interpolate_app",
     "validate_app_structure",
+    "validate_app_references",
+    "validate_app_registry",
     "validate_schema_fragment",
+    "core_declarative_catalog",
 ]

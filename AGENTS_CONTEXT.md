@@ -34,9 +34,9 @@ fragment validation are complete; M4d-2 deterministic off-terminal
 construction planning and post-build invariant validation (stage 10) are
 complete — the full C++ Table 8.8 pipeline is implemented; Python behavioral
 parity now covers safe source/schema-version, bounded local composition,
-typed interpolation, and structural validation (stages 1–5), backed by shared
-C++/Python diagnostic and composition corpora; Python stages 6–10 plus the
-declarative CLI are next — **M4 ACTIVE**).
+typed interpolation, structural validation, registry/profile validation, and
+closed reference resolution (stages 1–7), backed by shared C++/Python corpora;
+Python stages 8–10 plus the declarative CLI are next — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -90,7 +90,7 @@ avui/
 │   ├── include/avui/       # public headers, include root = cpp/include
 │   ├── src/                # mirrors include/
 │   └── tests/              # GoogleTest, ctest-registered
-├── python/                 # Python package; config stages 1–5 implemented
+├── python/                 # Python package; config stages 1–7 implemented
 ├── docs/specs/             # normative spec master set (DO NOT edit casually;
 │                           # changes follow the ADR process in spec §1.2.3)
 ├── docs/decisions/         # ADRs (template: ADR-0000-template.md)
@@ -2126,9 +2126,59 @@ M3e-6 implementation decisions:
   clean.
 - Next: port the immutable typed registry catalog, profile selection, closed
   reference symbol table, suggestions, widget tree/slot checks, and bounded
-  stages-6–7 loader. Derive all built-in names/metadata from the generated
-  artifacts or the Python typed registries; do not introduce a handwritten
-  validator-only catalog.
+  stages-6–7 loader. These subsequently landed in M4e-3. Derive all built-in
+  names/metadata from the generated artifacts or the Python typed registries;
+  do not introduce a handwritten validator-only catalog.
+
+### M4e-3 — Python registry + reference parity (COMPLETE, 847 C++ / 68 Python tests green; M4 ACTIVE)
+
+- `python/avui/config/validation.py` implements inert Table 8.8 stages 6–7
+  (AVUI-CFG-004/006–009/027). `DeclarativeCatalog` is a frozen metadata
+  snapshot sourced from the Python typed core registries plus the exact
+  generated application/profile artifacts. Registry validation covers active
+  profile selection/override, registered provider/model/parser/widget names,
+  the non-serializable callable rule, profile allowlists, injected plugin
+  metadata, named transforms, and bounded diagnostic accumulation without
+  constructing any registered facility.
+- `python/avui/registry.py` is the shared typed metadata source for all 12
+  widgets, 12 providers, 14 transforms, and 41 semantic commands; it is not a
+  validator-only duplicate. Model and parser names come directly from
+  `avui.app/v1`. Child-container, focusable, slot, declarative/code-only, and
+  registered schema metadata travel with the typed registrations so later
+  construction/runtime work consumes the same snapshot.
+- `python/avui/widget_schemas.py` ports the 12 actual self-contained built-in
+  Draft 2020-12 config schemas, including effective defaults and
+  `x-avui-binding` read/write metadata. The catalog publishes all exact
+  `avui.widget/<type>.config/v1` IDs; fragment validation reuses the existing
+  stage-5 diagnostic engine for enum/range/unknown failures.
+- `python/avui/config/transform_syntax.py` recognizes the exact bounded
+  restricted value-transform grammar rather than calling Python `eval` or
+  accepting Python syntax. It implements the 512-character/64-node bounds,
+  closed literal/path/comparison/boolean/function-call surface, dunder and
+  ambient-name rejection, and matches the existing 40+ case C++ transform
+  accept/reject corpus (AVUI-DAT-035/036).
+- Reference validation constructs one closed provider/model/transform/
+  command/widget/theme symbol table, uses longest declared-symbol resolution
+  for property/path suffixes, reports suggestions for dangling references,
+  rejects duplicate widget/theme identities, and validates exact ordered-
+  children and slot composition. Literal payloads and `x-` extension trees
+  are never scanned as references. `load_resolved_app()` is the accumulated,
+  non-executing stages-1–7 file entry point and retains provenance/import
+  chains from included files.
+- `tests/config/conformance/stages_6_7.json` adds nine shared C++/Python cases
+  for valid references, type/profile errors, dangling names, duplicate/tree
+  composition, hostile transforms, profile override, injected plugin/slot
+  metadata, and diagnostic bounds. Fourteen focused Python tests additionally
+  cover catalog/schema completeness, exact safe-grammar corpus parity, inert
+  snapshots, and full stages-1–7 ordering.
+- Final gate: warning-free build, 847/847 C++ + 68/68 Python green; all three
+  shared config corpora green in both languages; `ruff`, strict affected-file
+  `mypy`, JSON validation, and `git diff --check` clean.
+- Next: port the generated lint-catalog stage 8, including suppression,
+  strict/error-leaning severity, provider usage/staleness, overlapping
+  hotkeys, command chains/forms, binding cross-field rules, stable table keys,
+  inline-secret detection, view/tree invariants, and the inert stages-1–8
+  loader. Preserve the C++ diagnostic order and malformed-node safety.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -2154,8 +2204,8 @@ M3e-6 implementation decisions:
   profile matrix and completes stages 6–7; M4c-1 publishes the lint catalog
   and completes stage 8; M4c-2 completes inert security/capability stage 9;
   M4d-1/2 complete registered widget schemas/defaults and inert construction-
-  plan/post-build stage 10; M4e-1/2 complete Python stages 1–5 plus shared
-  diagnostic/composition corpora. Next: Python stages 6–10, then `avui` CLI
+  plan/post-build stage 10; M4e-1/2/3 complete Python stages 1–7 plus shared
+  diagnostic/composition/resolution corpora. Next: Python stages 8–10, then `avui` CLI
   (`validate`/`check` and `config normalize`
   first, then inspect/explain-layout/doctor, run/record/replay), and real
   backends (Python curses; C++ ANSI/VT; Windows tiered).

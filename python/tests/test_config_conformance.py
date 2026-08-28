@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
 
 from avui.config import (
     CompositionOptions,
+    RegistryValidationOptions,
+    core_declarative_catalog,
     load_composed_app,
     parse_app_source,
+    validate_app_references,
+    validate_app_registry,
     validate_app_structure,
 )
 
@@ -21,6 +27,9 @@ CORPUS = json.loads(
 )
 COMPOSITION_CORPUS = json.loads(
     (ROOT / "tests/config/conformance/stages_3_4.json").read_text(encoding="utf-8")
+)
+RESOLUTION_CORPUS = json.loads(
+    (ROOT / "tests/config/conformance/stages_6_7.json").read_text(encoding="utf-8")
 )
 
 
@@ -66,3 +75,34 @@ def test_stages_3_4_composition_parity(case: dict[str, Any], tmp_path: Path) -> 
         assert sorted(result.document.secret_paths) == sorted(
             case.get("secret_paths", [])
         )
+
+
+@pytest.mark.parametrize(
+    "case", RESOLUTION_CORPUS["cases"], ids=lambda case: case["name"]
+)
+def test_stages_6_7_registry_reference_parity(case: dict[str, Any]) -> None:
+    parsed = parse_app_source(case["source"], f"{case['name']}.yaml")
+    assert parsed.document is not None
+    catalog = core_declarative_catalog()
+    slots = dict(catalog.widget_slots)
+    widget_types = catalog.widget_types
+    for name, names in case.get("widget_slots", {}).items():
+        slots[name] = frozenset(names)
+        widget_types |= {name}
+    catalog = replace(
+        catalog,
+        widget_types=widget_types,
+        plugin_names=catalog.plugin_names | frozenset(case.get("plugin_names", [])),
+        widget_slots=MappingProxyType(slots),
+    )
+    options = RegistryValidationOptions(
+        catalog=catalog,
+        profile_override=case.get("profile_override"),
+        max_diagnostics=case.get("max_diagnostics", 256),
+    )
+    registry = validate_app_registry(parsed.document, options)
+    assert registry.document is not None
+    references = validate_app_references(registry.document, options)
+    actual = [item.code for item in registry.diagnostics]
+    actual.extend(item.code for item in references.diagnostics)
+    assert sorted(actual) == sorted(case["codes"])

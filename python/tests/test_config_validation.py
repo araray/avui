@@ -1,0 +1,349 @@
+"""Python registry/reference parity tests (Table 8.8 stages 6-7)."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from types import MappingProxyType
+
+from avui.config import (
+    DeclarativeCatalog,
+    Diagnostic,
+    RegistryValidationOptions,
+    SourceDocument,
+    SourceResult,
+    core_declarative_catalog,
+    load_resolved_app,
+    parse_app_source,
+    validate_app_references,
+    validate_app_registry,
+    validate_schema_fragment,
+)
+from avui.config.transform_syntax import validate_transform_syntax
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def registry_validate(
+    source: str, options: RegistryValidationOptions | None = None
+) -> SourceResult:
+    parsed = parse_app_source(source, "registry-test.yaml")
+    assert parsed.document is not None
+    return validate_app_registry(parsed.document, options)
+
+
+def reference_validate(
+    source: str, options: RegistryValidationOptions | None = None
+) -> SourceResult:
+    parsed = parse_app_source(source, "registry-test.yaml")
+    assert parsed.document is not None
+    return validate_app_references(parsed.document, options)
+
+
+def diagnostic_count(result: SourceResult, code: str) -> int:
+    return sum(item.code == code for item in result.diagnostics)
+
+
+def diagnostic(result: SourceResult, code: str) -> Diagnostic | None:
+    return next((item for item in result.diagnostics if item.code == code), None)
+
+
+def test_core_catalog_is_derived_from_python_typed_registries() -> None:
+    catalog = core_declarative_catalog()
+    assert {"label", "table", "stack"} <= catalog.widget_types
+    assert {"command-stream", "http", "callable"} <= catalog.provider_types
+    assert {"selection", "table"} <= catalog.model_types
+    assert {"jsonl", "regex"} <= catalog.parser_types
+    assert {"clamp", "project"} <= catalog.transform_types
+    assert {"table.sort", "widget.activate"} <= catalog.command_names
+    assert catalog.child_container_types == {
+        "dock",
+        "overlay",
+        "scroll-view",
+        "stack",
+    }
+    assert "label" not in catalog.focusable_widget_types
+    assert len(catalog.widget_config_schemas) == 12
+    assert (
+        catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
+    )
+
+
+def test_registered_widget_fragments_use_shared_structural_diagnostics() -> None:
+    catalog = core_declarative_catalog()
+    value = {
+        "type": "label",
+        "id": "status",
+        "align": "diagonal",
+        "marquee_speed": 0,
+        "typo": True,
+    }
+    diagnostics = validate_schema_fragment(
+        SourceDocument(value), value, dict(catalog.widget_config_schemas["label"])
+    )
+    assert {item.code for item in diagnostics} == {
+        "AVC-STRUCTURE-ENUM",
+        "AVC-STRUCTURE-RANGE",
+        "AVC-STRUCTURE-UNKNOWN",
+    }
+
+
+def test_registered_types_and_profile_denials_accumulate() -> None:
+    result = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  code: {type: callable}
+  net: {type: http, url: "https://example.invalid"}
+  mystery: {type: invented}
+models: {state: {type: invented}}
+views:
+  main:
+    children: [{type: invented, id: mystery}]
+"""
+    )
+    assert diagnostic_count(result, "AVC-REGISTRY-TYPE") >= 4
+    assert diagnostic_count(result, "AVC-REGISTRY-PROFILE-DENIED") == 1
+
+
+def test_trusted_profile_override_and_injected_plugin_metadata() -> None:
+    trusted = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+providers: {net: {type: http, url: "https://example.invalid"}}
+"""
+    )
+    assert trusted.ok
+
+    overridden = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+providers: {job: {type: command, argv: [/bin/true]}}
+""",
+        RegistryValidationOptions(profile_override="restricted"),
+    )
+    assert diagnostic_count(overridden, "AVC-REGISTRY-PROFILE-DENIED") == 1
+
+    source = """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+plugins: [{name: charts, version: "1.0.0"}]
+"""
+    assert diagnostic_count(registry_validate(source), "AVC-REGISTRY-PLUGIN") == 1
+    catalog = replace(core_declarative_catalog(), plugin_names=frozenset({"charts"}))
+    assert registry_validate(source, RegistryValidationOptions(catalog=catalog)).ok
+
+
+def test_transform_names_or_bounded_restricted_expressions_only() -> None:
+    result = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers: {source: {type: static, value: 2}}
+models: {target: {type: scalar}}
+bindings:
+  - id: valid
+    source: provider:source
+    target: model:target
+    transform: [round, "value > 1"]
+  - id: hostile
+    source: provider:source
+    target: model:target
+    transform: ["__import__('os')"]
+"""
+    )
+    assert diagnostic_count(result, "AVC-REGISTRY-TRANSFORM") == 1
+    failure = diagnostic(result, "AVC-REGISTRY-TRANSFORM")
+    assert failure is not None and "neither registered" in failure.message
+
+    assert validate_transform_syntax(
+        'not (value.items[0].count >= 2 and startswith(value.name, "x"))'
+    ).ok
+    for hostile in (
+        "value.__class__",
+        "[item for item in value]",
+        "value < 2 < 3",
+        "open('/tmp/x')",
+        "value + 1",
+    ):
+        assert not validate_transform_syntax(hostile).ok
+
+
+def test_restricted_transform_parser_matches_cpp_accept_reject_corpus() -> None:
+    corpus = ROOT / "cpp/tests/data/transforms/transform_corpus.jsonl"
+    cases = [
+        json.loads(line)
+        for line in corpus.read_text(encoding="utf-8").splitlines()
+        if line
+    ]
+    assert len(cases) >= 40
+    for case in cases:
+        result = validate_transform_syntax(case["expr"])
+        assert result.ok is case["accept"], (
+            f"{case['name']}: {case['expr']!r}: {result.message}"
+        )
+
+
+def test_all_closed_reference_namespaces_resolve_from_one_symbol_table() -> None:
+    result = reference_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+providers: {source: {type: static, value: 1}}
+models: {state: {type: scalar}}
+transforms: {positive: "value > 0"}
+bindings:
+  - {id: feed, source: "provider:source.value", target: "model:state.value", transform: [positive]}
+  - {id: paint, source: "model:state.value", target: "widget:grid.value"}
+commands:
+  sort: {command: "command:table.sort", args: {widget: grid}}
+keymaps: [{key: s, command: "command:sort"}]
+themes: [{name: night, styles: {}}]
+views:
+  main:
+    children:
+      - type: stack
+        id: root
+        children:
+          - {type: table, id: grid, model: "model:state", theme: "theme:night"}
+          - {type: label, id: status}
+"""
+    )
+    assert result.ok
+
+
+def test_dangling_references_accumulate_with_suggestions() -> None:
+    result = reference_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers: {source: {type: static, value: 1}}
+models: {state: {type: scalar}}
+bindings:
+  - {id: broken, source: "provider:missing.value", target: "widget:nope.text"}
+commands: {go: {command: "command:nope"}}
+views: {main: {children: [{type: label, id: status}]}}
+"""
+    )
+    assert diagnostic_count(result, "AVC-REFERENCE-DANGLING") == 3
+    first = diagnostic(result, "AVC-REFERENCE-DANGLING")
+    assert first is not None and first.suggestion is not None
+
+
+def test_literal_payloads_and_extension_trees_are_not_references() -> None:
+    result = reference_validate(
+        """
+schema: avui.app/v1
+application:
+  name: Demo
+  id: com.example.demo
+  profile: core
+  metadata: {example: "provider:not-a-symbol"}
+providers:
+  source: {type: static, value: "model:not-a-symbol"}
+commands:
+  show: {command: "command:table.sort", args: {text: "widget:not-a-symbol"}}
+views:
+  main:
+    children: [{type: label, id: status, text: "theme:not-a-symbol"}]
+x-vendor: {source: "provider:not-a-symbol"}
+"""
+    )
+    assert result.ok
+
+
+def test_duplicate_widget_ids_and_invalid_composition_are_rejected() -> None:
+    result = reference_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - {type: label, id: same, children: [{type: label, id: child}]}
+      - {type: label, id: same, slots: {title: {type: label, id: slotted}}}
+"""
+    )
+    assert diagnostic_count(result, "AVC-REFERENCE-DUPLICATE") == 1
+    assert diagnostic_count(result, "AVC-REFERENCE-CHILDREN") == 1
+    assert diagnostic_count(result, "AVC-REFERENCE-SLOT") == 1
+
+
+def test_injected_slot_metadata_validates_exact_slot_names() -> None:
+    catalog = core_declarative_catalog()
+    slot_catalog = replace(
+        catalog,
+        widget_types=catalog.widget_types | {"panel"},
+        widget_slots=MappingProxyType(
+            {**catalog.widget_slots, "panel": frozenset({"header", "body"})}
+        ),
+    )
+    result = reference_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+views:
+  main:
+    children:
+      - type: panel
+        id: panel
+        slots:
+          header: {type: label, id: header}
+          footer: {type: label, id: footer}
+""",
+        RegistryValidationOptions(catalog=slot_catalog),
+    )
+    assert diagnostic_count(result, "AVC-REFERENCE-SLOT") == 1
+    failure = diagnostic(result, "AVC-REFERENCE-SLOT")
+    assert failure is not None
+    assert failure.object_path == "/views/main/children/0/slots/footer"
+
+
+def test_registry_and_reference_accumulation_is_bounded() -> None:
+    result = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  one: {type: no-one}
+  two: {type: no-two}
+  three: {type: no-three}
+""",
+        RegistryValidationOptions(max_diagnostics=2),
+    )
+    assert len(result.diagnostics) == 3
+    assert diagnostic(result, "AVC-DIAGNOSTIC-LIMIT") is not None
+
+
+def test_integrated_stages_one_through_seven_accumulate_in_order(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "app.yaml"
+    config.write_text(
+        """
+schema: avui.app/v1
+application: {id: com.example.demo, profile: core}
+providers: {source: {type: invented}}
+bindings:
+  - {id: broken, source: "provider:missing", target: "model:missing"}
+""",
+        encoding="utf-8",
+    )
+    result = load_resolved_app(config)
+    codes = [item.code for item in result.diagnostics]
+    assert "AVC-STRUCTURE-REQUIRED" in codes
+    assert "AVC-REGISTRY-TYPE" in codes
+    assert diagnostic_count(result, "AVC-REFERENCE-DANGLING") == 2
+    assert codes.index("AVC-STRUCTURE-REQUIRED") < codes.index("AVC-REGISTRY-TYPE")
+    assert all(item.location.file == str(config) for item in result.diagnostics)
+
+
+def test_catalog_is_an_inert_value_snapshot() -> None:
+    catalog = core_declarative_catalog()
+    assert isinstance(catalog, DeclarativeCatalog)
+    assert catalog is core_declarative_catalog()
+    assert not catalog.plugin_names

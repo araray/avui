@@ -1,0 +1,290 @@
+"""Registered Draft 2020-12 schemas for the core widget catalog."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from types import MappingProxyType
+from typing import Any, Mapping
+
+
+def _defaulted(rule: dict[str, Any], value: Any) -> dict[str, Any]:
+    return {**rule, "default": value}
+
+
+def _bindable(rule: dict[str, Any]) -> dict[str, Any]:
+    return {**rule, "x-avui-binding": "read-write"}
+
+
+def _writable(rule: dict[str, Any]) -> dict[str, Any]:
+    return {**rule, "x-avui-binding": "write"}
+
+
+def _string() -> dict[str, Any]:
+    return {"type": "string"}
+
+
+def _nonempty_string() -> dict[str, Any]:
+    return {"type": "string", "minLength": 1}
+
+
+def _boolean(initial: bool) -> dict[str, Any]:
+    return _defaulted({"type": "boolean"}, initial)
+
+
+def _integer(initial: int, minimum: int = 0) -> dict[str, Any]:
+    return _defaulted({"type": "integer", "minimum": minimum}, initial)
+
+
+def _number(initial: float) -> dict[str, Any]:
+    return _defaulted({"type": "number"}, initial)
+
+
+def _enum(choices: list[str], initial: str) -> dict[str, Any]:
+    return _defaulted({"enum": choices}, initial)
+
+
+def _string_array() -> dict[str, Any]:
+    return {
+        "type": "array",
+        "items": _nonempty_string(),
+        "uniqueItems": True,
+    }
+
+
+def _common_properties(name: str) -> dict[str, Any]:
+    return {
+        "type": {"const": name},
+        "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9._/-]{0,127}$",
+        },
+        "tags": _string_array(),
+        "classes": _string_array(),
+        "constraints": {"type": "object"},
+        "style": {"type": "object"},
+        "theme": _nonempty_string(),
+    }
+
+
+def _widget_schema(
+    name: str, specific: dict[str, Any], container: bool = False
+) -> dict[str, Any]:
+    properties = _common_properties(name)
+    if container:
+        properties.update({"children": {"type": "array"}, "slots": {"type": "object"}})
+    properties.update(specific)
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": f"avui.widget/{name}.config/v1",
+        "title": f"AVUI {name} widget config",
+        "type": "object",
+        "properties": properties,
+        "patternProperties": {"^x-[A-Za-z0-9][A-Za-z0-9._-]*$": True},
+        "additionalProperties": False,
+        "required": ["type", "id"],
+    }
+
+
+def _length_array() -> dict[str, Any]:
+    return {
+        "type": "array",
+        "items": {"type": ["integer", "string", "object"]},
+    }
+
+
+@lru_cache(maxsize=1)
+def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
+    """Return the schema documents attached to the typed registrations."""
+
+    schemas: dict[str, dict[str, Any]] = {
+        "label": _widget_schema(
+            "label",
+            {
+                "text": _bindable(_defaulted(_string(), "")),
+                "align": _bindable(_enum(["left", "center", "right"], "left")),
+                "ellipsis": _bindable(_enum(["end", "start", "middle", "none"], "end")),
+                "max_length": _bindable(_integer(0)),
+                "selectable": _bindable(_boolean(False)),
+                "marquee": _bindable(_boolean(False)),
+                "marquee_speed": _bindable(
+                    _defaulted({"type": "number", "exclusiveMinimum": 0}, 5.0)
+                ),
+                "marquee_gap": _bindable(_integer(2)),
+                "marquee_mode": _bindable(_enum(["loop", "bounce"], "loop")),
+            },
+        ),
+        "button": _widget_schema(
+            "button",
+            {
+                "text": _bindable(_defaulted(_string(), "")),
+                "command": _bindable(_defaulted(_string(), "")),
+                "command_args": _bindable(_defaulted({"type": "object"}, {})),
+                "variant": _bindable(
+                    _enum(["default", "primary", "danger"], "default")
+                ),
+                "confirm": _bindable(_defaulted(_string(), "")),
+                "disabled": _bindable(_boolean(False)),
+            },
+        ),
+        "text-input": _widget_schema(
+            "text-input",
+            {
+                "value": _bindable(_defaulted(_string(), "")),
+                "placeholder": _bindable(_defaulted(_string(), "")),
+                "read_only": _bindable(_boolean(False)),
+                "password": _bindable(_boolean(False)),
+                "validate": _bindable(_defaulted(_string(), "")),
+                "max_length": _bindable(_integer(0)),
+                "mode": _bindable(
+                    _enum(["controlled", "uncontrolled"], "uncontrolled")
+                ),
+            },
+        ),
+        "text-area": _widget_schema(
+            "text-area",
+            {
+                "wrap": _bindable(_enum(["none", "char", "word"], "word")),
+                "align": _bindable(_enum(["left", "center", "right"], "left")),
+                "line_numbers": _bindable(_boolean(False)),
+                "selectable": _bindable(_boolean(True)),
+                "highlight": _defaulted({"type": "array"}, []),
+                "buffer": {"type": ["string", "object"]},
+            },
+        ),
+        "text-view": _widget_schema(
+            "text-view",
+            {
+                "model": _nonempty_string(),
+                "wrap": _bindable(_enum(["none", "char", "word"], "word")),
+                "align": _bindable(_enum(["left", "center", "right"], "left")),
+                "follow": _bindable(_boolean(False)),
+                "line_numbers": _bindable(_boolean(False)),
+                "parse_ansi": _bindable(_boolean(False)),
+                "selectable": _bindable(_boolean(True)),
+                "highlight": _defaulted({"type": "array"}, []),
+                "buffer": {"type": ["string", "object"]},
+            },
+        ),
+        "progress-bar": _widget_schema(
+            "progress-bar",
+            {
+                "model": _nonempty_string(),
+                "min": _bindable(_number(0.0)),
+                "max": _bindable(_number(100.0)),
+                "value": _bindable(_number(0.0)),
+                "clamp_policy": _bindable(_enum(["clamp", "error"], "clamp")),
+                "indeterminate": _bindable(_boolean(False)),
+                "label": _bindable(_defaulted(_string(), "")),
+                "formatter": _bindable(_defaulted(_string(), "")),
+                "orientation": _bindable(_enum(["horizontal"], "horizontal")),
+            },
+        ),
+        "list-view": _widget_schema(
+            "list-view",
+            {
+                "model": _nonempty_string(),
+                "items": _nonempty_string(),
+                "row_key": _nonempty_string(),
+                "selection": _bindable(_enum(["none", "single", "multi"], "single")),
+                "sort": _bindable(_enum(["none", "asc", "desc", "natural"], "none")),
+                "filter": _bindable(_defaulted(_string(), "")),
+                "filter_mode": _bindable(
+                    _enum(["regex", "substring", "fuzzy"], "substring")
+                ),
+                "filter_case": _bindable(
+                    _enum(["smart", "sensitive", "insensitive"], "smart")
+                ),
+                "show_count": _bindable(_boolean(False)),
+                "empty_text": _bindable(_defaulted(_string(), "(empty)")),
+                "item_renderer": _bindable(_defaulted(_string(), "")),
+            },
+        ),
+        "table": _widget_schema(
+            "table",
+            {
+                "model": _nonempty_string(),
+                "columns": _writable(_defaulted({"type": "array"}, [])),
+                "header": _bindable(_boolean(True)),
+                "grid": _bindable(_boolean(False)),
+                "zebra": _bindable(_boolean(False)),
+                "selection": _bindable(
+                    _enum(["none", "row", "multi_row", "cell"], "row")
+                ),
+                "sort": _writable(_defaulted({"type": "array"}, [])),
+                "filter": _bindable({"type": ["string", "object"]}),
+                "filter_mode": _bindable(_enum(["substring", "regex"], "substring")),
+                "pin_columns": _bindable(
+                    _defaulted({"type": "integer", "minimum": 0, "maximum": 4096}, 0)
+                ),
+                "row_key": _nonempty_string(),
+                "show_counts": _bindable(_boolean(False)),
+                "renderers": _defaulted({"type": "object"}, {}),
+                "row_renderer": _bindable(_defaulted(_string(), "")),
+                "extra_cells": _bindable(_enum(["ignore", "surface"], "ignore")),
+            },
+        ),
+        "stack": _widget_schema(
+            "stack",
+            {
+                "axis": _writable(_enum(["vertical", "horizontal"], "vertical")),
+                "gap": _writable(_integer(0)),
+                "cross_fill": _writable(_boolean(True)),
+                "tracks": _writable(_defaulted(_length_array(), [])),
+            },
+            True,
+        ),
+        "dock": _widget_schema(
+            "dock",
+            {
+                "edges": _writable(
+                    _defaulted(
+                        {
+                            "type": "array",
+                            "items": {
+                                "enum": ["top", "bottom", "left", "right", "fill"]
+                            },
+                        },
+                        [],
+                    )
+                ),
+                "extents": _writable(_defaulted(_length_array(), [])),
+            },
+            True,
+        ),
+        "overlay": _widget_schema(
+            "overlay",
+            {
+                "placements": _writable(
+                    _defaulted(
+                        {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "x": {"type": "integer"},
+                                    "y": {"type": "integer"},
+                                    "width": {"type": "integer", "minimum": 0},
+                                    "height": {"type": "integer", "minimum": 0},
+                                },
+                                "additionalProperties": False,
+                                "required": ["x", "y", "width", "height"],
+                            },
+                        },
+                        [],
+                    )
+                )
+            },
+            True,
+        ),
+        "scroll-view": _widget_schema(
+            "scroll-view",
+            {
+                "scroll_x": _writable(_boolean(False)),
+                "scroll_y": _writable(_boolean(True)),
+                "offset_x": _writable(_integer(0)),
+                "offset_y": _writable(_integer(0)),
+            },
+            True,
+        ),
+    }
+    return MappingProxyType(schemas)
