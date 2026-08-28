@@ -1,5 +1,5 @@
 // Group-operation conformance — file 08 §9.5, Table 9.8
-// (AVUI-TAG-019…021 and the AVUI-TAG-023 style-class rows).
+// (AVUI-TAG-019…023 implemented local-authority rows).
 
 #include <cstdint>
 #include <memory>
@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <avui/commands/commands.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/queue.hpp>
@@ -35,6 +36,12 @@ using avui::Visibility;
 using avui::Widget;
 using avui::WidgetConfig;
 using avui::WidgetTree;
+using avui::commands::ArgField;
+using avui::commands::ArgKind;
+using avui::commands::CommandContext;
+using avui::commands::CommandRegistry;
+using avui::commands::CommandResult;
+using avui::commands::HandlerTier;
 using avui::tags::GroupOperationError;
 using avui::tags::GroupOperations;
 using avui::tags::GroupResult;
@@ -648,6 +655,144 @@ TEST(GroupOperations, InvalidStyleClassRejectsTheWholeRequest) {
     EXPECT_EQ(harness.index.generation(), generation);
     EXPECT_FALSE(has_assignment(*harness.first, "sys:busy", Provenance::Code));
     EXPECT_FALSE(has_assignment(*harness.second, "sys:busy", Provenance::Code));
+}
+
+TEST(GroupOperations, CommandInvocationPassesContextAndIsolatesOutcomes) {
+    VirtualClock clock;
+    Application app{"fleet", clock};
+    avui::EventEmitter emitter{[&app] { return app.next_sequence(); }, clock,
+                               "fleet"};
+    CommandRegistry commands{emitter};
+    ASSERT_TRUE(
+        commands.register_command("group.run", "Run group action",
+                                  {ArgField{"value", ArgKind::Integer, true}}));
+    std::vector<CommandContext> received;
+    int disabled_handler_calls = 0;
+    commands.add_handler("group.run", HandlerTier::WidgetLocal, "first",
+                         nullptr, [&received](const CommandContext& context) {
+                             received.push_back(context);
+                             return CommandResult::completed();
+                         });
+    commands.add_handler(
+        "group.run", HandlerTier::WidgetLocal, "disabled",
+        [](const CommandContext&) { return false; },
+        [&disabled_handler_calls](const CommandContext&) {
+            ++disabled_handler_calls;
+            return CommandResult::completed();
+        });
+    commands.add_handler("group.run", HandlerTier::WidgetLocal, "fault",
+                         nullptr, [](const CommandContext&) -> CommandResult {
+                             throw std::runtime_error("command fault");
+                         });
+    commands.add_handler("group.run", HandlerTier::WidgetLocal, "later",
+                         nullptr, [&received](const CommandContext& context) {
+                             received.push_back(context);
+                             return CommandResult::pending();
+                         });
+
+    TagIndex index;
+    WidgetTree::Config config;
+    config.queue = &app.queue();
+    config.tag_index = &index;
+    config.commands = &commands;
+    config.address_prefix = "avui://app/fleet/view/main/widget/";
+    WidgetTree tree{std::move(config)};
+    SelectionManager selections{app, index, widget_address};
+    GroupOperations groups{tree};
+    auto root = make_widget("root");
+    root->add_child(make_batch_widget("first"));
+    root->add_child(make_batch_widget("disabled"));
+    root->add_child(make_batch_widget("fault"));
+    root->add_child(make_batch_widget("later"));
+    tree.mount_root(std::move(root));
+    SelectionSet& set = selections.freeze("batch", "batch");
+
+    GroupResult result =
+        groups.invoke_command(set, "group.run", {{"value", 7}});
+
+    EXPECT_EQ(result.requested, 4u);
+    EXPECT_EQ(result.applied, 2u);
+    EXPECT_EQ(result.skipped, 1u);
+    EXPECT_EQ(result.failed, 1u);
+    EXPECT_TRUE(result.fully_accounted());
+    ASSERT_EQ(result.records.size(), 4u);
+    EXPECT_EQ(result.records[0].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(result.records[1].code, "tag.group.command_disabled");
+    EXPECT_EQ(result.records[2].code, "tag.group.command_failed");
+    EXPECT_EQ(result.records[3].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(disabled_handler_calls, 0);
+    EXPECT_EQ(commands.pending_count(), 1u);
+
+    ASSERT_EQ(received.size(), 2u);
+    const auto& members = set.members();
+    ASSERT_EQ(members.size(), 4u);
+    for (std::size_t index = 0; index < received.size(); ++index) {
+        const CommandContext& context = received[index];
+        ASSERT_TRUE(context.group_member.has_value());
+        const std::size_t member_index = index == 0 ? 0 : 3;
+        EXPECT_EQ(context.target->id(), members[member_index].widget);
+        EXPECT_EQ(context.group_member->target_address,
+                  members[member_index].address);
+        EXPECT_EQ(context.group_member->member_rank,
+                  members[member_index].rank);
+        ASSERT_TRUE(context.group_member->selection_address.has_value());
+        EXPECT_EQ(*context.group_member->selection_address, set.address());
+        EXPECT_EQ(context.view_id, "main");
+        EXPECT_EQ(context.args, nlohmann::json({{"value", 7}}));
+    }
+
+    GroupResult query_result =
+        groups.invoke_command("#first", "group.run", {{"value", 8}});
+    expect_all_applied(query_result, 1u);
+    ASSERT_EQ(received.size(), 3u);
+    ASSERT_TRUE(received.back().group_member.has_value());
+    EXPECT_FALSE(received.back().group_member->selection_address.has_value());
+    EXPECT_EQ(received.back().group_member->member_rank, members[0].rank);
+}
+
+TEST(GroupOperations, CommandInvocationPreflightsTheWholeRequest) {
+    VirtualClock clock;
+    Application app{"fleet", clock};
+    avui::EventEmitter emitter{[&app] { return app.next_sequence(); }, clock,
+                               "fleet"};
+    CommandRegistry commands{emitter};
+    ASSERT_TRUE(
+        commands.register_command("group.run", "Run group action",
+                                  {ArgField{"value", ArgKind::Integer, true}}));
+    int handler_calls = 0;
+    commands.add_handler("group.run", HandlerTier::Application, "", nullptr,
+                         [&handler_calls](const CommandContext&) {
+                             ++handler_calls;
+                             return CommandResult::completed();
+                         });
+    std::vector<avui::Event> events;
+    commands.set_event_sink(
+        [&events](const avui::Event& event) { events.push_back(event); });
+
+    TagIndex index;
+    WidgetTree::Config config;
+    config.queue = &app.queue();
+    config.tag_index = &index;
+    config.commands = &commands;
+    WidgetTree tree{std::move(config)};
+    GroupOperations groups{tree};
+    auto root = make_batch_widget("root");
+    tree.mount_root(std::move(root));
+
+    EXPECT_THROW(
+        groups.invoke_command("batch", "group.run", {{"value", "invalid"}}),
+        GroupOperationError);
+    EXPECT_THROW(groups.invoke_command("batch", "unknown.command", nullptr),
+                 GroupOperationError);
+    EXPECT_THROW(groups.invoke_command("batch", "", {{"value", 1}}),
+                 GroupOperationError);
+    EXPECT_EQ(handler_calls, 0);
+    EXPECT_TRUE(events.empty());
+
+    Harness without_commands;
+    EXPECT_THROW(without_commands.groups.invoke_command("prod", "group.run",
+                                                        {{"value", 1}}),
+                 GroupOperationError);
 }
 
 TEST(GroupOperations, RequestValidationHappensBeforeAnyMutation) {

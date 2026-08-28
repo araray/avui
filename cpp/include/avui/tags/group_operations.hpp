@@ -1,5 +1,5 @@
 // Uniform group-operation foundation — file 08 §9.5
-// (AVUI-TAG-019…021 and the AVUI-TAG-023 style-class rows).
+// (AVUI-TAG-019…023 implemented local-authority rows).
 //
 // Every invocation snapshots stable widget IDs in document order before it
 // mutates anything, validates and applies each target independently, and
@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -99,10 +100,17 @@ public:
     GroupResult remove_style_class(std::string_view query,
                                    std::string_view tag);
 
+    GroupResult invoke_command(SelectionSet& selection, std::string command,
+                               nlohmann::json args = nullptr);
+    GroupResult invoke_command(std::string_view query, std::string command,
+                               nlohmann::json args = nullptr);
+
 private:
     struct Target {
         std::string id;
         std::string address;
+        std::uint32_t rank = 0;
+        std::optional<std::string> selection_address;
     };
 
     struct TargetOutcome {
@@ -118,12 +126,15 @@ private:
                       const std::function<void(Widget&)>& operation) const;
     GroupResult
     apply_checked(const std::vector<Target>& targets,
-                  const std::function<TargetOutcome(Widget&)>& operation) const;
+                  const std::function<TargetOutcome(Widget&, const Target&)>&
+                      operation) const;
     GroupResult set_property(std::vector<Target> targets, std::string property,
                              nlohmann::json value);
     GroupResult focus_first_eligible(std::vector<Target> targets);
     GroupResult set_style_class(std::vector<Target> targets, const Tag& tag,
                                 bool present);
+    GroupResult invoke_command(std::vector<Target> targets, std::string command,
+                               nlohmann::json args);
 
     WidgetTree* tree_ = nullptr;
 };

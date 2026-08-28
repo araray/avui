@@ -92,6 +92,16 @@ struct CommandContext {
     std::string view_id;
     std::string scope_id; // active focus scope
     std::string trace_id; // correlation/trace ID (AVUI-CMD-001)
+    // Present for Table 9.8 group invocation. `target` remains the runtime
+    // node, while this stable snapshot metadata lets handlers audit the
+    // original member even when a declarative alias overrides `target`.
+    struct GroupMember {
+        std::string target_address;
+        std::uint32_t member_rank = 0;
+        // Named selection-set address; absent for an ephemeral query.
+        std::optional<std::string> selection_address;
+    };
+    std::optional<GroupMember> group_member; // AVUI-TAG-022
 };
 
 enum class CommandStatus : std::uint8_t {
@@ -180,6 +190,11 @@ class CommandRegistry {
     // Checks the full alias chain, target metadata, and merged fixed argument
     // schema without executing an enablement predicate or handler.
     bool validate_alias(std::string_view id, std::string& error) const;
+    // Resolve aliases and validate the merged arguments without evaluating
+    // enablement predicates or executing a handler. Group operations use
+    // this for request-wide preflight before the first command executes.
+    bool validate_invocation(std::string_view id, const nlohmann::json& args,
+                             std::string& error) const;
 
     // Registers a handler at a precedence tier. `scope_id` scopes ViewScope
     // handlers to a view/scope and WidgetLocal handlers to a widget ID

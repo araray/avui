@@ -99,6 +99,10 @@ M5a-5 completes the independently specified apply/remove style-class group
 rows with request-wide tag validation, `code` provenance, authority-scoped
 removal, transactional index updates, idempotence, and live style
 re-resolution (style-class portion of AVUI-TAG-023; **M5 ACTIVE**).
+M5a-6 completes local-application group command invocation with handler-free
+request preflight, stable per-member handler context, enablement-aware
+skips, async acceptance, and target-local failure isolation (local-authority
+portion of AVUI-TAG-022; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3785,6 +3789,46 @@ M3e-6 implementation decisions:
   then implement the next complete local-authority row without inventing the
   missing external capability or persistence contracts.
 
+### M5a-6 — Local group command invocation (COMPLETE locally, AVUI-TAG-022 external-capability clause gated; 1019 C++ / 173 Python tests green; M5 ACTIVE)
+
+- Added `GroupOperations::invoke_command` for query and named-selection
+  targets. Command name plus merged alias/fixed/invocation arguments are
+  resolved and schema-validated once through the new handler-free
+  `CommandRegistry::validate_invocation` seam before any enablement predicate
+  or handler executes; an unknown command, invalid alias/arguments, empty
+  name, or missing registry rejects the whole request.
+- Extended `CommandContext` with optional `group_member` metadata containing
+  the stable target address, document rank, and named selection-set address
+  required by AVUI-TAG-022. Query calls carry the current document rank and
+  no selection address; selection calls retain the captured member rank and
+  canonical `avui://.../selection/...` address. The original stable member
+  metadata survives even when a declarative alias intentionally overrides
+  the ordinary command target.
+- Each mounted, address-consistent target invokes through the existing
+  command registry, so enablement is evaluated before its handler and handler
+  precedence, argument redaction, correlation events, exception containment,
+  and async lifecycle stay centralized. Completed and pending invocations are
+  applied; disabled targets are skipped with `tag.group.command_disabled`;
+  failed/cancelled/unavailable outcomes fail only their own ordered record;
+  later targets always continue (AVUI-TAG-019/022, AVUI-CMD-001/002).
+- Two focused conformance tests cover frozen-selection and query contexts,
+  target address/rank/set-address fidelity, typed args, widget-local
+  enablement without handler execution, completed/pending results, thrown-
+  handler containment, later-target continuation, complete accounting, and
+  request-wide registry/name/command/schema preflight. Final verification is
+  warning-clean: 1019/1019 C++ and 173/173 Python tests pass; all 30 relevant
+  group/command tests pass under ASan + UBSan with leak detection; Ruff and
+  strict mypy pass; five relevant production translation units compile as
+  C++17 with the MinGW-w64 POSIX-thread toolchain; diff, placeholder, and
+  changed-core terminal-dependency scans are clean.
+- This API is explicitly local application authority. AVUI-TAG-022 remains
+  partial only for externally initiated capability enforcement, whose grant
+  shape belongs to missing file 10. The remaining provider-refresh row is not
+  safely shimmed yet: Provider has no manual-refresh contract and
+  BindingEngine has no widget-to-provider reverse lookup. Implement those two
+  runtime seams together with the group operation so overlap/staleness policy
+  and per-member accounting remain honest.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3857,9 +3901,11 @@ M3e-6 implementation decisions:
   enablement rows (AVUI-TAG-019); M5a-3 completes heterogeneous atomic batch
   property assignment (AVUI-TAG-020); M5a-4 completes focus-first-eligible
   (AVUI-TAG-021); M5a-5 completes apply/remove style class (the independently
-  implementable portion of AVUI-TAG-023). Next is an audit of the remaining
-  local-authority group rows; staged widgets, config packages/lockfile, and
-  Python VT/Windows backends remain.
+  implementable portion of AVUI-TAG-023); M5a-6 completes local application-
+  authority command invocation (AVUI-TAG-022, with its external capability
+  clause gated on file 10). Next is the provider manual-refresh + reverse-
+  binding vertical slice for the remaining local group row; staged widgets,
+  config packages/lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).
 

@@ -275,6 +275,24 @@ bool CommandRegistry::validate_alias(std::string_view id,
     return true;
 }
 
+bool CommandRegistry::validate_invocation(std::string_view id,
+                                          const nlohmann::json& args,
+                                          std::string& error) const {
+    auto resolved = resolve_invocation(id, args, CommandContext{}, error);
+    if (!resolved.has_value()) {
+        return false;
+    }
+    try {
+        validate_args(lookup(resolved->command_id)->arg_schema,
+                      resolved->args);
+    } catch (const CommandError& exception) {
+        error = exception.what();
+        return false;
+    }
+    error.clear();
+    return true;
+}
+
 std::uint64_t CommandRegistry::add_handler(std::string command_id,
                                            HandlerTier tier,
                                            std::string scope_id,

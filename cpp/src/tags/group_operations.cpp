@@ -1,11 +1,13 @@
 // Uniform group-operation foundation — file 08 §9.5
-// (AVUI-TAG-019…021 and the AVUI-TAG-023 style-class rows).
+// (AVUI-TAG-019…023 implemented local-authority rows).
 
 #include <avui/tags/group_operations.hpp>
 
 #include <exception>
+#include <limits>
 #include <utility>
 
+#include <avui/commands/commands.hpp>
 #include <avui/core/address.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/tags/index.hpp>
@@ -51,6 +53,16 @@ bool valid_enablement(Enablement value) noexcept {
         return true;
     }
     return false;
+}
+
+std::string view_id_from_address(std::string_view raw) {
+    const Address address = ::avui::parse(raw);
+    for (const auto& [object_class, id] : address.chain) {
+        if (object_class == "view") {
+            return id;
+        }
+    }
+    return {};
 }
 
 void append(GroupResult& result, GroupTargetRecord record) {
@@ -105,8 +117,10 @@ GroupOperations::resolve(SelectionSet& selection) const {
     const std::vector<SelectionMember>& members = selection.members();
     std::vector<Target> targets;
     targets.reserve(members.size());
-    for (const SelectionMember& member : members)
-        targets.push_back(Target{member.widget, member.address});
+    for (const SelectionMember& member : members) {
+        targets.push_back(Target{member.widget, member.address, member.rank,
+                                 selection.address()});
+    }
     return targets;
 }
 
@@ -128,10 +142,17 @@ GroupOperations::resolve(std::string_view query) const {
     for (const TaggableNode* node : matched.nodes) {
         const std::string id(node->id());
         const Widget* widget = tree_->find(id);
+        const std::optional<std::size_t> rank = index->document_rank(*node);
+        if (!rank.has_value() ||
+            *rank > std::numeric_limits<std::uint32_t>::max()) {
+            throw GroupOperationError(
+                "tag.group.rank: target has no uint32 document rank");
+        }
         const std::string address =
             widget != nullptr ? widget->address()
                               : tree_->address_prefix() + encode_segment(id);
-        targets.push_back(Target{id, address});
+        targets.push_back(Target{id, address, static_cast<std::uint32_t>(*rank),
+                                 std::nullopt});
     }
     return targets;
 }
@@ -141,7 +162,7 @@ GroupOperations::apply(const std::vector<Target>& targets,
                        std::string success_message,
                        const std::function<void(Widget&)>& operation) const {
     return apply_checked(
-        targets, [&operation, &success_message](Widget& widget) {
+        targets, [&operation, &success_message](Widget& widget, const Target&) {
             operation(widget);
             return TargetOutcome{GroupTargetStatus::Applied,
                                  "tag.group.applied", success_message};
@@ -150,7 +171,8 @@ GroupOperations::apply(const std::vector<Target>& targets,
 
 GroupResult GroupOperations::apply_checked(
     const std::vector<Target>& targets,
-    const std::function<TargetOutcome(Widget&)>& operation) const {
+    const std::function<TargetOutcome(Widget&, const Target&)>& operation)
+    const {
     GroupResult result;
     result.requested = targets.size();
     result.records.reserve(targets.size());
@@ -174,7 +196,7 @@ GroupResult GroupOperations::apply_checked(
         }
 
         try {
-            TargetOutcome outcome = operation(*widget);
+            TargetOutcome outcome = operation(*widget, target);
             append(result, GroupTargetRecord{target.address, outcome.status,
                                              std::move(outcome.code),
                                              std::move(outcome.message)});
@@ -312,8 +334,8 @@ GroupResult GroupOperations::set_property(std::vector<Target> targets,
     }
     return apply_checked(
         targets,
-        [property = std::move(property),
-         value = std::move(value)](Widget& widget) -> TargetOutcome {
+        [property = std::move(property), value = std::move(value)](
+            Widget& widget, const Target&) -> TargetOutcome {
             PropertyBase* declared = widget.properties().find(property);
             if (declared == nullptr) {
                 return TargetOutcome{
@@ -364,7 +386,8 @@ GroupResult GroupOperations::focus_first_eligible(std::vector<Target> targets) {
     bool eligible_found = false;
     GroupResult result = apply_checked(targets, [manager, &attempted,
                                                  &eligible_found](
-                                                    Widget& widget) {
+                                                    Widget& widget,
+                                                    const Target&) {
         if (attempted) {
             return TargetOutcome{GroupTargetStatus::Skipped,
                                  "tag.group.focus_not_selected",
@@ -433,6 +456,86 @@ GroupResult GroupOperations::set_style_class(std::vector<Target> targets,
             widget.unassign_tag(tag, Provenance::Code);
         }
     });
+}
+
+GroupResult GroupOperations::invoke_command(SelectionSet& selection,
+                                            std::string command,
+                                            nlohmann::json args) {
+    return invoke_command(resolve(selection), std::move(command),
+                          std::move(args));
+}
+
+GroupResult GroupOperations::invoke_command(std::string_view query,
+                                            std::string command,
+                                            nlohmann::json args) {
+    return invoke_command(resolve(query), std::move(command), std::move(args));
+}
+
+GroupResult GroupOperations::invoke_command(std::vector<Target> targets,
+                                            std::string command,
+                                            nlohmann::json args) {
+    commands::CommandRegistry* registry = tree_->command_registry();
+    if (registry == nullptr) {
+        throw GroupOperationError(
+            "tag.group.command_registry: WidgetTree has no command registry");
+    }
+    if (command.empty()) {
+        throw GroupOperationError(
+            "tag.group.command_name: command name must be non-empty");
+    }
+    std::string validation_error;
+    if (!registry->validate_invocation(command, args, validation_error)) {
+        throw GroupOperationError("tag.group.command: " + validation_error);
+    }
+
+    std::string scope_id;
+    if (tree_->focus_manager() != nullptr &&
+        tree_->focus_manager()->active_scope() != nullptr) {
+        scope_id = tree_->focus_manager()->active_scope()->id;
+    }
+    return apply_checked(
+        targets,
+        [registry, command = std::move(command), args = std::move(args),
+         scope_id = std::move(scope_id)](
+            Widget& widget, const Target& target) -> TargetOutcome {
+            commands::CommandContext context;
+            context.target = &widget;
+            context.view_id = view_id_from_address(widget.address());
+            context.scope_id = scope_id;
+            context.group_member = commands::CommandContext::GroupMember{
+                target.address, target.rank, target.selection_address};
+
+            const commands::CommandResult invoked =
+                registry->invoke(command, args, std::move(context));
+            switch (invoked.status) {
+            case commands::CommandStatus::Completed:
+                return TargetOutcome{GroupTargetStatus::Applied,
+                                     "tag.group.applied",
+                                     "command '" + command + "' completed"};
+            case commands::CommandStatus::Pending:
+                return TargetOutcome{GroupTargetStatus::Applied,
+                                     "tag.group.applied",
+                                     "command '" + command + "' is pending"};
+            case commands::CommandStatus::Disabled:
+                return TargetOutcome{GroupTargetStatus::Skipped,
+                                     "tag.group.command_disabled",
+                                     invoked.error};
+            case commands::CommandStatus::Cancelled:
+                return TargetOutcome{GroupTargetStatus::Failed,
+                                     "tag.group.command_cancelled",
+                                     invoked.error};
+            case commands::CommandStatus::Failed:
+                return TargetOutcome{GroupTargetStatus::Failed,
+                                     "tag.group.command_failed", invoked.error};
+            case commands::CommandStatus::Unknown:
+                return TargetOutcome{GroupTargetStatus::Failed,
+                                     "tag.group.command_unavailable",
+                                     invoked.error};
+            }
+            return TargetOutcome{GroupTargetStatus::Failed,
+                                 "tag.group.command_failed",
+                                 "command returned an invalid status"};
+        });
 }
 
 } // namespace avui::tags
