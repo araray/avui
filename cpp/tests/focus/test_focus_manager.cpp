@@ -352,7 +352,15 @@ TEST_F(ModalFixture, OutsidePressPolicies) {
     fm.pop_scope();
 
     push_modal(OutsidePressPolicy::Dismiss);
+    bool notified = false;
+    fm.set_outside_dismiss_handler("dialog", [&] {
+        notified = true;
+        EXPECT_EQ(fm.trap_state(), TrapState::UNTRAPPED);
+        ASSERT_NE(fm.active_scope(), nullptr);
+        EXPECT_EQ(fm.active_scope()->id, "main");
+    });
     EXPECT_TRUE(fm.outside_pointer_press()); // dismisses the modal
+    EXPECT_TRUE(notified);
     EXPECT_EQ(fm.trap_state(), TrapState::UNTRAPPED);
     EXPECT_EQ(fm.scope_depth(), 1u);
 }

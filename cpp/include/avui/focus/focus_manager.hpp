@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -141,6 +142,11 @@ class FocusManager : private events::Node::DestroyListener {
     bool pop_scope(std::string reason = "scope-popped");
     std::size_t scope_depth() const { return scopes_.size(); }
     const ScopeConfig* active_scope() const;
+    // Runtime-only notification for a Dismiss outside press. The manager
+    // restores focus first, then calls the handler so the visual overlay can
+    // be removed outside the trap transition. Scope pop drops the handler.
+    void set_outside_dismiss_handler(std::string scope_id,
+                                     std::function<void()> handler);
 
     // View switches (§5.6.2 guard 6): suspend and restore the whole scope
     // stack atomically with the view; a scope never outlives its view.
@@ -210,6 +216,7 @@ class FocusManager : private events::Node::DestroyListener {
     TrapState trap_ = TrapState::UNTRAPPED;
     std::uint64_t trap_violations_ = 0;
     std::vector<TrapTransition> transitions_;
+    std::map<std::string, std::function<void()>> outside_dismiss_handlers_;
 
     // Oscillation guard (AVUI-FOC-006, D01:FOC-010): active change depth and
     // the request chain for diagnosis.

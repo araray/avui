@@ -4,6 +4,7 @@
 #include <utility>
 
 #include <avui/widgets/button.hpp>
+#include <avui/widgets/choice_surfaces.hpp>
 #include <avui/widgets/containers.hpp>
 #include <avui/widgets/form_controls.hpp>
 #include <avui/widgets/label.hpp>
@@ -45,10 +46,11 @@ WidgetRegistration registration(std::string name, std::string type_name) {
 
 const std::vector<std::string>& builtin_widget_names() {
     static const std::vector<std::string> names = {
-        "button",      "checkbox",     "dock",        "label",
-        "list-view",   "overlay",      "progress-bar", "radio-group",
-        "scroll-view", "stack",        "table",       "text-area",
-        "text-input",  "text-view",    "toggle",      "tree-view",
+        "button",          "checkbox",     "command-palette", "dock",
+        "label",           "list-view",    "menu",            "overlay",
+        "progress-bar",    "radio-group",  "scroll-view",     "select",
+        "stack",           "table",        "text-area",       "text-input",
+        "text-view",       "toggle",       "tree-view",
     };
     return names;
 }
@@ -67,9 +69,12 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
     registrations.push_back(registration<Button>("button", "Button"));
     registrations.push_back(
         registration<Checkbox>("checkbox", "Checkbox"));
+    registrations.push_back(registration<CommandPalette>(
+        "command-palette", "CommandPalette"));
     registrations.push_back(registration<Dock>("dock", "Dock"));
     registrations.push_back(registration<Label>("label", "Label"));
     registrations.push_back(registration<ListView>("list-view", "ListView"));
+    registrations.push_back(registration<Menu>("menu", "Menu"));
     registrations.push_back(registration<Overlay>("overlay", "Overlay"));
     registrations.push_back(
         registration<ProgressBar>("progress-bar", "ProgressBar"));
@@ -77,6 +82,7 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
         registration<RadioGroup>("radio-group", "RadioGroup"));
     registrations.push_back(
         registration<ScrollView>("scroll-view", "ScrollView"));
+    registrations.push_back(registration<Select>("select", "Select"));
     registrations.push_back(registration<Stack>("stack", "Stack"));
     registrations.push_back(registration<Table>("table", "Table"));
     registrations.push_back(registration<TextArea>("text-area", "TextArea"));

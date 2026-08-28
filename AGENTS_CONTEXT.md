@@ -123,6 +123,11 @@ visible-node projection, expand/collapse and parent/child navigation, scoped
 lazy branch loading/error/retry, viewport-bounded rendering, accessibility,
 persistence declarations, and C++/Python declarative/runtime parity
 (AVUI-WID-022/028…031; **M5 ACTIVE**).
+M5b-3 completes Select, Menu, and CommandPalette over the shared keyed-list,
+overlay, focus-trap, and command infrastructure, including bounded nested menu
+composition, predicate-only command enablement, converged keyboard/pointer/
+outside-dismiss interaction, accessibility, and C++/Python declarative/runtime
+parity (AVUI-WID-024/036; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -4027,6 +4032,61 @@ M3e-6 implementation decisions:
   core terminal-dependency scans are clean. The isolated sanitizer and cross-
   compiler temporary directories were removed after verification.
 
+### M5b-3 — Select/Menu/CommandPalette (COMPLETE, AVUI-WID-024/036; 1050 C++ / 175 Python tests green; M5 ACTIVE)
+
+- Added backend-neutral `Select`, `Menu`, and `CommandPalette` built-ins over
+  `KeyedListModel`. Stable scalar keys own cursor/selection identity; Select
+  and palette use bounded incremental case-insensitive filtering, while Menu
+  has bounded prefix typeahead with scheduler reset. Keyboard, text, hover,
+  press, and semantic `select.open`/`menu.invoke`/`palette.open` command paths
+  converge on the same state transitions. Selection/invocation emits the
+  registered `select.chosen`, `menu.invoked`, or `palette.invoked` event with
+  key, command, previous selection, and command correlation metadata.
+- Choice popups are real owner-bound overlay roots rather than ad-hoc paint.
+  They push modal focus scopes rooted at the popup panel, restore the invoker
+  before outside-dismiss notification, and defer structural mount/removal
+  across Router dispatch boundaries. `WidgetTree` now tracks overlay owners so
+  an invoker unmount closes dependents first. A saturated internal close queue
+  hides the popup immediately, diagnoses the rejection, and self-heals on the
+  next open or owner teardown; that controlled-failure path is regression-
+  tested. Tree-liveness guards suppress deferred mutations after teardown.
+- Menu separators and optional AVUI-WID-036 submenus are fully implemented.
+  Declarative `separators` is a unique stable-key array; `submenus` is a flat
+  array of `{parent, items}` records using the root model's declared key.
+  Construction is atomic, requires globally unique/reachable keys, and caps
+  nested content at 4,096 items and depth 8. Right/hover opens a submenu;
+  Left/Escape closes one level; an indicator and side-by-side columns make the
+  active path visible without introducing a second overlay/focus mechanism.
+- Per-item explicit disablement and registered command enablement are combined
+  at display and activation time. `CommandRegistry::is_enabled()` evaluates
+  AVUI-CMD-002 predicates with the original invoker view/scope/trace context
+  without executing handlers; disabled rows remain visible with their reason,
+  keyboard traversal skips them, and pointer hover cannot invoke them. Chosen
+  commands then use that same invoker context and keep the popup open on a
+  disabled, unknown, cancelled, or failed result with a bounded diagnostic.
+- Painting and inspection stay bounded: at most 12 popup rows per column are
+  painted, width sampling is capped at 1,000 items, text is sanitized, and
+  accessibility exposes combobox/menu/dialog roles, expanded state, popup
+  role/outside policy, visible item position, separators, disablement reasons,
+  match state, and submenu depth. Choice surfaces deliberately declare no
+  persistence fields. File-09 global palette providers, recent-action storage,
+  and argument collection remain outside this local widget contract.
+- The typed built-in registry now has 19 factories with matching C++/Python
+  widget schemas, focusability, command/event catalogs, live runtime adapters,
+  whole-model injection checks, and generated profile artifacts. `select`,
+  `menu`, and `command-palette` are admitted by `agent-repl` and `trusted` and
+  remain denied by the baseline/restricted profiles. Menu structure is live
+  constructed only after atomic schema validation; choice `items` references
+  must resolve to `KeyedListModel`.
+- Final verification is warning-clean: 1050/1050 C++ and 175/175 Python tests
+  pass; the choice/form interaction set passes 50 consecutive repetitions;
+  11 focused choice/focus/registry/config tests pass five consecutive times
+  under ASan + UBSan with leak detection; Ruff and strict package mypy pass;
+  all eight affected production translation units compile as C++17 with the
+  MinGW-w64 POSIX-thread toolchain; generated-schema drift, diff, placeholder,
+  and changed-core terminal-dependency scans are clean. The isolated sanitizer
+  and cross-compiler temporary directories were removed after verification.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4108,10 +4168,12 @@ M3e-6 implementation decisions:
   remains gated on files 10/13. M5b-1 completes Checkbox/RadioGroup/Toggle and
   their declarative catalog/profile integration (AVUI-WID-023); M5b-2
   completes TreeView, its indexed model substrate, and declarative runtime
-  integration (AVUI-WID-022/028…031). Next: Select/Menu/CommandPalette over
-  the existing keyed-list, overlay, focus, and command-enable infrastructure
-  (AVUI-WID-024); export/snapshot, filtered-inspector control, migration
-  fixtures, tag telemetry, the remaining staged widgets, config packages/
+  integration (AVUI-WID-022/028…031); M5b-3 completes Select/Menu/
+  CommandPalette and optional bounded submenus over the shared overlay/focus/
+  command infrastructure (AVUI-WID-024/036). Next: Dialog over that now-
+  proven owned-overlay and modal-focus path (AVUI-WID-025), then status/
+  notification surfaces and Canvas/custom widgets; export/snapshot, filtered-
+  inspector control, migration fixtures, tag telemetry, config packages/
   lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).

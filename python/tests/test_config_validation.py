@@ -51,7 +51,17 @@ def diagnostic(result: SourceResult, code: str) -> Diagnostic | None:
 
 def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     catalog = core_declarative_catalog()
-    assert {"checkbox", "label", "radio-group", "table", "toggle", "tree-view"} <= (
+    assert {
+        "checkbox",
+        "command-palette",
+        "label",
+        "menu",
+        "radio-group",
+        "select",
+        "table",
+        "toggle",
+        "tree-view",
+    } <= (
         catalog.widget_types
     )
     assert {"command-stream", "http", "callable"} <= catalog.provider_types
@@ -63,6 +73,9 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "app.quit",
         "form.select_option",
         "form.toggle",
+        "menu.invoke",
+        "palette.open",
+        "select.open",
         "table.sort",
         "tree.expand",
         "widget.activate",
@@ -74,10 +87,63 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "stack",
     }
     assert "label" not in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 16
+    assert len(catalog.widget_config_schemas) == 19
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
+
+
+def test_selection_surfaces_have_agent_profile_and_closed_menu_shape() -> None:
+    dashboard = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views: {main: {children: [{type: command-palette, id: commands}]}}
+"""
+    )
+    assert diagnostic_count(dashboard, "AVC-REGISTRY-PROFILE-DENIED") == 1
+
+    agent = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+views:
+  main:
+    children:
+      - {type: select, id: choice}
+      - {type: menu, id: actions}
+      - {type: command-palette, id: commands}
+"""
+    )
+    assert diagnostic_count(agent, "AVC-REGISTRY-PROFILE-DENIED") == 0
+    assert diagnostic_count(agent, "AVC-REGISTRY-TYPE") == 0
+
+    catalog = core_declarative_catalog()
+    valid_menu = {
+        "type": "menu",
+        "id": "actions",
+        "items": "model:actions",
+        "separators": ["divider"],
+        "submenus": [{"parent": "file", "items": [{"id": "open"}]}],
+    }
+    diagnostics = validate_schema_fragment(
+        SourceDocument(valid_menu),
+        valid_menu,
+        dict(catalog.widget_config_schemas["menu"]),
+    )
+    assert diagnostics == []
+
+    unsupported = {
+        "type": "select",
+        "id": "choice",
+        "submenus": [],
+    }
+    diagnostics = validate_schema_fragment(
+        SourceDocument(unsupported),
+        unsupported,
+        dict(catalog.widget_config_schemas["select"]),
+    )
+    assert {item.code for item in diagnostics} == {"AVC-STRUCTURE-UNKNOWN"}
 
 
 def test_registered_widget_fragments_use_shared_structural_diagnostics() -> None:

@@ -24,6 +24,23 @@ WidgetTree::WidgetTree(Config config)
     }
 }
 
+bool WidgetTree::defer_internal(std::function<void()> callback,
+                                std::string coalesce_key) {
+    if (!callback) {
+        return false;
+    }
+    std::weak_ptr<int> guard = alive_;
+    Message message;
+    message.lane = Lane::Internal;
+    message.coalesce_key = std::move(coalesce_key);
+    message.fn = [guard, callback = std::move(callback)] {
+        if (!guard.expired()) {
+            callback();
+        }
+    };
+    return config_.queue->post(std::move(message)) != PostResult::Rejected;
+}
+
 WidgetTree::~WidgetTree() {
     alive_.reset();
     // Drop every external observer before destroying the roots. Non-owning
@@ -124,6 +141,21 @@ Widget& WidgetTree::mount_root(std::unique_ptr<Widget> widget) {
 Widget& WidgetTree::mount_overlay_root(
     std::unique_ptr<Widget> widget, render::OverlayOptions options) {
     return mount_at(nullptr, std::move(widget), std::move(options));
+}
+
+Widget& WidgetTree::mount_owned_overlay_root(
+    const Widget& owner, std::unique_ptr<Widget> widget,
+    render::OverlayOptions options) {
+    if (owner.tree_ != this || owner.lifecycle_ != Lifecycle::MOUNTED) {
+        throw WidgetError("widget.tree.mount-overlay: owner '" +
+                          std::string(owner.id()) +
+                          "' is not mounted in this tree");
+    }
+    Widget& mounted =
+        mount_at(nullptr, std::move(widget), std::move(options));
+    overlay_owners_.emplace(std::string(mounted.id()),
+                            std::string(owner.id()));
+    return mounted;
 }
 
 Widget& WidgetTree::mount(Widget& parent, std::unique_ptr<Widget> widget) {
@@ -259,6 +291,18 @@ std::unique_ptr<Widget> WidgetTree::unmount(std::string_view id) {
     }
     Widget* widget = it->second.widget;
 
+    // Dependent overlays close first. Focus restoration can therefore land
+    // on the still-mounted invoker before its own relocation is evaluated.
+    std::vector<std::string> dependents;
+    for (const auto& [overlay_id, owner_id] : overlay_owners_) {
+        if (owner_id == id) {
+            dependents.push_back(overlay_id);
+        }
+    }
+    for (const std::string& overlay_id : dependents) {
+        (void)unmount(overlay_id);
+    }
+
     // Focus relocation (AVUI-FOC-004): remember whether the removed subtree
     // held focus before the indexes drop it.
     const focus::FocusManager* fm = config_.focus;
@@ -298,6 +342,7 @@ std::unique_ptr<Widget> WidgetTree::unmount(std::string_view id) {
             config_.pipeline->unmount(std::string(id));
         }
         overlay_roots_.erase(std::string(id));
+        overlay_owners_.erase(std::string(id));
         sync_router_roots();
     }
     detach_recursive(*widget);
@@ -337,6 +382,7 @@ void WidgetTree::reparent(Widget& widget, Widget* new_parent) {
     // Reparenting an overlay root into the base tree intentionally ends its
     // overlay-stack membership.
     overlay_roots_.erase(std::string(widget.id()));
+    overlay_owners_.erase(std::string(widget.id()));
 
     std::unique_ptr<Widget> owned;
     if (widget.parent_ != nullptr) {

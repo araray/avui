@@ -8,6 +8,7 @@
 #include <avui/config/runtime.hpp>
 #include <avui/runtime/scheduler.hpp>
 #include <avui/widgets/builtins.hpp>
+#include <avui/widgets/choice_surfaces.hpp>
 #include <avui/widgets/list_view.hpp>
 #include <avui/widgets/table.hpp>
 #include <avui/widgets/tree_view.hpp>
@@ -158,12 +159,12 @@ views: {}
 TEST(ConfigModelRuntime, InjectsWholeCollectionModelsBeforeWidgetConstruction) {
     const ConstructionPlan plan = plan_from(R"(
 schema: avui.app/v1
-application: {name: Demo, id: com.example.demo, profile: dashboard}
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
 models:
   items:
     type: keyed-list
     key: slug
-    values: [{slug: first, text: First}]
+    values: [{slug: first, text: First}, {slug: divider, text: Divider}]
   rows:
     type: table
     key: id
@@ -185,6 +186,15 @@ views:
       - {type: table, id: table, model: model:rows, row_key: id}
       - {type: tree-view, id: tree, nodes: model:nodes, node_key: slug, lazy: true, indent: 3, connectors: ascii}
       - {type: tree-view, id: empty-tree, node_key: slug}
+      - {type: select, id: select, items: model:items, placeholder: Choose, filter: fir}
+      - type: menu
+        id: menu
+        items: model:items
+        placeholder: Actions
+        separators: [divider]
+        submenus:
+          - {parent: first, items: [{slug: child, label: Child}]}
+      - {type: command-palette, id: palette, items: model:items, filter: first}
 )");
     VirtualClock clock;
     Application application("injected", clock);
@@ -200,14 +210,21 @@ views:
     auto* tree = dynamic_cast<widgets::TreeView*>(forest.find("tree"));
     auto* empty_tree =
         dynamic_cast<widgets::TreeView*>(forest.find("empty-tree"));
+    auto* select = dynamic_cast<widgets::Select*>(forest.find("select"));
+    auto* menu = dynamic_cast<widgets::Menu*>(forest.find("menu"));
+    auto* palette =
+        dynamic_cast<widgets::CommandPalette*>(forest.find("palette"));
     ASSERT_NE(list, nullptr);
     ASSERT_NE(table, nullptr);
     ASSERT_NE(tree, nullptr);
     ASSERT_NE(empty_tree, nullptr);
+    ASSERT_NE(select, nullptr);
+    ASSERT_NE(menu, nullptr);
+    ASSERT_NE(palette, nullptr);
     EXPECT_EQ(&list->model(), graph->find("items"));
     EXPECT_EQ(&table->model(), graph->find("rows"));
     EXPECT_EQ(&tree->model(), graph->find("nodes"));
-    EXPECT_EQ(list->model().size(), 1u);
+    EXPECT_EQ(list->model().size(), 2u);
     EXPECT_EQ(table->model().row_count(), 1u);
     ASSERT_EQ(table->columns().size(), 2u);
     EXPECT_EQ(table->columns()[0].header, "Identifier");
@@ -219,6 +236,15 @@ views:
     EXPECT_EQ(tree->connectors(), "ascii");
     EXPECT_EQ(empty_tree->model().node_key_field(), "slug");
     EXPECT_EQ(empty_tree->model().size(), 0u);
+    EXPECT_EQ(&select->model(), graph->find("items"));
+    EXPECT_EQ(&menu->model(), graph->find("items"));
+    EXPECT_EQ(&palette->model(), graph->find("items"));
+    EXPECT_EQ(select->placeholder(), "Choose");
+    EXPECT_EQ(select->filter(), "fir");
+    ASSERT_EQ(menu->separators().size(), 1u);
+    EXPECT_EQ(menu->separators()[0], "divider");
+    ASSERT_EQ(menu->submenus().size(), 1u);
+    EXPECT_EQ(palette->filter(), "first");
 }
 
 TEST(ConfigModelRuntime, RejectsWrongTreeViewModelKindAndMismatchedKey) {
@@ -255,6 +281,26 @@ views:
   main:
     children: [{type: tree-view, id: tree, nodes: model:nodes, node_key: slug}]
 )");
+}
+
+TEST(ConfigModelRuntime, RejectsNonKeyedChoiceSurfaceItems) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+models:
+  value: {type: scalar, value: one}
+views:
+  main:
+    children: [{type: select, id: choice, items: model:value}]
+)");
+    VirtualClock clock;
+    Application application("invalid-choice", clock);
+    auto graph = instantiate_model_graph(plan, application);
+    WidgetRegistry registry = builtins();
+    EXPECT_THROW(instantiate_widget_forest(
+                     plan, registry,
+                     RuntimeWidgetServices{&graph->registry()}),
+                 RuntimeConstructionError);
 }
 
 TEST(ConfigModelRuntime, RejectsInapplicableOrUnrepresentableDeclarations) {

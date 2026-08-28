@@ -217,17 +217,21 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
     ASSERT_TRUE(result.ok) << result.diagnostic;
 
     const std::vector<std::string> expected_names = {
-        "button",      "checkbox",     "dock",        "label",
-        "list-view",   "overlay",      "progress-bar", "radio-group",
-        "scroll-view", "stack",        "table",       "text-area",
-        "text-input",  "text-view",    "toggle",      "tree-view",
+        "button",          "checkbox",     "command-palette", "dock",
+        "label",           "list-view",    "menu",            "overlay",
+        "progress-bar",    "radio-group",  "scroll-view",     "select",
+        "stack",           "table",        "text-area",       "text-input",
+        "text-view",       "toggle",       "tree-view",
     };
     const std::map<std::string, std::string> expected_types = {
         {"button", "Button"},          {"checkbox", "Checkbox"},
+        {"command-palette", "CommandPalette"},
         {"dock", "Dock"},              {"label", "Label"},
         {"list-view", "ListView"},     {"overlay", "Overlay"},
+        {"menu", "Menu"},
         {"progress-bar", "ProgressBar"},
         {"radio-group", "RadioGroup"}, {"scroll-view", "ScrollView"},
+        {"select", "Select"},
         {"stack", "Stack"},            {"table", "Table"},
         {"text-area", "TextArea"},     {"text-input", "TextInput"},
         {"text-view", "TextView"},     {"toggle", "Toggle"},

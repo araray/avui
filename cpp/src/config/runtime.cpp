@@ -8,6 +8,7 @@
 #include <utility>
 
 #include <avui/layout/units.hpp>
+#include <avui/widgets/choice_surfaces.hpp>
 #include <avui/widgets/containers.hpp>
 #include <avui/widgets/list_view.hpp>
 #include <avui/widgets/table.hpp>
@@ -429,6 +430,22 @@ void apply_special_config(Widget& widget, const json& config,
         }
         consumed.insert("renderers");
     }
+    if (auto* menu = dynamic_cast<widgets::Menu*>(&widget)) {
+        std::vector<json> separators;
+        const json& configured = config.at("separators");
+        separators.reserve(configured.size());
+        for (const json& key : configured) {
+            separators.push_back(key);
+        }
+        std::string error;
+        if (!menu->set_separators(std::move(separators), &error)) {
+            fail(widget_id, child_path(object_path, "separators"), error);
+        }
+        if (!menu->set_submenus(config.at("submenus"), &error)) {
+            fail(widget_id, child_path(object_path, "submenus"), error);
+        }
+        consumed.insert({"separators", "submenus"});
+    }
 
     const auto reject_reference = [&](std::string_view member) {
         if (config.contains(std::string(member))) {
@@ -484,6 +501,13 @@ void apply_special_config(Widget& widget, const json& config,
         } else {
             reject_reference("nodes");
             reject_reference("node_key");
+        }
+    } else if (type == "select" || type == "menu" ||
+               type == "command-palette") {
+        if (injected_model && config.contains("items")) {
+            consumed.insert("items");
+        } else {
+            reject_reference("items");
         }
     }
 }
@@ -785,6 +809,37 @@ std::unique_ptr<Widget> create_planned_widget(
         return std::make_unique<widgets::TreeView>(
             std::move(config), required_string(config_value, "node_key",
                                                widget_id, object_path));
+    }
+    if ((type == "select" || type == "menu" ||
+         type == "command-palette") &&
+        config_value.contains("items")) {
+        const std::string expected =
+            type == "select" ? "Select"
+            : type == "menu" ? "Menu"
+                             : "CommandPalette";
+        if (registration.origin != "core" ||
+            registration.type_name != expected) {
+            fail(widget_id, object_path,
+                 "overridden " + std::string(type) +
+                     " factory exposes no keyed-list injection adapter");
+        }
+        data::Model& model = referenced_model(
+            config_value, "items", services.models, widget_id, object_path);
+        auto* list = dynamic_cast<data::KeyedListModel*>(&model);
+        if (list == nullptr) {
+            fail(widget_id, child_path(object_path, "items"),
+                 std::string(type) +
+                     " requires a keyed-list items model");
+        }
+        injected_model = true;
+        if (type == "select") {
+            return std::make_unique<widgets::Select>(std::move(config), *list);
+        }
+        if (type == "menu") {
+            return std::make_unique<widgets::Menu>(std::move(config), *list);
+        }
+        return std::make_unique<widgets::CommandPalette>(std::move(config),
+                                                          *list);
     }
     return registration.configured_factory(std::move(config));
 }

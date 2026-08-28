@@ -254,6 +254,43 @@ json list_view_schema() {
          {"item_renderer", bindable(defaulted(string_rule(), ""))}});
 }
 
+json choice_surface_schema(std::string name, bool filtering, bool menu) {
+    json properties = {
+        {"items", model_reference()},
+        {"placeholder", bindable(defaulted(string_rule(), ""))},
+    };
+    if (filtering) {
+        properties["filter"] =
+            bindable(defaulted(string_rule(), ""));
+    }
+    if (menu) {
+        const json scalar_key = {{"type", {"string", "number", "boolean"}}};
+        properties["separators"] = defaulted(
+            {{"type", "array"},
+             {"items", scalar_key},
+             {"uniqueItems", true},
+             {"maxItems", 4096}},
+            json::array());
+        const json submenu = {
+            {"type", "object"},
+            {"properties",
+             {{"parent", scalar_key},
+              {"items",
+               {{"type", "array"},
+                {"items", {{"type", "object"}}},
+                {"maxItems", 4096}}}}},
+            {"additionalProperties", false},
+            {"required", {"parent", "items"}},
+        };
+        properties["submenus"] = defaulted(
+            {{"type", "array"},
+             {"items", submenu},
+             {"maxItems", 4096}},
+            json::array());
+    }
+    return widget_schema(std::move(name), std::move(properties));
+}
+
 json tree_view_schema() {
     return widget_schema(
         "tree-view",
@@ -354,13 +391,17 @@ const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
     static const std::map<std::string, json> schemas = {
         {"button", button_schema()},
         {"checkbox", boolean_form_schema("checkbox")},
+        {"command-palette",
+         choice_surface_schema("command-palette", true, false)},
         {"dock", dock_schema()},
         {"label", label_schema()},
         {"list-view", list_view_schema()},
+        {"menu", choice_surface_schema("menu", false, true)},
         {"overlay", overlay_schema()},
         {"progress-bar", progress_bar_schema()},
         {"radio-group", radio_group_schema()},
         {"scroll-view", scroll_view_schema()},
+        {"select", choice_surface_schema("select", true, false)},
         {"stack", stack_schema()},
         {"table", table_schema()},
         {"text-area", text_area_schema()},

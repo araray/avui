@@ -470,6 +470,15 @@ const ScopeConfig* FocusManager::active_scope() const {
     return &scopes_.back().config;
 }
 
+void FocusManager::set_outside_dismiss_handler(
+    std::string scope_id, std::function<void()> handler) {
+    if (handler) {
+        outside_dismiss_handlers_[std::move(scope_id)] = std::move(handler);
+    } else {
+        outside_dismiss_handlers_.erase(scope_id);
+    }
+}
+
 void FocusManager::push_scope(ScopeConfig config, std::string reason) {
     const bool was_trapped = trap_ == TrapState::TRAPPED;
     ScopeState state;
@@ -555,6 +564,7 @@ bool FocusManager::pop_scope(std::string reason) {
     }
     ScopeState popped = scopes_.back();
     scopes_.pop_back();
+    outside_dismiss_handlers_.erase(popped.config.id);
     unwatch(popped.focused);
 
     if (popped.config.modal) {
@@ -706,7 +716,15 @@ bool FocusManager::outside_pointer_press() {
     }
     const ScopeState& scope = scopes_.back();
     if (scope.config.outside_press == OutsidePressPolicy::Dismiss) {
+        const auto found = outside_dismiss_handlers_.find(scope.config.id);
+        const std::function<void()> dismissed =
+            found == outside_dismiss_handlers_.end()
+                ? std::function<void()>{}
+                : found->second;
         pop_scope("outside-press-dismiss");
+        if (dismissed) {
+            dismissed();
+        }
         return true;
     }
     // Reject (guard 3): counted as a trap violation.

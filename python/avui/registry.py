@@ -40,11 +40,17 @@ _WIDGETS = (
     WidgetRegistration(
         "checkbox", focusable=True, config_schema=_SCHEMAS["checkbox"]
     ),
+    WidgetRegistration(
+        "command-palette",
+        focusable=True,
+        config_schema=_SCHEMAS["command-palette"],
+    ),
     WidgetRegistration("dock", child_container=True, config_schema=_SCHEMAS["dock"]),
     WidgetRegistration("label", config_schema=_SCHEMAS["label"]),
     WidgetRegistration(
         "list-view", focusable=True, config_schema=_SCHEMAS["list-view"]
     ),
+    WidgetRegistration("menu", focusable=True, config_schema=_SCHEMAS["menu"]),
     WidgetRegistration(
         "overlay", child_container=True, config_schema=_SCHEMAS["overlay"]
     ),
@@ -54,6 +60,9 @@ _WIDGETS = (
     ),
     WidgetRegistration(
         "scroll-view", child_container=True, config_schema=_SCHEMAS["scroll-view"]
+    ),
+    WidgetRegistration(
+        "select", focusable=True, config_schema=_SCHEMAS["select"]
     ),
     WidgetRegistration("stack", child_container=True, config_schema=_SCHEMAS["stack"]),
     WidgetRegistration("table", focusable=True, config_schema=_SCHEMAS["table"]),
@@ -127,6 +136,9 @@ _COMMANDS = tuple(
         "list.select_toggle",
         "list.sort_cycle",
         "model.export",
+        "menu.invoke",
+        "palette.open",
+        "select.open",
         "table.autowidth",
         "table.cursor_edge",
         "table.cursor_move",

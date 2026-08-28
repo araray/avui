@@ -47,8 +47,12 @@ def test_python_publishes_the_same_closed_profile_matrix() -> None:
     }
     profiles = published["profiles"]
     staged_forms = {"checkbox", "radio-group", "toggle"}
+    staged_selection = {"command-palette", "menu", "select"}
     assert staged_forms.isdisjoint(profiles["core"]["widgets"]["allow"])
     assert staged_forms <= set(profiles["trusted"]["widgets"]["allow"])
+    assert staged_selection.isdisjoint(profiles["dashboard"]["widgets"]["allow"])
+    assert staged_selection <= set(profiles["agent-repl"]["widgets"]["allow"])
+    assert staged_selection <= set(profiles["trusted"]["widgets"]["allow"])
     assert "tree-view" not in profiles["core"]["widgets"]["allow"]
     assert "tree-view" in profiles["dashboard"]["widgets"]["allow"]
     assert "tree-view" in profiles["agent-repl"]["widgets"]["allow"]

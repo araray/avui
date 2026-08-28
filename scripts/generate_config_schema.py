@@ -511,8 +511,10 @@ def generated_profiles() -> Json:
     ]
     staged_form_widgets = ["checkbox", "radio-group", "toggle"]
     staged_dashboard_widgets = ["tree-view"]
+    staged_selection_widgets = ["command-palette", "menu", "select"]
     dashboard_widgets = sorted(baseline_widgets + staged_dashboard_widgets)
-    all_widgets = sorted(dashboard_widgets + staged_form_widgets)
+    agent_widgets = sorted(dashboard_widgets + staged_selection_widgets)
+    all_widgets = sorted(agent_widgets + staged_form_widgets)
     inert_providers = [
         "channel",
         "combined",
@@ -584,7 +586,7 @@ def generated_profiles() -> Json:
         "agent-repl": profile(
             extends="dashboard",
             providers=inert_providers + process_providers,
-            widgets=dashboard_widgets,
+            widgets=agent_widgets,
             caps=capabilities(
                 process="allowlisted", control="allowlisted", secrets="granted"
             ),

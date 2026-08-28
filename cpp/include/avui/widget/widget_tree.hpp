@@ -161,6 +161,10 @@ class WidgetTree {
             config_.diagnostic_sink(std::move(message));
         }
     }
+    // Queue a runtime-internal mutation after the current event dispatch.
+    // The tree liveness token suppresses the callback if teardown wins.
+    bool defer_internal(std::function<void()> callback,
+                        std::string coalesce_key = {});
 
     // --- mounting (UNMOUNTED → MOUNTED, AVUI-WID-003) ---
     // Runs on_create (once, synchronously, before insertion), rejects
@@ -174,6 +178,12 @@ class WidgetTree {
     // optional modal dimming are owned by FramePipeline (AVUI-REN-013).
     Widget& mount_overlay_root(
         std::unique_ptr<Widget> widget,
+        render::OverlayOptions options = render::OverlayOptions{});
+    // Overlay whose lifetime is bounded by an already-mounted invoker.
+    // Unmounting the owner first removes every dependent overlay, allowing
+    // focus restoration while the invoker is still a valid target.
+    Widget& mount_owned_overlay_root(
+        const Widget& owner, std::unique_ptr<Widget> widget,
         render::OverlayOptions options = render::OverlayOptions{});
     Widget& mount(Widget& parent, std::unique_ptr<Widget> widget);
 
@@ -270,6 +280,7 @@ class WidgetTree {
     Scope owned_view_scope_; // parent for widget scopes when none configured
     std::vector<std::unique_ptr<Widget>> roots_; // mount order = doc order
     std::unordered_set<std::string> overlay_roots_;
+    std::unordered_map<std::string, std::string> overlay_owners_;
     std::unordered_map<std::string, IdClaim> id_index_; // file 02 §3.3.1
     // Guards chained lifecycle-batch callbacks when the tree is destroyed
     // before the runtime queue drains.

@@ -135,6 +135,49 @@ def _radio_group_schema() -> dict[str, Any]:
     )
 
 
+def _choice_surface_schema(
+    name: str, *, filtering: bool, menu: bool
+) -> dict[str, Any]:
+    properties: dict[str, Any] = {
+        "items": _nonempty_string(),
+        "placeholder": _bindable(_defaulted(_string(), "")),
+    }
+    if filtering:
+        properties["filter"] = _bindable(_defaulted(_string(), ""))
+    if menu:
+        scalar_key = {"type": ["string", "number", "boolean"]}
+        properties["separators"] = _defaulted(
+            {
+                "type": "array",
+                "items": scalar_key,
+                "uniqueItems": True,
+                "maxItems": 4096,
+            },
+            [],
+        )
+        properties["submenus"] = _defaulted(
+            {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "parent": scalar_key,
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "object"},
+                            "maxItems": 4096,
+                        },
+                    },
+                    "additionalProperties": False,
+                    "required": ["parent", "items"],
+                },
+                "maxItems": 4096,
+            },
+            [],
+        )
+    return _widget_schema(name, properties)
+
+
 @lru_cache(maxsize=1)
 def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
     """Return the schema documents attached to the typed registrations."""
@@ -170,6 +213,9 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
             },
         ),
         "checkbox": _boolean_form_schema("checkbox"),
+        "command-palette": _choice_surface_schema(
+            "command-palette", filtering=True, menu=False
+        ),
         "text-input": _widget_schema(
             "text-input",
             {
@@ -244,6 +290,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
                 "item_renderer": _bindable(_defaulted(_string(), "")),
             },
         ),
+        "menu": _choice_surface_schema("menu", filtering=False, menu=True),
         "table": _widget_schema(
             "table",
             {
@@ -331,6 +378,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
             },
             True,
         ),
+        "select": _choice_surface_schema("select", filtering=True, menu=False),
         "toggle": _boolean_form_schema("toggle"),
         "tree-view": _widget_schema(
             "tree-view",
