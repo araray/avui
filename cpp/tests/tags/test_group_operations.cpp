@@ -11,6 +11,10 @@
 #include <gtest/gtest.h>
 
 #include <avui/commands/commands.hpp>
+#include <avui/data/binding.hpp>
+#include <avui/data/manager.hpp>
+#include <avui/data/models.hpp>
+#include <avui/data/providers.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/queue.hpp>
@@ -42,6 +46,17 @@ using avui::commands::CommandContext;
 using avui::commands::CommandRegistry;
 using avui::commands::CommandResult;
 using avui::commands::HandlerTier;
+using avui::data::BindingContext;
+using avui::data::BindingDeclaration;
+using avui::data::BindingEngine;
+using avui::data::CallableProvider;
+using avui::data::ModelRegistry;
+using avui::data::PollResult;
+using avui::data::ProviderConfig;
+using avui::data::ProviderManager;
+using avui::data::TimerProvider;
+using avui::data::TransformRegistry;
+using avui::data::WidgetBindingRegistry;
 using avui::tags::GroupOperationError;
 using avui::tags::GroupOperations;
 using avui::tags::GroupResult;
@@ -792,6 +807,119 @@ TEST(GroupOperations, CommandInvocationPreflightsTheWholeRequest) {
     Harness without_commands;
     EXPECT_THROW(without_commands.groups.invoke_command("prod", "group.run",
                                                         {{"value", 1}}),
+                 GroupOperationError);
+}
+
+TEST(GroupOperations, ProviderRefreshUsesBindingsLifecycleAndFailureIsolation) {
+    VirtualClock clock;
+    Application app{"fleet", clock};
+    ProviderManager providers{app};
+    ModelRegistry models{app};
+    WidgetBindingRegistry binding_widgets;
+    auto bindings = std::make_unique<BindingEngine>(
+        app, BindingContext{&providers, &models, &binding_widgets},
+        TransformRegistry::with_builtins());
+
+    int good_polls = 0;
+    int failed_polls = 0;
+    ProviderConfig good_config;
+    good_config.id = "good";
+    good_config.run_on_start = false;
+    good_config.initial_delay_ms = 60000;
+    good_config.jitter = 0.0;
+    providers.add(std::make_unique<CallableProvider>(
+        std::move(good_config), [&good_polls] {
+            return PollResult::good(++good_polls);
+        }));
+    ProviderConfig failed_config;
+    failed_config.id = "fault";
+    failed_config.run_on_start = false;
+    failed_config.initial_delay_ms = 60000;
+    failed_config.jitter = 0.0;
+    providers.add(std::make_unique<CallableProvider>(
+        std::move(failed_config), [&failed_polls] {
+            ++failed_polls;
+            return PollResult::failure("refresh fault");
+        }));
+    ProviderConfig push_config;
+    push_config.id = "push";
+    push_config.interval_ms = 1000;
+    providers.add(std::make_unique<TimerProvider>(std::move(push_config)));
+
+    TagIndex index;
+    WidgetTree::Config config;
+    config.queue = &app.queue();
+    config.tag_index = &index;
+    config.bindings = bindings.get();
+    config.providers = &providers;
+    config.address_prefix = "avui://app/fleet/view/main/widget/";
+    WidgetTree tree{std::move(config)};
+    GroupOperations groups{tree};
+
+    auto root = make_widget("root");
+    const auto add_target = [&root, &binding_widgets](const std::string& id) {
+        auto owned = std::make_unique<NumericPropertyWidget>(id, 100);
+        NumericPropertyWidget* target = owned.get();
+        root->add_child(std::move(owned));
+        binding_widgets.register_widget(id, target);
+        binding_widgets.expose(
+            id, "setting",
+            avui::data::make_property_adapter(target->setting()));
+        return target;
+    };
+    add_target("first");
+    add_target("shared");
+    add_target("failed");
+    add_target("push");
+    add_target("unbound");
+    tree.mount_root(std::move(root));
+
+    const auto bind = [&bindings](std::string id, std::string provider,
+                                  std::string widget) {
+        BindingDeclaration declaration;
+        declaration.id = std::move(id);
+        declaration.source = "provider:" + provider;
+        declaration.target = "widget:" + widget + ".setting";
+        bindings->add(std::move(declaration));
+    };
+    bind("good-first", "good", "first");
+    bind("good-shared", "good", "shared");
+    bind("fault-failed", "fault", "failed");
+    bind("push-push", "push", "push");
+
+    GroupResult result = groups.refresh_providers("batch");
+
+    EXPECT_EQ(result.requested, 5u);
+    EXPECT_EQ(result.applied, 2u);
+    EXPECT_EQ(result.skipped, 1u);
+    EXPECT_EQ(result.failed, 2u);
+    EXPECT_TRUE(result.fully_accounted());
+    ASSERT_EQ(result.records.size(), 5u);
+    EXPECT_EQ(result.records[0].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(result.records[1].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(result.records[2].code, "tag.group.provider_refresh_failed");
+    EXPECT_EQ(result.records[3].code, "tag.group.provider_refresh_failed");
+    EXPECT_EQ(result.records[4].code, "tag.group.provider_missing");
+    EXPECT_EQ(good_polls, 1); // shared provider refreshed once per request
+    EXPECT_EQ(failed_polls, 1);
+
+    SelectionManager selections{app, index, widget_address};
+    SelectionSet& frozen = selections.freeze("refresh", "batch");
+    GroupResult selection_result = groups.refresh_providers(frozen);
+    EXPECT_EQ(selection_result.requested, 5u);
+    EXPECT_EQ(selection_result.applied, 2u);
+    EXPECT_EQ(selection_result.skipped, 1u);
+    EXPECT_EQ(selection_result.failed, 2u);
+    EXPECT_TRUE(selection_result.fully_accounted());
+    EXPECT_EQ(good_polls, 2);
+    EXPECT_EQ(failed_polls, 2);
+
+    bindings.reset(); // detach while the target widgets are still mounted
+}
+
+TEST(GroupOperations, ProviderRefreshRequiresRuntimeServices) {
+    Harness harness;
+    EXPECT_THROW(harness.groups.refresh_providers("prod"),
                  GroupOperationError);
 }
 

@@ -120,6 +120,9 @@ class CommandProvider final : public Provider {
     const CommandSpec& command_spec() const { return spec_; }
     const OverlapCounters& overlap_counters() const { return overlap_; }
 
+    bool supports_manual_refresh() const override { return true; }
+    ProviderRefreshResult request_refresh() override;
+
     // Parameter slots (§7.3.3). set_param declares/updates a slot; when a
     // run is in flight it is cancelled (grace sequence) and an immediate
     // rerun is scheduled with the updated argv (AVUI-DAT-016 rule 3).
@@ -138,8 +141,8 @@ class CommandProvider final : public Provider {
         std::shared_ptr<ProcessCancellation> cancel;
     };
 
-    void run_due();
-    void start_run();
+    ProviderRefreshResult run_due();
+    bool start_run();
     void schedule_after_run(bool ok);
     // interval_from: start (Table 7.9): the next due time is measured from
     // THIS run's start, so the periodic timer is re-armed at each firing and

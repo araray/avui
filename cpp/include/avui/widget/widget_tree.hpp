@@ -46,6 +46,8 @@ namespace avui {
 
 class WidgetRegistry; // registry.hpp
 namespace data {
+class BindingEngine;
+class ProviderManager;
 class TransformRegistry;
 }
 namespace widgets {
@@ -93,6 +95,10 @@ class WidgetTree {
         // Safe registered transforms used by value-formatting widgets such as
         // ProgressBar (AVUI-WID-016/AVUI-DAT-035).
         const data::TransformRegistry* transforms = nullptr;
+        // Data graph services used by Table 9.8 provider refresh. Both are
+        // non-owning and must outlive the tree.
+        data::BindingEngine* bindings = nullptr;
+        data::ProviderManager* providers = nullptr;
         // Widget diagnostics (long-running commands, missing runtime
         // services, formatting failures). Messages are display-safe digests.
         std::function<void(std::string)> diagnostic_sink;
@@ -142,6 +148,10 @@ class WidgetTree {
     }
     const data::TransformRegistry* transform_registry() const {
         return config_.transforms;
+    }
+    data::BindingEngine* binding_engine() const { return config_.bindings; }
+    data::ProviderManager* provider_manager() const {
+        return config_.providers;
     }
     std::int64_t command_warning_ms() const {
         return config_.command_warning_ms;

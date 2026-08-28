@@ -125,6 +125,25 @@ void ProviderManager::stop(std::string_view id, std::string reason) {
     }
 }
 
+ProviderRefreshResult
+ProviderManager::request_refresh(std::string_view id) {
+    Entry& entry = entry_of(id);
+    Provider& provider = *entry.provider;
+    if (shutdown_) {
+        return ProviderRefreshResult::failed(
+            "provider manager is shut down");
+    }
+    if (!provider.supports_manual_refresh()) {
+        return ProviderRefreshResult::failed(
+            "provider '" + provider.id() + "' is not manually refreshable");
+    }
+    if (provider.state() == ProviderState::CREATED ||
+        provider.state() == ProviderState::STOPPED) {
+        start(id);
+    }
+    return provider.request_refresh();
+}
+
 void ProviderManager::start_all() {
     for (const auto& id : provider_ids()) {
         start(id);

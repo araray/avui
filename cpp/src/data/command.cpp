@@ -316,7 +316,7 @@ void CommandProvider::set_param(std::string name, std::string value) {
         // the overlap policy (rebind semantics override it, AVUI-DAT-016).
         if (state() == ProviderState::READY || state() == ProviderState::STALE ||
             state() == ProviderState::DEGRADED) {
-            start_run();
+            (void)start_run();
         }
     });
 }
@@ -330,9 +330,24 @@ void CommandProvider::on_start() {
     poll_timer_slot() = scheduler().call_later(
         delay, [this, alive = std::move(alive)] {
             if (auto keep = alive.lock(); keep && *keep) {
-                run_due();
+                (void)run_due();
             }
         });
+}
+
+ProviderRefreshResult CommandProvider::request_refresh() {
+    if (state() != ProviderState::READY && state() != ProviderState::STALE &&
+        state() != ProviderState::DEGRADED && state() != ProviderState::FAILED) {
+        return ProviderRefreshResult::failed(
+            "provider '" + id() + "' cannot refresh from state " +
+            to_string(state()));
+    }
+    Scheduler::TimerId& slot = poll_timer_slot();
+    if (slot != 0) {
+        scheduler().cancel(slot);
+        slot = 0;
+    }
+    return run_due();
 }
 
 void CommandProvider::on_stop() {
@@ -344,7 +359,7 @@ void CommandProvider::on_stop() {
     }
 }
 
-void CommandProvider::run_due() {
+ProviderRefreshResult CommandProvider::run_due() {
     poll_timer_slot() = 0;
     if (state() == ProviderState::FAILED) {
         // A firing under FAILED IS the slow-probe attempt (Table 7.3).
@@ -352,7 +367,8 @@ void CommandProvider::run_due() {
     }
     if (state() != ProviderState::READY && state() != ProviderState::STALE &&
         state() != ProviderState::DEGRADED) {
-        return;
+        return ProviderRefreshResult::failed(
+            "provider '" + id() + "' is not in a refreshable state");
     }
     arm_periodic_from_start();
     if (in_flight_ > 0) {
@@ -361,7 +377,8 @@ void CommandProvider::run_due() {
         switch (config().overlap) {
         case OverlapPolicy::Skip:
             ++overlap_.skipped;
-            return;
+            return ProviderRefreshResult::skipped(
+                "provider '" + id() + "' refresh skipped by overlap policy");
         case OverlapPolicy::Queue:
             if (queued_run_) {
                 ++overlap_.collapsed; // depth at most one
@@ -369,11 +386,14 @@ void CommandProvider::run_due() {
                 queued_run_ = true;
                 ++overlap_.queued;
             }
-            return;
+            return ProviderRefreshResult::accepted(
+                "provider '" + id() + "' refresh queued by overlap policy");
         case OverlapPolicy::Parallel:
             if (in_flight_ >= *spec_.max_parallel) {
                 ++overlap_.skipped; // over-cap arrivals are treated as skip
-                return;
+                return ProviderRefreshResult::skipped(
+                    "provider '" + id() +
+                    "' refresh skipped at parallel overlap cap");
             }
             break;
         case OverlapPolicy::Kill:
@@ -385,10 +405,15 @@ void CommandProvider::run_due() {
             break;
         }
     }
-    start_run();
+    return start_run()
+               ? ProviderRefreshResult::accepted("provider '" + id() +
+                                                 "' refresh accepted")
+               : ProviderRefreshResult::failed(
+                     "provider '" + id() +
+                     "' refresh rejected by the bounded executor");
 }
 
-void CommandProvider::start_run() {
+bool CommandProvider::start_run() {
     const std::uint64_t run_id = next_run_id_++;
     RunState run{std::make_shared<ProcessCancellation>()};
     auto cancel = run.cancel;
@@ -563,7 +588,9 @@ void CommandProvider::start_run() {
                                 "(AVUI-RUN-040 bounded skip)");
         deliver(std::move(failure));
         schedule_after_run(false);
+        return false;
     }
+    return true;
 }
 
 void CommandProvider::on_run_complete(std::uint64_t run_id, PollResult result,
@@ -600,7 +627,7 @@ void CommandProvider::arm_periodic_from_start() {
     slot = scheduler().call_later(
         jittered_interval_ms(), [this, alive = std::move(alive)] {
             if (auto keep = alive.lock(); keep && *keep) {
-                run_due();
+                (void)run_due();
             }
         });
 }
@@ -621,7 +648,7 @@ void CommandProvider::schedule_after_run(bool ok) {
         poll_timer_slot() = scheduler().call_later(
             0, [this, alive = std::move(alive)] {
                 if (auto keep = alive.lock(); keep && *keep) {
-                    run_due();
+                    (void)run_due();
                 }
             });
         return;
@@ -648,7 +675,7 @@ void CommandProvider::schedule_after_run(bool ok) {
     poll_timer_slot() = scheduler().call_later(
         delay, [this, alive = std::move(alive)] {
             if (auto keep = alive.lock(); keep && *keep) {
-                run_due();
+                (void)run_due();
             }
         });
 }

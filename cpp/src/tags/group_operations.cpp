@@ -5,10 +5,13 @@
 
 #include <exception>
 #include <limits>
+#include <map>
 #include <utility>
 
 #include <avui/commands/commands.hpp>
 #include <avui/core/address.hpp>
+#include <avui/data/binding.hpp>
+#include <avui/data/manager.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/tags/index.hpp>
 #include <avui/tags/predicate.hpp>
@@ -535,6 +538,87 @@ GroupResult GroupOperations::invoke_command(std::vector<Target> targets,
             return TargetOutcome{GroupTargetStatus::Failed,
                                  "tag.group.command_failed",
                                  "command returned an invalid status"};
+        });
+}
+
+GroupResult GroupOperations::refresh_providers(SelectionSet& selection) {
+    return refresh_providers(resolve(selection));
+}
+
+GroupResult GroupOperations::refresh_providers(std::string_view query) {
+    return refresh_providers(resolve(query));
+}
+
+GroupResult GroupOperations::refresh_providers(std::vector<Target> targets) {
+    data::BindingEngine* bindings = tree_->binding_engine();
+    data::ProviderManager* providers = tree_->provider_manager();
+    if (bindings == nullptr || providers == nullptr) {
+        throw GroupOperationError(
+            "tag.group.provider_services: WidgetTree has no binding/provider "
+            "services");
+    }
+
+    std::map<std::string, data::ProviderRefreshResult> refreshed;
+    return apply_checked(
+        targets,
+        [bindings, providers, &refreshed](
+            Widget& widget, const Target&) -> TargetOutcome {
+            const std::vector<std::string> provider_ids =
+                bindings->provider_ids_bound_to_widget(widget.id());
+            if (provider_ids.empty()) {
+                return TargetOutcome{GroupTargetStatus::Skipped,
+                                     "tag.group.provider_missing",
+                                     "target has no bound provider"};
+            }
+
+            bool accepted = false;
+            bool failed = false;
+            std::string message;
+            for (const std::string& provider_id : provider_ids) {
+                auto found = refreshed.find(provider_id);
+                if (found == refreshed.end()) {
+                    data::ProviderRefreshResult result;
+                    try {
+                        result = providers->request_refresh(provider_id);
+                    } catch (const std::exception& error) {
+                        result = data::ProviderRefreshResult::failed(
+                            error.what());
+                    } catch (...) {
+                        result = data::ProviderRefreshResult::failed(
+                            "unknown provider refresh exception");
+                    }
+                    found = refreshed.emplace(provider_id, std::move(result))
+                                .first;
+                }
+                const data::ProviderRefreshResult& result = found->second;
+                if (!message.empty()) {
+                    message += "; ";
+                }
+                message += provider_id + ": " + result.message;
+                switch (result.status) {
+                case data::ProviderRefreshStatus::Accepted:
+                    accepted = true;
+                    break;
+                case data::ProviderRefreshStatus::Skipped:
+                    break;
+                case data::ProviderRefreshStatus::Failed:
+                    failed = true;
+                    break;
+                }
+            }
+            if (failed) {
+                return TargetOutcome{GroupTargetStatus::Failed,
+                                     "tag.group.provider_refresh_failed",
+                                     std::move(message)};
+            }
+            if (accepted) {
+                return TargetOutcome{GroupTargetStatus::Applied,
+                                     "tag.group.applied",
+                                     std::move(message)};
+            }
+            return TargetOutcome{GroupTargetStatus::Skipped,
+                                 "tag.group.provider_refresh_skipped",
+                                 std::move(message)};
         });
 }
 

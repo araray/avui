@@ -462,6 +462,8 @@ class DeclarativeRuntimeHost::Impl {
         tree_config.clipboard = config_.clipboard;
         tree_config.item_renderers = config_.item_renderers;
         tree_config.transforms = transform_graph_->registry().get();
+        tree_config.bindings = &binding_graph_->engine();
+        tree_config.providers = &provider_graph_->manager();
         tree_config.diagnostic_sink =
             [this](std::string message) { diagnose(std::move(message)); };
         tree_config.registry = widget_registry_;

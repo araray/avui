@@ -104,6 +104,8 @@ public:
                                nlohmann::json args = nullptr);
     GroupResult invoke_command(std::string_view query, std::string command,
                                nlohmann::json args = nullptr);
+    GroupResult refresh_providers(SelectionSet& selection);
+    GroupResult refresh_providers(std::string_view query);
 
 private:
     struct Target {
@@ -135,6 +137,7 @@ private:
                                 bool present);
     GroupResult invoke_command(std::vector<Target> targets, std::string command,
                                nlohmann::json args);
+    GroupResult refresh_providers(std::vector<Target> targets);
 
     WidgetTree* tree_ = nullptr;
 };

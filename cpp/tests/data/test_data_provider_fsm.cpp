@@ -210,6 +210,40 @@ TEST_F(FsmFixture, StaleAfterCrossingAndRecovery) {
     EXPECT_EQ(t[3], "stale->ready:good-sample");
 }
 
+TEST_F(FsmFixture, ManualRefreshStartsRestartsAndReportsPullOutcome) {
+    ProviderConfig config;
+    config.id = "manual";
+    config.run_on_start = false;
+    config.initial_delay_ms = 60000;
+    config.jitter = 0.0;
+    int polls = 0;
+    manager.add(std::make_unique<CallableProvider>(
+        std::move(config), [&polls] {
+            ++polls;
+            return polls == 2 ? PollResult::failure("manual failure")
+                              : PollResult::good(polls);
+        }));
+
+    ProviderRefreshResult first = manager.request_refresh("manual");
+    EXPECT_EQ(first.status, ProviderRefreshStatus::Accepted);
+    EXPECT_EQ(polls, 1);
+    EXPECT_EQ(manager.lookup("manual")->state(), ProviderState::READY);
+
+    manager.stop("manual");
+    ProviderRefreshResult second = manager.request_refresh("manual");
+    EXPECT_EQ(second.status, ProviderRefreshStatus::Failed);
+    EXPECT_EQ(second.message, "manual failure");
+    EXPECT_EQ(polls, 2);
+    EXPECT_EQ(manager.lookup("manual")->state(), ProviderState::DEGRADED);
+    EXPECT_EQ(manager.lookup("manual")->counters().restarts, 1u);
+
+    ProviderConfig push = push_config("push");
+    manager.add(std::make_unique<ManualPush>(std::move(push)));
+    ProviderRefreshResult unsupported = manager.request_refresh("push");
+    EXPECT_EQ(unsupported.status, ProviderRefreshStatus::Failed);
+    EXPECT_EQ(manager.lookup("push")->state(), ProviderState::CREATED);
+}
+
 TEST_F(FsmFixture, RetryBackoffFailureAndSelfHealingProbe) {
     // Table 7.9 + AVUI-DAT-008: exponential backoff, FAILED at retry.max,
     // then the slow probe at retry.cap until recovery.

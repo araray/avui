@@ -103,6 +103,11 @@ M5a-6 completes local-application group command invocation with handler-free
 request preflight, stable per-member handler context, enablement-aware
 skips, async acceptance, and target-local failure isolation (local-authority
 portion of AVUI-TAG-022; **M5 ACTIVE**).
+M5a-7 completes local-application group provider refresh with a lifecycle-
+aware manual-refresh contract, command-provider overlap reuse, direction- and
+path-aware reverse binding traversal, shared-provider deduplication, and exact
+per-member accounting (Table 9.8 refresh-providers row / AVUI-TAG-019;
+**M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3784,9 +3789,8 @@ M3e-6 implementation decisions:
   C++17 with the MinGW-w64 POSIX-thread toolchain; clang-format, diff,
   placeholder, and changed-core terminal-dependency scans are clean.
 - AVUI-TAG-023 remains partial only because its export-model and snapshot-
-  state clauses belong to missing file 13. Next: audit the remaining Table
-  9.8 operations against the existing provider/binding and command services,
-  then implement the next complete local-authority row without inventing the
+  state clauses belong to missing file 13. M5a-6 and M5a-7 below subsequently
+  complete the local command and provider-refresh rows without inventing the
   missing external capability or persistence contracts.
 
 ### M5a-6 — Local group command invocation (COMPLETE locally, AVUI-TAG-022 external-capability clause gated; 1019 C++ / 173 Python tests green; M5 ACTIVE)
@@ -3823,11 +3827,57 @@ M3e-6 implementation decisions:
   changed-core terminal-dependency scans are clean.
 - This API is explicitly local application authority. AVUI-TAG-022 remains
   partial only for externally initiated capability enforcement, whose grant
-  shape belongs to missing file 10. The remaining provider-refresh row is not
-  safely shimmed yet: Provider has no manual-refresh contract and
-  BindingEngine has no widget-to-provider reverse lookup. Implement those two
-  runtime seams together with the group operation so overlap/staleness policy
-  and per-member accounting remain honest.
+  shape belongs to missing file 10. M5a-7 below adds the provider manual-
+  refresh contract and reverse binding traversal together with the group row,
+  preserving overlap/staleness policy and per-member accounting.
+
+### M5a-7 — Local group provider refresh (COMPLETE locally, external provider-execution capability gated; 1024 C++ / 173 Python tests green; M5 ACTIVE)
+
+- Added a first-class manual-refresh contract to the provider runtime.
+  `ProviderRefreshResult` distinguishes accepted, overlap-skipped, and failed
+  requests. Ordinary pull providers cancel their pending schedule, acquire
+  immediately through the existing poll/outcome/FSM path, and report sync
+  degraded/error outcomes; `ProviderManager::request_refresh` starts CREATED
+  providers and restarts STOPPED providers before requesting acquisition.
+  Push/self-scheduled providers that have no honest on-demand acquisition
+  contract fail without being started or otherwise mutated (AVUI-DAT-002/006).
+- `CommandProvider` overrides manual refresh through the same `run_due` path
+  used by its scheduler. Skip, depth-one queue/collapse, capped parallel, kill,
+  and bounded-executor rejection therefore keep their existing Table 7.10
+  behavior and counters; no second overlap implementation was introduced
+  (AVUI-DAT-019). Base pull refresh retains retry/probe recovery and
+  `stale_after` scheduling because it executes through `handle_outcome`.
+- Added `BindingEngine::provider_ids_bound_to_widget`, a deterministic reverse
+  dependency walk over active bindings. It follows direct and transitive
+  provider -> model/widget -> widget paths, respects one-way,
+  one-way-to-source, and two-way direction, treats ancestor/descendant value
+  paths as dependencies without conflating sibling paths, excludes detached
+  bindings, and returns shared upstream providers once in sorted ID order.
+- `WidgetTree` now receives non-owning binding/provider runtime services; the
+  declarative host wires the already-owned graphs into the tree. Added
+  `GroupOperations::refresh_providers` for query and named-selection targets.
+  Missing runtime services reject the request before acquisition; each mounted
+  stable-address target resolves its providers independently; members without
+  one are skipped; provider exceptions and refresh failures are contained;
+  provider messages are retained in the target record; and shared providers
+  are refreshed once per group request while every original member still gets
+  exactly one ordered record (Table 9.8 / AVUI-TAG-019, AVUI-DAT-004).
+- Conformance coverage pins CREATED start, STOPPED restart, sync failure
+  reporting, unsupported push behavior, command overlap reuse, transitive
+  path-selective reverse lookup, detached-binding exclusion, query and frozen-
+  selection group calls, shared-provider deduplication, mixed applied/skipped/
+  failed accounting, and missing-service preflight. Final verification is
+  warning-clean: 1024/1024 C++ and 173/173 Python tests pass; all 21 relevant
+  group/provider/binding/overlap tests pass under ASan + UBSan with leak
+  detection; Ruff and strict mypy pass; all six affected production
+  translation units compile as C++17 with the MinGW-w64 POSIX-thread
+  toolchain; diff, placeholder, and changed-core terminal-dependency scans are
+  clean.
+- This group API is local application authority. The general §9.5 external-
+  initiator rule still requires a provider-execution capability, whose grant
+  and control-plane shape belong to missing file 10. Export/snapshot rows stay
+  gated on missing file 13; the filtered-inspector row needs the devtools
+  service contract rather than a local stand-in.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -3903,9 +3953,12 @@ M3e-6 implementation decisions:
   (AVUI-TAG-021); M5a-5 completes apply/remove style class (the independently
   implementable portion of AVUI-TAG-023); M5a-6 completes local application-
   authority command invocation (AVUI-TAG-022, with its external capability
-  clause gated on file 10). Next is the provider manual-refresh + reverse-
-  binding vertical slice for the remaining local group row; staged widgets,
-  config packages/lockfile, and Python VT/Windows backends remain.
+  clause gated on file 10); M5a-7 completes the local refresh-providers row
+  with provider lifecycle/overlap and transitive reverse-binding integration
+  (AVUI-TAG-019). Next: audit and close the independently implementable tag-
+  consumer/legacy mapping requirements (AVUI-TAG-024…026); export/snapshot,
+  filtered-inspector control, staged widgets, config packages/lockfile, and
+  Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).
 

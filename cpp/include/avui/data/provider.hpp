@@ -133,6 +133,26 @@ struct PollResult {
     static PollResult failure(std::string error);
 };
 
+enum class ProviderRefreshStatus : std::uint8_t {
+    Accepted,
+    Skipped,
+    Failed,
+};
+
+// Immediate manual-refresh request result. This reports whether acquisition
+// was accepted (and, for synchronous pull providers, whether it succeeded),
+// skipped by an overlap policy, or rejected/failed. It is deliberately small
+// so group operations can aggregate multiple bound providers without
+// bypassing provider lifecycle or scheduling policy.
+struct ProviderRefreshResult {
+    ProviderRefreshStatus status = ProviderRefreshStatus::Failed;
+    std::string message;
+
+    static ProviderRefreshResult accepted(std::string message);
+    static ProviderRefreshResult skipped(std::string message);
+    static ProviderRefreshResult failed(std::string message);
+};
+
 // Retry/backoff parameters (Table 7.9; AVUI-DAT-017).
 enum class BackoffKind : std::uint8_t { Exponential, Fixed };
 
@@ -277,6 +297,14 @@ class Provider {
     // scope cancelled, resources released. Idempotent on STOPPED.
     void stop(std::string reason = provider_reason::kStopRequest);
 
+    // Manual refresh is available for ordinary pull providers. Specialized
+    // async providers override these methods so their existing overlap
+    // machinery remains the single source of policy and accounting.
+    virtual bool supports_manual_refresh() const {
+        return config_.mode == ProviderMode::Pull && !self_scheduled();
+    }
+    virtual ProviderRefreshResult request_refresh();
+
     // --- pull acquisition surface (§7.1.1) ---
     // Pull providers override; the base throws (not a pull provider).
     virtual PollResult poll();
@@ -363,7 +391,7 @@ class Provider {
     void schedule_initial_poll();
     void schedule_next_poll();
     void schedule_retry_or_probe();
-    void execute_poll();
+    ProviderRefreshResult execute_poll();
     void arm_stale_timer();
     // Shared outcome bookkeeping for pull polls and push deliveries.
     void handle_outcome(const PollResult& result);

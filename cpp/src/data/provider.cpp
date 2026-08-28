@@ -103,6 +103,21 @@ PollResult PollResult::failure(std::string error) {
     return r;
 }
 
+ProviderRefreshResult ProviderRefreshResult::accepted(std::string message) {
+    return ProviderRefreshResult{ProviderRefreshStatus::Accepted,
+                                 std::move(message)};
+}
+
+ProviderRefreshResult ProviderRefreshResult::skipped(std::string message) {
+    return ProviderRefreshResult{ProviderRefreshStatus::Skipped,
+                                 std::move(message)};
+}
+
+ProviderRefreshResult ProviderRefreshResult::failed(std::string message) {
+    return ProviderRefreshResult{ProviderRefreshStatus::Failed,
+                                 std::move(message)};
+}
+
 nlohmann::json ProviderCounters::to_json() const {
     return nlohmann::json{
         {"samples", samples},
@@ -201,6 +216,24 @@ void Provider::start(ProviderContext context) {
 
 void Provider::stop(std::string reason) {
     stop_impl(reason);
+}
+
+ProviderRefreshResult Provider::request_refresh() {
+    if (!supports_manual_refresh()) {
+        return ProviderRefreshResult::failed("provider '" + id() +
+                                             "' is not manually refreshable");
+    }
+    if (state_ != ProviderState::READY && state_ != ProviderState::STALE &&
+        state_ != ProviderState::DEGRADED && state_ != ProviderState::FAILED) {
+        return ProviderRefreshResult::failed(
+            "provider '" + id() + "' cannot refresh from state " +
+            to_string(state_));
+    }
+    if (poll_timer_ != 0 && has_context_ && ctx_.scheduler != nullptr) {
+        ctx_.scheduler->cancel(poll_timer_);
+        poll_timer_ = 0;
+    }
+    return execute_poll();
 }
 
 void Provider::stop_impl(const std::string& reason) {
@@ -425,7 +458,7 @@ void Provider::schedule_retry_or_probe() {
     });
 }
 
-void Provider::execute_poll() {
+ProviderRefreshResult Provider::execute_poll() {
     poll_timer_ = 0;
     if (state_ == ProviderState::FAILED) {
         // A firing under FAILED IS the slow-probe attempt (Table 7.3:
@@ -434,7 +467,8 @@ void Provider::execute_poll() {
     }
     if (state_ != ProviderState::READY && state_ != ProviderState::STALE &&
         state_ != ProviderState::DEGRADED) {
-        return; // stopping/stopped: no further acquisition
+        return ProviderRefreshResult::failed(
+            "provider '" + id() + "' is not in a refreshable state");
     }
     ++counters_.polls;
     last_poll_start_ms_ = now_ms();
@@ -450,6 +484,9 @@ void Provider::execute_poll() {
     }
     result.duration_ms = now_ms() - last_poll_start_ms_;
     const bool ok = result.ok;
+    const bool degraded = result.degraded;
+    const bool no_sample = result.no_sample;
+    const std::string error = result.error;
     deliver(std::move(result));
     if (state_ == ProviderState::FAILED) {
         schedule_retry_or_probe(); // slow probe at retry.cap
@@ -458,6 +495,19 @@ void Provider::execute_poll() {
     } else {
         schedule_next_poll();
     }
+    if (!ok) {
+        return ProviderRefreshResult::failed(
+            error.empty() ? "provider '" + id() + "' refresh failed" : error);
+    }
+    if (degraded) {
+        return ProviderRefreshResult::failed(
+            error.empty() ? "provider '" + id() +
+                                "' refresh returned degraded data"
+                          : error);
+    }
+    return ProviderRefreshResult::accepted(
+        no_sample ? "provider '" + id() + "' refreshed without a new sample"
+                  : "provider '" + id() + "' refreshed");
 }
 
 void Provider::arm_stale_timer() {

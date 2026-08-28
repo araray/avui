@@ -476,6 +476,28 @@ TEST_F(CommandFixture, OverlapSkipIsCounted) {
     ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
 }
 
+TEST_F(CommandFixture, ManualRefreshUsesCommandOverlapPolicy) {
+    auto gate = std::make_shared<Gate>();
+    gate->release_after = 100;
+    ProviderConfig config = base_config("manual-overlap");
+    config.overlap = OverlapPolicy::Skip;
+    auto* provider = new CommandProvider(config, argv_spec({"/fake"}), exec,
+                                         gate->fn());
+    manager.add(std::unique_ptr<Provider>(provider));
+
+    ProviderRefreshResult first = manager.request_refresh("manual-overlap");
+    EXPECT_EQ(first.status, ProviderRefreshStatus::Accepted);
+    ASSERT_TRUE(wait_until([&] { return gate->started_at_least(1); }));
+    ProviderRefreshResult overlapping =
+        manager.request_refresh("manual-overlap");
+    EXPECT_EQ(overlapping.status, ProviderRefreshStatus::Skipped);
+    EXPECT_EQ(provider->overlap_counters().skipped, 1u);
+
+    gate->release_all();
+    ASSERT_TRUE(wait_until(
+        [&] { return provider->overlap_counters().parallel_active == 0; }));
+}
+
 TEST_F(CommandFixture, OverlapQueueCollapsesBeyondDepthOne) {
     auto gate = std::make_shared<Gate>();
     gate->release_after = 100;

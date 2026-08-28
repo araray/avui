@@ -77,6 +77,11 @@ class ProviderManager {
     void start(std::string_view id);
     void stop(std::string_view id,
               std::string reason = provider_reason::kStopRequest);
+    // Requests an immediate acquisition through the provider's own manual-
+    // refresh/overlap contract. CREATED providers are started and STOPPED
+    // providers restarted first; unsupported or transitional states return
+    // a structured failure instead of mutating lifecycle illegally.
+    ProviderRefreshResult request_refresh(std::string_view id);
     void start_all();
     void stop_all();
     // Stop everything and tear down every provider scope (AVUI-DAT-003).

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <set>
 #include <utility>
 
 #include <avui/core/address.hpp>
@@ -1373,6 +1374,65 @@ std::vector<std::string> BindingEngine::binding_ids() const {
         ids.push_back(entry.first);
     }
     return ids;
+}
+
+std::vector<std::string> BindingEngine::provider_ids_bound_to_widget(
+    std::string_view widget_id) const {
+    const auto path_prefix = [](std::string_view prefix,
+                                std::string_view path) {
+        if (prefix.empty() || prefix == path) {
+            return true;
+        }
+        return path.size() > prefix.size() &&
+               path.substr(0, prefix.size()) == prefix &&
+               (path[prefix.size()] == '.' || path[prefix.size()] == '[');
+    };
+    const auto overlaps = [&path_prefix](const BindingRef& left,
+                                         const BindingRef& right) {
+        return left.kind == right.kind && left.id == right.id &&
+               (path_prefix(left.path, right.path) ||
+                path_prefix(right.path, left.path));
+    };
+
+    BindingRef root;
+    root.kind = BindingRef::Kind::Widget;
+    root.id = std::string(widget_id);
+    std::vector<BindingRef> pending{std::move(root)};
+    std::set<std::string> visited{pending.front().node()};
+    std::set<std::string> providers;
+
+    for (std::size_t next = 0; next < pending.size(); ++next) {
+        const BindingRef demand = pending[next];
+        for (const auto& [id, binding] : bindings_) {
+            (void)id;
+            if (!binding->enabled_) {
+                continue;
+            }
+            const auto add_upstream = [&](const BindingRef& endpoint,
+                                          const BindingRef& upstream) {
+                if (!overlaps(endpoint, demand)) {
+                    return;
+                }
+                if (upstream.kind == BindingRef::Kind::Provider) {
+                    providers.insert(upstream.id);
+                    return;
+                }
+                if (visited.insert(upstream.node()).second) {
+                    pending.push_back(upstream);
+                }
+            };
+            if (binding->decl_.direction !=
+                BindingDirection::OneWayToSource) {
+                add_upstream(binding->resolved_.target,
+                             binding->resolved_.source);
+            }
+            if (binding->decl_.direction != BindingDirection::OneWay) {
+                add_upstream(binding->resolved_.source,
+                             binding->resolved_.target);
+            }
+        }
+    }
+    return std::vector<std::string>(providers.begin(), providers.end());
 }
 
 void BindingEngine::validate(const BindingDeclaration& declaration) const {

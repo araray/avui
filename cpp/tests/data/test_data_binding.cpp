@@ -265,6 +265,31 @@ TEST_F(BindingFixture, OneWayProviderToWidgetScalar) {
     EXPECT_EQ(b.counters().errors, 0u);
 }
 
+TEST_F(BindingFixture, ReverseLookupFollowsOnlyActiveUpstreamProviderPaths) {
+    manager.add(std::make_unique<StaticProvider>(provider_config("feed"), 7));
+    manager.add(
+        std::make_unique<StaticProvider>(provider_config("unrelated"), 9));
+    ObjectModel& state =
+        object("state", json{{"value", 0.0}, {"other", 0.0}});
+    (void)state;
+    BoundPanel& target = panel("target");
+    (void)target;
+
+    Binding& feed = engine.add(
+        decl("feed-model", "provider:feed", "model:state.value"));
+    engine.add(decl("other-model", "provider:unrelated",
+                    "model:state.other"));
+    engine.add(
+        decl("model-widget", "model:state.value", "widget:target.value"));
+
+    EXPECT_EQ(engine.provider_ids_bound_to_widget("target"),
+              std::vector<std::string>({"feed"}));
+    EXPECT_TRUE(engine.provider_ids_bound_to_widget("missing").empty());
+
+    feed.detach();
+    EXPECT_TRUE(engine.provider_ids_bound_to_widget("target").empty());
+}
+
 TEST_F(BindingFixture, OnNullSkipFallbackError) {
     ObjectModel& m = object("cfg", json{{"host", "edge"}});
     BoundPanel& w_skip = panel("w-skip");

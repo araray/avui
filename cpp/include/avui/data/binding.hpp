@@ -461,6 +461,11 @@ class BindingEngine {
     std::string address_of(std::string_view id) const;
     // Deterministic enumeration (sorted ids).
     std::vector<std::string> binding_ids() const;
+    // Deterministic reverse dependency walk from a widget through active
+    // model/widget bindings to every upstream provider. Shared providers are
+    // returned once, sorted by provider ID (Table 9.8 refresh-providers row).
+    std::vector<std::string>
+    provider_ids_bound_to_widget(std::string_view widget_id) const;
     std::size_t size() const { return bindings_.size(); }
 
     // Validation-only pass (the pre-terminal pipeline seam, file 07):
