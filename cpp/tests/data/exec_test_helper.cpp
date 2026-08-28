@@ -75,7 +75,44 @@ int spawn_sentinel(const char* self, const char* path, int delay_ms) {
     }
     ::CloseHandle(process.hThread);
     ::CloseHandle(process.hProcess);
+    std::cout << "spawned\n" << std::flush;
     std::this_thread::sleep_for(std::chrono::seconds(30));
+    return 0;
+}
+
+int print_console_size(const char* prefix) {
+    CONSOLE_SCREEN_BUFFER_INFO info{};
+    if (!::GetConsoleScreenBufferInfo(::GetStdHandle(STD_OUTPUT_HANDLE),
+                                      &info)) {
+        return 5;
+    }
+    const int width = info.srWindow.Right - info.srWindow.Left + 1;
+    const int height = info.srWindow.Bottom - info.srWindow.Top + 1;
+    std::cout << prefix << ':' << width << 'x' << height << '\n' << std::flush;
+    return 0;
+}
+
+int conpty_dialog() {
+    if (print_console_size("ready") != 0) {
+        return 5;
+    }
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        if (line == "exit") {
+            std::cout << "bye\n" << std::flush;
+            return 0;
+        }
+        if (line == "size") {
+            if (print_console_size("size") != 0) {
+                return 5;
+            }
+            continue;
+        }
+        std::cout << "echo:" << line << '\n' << std::flush;
+    }
     return 0;
 }
 
@@ -91,6 +128,7 @@ int spawn_sentinel(const char* self, const char* path, int delay_ms) {
         ::execl(self, self, "write-sentinel", path, delay.c_str(), nullptr);
         ::_exit(127);
     }
+    std::cout << "spawned\n" << std::flush;
     std::this_thread::sleep_for(std::chrono::seconds(30));
     return 0;
 }
@@ -111,6 +149,13 @@ int main(int argc, char** argv) {
     if (mode == "echo-args") {
         for (int index = 2; index < argc; ++index) {
             std::cout << argv[index] << '\n';
+        }
+        return 0;
+    }
+    if (mode == "echo-args-framed") {
+        for (int index = 2; index < argc; ++index) {
+            const std::string value = argv[index];
+            std::cout << value.size() << ':' << value << '\n';
         }
         return 0;
     }
@@ -156,5 +201,10 @@ int main(int argc, char** argv) {
     if (mode == "spawn-sentinel" && argc == 4) {
         return spawn_sentinel(argv[0], argv[2], number(argv[3]));
     }
+#ifdef _WIN32
+    if (mode == "conpty-dialog" && argc == 2) {
+        return conpty_dialog();
+    }
+#endif
     return 2;
 }

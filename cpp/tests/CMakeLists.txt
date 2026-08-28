@@ -139,6 +139,7 @@ gtest_discover_tests(avui_tests)
 if(TARGET avui_backend_ansi_vt)
     set(AVUI_ANSI_VT_TEST_SOURCES
         backend/test_ansi_vt.cpp
+        backend/test_windows_conpty.cpp
         backend/test_windows_input.cpp
         backend/test_windows_legacy.cpp)
     if(UNIX)
@@ -146,10 +147,13 @@ if(TARGET avui_backend_ansi_vt)
             backend/test_posix_terminal.cpp)
     endif()
     add_executable(avui_ansi_vt_tests ${AVUI_ANSI_VT_TEST_SOURCES})
+    add_dependencies(avui_ansi_vt_tests avui_exec_test_helper)
     target_include_directories(avui_ansi_vt_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../backends/ansi_vt/src)
     target_link_libraries(avui_ansi_vt_tests PRIVATE
         avui_backend_ansi_vt GTest::gtest_main)
+    target_compile_definitions(avui_ansi_vt_tests
+        PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
     if(UNIX)
         find_library(AVUI_UTIL_LIBRARY util)
         if(AVUI_UTIL_LIBRARY)

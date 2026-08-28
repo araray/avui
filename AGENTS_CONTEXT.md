@@ -60,7 +60,9 @@ host as the real `avui-run` executable; M4i-1 completes Windows Job Object
 process-provider execution with owned-tree termination; M4i-2 completes the
 preferred Windows Console VT terminal tier, native event translation, and
 Win32 runner build path; M4i-3 completes the honest legacy Windows Console API
-fallback and typed VT-to-legacy selection — **M4 ACTIVE**).
+fallback and typed VT-to-legacy selection; M4i-4 completes scenario-scoped
+ConPTY hosting with bounded VT I/O, resize, and owned child-tree teardown —
+the C++ Windows tiering of AVUI-BCK-009 is complete (**M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3068,8 +3070,9 @@ M3e-6 implementation decisions:
   files 11–14. This is a known remaining CLI surface, not a stubbed behavior.
   The executable now builds on POSIX and Windows. The native backend factory
   uses the preferred Console VT tier described under M4i-2 and the semantic
-  legacy Console fallback described under M4i-3. ConPTY remains intentionally
-  absent until AVUI hosts a child terminal session.
+  legacy Console fallback described under M4i-3. The separate M4i-4 ConPTY
+  facility is available only to explicit AVUI-hosted child sessions and is
+  deliberately not another direct-runner tier.
 - Final gate: warning-clean build; 944/944 C++ and 167/167 Python tests green;
   Ruff and strict mypy clean; direct Python/C++ example validation clean;
   native help/unknown-flag/content/environment/inspect-only exit-code tests
@@ -3116,8 +3119,8 @@ M3e-6 implementation decisions:
   explicit `cmd.exe` pipeline execution, timeout, and descendant-kill/no-
   sentinel checks. The full 945/945 C++ and 167/167 Python suites pass; the
   core terminal-dependency scan and diff check are clean.
-- M4i-2 completes the preferred VT Console tier and M4i-3 completes the
-  legacy fallback; hosted-child ConPTY remains under AVUI-BCK-009/011.
+- M4i-2 completes the preferred VT Console tier, M4i-3 completes the legacy
+  fallback, and M4i-4 completes hosted-child ConPTY under AVUI-BCK-009/011.
 
 ### M4i-2 — Preferred Windows Console VT terminal tier (COMPLETE, 950 C++ / 167 Python tests green; M4 ACTIVE)
 
@@ -3160,7 +3163,7 @@ M3e-6 implementation decisions:
   acquisition/I/O still merits a real-Windows CI smoke when available.
 - This completes only the preferred VT tier of AVUI-BCK-009. M4i-3 adds the
   honest legacy Console API fallback for hosts where VT mode cannot be
-  enabled. ConPTY remains limited to future AVUI-hosted child sessions.
+  enabled, and M4i-4 adds ConPTY only for explicit AVUI-hosted child sessions.
 
 ### M4i-3 — Legacy Windows Console API fallback (COMPLETE, 956 C++ / 167 Python tests green; M4 ACTIVE)
 
@@ -3206,9 +3209,56 @@ M3e-6 implementation decisions:
   under Wine; the core terminal-dependency and diff scans are clean. Headless
   Wine cannot provide Console handles, so alternate-buffer/input runtime I/O
   still merits a native-Windows CI smoke.
-- AVUI-BCK-009 now has both direct-host Console tiers. Next: add ConPTY only
-  when implementing AVUI-hosted child terminal sessions; do not route the
-  ordinary direct runner through ConPTY.
+- AVUI-BCK-009 now has both direct-host Console tiers. M4i-4 adds the separate
+  hosted-child ConPTY facility without routing the ordinary direct runner
+  through it.
+
+### M4i-4 — Hosted-child ConPTY sessions (COMPLETE, 961 C++ / 167 Python tests green; M4 ACTIVE)
+
+- Added the handle-free `HostedTerminalSpec`/`HostedTerminalSession` contract
+  to the separate native terminal target. It exposes direct UTF-8 argv,
+  cwd/environment, initial geometry, bounded raw VT input/output, resize,
+  running/exit state, rejected-input accounting, tree termination, and
+  idempotent close. It deliberately provides no implicit shell and no bundled
+  terminal emulator (D-24; AVUI-BCK-005/009).
+- The Win32 implementation dynamically qualifies the Windows 10 ConPTY API,
+  creates the two host/pseudoconsole pipe pairs, attaches a suspended child
+  through the pseudoconsole process attribute, assigns it to a kill-on-close
+  Job Object before resume, and keeps every native handle/startup record out
+  of public APIs. Missing ConPTY functions are typed `Unavailable`; resource,
+  attribute, spawn, and I/O failures remain distinct instead of being
+  misreported as capability loss.
+- Synchronous ConPTY pipes are serviced by independent input, output, and
+  process-monitor workers. Input enqueue never blocks on a child and rejects
+  an over-bound byte string atomically with a saturating counter. Output is
+  buffered to a declared bound; overflow is sticky/fatal and terminates the
+  owned tree because dropping any VT byte could corrupt future emulator state.
+  Reads and waits are bounded/non-blocking at the API, accepted input drains
+  before EOF, and child exit closes ConPTY only while the output worker keeps
+  draining its final stream.
+- Resize calls the owned pseudoconsole directly with validated positive
+  Console coordinates. Normal exit, explicit termination, partial startup,
+  worker failure, output overflow, and destructor unwind all converge on one
+  idempotent teardown: discard unwriteable pending input, terminate the Job
+  Object tree (kill-on-close fallback), observe exit, drain or deliberately
+  break the output channel, close the pseudoconsole, join workers, then release
+  process/pipe/job handles. No path assumes a signal or that AVUI itself was
+  launched inside ConPTY (AVUI-BCK-009/011/013).
+- Five platform-neutral tests cover closed UTF-8 configuration, atomic input
+  backpressure, chunked output/EOF, sticky overflow, and sticky I/O failure.
+  Four Windows-only conformance tests cover exact adversarial argv plus an
+  explicit cleared environment, interactive child input/output/resize/exit,
+  fatal output overflow, idempotent close, and descendant-kill/no-sentinel.
+  The same Win64 argv/environment/dialog/resize/tree-kill path runs end to end
+  under Wine. Verification is warning-clean: 961/961 C++ and 167/167 Python
+  tests pass, all ConPTY production/test/helper translation units compile as
+  C++17 with MinGW-w64, explicit formatting/diff checks pass, and the core
+  terminal-dependency scan remains empty.
+- This completes all three C++ Windows scenarios required by AVUI-BCK-009:
+  preferred direct VT, honest direct legacy Console fallback, and ConPTY only
+  for hosted children. The next explicit backend gap is AVUI-BCK-010's
+  render-once/plain-text path for `TERM=dumb`; Python Windows/VT parity remains
+  staged under AVUI-BCK-014.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -3261,7 +3311,8 @@ M3e-6 implementation decisions:
   default trust enforcement; M4i-1 completes Windows Job Object process-
   provider execution; M4i-2 completes the preferred Windows Console VT tier;
   M4i-3 completes the semantic legacy Console API fallback and typed tier
-  selection. Next: ConPTY limited to AVUI-hosted child sessions;
+  selection; M4i-4 completes bounded ConPTY sessions only for AVUI-hosted
+  children. Next: AVUI-BCK-010 render-once/plain-text handling for `TERM=dumb`;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).
