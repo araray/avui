@@ -26,7 +26,10 @@ merge/`!append`, import chains, and typed explicit interpolation complete —
 M4b-1 shared generated `avui.app/v1` schema publication and the C++ structural
 validator (Table 8.8 stage 5) complete; M4b-2 generated profile metadata and
 inert registry/reference validation (stages 6–7) complete; M4c-1 generated
-lint catalog and semantic validation (stage 8) complete — **M4 ACTIVE**).
+lint catalog and semantic validation (stage 8) complete; M4c-2
+executable-artifact classification plus inert trust/capability,
+shell/control, source-permission, and declared-path validation (stage 9) is
+complete — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -1748,8 +1751,9 @@ M3e-6 implementation decisions:
   duplicates, provenance escaping, bounds, diagnostics, and I/O separation.
 - M4a-2 subsequently completed local-file composition and interpolation.
   Package/lockfile composition remains staged with M5; generated structural
-  schema and stages 5-10, profile/trust/lint artifacts, construction, the
-  stable CLI command set, and real backends remain open in M4.
+  schema/profile/lint artifacts and C++ stages 5-9 subsequently landed.
+  Stage 10, Python behavioral parity, the stable CLI command set, and real
+  backends remain open in M4.
 
 ### M4a-2 — Local include composition + interpolation (COMPLETE, 778/778 tests green; M4 ACTIVE)
 
@@ -1788,10 +1792,9 @@ M3e-6 implementation decisions:
   roots/sources, typed/nonrecursive interpolation, cfg cycles, origin-relative
   files, secret preservation, and accumulated faults. Together with the 12
   source tests, the warning-free full gate is 778/778 C++ + 1/1 Python green.
-- The generated structural artifact and C++ stage 5 validator subsequently
-  landed in M4b-1. Next are registry/reference/semantic/security/construction-
-  plan stages 6-10. The stable CLI should consume this single pipeline rather
-  than growing a second parser path.
+- The generated structural/profile/lint artifacts and C++ stages 5-9
+  subsequently landed in M4b/M4c. Stage 10 is next. The stable CLI must
+  consume this single pipeline rather than growing a second parser path.
 
 ### M4b-1 — Generated schema + structural validation (COMPLETE, 786/786 tests green; M4 ACTIVE)
 
@@ -1815,7 +1818,8 @@ M3e-6 implementation decisions:
 - Widget stage-5 shape validates the common `type`/`id`/`children`/`slots`
   contract while deliberately leaving registered per-widget properties open.
   Registry-owned type schemas, profile availability, and declared-slot rules
-  belong to stages 6-7 and are the immediate next work (AVUI-CFG-008/010).
+  belong to stages 6-7; type/profile/slot resolution subsequently landed in
+  M4b-2 (AVUI-CFG-008/010).
 - `python/avui/config_schema.py` publishes the same packaged artifact and the
   Python tests validate generation drift and Draft 2020-12 correctness. This
   is artifact parity only: a Python behavioral validator plus a shared
@@ -1870,11 +1874,11 @@ M3e-6 implementation decisions:
   end-to-end stage accumulation. Final gate: warning-free build, 800/800 C++
   + 4/4 Python green, generated outputs byte-identical, lint and
   `git diff --check` clean.
-- Stage 8 subsequently landed in M4c-1. Next are stage 9 trust/capability/path
-  hygiene and the stage-10 off-terminal construction plan. Registry-specific
-  widget configuration schemas/default materialization must be completed
-  before stage 10 is considered done; the common stage-5 tree intentionally
-  remains open for those registered properties.
+- Stages 8 and 9 subsequently landed in M4c-1/M4c-2. Next is the stage-10
+  off-terminal construction plan. Registry-specific widget configuration
+  schemas/default materialization must be completed before stage 10 is
+  considered done; the common stage-5 tree intentionally remains open for
+  those registered properties.
 
 ### M4c-1 — Generated lint catalog + semantic validation (COMPLETE, 812/812 tests green; M4 ACTIVE)
 
@@ -1912,10 +1916,57 @@ M3e-6 implementation decisions:
   marking/extension opacity, unknown suppressions, tree composition, and
   malformed preceding-stage values. Final gate: warning-free build, 812/812
   C++ + 5/5 Python green, generator drift/lint and `git diff --check` clean.
-- Next implementation target: stage 9 trust/capability/executable-artifact and
-  source/path hygiene. Stage 9 must consume `avui.profiles/v1` and explicit
-  grants; it must not treat the non-executing tooling posture as execution or
-  start providers/plugins/control transports during validation.
+- Stage 9 subsequently landed in M4c-2. Next is stage 10: produce and verify
+  the off-terminal construction plan, including registered widget defaults/
+  property schemas and post-build graph invariants.
+
+### M4c-2 — Security/capability validation (COMPLETE, 828/828 tests green; M4 ACTIVE)
+
+- `config/security.cpp` implements Table 8.8 stage 9 without constructing or
+  invoking any declared facility (AVUI-CFG-001/002/025–028, AVUI-CLI-009/013).
+  `load_security_validated_app()` is now the single inert stages-1–9 file
+  entry point and continues the established accumulate-while-parseable model.
+- `SecurityClassification` reports a deterministic executable-artifact flag
+  plus required and requested capability sets. Any non-empty document command
+  map or `command`/`command-stream` provider marks the artifact executable;
+  command declarations do not imply OS process authority, while process
+  providers do require `process.execute`. HTTP, plugin, secret-reference, and
+  enabled control declarations map to the exact capability keys published by
+  `avui.profiles/v1`.
+- `settings.capabilities` are requests only and can never self-grant. Profile
+  decisions come exclusively from the generated matrix (including CLI-style
+  profile override); `allowlisted` features under trusted posture require an
+  externally injected exact grant. Inspect-only tooling may classify and
+  validate inert process/network/plugin metadata without granting execution;
+  explicit shell and enabled MCP/AHP blocks still require trusted document
+  posture. Restricted posture rejects process, shell, network, plugin, and
+  control declarations.
+- `shell: true` is independently rejected by `no_shell`, a profile denial,
+  inspect-only/restricted stance, missing trusted grants, or an originating
+  source file that is not solely owner-controlled. Each loaded real source
+  receives a warning when it is not owned by the invoker or is group/world
+  writable; POSIX ownership/mode checks compile to a safe no-op on platforms
+  without those APIs. The validator never spawns a process.
+- Provider `path`/`cwd`, theme path, persistence path, and plugin path are
+  resolved relative to the declaring source and confined to injected roots;
+  the file entry point defaults the root to the root config's parent. Secret
+  paths stay opaque. Existing plugin paths that are group/world writable are
+  hard errors. Package import capability handling remains staged with M5's
+  manifest/lockfile resolver, and detailed runtime authority remains owned by
+  missing spec file 14 rather than being invented here.
+- `stream-socket` uses the only currently published network gate
+  (`network.http`) until spec file 14 defines a separate IPC/network
+  capability. No current schema field represents control-plane-only content,
+  so AVUI-CLI-013's matching-enable-block rule is vacuous until file 10 adds
+  that declarative surface; enabled adapters and their listed capabilities are
+  enforced now.
+- Sixteen focused tests pin stance spellings, deterministic classification,
+  inspect-only non-execution, restricted/trusted matrices, attributable grants,
+  request non-escalation, unknown/denied and plugin capabilities, control
+  enablement, shell gates, root traversal, source/plugin permissions,
+  malformed-node safety, one profile override across stages, and end-to-end
+  stages 1–9. Final gate: warning-free build, 828/828 C++ + 5/5 Python green,
+  and `git diff --check` clean.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -1939,10 +1990,11 @@ M3e-6 implementation decisions:
   local include composition/typed interpolation are done; M4b-1 publishes the
   shared generated schema and completes C++ stage 5; M4b-2 publishes the
   profile matrix and completes stages 6–7; M4c-1 publishes the lint catalog
-  and completes stage 8. Next: security/construction-plan stages 9–10,
-  registered widget configuration schemas, Python validation parity, `avui`
-  CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
-  and real backends (Python curses; C++ ANSI/VT; Windows tiered).
+  and completes stage 8; M4c-2 completes inert security/capability stage 9.
+  Next: construction-plan stage 10, registered widget configuration schemas,
+  Python validation parity, `avui` CLI (validate/inspect/explain-layout/doctor
+  first, then run/record/replay), and real backends (Python curses; C++
+  ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

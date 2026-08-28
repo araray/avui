@@ -1,4 +1,4 @@
-// Declarative registry/reference validation — Table 8.8 stages 6-7.
+// Declarative validation — Table 8.8 stages 6-9.
 #pragma once
 
 #include <filesystem>
@@ -6,6 +6,8 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include <avui/config/schema.hpp>
 
@@ -68,6 +70,47 @@ SourceResult load_semantically_validated_app(
     StructuralValidationOptions structural_options = {},
     RegistryValidationOptions registry_options = {},
     SemanticValidationOptions semantic_options = {});
+
+enum class TrustStance { InspectOnly, Restricted, Trusted };
+std::string_view to_string(TrustStance stance) noexcept;
+
+struct SecurityClassification {
+    bool executable_artifact = false;
+    std::set<std::string> required_capabilities;
+    std::set<std::string> requested_capabilities;
+
+    nlohmann::json to_json() const;
+};
+
+struct SecurityValidationOptions {
+    TrustStance trust = TrustStance::InspectOnly;
+    std::optional<std::string> profile_override;
+    // Attributable grants supplied by CLI/embedding policy. Document
+    // settings.capabilities requests never grant themselves authority.
+    std::set<std::string> granted_capabilities;
+    bool no_shell = false;
+    bool check_file_permissions = true;
+    // Config-declared file/cwd/theme/persistence/plugin paths must remain
+    // within these roots. Empty disables path-root checks for in-memory use;
+    // the file-loading entry point defaults it to the root document parent.
+    std::vector<std::filesystem::path> allowed_path_roots;
+    std::size_t max_diagnostics = 256;
+};
+
+SecurityClassification classify_app_security(const SourceDocument& document);
+
+// Stage 9: trust/profile/capability decisions, executable classification,
+// shell policy, source ownership/mode checks, and declared path hygiene.
+SourceResult validate_app_security(SourceDocument document,
+                                   SecurityValidationOptions options = {});
+
+SourceResult load_security_validated_app(
+    const std::filesystem::path& root_path,
+    CompositionOptions composition_options = {},
+    StructuralValidationOptions structural_options = {},
+    RegistryValidationOptions registry_options = {},
+    SemanticValidationOptions semantic_options = {},
+    SecurityValidationOptions security_options = {});
 
 // Shared stages 1-7 entry point. All stages remain off-terminal and inert.
 SourceResult

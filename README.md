@@ -71,8 +71,8 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   `avui` CLI (`validate`, `inspect`, `run`, …), real backends. *(current:
   safe YAML 1.2/JSON parsing, bounded local include composition, provenance,
   typed merge/`!append`, explicit typed interpolation, the shared generated
-  JSON Schema/profile/lint artifacts, and C++ validation through semantic
-  pipeline stage 8 are implemented.)*
+  JSON Schema/profile/lint artifacts, and the inert C++ validation pipeline
+  through security/capability stage 9 are implemented.)*
 - **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group
   operations, config packages.
 - **M6 — Optional/deferred**: process isolation, MCP/AHP control plane,
