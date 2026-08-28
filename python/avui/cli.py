@@ -463,6 +463,25 @@ def _explain_layout(args: argparse.Namespace) -> int:
         return 2
 
 
+def _doctor(args: argparse.Namespace) -> int:
+    runner = _native_runner()
+    if runner is None:
+        sys.stderr.write(
+            "avui: native runner not found; build AVUI or set AVUI_RUNNER\n"
+        )
+        return 2
+
+    command = [str(runner), "--doctor"]
+    for path in args.plugin_paths:
+        command.extend(("--plugin-path", str(path)))
+    command.extend(("--format", args.output_format))
+    try:
+        return subprocess.run(command, check=False).returncode
+    except OSError as error:
+        sys.stderr.write(f"avui: cannot start native runner: {error}\n")
+        return 2
+
+
 def _add_loading_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("config", type=Path)
     parser.add_argument(
@@ -540,6 +559,19 @@ def _add_explain_layout_flags(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_doctor_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--plugin-path",
+        dest="plugin_paths",
+        type=Path,
+        action="append",
+        default=[],
+    )
+    parser.add_argument(
+        "--format", dest="output_format", choices=("text", "json"), default="text"
+    )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="avui")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -564,6 +596,10 @@ def _build_parser() -> argparse.ArgumentParser:
     explain_layout = commands.add_parser("explain-layout")
     _add_explain_layout_flags(explain_layout)
     explain_layout.set_defaults(handler=_explain_layout)
+
+    doctor = commands.add_parser("doctor")
+    _add_doctor_flags(doctor)
+    doctor.set_defaults(handler=_doctor)
 
     run = commands.add_parser("run")
     _add_run_flags(run)

@@ -1,6 +1,8 @@
 // Native declarative runner for `avui run` (AVUI-CLI-002/003/008,
 // AVUI-CFG-026). Validation and construction remain off-terminal; the ANSI/VT
 // backend is acquired only after a clean plan and visible trust classification.
+#include "avui_doctor.hpp"
+
 #include <charconv>
 #include <cstdint>
 #include <filesystem>
@@ -33,7 +35,7 @@ namespace {
 using avui::ColorLevel;
 using avui::config::TrustStance;
 
-enum class RunnerMode { Run, ExplainLayout };
+enum class RunnerMode { Run, ExplainLayout, Doctor };
 enum class OutputFormat { Text, Json };
 
 class UsageError : public std::runtime_error {
@@ -55,6 +57,7 @@ struct Options {
   std::optional<ColorLevel> colors;
   std::optional<OutputFormat> format;
   std::optional<std::string> widget_selector;
+  std::vector<std::filesystem::path> plugin_paths;
   RunnerMode mode = RunnerMode::Run;
   bool no_shell = false;
   bool strict = false;
@@ -72,7 +75,9 @@ void print_usage(std::ostream &stream) {
             "[--colors {auto,truecolor,256,16,8,mono}]\n"
             "                [--render-once]\n"
             "       avui-run CONFIG --explain-layout "
-            "[--widget SELECTOR] [--format {text,json}]\n";
+            "[--widget SELECTOR] [--format {text,json}]\n"
+            "       avui-run --doctor [--plugin-path PATH]... "
+            "[--format {text,json}]\n";
 }
 
 std::string take_value(int &index, int argc, char **argv,
@@ -172,6 +177,7 @@ void add_assignment(Options &options, std::string assignment) {
 Options parse_options(int argc, char **argv) {
   Options options;
   bool positional_only = false;
+  bool mode_selected = false;
   for (int index = 1; index < argc; ++index) {
     const std::string argument = argv[index];
     if (!positional_only && argument == "--") {
@@ -214,12 +220,26 @@ Options parse_options(int argc, char **argv) {
         options.render_once = true;
       } else if (name == "--explain-layout") {
         require_boolean_option(name, attached);
+        if (mode_selected) {
+          throw UsageError("runner modes are mutually exclusive");
+        }
+        mode_selected = true;
         options.mode = RunnerMode::ExplainLayout;
+      } else if (name == "--doctor") {
+        require_boolean_option(name, attached);
+        if (mode_selected) {
+          throw UsageError("runner modes are mutually exclusive");
+        }
+        mode_selected = true;
+        options.mode = RunnerMode::Doctor;
       } else if (name == "--format") {
         options.format =
             parse_format(take_value(index, argc, argv, name, attached));
       } else if (name == "--widget") {
         options.widget_selector = take_value(index, argc, argv, name, attached);
+      } else if (name == "--plugin-path") {
+        options.plugin_paths.emplace_back(
+            take_value(index, argc, argv, name, attached));
       } else {
         throw UsageError("unknown option '" + name + "'");
       }
@@ -230,19 +250,33 @@ Options parse_options(int argc, char **argv) {
     }
     options.config = argument;
   }
-  if (!options.help && options.config.empty()) {
-    throw UsageError("CONFIG path is required");
+  if (!options.help) {
+    if (options.mode == RunnerMode::Doctor && !options.config.empty()) {
+      throw UsageError("--doctor does not accept a CONFIG path");
+    }
+    if (options.mode != RunnerMode::Doctor && options.config.empty()) {
+      throw UsageError("CONFIG path is required");
+    }
   }
   if (options.mode == RunnerMode::Run &&
-      (options.format.has_value() || options.widget_selector.has_value())) {
-    throw UsageError("--format and --widget require --explain-layout");
+      (options.format.has_value() || options.widget_selector.has_value() ||
+       !options.plugin_paths.empty())) {
+    throw UsageError(
+        "--format, --widget, and --plugin-path require a tooling mode");
   }
   if (options.mode == RunnerMode::ExplainLayout &&
       (options.render_once || options.fps.has_value() || options.ascii ||
        options.colors.has_value() || options.profile.has_value() ||
        options.trust.has_value() || options.no_shell || options.strict ||
-       !options.arguments.empty())) {
+       !options.arguments.empty() || !options.plugin_paths.empty())) {
     throw UsageError("--explain-layout accepts only --widget and --format");
+  }
+  if (options.mode == RunnerMode::Doctor &&
+      (options.render_once || options.fps.has_value() || options.ascii ||
+       options.colors.has_value() || options.profile.has_value() ||
+       options.trust.has_value() || options.no_shell || options.strict ||
+       !options.arguments.empty() || options.widget_selector.has_value())) {
+    throw UsageError("--doctor accepts only --plugin-path and --format");
   }
   return options;
 }
@@ -496,6 +530,17 @@ void shutdown_host(avui::config::DeclarativeRuntimeHost &host,
 }
 
 int run(const Options &options) {
+  if (options.mode == RunnerMode::Doctor) {
+    const nlohmann::json report =
+        avui::cli::build_doctor_report(options.plugin_paths);
+    avui::cli::write_doctor_report(
+        std::cout, report,
+        options.format.value_or(OutputFormat::Text) == OutputFormat::Json);
+    if (!std::cout) {
+      throw std::runtime_error("doctor output write failed");
+    }
+    return 0;
+  }
   const bool explain_layout = options.mode == RunnerMode::ExplainLayout;
   const bool explicit_trust = options.trust.has_value();
   const TrustStance trust = options.trust.value_or(

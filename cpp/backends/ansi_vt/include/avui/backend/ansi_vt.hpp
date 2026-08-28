@@ -21,6 +21,28 @@
 
 namespace avui::backend::ansi_vt {
 
+// Side-effect-free environment inspection for `avui doctor`: this observes
+// handles, dimensions, terminfo/platform data, and current console modes but
+// never acquires a terminal or changes any mode (AVUI-CLI-011).
+struct BackendAvailability {
+    std::string name;
+    bool compiled = true;
+    bool usable = false;
+    std::string detail;
+};
+
+struct NativeTerminalInspection {
+    bool input_is_terminal = false;
+    bool output_is_terminal = false;
+    bool interactive = false;
+    Size size{80, 24};
+    CapabilityProfile capabilities;
+    std::vector<BackendAvailability> backends;
+    std::string detail;
+};
+
+NativeTerminalInspection inspect_native_terminal_environment();
+
 class AnsiVtBackend final : public Backend {
 public:
     struct Config {

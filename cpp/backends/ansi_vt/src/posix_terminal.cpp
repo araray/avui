@@ -453,4 +453,62 @@ make_posix_terminal_transport_for_fds(int input_fd, int output_fd) {
     return std::make_unique<PosixTerminalTransport>(input_fd, output_fd);
 }
 
+NativeTerminalInspection
+inspect_posix_terminal_fds(int input_fd, int output_fd, EnvHints environment) {
+    NativeTerminalInspection inspection;
+    inspection.input_is_terminal = ::isatty(input_fd) == 1;
+    inspection.output_is_terminal = ::isatty(output_fd) == 1;
+
+    struct winsize terminal_size {};
+    if ((inspection.output_is_terminal &&
+         ::ioctl(output_fd, TIOCGWINSZ, &terminal_size) == 0) ||
+        (inspection.input_is_terminal &&
+         ::ioctl(input_fd, TIOCGWINSZ, &terminal_size) == 0)) {
+        if (terminal_size.ws_col != 0 && terminal_size.ws_row != 0) {
+            inspection.size =
+                Size{static_cast<std::int32_t>(terminal_size.ws_col),
+                     static_cast<std::int32_t>(terminal_size.ws_row)};
+        }
+    }
+
+    DiscoveryRequest request;
+    request.env = std::move(environment);
+    if (inspection.output_is_terminal) {
+        request.terminfo = read_posix_terminfo_hints(output_fd);
+    }
+    request.size = inspection.size;
+    request.backend_name = "ansi-vt";
+    request.backend_version = "1.0";
+    request.platform_source = "terminfo";
+    request.terminal_cache_key = request.env.term.value_or("posix-terminal");
+    inspection.capabilities = discover_profile(request);
+
+    const bool dumb = request.env.term == std::optional<std::string>{"dumb"};
+    inspection.interactive = inspection.input_is_terminal &&
+                             inspection.output_is_terminal && !dumb &&
+                             inspection.capabilities.output.cursor_control;
+    if (!inspection.input_is_terminal || !inspection.output_is_terminal) {
+        inspection.detail =
+            "standard input and output are not both terminal devices";
+    } else if (dumb) {
+        inspection.detail = "TERM=dumb disables interactive terminal mode";
+    } else if (!inspection.capabilities.output.cursor_control) {
+        inspection.detail = "cursor addressing is unavailable";
+    } else {
+        inspection.detail = "interactive ANSI/VT terminal is available";
+    }
+
+    inspection.backends.push_back(
+        BackendAvailability{"headless", true, true,
+                            "always available without terminal acquisition"});
+    inspection.backends.push_back(BackendAvailability{
+        "ansi-vt", true, inspection.interactive, inspection.detail});
+    return inspection;
+}
+
+NativeTerminalInspection inspect_native_terminal_environment() {
+    return inspect_posix_terminal_fds(STDIN_FILENO, STDOUT_FILENO,
+                                      EnvHints::from_process_env());
+}
+
 } // namespace avui::backend::ansi_vt

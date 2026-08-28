@@ -188,7 +188,7 @@ if(AVUI_BUILD_ANSI_VT AND (UNIX OR WIN32))
         endif()
     endif()
 
-    add_executable(avui-run apps/avui_run.cpp)
+    add_executable(avui-run apps/avui_run.cpp apps/avui_doctor.cpp)
     target_link_libraries(avui-run PRIVATE avui_backend_ansi_vt)
     avui_set_warnings(avui-run)
 endif()

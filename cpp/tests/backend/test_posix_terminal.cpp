@@ -209,6 +209,43 @@ private:
     Rect rect_;
 };
 
+TEST(PosixTerminalTransport, DoctorInspectionIsTypedAndSideEffectFree) {
+    ScopedTerm term("xterm-256color");
+    PtyPair pty(91, 27);
+    struct termios before {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &before), 0);
+    const int flags_before = ::fcntl(pty.slave(), F_GETFL);
+    ASSERT_GE(flags_before, 0);
+
+    EnvHints environment;
+    environment.term = "xterm-256color";
+    environment.lang = "C.UTF-8";
+    const NativeTerminalInspection inspection = inspect_posix_terminal_fds(
+        pty.slave(), pty.slave(), std::move(environment));
+
+    EXPECT_TRUE(inspection.input_is_terminal);
+    EXPECT_TRUE(inspection.output_is_terminal);
+    EXPECT_TRUE(inspection.interactive);
+    EXPECT_EQ(inspection.size, (Size{91, 27}));
+    EXPECT_EQ(inspection.capabilities.backend.name, "ansi-vt");
+    EXPECT_EQ(inspection.capabilities.size, (Size{91, 27}));
+    ASSERT_EQ(inspection.backends.size(), 2u);
+    EXPECT_EQ(inspection.backends[0].name, "headless");
+    EXPECT_TRUE(inspection.backends[0].usable);
+    EXPECT_EQ(inspection.backends[1].name, "ansi-vt");
+    EXPECT_TRUE(inspection.backends[1].usable);
+
+    struct termios after {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &after), 0);
+    EXPECT_EQ(after.c_iflag, before.c_iflag);
+    EXPECT_EQ(after.c_oflag, before.c_oflag);
+    EXPECT_EQ(after.c_cflag, before.c_cflag);
+    EXPECT_EQ(after.c_lflag, before.c_lflag);
+    EXPECT_EQ(after.c_cc[VMIN], before.c_cc[VMIN]);
+    EXPECT_EQ(after.c_cc[VTIME], before.c_cc[VTIME]);
+    EXPECT_EQ(::fcntl(pty.slave(), F_GETFL), flags_before);
+}
+
 TEST(PosixTerminalTransport, AcquireEntersRawModeAndReleaseRestoresExactly) {
     PtyPair pty(97, 31);
     struct termios before {};

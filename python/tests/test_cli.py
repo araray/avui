@@ -1,4 +1,4 @@
-"""Declarative CLI acceptance tests (AVUI-CLI-002–004/007–009)."""
+"""Declarative CLI acceptance tests (AVUI-CLI-002–004/007–009/011)."""
 
 from __future__ import annotations
 
@@ -516,6 +516,55 @@ def test_explain_layout_delegates_with_stable_tooling_flags(
     ]
 
 
+def test_doctor_delegates_with_stable_diagnostic_flags(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    native = tmp_path / "avui-run"
+    first = tmp_path / "plugins-a"
+    second = tmp_path / "plugins-b"
+    calls: list[list[str]] = []
+    monkeypatch.setattr(cli, "_native_runner", lambda: native)
+
+    def invoke(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
+        assert check is False
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 5)
+
+    monkeypatch.setattr(cli.subprocess, "run", invoke)
+    assert (
+        main(
+            [
+                "doctor",
+                "--plugin-path",
+                str(first),
+                "--plugin-path",
+                str(second),
+                "--format",
+                "json",
+            ]
+        )
+        == 5
+    )
+    assert calls == [
+        [
+            str(native),
+            "--doctor",
+            "--plugin-path",
+            str(first),
+            "--plugin-path",
+            str(second),
+            "--format",
+            "json",
+        ]
+    ]
+
+    monkeypatch.setattr(cli, "_native_runner", lambda: None)
+    assert main(["doctor"]) == 2
+    assert "native runner not found" in capsys.readouterr().err
+
+
 def test_run_omits_implicit_trust_and_reports_missing_runner(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -780,6 +829,141 @@ def test_native_explain_layout_is_structured_filtered_and_non_executing(
     )
     assert unavailable.returncode == 2
     assert unavailable.stdout == ""
+
+
+def test_native_doctor_reports_degradation_without_mutating_environment(
+    tmp_path: Path,
+) -> None:
+    runner = ROOT / "build" / "cpp" / "avui-run"
+    if not runner.is_file():
+        pytest.skip("native declarative runner was not built")
+
+    config_base = tmp_path / "config-base-is-a-file"
+    state_base = tmp_path / "state-base-is-a-file"
+    config_base.write_text("config sentinel", encoding="utf-8")
+    state_base.write_text("state sentinel", encoding="utf-8")
+    unsafe_plugins = tmp_path / "unsafe-plugins"
+    unsafe_plugins.mkdir()
+    unsafe_plugins.chmod(0o777)
+    plugin_sentinel = unsafe_plugins / "keep.txt"
+    plugin_sentinel.write_text("unchanged", encoding="utf-8")
+    missing_plugins = tmp_path / "missing-plugins"
+
+    def snapshot() -> list[tuple[str, str, int, bytes | None]]:
+        values: list[tuple[str, str, int, bytes | None]] = []
+        for path in sorted(tmp_path.rglob("*")):
+            kind = "directory" if path.is_dir() else "file"
+            content = path.read_bytes() if path.is_file() else None
+            values.append(
+                (
+                    str(path.relative_to(tmp_path)),
+                    kind,
+                    path.stat().st_mode & 0o7777,
+                    content,
+                )
+            )
+        return values
+
+    before = snapshot()
+    environment = {
+        **os.environ,
+        "TERM": "dumb",
+        "XDG_CONFIG_HOME": str(config_base),
+        "XDG_STATE_HOME": str(state_base),
+    }
+    command = [
+        runner,
+        "--doctor",
+        "--plugin-path",
+        unsafe_plugins,
+        "--plugin-path",
+        missing_plugins,
+    ]
+    diagnosed = subprocess.run(
+        [*command, "--format", "json"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert diagnosed.returncode == 0
+    assert diagnosed.stderr == ""
+    assert "\x1b" not in diagnosed.stdout
+    report = json.loads(diagnosed.stdout)
+    assert report["schema"] == "avui.doctor/v1"
+    assert report["status"] == "degraded"
+    checks = {item["id"]: item for item in report["checks"]}
+    assert set(checks) == {
+        "terminal.capabilities",
+        "backend.availability",
+        "paths.permissions",
+        "plugins.hygiene",
+        "secrets.reachability",
+    }
+
+    terminal = checks["terminal.capabilities"]
+    assert terminal["status"] == "warning"
+    assert terminal["details"]["interactive"] is False
+    assert terminal["details"]["capabilities"]["terminal"]["term"] == "dumb"
+    assert terminal["remediations"]
+
+    backends = checks["backend.availability"]
+    backend_states = {
+        item["name"]: item["usable"] for item in backends["details"]["backends"]
+    }
+    assert backend_states["headless"] is True
+    assert backend_states["ansi-vt"] is False
+
+    paths = checks["paths.permissions"]
+    assert paths["status"] == "warning"
+    assert all(not item["healthy"] for item in paths["details"]["paths"])
+    assert {item["name"] for item in paths["details"]["paths"]} == {
+        "config",
+        "state",
+    }
+
+    plugins = checks["plugins.hygiene"]
+    assert plugins["status"] == "warning"
+    plugin_paths = plugins["details"]["paths"]
+    assert plugin_paths[0]["group_or_world_writable"] is True
+    assert plugin_paths[0]["healthy"] is False
+    assert plugin_paths[1]["exists"] is False
+    assert plugin_paths[1]["healthy"] is False
+
+    secrets = checks["secrets.reachability"]
+    assert secrets["status"] == "not-configured"
+    assert secrets["details"] == {
+        "configured": False,
+        "probe_performed": False,
+        "providers": [],
+        "reachable": False,
+    }
+    assert secrets["remediations"]
+
+    human = subprocess.run(
+        [*command, "--format", "text"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert human.returncode == 0
+    assert human.stderr == ""
+    assert human.stdout.startswith("AVUI doctor: degraded\n")
+    for item in report["checks"]:
+        assert item["id"] in human.stdout
+        assert item["summary"] in human.stdout
+        compact = json.dumps(
+            item["details"], ensure_ascii=False, separators=(",", ":"), sort_keys=True
+        )
+        assert compact in human.stdout
+        for remediation in item["remediations"]:
+            assert remediation in human.stdout
+
+    assert snapshot() == before
+    assert not (config_base / "avui").exists()
+    assert not (state_base / "avui").exists()
+    assert not missing_plugins.exists()
 
 
 def test_normalize_expands_imports_and_materializes_defaults(

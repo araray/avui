@@ -66,7 +66,9 @@ the C++ Windows tiering of AVUI-BCK-009 is complete; M4j-1 adds the native
 and Python-bridged render-once/plain-text runner path, selected automatically
 for `TERM=dumb`, completing AVUI-BCK-010; M4j-2 exposes the settled layout
 derivation through non-executing, provenance-rich text/JSON `explain-layout`
-output with bounded selector filtering (**M4 ACTIVE**).
+output with bounded selector filtering; M4j-3 adds the read-only, stable
+text/JSON `doctor` report across terminal, backend, path, plugin, and secret-
+provider readiness, completing AVUI-CLI-011 (**M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3342,6 +3344,56 @@ M3e-6 implementation decisions:
   gated on their undrafted owning files; Python curses/VT remains required for
   the Python core path.
 
+### M4j-3 — Read-only environment doctor (COMPLETE, 963 C++ / 172 Python tests green; M4 ACTIVE)
+
+- The stable Python CLI now exposes `avui doctor` with repeatable
+  `--plugin-path PATH` and `--format text|json`, and delegates to a config-free
+  native tooling mode. The schema-versioned `avui.doctor/v1` report always
+  carries exactly the five
+  AVUI-CLI-011 checks — `terminal.capabilities`, `backend.availability`,
+  `paths.permissions`, `plugins.hygiene`, and `secrets.reachability` — with a
+  status, summary, structured details, and suggested remediations. The human
+  form emits the same check data and compact detail objects; producing a
+  degraded report is a successful diagnostic operation, while usage/startup
+  and output faults retain exit 2 (AVUI-CLI-003/007/011).
+- The ANSI/VT module now publishes a typed, side-effect-free native-terminal
+  inspection seam. POSIX observes `isatty`, size, terminfo, and the existing
+  layered capability discovery without acquiring the terminal; Windows reads
+  Console handles, dimensions, code page, and current VT mode without changing
+  a Console mode. Both enumerate the always-usable headless backend and honest
+  current interactive-tier readiness. A real PTY test proves dimensions and
+  capabilities are reported while termios and descriptor flags remain exactly
+  unchanged.
+- Config/state checks follow the platform's standard user bases (absolute XDG
+  config/state roots with HOME fallbacks on POSIX; APPDATA/LOCALAPPDATA with
+  USERPROFILE fallbacks on Windows). Existing targets are checked for directory
+  type, effective read/write/search access, ownership, and broad-write bits;
+  absent targets are checked through their nearest existing ancestor without
+  creating anything. Invalid relative XDG roots are surfaced rather than
+  silently treated as healthy.
+- Every supplied plugin path is normalized and checked for existence,
+  directory/read/search usability, and the spec-pinned prohibition on group- or
+  world-writable paths. An empty plugin-path set is reported as
+  `not-configured`, not fabricated. The standalone CLI likewise has no process-
+  wide secret provider to contact, so reachability is truthfully
+  `not-configured` with `probe_performed: false` and remediation; doctor never
+  resolves or exposes a secret and invents no provider protocol ahead of the
+  undrafted security file.
+- Degraded-environment acceptance pins `TERM=dumb`, unusable config/state base
+  files, a world-writable plugin directory, a missing plugin directory, all
+  five JSON checks, text/JSON field equivalence, missing-runner exit 2, absence
+  of escape bytes, and an exact before/after tree/content/mode snapshot proving
+  that doctor neither repairs nor rewrites anything. Verification is
+  warning-clean: 963/963 C++ and 172/172 Python tests pass; Ruff, strict mypy,
+  native clang-format/diff checks, C++17 MinGW-w64 compiles of the report,
+  runner, and
+  Windows inspection path, and the core terminal-dependency scan all pass.
+- Next practical M4 slice: implement the injected runtime secret-provider
+  integration and point-of-use `${secret:provider/path}` resolution required by
+  AVUI-CFG-020, then let doctor perform real reachability probes whenever such
+  a provider is configured. Keep the file-14 permission/redaction policy as an
+  injected boundary rather than guessing its still-undrafted matrix.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3396,9 +3448,10 @@ M3e-6 implementation decisions:
   selection; M4i-4 completes bounded ConPTY sessions only for AVUI-hosted
   children; M4j-1 completes the `TERM=dumb` and explicit render-once/plain-text
   runner path; M4j-2 exposes the final settled layout derivation through
-  non-executing, equivalent text/JSON `explain-layout` output. Next: audit and
-  implement the read-only `doctor` surface from already specified seams; the
-  file-10/13-owned record/replay, migrate, and reload surfaces remain open
+  non-executing, equivalent text/JSON `explain-layout` output; M4j-3 completes
+  the read-only `doctor` report and its five required environment checks. Next:
+  implement point-of-use secret-provider injection/resolution (AVUI-CFG-020);
+  the file-10/13-owned record/replay, migrate, and reload surfaces remain open
   (Python curses remains required for the Python core path).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
