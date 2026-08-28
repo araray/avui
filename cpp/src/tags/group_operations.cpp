@@ -10,6 +10,7 @@
 #include <avui/tags/index.hpp>
 #include <avui/tags/predicate.hpp>
 #include <avui/tags/selection.hpp>
+#include <avui/widget/property.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
 
@@ -137,6 +138,17 @@ GroupResult
 GroupOperations::apply(const std::vector<Target>& targets,
                        std::string success_message,
                        const std::function<void(Widget&)>& operation) const {
+    return apply_checked(
+        targets, [&operation, &success_message](Widget& widget) {
+            operation(widget);
+            return TargetOutcome{GroupTargetStatus::Applied,
+                                 "tag.group.applied", success_message};
+        });
+}
+
+GroupResult GroupOperations::apply_checked(
+    const std::vector<Target>& targets,
+    const std::function<TargetOutcome(Widget&)>& operation) const {
     GroupResult result;
     result.requested = targets.size();
     result.records.reserve(targets.size());
@@ -160,10 +172,10 @@ GroupOperations::apply(const std::vector<Target>& targets,
         }
 
         try {
-            operation(*widget);
-            append(result,
-                   GroupTargetRecord{target.address, GroupTargetStatus::Applied,
-                                     "tag.group.applied", success_message});
+            TargetOutcome outcome = operation(*widget);
+            append(result, GroupTargetRecord{target.address, outcome.status,
+                                             std::move(outcome.code),
+                                             std::move(outcome.message)});
         } catch (const std::exception& error) {
             append(result,
                    GroupTargetRecord{target.address, GroupTargetStatus::Failed,
@@ -266,6 +278,68 @@ GroupResult GroupOperations::disable(SelectionSet& selection) {
 
 GroupResult GroupOperations::disable(std::string_view query) {
     return set_enablement(query, Enablement::DISABLED);
+}
+
+GroupResult GroupOperations::set_property(SelectionSet& selection,
+                                          std::string property,
+                                          nlohmann::json value) {
+    if (property.empty()) {
+        throw GroupOperationError(
+            "tag.group.property_name: property name must be non-empty");
+    }
+    return set_property(resolve(selection), std::move(property),
+                        std::move(value));
+}
+
+GroupResult GroupOperations::set_property(std::string_view query,
+                                          std::string property,
+                                          nlohmann::json value) {
+    if (property.empty()) {
+        throw GroupOperationError(
+            "tag.group.property_name: property name must be non-empty");
+    }
+    return set_property(resolve(query), std::move(property), std::move(value));
+}
+
+GroupResult GroupOperations::set_property(std::vector<Target> targets,
+                                          std::string property,
+                                          nlohmann::json value) {
+    if (property.empty()) {
+        throw GroupOperationError(
+            "tag.group.property_name: property name must be non-empty");
+    }
+    return apply_checked(
+        targets,
+        [property = std::move(property),
+         value = std::move(value)](Widget& widget) -> TargetOutcome {
+            PropertyBase* declared = widget.properties().find(property);
+            if (declared == nullptr) {
+                return TargetOutcome{
+                    GroupTargetStatus::Skipped, "tag.group.property_missing",
+                    "target does not declare property '" + property + "'"};
+            }
+            try {
+                const PropertyAssignStatus assigned =
+                    declared->assign_json(value);
+                if (assigned == PropertyAssignStatus::Rejected) {
+                    return TargetOutcome{
+                        GroupTargetStatus::Failed,
+                        "tag.group.property_rejected",
+                        "property '" + property +
+                            "' rejected observer notification"};
+                }
+                return TargetOutcome{
+                    GroupTargetStatus::Applied, "tag.group.applied",
+                    assigned == PropertyAssignStatus::Changed
+                        ? "property '" + property + "' assigned"
+                        : "property '" + property +
+                              "' already held the requested value"};
+            } catch (const PropertyError& error) {
+                return TargetOutcome{GroupTargetStatus::Failed,
+                                     "tag.group.property_invalid",
+                                     error.what()};
+            }
+        });
 }
 
 } // namespace avui::tags

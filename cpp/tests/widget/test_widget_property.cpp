@@ -288,6 +288,49 @@ TEST_F(PropertyFixture, DeclarativeAssignmentIsTypedValidatedAndInspectable) {
     EXPECT_EQ(count.get(), 7);
 }
 
+TEST_F(PropertyFixture, RuntimeJsonAssignmentUsesDeclarationWithoutConfigGate) {
+    PropertyDeclaration<std::int64_t> declaration;
+    declaration.initial = 2;
+    declaration.normalize = [](std::int64_t value) {
+        if (value < 0 || value > 10) {
+            throw PropertyError("count outside [0, 10]");
+        }
+        return value;
+    };
+    Property<std::int64_t> count(&host, "count", std::move(declaration));
+    PropertyBase* erased = host.find("count");
+    ASSERT_NE(erased, nullptr);
+    EXPECT_FALSE(count.config_eligible());
+
+    EXPECT_EQ(erased->assign_json(7), PropertyAssignStatus::Changed);
+    EXPECT_EQ(count.get(), 7);
+    EXPECT_EQ(erased->assign_json(7), PropertyAssignStatus::Unchanged);
+    EXPECT_THROW(erased->assign_json("seven"), PropertyError);
+    EXPECT_THROW(erased->assign_json(11), PropertyError);
+    EXPECT_EQ(count.get(), 7);
+}
+
+TEST_F(PropertyFixture, ObserverExceptionRollsBackAndRestoresNotifyStack) {
+    Property<int> value(&host, "value");
+    bool throw_now = true;
+    value.add_observer([&throw_now](const int&, const int&) {
+        if (throw_now) {
+            throw std::runtime_error("observer fault");
+        }
+    });
+
+    EXPECT_THROW(value.assign_json(4), std::runtime_error);
+    EXPECT_EQ(value.get(), 0);
+    EXPECT_TRUE(invalidations.empty());
+
+    throw_now = false;
+    EXPECT_EQ(value.assign_json(5), PropertyAssignStatus::Changed);
+    EXPECT_EQ(value.get(), 5);
+    EXPECT_EQ(host.cycle_rejections(), 0u);
+    ASSERT_EQ(invalidations.size(), 1u);
+    EXPECT_EQ(invalidations[0].second, "value");
+}
+
 TEST_F(PropertyFixture, PropertyLifetimeMaintainsCoordinatorRegistry) {
     EXPECT_TRUE(host.property_names().empty());
     {

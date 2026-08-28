@@ -82,10 +82,21 @@ public:
     GroupResult disable(SelectionSet& selection);
     GroupResult disable(std::string_view query);
 
+    GroupResult set_property(SelectionSet& selection, std::string property,
+                             nlohmann::json value);
+    GroupResult set_property(std::string_view query, std::string property,
+                             nlohmann::json value);
+
 private:
     struct Target {
         std::string id;
         std::string address;
+    };
+
+    struct TargetOutcome {
+        GroupTargetStatus status;
+        std::string code;
+        std::string message;
     };
 
     std::vector<Target> resolve(SelectionSet& selection) const;
@@ -93,6 +104,11 @@ private:
     GroupResult apply(const std::vector<Target>& targets,
                       std::string success_message,
                       const std::function<void(Widget&)>& operation) const;
+    GroupResult
+    apply_checked(const std::vector<Target>& targets,
+                  const std::function<TargetOutcome(Widget&)>& operation) const;
+    GroupResult set_property(std::vector<Target> targets, std::string property,
+                             nlohmann::json value);
 
     WidgetTree* tree_ = nullptr;
 };

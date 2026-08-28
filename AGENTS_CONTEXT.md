@@ -86,6 +86,11 @@ M5a-2 adds the uniform local group-operation foundation over query and
 selection targets, structured per-target accounting, failure isolation,
 dangling skips, and total visibility/enablement operations with focus-safe
 relocation (AVUI-TAG-019; **M5 ACTIVE**).
+M5a-3 completes heterogeneous batch property assignment over that engine,
+including declaration-driven type conversion and normalization, target-local
+atomicity, missing-property skips, fault isolation, and runtime assignment
+that remains distinct from declarative config eligibility (AVUI-TAG-020;
+**M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3661,6 +3666,45 @@ M3e-6 implementation decisions:
   (AVUI-TAG-020). Focus-first-eligible (AVUI-TAG-021) can follow on the same
   structured engine; file-10/13-owned operations remain gated as above.
 
+### M5a-3 — Heterogeneous atomic batch property set (COMPLETE, 1012 C++ / 173 Python tests green; M5 ACTIVE)
+
+- Added `GroupOperations::set_property` for both query and named-selection
+  targets. The operation uses the same stable document-order snapshot and
+  exact per-target accounting as the state operations, then validates each
+  target against its own declared reactive-property type and normalizer
+  (AVUI-TAG-020).
+- Missing declarations are skipped with `tag.group.property_missing`;
+  conversion or normalization failures use `tag.group.property_invalid`;
+  rejected observer notification uses `tag.group.property_rejected`; and an
+  unexpected target-local exception fails only that record. Later targets
+  continue in every case, while changed and already-equal assignments both
+  count as applied because the requested property state is established.
+- Extended the type-erased reactive-property contract with runtime JSON
+  assignment and rich changed/unchanged/rejected status. Runtime group
+  assignment deliberately bypasses `config_eligible` while reusing the
+  declaration's conversion, normalization, equality, observer, and
+  invalidation path; declarative assignment retains its existing eligibility
+  gate and diagnostics.
+- Property mutation is atomic at the target boundary: conversion and
+  normalization complete before storage, detected notification cycles/depth
+  reject and roll back, and observer exceptions restore the prior property
+  value. Notify-stack cleanup is RAII-based, so a throwing observer cannot
+  poison later assignments.
+- Four focused conformance tests cover heterogeneous declarations, missing
+  properties, config-ineligible runtime assignment, target-specific
+  normalization failure, observer-exception rollback and continued targets,
+  rich statuses, idempotence, and request-wide empty-name preflight. Final
+  verification is warning-clean: 1012/1012 C++ and 173/173 Python tests pass;
+  all 27 relevant group/property tests pass under ASan + UBSan with leak
+  detection; Ruff and strict mypy pass; five relevant production translation
+  units compile as C++17 with the MinGW-w64 POSIX-thread toolchain; diff,
+  placeholder, and changed-core terminal-dependency scans are clean.
+- Next: implement focus-first-eligible for query and selection targets with
+  active-scope eligibility and deterministic no-match diagnostics
+  (AVUI-TAG-021). Command invocation, provider refresh, export/snapshot, and
+  external-agent capability enforcement remain gated on their missing
+  file-10/13 contracts.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3730,8 +3774,9 @@ M3e-6 implementation decisions:
 - **M5** (ACTIVE): M5a-1 completes the C++ named live/frozen selection-set
   core and exact `avui.selection/v1` output (AVUI-TAG-016…018); M5a-2 completes
   the uniform structured group-operation engine plus total visibility and
-  enablement rows (AVUI-TAG-019). Next is heterogeneous batch property set
-  (AVUI-TAG-020); staged widgets, config packages/lockfile, and Python
+  enablement rows (AVUI-TAG-019); M5a-3 completes heterogeneous atomic batch
+  property assignment (AVUI-TAG-020). Next is focus-first-eligible
+  (AVUI-TAG-021); staged widgets, config packages/lockfile, and Python
   VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).

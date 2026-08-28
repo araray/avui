@@ -1,7 +1,9 @@
 // Group-operation conformance — file 08 §9.5, Table 9.8
 // (AVUI-TAG-019 visibility/enablement foundation).
 
+#include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,6 +23,9 @@ namespace {
 
 using avui::Application;
 using avui::Enablement;
+using avui::Property;
+using avui::PropertyDeclaration;
+using avui::PropertyError;
 using avui::Queue;
 using avui::VirtualClock;
 using avui::Visibility;
@@ -62,6 +67,52 @@ std::unique_ptr<Widget> make_widget(std::string id, bool production = false,
 std::string widget_address(const avui::tags::TaggableNode& node) {
     return dynamic_cast<const Widget&>(node).address();
 }
+
+WidgetConfig property_widget_config(std::string id) {
+    WidgetConfig config;
+    config.id = std::move(id);
+    config.tags.push_back(TagAssignment{Tag::parse("batch"), Provenance::Code});
+    return config;
+}
+
+class NumericPropertyWidget : public Widget {
+public:
+    NumericPropertyWidget(std::string id, std::int64_t maximum)
+        : Widget(property_widget_config(std::move(id))),
+          setting_(&properties(), "setting", [maximum] {
+              PropertyDeclaration<std::int64_t> declaration;
+              declaration.initial = 1;
+              declaration.normalize = [maximum](std::int64_t value) {
+                  if (value < 0 || value > maximum) {
+                      throw PropertyError("setting outside [0, " +
+                                          std::to_string(maximum) + "]");
+                  }
+                  return value;
+              };
+              return declaration;
+          }()) {}
+
+    Property<std::int64_t>& setting() { return setting_; }
+
+private:
+    Property<std::int64_t> setting_;
+};
+
+class StringPropertyWidget : public Widget {
+public:
+    explicit StringPropertyWidget(std::string id)
+        : Widget(property_widget_config(std::move(id))),
+          setting_(&properties(), "setting", [] {
+              PropertyDeclaration<std::string> declaration;
+              declaration.initial = "original";
+              return declaration;
+          }()) {}
+
+    Property<std::string>& setting() { return setting_; }
+
+private:
+    Property<std::string> setting_;
+};
 
 struct Harness {
     Queue queue;
@@ -234,6 +285,90 @@ TEST(GroupOperations, PerTargetAddressFailureDoesNotAbortLaterTargets) {
     EXPECT_EQ(harness.second->enablement(), Enablement::DISABLED);
 }
 
+TEST(GroupOperations, PropertySetValidatesHeterogeneousTargetsIndependently) {
+    Queue queue;
+    TagIndex index;
+    WidgetTree tree{tree_config(queue, index)};
+    GroupOperations groups{tree};
+    auto root = make_widget("root");
+    auto text_owned = std::make_unique<StringPropertyWidget>("text");
+    StringPropertyWidget* text = text_owned.get();
+    root->add_child(std::move(text_owned));
+    auto number_owned = std::make_unique<NumericPropertyWidget>("number", 100);
+    NumericPropertyWidget* number = number_owned.get();
+    root->add_child(std::move(number_owned));
+    auto missing = make_widget("missing");
+    missing->assign_tag("batch", Provenance::Code);
+    root->add_child(std::move(missing));
+    tree.mount_root(std::move(root));
+
+    GroupResult result = groups.set_property("*@batch", "setting", 7);
+
+    EXPECT_EQ(result.requested, 3u);
+    EXPECT_EQ(result.applied, 1u);
+    EXPECT_EQ(result.skipped, 1u);
+    EXPECT_EQ(result.failed, 1u);
+    EXPECT_TRUE(result.fully_accounted());
+    ASSERT_EQ(result.records.size(), 3u);
+    EXPECT_EQ(result.records[0].status, GroupTargetStatus::Failed);
+    EXPECT_EQ(result.records[0].code, "tag.group.property_invalid");
+    EXPECT_EQ(result.records[1].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(result.records[2].status, GroupTargetStatus::Skipped);
+    EXPECT_EQ(result.records[2].code, "tag.group.property_missing");
+    EXPECT_EQ(text->setting().get(), "original");
+    EXPECT_EQ(number->setting().get(), 7);
+    EXPECT_FALSE(number->setting().config_eligible());
+}
+
+TEST(GroupOperations, PropertySetIsAtomicPerTargetAndContinuesAfterFaults) {
+    Queue queue;
+    TagIndex index;
+    WidgetTree tree{tree_config(queue, index)};
+    VirtualClock clock;
+    Application app{"fleet", clock};
+    SelectionManager selections{app, index, widget_address};
+    GroupOperations groups{tree};
+    auto root = make_widget("root");
+    auto bounded_owned = std::make_unique<NumericPropertyWidget>("bounded", 10);
+    NumericPropertyWidget* bounded = bounded_owned.get();
+    root->add_child(std::move(bounded_owned));
+    auto open_owned = std::make_unique<NumericPropertyWidget>("open", 100);
+    NumericPropertyWidget* open = open_owned.get();
+    root->add_child(std::move(open_owned));
+    tree.mount_root(std::move(root));
+    SelectionSet& set = selections.freeze("batch", "batch");
+
+    GroupResult validation = groups.set_property(set, "setting", 50);
+    EXPECT_EQ(validation.applied, 1u);
+    EXPECT_EQ(validation.failed, 1u);
+    EXPECT_EQ(bounded->setting().get(), 1);
+    EXPECT_EQ(open->setting().get(), 50);
+
+    bool throw_now = true;
+    bounded->setting().add_observer(
+        [&throw_now](const std::int64_t&, const std::int64_t&) {
+            if (throw_now) {
+                throw std::runtime_error("observer fault");
+            }
+        });
+    GroupResult observer_fault = groups.set_property(set, "setting", 8);
+    EXPECT_EQ(observer_fault.applied, 1u);
+    EXPECT_EQ(observer_fault.failed, 1u);
+    EXPECT_EQ(observer_fault.records[0].code, "tag.group.target_error");
+    EXPECT_EQ(observer_fault.records[1].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(bounded->setting().get(), 1);
+    EXPECT_EQ(open->setting().get(), 8);
+
+    GroupResult unchanged = groups.set_property("#open", "setting", 8);
+    expect_all_applied(unchanged, 1u);
+    EXPECT_NE(unchanged.records[0].message.find("already held"),
+              std::string::npos);
+
+    throw_now = false;
+    EXPECT_TRUE(bounded->setting().set(3));
+    EXPECT_EQ(bounded->setting().get(), 3);
+}
+
 TEST(GroupOperations, RequestValidationHappensBeforeAnyMutation) {
     Harness harness;
     SelectionSet& set = harness.selections.freeze("production", "prod");
@@ -244,6 +379,7 @@ TEST(GroupOperations, RequestValidationHappensBeforeAnyMutation) {
     EXPECT_THROW(
         harness.groups.set_enablement(set, static_cast<Enablement>(0xFF)),
         GroupOperationError);
+    EXPECT_THROW(harness.groups.set_property(set, "", 1), GroupOperationError);
     EXPECT_THROW(harness.groups.hide("event.key@prod"), GroupOperationError);
 
     EXPECT_EQ(harness.first->visibility(), Visibility::VISIBLE);

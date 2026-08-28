@@ -75,6 +75,15 @@ inline constexpr std::size_t kMaxObserverChainDepth = 16;
 
 class PropertyBase;
 
+// Rich type-erased assignment result. `set()` keeps its historical bool
+// surface, while group operations need to distinguish an equal normalized
+// value from a cycle/depth rejection (AVUI-TAG-020).
+enum class PropertyAssignStatus : std::uint8_t {
+    Changed,
+    Unchanged,
+    Rejected,
+};
+
 // The host a property reports to — one per Widget (the Widget embeds a
 // PropertyCoordinator); standalone in unit tests. Owns invalidation
 // routing, diagnostics, and the transaction deferral list (§3.4.2).
@@ -162,6 +171,11 @@ class PropertyBase {
     InvalidationClass invalidation() const noexcept { return invalidation_; }
     bool serializable() const noexcept { return serializable_; }
     bool config_eligible() const noexcept { return config_eligible_; }
+    // Runtime assignment through the property's declared JSON conversion,
+    // normalizer, equality policy, observers, and invalidation class. Unlike
+    // assign_config(), this is not gated by declarative config eligibility.
+    virtual PropertyAssignStatus
+    assign_json(const nlohmann::json& value) = 0;
     virtual bool assign_config(const nlohmann::json& value) = 0;
     virtual nlohmann::json value_json() const = 0;
     // Type-erased observation for declarative two-way bindings. The callback
@@ -351,13 +365,24 @@ class Property final : public PropertyBase {
 
     const T& get() const noexcept { return value_; }
 
+    PropertyAssignStatus
+    assign_json(const nlohmann::json& value) override {
+        try {
+            return assign(value.template get<T>());
+        } catch (const nlohmann::json::exception& error) {
+            throw PropertyError("property.assign: invalid value for '" +
+                                name() + "': " + error.what());
+        }
+    }
+
     bool assign_config(const nlohmann::json& value) override {
         if (!config_eligible()) {
             throw PropertyError("property.config: property '" + name() +
                                 "' is not declaratively configurable");
         }
         try {
-            return set(value.template get<T>());
+            return assign(value.template get<T>()) ==
+                   PropertyAssignStatus::Changed;
         } catch (const nlohmann::json::exception& error) {
             throw PropertyError("property.config: invalid value for '" +
                                 name() + "': " + error.what());
@@ -385,27 +410,7 @@ class Property final : public PropertyBase {
     // diagnostic names the property and the active chain). Throws
     // PropertyError when validation rejects the value.
     bool set(T value) {
-        T next = normalize_ ? normalize_(value) : std::move(value);
-        const bool equal =
-            equals_ ? equals_(value_, next) : (value_ == next);
-        if (equal) {
-            return false; // equal normalized assignment: no-op (AVUI-STA-006)
-        }
-        if (host() != nullptr && host()->transaction_active()) {
-            host()->defer(*this);
-            value_ = std::move(next);
-            return true;
-        }
-        T old = value_;
-        value_ = std::move(next);
-        if (!notify(old, value_)) {
-            value_ = std::move(old); // cycle/depth rejection: state stays consistent
-            return false;
-        }
-        if (host() != nullptr) {
-            host()->mark_invalidated(invalidation(), *this);
-        }
-        return true;
+        return assign(std::move(value)) == PropertyAssignStatus::Changed;
     }
     Property& operator=(T value) {
         set(std::move(value));
@@ -453,6 +458,34 @@ class Property final : public PropertyBase {
     }
 
   private:
+    PropertyAssignStatus assign(T value) {
+        T next = normalize_ ? normalize_(value) : std::move(value);
+        const bool equal =
+            equals_ ? equals_(value_, next) : (value_ == next);
+        if (equal) {
+            return PropertyAssignStatus::Unchanged;
+        }
+        if (host() != nullptr && host()->transaction_active()) {
+            host()->defer(*this);
+            value_ = std::move(next);
+            return PropertyAssignStatus::Changed;
+        }
+        T old = value_;
+        value_ = std::move(next);
+        try {
+            if (!notify(old, value_)) {
+                value_ = std::move(old);
+                return PropertyAssignStatus::Rejected;
+            }
+        } catch (...) {
+            value_ = std::move(old); // target-local atomicity on observer fault
+            throw;
+        }
+        if (host() != nullptr) {
+            host()->mark_invalidated(invalidation(), *this);
+        }
+        return PropertyAssignStatus::Changed;
+    }
     // Bounded, cycle-detected observer notification (AVUI-STA-006). Returns
     // false when the notification was rejected (cycle or depth overflow).
     bool notify(const T& old_value, const T& new_value) {
@@ -487,13 +520,16 @@ class Property final : public PropertyBase {
             return false;
         }
         stack.push_back(this);
+        struct StackPop {
+            std::vector<const PropertyBase*>& stack;
+            ~StackPop() { stack.pop_back(); }
+        } pop{stack};
         // Snapshot the observer list: observers added mid-notification run
         // on the next change, removals cannot invalidate the iteration.
         const auto snapshot = observers_;
         for (const auto& entry : snapshot) {
             entry.second(old_value, new_value);
         }
-        stack.pop_back();
         return true;
     }
 
