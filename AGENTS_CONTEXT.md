@@ -1377,7 +1377,7 @@ M3e-3 implementation decisions:
   the widget backend-neutral and prevents validator names from becoming an
   arbitrary import/execution surface.
 
-### M3e-4a — TextArea/TextView buffer substrate (COMPLETE, 694/694 tests green)
+### M3e-4a — TextArea/TextView buffer substrate (COMPLETE, 701/701 tests green)
 
 - `widgets/text_buffer.{hpp,cpp}` is the shared AVUI-WID-015 storage layer for
   the upcoming TextArea and TextView widgets. `TextBuffer` owns a bounded deque
@@ -1388,22 +1388,30 @@ M3e-3 implementation decisions:
   code points do not spray replacements. CR, LF, and chunk-split CRLF are
   normalized to line boundaries; incomplete input becomes one replacement on
   `finish_stream`; and binary NUL becomes a visible replacement with explicit
-  accounting. The plain projection uses the shared sanitizer, stripping ANSI
-  SGR and OSC rather than allowing terminal controls into rendered text.
+  accounting. A bounded incremental escape filter retains only complete SGR
+  sequences for a designated TextView and drops OSC/DCS/non-SGR sequences
+  across chunks and embedded newlines, closing the per-line sanitization gap.
 - `TextWrapCache` implements the AVUI-TXT-005 none/character/word policies in
   grapheme space, including wide-cluster fallback. Entries are keyed by stable
   line identity + revision under one active wrap/width layout and therefore
   survive unrelated line changes; only line mutation/eviction or an actual
   width/wrap change invalidates relevant cached rows.
-- Ten focused tests cover split and incomplete UTF-8, NUL, split CRLF,
+- `text/styled_sanitize.{hpp,cpp}` implements the explicit AVUI-TXT-006
+  designated-view opt-in. It converts reset/attribute/16-color/indexed/RGB SGR
+  into resolved `Style` spans over display-safe bytes, restores base fields on
+  reset, and still strips OSC plus every non-SGR escape. TextView can consume
+  these spans without teaching Painter or a backend to interpret controls.
+- Seventeen focused tests cover split and incomplete UTF-8, NUL, split CRLF,
   truncation, retention and stable IDs, observer detach/change kinds,
-  grapheme-safe wrapping, cache invalidation, ANSI/OSC stripping, and closed
-  enum spellings. Default build: 694/694 C++ + 1/1 Python green.
+  grapheme-safe wrapping, cache invalidation, cross-chunk OSC removal, bounded
+  escape filtering, SGR style mapping, hostile-sequence stripping, and closed
+  enum spellings. Default build: 701/701 C++ + 1/1 Python green.
 
 M3e-4a implementation decisions:
-- Raw line bytes remain available beside the sanitized plain projection so a
-  designated TextView can later interpret the spec's opt-in SGR subset without
-  ever exposing OSC. The default and all TextArea paths use sanitized text.
+- SGR-bearing line bytes remain available beside the sanitized plain projection
+  so a designated TextView can interpret the opt-in subset; hostile string and
+  non-SGR controls are removed before storage. The default and all TextArea
+  paths use sanitized text.
 - The buffer is deliberately text-specific rather than reusing `RecordBuffer`:
   the latter has JSON-record semantics, while editors/log views require stable
   line anchors, per-line revisions, incremental byte decoding, and wrap-cache

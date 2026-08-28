@@ -7,10 +7,8 @@
 // characters are rendered per render.control_policy (U+FFFD or ^X
 // notation). Ill-formed UTF-8 is replaced with U+FFFD (maximal subparts).
 //
-// TODO(AVUI-TXT-006, M3): the per-view `parse_ansi` opt-in that maps SGR
-// onto Style spans lives in the designated text-view widgets; the opt-in is
-// per-view and declared in widget configuration, so sanitize() keeps no such
-// switch.
+// The explicit per-view SGR opt-in is `sanitize_sgr` in
+// `styled_sanitize.hpp`; sanitize() deliberately keeps no such switch.
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 

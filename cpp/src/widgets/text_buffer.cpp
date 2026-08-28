@@ -12,6 +12,10 @@
 namespace avui::widgets {
 namespace {
 
+constexpr char32_t kEscape = 0x1B;
+constexpr char32_t kBell = 0x07;
+constexpr std::size_t kMaxEscapeBytes = 128;
+
 std::size_t utf8_prefix(std::string_view value, std::size_t byte_limit) {
     std::size_t end = 0;
     for (const text::GraphemeCluster& cluster :
@@ -117,6 +121,8 @@ void TextBuffer::reset_storage() {
     lines_.clear();
     lines_.push_back(TextLine{next_line_id_++, 0, {}, false});
     decoder_ = text::Utf8Decoder{};
+    escape_state_ = EscapeState::Normal;
+    pending_escape_.clear();
     ignore_lf_ = false;
 }
 
@@ -150,6 +156,8 @@ void TextBuffer::append_bytes(std::string_view bytes) {
 
 void TextBuffer::finish_stream() {
     append_decoded(decoder_.finish());
+    escape_state_ = EscapeState::Normal;
+    pending_escape_.clear();
 }
 
 void TextBuffer::append_decoded(std::string_view decoded) {
@@ -166,31 +174,127 @@ void TextBuffer::append_decoded(std::string_view decoded) {
             index += result.length == 0 ? 1 : result.length;
             continue;
         }
-        const std::string_view encoded = decoded.substr(index, result.length);
+        std::string_view encoded = decoded.substr(index, result.length);
         index += result.length;
-        if (result.code_point == U'\n' && ignore_lf_) {
-            ignore_lf_ = false;
-            continue;
-        }
-        ignore_lf_ = false;
-        if (result.code_point == U'\r' || result.code_point == U'\n') {
-            ignore_lf_ = result.code_point == U'\r';
-            start_line();
-            continue;
-        }
-        if (result.code_point == U'\0') {
-            std::string replacement;
+        char32_t code_point = result.code_point;
+        std::string replacement;
+        if (code_point == U'\0') {
             text::encode_one(text::kReplacementChar, replacement);
-            append_code_point(replacement);
+            encoded = replacement;
+            code_point = text::kReplacementChar;
             ++nul_codepoints_;
             ++replacement_codepoints_;
-            continue;
-        }
-        if (result.code_point == text::kReplacementChar) {
+        } else if (code_point == text::kReplacementChar) {
             ++replacement_codepoints_;
         }
-        append_code_point(encoded);
+        append_filtered(code_point, encoded);
     }
+}
+
+void TextBuffer::append_filtered(char32_t code_point,
+                                 std::string_view encoded) {
+    const auto ascii = code_point <= 0x7F
+                           ? static_cast<unsigned char>(code_point)
+                           : static_cast<unsigned char>(0xFF);
+    switch (escape_state_) {
+    case EscapeState::Normal:
+        if (code_point == kEscape) {
+            escape_state_ = EscapeState::Escape;
+            return;
+        }
+        append_plain(code_point, encoded);
+        return;
+    case EscapeState::Escape:
+        if (code_point == kEscape) {
+            return;
+        }
+        if (code_point == U'[') {
+            escape_state_ = EscapeState::Csi;
+            pending_escape_ = "\x1b[";
+            return;
+        }
+        if (code_point == U']' || code_point == U'P' || code_point == U'X' ||
+            code_point == U'^' || code_point == U'_') {
+            escape_state_ = EscapeState::String;
+            return;
+        }
+        if (ascii >= 0x20 && ascii <= 0x2F) {
+            escape_state_ = EscapeState::Nf;
+            return;
+        }
+        if (ascii >= 0x30 && ascii <= 0x7E) {
+            escape_state_ = EscapeState::Normal;
+            return;
+        }
+        escape_state_ = EscapeState::Normal;
+        append_filtered(code_point, encoded);
+        return;
+    case EscapeState::Csi:
+        if ((ascii >= 0x30 && ascii <= 0x3F) ||
+            (ascii >= 0x20 && ascii <= 0x2F)) {
+            if (pending_escape_.size() + encoded.size() <= kMaxEscapeBytes) {
+                pending_escape_.append(encoded.data(), encoded.size());
+            } else {
+                pending_escape_.clear();
+                escape_state_ = EscapeState::CsiDrop;
+            }
+            return;
+        }
+        if (ascii >= 0x40 && ascii <= 0x7E) {
+            if (code_point == U'm') {
+                pending_escape_.append(encoded.data(), encoded.size());
+                append_code_point(pending_escape_);
+            }
+            pending_escape_.clear();
+            escape_state_ = EscapeState::Normal;
+            return;
+        }
+        pending_escape_.clear();
+        escape_state_ = EscapeState::CsiDrop;
+        return;
+    case EscapeState::CsiDrop:
+        if (ascii >= 0x40 && ascii <= 0x7E) {
+            escape_state_ = EscapeState::Normal;
+        }
+        return;
+    case EscapeState::String:
+        if (code_point == kBell) {
+            escape_state_ = EscapeState::Normal;
+        } else if (code_point == kEscape) {
+            escape_state_ = EscapeState::StringEscape;
+        }
+        return;
+    case EscapeState::StringEscape:
+        if (code_point == U'\\') {
+            escape_state_ = EscapeState::Normal;
+        } else if (code_point != kEscape) {
+            escape_state_ = EscapeState::String;
+        }
+        return;
+    case EscapeState::Nf:
+        if (ascii >= 0x30 && ascii <= 0x7E) {
+            escape_state_ = EscapeState::Normal;
+        } else if (!(ascii >= 0x20 && ascii <= 0x2F)) {
+            escape_state_ = EscapeState::Normal;
+            append_filtered(code_point, encoded);
+        }
+        return;
+    }
+}
+
+void TextBuffer::append_plain(char32_t code_point,
+                              std::string_view encoded) {
+    if (code_point == U'\n' && ignore_lf_) {
+        ignore_lf_ = false;
+        return;
+    }
+    ignore_lf_ = false;
+    if (code_point == U'\r' || code_point == U'\n') {
+        ignore_lf_ = code_point == U'\r';
+        start_line();
+        return;
+    }
+    append_code_point(encoded);
 }
 
 void TextBuffer::append_code_point(std::string_view encoded) {

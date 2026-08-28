@@ -143,6 +143,28 @@ TEST(TextBuffer, AnsiAndOscAreNeverPresentInPlainProjection) {
     EXPECT_EQ(buffer.plain_line(0), "safe red end");
 }
 
+TEST(TextBuffer, EscapeFilteringIsIncrementalAcrossChunksAndLines) {
+    TextBuffer buffer;
+    buffer.append_bytes("safe\x1b]52;c;sec");
+    buffer.append_bytes("ret\nnot text\x1b");
+    buffer.append_bytes("\\ end\x1b[3");
+    buffer.append_bytes("1m red\x1b[0m");
+    buffer.finish_stream();
+    ASSERT_EQ(buffer.size(), 1u);
+    EXPECT_EQ(buffer.plain_line(0), "safe end red");
+    EXPECT_EQ(buffer.line(0).bytes,
+              "safe end\x1b[31m red\x1b[0m");
+}
+
+TEST(TextBuffer, OversizedAndNonSgrEscapesAreDroppedBoundedly) {
+    TextBuffer buffer;
+    buffer.append_bytes("a\x1b[");
+    buffer.append_bytes(std::string(200, '1'));
+    buffer.append_bytes("mb\x1b[2Kc\x1b(Bd");
+    EXPECT_EQ(buffer.plain_line(0), "abcd");
+    EXPECT_EQ(buffer.line(0).bytes, "abcd");
+}
+
 TEST(TextBuffer, EnumSpellingsAreClosed) {
     TextWrap wrap;
     EXPECT_TRUE(text_wrap_from_string("none", wrap));

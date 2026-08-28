@@ -56,6 +56,7 @@ add_library(avui_core
     src/text/grapheme.cpp
     src/text/width.cpp
     src/text/sanitize.cpp
+    src/text/styled_sanitize.cpp
     src/widget/widget.cpp
     src/widget/presentation.cpp
     src/widget/registry.cpp

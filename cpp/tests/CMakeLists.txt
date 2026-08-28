@@ -20,6 +20,7 @@ add_executable(avui_tests
     text/test_text_grapheme.cpp
     text/test_text_width.cpp
     text/test_text_sanitize.cpp
+    text/test_text_styled_sanitize.cpp
     text/test_text_positions.cpp
     tags/test_tag_model.cpp
     tags/test_predicate.cpp

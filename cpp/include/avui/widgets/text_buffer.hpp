@@ -90,8 +90,20 @@ class TextBuffer {
     bool remove_observer(std::uint64_t id);
 
   private:
+    enum class EscapeState : std::uint8_t {
+        Normal,
+        Escape,
+        Csi,
+        CsiDrop,
+        String,
+        StringEscape,
+        Nf,
+    };
+
     void reset_storage();
     void append_decoded(std::string_view decoded);
+    void append_filtered(char32_t code_point, std::string_view encoded);
+    void append_plain(char32_t code_point, std::string_view encoded);
     void append_code_point(std::string_view encoded);
     void start_line();
     void mutate_line();
@@ -101,6 +113,8 @@ class TextBuffer {
     Config config_;
     std::deque<TextLine> lines_;
     text::Utf8Decoder decoder_;
+    EscapeState escape_state_ = EscapeState::Normal;
+    std::string pending_escape_;
     bool ignore_lf_ = false;
     std::uint64_t next_line_id_ = 0;
     std::uint64_t revision_ = 0;
