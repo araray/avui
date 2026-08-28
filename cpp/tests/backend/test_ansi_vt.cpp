@@ -1,14 +1,22 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
+#include <filesystem>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <sys/stat.h>
+
 #include <avui/backend/ansi_vt.hpp>
+
+#include "probe.hpp"
 
 namespace avui::backend::ansi_vt {
 namespace {
@@ -47,6 +55,12 @@ public:
         return result;
     }
 
+    bool wait_readable(std::int64_t timeout_ms) override {
+        ++wait_calls;
+        last_wait_timeout_ms = timeout_ms;
+        return !reads.empty() && reads.front().status != ReadStatus::WouldBlock;
+    }
+
     bool write_all(std::string_view bytes) override {
         writes.emplace_back(bytes);
         operations.push_back("write");
@@ -77,8 +91,30 @@ public:
     std::deque<ReadResult> reads;
     std::deque<WriteAction> write_actions;
     std::size_t resize_notifications = 0;
+    std::size_t wait_calls = 0;
+    std::int64_t last_wait_timeout_ms = -1;
     std::vector<std::string> writes;
     std::vector<std::string> operations;
+};
+
+class TempDirectory {
+public:
+    TempDirectory() {
+        char pattern[] = "/tmp/avui-probe-cache-XXXXXX";
+        const char* created = ::mkdtemp(pattern);
+        if (created == nullptr) {
+            throw std::runtime_error("mkdtemp failed");
+        }
+        path_ = created;
+    }
+    ~TempDirectory() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path_, ignored);
+    }
+    const std::filesystem::path& path() const { return path_; }
+
+private:
+    std::filesystem::path path_;
 };
 
 struct BackendFixture {
@@ -348,6 +384,121 @@ TEST(AnsiVtBackend, InputQueueBoundIsEnforcedAndCounted) {
         ReadResult{ReadStatus::Data, "abc"});
     ASSERT_TRUE(fixture.backend->poll_event().has_value());
     EXPECT_EQ(fixture.backend->input_events_dropped(), 2u);
+}
+
+TEST(AnsiVtBackend, LiveProbesRefineCapabilitiesAndPreserveUserInput) {
+    AnsiVtBackend::Config config;
+    config.enable_active_probes = true;
+    config.enable_probe_cache = false;
+    config.probe_timeout_ms = 73;
+    BackendFixture fixture(config);
+    fixture.terminal->reads.push_back(ReadResult{
+        ReadStatus::Data,
+        "z\x1b[?1;2c\x1bP>|kitty(0.42)\x1b\\"
+        "\x1b[1;3R\x1b[1;4R\x1b[?1u"});
+
+    const CapabilityProfile& profile = fixture.backend->initialize();
+    EXPECT_EQ(profile.discovery.probes,
+              (std::vector<std::string>{"da1", "xtversion", "width",
+                                        "kitty-keyboard"}));
+    EXPECT_EQ(profile.discovery.probe_timeout_ms, 73);
+    EXPECT_EQ(profile.terminal.program, "kitty(0.42)");
+    EXPECT_TRUE(profile.unicode.emoji_wide);
+    EXPECT_EQ(profile.unicode.ambiguous_width, AmbiguousWidth::Narrow);
+    EXPECT_EQ(profile.input.keyboard_protocol, KeyboardProtocol::Kitty);
+    EXPECT_TRUE(profile.output.synchronized_output);
+    EXPECT_TRUE(profile.output.hyperlinks);
+    ASSERT_GE(fixture.terminal->writes.size(), 2u);
+    EXPECT_NE(fixture.terminal->writes[0].find("\x1b[c\x1b[>q"),
+              std::string::npos);
+    EXPECT_NE(fixture.terminal->writes[0].find("\x1b[?u"),
+              std::string::npos);
+    EXPECT_EQ(fixture.terminal->last_wait_timeout_ms, 73);
+
+    const auto preserved = fixture.backend->poll_event();
+    ASSERT_TRUE(preserved.has_value());
+    EXPECT_EQ(preserved->type, "input.text");
+    EXPECT_EQ(preserved->payload["text"], "z");
+}
+
+TEST(AnsiVtBackend, ProbeCacheAvoidsASecondTerminalRoundTrip) {
+    TempDirectory temp;
+    const std::filesystem::path cache = temp.path() / "probes.json";
+    AnsiVtBackend::Config config;
+    config.enable_active_probes = true;
+    config.probe_cache_path = cache;
+
+    {
+        BackendFixture first(config);
+        first.terminal->reads.push_back(ReadResult{
+            ReadStatus::Data,
+            "\x1b[?1;2c\x1bP>|kitty(0.42)\x1b\\\x1b[1;3R"
+            "\x1b[1;4R\x1b[?1u"});
+        first.backend->initialize();
+        first.backend->shutdown();
+    }
+    ASSERT_TRUE(std::filesystem::exists(cache));
+    struct stat info {};
+    ASSERT_EQ(::stat(cache.c_str(), &info), 0);
+    EXPECT_EQ(info.st_mode & 0777, 0600);
+
+    BackendFixture second(config);
+    const CapabilityProfile& profile = second.backend->initialize();
+    EXPECT_NE(std::find(profile.discovery.sources.begin(),
+                        profile.discovery.sources.end(), "probe-cache"),
+              profile.discovery.sources.end());
+    EXPECT_EQ(profile.terminal.program, "kitty(0.42)");
+    EXPECT_EQ(second.terminal->wait_calls, 0u);
+    ASSERT_EQ(second.terminal->writes.size(), 1u);
+    EXPECT_EQ(second.terminal->writes[0],
+              "\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m");
+}
+
+TEST(AnsiVtBackend, ProbeTimeoutDegradesWithoutHangingOrInventingEvidence) {
+    AnsiVtBackend::Config config;
+    config.enable_active_probes = true;
+    config.enable_probe_cache = false;
+    config.probe_timeout_ms = 41;
+    BackendFixture fixture(config);
+    const CapabilityProfile& profile = fixture.backend->initialize();
+    EXPECT_TRUE(profile.discovery.probes.empty());
+    EXPECT_EQ(fixture.terminal->wait_calls, 1u);
+    EXPECT_EQ(fixture.terminal->last_wait_timeout_ms, 41);
+    EXPECT_EQ(fixture.terminal->writes.size(), 2u); // query + setup
+}
+
+TEST(AnsiVtBackend, EndOfInputDuringLiveProbeFailsAndRestores) {
+    AnsiVtBackend::Config config;
+    config.enable_active_probes = true;
+    config.enable_probe_cache = false;
+    BackendFixture fixture(config);
+    fixture.terminal->reads.push_back(
+        ReadResult{ReadStatus::EndOfInput, {}});
+    EXPECT_THROW(fixture.backend->initialize(), BackendError);
+    EXPECT_FALSE(fixture.terminal->acquired());
+    EXPECT_TRUE(fixture.terminal->input_restored);
+}
+
+TEST(AnsiVtBackend, CacheKeepsIndependentPerTermEntriesAndRejectsBadMode) {
+    TempDirectory temp;
+    const std::filesystem::path cache = temp.path() / "probes.json";
+    ActiveProbeResults xterm;
+    xterm.enabled = true;
+    xterm.completed = {"da1"};
+    xterm.cursor_control = true;
+    ActiveProbeResults kitty = xterm;
+    kitty.completed = {"da1", "kitty-keyboard"};
+    kitty.keyboard_protocol = KeyboardProtocol::Kitty;
+    store_probe_cache(cache, "xterm-256color", xterm);
+    store_probe_cache(cache, "xterm-kitty", kitty);
+    ASSERT_TRUE(load_probe_cache(cache, "xterm-256color").has_value());
+    const auto loaded_kitty = load_probe_cache(cache, "xterm-kitty");
+    ASSERT_TRUE(loaded_kitty.has_value());
+    EXPECT_TRUE(loaded_kitty->cached);
+    EXPECT_EQ(loaded_kitty->keyboard_protocol, KeyboardProtocol::Kitty);
+
+    ASSERT_EQ(::chmod(cache.c_str(), 0666), 0);
+    EXPECT_FALSE(load_probe_cache(cache, "xterm-kitty").has_value());
 }
 
 } // namespace

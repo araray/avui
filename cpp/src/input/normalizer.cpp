@@ -502,6 +502,50 @@ InputNormalizer::decode_escape(std::string_view buf) const {
         return Step{}; // lone ESC: hold for the disambiguation window
     }
     const std::uint8_t b1 = static_cast<std::uint8_t>(buf[1]);
+    if (b1 == 'P') {
+        // A late XTVERSION reply is DCS >|... ST. Hold the ambiguous ESC P
+        // prefix briefly so it cannot leak as Alt+P plus printable response
+        // bytes; an actual Alt+P still resolves at ESCDELAY.
+        const bool expired = pending_since_ >= 0 &&
+                             clock_.now_ms() - pending_since_ >=
+                                 config_.esc_delay_ms;
+        const bool dcs_prefix =
+            buf.size() >= 4 && buf[2] == '>' && buf[3] == '|';
+        if (buf.size() == 2 ||
+            (buf.size() >= 3 && buf[2] == '>' && !dcs_prefix)) {
+            if (!expired) {
+                return Step{};
+            }
+            Step s;
+            s.kind = Step::Kind::Key;
+            s.chord = make_chord("P", {"alt"});
+            s.consumed = 2;
+            return s;
+        }
+        if (dcs_prefix) {
+            const std::size_t end = buf.find("\x1b\\", 4);
+            if (end != std::string_view::npos) {
+                Step s;
+                s.kind = Step::Kind::Drop;
+                s.consumed = end + 2;
+                return s;
+            }
+            if (buf.size() >= config_.max_sequence_bytes) {
+                Step s;
+                s.kind = Step::Kind::Drop;
+                s.consumed = config_.max_sequence_bytes;
+                return s;
+            }
+            if (!expired) {
+                return Step{};
+            }
+            Step s;
+            s.kind = Step::Kind::Key;
+            s.chord = make_chord("P", {"alt"});
+            s.consumed = 2;
+            return s;
+        }
+    }
     if (b1 == '[') {
         return decode_csi(buf);
     }

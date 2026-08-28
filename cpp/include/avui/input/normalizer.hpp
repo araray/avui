@@ -27,6 +27,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,7 +60,12 @@ class InputNormalizer {
   public:
     InputNormalizer(const Clock& clock, EventEmitter emitter,
                     NormalizerConfig config = {})
-        : clock_(clock), emitter_(std::move(emitter)), config_(config) {}
+        : clock_(clock), emitter_(std::move(emitter)), config_(config) {
+        if (config_.esc_delay_ms < 0 || config_.max_sequence_bytes == 0) {
+            throw std::invalid_argument(
+                "avui::input::InputNormalizer: escape bounds are invalid");
+        }
+    }
 
     // Feed one chunk of raw input bytes; returns the events decoded so far.
     // An incomplete trailing sequence (or a lone ESC within its delay

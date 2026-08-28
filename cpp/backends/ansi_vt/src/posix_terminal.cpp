@@ -1,15 +1,19 @@
 #include "posix_terminal.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <utility>
 
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <termios.h>
@@ -302,6 +306,44 @@ public:
             }
             throw BackendError(BackendErrorKind::Fatal, "read",
                                error_detail("terminal input", errno));
+        }
+    }
+
+    bool wait_readable(std::int64_t timeout_ms) override {
+        require_acquired("probe");
+        if (timeout_ms < 0) {
+            throw BackendError(BackendErrorKind::Fatal, "probe",
+                               "read wait timeout must not be negative");
+        }
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(timeout_ms);
+        while (true) {
+            const auto now = std::chrono::steady_clock::now();
+            const auto remaining =
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline -
+                                                                       now)
+                    .count();
+            const int bounded = static_cast<int>(std::min<std::int64_t>(
+                std::max<std::int64_t>(remaining, 0),
+                std::numeric_limits<int>::max()));
+            struct pollfd descriptor {};
+            descriptor.fd = input_fd_;
+            descriptor.events = POLLIN;
+            const int result = ::poll(&descriptor, 1, bounded);
+            if (result > 0) {
+                if ((descriptor.revents & POLLNVAL) != 0) {
+                    throw BackendError(BackendErrorKind::Fatal, "probe",
+                                       "terminal input descriptor is invalid");
+                }
+                return (descriptor.revents & (POLLIN | POLLHUP | POLLERR)) != 0;
+            }
+            if (result == 0) {
+                return false;
+            }
+            if (errno != EINTR) {
+                throw BackendError(BackendErrorKind::Fatal, "probe",
+                                   error_detail("terminal input wait", errno));
+            }
         }
     }
 

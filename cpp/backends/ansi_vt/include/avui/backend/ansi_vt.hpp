@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -28,6 +29,10 @@ public:
         // Typed probe/cache evidence supplied by an embedding host or by the
         // backend's bounded probe/cache layer.
         ActiveProbeResults probe_results;
+        bool enable_active_probes = false;
+        bool enable_probe_cache = true;
+        std::optional<std::filesystem::path> probe_cache_path;
+        std::int64_t probe_timeout_ms = CapabilityProfile::kProbeTimeoutMs;
         input::NormalizerConfig normalizer;
         std::size_t input_chunk_bytes = 4096;
         std::size_t max_pending_events = 4096;

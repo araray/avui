@@ -6,14 +6,18 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include <fcntl.h>
 #include <pty.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 
 #include "posix_terminal.hpp"
 
+#include <avui/backend/ansi_vt.hpp>
 #include <avui/backend/backend.hpp>
 
 namespace avui::backend::ansi_vt {
@@ -75,6 +79,121 @@ volatile std::sig_atomic_t g_previous_handler_called = 0;
 
 void previous_resize_handler(int) { g_previous_handler_called = 1; }
 
+std::string drain_fd(int fd) {
+    const int flags = ::fcntl(fd, F_GETFL);
+    if (flags < 0 || ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+        throw std::runtime_error("failed to make PTY master non-blocking");
+    }
+    std::string output;
+    char buffer[4096];
+    while (true) {
+        const ssize_t count = ::read(fd, buffer, sizeof(buffer));
+        if (count > 0) {
+            output.append(buffer, static_cast<std::size_t>(count));
+        } else if (count < 0 && errno == EINTR) {
+            continue;
+        } else if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            break;
+        } else {
+            break;
+        }
+    }
+    return output;
+}
+
+// Small VT state machine for the backend's conformance subset: absolute CUP,
+// private modes, SGR/cursor-shape ignores, and OSC skipping. It validates the
+// resulting terminal state instead of comparing only an opaque byte string.
+class TestVtScreen {
+public:
+    TestVtScreen(int width, int height)
+        : width_(width), height_(height),
+          cells_(static_cast<std::size_t>(height),
+                 std::string(static_cast<std::size_t>(width), ' ')) {}
+
+    void feed(std::string_view bytes) {
+        std::size_t offset = 0;
+        while (offset < bytes.size()) {
+            if (bytes[offset] != '\x1b') {
+                const unsigned char byte =
+                    static_cast<unsigned char>(bytes[offset++]);
+                if (byte >= 0x20 && byte <= 0x7E && x_ >= 0 && x_ < width_ &&
+                    y_ >= 0 && y_ < height_) {
+                    cells_[static_cast<std::size_t>(y_)]
+                          [static_cast<std::size_t>(x_++)] =
+                        static_cast<char>(byte);
+                }
+                continue;
+            }
+            if (offset + 1 >= bytes.size()) {
+                break;
+            }
+            if (bytes[offset + 1] == '[') {
+                std::size_t final = offset + 2;
+                while (final < bytes.size()) {
+                    const unsigned char byte =
+                        static_cast<unsigned char>(bytes[final]);
+                    if (byte >= 0x40 && byte <= 0x7E) {
+                        break;
+                    }
+                    ++final;
+                }
+                if (final >= bytes.size()) {
+                    break;
+                }
+                apply_csi(bytes.substr(offset + 2, final - offset - 2),
+                          bytes[final]);
+                offset = final + 1;
+                continue;
+            }
+            if (bytes[offset + 1] == ']') {
+                const std::size_t end = bytes.find("\x1b\\", offset + 2);
+                if (end == std::string_view::npos) {
+                    break;
+                }
+                offset = end + 2;
+                continue;
+            }
+            offset += 2; // DECSC/DECRC and other two-byte controls
+        }
+    }
+
+    char cell(int x, int y) const {
+        return cells_[static_cast<std::size_t>(y)]
+                     [static_cast<std::size_t>(x)];
+    }
+    Point cursor() const { return Point{x_, y_}; }
+    bool alternate_screen() const { return alternate_screen_; }
+    bool cursor_visible() const { return cursor_visible_; }
+
+private:
+    void apply_csi(std::string_view params, char final) {
+        if (final == 'H') {
+            const std::size_t separator = params.find(';');
+            if (separator != std::string_view::npos) {
+                y_ = std::stoi(std::string(params.substr(0, separator))) - 1;
+                x_ = std::stoi(std::string(params.substr(separator + 1))) - 1;
+            }
+        } else if ((final == 'h' || final == 'l') && !params.empty() &&
+                   params.front() == '?') {
+            const std::string mode(params.substr(1));
+            if (mode == "1049") {
+                alternate_screen_ = final == 'h';
+            } else if (mode == "25") {
+                cursor_visible_ = final == 'h';
+            }
+        }
+    }
+
+    int width_ = 0;
+    int height_ = 0;
+    int x_ = 0;
+    int y_ = 0;
+    bool alternate_screen_ = false;
+    bool cursor_visible_ = true;
+    std::vector<std::string> cells_;
+};
+
 TEST(PosixTerminalTransport, AcquireEntersRawModeAndReleaseRestoresExactly) {
     PtyPair pty(97, 31);
     struct termios before {};
@@ -119,7 +238,9 @@ TEST(PosixTerminalTransport, NonBlockingInputAndCompleteOutputUseThePty) {
     terminal->acquire();
 
     EXPECT_EQ(terminal->read(64).status, ReadStatus::WouldBlock);
+    EXPECT_FALSE(terminal->wait_readable(0));
     ASSERT_EQ(::write(pty.master(), "abc", 3), 3);
+    EXPECT_TRUE(terminal->wait_readable(10));
     const ReadResult input = terminal->read(64);
     EXPECT_EQ(input.status, ReadStatus::Data);
     EXPECT_EQ(input.bytes, "abc");
@@ -200,6 +321,76 @@ TEST(PosixTerminalTransport, RejectsNonTerminalsBeforeChangingState) {
     EXPECT_FALSE(terminal->acquired());
     ::close(fds[0]);
     ::close(fds[1]);
+}
+
+TEST(PosixTerminalTransport, RealBackendEndToEndThroughPtyAndVtParser) {
+    ScopedTerm term("xterm-256color");
+    PtyPair pty(10, 3);
+    struct termios before {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &before), 0);
+
+    VirtualClock clock;
+    std::uint64_t sequence = 0;
+    AnsiVtBackend::Config config;
+    EnvHints env;
+    env.term = "xterm-256color";
+    env.lang = "C.UTF-8";
+    config.environment = env;
+    config.color_level_override = ColorLevel::TrueColor;
+    AnsiVtBackend backend(
+        make_posix_terminal_transport_for_fds(pty.slave(), pty.slave()), clock,
+        [&sequence] { return ++sequence; }, config);
+    EXPECT_EQ(backend.initialize().size, (Size{10, 3}));
+
+    TestVtScreen screen(10, 3);
+    screen.feed(drain_fd(pty.master()));
+    EXPECT_TRUE(screen.alternate_screen());
+    EXPECT_FALSE(screen.cursor_visible());
+
+    Style style;
+    style.fg = Color::rgb(4, 5, 6);
+    Cell h;
+    h.grapheme = "h";
+    Cell i;
+    i.grapheme = "i";
+    backend.begin_transaction();
+    backend.write_run(Point{2, 1}, style, {h, i});
+    backend.set_cursor(Cursor{Point{4, 2}, CursorShape::Bar, true, false});
+    ASSERT_TRUE(backend.commit());
+    screen.feed(drain_fd(pty.master()));
+    EXPECT_EQ(screen.cell(2, 1), 'h');
+    EXPECT_EQ(screen.cell(3, 1), 'i');
+    EXPECT_EQ(screen.cursor(), (Point{4, 2}));
+    EXPECT_TRUE(screen.cursor_visible());
+
+    ASSERT_EQ(::write(pty.master(), "q", 1), 1);
+    const auto input = backend.poll_event();
+    ASSERT_TRUE(input.has_value());
+    EXPECT_EQ(input->type, "input.text");
+    EXPECT_EQ(input->payload["text"], "q");
+
+    struct winsize resized {};
+    resized.ws_col = 12;
+    resized.ws_row = 4;
+    ASSERT_EQ(::ioctl(pty.slave(), TIOCSWINSZ, &resized), 0);
+    ASSERT_EQ(::raise(SIGWINCH), 0);
+    EXPECT_FALSE(backend.poll_event().has_value());
+    clock.advance_ms(kResizeDebounceMs);
+    const auto resize_event = backend.poll_event();
+    ASSERT_TRUE(resize_event.has_value());
+    EXPECT_EQ(resize_event->type, "view.resized");
+    EXPECT_EQ(backend.size(), (Size{12, 4}));
+
+    backend.shutdown();
+    screen.feed(drain_fd(pty.master()));
+    EXPECT_FALSE(screen.alternate_screen());
+    EXPECT_TRUE(screen.cursor_visible());
+    struct termios after {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &after), 0);
+    EXPECT_EQ(after.c_iflag, before.c_iflag);
+    EXPECT_EQ(after.c_oflag, before.c_oflag);
+    EXPECT_EQ(after.c_cflag, before.c_cflag);
+    EXPECT_EQ(after.c_lflag, before.c_lflag);
 }
 
 } // namespace

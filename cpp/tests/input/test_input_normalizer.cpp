@@ -59,6 +59,20 @@ struct NormFixture : ::testing::Test {
     }
 };
 
+TEST(InputNormalizerConfig, RejectsNegativeDelayAndZeroSequenceBound) {
+    VirtualClock clock;
+    std::uint64_t seq = 0;
+    EventEmitter emitter{[&seq] { return ++seq; }, clock, "backend:test"};
+    NormalizerConfig invalid;
+    invalid.esc_delay_ms = -1;
+    EXPECT_THROW(InputNormalizer(clock, emitter, invalid),
+                 std::invalid_argument);
+    invalid.esc_delay_ms = 0;
+    invalid.max_sequence_bytes = 0;
+    EXPECT_THROW(InputNormalizer(clock, emitter, invalid),
+                 std::invalid_argument);
+}
+
 TEST_F(NormFixture, PrintableTextEvents) {
     const auto evs = feed("hi");
     ASSERT_EQ(evs.size(), 2u);
@@ -179,6 +193,16 @@ TEST_F(NormFixture, KittyKeyboardReleaseAndMalformedSequencesAreDropped) {
     EXPECT_TRUE(feed("\x1b[97;1:3u").empty());
     EXPECT_TRUE(feed("\x1b[999999999999999999999u").empty());
     EXPECT_TRUE(feed("\x1b[55296u").empty()); // surrogate, not scalar
+}
+
+TEST_F(NormFixture, LateXtversionReplyIsDroppedButAltPStillResolves) {
+    EXPECT_TRUE(feed("\x1bP>|kitty(0.42)\x1b\\").empty());
+
+    EXPECT_TRUE(feed("\x1bP").empty());
+    clock.advance_ms(config.esc_delay_ms);
+    const auto evs = norm.poll_timeouts().events;
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].payload["key"], "Alt+P");
 }
 
 TEST_F(NormFixture, Ss3FunctionKeys) {

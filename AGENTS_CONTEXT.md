@@ -46,7 +46,8 @@ capability-discovery contract, deterministic layered merge, and hardened
 `TERM=dumb` posture; M4g-2 adds the separate warning-clean ANSI/VT target and
 its production POSIX terminal-session/restoration substrate; M4g-3 completes
 the direct ANSI/VT Backend transaction, normalized-input, enhancement, and
-resize-settle contract
+resize-settle contract; M4g-4 completes bounded live probes, secure per-TERM
+cache, late-response filtering, and real PTY/VT-parser conformance
 — **M4 ACTIVE**).
 
 ## 1. What AVUI is
@@ -2512,10 +2513,8 @@ M3e-6 implementation decisions:
   restoration, duplicate physical acquisition, typed terminfo observations,
   and pre-mutation non-terminal rejection. Final gate: 860/860 C++ + 164/164
   Python green; warning-enabled build and `git diff --check` are clean.
-- Next: add `AnsiVtBackend` over this transport: exact absolute-positioned
-  transaction encoding, capability-degraded SGR/OSC 8, synchronized output,
-  cursor/title/input-mode negotiation, normalized input/EOF handoff, and
-  resize debounce/event delivery. Then add bounded active probes/cache.
+- M4g-3 subsequently added `AnsiVtBackend` over this transport, and M4g-4
+  completed its bounded active probes/cache plus real PTY conformance.
 
 ### M4g-3 — Direct ANSI/VT Backend contract (COMPLETE, 875 C++ / 164 Python tests green; M4 ACTIVE)
 
@@ -2568,10 +2567,55 @@ M3e-6 implementation decisions:
   real PTY transport tests remain green. Final gate: 875/875 C++ + 164/164
   Python green; warning-enabled build, core terminal-dependency scan, and
   `git diff --check` are clean.
-- Next: implement the optional bounded DA1/XTVERSION/width/Kitty startup probe
-  runner and per-TERM user cache, with probe replies separated from preserved
-  user input. Then add a real PTY end-to-end transaction/resize/restoration
-  test and wire the runtime/CLI runner onto this backend.
+- M4g-4 subsequently completed the optional bounded probe/cache layer and real
+  PTY end-to-end transaction/resize/restoration test. Next: wire the runtime
+  and CLI runner onto this backend.
+
+### M4g-4 — Bounded probes/cache + real PTY conformance (COMPLETE, 883 C++ / 164 Python tests green; M4 ACTIVE)
+
+- Opt-in active discovery sends DA1, XTVERSION, two `CSI 6n` width checks, and
+  the Kitty keyboard query together under one hard monotonic deadline (default
+  100 ms, stricter than four sequential deadlines). Width glyphs are isolated
+  in the alternate screen; UTF-8-disabled profiles skip that probe. The parser
+  accepts only structurally valid replies, publishes completed probes in fixed
+  normative order, derives cursor/terminal identity, emoji/ambiguous width,
+  Kitty protocol, and conservative known-terminal sync-output/hyperlink
+  evidence, and preserves every unrecognized byte as real user input
+  (AVUI-BCK-007/012).
+- Probe I/O is bounded to 64 KiB and uses the transport's interrupt-safe,
+  monotonic bounded readability wait. Would-block or timeout yields an honest
+  active-probe source with no invented evidence; EOF during acquisition is
+  typed fatal and executes complete restoration. `TERM=dumb` is rejected
+  before cache or live-probe terminal traffic. Delayed validated CSI replies
+  remain harmless under the normalizer, and a specific bounded DCS XTVERSION
+  filter prevents late version text from leaking as fake Alt/text input while
+  preserving a real Alt+P after ESCDELAY.
+- The optional persistent cache is keyed by TERM, bounded to 64 entries/64
+  KiB, and stores only typed known fields. Default location follows
+  `$XDG_CACHE_HOME/avui` or `$HOME/.cache/avui`; callers may inject/disable it.
+  Reads reject symlinks, non-regular files, wrong ownership, writable group/
+  other modes, malformed JSON, unknown/reordered probes, invalid enums, and
+  oversized data. Writes use owner-only directories/files, bounded merge,
+  `O_EXCL` temporary creation, full write + `fsync`, and atomic rename. Every
+  cache fault is an optional-acceleration miss, never a startup failure.
+- Five deterministic tests cover complete live refinement with preserved user
+  input, zero-round-trip cache reuse, timeout degradation, probe-time EOF
+  restoration, multi-TERM cache retention, and insecure-file rejection. A
+  core normalizer test covers late XTVERSION vs real Alt+P, and invalid
+  normalizer escape bounds now fail at construction rather than risking a
+  zero-progress decoder.
+- A real pseudo-terminal test instantiates the production transport and full
+  `AnsiVtBackend`, feeds its output through a small VT state machine, verifies
+  alternate-screen/cursor state plus absolute rendered cells, round-trips raw
+  keyboard input into `input.text`, drives actual `TIOCSWINSZ` + signal-safe
+  self-pipe + virtual 120 ms settle into `view.resized`, and confirms both VT
+  state and exact saved termios restoration at shutdown (AVUI-BCK-002/004/011,
+  AVUI-REN-011).
+- Final gate: 883/883 C++ + 164/164 Python green; warning-enabled build, core
+  terminal-dependency scan, and `git diff --check` are clean. The production
+  POSIX direct ANSI/VT backend is complete against files 00–09. Next: build the
+  single-writer runtime session/runner around it, then implement required C++
+  Windows VT/ConPTY/legacy tiering on a Windows-qualified path (AVUI-BCK-009).
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -2605,10 +2649,11 @@ M3e-6 implementation decisions:
   discovery seam; M4g-2 establishes the production POSIX terminal session in
   its separate target with restoration, I/O, self-pipe resize, and terminfo;
   M4g-3 completes the direct ANSI/VT Backend's bounded transaction, normalized
-  input/enhancement, EOF lifecycle, and resize-settle behavior. Next: bounded
-  startup probes/cache, real PTY end-to-end conformance, and the runtime seam
-  that enables explain-layout/doctor/run/record/replay; migrate/reload also
-  await their missing owning specs (Python curses; C++ Windows tiering).
+  input/enhancement, EOF lifecycle, and resize-settle behavior; M4g-4 completes
+  bounded startup probes/cache and real PTY/VT-parser conformance. Next: the
+  runtime seam that enables explain-layout/doctor/run/record/replay, then C++
+  Windows tiering; migrate/reload also await their missing owning specs
+  (Python curses remains required for the Python core path).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

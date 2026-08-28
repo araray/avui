@@ -1,5 +1,7 @@
 #include <avui/backend/ansi_vt.hpp>
 
+#include "probe.hpp"
+
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -131,7 +133,8 @@ void AnsiVtBackend::validate_config() const {
     if (config_.input_chunk_bytes == 0 || config_.max_pending_events == 0 ||
         config_.max_transaction_bytes == 0 ||
         config_.max_hyperlink_bytes == 0 || config_.max_title_bytes == 0 ||
-        config_.fatal_after_recoverable_commits == 0) {
+        config_.fatal_after_recoverable_commits == 0 ||
+        config_.probe_timeout_ms <= 0) {
         throw BackendError(BackendErrorKind::Fatal, "initialize",
                            "all backend bounds must be positive");
     }
@@ -165,13 +168,49 @@ const CapabilityProfile& AnsiVtBackend::initialize() {
     try {
         terminal_->acquire();
         DiscoveryRequest request;
-        request.env = config_.environment.value_or(EnvHints::from_process_env());
+        request.env =
+            config_.environment.value_or(EnvHints::from_process_env());
         request.terminfo = terminal_->terminfo_hints();
-        request.probes = config_.probe_results;
         request.size = terminal_->query_size();
         request.backend_name = "ansi-vt";
         request.backend_version = config_.backend_version;
         request.color_level_override = config_.color_level_override;
+        request.probe_timeout_ms = config_.probe_timeout_ms;
+        profile_ = discover_profile(request);
+        if (request.env.term == std::optional<std::string>{"dumb"}) {
+            throw BackendError(BackendErrorKind::Fatal, "initialize",
+                               "interactive mode requires cursor addressing");
+        }
+
+        ActiveProbeResults probes = config_.probe_results;
+        std::string preserved_probe_input;
+        std::filesystem::path cache_path =
+            config_.probe_cache_path.value_or(default_probe_cache_path());
+        bool store_live_results = false;
+        const bool injected = probes.enabled || probes.cached ||
+                              !probes.completed.empty();
+        if (config_.enable_active_probes && !injected) {
+            if (config_.enable_probe_cache &&
+                !profile_.terminal.cache_key.empty()) {
+                if (const auto cached = load_probe_cache(
+                        cache_path, profile_.terminal.cache_key)) {
+                    probes = *cached;
+                }
+            }
+            if (!probes.cached) {
+                ProbeRun live = run_active_probes(
+                    *terminal_, *clock_, config_.probe_timeout_ms,
+                    profile_.unicode.utf8);
+                if (live.end_of_input) {
+                    throw BackendError(BackendErrorKind::Fatal, "initialize",
+                                       "terminal input disconnected during probe");
+                }
+                probes = std::move(live.results);
+                preserved_probe_input = std::move(live.preserved_input);
+                store_live_results = !probes.completed.empty();
+            }
+        }
+        request.probes = std::move(probes);
         profile_ = discover_profile(request);
         if (!profile_.output.cursor_control) {
             throw BackendError(BackendErrorKind::Fatal, "initialize",
@@ -182,6 +221,14 @@ const CapabilityProfile& AnsiVtBackend::initialize() {
         if (!terminal_->write_all("\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m")) {
             throw BackendError(BackendErrorKind::Fatal, "initialize",
                                "terminal setup flush would block");
+        }
+        if (store_live_results && config_.enable_probe_cache &&
+            !profile_.terminal.cache_key.empty()) {
+            store_probe_cache(cache_path, profile_.terminal.cache_key,
+                              request.probes);
+        }
+        if (!preserved_probe_input.empty()) {
+            enqueue(normalizer_.feed(preserved_probe_input).events);
         }
         initialized_ = true;
         return profile_;

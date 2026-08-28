@@ -41,6 +41,10 @@ public:
     // chunk. Terminal loss is reported as BackendError{Fatal}.
     virtual ReadResult read(std::size_t max_bytes) = 0;
 
+    // Wait until input may be read, bounded by timeout_ms. Used only by the
+    // optional startup probes; normal runtime polling stays non-blocking.
+    virtual bool wait_readable(std::int64_t timeout_ms) = 0;
+
     // Write one logical flush completely. false means a recoverable would-
     // block condition; terminal loss throws BackendError{Fatal}.
     virtual bool write_all(std::string_view bytes) = 0;
