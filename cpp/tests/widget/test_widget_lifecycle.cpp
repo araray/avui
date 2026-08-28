@@ -100,6 +100,35 @@ TEST_F(LifecycleFixture, SubtreeHooksDispatchParentBeforeChildren) {
                        "show:root", "show:child-a", "show:child-b"}));
 }
 
+TEST_F(LifecycleFixture, LargeSubtreeLifecycleUsesBoundedLosslessBatches) {
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    auto root = std::make_unique<TestStack>("root");
+    constexpr std::size_t kChildren = 600;
+    for (std::size_t index = 0; index < kChildren; ++index) {
+        root->add_child(std::make_unique<RecordingWidget>(
+            "child-" + std::to_string(index), log));
+    }
+    Widget& mounted = tree.mount_root(std::move(root));
+
+    // One chained batch is resident instead of overflowing the 512-message
+    // internal lane with 2*(root+children) independent hook messages.
+    EXPECT_LE(queue.depth(Lane::Internal), 1u);
+    queue.drain(4096);
+    EXPECT_EQ(std::count_if(log.begin(), log.end(), [](const std::string& item) {
+                  return item.rfind("mount:", 0) == 0;
+              }),
+              static_cast<std::ptrdiff_t>(kChildren));
+    EXPECT_EQ(std::count_if(log.begin(), log.end(), [](const std::string& item) {
+                  return item.rfind("show:", 0) == 0;
+              }),
+              static_cast<std::ptrdiff_t>(kChildren));
+    for (Widget* widget : tree.preorder()) {
+        EXPECT_EQ(widget->dropped_hooks(), 0u);
+    }
+    EXPECT_EQ(mounted.lifecycle(), Lifecycle::MOUNTED);
+}
+
 TEST_F(LifecycleFixture, MultiMountIsRejected) {
     // AVUI-WID-003: exactly one parent, single mount; the lifecycle gate
     // rejects every re-insertion path.

@@ -1,0 +1,636 @@
+// ConstructionPlan -> mounted Application/RuntimeSession composition.
+#include <avui/config/runtime_host.hpp>
+
+#include <algorithm>
+#include <array>
+#include <memory>
+#include <utility>
+
+#include <avui/commands/commands.hpp>
+#include <avui/config/binding_runtime.hpp>
+#include <avui/config/command_runtime.hpp>
+#include <avui/config/model_runtime.hpp>
+#include <avui/config/runtime.hpp>
+#include <avui/config/transform_runtime.hpp>
+#include <avui/core/address.hpp>
+#include <avui/events/channels.hpp>
+#include <avui/events/router.hpp>
+#include <avui/focus/focus_manager.hpp>
+#include <avui/layout/engine.hpp>
+#include <avui/render/pipeline.hpp>
+#include <avui/style/engine.hpp>
+#include <avui/tags/index.hpp>
+#include <avui/widget/registry.hpp>
+#include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/builtins.hpp>
+
+namespace avui::config {
+namespace {
+
+std::string error_message(std::string_view path, std::string_view detail) {
+    std::string message = "avui declarative runtime host";
+    if (!path.empty()) {
+        message += " at '";
+        message += path;
+        message += "'";
+    }
+    message += ": ";
+    message += detail;
+    return message;
+}
+
+[[noreturn]] void fail(std::string path, std::string detail) {
+    throw RuntimeHostError(std::move(path), std::move(detail));
+}
+
+const nlohmann::json& require_object_member(const nlohmann::json& object,
+                                            std::string_view member,
+                                            std::string_view path) {
+    const auto found = object.find(std::string(member));
+    if (found == object.end() || !found->is_object()) {
+        fail(std::string(path), "must be an object");
+    }
+    return *found;
+}
+
+std::string application_string(const ConstructionPlan& plan,
+                               std::string_view member) {
+    if (!plan.value.is_object()) {
+        fail("", "construction plan must be an object");
+    }
+    const nlohmann::json& application =
+        require_object_member(plan.value, "application", "/application");
+    const auto found = application.find(std::string(member));
+    if (found == application.end() || !found->is_string() ||
+        found->get_ref<const std::string&>().empty()) {
+        fail("/application/" + std::string(member),
+             "must be a non-empty string");
+    }
+    return found->get<std::string>();
+}
+
+std::string select_view(const ConstructionPlan& plan,
+                        std::string_view requested) {
+    if (!plan.value.is_object()) {
+        fail("", "construction plan must be an object");
+    }
+    const auto views = plan.value.find("views");
+    if (views == plan.value.end() || !views->is_array()) {
+        fail("/views", "must be an array");
+    }
+    if (views->empty()) {
+        fail("/views", "cannot run an application without a view");
+    }
+    const nlohmann::json* selected = nullptr;
+    std::size_t selected_index = 0;
+    for (std::size_t index = 0; index < views->size(); ++index) {
+        const nlohmann::json& view = (*views)[index];
+        if (!view.is_object() || !view.contains("id") ||
+            !view.at("id").is_string()) {
+            fail("/views/" + std::to_string(index),
+                 "view plan entry requires a string id");
+        }
+        if ((requested.empty() && index == 0) ||
+            (!requested.empty() &&
+             view.at("id").get_ref<const std::string&>() == requested)) {
+            selected = &view;
+            selected_index = index;
+            break;
+        }
+    }
+    if (selected == nullptr) {
+        fail("/views", "selected view '" + std::string(requested) +
+                           "' does not exist");
+    }
+    const auto roots = selected->find("roots");
+    const std::string roots_path =
+        "/views/" + std::to_string(selected_index) + "/roots";
+    if (roots == selected->end() || !roots->is_array()) {
+        fail(roots_path, "must be an array");
+    }
+    if (roots->size() != 1) {
+        fail(roots_path,
+             "a runnable view requires exactly one root; wrap multiple "
+             "children in a stack, dock, or overlay");
+    }
+    return selected->at("id").get<std::string>();
+}
+
+std::uint32_t target_fps(const ConstructionPlan& plan,
+                         const RuntimeHostConfig& config) {
+    if (config.target_fps.has_value()) {
+        if (*config.target_fps < render::PipelineConfig::kMinTargetFps ||
+            *config.target_fps > render::PipelineConfig::kMaxTargetFps) {
+            fail("/runtime/target_fps", "must be in [1, 120]");
+        }
+        return *config.target_fps;
+    }
+    const nlohmann::json& settings = require_object_member(
+        plan.value, "effective_settings", "/effective_settings");
+    const auto fps = settings.find("target_fps");
+    if (fps == settings.end() || !fps->is_number_integer()) {
+        fail("/effective_settings/target_fps", "must be an integer");
+    }
+    const std::int64_t value = fps->get<std::int64_t>();
+    if (value < render::PipelineConfig::kMinTargetFps ||
+        value > render::PipelineConfig::kMaxTargetFps) {
+        fail("/effective_settings/target_fps", "must be in [1, 120]");
+    }
+    return static_cast<std::uint32_t>(value);
+}
+
+style::CompiledTheme compile_initial_theme(const RuntimeHostConfig& config,
+                                           const tags::TypeRegistry& types) {
+    style::Theme theme;
+    if (config.theme.has_value()) {
+        theme = *config.theme;
+    } else {
+        theme.name = "avui-default";
+        theme.version = "1.0.0";
+        theme.glyph_sets.push_back(style::GlyphSet::light());
+        theme.requested_glyph_set = style::GlyphSetKind::Light;
+    }
+    style::ThemeCompileResult result = style::compile_theme(theme, &types);
+    if (!result.ok()) {
+        std::string detail = "initial theme did not compile";
+        const auto diagnostic = std::find_if(
+            result.diagnostics.begin(), result.diagnostics.end(),
+            [](const style::Diagnostic& item) {
+                return item.severity == style::DiagSeverity::Error;
+            });
+        if (diagnostic != result.diagnostics.end()) {
+            detail += ": " + diagnostic->code + ": " + diagnostic->message;
+        }
+        fail("/themes", std::move(detail));
+    }
+    return std::move(*result.theme);
+}
+
+} // namespace
+
+RuntimeHostError::RuntimeHostError(std::string object_path,
+                                   std::string detail)
+    : std::runtime_error(error_message(object_path, detail)),
+      object_path_(std::move(object_path)) {}
+
+class DeclarativeRuntimeHost::Impl {
+  public:
+    Impl(ConstructionPlan plan, backend::Backend& backend, Clock& clock,
+         RuntimeHostConfig config)
+        : plan_(std::move(plan)), config_(std::move(config)),
+          selected_view_id_(select_view(plan_, config_.view_id)),
+          application_name_(application_string(plan_, "name")),
+          backend_(backend), app_(application_string(plan_, "id"), clock),
+          emitter_([this] { return app_.next_sequence(); }, clock,
+                   "runtime:declarative-host"),
+          commands_(emitter_), focus_(emitter_), router_(emitter_, commands_) {
+        if (config_.max_recorded_diagnostics == 0) {
+            fail("/runtime/max_recorded_diagnostics", "must be positive");
+        }
+        initialize_registry();
+        initialize_graph();
+        initialize_runtime();
+    }
+
+    ~Impl() {
+        // If the UI writer was started, RuntimeSession owns the finally-safe
+        // shutdown. Keep every captured service alive until it has run.
+        session_.reset();
+        for (const Application::StepHookId id : hooks_) {
+            if (id != 0) {
+                (void)app_.remove_step_hook(id);
+            }
+        }
+        command_graph_.reset();
+        binding_graph_.reset();
+        mounted_root_.reset();
+        tree_.reset();
+        forest_.reset();
+        model_graph_.reset();
+        provider_graph_.reset();
+        transform_graph_.reset();
+    }
+
+    void diagnose(std::string message) {
+        if (diagnostics_.size() < config_.max_recorded_diagnostics) {
+            diagnostics_.push_back(message);
+        }
+        if (config_.diagnostic_sink) {
+            config_.diagnostic_sink(std::move(message));
+        }
+    }
+
+    void publish_direct(Event event, const tags::TaggableNode* origin = nullptr) {
+        router_.dispatch_direct_in_place(event);
+        (void)channels_->publish(event, origin);
+    }
+
+    Event publish_routed(Event event, const events::Node* target) {
+        const auto* origin =
+            dynamic_cast<const tags::TaggableNode*>(target);
+        if (target != nullptr) {
+            router_.dispatch_in_place(event, *target);
+        } else {
+            router_.dispatch_direct_in_place(event);
+        }
+        (void)channels_->publish(event, origin);
+        return event;
+    }
+
+    Widget* event_origin(const Event& event) const {
+        if (!event.target.has_value() || tree_ == nullptr) {
+            return nullptr;
+        }
+        for (Widget* widget : tree_->preorder()) {
+            if (widget->address() == *event.target) {
+                return widget;
+            }
+        }
+        return nullptr;
+    }
+
+    void initialize_registry() {
+        if (config_.widget_registry != nullptr) {
+            widget_registry_ = config_.widget_registry;
+        } else {
+            const RegistrationResult result =
+                widgets::register_builtin_widgets(owned_widget_registry_);
+            if (!result.ok) {
+                fail("/runtime/widget_registry", result.diagnostic);
+            }
+            widget_registry_ = &owned_widget_registry_;
+        }
+        for (const std::string& name : widget_registry_->names()) {
+            const WidgetRegistration* registration =
+                widget_registry_->lookup(name);
+            if (registration != nullptr) {
+                (void)tag_index_.types().register_type(registration->type_name);
+            }
+        }
+    }
+
+    void initialize_graph() {
+        channels_ = config_.providers.channels != nullptr
+                        ? config_.providers.channels
+                        : &owned_channels_;
+        transform_graph_ = instantiate_transform_graph(plan_);
+
+        RuntimeProviderServices provider_services = config_.providers;
+        if (provider_services.channels == nullptr) {
+            provider_services.channels = channels_;
+        }
+        if (provider_services.tag_types == nullptr) {
+            provider_services.tag_types = &tag_index_.types();
+        }
+        provider_graph_ = instantiate_provider_graph(
+            plan_, app_, std::move(provider_services));
+        provider_graph_->manager().set_state_observer(
+            [this](const Event& event) { publish_direct(event); });
+
+        model_graph_ = instantiate_model_graph(plan_, app_);
+        RuntimeWidgetForest forest = instantiate_widget_forest(
+            plan_, *widget_registry_, {&model_graph_->registry()});
+        forest_ = std::make_unique<RuntimeWidgetForest>(std::move(forest));
+        RuntimeView* view = forest_->find_view(selected_view_id_);
+        if (view == nullptr) {
+            fail("/views", "constructed widget forest omitted selected view '" +
+                               selected_view_id_ + "'");
+        }
+        if (view->roots.size() != 1 || view->roots.front() == nullptr) {
+            fail("/views/" + selected_view_id_ + "/roots",
+                 "constructed selected view must contain exactly one root");
+        }
+
+        binding_graph_ = instantiate_binding_graph(
+            plan_, app_, model_graph_->registry(), *forest_,
+            &provider_graph_->manager(), transform_graph_->registry());
+
+        render::PipelineConfig pipeline_config;
+        pipeline_config.target_fps = target_fps(plan_, config_);
+        pipeline_config.min_size = layout::kDefaultMinSize;
+        pipeline_ = std::make_unique<render::FramePipeline>(
+            backend_, app_.clock(), pipeline_config);
+
+        style_engine_ = std::make_unique<style::StyleEngine>(
+            compile_initial_theme(config_, tag_index_.types()),
+            backend::CapabilityProfile{});
+        pipeline_->set_style_engine(style_engine_.get());
+
+        layout::LayoutEngine::Config layout_config;
+        layout_config.min_size = std::nullopt;
+        layout_engine_ =
+            std::make_unique<layout::LayoutEngine>(layout_config);
+        layout_engine_->set_oscillation_sink(
+            [this](const layout::OscillationDiagnostic& diagnostic) {
+                publish_direct(emitter_.emit("layout.oscillation",
+                                             diagnostic.to_json()));
+            });
+        layout_engine_->set_collapse_sink([this](const std::string& id) {
+            Widget* widget = tree_ != nullptr ? tree_->find(id) : nullptr;
+            publish_routed(
+                emitter_.emit("widget.collapsed", {{"widget_id", id}},
+                              widget != nullptr
+                                  ? std::optional<std::string>(widget->address())
+                                  : std::nullopt),
+                widget);
+        });
+
+        view_scope_ = &app_.root_scope().create_child(
+            ScopeKind::View, "view:" + selected_view_id_);
+
+        focus_.set_diagnostic_sink(
+            [this](std::string message) { diagnose(std::move(message)); });
+        focus_.set_delivery([this](const Event& event,
+                                  const events::Node* node) {
+            Event routed = publish_routed(event, node);
+            return !routed.default_prevented;
+        });
+        router_.set_focus_manager(&focus_);
+        router_.set_view_id_provider(
+            [this] { return selected_view_id_; });
+        router_.set_diagnostic_sink(
+            [this](std::string message) { diagnose(std::move(message)); });
+
+        commands_.set_event_sink(
+            [this](const Event& event) { publish_direct(event); });
+        register_application_commands();
+
+        WidgetTree::Config tree_config;
+        tree_config.queue = &app_.queue();
+        tree_config.tag_index = &tag_index_;
+        tree_config.style_engine = style_engine_.get();
+        tree_config.focus = &focus_;
+        tree_config.pipeline = pipeline_.get();
+        tree_config.scheduler = &app_.scheduler();
+        tree_config.commands = &commands_;
+        tree_config.router = &router_;
+        tree_config.confirmations = config_.confirmations;
+        tree_config.text_validators = config_.text_validators;
+        tree_config.clipboard = config_.clipboard;
+        tree_config.item_renderers = config_.item_renderers;
+        tree_config.transforms = transform_graph_->registry().get();
+        tree_config.diagnostic_sink =
+            [this](std::string message) { diagnose(std::move(message)); };
+        tree_config.registry = widget_registry_;
+        tree_config.emitter = &emitter_;
+        tree_config.widget_event_sink = [this](const Event& event) {
+            publish_routed(event, event_origin(event));
+        };
+        tree_config.parent_scope = view_scope_;
+        tree_config.address_prefix =
+            "avui://app/" + encode_segment(app_.app_id()) + "/view/" +
+            encode_segment(selected_view_id_) + "/widget/";
+        tree_ = std::make_unique<WidgetTree>(std::move(tree_config));
+
+        app_.add_lifecycle_observer([this](const LifecycleNotification& note) {
+            publish_direct(emitter_.emit(
+                "app.lifecycle.changed",
+                {{"from", to_string(note.from)},
+                 {"to", to_string(note.to)},
+                 {"reason", note.reason},
+                 {"lifecycle_sequence", note.sequence}},
+                "avui://app/" + encode_segment(app_.app_id())));
+        });
+    }
+
+    void initialize_runtime() {
+        session_ = std::make_unique<RuntimeSession>(
+            app_, backend_, *pipeline_, config_.session);
+        session_->set_event_handler(
+            [this](Event& event) { router_.dispatch_input(std::move(event)); });
+
+        hooks_[0] = app_.set_step_hook("resolve_theme", [this](Application&) {
+            style_engine_->set_capabilities(backend_.capabilities());
+            backend_.set_title(application_name_);
+        });
+        hooks_[1] = app_.set_step_hook("mount_tree", [this](Application&) {
+            RuntimeView* view = forest_->find_view(selected_view_id_);
+            if (view == nullptr || view->roots.size() != 1 ||
+                view->roots.front() == nullptr) {
+                fail("/views/" + selected_view_id_ + "/roots",
+                     "selected view root is unavailable at mount time");
+            }
+            mounted_root_id_ = std::string(view->roots.front()->id());
+            Widget& root = tree_->mount_root(std::move(view->roots.front()));
+            pipeline_->set_layout_root(&root, layout_engine_.get());
+            drain_initialization("mount lifecycle");
+        });
+        hooks_[2] = app_.set_step_hook(
+            "init_providers_bindings", [this](Application&) {
+                RuntimeCommandServices command_services;
+                command_services.commands = &commands_;
+                command_services.keymap = &router_.keymap();
+                command_services.widgets = forest_.get();
+                command_services.tag_types = &tag_index_.types();
+                command_services.diagnostic_sink =
+                    [this](std::string message) {
+                        diagnose(std::move(message));
+                    };
+                command_graph_ = instantiate_command_graph(
+                    plan_, std::move(command_services));
+                provider_graph_->start();
+                drain_initialization("provider and binding initialization");
+            });
+        hooks_[3] = app_.set_step_hook(
+            "establish_initial_focus", [this](Application&) {
+                const RuntimeView* view = forest_->find_view(selected_view_id_);
+                Widget* root = tree_->find(mounted_root_id_);
+                if (view == nullptr || root == nullptr) {
+                    fail("/views/" + selected_view_id_,
+                         "selected view was not mounted before focus setup");
+                }
+                Widget* default_target =
+                    view->focus_entry.has_value()
+                        ? forest_->find(*view->focus_entry)
+                        : nullptr;
+                focus::ScopeConfig scope;
+                scope.id = selected_view_id_;
+                scope.root = root;
+                scope.default_target = default_target;
+                focus_.push_scope(std::move(scope), "initial-view");
+            });
+        hooks_[4] = app_.set_step_hook(
+            "commit_first_frame",
+            [this](Application&) { tree_->note_frame_committed(); });
+        hooks_[5] = app_.set_step_hook(
+            "cancel_providers_workers", [this](Application&) {
+                if (provider_graph_ != nullptr) {
+                    provider_graph_->stop();
+                }
+            });
+        hooks_[6] = app_.set_step_hook("unmount_tree", [this](Application&) {
+            command_graph_.reset();
+            while (focus_.scope_depth() != 0) {
+                (void)focus_.pop_scope("application-shutdown");
+            }
+            if (tree_ != nullptr && !mounted_root_id_.empty()) {
+                mounted_root_ = tree_->unmount(mounted_root_id_);
+            }
+        });
+    }
+
+    void register_application_commands() {
+        if (!commands_.register_command("app.quit", "Quit application")) {
+            fail("/runtime/commands/app.quit",
+                 "application command registration failed");
+        }
+        commands_.add_handler(
+            "app.quit", commands::HandlerTier::Application, "", nullptr,
+            [this](const commands::CommandContext&) {
+                if (session_ == nullptr) {
+                    return commands::CommandResult::failed(
+                        "runtime session is unavailable");
+                }
+                const PostResult posted =
+                    session_->request_shutdown("app.quit command");
+                if (posted == PostResult::Rejected) {
+                    return commands::CommandResult::failed(
+                        "shutdown request was rejected");
+                }
+                return commands::CommandResult::completed();
+            });
+
+        if (!commands_.register_command("app.diagnostics_dump",
+                                        "Dump runtime diagnostics")) {
+            fail("/runtime/commands/app.diagnostics_dump",
+                 "application command registration failed");
+        }
+        commands_.add_handler(
+            "app.diagnostics_dump", commands::HandlerTier::Application, "",
+            nullptr, [this](const commands::CommandContext&) {
+                return commands::CommandResult::completed(
+                    {{"application", app_.app_id()},
+                     {"state", to_string(app_.state())},
+                     {"view", selected_view_id_},
+                     {"mounted_widgets",
+                      tree_ != nullptr ? tree_->mounted_count() : 0},
+                     {"providers_started",
+                      provider_graph_ != nullptr && provider_graph_->started()},
+                     {"queue_depth", app_.queue().total_depth()},
+                     {"frames_committed",
+                      pipeline_ != nullptr ? pipeline_->frames_committed() : 0},
+                     {"diagnostic_count", diagnostics_.size()}});
+            });
+    }
+
+    void drain_initialization(std::string_view stage) {
+        constexpr std::size_t kMaximumMessages = 100000;
+        const std::size_t drained = app_.drain(kMaximumMessages);
+        if (drained == kMaximumMessages && app_.queue().total_depth() != 0) {
+            fail("/runtime/startup",
+                 std::string(stage) +
+                     " did not quiesce within the initialization bound");
+        }
+    }
+
+    ConstructionPlan plan_;
+    RuntimeHostConfig config_;
+    std::string selected_view_id_;
+    std::string application_name_;
+    backend::Backend& backend_;
+    Application app_;
+    EventEmitter emitter_;
+    events::ChannelHub owned_channels_;
+    events::ChannelHub* channels_ = nullptr;
+    commands::CommandRegistry commands_;
+    focus::FocusManager focus_;
+    events::Router router_;
+    tags::TagIndex tag_index_;
+    WidgetRegistry owned_widget_registry_;
+    const WidgetRegistry* widget_registry_ = nullptr;
+    Scope* view_scope_ = nullptr;
+
+    std::unique_ptr<RuntimeTransformGraph> transform_graph_;
+    std::unique_ptr<RuntimeProviderGraph> provider_graph_;
+    std::unique_ptr<RuntimeModelGraph> model_graph_;
+    std::unique_ptr<RuntimeWidgetForest> forest_;
+    std::unique_ptr<RuntimeBindingGraph> binding_graph_;
+    std::unique_ptr<render::FramePipeline> pipeline_;
+    std::unique_ptr<style::StyleEngine> style_engine_;
+    std::unique_ptr<layout::LayoutEngine> layout_engine_;
+    std::unique_ptr<WidgetTree> tree_;
+    std::unique_ptr<RuntimeCommandGraph> command_graph_;
+    std::unique_ptr<RuntimeSession> session_;
+    std::unique_ptr<Widget> mounted_root_;
+    std::string mounted_root_id_;
+    std::array<Application::StepHookId, 7> hooks_{};
+    std::vector<std::string> diagnostics_;
+};
+
+DeclarativeRuntimeHost::DeclarativeRuntimeHost(ConstructionPlan plan,
+                                               backend::Backend& backend,
+                                               Clock& clock,
+                                               RuntimeHostConfig config)
+    : impl_(std::make_unique<Impl>(std::move(plan), backend, clock,
+                                   std::move(config))) {}
+
+DeclarativeRuntimeHost::~DeclarativeRuntimeHost() = default;
+
+void DeclarativeRuntimeHost::start() { impl_->session_->start(); }
+
+RuntimeCycle DeclarativeRuntimeHost::run_cycle() {
+    return impl_->session_->run_cycle();
+}
+
+void DeclarativeRuntimeHost::run() { impl_->session_->run(); }
+
+PostResult DeclarativeRuntimeHost::request_shutdown(std::string reason) {
+    return impl_->session_->request_shutdown(std::move(reason));
+}
+
+const std::string& DeclarativeRuntimeHost::selected_view_id() const noexcept {
+    return impl_->selected_view_id_;
+}
+
+const std::vector<std::string>&
+DeclarativeRuntimeHost::diagnostics() const noexcept {
+    return impl_->diagnostics_;
+}
+
+Application& DeclarativeRuntimeHost::application() noexcept {
+    return impl_->app_;
+}
+
+const Application& DeclarativeRuntimeHost::application() const noexcept {
+    return impl_->app_;
+}
+
+RuntimeSession& DeclarativeRuntimeHost::session() noexcept {
+    return *impl_->session_;
+}
+
+render::FramePipeline& DeclarativeRuntimeHost::pipeline() noexcept {
+    return *impl_->pipeline_;
+}
+
+WidgetTree& DeclarativeRuntimeHost::tree() noexcept { return *impl_->tree_; }
+
+focus::FocusManager& DeclarativeRuntimeHost::focus() noexcept {
+    return impl_->focus_;
+}
+
+commands::CommandRegistry& DeclarativeRuntimeHost::commands() noexcept {
+    return impl_->commands_;
+}
+
+RuntimeWidgetForest& DeclarativeRuntimeHost::widgets() noexcept {
+    return *impl_->forest_;
+}
+
+RuntimeModelGraph& DeclarativeRuntimeHost::models() noexcept {
+    return *impl_->model_graph_;
+}
+
+RuntimeProviderGraph& DeclarativeRuntimeHost::providers() noexcept {
+    return *impl_->provider_graph_;
+}
+
+RuntimeBindingGraph& DeclarativeRuntimeHost::bindings() noexcept {
+    return *impl_->binding_graph_;
+}
+
+RuntimeTransformGraph& DeclarativeRuntimeHost::transforms() noexcept {
+    return *impl_->transform_graph_;
+}
+
+} // namespace avui::config

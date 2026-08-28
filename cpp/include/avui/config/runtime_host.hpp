@@ -1,0 +1,133 @@
+// Backend-neutral host for a fully validated declarative ConstructionPlan.
+//
+// The host owns the application services and live graph, attaches them to
+// the normative Application/RuntimeSession startup ordering, and leaves
+// terminal acquisition to the injected Backend. Construction is therefore
+// terminal-inert; start()/run() is the first point at which the backend may
+// be touched.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <avui/config/provider_runtime.hpp>
+#include <avui/config/validation.hpp>
+#include <avui/runtime/session.hpp>
+#include <avui/style/theme.hpp>
+
+namespace avui {
+class WidgetRegistry;
+class WidgetTree;
+namespace commands {
+class CommandRegistry;
+}
+namespace data {
+class ModelRegistry;
+}
+namespace focus {
+class FocusManager;
+}
+namespace render {
+class FramePipeline;
+}
+namespace widgets {
+class ClipboardService;
+class ItemRendererRegistry;
+class ModalConfirmationService;
+class TextValidatorRegistry;
+}
+} // namespace avui
+
+namespace avui::config {
+
+class RuntimeBindingGraph;
+class RuntimeCommandGraph;
+class RuntimeModelGraph;
+class RuntimeProviderGraph;
+class RuntimeTransformGraph;
+class RuntimeWidgetForest;
+
+class RuntimeHostError : public std::runtime_error {
+  public:
+    RuntimeHostError(std::string object_path, std::string detail);
+
+    const std::string& object_path() const noexcept { return object_path_; }
+
+  private:
+    std::string object_path_;
+};
+
+struct RuntimeHostConfig {
+    // Empty selects the first view in the deterministic construction plan.
+    std::string view_id;
+    // Empty uses effective_settings.target_fps from the plan.
+    std::optional<std::uint32_t> target_fps;
+    RuntimeSessionConfig session;
+
+    // A supplied registry must outlive the host. Null creates and owns the
+    // complete core widget registry.
+    const WidgetRegistry* widget_registry = nullptr;
+    RuntimeProviderServices providers;
+
+    // Null selects AVUI's minimal built-in theme. Theme compilation remains
+    // off-terminal and happens before the RuntimeSession is constructed.
+    std::optional<style::Theme> theme;
+
+    widgets::ModalConfirmationService* confirmations = nullptr;
+    widgets::TextValidatorRegistry* text_validators = nullptr;
+    widgets::ClipboardService* clipboard = nullptr;
+    widgets::ItemRendererRegistry* item_renderers = nullptr;
+
+    std::function<void(std::string)> diagnostic_sink;
+    std::size_t max_recorded_diagnostics = 256;
+};
+
+// Complete single-view declarative runtime composition. A view must expose
+// exactly one root; configurations with several roots must wrap them in a
+// stack/dock/overlay so layout, focus, and base-view semantics stay explicit.
+class DeclarativeRuntimeHost {
+  public:
+    DeclarativeRuntimeHost(ConstructionPlan plan, backend::Backend& backend,
+                           Clock& clock, RuntimeHostConfig config = {});
+    ~DeclarativeRuntimeHost();
+
+    DeclarativeRuntimeHost(const DeclarativeRuntimeHost&) = delete;
+    DeclarativeRuntimeHost& operator=(const DeclarativeRuntimeHost&) = delete;
+
+    // start()+run_cycle() is the embedding path. run() performs both startup
+    // and the blocking backend-driven loop and therefore must be called only
+    // on a newly constructed host.
+    void start();
+    RuntimeCycle run_cycle();
+    void run();
+    PostResult request_shutdown(std::string reason);
+
+    const std::string& selected_view_id() const noexcept;
+    const std::vector<std::string>& diagnostics() const noexcept;
+
+    Application& application() noexcept;
+    const Application& application() const noexcept;
+    RuntimeSession& session() noexcept;
+    render::FramePipeline& pipeline() noexcept;
+    WidgetTree& tree() noexcept;
+    focus::FocusManager& focus() noexcept;
+    commands::CommandRegistry& commands() noexcept;
+    RuntimeWidgetForest& widgets() noexcept;
+    RuntimeModelGraph& models() noexcept;
+    RuntimeProviderGraph& providers() noexcept;
+    RuntimeBindingGraph& bindings() noexcept;
+    RuntimeTransformGraph& transforms() noexcept;
+
+  private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace avui::config

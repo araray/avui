@@ -116,6 +116,24 @@ TEST_F(RouterFixture, HandledAndDefaultPreventedSemantics) {
     EXPECT_TRUE(journal.back().default_prevented);
 }
 
+TEST_F(RouterFixture, InPlaceDispatchExposesFinalRoutingState) {
+    router.add_handler(w("editor"), "focus.request", [](EventContext& ctx) {
+        ctx.mark_handled();
+        ctx.prevent_default();
+    });
+
+    Event routed = emitter.emit("focus.request", nullptr,
+                                w("editor").address());
+    router.dispatch_in_place(routed, w("editor"));
+
+    EXPECT_TRUE(routed.handled);
+    EXPECT_TRUE(routed.default_prevented);
+
+    Event direct = emitter.emit("widget.error");
+    router.dispatch_direct_in_place(direct);
+    EXPECT_EQ(direct.phase, EventPhase::Direct);
+}
+
 // --- two-phase key resolution (§5.6.6) ---
 
 TEST_F(RouterFixture, KeyBindingFiresCommandThroughRouter) {
@@ -278,6 +296,28 @@ TEST_F(RouterFixture, EmergencyBindingRunsBeforeMisbehavingWidget) {
     fm.request_focus(w("editor"), "test");
     router.dispatch_input(key("Ctrl+Q"));
     EXPECT_EQ(quits, 1); // evaluated before any widget handler
+}
+
+TEST_F(RouterFixture, EmergencyBindingWorksWithoutAFocusedWidget) {
+    ASSERT_TRUE(fm.pop_scope("test-no-focus"));
+    journal.clear();
+    commands.register_command("app.quit", "Quit");
+    int quits = 0;
+    const events::Node* target = &w("editor");
+    commands.add_handler(
+        "app.quit", commands::HandlerTier::Application, "", nullptr,
+        [&quits, &target](const commands::CommandContext& context) {
+            ++quits;
+            target = context.target;
+            return commands::CommandResult::completed();
+        });
+
+    router.dispatch_input(key("Ctrl+Q"));
+
+    EXPECT_EQ(quits, 1);
+    EXPECT_EQ(target, nullptr);
+    ASSERT_FALSE(journal.empty());
+    EXPECT_TRUE(journal.back().handled);
 }
 
 // --- hit testing (AVUI-EVT-010) ---

@@ -50,10 +50,11 @@ resize-settle contract; M4g-4 completes bounded live probes, secure per-TERM
 cache, late-response filtering, and real PTY/VT-parser conformance; M4g-5
 completes the backend-neutral single-writer runtime session, bounded loop,
 ordered first-frame/startup/shutdown ownership, and real PTY runtime path;
-M4h-1…9 now turn validated plans into typed widget/model/binding/provider
+M4h-1…10 now turn validated plans into typed widget/model/binding/provider
 graphs plus native declarative command aliases, tracked live keymaps, and
 scalar/stream widget-model shorthand bindings, with named restricted
-transforms compiled into the shared live registry — **M4 ACTIVE**).
+transforms compiled into the shared live registry and a backend-neutral
+mounted runtime host owning ordered activation/restoration — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -2969,6 +2970,56 @@ M3e-6 implementation decisions:
   standalone RuntimeSession/CLI `run` host, using this registry for both
   bindings and widget formatting.
 
+### M4h-10 — Mounted declarative runtime host (COMPLETE, 944 C++ / 164 Python tests green; M4 ACTIVE)
+
+- Added backend-neutral `config::DeclarativeRuntimeHost`, the complete live
+  composition over a fully validated `ConstructionPlan`. Construction owns or
+  wires Application, core/custom WidgetRegistry, TagIndex, ChannelHub,
+  CommandRegistry/Keymap, FocusManager/Router, compiled Theme/StyleEngine,
+  LayoutEngine/FramePipeline, transform/provider/model/widget/binding/command
+  graphs, and RuntimeSession without touching the injected Backend. `start`,
+  deterministic `run_cycle`, blocking `run`, shutdown requests, diagnostics,
+  and typed graph/service accessors form the embedding API.
+- RuntimeSession's fixed lifecycle now activates the graph in the required
+  order: acquire backend and capabilities; resolve the initial theme/title;
+  mount the selected view; drain mount hooks so widget semantic handlers exist;
+  install declarative aliases/keymaps; start providers only after bindings and
+  channel subscribers exist; drain initial values; establish view focus; and
+  commit/note the first frame. Startup failures use the same ordered provider
+  stop, tree unmount, and backend restoration path. The host registers working
+  `app.quit` and `app.diagnostics_dump` semantic commands, and both names are
+  now part of the inert core declarative catalog used by stages 6–10.
+- Focus delivery uses new Router in-place dispatch entry points so a
+  `focus.request` handler's final `default_prevented` state can actually veto
+  the change. All widget, focus, command, provider-state, layout, collapse,
+  and lifecycle records converge through routing plus the same owned/injected
+  ChannelHub. Reserved emergency commands now execute even when the active
+  view has no focused/focusable widget.
+- A runnable view currently requires exactly one explicit root; authors wrap
+  siblings in `stack`, `dock`, or `overlay`. This avoids inventing an implicit
+  layout/focus root where the current schema/spec does not define one. The host
+  accepts an injected typed `style::Theme` or uses a minimal compiled default;
+  it deliberately does not reinterpret the shallow top-level theme catalog as
+  the fuller provisional Theme document while its owning loader specs 11/12
+  remain absent.
+- WidgetTree lifecycle delivery is now a lossless ordered chained batch (64
+  hooks/message) rather than one simultaneous internal-lane post per hook. A
+  maximum-size declarative subtree therefore cannot overflow the bounded
+  512-message internal lane merely by mounting; liveness guards and visible
+  dropped-hook accounting remain intact.
+- Tests cover terminal-inert construction, complete model/provider/named-
+  transform/binding projection before the first frame, initial focus, live
+  diagnostics, declarative keymap shutdown, injected ChannelHub widget-event
+  flow, missing/ambiguous views, invalid injected themes, first-frame failure
+  restoration, focus mutation visibility, focusless emergency keys, and a
+  600-child lossless lifecycle mount. Final gate: 944/944 C++ + 164/164 Python
+  green; warning build, core terminal-dependency scan, and diff check are
+  clean.
+- Next: add the native ANSI/VT executable and expose the stable CLI `run`
+  surface over `load_fully_validated_app` plus this host. Byte decode policies
+  remain paired with the provider/parser follow-up; C++ Windows backend tiers
+  follow the mounted POSIX runner.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3014,7 +3065,9 @@ M3e-6 implementation decisions:
   adds native declarative command aliases and live tracked keymaps; M4h-8
   wires ProgressBar scalar and TextView bounded-stream model shorthands through
   the same binding lifecycle; M4h-9 compiles declarative named transforms into
-  the shared runtime registry. Next: mounted `run` host and C++ Windows tiering;
+  the shared runtime registry; M4h-10 mounts and activates the selected view
+  through the complete backend-neutral declarative runtime host. Next: native
+  ANSI/VT executable + stable CLI `run`, then C++ Windows tiering;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).

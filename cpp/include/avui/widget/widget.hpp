@@ -366,7 +366,6 @@ class Widget : public tags::TaggableNode,
     struct AliveToken {};
 
     void ensure_created();        // on_create exactly once (see header note)
-    void post_hook(HookKind kind); // queue dispatch; drop+count post-DISPOSING
     void run_hook(HookKind kind); // the dispatch target (token-guarded)
     void attach_tree(WidgetTree* tree);
     void detach_tree();

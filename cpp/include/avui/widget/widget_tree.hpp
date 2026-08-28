@@ -239,6 +239,18 @@ class WidgetTree {
     void register_subtree(Widget& root);
     void unregister_subtree(Widget& root);
     void sync_router_roots();
+    struct HookDelivery {
+        Widget* widget = nullptr;
+        std::weak_ptr<Widget::AliveToken> alive;
+        Widget::HookKind kind = Widget::HookKind::Mount;
+    };
+    struct HookBatch {
+        std::vector<HookDelivery> deliveries;
+        std::size_t next = 0;
+    };
+    void post_hooks(
+        const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks);
+    void post_hook_batch(const std::shared_ptr<HookBatch>& batch);
     void post_visibility_edges(
         Widget& subtree_root,
         const std::vector<std::pair<Widget*, bool>>& before);
@@ -249,6 +261,9 @@ class WidgetTree {
     std::vector<std::unique_ptr<Widget>> roots_; // mount order = doc order
     std::unordered_set<std::string> overlay_roots_;
     std::unordered_map<std::string, IdClaim> id_index_; // file 02 §3.3.1
+    // Guards chained lifecycle-batch callbacks when the tree is destroyed
+    // before the runtime queue drains.
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 
 } // namespace avui

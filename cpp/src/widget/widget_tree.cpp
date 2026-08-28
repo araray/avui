@@ -25,6 +25,7 @@ WidgetTree::WidgetTree(Config config)
 }
 
 WidgetTree::~WidgetTree() {
+    alive_.reset();
     // Drop every external observer before destroying the roots. Non-owning
     // pipeline entries disappear synchronously; their queued damage records
     // compare pointer identity only and never dereference the dead widgets.
@@ -98,10 +99,13 @@ void WidgetTree::register_subtree(Widget& root) {
 void WidgetTree::unregister_subtree(Widget& root) {
     std::vector<Widget*> all;
     collect_subtree(root, all);
+    std::vector<std::pair<Widget*, Widget::HookKind>> hooks;
+    hooks.reserve(all.size());
     for (Widget* w : all) {
         w->lifecycle_ = Lifecycle::DISPOSING;
-        w->post_hook(Widget::HookKind::Unmount); // cancels the widget scope
+        hooks.emplace_back(w, Widget::HookKind::Unmount);
     }
+    post_hooks(hooks); // on_unmount cancels the widget scope
     for (Widget* w : all) {
         id_index_.erase(std::string(w->id()));
     }
@@ -216,14 +220,17 @@ Widget& WidgetTree::mount_at(
     // is an effective-visibility edge — recorded interpretation).
     std::vector<Widget*> all;
     collect_subtree(ref, all);
+    std::vector<std::pair<Widget*, Widget::HookKind>> hooks;
+    hooks.reserve(all.size() * 2);
     for (Widget* w : all) {
-        w->post_hook(Widget::HookKind::Mount);
+        hooks.emplace_back(w, Widget::HookKind::Mount);
     }
     for (Widget* w : all) {
         if (events::effectively_visible(*w)) {
-            w->post_hook(Widget::HookKind::Show);
+            hooks.emplace_back(w, Widget::HookKind::Show);
         }
     }
+    post_hooks(hooks);
 
     // Pipeline integration: roots mount non-owningly; child mounts promote
     // full-frame damage (fine-grained subtree damage is TODO(AVUI-REN-010)).
@@ -440,27 +447,93 @@ void WidgetTree::sync_router_roots() {
     config_.router->set_roots(std::move(ordered));
 }
 
+void WidgetTree::post_hooks(
+    const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks) {
+    auto batch = std::make_shared<HookBatch>();
+    batch->deliveries.reserve(hooks.size());
+    for (const auto& [widget, kind] : hooks) {
+        const bool disposing = widget->lifecycle_ == Lifecycle::DISPOSING ||
+                               widget->lifecycle_ == Lifecycle::DISPOSED;
+        if ((disposing && kind != Widget::HookKind::Unmount) ||
+            widget->tree_ == nullptr) {
+            ++widget->dropped_hooks_;
+            continue;
+        }
+        batch->deliveries.push_back({widget, widget->alive_, kind});
+    }
+    if (!batch->deliveries.empty()) {
+        post_hook_batch(batch);
+    }
+}
+
+void WidgetTree::post_hook_batch(const std::shared_ptr<HookBatch>& batch) {
+    // Each queue message remains bounded while the continuation keeps only
+    // one lifecycle message resident. Posting the continuation before
+    // invoking hooks preserves the old ordering relative to work enqueued by
+    // on_mount/on_show callbacks.
+    constexpr std::size_t kDeliveriesPerMessage = 64;
+    std::weak_ptr<int> tree_alive = alive_;
+    Message message;
+    message.lane = Lane::Internal;
+    message.fn = [this, tree_alive, batch] {
+        if (!tree_alive.lock()) {
+            return;
+        }
+        const std::size_t begin = batch->next;
+        const std::size_t end = std::min(
+            begin + kDeliveriesPerMessage, batch->deliveries.size());
+        batch->next = end;
+        if (end < batch->deliveries.size()) {
+            post_hook_batch(batch);
+        }
+        for (std::size_t index = begin; index < end; ++index) {
+            HookDelivery& delivery = batch->deliveries[index];
+            if (delivery.alive.lock()) {
+                delivery.widget->run_hook(delivery.kind);
+            }
+        }
+    };
+    const PostResult result = config_.queue->post(std::move(message));
+    if (result == PostResult::Accepted || result == PostResult::Coalesced) {
+        return;
+    }
+    for (std::size_t index = batch->next;
+         index < batch->deliveries.size(); ++index) {
+        HookDelivery& delivery = batch->deliveries[index];
+        if (delivery.alive.lock()) {
+            ++delivery.widget->dropped_hooks_;
+        }
+    }
+    batch->next = batch->deliveries.size();
+}
+
 void WidgetTree::note_frame_committed() {
     // Table 6.1: on_ready fires at most once per mount, on the first frame
     // in which the widget was laid out and painted.
+    std::vector<std::pair<Widget*, Widget::HookKind>> hooks;
     for (Widget* w : preorder()) {
         if (w->lifecycle_ == Lifecycle::MOUNTED && !w->ready_fired_) {
             w->ready_fired_ = true;
-            w->post_hook(Widget::HookKind::Ready);
+            hooks.emplace_back(w, Widget::HookKind::Ready);
         }
     }
+    post_hooks(hooks);
 }
 
 void WidgetTree::suspend_all() {
+    std::vector<std::pair<Widget*, Widget::HookKind>> hooks;
     for (Widget* w : preorder()) {
-        w->post_hook(Widget::HookKind::Suspend);
+        hooks.emplace_back(w, Widget::HookKind::Suspend);
     }
+    post_hooks(hooks);
 }
 
 void WidgetTree::resume_all() {
+    std::vector<std::pair<Widget*, Widget::HookKind>> hooks;
     for (Widget* w : preorder()) {
-        w->post_hook(Widget::HookKind::Resume);
+        hooks.emplace_back(w, Widget::HookKind::Resume);
     }
+    post_hooks(hooks);
 }
 
 void WidgetTree::mark_invalidated(Widget& widget, InvalidationClass ic) {
@@ -534,14 +607,16 @@ WidgetTree::effective_visibility(Widget& root) {
 
 void WidgetTree::post_visibility_edges(
     Widget& subtree_root, const std::vector<std::pair<Widget*, bool>>& before) {
+    std::vector<std::pair<Widget*, Widget::HookKind>> hooks;
     for (const auto& [w, was_visible] : before) {
         const bool now_visible = events::effectively_visible(*w);
         if (now_visible == was_visible) {
             continue;
         }
-        w->post_hook(now_visible ? Widget::HookKind::Show
-                                 : Widget::HookKind::Hide);
+        hooks.emplace_back(w, now_visible ? Widget::HookKind::Show
+                                          : Widget::HookKind::Hide);
     }
+    post_hooks(hooks);
     (void)subtree_root;
 }
 

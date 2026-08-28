@@ -135,8 +135,13 @@ class Router : private Node::DestroyListener {
     // target phase, then the widget-type default action, then — unhandled —
     // emit input.key.unhandled.
     void dispatch(Event event, const Node& target);
+    // Mutable counterpart used by runtime coordinators that must observe the
+    // final handled/default_prevented state (for example cancellable
+    // focus.request delivery).
+    void dispatch_in_place(Event& event, const Node& target);
     // Direct phase (Table 5.9): no tree walk; journal + sink only.
     void dispatch_direct(Event event);
+    void dispatch_direct_in_place(Event& event);
     // Normalized input entry point (lane 1): key events route at the
     // focused widget; mouse events hit-test (respecting pointer capture and
     // the modal trap) and drive activation convergence (AVUI-EVT-012).
@@ -179,6 +184,7 @@ class Router : private Node::DestroyListener {
     // Fires the effective binding / default action / activation for a key
     // event at its target; returns true when the key was handled.
     bool resolve_key(Event& event, const Node& target);
+    bool dispatch_emergency(Event& event, const Node* target);
     void dispatch_key_unhandled(const Event& key_event, const Node& target);
 
     void dispatch_mouse(Event& event);

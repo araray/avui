@@ -249,35 +249,49 @@ void Router::dispatch_key_unhandled(const Event& key_event,
     dispatch(std::move(unhandled), target);
 }
 
+bool Router::dispatch_emergency(Event& event, const Node* target) {
+    if (event.type != "input.key.pressed") {
+        return false;
+    }
+    const std::string key_text = event.payload.value("key", "");
+    if (key_text.empty()) {
+        return false;
+    }
+    try {
+        const input::KeyChord chord = input::parse_key_chord(key_text);
+        for (const commands::KeyBinding& binding :
+             commands::Keymap::emergency_bindings()) {
+            if (!(binding.chord == chord)) {
+                continue;
+            }
+            commands::CommandContext context;
+            context.target = target;
+            const commands::KeyContext key = key_context();
+            context.view_id = key.view_id;
+            context.scope_id = key.scope_id;
+            context.trace_id = event.trace_id;
+            commands_.invoke(binding.command, nullptr, std::move(context));
+            event.handled = true;
+            if (journal_) {
+                journal_(event);
+            }
+            return true;
+        }
+    } catch (const input::KeyError&) {
+        // Malformed key name: normal routing owns the resulting behavior.
+    }
+    return false;
+}
+
 void Router::dispatch(Event event, const Node& target) {
+    dispatch_in_place(event, target);
+}
+
+void Router::dispatch_in_place(Event& event, const Node& target) {
     // Reserved emergency bindings run before any widget handler
     // (AVUI-EVT-009 [DS:EVT-030]).
-    if (event.type == "input.key.pressed") {
-        const std::string key_text = event.payload.value("key", "");
-        if (!key_text.empty()) {
-            try {
-                const input::KeyChord chord = input::parse_key_chord(key_text);
-                for (const commands::KeyBinding& b :
-                     commands::Keymap::emergency_bindings()) {
-                    if (b.chord == chord) {
-                        commands::CommandContext cctx;
-                        cctx.target = &target;
-                        const commands::KeyContext kctx = key_context();
-                        cctx.view_id = kctx.view_id;
-                        cctx.scope_id = kctx.scope_id;
-                        cctx.trace_id = event.trace_id;
-                        commands_.invoke(b.command, nullptr, std::move(cctx));
-                        event.handled = true;
-                        if (journal_) {
-                            journal_(event);
-                        }
-                        return;
-                    }
-                }
-            } catch (const input::KeyError&) {
-                // malformed key name: fall through to normal routing
-            }
-        }
+    if (dispatch_emergency(event, &target)) {
+        return;
     }
 
     if (!enter_dispatch(event)) {
@@ -357,6 +371,10 @@ void Router::dispatch(Event event, const Node& target) {
 }
 
 void Router::dispatch_direct(Event event) {
+    dispatch_direct_in_place(event);
+}
+
+void Router::dispatch_direct_in_place(Event& event) {
     event.phase = EventPhase::Direct;
     if (journal_) {
         journal_(event);
@@ -370,6 +388,9 @@ void Router::dispatch_input(Event event) {
         // (D01:EVT-022): keyboard/text/paste route at the focused widget.
         const Node* target = focus_ != nullptr ? focus_->focused() : nullptr;
         if (target == nullptr) {
+            if (dispatch_emergency(event, nullptr)) {
+                return;
+            }
             dispatch_direct(std::move(event));
             return;
         }

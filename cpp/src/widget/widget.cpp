@@ -597,33 +597,6 @@ void Widget::ensure_created() {
     on_create();
 }
 
-void Widget::post_hook(HookKind kind) {
-    // Hooks queued after on_unmount are dropped and counted (Table 6.1).
-    const bool disposing = lifecycle_ == Lifecycle::DISPOSING ||
-                           lifecycle_ == Lifecycle::DISPOSED;
-    if (disposing && kind != HookKind::Unmount) {
-        ++dropped_hooks_;
-        return;
-    }
-    if (tree_ == nullptr) {
-        ++dropped_hooks_;
-        return;
-    }
-    std::weak_ptr<AliveToken> weak = alive_;
-    Widget* self = this;
-    Message m;
-    m.lane = Lane::Internal;
-    m.fn = [weak, self, kind] {
-        if (weak.lock()) {
-            self->run_hook(kind);
-        }
-    };
-    const PostResult result = tree_->queue().post(std::move(m));
-    if (result != PostResult::Accepted && result != PostResult::Coalesced) {
-        ++dropped_hooks_;
-    }
-}
-
 void Widget::run_hook(HookKind kind) {
     switch (kind) {
     case HookKind::Mount:

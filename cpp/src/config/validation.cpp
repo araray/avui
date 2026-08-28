@@ -651,7 +651,9 @@ DeclarativeCatalog core_declarative_catalog() {
     const std::vector<std::string> transform_names = transforms->names();
     catalog.transform_types.insert(transform_names.begin(),
                                    transform_names.end());
-    catalog.command_names = {"list.cursor_edge",
+    catalog.command_names = {"app.diagnostics_dump",
+                             "app.quit",
+                             "list.cursor_edge",
                              "list.cursor_move",
                              "list.cursor_page",
                              "list.filter",

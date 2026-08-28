@@ -56,6 +56,7 @@ add_library(avui_core
     src/config/binding_runtime.cpp
     src/config/provider_runtime.cpp
     src/config/command_runtime.cpp
+    src/config/runtime_host.cpp
     src/render/style.cpp
     src/render/canvas.cpp
     src/render/display_list.cpp
