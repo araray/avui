@@ -1,0 +1,407 @@
+// Table column/filter/sort/selection/virtualization contract
+// (AVUI-WID-020/021).
+#include <gtest/gtest.h>
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <avui/focus/focus_manager.hpp>
+#include <avui/render/canvas.hpp>
+#include <avui/runtime/scheduler.hpp>
+#include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/list_view.hpp>
+#include <avui/widgets/table.hpp>
+
+namespace avui::widgets::test {
+namespace {
+
+WidgetConfig config(std::string id) {
+    WidgetConfig value;
+    value.id = std::move(id);
+    return value;
+}
+
+std::vector<data::ColumnMeta> standard_columns() {
+    return {{"id", "string", "fixed(3)", true, true},
+            {"name", "string", "fixed(8)", true, true},
+            {"score", "int", "fixed(5)", true, true}};
+}
+
+nlohmann::json row(std::string id, std::string name, nlohmann::json score) {
+    return {{"id", std::move(id)},
+            {"name", std::move(name)},
+            {"score", std::move(score)}};
+}
+
+void replace(data::TableModel& model,
+             const std::vector<nlohmann::json>& records) {
+    const data::MergeOutcome outcome =
+        model.apply_merge(records, data::MergePolicy::Replace);
+    ASSERT_TRUE(outcome.ok());
+    ASSERT_EQ(outcome.applied, records.size());
+}
+
+std::vector<std::string> paint_rows(Table& table, std::int32_t width,
+                                    std::int32_t height) {
+    layout::LayoutContext layout;
+    table.measure(layout, Size{width, height});
+    table.arrange(layout, Rect{0, 0, width, height});
+    Canvas canvas(Size{width, height});
+    Painter painter(canvas, Rect{0, 0, width, height});
+    table.paint(painter);
+    std::vector<std::string> out;
+    for (std::int32_t y = 0; y < height; ++y) {
+        std::string text;
+        for (std::int32_t x = 0; x < width; ++x) {
+            text += canvas.cell(Point{x, y}).grapheme;
+        }
+        out.push_back(std::move(text));
+    }
+    return out;
+}
+
+struct TableFixture : ::testing::Test {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler{clock, queue};
+    std::uint64_t sequence = 0;
+    EventEmitter emitter{[this] { return ++sequence; }, clock, "table-test"};
+    commands::CommandRegistry commands{emitter};
+    focus::FocusManager focus{emitter};
+    events::Router router{emitter, commands};
+    ItemRendererRegistry renderers;
+    std::vector<Event> widget_events;
+    std::vector<std::string> diagnostics;
+    std::unique_ptr<WidgetTree> tree;
+    std::unique_ptr<data::TableModel> model;
+    Table* table = nullptr;
+
+    void SetUp() override {
+        router.set_focus_manager(&focus);
+        model = std::make_unique<data::TableModel>("rows", "id",
+                                                   standard_columns(), 100000);
+        replace(*model, {row("a", "apple", 2), row("b", "banana", nullptr),
+                         row("c", "cherry", 1), row("d", "date", 1)});
+        WidgetTree::Config tree_config;
+        tree_config.queue = &queue;
+        tree_config.scheduler = &scheduler;
+        tree_config.commands = &commands;
+        tree_config.router = &router;
+        tree_config.focus = &focus;
+        tree_config.item_renderers = &renderers;
+        tree_config.emitter = &emitter;
+        tree_config.widget_event_sink = [this](const Event& event) {
+            widget_events.push_back(event);
+        };
+        tree_config.diagnostic_sink = [this](std::string message) {
+            diagnostics.push_back(std::move(message));
+        };
+        tree = std::make_unique<WidgetTree>(std::move(tree_config));
+    }
+
+    Table& mount(const std::function<void(Table&)>& configure = nullptr,
+                 std::int32_t width = 16, std::int32_t height = 4) {
+        auto owner = std::make_unique<Table>(config("table"), *model);
+        if (configure) {
+            configure(*owner);
+        }
+        table = static_cast<Table*>(&tree->mount_root(std::move(owner)));
+        layout::LayoutContext layout;
+        table->measure(layout, Size{width, height});
+        table->arrange(layout, Rect{0, 0, width, height});
+        router.set_roots({table});
+        focus.push_scope(focus::ScopeConfig{"main", table});
+        queue.drain();
+        EXPECT_TRUE(focus.request_focus(*table, "test"));
+        return *table;
+    }
+
+    Event key(std::string value) {
+        return emitter.emit("input.key.pressed",
+                            {{"key", std::move(value)}, {"repeat", false}});
+    }
+
+    Event mouse(std::string type, std::int32_t x, std::int32_t y,
+                std::int32_t dx = 0, std::int32_t dy = 0) {
+        return emitter.emit(std::move(type), {{"x", x},
+                                              {"y", y},
+                                              {"button", "left"},
+                                              {"delta_x", dx},
+                                              {"delta_y", dy},
+                                              {"capture", false}});
+    }
+};
+
+TEST(TableGolden, HeaderRowsCursorSelectionAndGridAreExact) {
+    data::TableModel model("golden", "id",
+                           {{"id", "string", "fixed(3)", true, true},
+                            {"name", "string", "fixed(5)", true, true}});
+    replace(model, {{{"id", "a"}, {"name", "apple"}},
+                    {{"id", "b"}, {"name", "pear"}}});
+    Table table(config("golden"), model);
+    ASSERT_TRUE(table.toggle_selection());
+    EXPECT_EQ(paint_rows(table, 8, 3),
+              (std::vector<std::string>{"id name ", "a  apple", "b  pear "}));
+
+    layout::LayoutContext layout;
+    table.measure(layout, Size{8, 3});
+    table.arrange(layout, Rect{0, 0, 8, 3});
+    Canvas canvas(Size{8, 3});
+    Painter painter(canvas, Rect{0, 0, 8, 3});
+    table.paint(painter);
+    EXPECT_TRUE(canvas.cell(Point{0, 0}).style.attrs.has(Attr::Bold));
+    EXPECT_TRUE(canvas.cell(Point{0, 1}).style.attrs.has(Attr::Reverse));
+    EXPECT_TRUE(canvas.cell(Point{0, 1}).style.attrs.has(Attr::Underline));
+
+    table.grid_property().set(true);
+    EXPECT_EQ(paint_rows(table, 9, 3)[0], "id \xE2\x94\x82name ");
+}
+
+TEST_F(TableFixture, MultiKeySortNullPolicyAndSelectionUseStableRowKeys) {
+    Table& mounted = mount([](Table& value) {
+        value.set_selection_mode(TableSelectionMode::MultiRow);
+    });
+    mounted.move_cursor(0, 1);
+    ASSERT_TRUE(mounted.toggle_selection());
+    ASSERT_TRUE(mounted.set_sort(
+        {{"score", TableSortDirection::Asc, TableNulls::Last},
+         {"name", TableSortDirection::Desc, TableNulls::Last}}));
+    EXPECT_TRUE(mounted.inspect()["table"]["sorting_active"]);
+    queue.drain();
+    EXPECT_FALSE(mounted.inspect()["table"]["sorting_active"]);
+    EXPECT_EQ(model->buffer().at(mounted.index_vector()[0]).record["id"], "d");
+    EXPECT_EQ(model->buffer().at(mounted.index_vector()[1]).record["id"], "c");
+    EXPECT_EQ(model->buffer().at(mounted.index_vector()[2]).record["id"], "a");
+    EXPECT_EQ(model->buffer().at(mounted.index_vector()[3]).record["id"], "b");
+    EXPECT_TRUE(mounted.row_selection().contains("b"));
+    ASSERT_FALSE(widget_events.empty());
+    EXPECT_EQ(widget_events.back().type, "table.sort_changed");
+}
+
+TEST_F(TableFixture, GlobalAndColumnFiltersAndRegexErrorsStayInline) {
+    Table& mounted = mount();
+    ASSERT_TRUE(mounted.set_column_filter("name", "a"));
+    EXPECT_EQ(mounted.visible_row_count(), 3u);
+    mounted.set_filter("1");
+    ASSERT_EQ(mounted.visible_row_count(), 1u);
+    EXPECT_EQ(model->buffer().at(mounted.index_vector()[0]).record["id"], "d");
+
+    mounted.set_filter("");
+    mounted.set_filter_mode(TableFilterMode::Regex);
+    ASSERT_TRUE(mounted.set_column_filter("name", "!^b"));
+    EXPECT_EQ(mounted.visible_row_count(), 3u);
+    EXPECT_EQ(widget_events.back().type, "table.filter_changed");
+
+    EXPECT_FALSE(mounted.set_column_filter("name", "[unterminated"));
+    EXPECT_FALSE(mounted.filter_error().empty());
+    EXPECT_EQ(mounted.presentation_state(), PresentationState::Error);
+    EXPECT_NE(paint_rows(mounted, 20, 1)[0].find("(error)"), std::string::npos);
+}
+
+TEST_F(TableFixture,
+       TwoDimensionalKeyboardPointerSelectionAndActivationConverge) {
+    Table& mounted = mount(
+        [](Table& value) {
+            value.set_selection_mode(TableSelectionMode::Cell);
+        },
+        20, 4);
+    router.dispatch_input(key("Down"));
+    router.dispatch_input(key("Right"));
+    EXPECT_EQ(*mounted.cursor_key(), "b");
+    EXPECT_EQ(mounted.cursor_column(), "name");
+    router.dispatch_input(key("Space"));
+    EXPECT_EQ(widget_events.back().type, "table.selection_changed");
+    EXPECT_EQ(mounted.cell_selection().count({"b", "name"}), 1u);
+    router.dispatch_input(key("Enter"));
+    EXPECT_EQ(widget_events.back().type, "table.cell_activated");
+    EXPECT_EQ(widget_events.back().payload["value"], "banana");
+
+    router.dispatch_input(mouse("input.mouse.pressed", 5, 0));
+    EXPECT_TRUE(mounted.inspect()["table"]["sorting_active"]);
+    queue.drain();
+    EXPECT_EQ(widget_events.back().type, "table.sort_changed");
+    router.dispatch_input(mouse("input.mouse.pressed", 12, 2));
+    EXPECT_EQ(mounted.cursor_column(), "score");
+
+    const std::int32_t old_name_width = mounted.resolved_widths().at("name");
+    router.dispatch_input(mouse("input.mouse.pressed", 11, 0));
+    router.dispatch_input(mouse("input.mouse.moved", 13, 0));
+    router.dispatch_input(mouse("input.mouse.released", 13, 0));
+    EXPECT_EQ(mounted.resolved_widths().at("name"), old_name_width + 2);
+}
+
+TEST(Table, SampledAutowidthIsStickyUntilDebouncedVisibleOverflow) {
+    data::TableModel model("auto", "id",
+                           {{"id", "string", "fixed(3)", true, true},
+                            {"name", "string", "auto", true, true}},
+                           10000);
+    std::vector<nlohmann::json> initial;
+    initial.reserve(2000);
+    for (int index = 0; index < 2000; ++index) {
+        initial.push_back({{"id", std::to_string(index)}, {"name", "row"}});
+    }
+    replace(model, initial);
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    WidgetTree::Config tree_config;
+    tree_config.queue = &queue;
+    tree_config.scheduler = &scheduler;
+    WidgetTree tree(tree_config);
+    auto owner = std::make_unique<Table>(config("auto"), model);
+    Table& table = static_cast<Table&>(tree.mount_root(std::move(owner)));
+    queue.drain();
+    paint_rows(table, 30, 3);
+    EXPECT_EQ(table.sampled_row_count(), Table::kDefaultAutoSampleBound);
+    const std::int32_t before = table.resolved_widths().at("name");
+
+    ASSERT_TRUE(
+        model
+            .apply_merge({{{"id", "z"}, {"name", "a-very-long-new-value"}}},
+                         data::MergePolicy::Append)
+            .ok());
+    EXPECT_EQ(table.resolved_widths().at("name"), before);
+    table.move_cursor_edge(true, true);
+    EXPECT_TRUE(table.inspect()["table"]["overflow_recompute_pending"]);
+    clock.advance_ms(120);
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    queue.drain();
+    EXPECT_GT(table.resolved_widths().at("name"), before);
+    EXPECT_LE(table.sampled_row_count(), Table::kDefaultAutoSampleBound);
+}
+
+TEST(Table, WidestFirstShrinkStopsAtMinimaThenPinnedColumnsStayFrozen) {
+    data::TableModel model("wide", "a",
+                           {{"a", "string", "fixed(6)", true, true},
+                            {"b", "string", "fixed(6)", true, true},
+                            {"c", "string", "fixed(6)", true, true}});
+    replace(model, {{{"a", "A"}, {"b", "B"}, {"c", "C"}}});
+    Table table(config("wide"), model);
+    auto columns = table.columns();
+    for (TableColumnSpec& column : columns) {
+        column.min_width = 4;
+    }
+    table.set_columns(std::move(columns));
+    table.pin_columns_property().set(1);
+    paint_rows(table, 10, 2);
+    EXPECT_EQ(table.resolved_widths().at("a"), 4);
+    EXPECT_EQ(table.resolved_widths().at("b"), 4);
+    EXPECT_EQ(table.resolved_widths().at("c"), 4);
+    table.move_cursor_edge(false, true);
+    EXPECT_GT(table.horizontal_scroll(), 0);
+    EXPECT_EQ(paint_rows(table, 10, 2)[1].substr(0, 4), "A   ");
+}
+
+TEST(Table, LargeModelPaintInvokesCellRendererForViewportOnly) {
+    data::TableModel model("large", "id",
+                           {{"id", "int", "fixed(6)", true, true},
+                            {"label", "string", "fixed(10)", true, true}},
+                           100000);
+    std::vector<nlohmann::json> records;
+    records.reserve(100000);
+    for (int index = 0; index < 100000; ++index) {
+        records.push_back(
+            {{"id", index}, {"label", "row-" + std::to_string(index)}});
+    }
+    replace(model, records);
+    int rendered = 0;
+    ItemRendererRegistry renderers;
+    ASSERT_TRUE(renderers.add("app.cell", [&](const nlohmann::json& context) {
+        ++rendered;
+        return context.at("value").get<std::string>();
+    }));
+    Queue queue;
+    WidgetTree::Config tree_config;
+    tree_config.queue = &queue;
+    tree_config.item_renderers = &renderers;
+    WidgetTree tree(tree_config);
+    auto owner = std::make_unique<Table>(config("large"), model);
+    auto columns = owner->columns();
+    columns[1].cell_renderer = "app.cell";
+    owner->set_columns(std::move(columns));
+    Table& table = static_cast<Table&>(tree.mount_root(std::move(owner)));
+    queue.drain();
+    EXPECT_EQ(rendered, 0);
+    paint_rows(table, 16, 6);
+    EXPECT_EQ(rendered, 5);
+    EXPECT_EQ(table.visible_range().count, 5u);
+    EXPECT_EQ(table.visible_range().overscan_count, 7u);
+}
+
+TEST_F(TableFixture, MissingExtraAndFormatFailuresAreCellLocal) {
+    replace(*model, {{{"id", "x"}, {"score", "not-an-int"}, {"extra", 1}}});
+    Table& mounted = mount([](Table& value) {
+        value.extra_cells_property().set("surface");
+        Style highlight;
+        highlight.attrs = highlight.attrs.with(Attr::Bold);
+        value.set_conditional_styles(
+            {{"score", TablePredicateOp::Equal, "not-an-int", highlight}});
+    });
+    const std::vector<std::string> rows = paint_rows(mounted, 16, 2);
+    EXPECT_NE(rows[1].find("\xE2\x80\x94"), std::string::npos);
+    EXPECT_NE(rows[1].find("!"), std::string::npos);
+    EXPECT_EQ(mounted.presentation_state(), PresentationState::Normal);
+    EXPECT_TRUE(
+        mounted.inspect()["accessibility"]["rows"][0]["cells"][2]["error"]);
+}
+
+TEST_F(TableFixture, ResizeAutowidthExportAndHandlersDetachCleanly) {
+    Table& mounted = mount();
+    ASSERT_TRUE(mounted.resize_column("name", 4));
+    EXPECT_EQ(mounted.resolved_widths().at("name"), 4);
+    ASSERT_TRUE(mounted.request_autowidth("name"));
+    EXPECT_GE(mounted.resolved_widths().at("name"), 6);
+    mounted.set_filter("a");
+
+    commands::CommandContext context;
+    context.target = &mounted;
+    const commands::CommandResult sorting = commands.invoke(
+        "table.sort", {{"column", "name"}, {"direction", "desc"}}, context);
+    ASSERT_EQ(sorting.status, commands::CommandStatus::Pending);
+    EXPECT_EQ(commands.pending_count(), 1u);
+    queue.drain();
+    EXPECT_EQ(commands.pending_count(), 0u);
+    const commands::CommandResult result =
+        commands.invoke("model.export", nlohmann::json::object(), context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Completed);
+    ASSERT_EQ(result.value["records"].size(), 3u);
+    EXPECT_EQ(result.value["records"][0]["name"], "date");
+    EXPECT_EQ(result.value["records"][1]["name"], "banana");
+    EXPECT_EQ(result.value["records"][2]["name"], "apple");
+
+    std::unique_ptr<Widget> detached = tree->unmount("table");
+    queue.drain();
+    EXPECT_FALSE(commands.is_enabled("table.cursor_move", context));
+    detached.reset();
+}
+
+TEST_F(TableFixture, AccessibilityUsesLogicalPositionsAndSortMetadata) {
+    Table& mounted = mount(nullptr, 16, 3);
+    ASSERT_TRUE(mounted.set_sort(
+        {{"name", TableSortDirection::Asc, TableNulls::Last}}));
+    queue.drain();
+    mounted.move_cursor_edge(true, true);
+    const nlohmann::json inspected = mounted.inspect();
+    EXPECT_EQ(inspected["accessibility"]["role"], "grid");
+    EXPECT_EQ(inspected["accessibility"]["row_count"], 4);
+    ASSERT_EQ(inspected["accessibility"]["rows"].size(), 2u);
+    EXPECT_EQ(inspected["accessibility"]["rows"][0]["position_in_set"], 3);
+    EXPECT_EQ(inspected["accessibility"]["rows"][1]["position_in_set"], 4);
+    EXPECT_EQ(inspected["accessibility"]["headers"][1]["sort"], "ascending");
+}
+
+TEST(Table, EmptyAndLoadingPresentationStatesRemainDistinct) {
+    data::TableModel model("empty", "id",
+                           {{"id", "string", "fixed(8)", true, true}});
+    Table table(config("empty"), model);
+    EXPECT_EQ(table.presentation_state(), PresentationState::Empty);
+    EXPECT_EQ(paint_rows(table, 10, 1)[0], "(empty)   ");
+    table.set_presentation_state(PresentationState::Loading);
+    EXPECT_EQ(paint_rows(table, 10, 1)[0], "loading\xE2\x80\xA6  ");
+}
+
+} // namespace
+} // namespace avui::widgets::test

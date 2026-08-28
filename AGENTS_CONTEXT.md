@@ -16,8 +16,9 @@ chains, and virtualization primitives; M3e-2 Button + ProgressBar complete;
 M3e-3 TextInput + focused cursor/privacy complete; M3e-4a TextArea/TextView
 bounded text-buffer and wrap-cache substrate complete; M3e-4b TextView complete
 and M3e-4c stable multiline edit substrate complete; M3e-4d TextArea complete
-and M3e-5 ListView complete — **M3e remains active with one baseline widget
-type left**).
+and M3e-5 ListView complete; M3e-6 Table complete — **all eight baseline C++
+widget types are implemented; M3e remains active for built-in registry/golden
+integration and the overlay-stack composition gap**).
 
 ## 1. What AVUI is
 
@@ -1563,6 +1564,78 @@ M3e-4d implementation decisions:
   logical accessibility positions, and distinct Empty/Loading states. Default
   build: 733/733 C++ + 1/1 Python green.
 
+### M3e-6 — Table (COMPLETE, 744/744 tests green)
+
+- `widgets/table.{hpp,cpp}` implements AVUI-WID-020/021 over an injected
+  `TableModel`. Widget-facing `TableColumnSpec` records add stable keys,
+  headers, typed formatting, hidden/sort/filter flags, min/max bounds,
+  missing-cell text, and registered cell-renderer names on top of the model's
+  `ColumnMeta` defaults. Column order and widths, sort descriptors, and stable
+  selection keys are declared for persistence; snapshot mechanics remain with
+  the still-undrafted file 13.
+- Width resolution removes hidden columns, assigns fixed and percent widths
+  against the original content width, samples auto widths from visible rows
+  plus a deterministic uniform filtered-row sample capped at 1,000 by default,
+  and uses the shared integer distribution for `fr`/`fill`. Over-constraint
+  shrinks the widest eligible column one cell at a time down to its minimum
+  through a bounded priority queue, then exposes horizontal scrolling with
+  leading pinned columns on a separate frozen canvas region. Auto widths are
+  sticky: they recompute on geometry change, explicit `table.autowidth`, or a
+  120 ms monotonic debounce after visible content exceeds width plus slack.
+- Global and per-column filters are AND-combined. Substring filtering is
+  display-safe and ASCII-insensitive; regex filtering supports the catalog's
+  leading `!` negation, compile diagnostics, a bounded uniform hostile-pattern
+  probe, and a 50,000-step per-row budget. A slow or invalid expression aborts
+  to a visible Error state rather than escaping through routing or freezing in
+  an unbounded regex engine.
+- Stable multi-key sorting supports per-key asc/desc and nulls-first/last.
+  Mounted sorts publish the `SORTING` interaction state, keep the unsorted
+  filtered vector usable, and defer the stable index-vector computation to a
+  coalesced provider-lane task; `table.sort` reports Pending until that task
+  completes. New model/filter/sort generations supersede stale work without
+  applying it. Row and cell selections remain addressed by row/column keys
+  across the resulting reorder.
+- Selection modes are none/row/multi-row/cell with distinct two-dimensional
+  cursor state. Arrow/page/home/end navigation, Space selection, Enter cell
+  activation, horizontal/vertical wheel input, body clicks, header sort
+  cycling, and separator drag resize converge on registered commands or the
+  same state methods. The four table semantic events are part of the closed
+  runtime taxonomy, and command/router/timer work detaches safely on unmount.
+- Paint is O(viewport rows x painted columns), including pinned clipping,
+  header/sort badges, optional vertical grid, zebra/cursor/selection parts,
+  restricted data-only conditional styles, counts, ellipsis, and full
+  DataWidget presentation states. `ItemRendererRegistry` supplies registered
+  row renderers (record input) and cell renderers (bounded
+  `{record,column,value}` input). Missing values use the declared placeholder;
+  type/renderer failures stay localized to a styled `!` cell; surplus object
+  fields are ignored or surfaced as a bounded count.
+- Accessibility exposes grid, column-header, row, and cell semantics for only
+  viewport fragments while retaining logical row positions/set size, sort
+  direction, selection/cursor state, localized cell errors, and filter counts.
+  `model.export` returns the current filtered/sorted records and visible column
+  keys as typed JSON command data, with no widget-owned file I/O.
+- Eleven tests cover exact header/grid/selection canvases; stable multi-key
+  sort and null policy; global/per-column/negated-regex filtering; 2-D routed
+  input, semantic events, and pointer resize; 1,000-row sampled sticky widths
+  and debounce; widest-first minima plus pinned scrolling; 100,000-row
+  viewport-only renderer invocation; missing/extra/type-error locality and
+  restricted styles; async command sort, export, and lifecycle detachment;
+  logical accessibility; and distinct Empty/Loading states. Default build:
+  744/744 C++ + 1/1 Python green.
+
+M3e-6 implementation decisions:
+- A malformed replace/append row without its declared row key is still
+  rendered and receives a buffer-sequence surrogate `{"$seq": N}` for local
+  cursor/selection anchoring. Valid rows always use the declared `row_key`;
+  the surrogate is never written back to the model or exported.
+- The existing registered record-to-text service is reused instead of adding
+  an executable renderer surface. Cell renderers receive a fixed JSON context;
+  declarative configuration still names registered functions only.
+- Deferred sorting uses the existing bounded/coalescing runtime queue rather
+  than creating widget-owned threads. Input/lifecycle lanes retain priority,
+  work is generation-guarded, and the UI can render the explicit sorting state
+  before the provider-lane computation runs.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -1585,9 +1658,10 @@ M3e-4d implementation decisions:
   chains, and virtualization primitives; M3e-2 Button + ProgressBar done.
   M3e-3 TextInput + focused descendant cursor resolution done. M3e-4a shared
   TextArea/TextView bounded buffer + wrap cache substrate done; M3e-4b TextView,
-  M3e-4c stable editor mutation, and M3e-4d TextArea done. Remaining M3e
-  baseline work: Table, followed by built-in registry/golden integration.
-  Overlay-stack composition (AVUI-REN-013) remains.
+  M3e-4c stable editor mutation, M3e-4d TextArea, M3e-5 ListView, and M3e-6
+  Table done. All eight baseline widget types are implemented. Remaining M3e
+  work: built-in registry/golden integration and overlay-stack composition
+  (AVUI-REN-013).
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
   CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
   real backends (Python curses; C++ ANSI/VT; Windows tiered).

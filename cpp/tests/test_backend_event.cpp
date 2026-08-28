@@ -25,6 +25,8 @@ TEST(BackendEvent, TaxonomyValid) {
           "provider.state.changed", "provider.sample", "timer.fired",
           "layout.oscillation", "widget.collapsed", "widget.error",
           "text.changed", "text.submitted", "text.validation_failed",
+          "table.selection_changed", "table.sort_changed",
+          "table.filter_changed", "table.cell_activated",
           "user.anything.goes"}) {
         EXPECT_TRUE(avui::valid_event_type(type)) << type;
     }
