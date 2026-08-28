@@ -1,5 +1,5 @@
 // Uniform group-operation foundation — file 08 §9.5
-// (AVUI-TAG-019…021; implemented Table 9.8 local mutation rows).
+// (AVUI-TAG-019…021 and the AVUI-TAG-023 style-class rows).
 
 #include <avui/tags/group_operations.hpp>
 
@@ -11,6 +11,7 @@
 #include <avui/tags/index.hpp>
 #include <avui/tags/predicate.hpp>
 #include <avui/tags/selection.hpp>
+#include <avui/tags/tag.hpp>
 #include <avui/widget/property.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
@@ -390,6 +391,48 @@ GroupResult GroupOperations::focus_first_eligible(std::vector<Target> targets) {
         tree_->diagnose("tag.group.no_eligible_focus");
     }
     return result;
+}
+
+GroupResult GroupOperations::apply_style_class(SelectionSet& selection,
+                                               std::string_view tag) {
+    const Tag parsed = Tag::parse(tag, "group style class");
+    validate_assignment(parsed, Provenance::Code);
+    return set_style_class(resolve(selection), parsed, true);
+}
+
+GroupResult GroupOperations::apply_style_class(std::string_view query,
+                                               std::string_view tag) {
+    const Tag parsed = Tag::parse(tag, "group style class");
+    validate_assignment(parsed, Provenance::Code);
+    return set_style_class(resolve(query), parsed, true);
+}
+
+GroupResult GroupOperations::remove_style_class(SelectionSet& selection,
+                                                std::string_view tag) {
+    const Tag parsed = Tag::parse(tag, "group style class");
+    validate_assignment(parsed, Provenance::Code);
+    return set_style_class(resolve(selection), parsed, false);
+}
+
+GroupResult GroupOperations::remove_style_class(std::string_view query,
+                                                std::string_view tag) {
+    const Tag parsed = Tag::parse(tag, "group style class");
+    validate_assignment(parsed, Provenance::Code);
+    return set_style_class(resolve(query), parsed, false);
+}
+
+GroupResult GroupOperations::set_style_class(std::vector<Target> targets,
+                                             const Tag& tag, bool present) {
+    const std::string success_message = std::string("style class '") +
+                                        tag.text() +
+                                        (present ? "' applied" : "' removed");
+    return apply(targets, success_message, [&tag, present](Widget& widget) {
+        if (present) {
+            widget.assign_tag(tag, Provenance::Code);
+        } else {
+            widget.unassign_tag(tag, Provenance::Code);
+        }
+    });
 }
 
 } // namespace avui::tags

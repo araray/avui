@@ -1,5 +1,5 @@
 // Uniform group-operation foundation — file 08 §9.5
-// (AVUI-TAG-019…021; implemented Table 9.8 local mutation rows).
+// (AVUI-TAG-019…021 and the AVUI-TAG-023 style-class rows).
 //
 // Every invocation snapshots stable widget IDs in document order before it
 // mutates anything, validates and applies each target independently, and
@@ -29,6 +29,7 @@ class WidgetTree;
 namespace tags {
 
 class SelectionSet;
+class Tag;
 
 enum class GroupTargetStatus : std::uint8_t { Applied, Skipped, Failed };
 const char* to_string(GroupTargetStatus status) noexcept;
@@ -90,6 +91,14 @@ public:
     GroupResult focus_first_eligible(SelectionSet& selection);
     GroupResult focus_first_eligible(std::string_view query);
 
+    GroupResult apply_style_class(SelectionSet& selection,
+                                  std::string_view tag);
+    GroupResult apply_style_class(std::string_view query, std::string_view tag);
+    GroupResult remove_style_class(SelectionSet& selection,
+                                   std::string_view tag);
+    GroupResult remove_style_class(std::string_view query,
+                                   std::string_view tag);
+
 private:
     struct Target {
         std::string id;
@@ -113,6 +122,8 @@ private:
     GroupResult set_property(std::vector<Target> targets, std::string property,
                              nlohmann::json value);
     GroupResult focus_first_eligible(std::vector<Target> targets);
+    GroupResult set_style_class(std::vector<Target> targets, const Tag& tag,
+                                bool present);
 
     WidgetTree* tree_ = nullptr;
 };

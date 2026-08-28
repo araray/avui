@@ -1,5 +1,5 @@
 // Group-operation conformance — file 08 §9.5, Table 9.8
-// (AVUI-TAG-019…021 implemented local mutation rows).
+// (AVUI-TAG-019…021 and the AVUI-TAG-023 style-class rows).
 
 #include <cstdint>
 #include <memory>
@@ -14,6 +14,8 @@
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/queue.hpp>
 #include <avui/runtime/scheduler.hpp>
+#include <avui/style/engine.hpp>
+#include <avui/style/theme.hpp>
 #include <avui/tags/group_operations.hpp>
 #include <avui/tags/selection.hpp>
 #include <avui/widget/widget.hpp>
@@ -88,6 +90,17 @@ std::unique_ptr<Widget> make_batch_widget(std::string id,
 
 std::string widget_address(const avui::tags::TaggableNode& node) {
     return dynamic_cast<const Widget&>(node).address();
+}
+
+bool has_assignment(const Widget& widget, std::string_view tag,
+                    Provenance provenance) {
+    const Tag parsed = Tag::parse(tag);
+    for (const TagAssignment& assignment : widget.tag_assignments()) {
+        if (assignment.tag == parsed && assignment.provenance == provenance) {
+            return true;
+        }
+    }
+    return false;
 }
 
 WidgetConfig property_widget_config(std::string id) {
@@ -538,6 +551,103 @@ TEST(GroupOperations, FocusFirstEligibleRequiresScopeAndHonorsVeto) {
     EXPECT_EQ(result.records[1].code, "tag.group.focus_not_selected");
     EXPECT_EQ(focus.focused(), existing);
     EXPECT_TRUE(diagnostics.empty());
+}
+
+TEST(GroupOperations,
+     StyleClassesAreNormalizedProvenancedIdempotentAndRestyled) {
+    VirtualClock clock;
+    Application app{"fleet", clock};
+    TagIndex index;
+    avui::style::Theme theme;
+    theme.name = "group-style";
+    theme.version = "1.0.0";
+    theme.defaults.fg =
+        avui::style::ColorRef{avui::Color::named(1), std::nullopt};
+    avui::style::ClassRule attention;
+    attention.class_name = "attention";
+    attention.style.fg =
+        avui::style::ColorRef{avui::Color::named(2), std::nullopt};
+    theme.class_rules.push_back(std::move(attention));
+    avui::tags::TypeRegistry types;
+    types.register_type("Widget");
+    avui::style::ThemeCompileResult compiled =
+        avui::style::compile_theme(theme, &types);
+    ASSERT_TRUE(compiled.ok());
+    avui::backend::CapabilityProfile capabilities;
+    capabilities.color.level = avui::ColorLevel::TrueColor;
+    capabilities.unicode.utf8 = true;
+    avui::style::StyleEngine styles(std::move(*compiled.theme), capabilities);
+
+    WidgetTree::Config config;
+    config.queue = &app.queue();
+    config.tag_index = &index;
+    config.style_engine = &styles;
+    config.address_prefix = "avui://app/fleet/view/main/widget/";
+    WidgetTree tree{std::move(config)};
+    SelectionManager selections{app, index, widget_address};
+    GroupOperations groups{tree};
+    auto root = make_widget("root");
+    auto first_owned = make_batch_widget("first");
+    first_owned->assign_tag("attention", Provenance::Theme);
+    Widget* first = first_owned.get();
+    root->add_child(std::move(first_owned));
+    auto second_owned = make_batch_widget("second");
+    Widget* second = second_owned.get();
+    root->add_child(std::move(second_owned));
+    tree.mount_root(std::move(root));
+    SelectionSet& set = selections.freeze("batch", "batch");
+
+    EXPECT_EQ(styles.resolve(*first).fg, avui::Color::named(2));
+    EXPECT_EQ(styles.resolve(*second).fg, avui::Color::named(1));
+    const std::uint64_t generation_before = index.generation();
+    const std::uint64_t invalidations_before =
+        styles.stats().subtree_invalidations;
+
+    expect_all_applied(groups.apply_style_class("*@batch", " Attention "), 2u);
+    EXPECT_TRUE(has_assignment(*first, "attention", Provenance::Theme));
+    EXPECT_TRUE(has_assignment(*first, "attention", Provenance::Code));
+    EXPECT_TRUE(has_assignment(*second, "attention", Provenance::Code));
+    EXPECT_EQ(index.generation(), generation_before + 2);
+    EXPECT_GT(styles.stats().subtree_invalidations, invalidations_before);
+    EXPECT_EQ(styles.resolve(*first).fg, avui::Color::named(2));
+    EXPECT_EQ(styles.resolve(*second).fg, avui::Color::named(2));
+
+    const std::uint64_t generation_after_apply = index.generation();
+    const std::uint64_t invalidations_after_apply =
+        styles.stats().subtree_invalidations;
+    expect_all_applied(groups.apply_style_class(set, "attention"), 2u);
+    EXPECT_EQ(index.generation(), generation_after_apply);
+    EXPECT_EQ(styles.stats().subtree_invalidations, invalidations_after_apply);
+
+    expect_all_applied(groups.remove_style_class("attention", "ATTENTION"), 2u);
+    EXPECT_TRUE(has_assignment(*first, "attention", Provenance::Theme));
+    EXPECT_FALSE(has_assignment(*first, "attention", Provenance::Code));
+    EXPECT_FALSE(has_assignment(*second, "attention", Provenance::Code));
+    EXPECT_EQ(index.generation(), generation_after_apply + 2);
+    EXPECT_EQ(styles.resolve(*first).fg, avui::Color::named(2));
+    EXPECT_EQ(styles.resolve(*second).fg, avui::Color::named(1));
+
+    const std::uint64_t generation_after_remove = index.generation();
+    const std::uint64_t invalidations_after_remove =
+        styles.stats().subtree_invalidations;
+    expect_all_applied(groups.remove_style_class(set, "attention"), 2u);
+    EXPECT_EQ(index.generation(), generation_after_remove);
+    EXPECT_EQ(styles.stats().subtree_invalidations, invalidations_after_remove);
+}
+
+TEST(GroupOperations, InvalidStyleClassRejectsTheWholeRequest) {
+    Harness harness;
+    SelectionSet& set = harness.selections.freeze("production", "prod");
+    const std::uint64_t generation = harness.index.generation();
+
+    EXPECT_THROW(harness.groups.apply_style_class(set, "sys:busy"),
+                 avui::tags::TagError);
+    EXPECT_THROW(harness.groups.remove_style_class("*@prod", "bad tag"),
+                 avui::tags::TagError);
+
+    EXPECT_EQ(harness.index.generation(), generation);
+    EXPECT_FALSE(has_assignment(*harness.first, "sys:busy", Provenance::Code));
+    EXPECT_FALSE(has_assignment(*harness.second, "sys:busy", Provenance::Code));
 }
 
 TEST(GroupOperations, RequestValidationHappensBeforeAnyMutation) {

@@ -95,6 +95,10 @@ M5a-4 completes focus-first-eligible for query and selection targets using
 the central active-scope eligibility predicate, document order, cancellable
 focus delivery, complete target accounting, and the required no-match
 diagnostic (AVUI-TAG-021; **M5 ACTIVE**).
+M5a-5 completes the independently specified apply/remove style-class group
+rows with request-wide tag validation, `code` provenance, authority-scoped
+removal, transactional index updates, idempotence, and live style
+re-resolution (style-class portion of AVUI-TAG-023; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3743,6 +3747,44 @@ M3e-6 implementation decisions:
   style invalidation. The export/snapshot half of AVUI-TAG-023 and command/
   external-capability surfaces remain gated on missing file-10/13 contracts.
 
+### M5a-5 — Apply/remove style-class group rows (COMPLETE, AVUI-TAG-023 partial; 1017 C++ / 173 Python tests green; M5 ACTIVE)
+
+- Added `apply_style_class` and `remove_style_class` for query and named
+  selection targets. Raw class tags normalize once and pass the full tag
+  grammar plus reserved-namespace assignment validation before target
+  resolution, so an invalid common value rejects the whole request without
+  mutating any member (Table 9.8, AVUI-TAG-003/004/023).
+- Application attaches exactly `Provenance::Code`; removal removes only that
+  authority's assignment and preserves matching config/theme/plugin
+  assignments (AVUI-TAG-005/023). Repeated apply/remove calls are successful
+  idempotent operations, with no redundant TagIndex generation bump or style
+  invalidation when the requested assignment state already holds.
+- The operations reuse `Widget::assign_tag`/`unassign_tag`, keeping mutation
+  and the mounted TagIndex update in the same UI-thread step and routing real
+  STYLE invalidation through the existing WidgetTree/StyleEngine path. The
+  integration test proves that applying the class changes resolved theme
+  color, removal restores the default, a theme-owned assignment survives, and
+  a self-invalidating removal query still processes its stable snapshot.
+- The optional AVUI-TAG-006 derived-tag capability is not advertised or
+  implemented in this runtime, so there are no registered derived tag names
+  that this API could accept. If that optional capability is introduced, its
+  registry must extend the shared assignment validator so every assignment
+  surface—not only group operations—rejects derived names read-only.
+- Two focused conformance tests cover normalization, both target overloads,
+  code provenance, multi-authority survival, exact generation accounting,
+  idempotence, live restyle, stable self-mutating query behavior, and whole-
+  request lexical/reserved-namespace rejection. Final verification is
+  warning-clean: 1017/1017 C++ and 173/173 Python tests pass; all 29 relevant
+  group/tag/style tests pass under ASan + UBSan with leak detection; Ruff and
+  strict mypy pass; five relevant production translation units compile as
+  C++17 with the MinGW-w64 POSIX-thread toolchain; clang-format, diff,
+  placeholder, and changed-core terminal-dependency scans are clean.
+- AVUI-TAG-023 remains partial only because its export-model and snapshot-
+  state clauses belong to missing file 13. Next: audit the remaining Table
+  9.8 operations against the existing provider/binding and command services,
+  then implement the next complete local-authority row without inventing the
+  missing external capability or persistence contracts.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3814,9 +3856,10 @@ M3e-6 implementation decisions:
   the uniform structured group-operation engine plus total visibility and
   enablement rows (AVUI-TAG-019); M5a-3 completes heterogeneous atomic batch
   property assignment (AVUI-TAG-020); M5a-4 completes focus-first-eligible
-  (AVUI-TAG-021). Next are the fully specified style-class group rows from
-  AVUI-TAG-023; staged widgets, config packages/lockfile, and Python VT/Windows
-  backends remain.
+  (AVUI-TAG-021); M5a-5 completes apply/remove style class (the independently
+  implementable portion of AVUI-TAG-023). Next is an audit of the remaining
+  local-authority group rows; staged widgets, config packages/lockfile, and
+  Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).
 
