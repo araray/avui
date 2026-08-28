@@ -390,11 +390,25 @@ class TreeModel final : public Model, public KeySource {
 // Column metadata (Table 7.18, file 05 §6.2.7): name, declared type, width
 // policy, and sort/filter participation.
 struct ColumnMeta {
+    ColumnMeta() = default;
+    ColumnMeta(std::string stable_name, std::string value_type,
+               std::string width, bool can_sort, bool can_filter,
+               std::string display_header = {}, bool initially_hidden = false)
+        : name(std::move(stable_name)), type(std::move(value_type)),
+          width_policy(std::move(width)), sortable(can_sort),
+          filterable(can_filter), header(std::move(display_header)),
+          hidden(initially_hidden) {}
+
     std::string name;
     std::string type = "any";        // the json_type_matches spellings
     std::string width_policy;        // e.g. "auto", "fixed(12)"; free-form
     bool sortable = true;
     bool filterable = true;
+    // Optional declarative presentation metadata. `name` remains the stable
+    // data key; header defaults to it. Hidden columns stay in the model and
+    // are omitted only by table presentation.
+    std::string header;
+    bool hidden = false;
 
     nlohmann::json to_json() const;
     static ColumnMeta from_json(const nlohmann::json& j); // throws ModelError

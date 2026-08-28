@@ -9,6 +9,7 @@
 
 #include <avui/layout/units.hpp>
 #include <avui/widgets/containers.hpp>
+#include <avui/widgets/list_view.hpp>
 #include <avui/widgets/table.hpp>
 #include <avui/widgets/text_area.hpp>
 #include <avui/widgets/text_view.hpp>
@@ -354,6 +355,7 @@ void apply_container_config(Widget& widget, const json& config,
 void apply_special_config(Widget& widget, const json& config,
                           std::string_view type, std::string_view widget_id,
                           std::string_view object_path,
+                          bool injected_model,
                           std::set<std::string>& consumed) {
     apply_container_config(widget, config, widget_id, object_path, consumed);
 
@@ -441,12 +443,28 @@ void apply_special_config(Widget& widget, const json& config,
     } else if (type == "progress-bar") {
         reject_reference("model");
     } else if (type == "list-view") {
-        reject_reference("model");
-        reject_reference("items");
-        reject_reference("row_key");
+        if (injected_model) {
+            for (const std::string member : {"model", "items", "row_key"}) {
+                if (config.contains(member)) {
+                    consumed.insert(member);
+                }
+            }
+        } else {
+            reject_reference("model");
+            reject_reference("items");
+            reject_reference("row_key");
+        }
     } else if (type == "table") {
-        reject_reference("model");
-        reject_reference("row_key");
+        if (injected_model) {
+            for (const std::string member : {"model", "row_key"}) {
+                if (config.contains(member)) {
+                    consumed.insert(member);
+                }
+            }
+        } else {
+            reject_reference("model");
+            reject_reference("row_key");
+        }
     }
 }
 
@@ -495,7 +513,7 @@ void apply_progress_properties(Widget& widget, const json& config,
 
 void apply_widget_config(Widget& widget, const json& config,
                          std::string_view type, std::string_view widget_id,
-                         std::string_view object_path) {
+                         std::string_view object_path, bool injected_model) {
     if (!config.is_object()) {
         fail(widget_id, object_path, "widget config must be an object");
     }
@@ -526,7 +544,7 @@ void apply_widget_config(Widget& widget, const json& config,
     }
 
     apply_special_config(widget, config, type, widget_id, object_path,
-                         consumed);
+                         injected_model, consumed);
     if (type == "progress-bar") {
         apply_progress_properties(widget, config, widget_id, object_path,
                                   consumed);
@@ -592,6 +610,98 @@ config_tags(const json& config, std::string_view widget_id,
     return result;
 }
 
+data::Model& referenced_model(const json& config,
+                              std::string_view member,
+                              const data::ModelRegistry* models,
+                              std::string_view widget_id,
+                              std::string_view object_path) {
+    if (models == nullptr) {
+        fail(widget_id, child_path(object_path, member),
+             "requires a constructed application model graph");
+    }
+    const std::string reference =
+        required_string(config, member, widget_id, object_path);
+    if (reference.rfind("model:", 0) != 0) {
+        fail(widget_id, child_path(object_path, member),
+             "expected a model: reference");
+    }
+    const std::string id = reference.substr(6);
+    data::Model* model = models->lookup(id);
+    if (model == nullptr) {
+        fail(widget_id, child_path(object_path, member),
+             "reference does not name a constructed whole model");
+    }
+    return *model;
+}
+
+std::unique_ptr<Widget> create_planned_widget(
+    std::string_view type, const WidgetRegistration& registration,
+    WidgetConfig config, const json& config_value,
+    RuntimeWidgetServices services, std::string_view widget_id,
+    std::string_view object_path, bool& injected_model) {
+    injected_model = false;
+    if (type == "list-view" &&
+        (config_value.contains("model") || config_value.contains("items"))) {
+        if (registration.origin != "core" ||
+            registration.type_name != "ListView") {
+            fail(widget_id, object_path,
+                 "overridden list-view factory exposes no model-injection "
+                 "adapter");
+        }
+        if (config_value.contains("model") && config_value.contains("items") &&
+            config_value.at("model") != config_value.at("items")) {
+            fail(widget_id, object_path,
+                 "list-view model and items references disagree");
+        }
+        const std::string member =
+            config_value.contains("model") ? "model" : "items";
+        data::Model& model = referenced_model(
+            config_value, member, services.models, widget_id, object_path);
+        auto* list = dynamic_cast<data::KeyedListModel*>(&model);
+        if (list == nullptr) {
+            fail(widget_id, child_path(object_path, member),
+                 "list-view requires a keyed-list model");
+        }
+        if (config_value.contains("row_key")) {
+            const std::string key = required_string(
+                config_value, "row_key", widget_id, object_path);
+            if (key != list->declared_key()) {
+                fail(widget_id, child_path(object_path, "row_key"),
+                     "does not match the referenced model key '" +
+                         list->declared_key() + "'");
+            }
+        }
+        injected_model = true;
+        return std::make_unique<widgets::ListView>(std::move(config), *list);
+    }
+    if (type == "table" && config_value.contains("model")) {
+        if (registration.origin != "core" ||
+            registration.type_name != "Table") {
+            fail(widget_id, object_path,
+                 "overridden table factory exposes no model-injection adapter");
+        }
+        data::Model& model = referenced_model(
+            config_value, "model", services.models, widget_id, object_path);
+        auto* table = dynamic_cast<data::TableModel*>(&model);
+        if (table == nullptr) {
+            fail(widget_id, child_path(object_path, "model"),
+                 "table requires a table model");
+        }
+        if (config_value.contains("row_key")) {
+            const std::string key = required_string(
+                config_value, "row_key", widget_id, object_path);
+            if (key != table->declared_key()) {
+                fail(widget_id, child_path(object_path, "row_key"),
+                     "does not match the referenced model key '" +
+                         table->declared_key() + "'");
+            }
+        }
+        injected_model = true;
+        return std::make_unique<widgets::Table>(std::move(config), *table);
+    }
+    return registration.configured_factory(std::move(config));
+}
+
 } // namespace
 
 RuntimeConstructionError::RuntimeConstructionError(std::string widget_id,
@@ -623,7 +733,8 @@ const RuntimeView* RuntimeWidgetForest::find_view(std::string_view id) const {
 }
 
 RuntimeWidgetForest instantiate_widget_forest(
-    const ConstructionPlan& plan, const WidgetRegistry& registry) {
+    const ConstructionPlan& plan, const WidgetRegistry& registry,
+    RuntimeWidgetServices services) {
     RuntimeWidgetForest result;
     if (!plan.value.is_object()) {
         fail({}, {}, "construction plan must be an object");
@@ -724,8 +835,11 @@ RuntimeWidgetForest instantiate_widget_forest(
         config.source_location = source_location(planned.value("source", json{}));
 
         std::unique_ptr<Widget> widget;
+        bool injected_model = false;
         try {
-            widget = registry.create(type, std::move(config));
+            widget = create_planned_widget(
+                type, *registration, std::move(config), *config_value,
+                services, id, object_path, injected_model);
         } catch (const RuntimeConstructionError&) {
             throw;
         } catch (const std::exception& error) {
@@ -749,7 +863,8 @@ RuntimeWidgetForest instantiate_widget_forest(
                      registration->type_name + "'");
         }
         try {
-            apply_widget_config(*widget, *config_value, type, id, object_path);
+            apply_widget_config(*widget, *config_value, type, id, object_path,
+                                injected_model);
         } catch (const RuntimeConstructionError&) {
             throw;
         } catch (const std::exception& error) {

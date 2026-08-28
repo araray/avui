@@ -888,11 +888,18 @@ nlohmann::json TreeModel::to_json() const {
 // --- TableModel ---
 
 nlohmann::json ColumnMeta::to_json() const {
-    return {{"name", name},
-            {"type", type},
-            {"width_policy", width_policy},
-            {"sortable", sortable},
-            {"filterable", filterable}};
+    nlohmann::json value = {{"name", name},
+                            {"type", type},
+                            {"width_policy", width_policy},
+                            {"sortable", sortable},
+                            {"filterable", filterable}};
+    if (!header.empty()) {
+        value["header"] = header;
+    }
+    if (hidden) {
+        value["hidden"] = true;
+    }
+    return value;
 }
 
 ColumnMeta ColumnMeta::from_json(const nlohmann::json& j) {
@@ -905,6 +912,8 @@ ColumnMeta ColumnMeta::from_json(const nlohmann::json& j) {
     meta.width_policy = j.value("width_policy", "");
     meta.sortable = j.value("sortable", true);
     meta.filterable = j.value("filterable", true);
+    meta.header = j.value("header", "");
+    meta.hidden = j.value("hidden", false);
     return meta;
 }
 

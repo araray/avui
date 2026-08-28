@@ -285,10 +285,11 @@ Table::Table(WidgetConfig config, data::TableModel& model)
     for (const data::ColumnMeta& meta : model_.columns()) {
         TableColumnSpec column;
         column.key = meta.name;
-        column.header = meta.name;
+        column.header = meta.header.empty() ? meta.name : meta.header;
         column.type = meta.type;
         column.sortable = meta.sortable;
         column.filterable = meta.filterable;
+        column.hidden = meta.hidden;
         try {
             column.width = model_width(meta.width_policy);
         } catch (const layout::UnitError&) {

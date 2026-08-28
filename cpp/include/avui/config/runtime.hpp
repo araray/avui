@@ -16,6 +16,10 @@
 #include <avui/config/validation.hpp>
 #include <avui/widget/registry.hpp>
 
+namespace avui::data {
+class ModelRegistry;
+}
+
 namespace avui::config {
 
 class RuntimeConstructionError : public std::runtime_error {
@@ -58,10 +62,18 @@ class RuntimeWidgetForest {
 
   private:
     friend RuntimeWidgetForest instantiate_widget_forest(
-        const ConstructionPlan&, const WidgetRegistry&);
+        const ConstructionPlan&, const WidgetRegistry&,
+        struct RuntimeWidgetServices);
 
     std::vector<RuntimeView> views_;
     std::map<std::string, Widget*> widgets_;
+};
+
+struct RuntimeWidgetServices {
+    // Optional application-owned model graph. Core ListView/Table factories
+    // use it to select their injected-model constructors before any Widget is
+    // created. The registry must outlive the resulting forest.
+    data::ModelRegistry* models = nullptr;
 };
 
 // Invokes only config-aware registered factories. Every non-structural,
@@ -69,6 +81,7 @@ class RuntimeWidgetForest {
 // explicitly implemented built-in adapter; unsupported live state is a typed
 // construction failure, never a silently ignored default.
 RuntimeWidgetForest instantiate_widget_forest(
-    const ConstructionPlan& plan, const WidgetRegistry& registry);
+    const ConstructionPlan& plan, const WidgetRegistry& registry,
+    RuntimeWidgetServices services = {});
 
 } // namespace avui::config

@@ -2732,6 +2732,42 @@ M3e-6 implementation decisions:
   into data widgets, then assemble/mount the selected view into the existing
   `WidgetTree` + `RuntimeSession` host.
 
+### M4h-3 — Declarative model graph + collection injection (COMPLETE, 910 C++ / 164 Python tests green; M4 ACTIVE)
+
+- Added `config::instantiate_model_graph`, which constructs the eight core
+  Table 7.18 model kinds into an Application-attached `ModelRegistry` in the
+  stage-10 dependency order. It remains terminal-inert and starts no provider.
+  Model-order entries are exact/unique/total over declarations; selection and
+  validation hosts must already exist and have the required whole-model type.
+- Scalar, object, keyed-list, selection, tree, table, validation, and stream
+  declarations now receive type-specific construction and initial-state
+  handling. Inapplicable fields are rejected with `ModelConstructionError`
+  carrying the model ID and JSON object path. Scalar declarations get typed
+  zero/empty defaults when `value` is absent; keyed records reject unusable
+  initial keys; tree parents resolve independent of input row order and reject
+  missing/cyclic ancestry; selection keys must exist in their host.
+- Table/stream buffers enforce a live 1–1,000,000 capacity bound and declared
+  eviction policy; non-evicting buffers reject oversized initial state instead
+  of dropping it. Table columns are bounded, unique, typed, and use canonical
+  layout lengths. `ColumnMeta` now preserves optional declarative display
+  headers and initial hidden state, and Table copies both into its live column
+  specs without changing existing aggregate call sites or JSON output when
+  they are absent.
+- `RuntimeWidgetServices` lets the strict M4h-2 forest builder receive this
+  model registry. Core ListView/Table model references select their injected-
+  model constructors before widget creation; `model`/`items` aliases and
+  optional `row_key` must agree with the referenced KeyedList/Table model.
+  Overridden factories must provide their own future injection adapter rather
+  than being bypassed by built-in construction.
+- Five tests cover all model kinds and dependency hosts, typed scalar defaults,
+  exact ListView/Table identity injection plus column presentation metadata,
+  type-specific rejection, and corrupted model-order rejection. Final gate:
+  910/910 C++ + 164/164 Python green; warning-enabled build, core terminal-
+  dependency scan, and `git diff --check` are clean.
+- Next: instantiate explicit bindings/providers/commands and the scalar/
+  stream widget-model shorthands, then assemble and mount a selected view into
+  the existing `WidgetTree` + `RuntimeSession` host.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2768,8 +2804,10 @@ M3e-6 implementation decisions:
   bounded startup probes/cache and real PTY/VT-parser conformance; M4g-5
   completes the backend-neutral single-writer runtime session and real PTY
   runner path; M4h-1 adds the typed declarative property-assignment seam.
-  M4h-2 turns validated plans into strict owned widget forests. Next:
-  declarative model/binding graph and mounted `run` host plus C++ Windows tiering;
+  M4h-2 turns validated plans into strict owned widget forests; M4h-3 builds
+  every core model kind and injects collection models into ListView/Table.
+  Next: declarative binding/provider graph and mounted `run` host plus C++
+  Windows tiering;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).
