@@ -123,6 +123,86 @@ TEST(BackendCapabilities, BundledDatabase) {
     EXPECT_TRUE(p.output.cursor_control);
 }
 
+TEST(BackendCapabilities, TerminfoObservationsAreTypedAndAuthoritative) {
+    EnvHints env;
+    env.term = "unknown-but-described";
+    DiscoveryRequest request = request_with(env);
+    request.terminfo.available = true;
+    request.terminfo.colors = 256;
+    request.terminfo.cursor_control = false;
+    request.terminfo.italic = true;
+    request.terminfo.strike = true;
+    request.terminfo.title = true;
+    request.terminfo.mouse = true;
+
+    const auto profile = discover_profile(request);
+    EXPECT_EQ(profile.color.level, ColorLevel::Colors256);
+    EXPECT_FALSE(profile.output.cursor_control);
+    EXPECT_TRUE(profile.attributes.italic);
+    EXPECT_TRUE(profile.attributes.strike);
+    EXPECT_TRUE(profile.output.title);
+    EXPECT_EQ(profile.input.mouse, MouseMode::X10);
+    ASSERT_FALSE(profile.discovery.sources.empty());
+    EXPECT_EQ(profile.discovery.sources.front(), "terminfo");
+}
+
+TEST(BackendCapabilities, ActiveProbeResultsOverrideHintsAndRecordCache) {
+    EnvHints env;
+    env.term = "xterm-256color";
+    env.term_program = "hint-only";
+    DiscoveryRequest request = request_with(env);
+    request.probe_timeout_ms = 47;
+    request.probes.enabled = true;
+    request.probes.cached = true;
+    request.probes.completed = {"da1", "xtversion", "width",
+                                "kitty-keyboard"};
+    request.probes.cursor_control = true;
+    request.probes.emoji_wide = false;
+    request.probes.ambiguous_width = AmbiguousWidth::Wide;
+    request.probes.keyboard_protocol = KeyboardProtocol::Kitty;
+    request.probes.synchronized_output = true;
+    request.probes.hyperlinks = true;
+    request.probes.terminal_program = "kitty(0.42)";
+
+    const auto profile = discover_profile(request);
+    EXPECT_EQ(profile.terminal.program, "kitty(0.42)");
+    EXPECT_FALSE(profile.unicode.emoji_wide);
+    EXPECT_EQ(profile.unicode.ambiguous_width, AmbiguousWidth::Wide);
+    EXPECT_EQ(profile.input.keyboard_protocol, KeyboardProtocol::Kitty);
+    EXPECT_TRUE(profile.output.synchronized_output);
+    EXPECT_TRUE(profile.output.hyperlinks);
+    EXPECT_EQ(profile.discovery.probes, request.probes.completed);
+    EXPECT_EQ(profile.discovery.probe_timeout_ms, 47);
+    EXPECT_EQ(profile.discovery.sources.back(), "probe-cache");
+}
+
+TEST(BackendCapabilities, DumbTerminalCannotBeElevatedByHintsOrProbeCache) {
+    EnvHints env;
+    env.term = "dumb";
+    env.colorterm = "truecolor";
+    DiscoveryRequest request = request_with(env);
+    request.terminfo.available = true;
+    request.terminfo.colors = 16'777'216;
+    request.terminfo.cursor_control = true;
+    request.probes.cached = true;
+    request.probes.cursor_control = true;
+    request.probes.keyboard_protocol = KeyboardProtocol::Kitty;
+    request.probes.synchronized_output = true;
+
+    const auto profile = discover_profile(request);
+    EXPECT_EQ(profile.color.level, ColorLevel::Mono);
+    EXPECT_FALSE(profile.output.cursor_control);
+    EXPECT_EQ(profile.input.mouse, MouseMode::None);
+    EXPECT_EQ(profile.input.keyboard_protocol, KeyboardProtocol::Legacy);
+    EXPECT_FALSE(profile.output.synchronized_output);
+}
+
+TEST(BackendCapabilities, ProbeTimeoutMustBePositive) {
+    DiscoveryRequest request;
+    request.probe_timeout_ms = 0;
+    EXPECT_THROW(discover_profile(request), std::invalid_argument);
+}
+
 TEST(BackendCapabilities, ExplicitOverrideWins) {
     EnvHints env;
     env.term = "xterm-256color";

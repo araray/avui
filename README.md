@@ -77,8 +77,9 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   first real CLI surfaces: `validate`/`check` with stable text or JSON reports,
   deterministic, idempotent `config normalize`, exact generated-artifact
   `schema` output, truthful `version` reporting, and resolved/redacted
-  full-pipeline `inspect` reports. Layout explanation, runtime commands, and
-  real terminal backends remain.)*
+  full-pipeline `inspect` reports. The C++ core also has the complete typed,
+  layered capability-discovery seam without terminal dependencies. Layout
+  explanation, runtime commands, and real terminal backends remain.)*
 - **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group
   operations, config packages.
 - **M6 — Optional/deferred**: process isolation, MCP/AHP control plane,

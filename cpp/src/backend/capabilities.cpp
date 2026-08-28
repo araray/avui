@@ -1,7 +1,8 @@
 // Capability profile canonical JSON (Schema 5.1 `avui.caps/v1`,
-// AVUI-BCK-006) and the discovery skeleton (AVUI-BCK-007).
+// AVUI-BCK-006) and backend-neutral layered discovery merge (AVUI-BCK-007).
 #include <avui/backend/capabilities.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
 
@@ -142,6 +143,35 @@ bool locale_is_utf8(const std::string& locale) {
            locale.find("utf-8") != std::string::npos ||
            locale.find("UTF8") != std::string::npos ||
            locale.find("utf8") != std::string::npos;
+}
+
+void push_source(std::vector<std::string>& sources, std::string source) {
+    if (std::find(sources.begin(), sources.end(), source) == sources.end()) {
+        sources.push_back(std::move(source));
+    }
+}
+
+ColorLevel color_level_from_count(std::int64_t colors) {
+    if (colors <= 0) {
+        return ColorLevel::Mono;
+    }
+    if (colors <= 8) {
+        return ColorLevel::Colors8;
+    }
+    if (colors <= 16) {
+        return ColorLevel::Colors16;
+    }
+    if (colors <= 256) {
+        return ColorLevel::Colors256;
+    }
+    return ColorLevel::TrueColor;
+}
+
+template <typename T>
+void assign_if(const std::optional<T>& observed, T& target) {
+    if (observed.has_value()) {
+        target = *observed;
+    }
 }
 
 } // namespace
@@ -367,18 +397,51 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
         profile.terminal.cache_key = *env.term;
     }
 
-    // Layer 1: terminfo / platform database. TODO(AVUI-BCK-007, M4):
-    // terminfo parsing arrives with the ANSI/VT backend.
+    if (request.probe_timeout_ms <= 0) {
+        throw std::invalid_argument(
+            "avui::backend::discover_profile: probe timeout must be positive");
+    }
+    profile.discovery.probe_timeout_ms = request.probe_timeout_ms;
 
-    // Layer 2: bundled terminal profile database (N-33).
+    // Bundled profile constraints (N-33). Applied before observations so
+    // terminfo and probes can supply stronger evidence without losing
+    // multiplexer/dumb-terminal safety constraints below.
+    bool profile_applied = false;
     if (env.term.has_value()) {
         if (const auto entry = apply_bundled_profile(profile, *env.term)) {
             profile.terminal.profile = *entry;
-            profile.discovery.sources.push_back("profile-db");
+            profile_applied = true;
         }
     }
 
-    // Layer 3: environment hints. These inform but never prove a capability;
+    // Layer 1: terminfo/platform observations. The concrete backend owns the
+    // database calls; the shared core consumes only typed data.
+    if (request.terminfo.available) {
+        if (request.terminfo.colors.has_value()) {
+            profile.color.level =
+                color_level_from_count(*request.terminfo.colors);
+        }
+        if (request.terminfo.truecolor.value_or(false)) {
+            profile.color.level = ColorLevel::TrueColor;
+        }
+        assign_if(request.terminfo.cursor_control,
+                  profile.output.cursor_control);
+        assign_if(request.terminfo.bold, profile.attributes.bold);
+        assign_if(request.terminfo.dim, profile.attributes.dim);
+        assign_if(request.terminfo.italic, profile.attributes.italic);
+        assign_if(request.terminfo.underline, profile.attributes.underline);
+        assign_if(request.terminfo.reverse, profile.attributes.reverse);
+        assign_if(request.terminfo.blink, profile.attributes.blink);
+        assign_if(request.terminfo.strike, profile.attributes.strike);
+        assign_if(request.terminfo.title, profile.output.title);
+        if (request.terminfo.mouse.has_value()) {
+            profile.input.mouse = *request.terminfo.mouse
+                                      ? MouseMode::X10
+                                      : MouseMode::None;
+        }
+    }
+
+    // Layer 2: environment hints. These inform but never prove a capability;
     // they refine what the database left open (Table 5.1 precedence).
     bool env_contributed = false;
     if (env.colorterm.has_value() &&
@@ -406,19 +469,61 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
         profile.color.no_color = true;
         env_contributed = true;
     }
-    if (env_contributed) {
-        profile.discovery.sources.push_back("env");
+    // Layer 4: bounded/cached active-probe results. Like terminfo, probe I/O
+    // is concrete-backend work; the core applies only completed evidence.
+    if (request.probes.enabled || request.probes.cached) {
+        assign_if(request.probes.cursor_control,
+                  profile.output.cursor_control);
+        assign_if(request.probes.emoji_wide, profile.unicode.emoji_wide);
+        assign_if(request.probes.ambiguous_width,
+                  profile.unicode.ambiguous_width);
+        assign_if(request.probes.keyboard_protocol,
+                  profile.input.keyboard_protocol);
+        assign_if(request.probes.synchronized_output,
+                  profile.output.synchronized_output);
+        assign_if(request.probes.hyperlinks, profile.output.hyperlinks);
+        if (request.probes.terminal_program.has_value()) {
+            profile.terminal.program = *request.probes.terminal_program;
+        }
+        profile.discovery.probes = request.probes.completed;
     }
 
-    // Layer 4: active probes. TODO(AVUI-BCK-007, M4): DA1, XTVERSION,
-    // CSI 6n width probe, kitty keyboard query — each bounded by
-    // discovery.probe_timeout_ms and cached per TERM.
+    // TERM=dumb is a hard degraded-terminal contract (AVUI-BCK-010), not a
+    // hint that COLORTERM or a stale cache may override.
+    if (env.term == std::optional<std::string>{"dumb"}) {
+        profile.color.level = ColorLevel::Mono;
+        profile.output.cursor_control = false;
+        profile.output.cursor_shape = false;
+        profile.output.title = false;
+        profile.input.mouse = MouseMode::None;
+        profile.input.focus_events = false;
+        profile.input.bracketed_paste = false;
+        profile.input.keyboard_protocol = KeyboardProtocol::Legacy;
+        profile.output.synchronized_output = false;
+    }
+
+    // Publish sources in the normative layer order independent of the merge
+    // mechanics above.
+    if (request.terminfo.available) {
+        push_source(profile.discovery.sources, "terminfo");
+    }
+    if (env_contributed) {
+        push_source(profile.discovery.sources, "env");
+    }
+    if (profile_applied) {
+        push_source(profile.discovery.sources, "profile-db");
+    }
+    if (request.probes.cached) {
+        push_source(profile.discovery.sources, "probe-cache");
+    } else if (request.probes.enabled) {
+        push_source(profile.discovery.sources, "active-probe");
+    }
 
     // Explicit override wins over every discovered layer (Table 5.1).
     if (request.color_level_override.has_value()) {
         profile.color.level = *request.color_level_override;
         profile.color.no_color = false;
-        profile.discovery.sources.push_back("override");
+        push_source(profile.discovery.sources, "override");
     }
     return profile;
 }

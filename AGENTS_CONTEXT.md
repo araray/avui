@@ -41,7 +41,9 @@ post-build invariants (stages 1–10), backed by shared C++/Python corpora — t
 full Table 8.8 pipeline has cross-runtime parity; the Python `avui` entry point
 now exposes full-pipeline `validate`/`check`, canonical `config normalize`,
 generated-artifact `schema`, tool/artifact/ABI-status `version`, and resolved,
-redacted, provenance-rich `inspect`
+redacted, provenance-rich `inspect`; M4g-1 completes the backend-neutral typed
+capability-discovery contract, deterministic layered merge, and hardened
+`TERM=dumb` posture
 — **M4 ACTIVE**).
 
 ## 1. What AVUI is
@@ -230,13 +232,14 @@ M1a interpretation decisions (recorded by the implementing agent):
 
 - `backend/capabilities.{hpp,cpp}` (ns `avui::backend`) — immutable
   CapabilityProfile per Schema 5.1 `avui.caps/v1` (AVUI-BCK-006) with
-  deterministic canonical JSON round-trip, and the layered discovery
-  skeleton (AVUI-BCK-007): bundled profile DB (xterm/xterm-256color/
-  screen/tmux/linux/vt100/dumb entries, multiplexer sync-output+clipboard
-  off) -> env hints (COLORTERM=truecolor|24bit -> truecolor; NO_COLOR ->
-  mono + no_color, wins over COLORTERM; LANG/LC_ALL -> utf8+emoji_wide;
-  TERM_PROGRAM recorded) -> explicit color-level override (wins last).
-  terminfo parsing and active probes are TODO(AVUI-BCK-007, M4).
+  deterministic canonical JSON round-trip. M4g-1 completed the backend-neutral
+  layered-discovery contract (AVUI-BCK-007): terminal-specific adapters supply
+  typed `TerminfoHints` and bounded/cache-aware `ActiveProbeResults`; the core
+  combines those with environment hints, the bundled profile DB, and explicit
+  overrides while recording deterministic source/probe provenance. The hard
+  `TERM=dumb` posture cannot be elevated by `COLORTERM`, terminfo, or stale
+  probe-cache evidence. Concrete terminfo calls and active terminal I/O belong
+  to the separate ANSI/VT backend target, preserving AVUI-BCK-005.
 - `backend/backend.hpp` — the Backend adapter contract (AVUI-BCK-004):
   initialize/shutdown (idempotent), size, normalized-event input
   (poll_event/pending_events), output transaction
@@ -2449,6 +2452,33 @@ M3e-6 implementation decisions:
   migrations. Advance M4 with the real terminal backend/runtime seam rather
   than shipping fabricated reports or no-op commands.
 
+### M4g-1 — Typed capability-discovery contract (COMPLETE, 854 C++ / 164 Python tests green; M4 ACTIVE)
+
+- `backend/capabilities.hpp` now carries data-only `TerminfoHints` and
+  `ActiveProbeResults` inputs. Terminal/platform code performs all I/O and
+  passes typed observations into `discover_profile()`; `avui_core` still owns
+  no terminal headers, handles, escape sequences, or probing side effects
+  (AVUI-BCK-005/006/007).
+- Discovery validates a positive probe deadline, deterministically merges
+  terminfo/platform observations, environment hints, bundled profile
+  constraints, cached or live bounded-probe evidence, and the explicit color
+  override. The resulting immutable capability profile records its normative
+  source order, completed probe names, timeout, and whether evidence came from
+  cache.
+- `TERM=dumb` is a final non-interactive constraint: color, cursor/title,
+  mouse/focus/paste/Kitty, and synchronized-output capabilities remain off
+  even when stronger environment, terminfo, or stale cached-probe claims are
+  present (AVUI-BCK-010).
+- Four focused tests cover typed terminfo authority, cached active-probe
+  refinement/provenance, hostile elevation of `TERM=dumb`, and invalid probe
+  deadlines. Final gate: 854/854 C++ + 164/164 Python green; warning-enabled
+  compilation, terminal-dependency boundary scan, and `git diff --check` are
+  clean.
+- Next: implement the production POSIX ANSI/VT adapter as a separate CMake
+  target. It must own terminal setup/restoration, terminfo and bounded probes,
+  raw input, signal-safe resize notification/debounce, and transactional VT
+  output while keeping `avui_core` terminal-independent.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2477,9 +2507,11 @@ M3e-6 implementation decisions:
   shared diagnostic/composition/resolution/semantic/security/construction
   corpora; M4f-1 exposes `validate`/`check` and canonical `config normalize`;
   M4f-2 publishes schema/version metadata; M4f-3 adds resolved/redacted
-  inspection. Next: the real terminal backend/runtime seam, which then enables
-  explain-layout/doctor/run/record/replay; migrate/reload also await their
-  missing owning specs (Python curses; C++ ANSI/VT; Windows tiered).
+  inspection; M4g-1 completes the typed, layered, side-effect-free capability
+  discovery seam. Next: the separate production POSIX ANSI/VT backend target,
+  followed by the runtime seam that enables explain-layout/doctor/run/record/
+  replay; migrate/reload also await their missing owning specs (Python curses;
+  C++ ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

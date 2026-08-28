@@ -5,11 +5,10 @@
 // headlessly. Serialization is deterministic (shared C++/Python conformance
 // artifact).
 //
-// Discovery is the layered skeleton of §5.1.3 (AVUI-BCK-007):
-//   terminfo (TODO, M4) -> environment hints -> bundled profile database
-//   -> active probes (TODO, M4).
-// Only the env-hint layer and a small bundled profile table are implemented
-// here; terminfo parsing and probes arrive with the ANSI/VT backend in M4.
+// Discovery combines backend-supplied terminfo/platform observations,
+// environment hints, the bundled terminal profile database, and bounded
+// active-probe results (§5.1.3, AVUI-BCK-007). This header remains data-only:
+// concrete backends perform I/O and feed observations into DiscoveryRequest.
 // Environment variables inform but never prove a capability.
 //
 // Backend-neutral: no terminal I/O (AVUI-BCK-005). getenv() reading for
@@ -124,22 +123,62 @@ struct EnvHints {
     static EnvHints from_process_env();
 };
 
+// Backend-neutral observations read from terminfo or the platform's
+// equivalent database. Optional fields mean "not reported"; false means the
+// database affirmatively lacks the capability. No terminal handles or
+// terminfo constants cross this boundary (AVUI-BCK-005/007).
+struct TerminfoHints {
+    bool available = false;
+    std::optional<std::int64_t> colors;
+    std::optional<bool> truecolor;
+    std::optional<bool> cursor_control;
+    std::optional<bool> bold;
+    std::optional<bool> dim;
+    std::optional<bool> italic;
+    std::optional<bool> underline;
+    std::optional<bool> reverse;
+    std::optional<bool> blink;
+    std::optional<bool> strike;
+    std::optional<bool> title;
+    std::optional<bool> mouse;
+};
+
+// Results of the bounded startup probes owned by a concrete backend. The
+// completed list contains stable probe names ("da1", "xtversion", "width",
+// "kitty-keyboard"). `cached` records that the same observations came from
+// the per-TERM cache instead of touching the terminal this session.
+struct ActiveProbeResults {
+    bool enabled = false;
+    bool cached = false;
+    std::vector<std::string> completed;
+    std::optional<bool> cursor_control;
+    std::optional<bool> emoji_wide;
+    std::optional<AmbiguousWidth> ambiguous_width;
+    std::optional<KeyboardProtocol> keyboard_protocol;
+    std::optional<bool> synchronized_output;
+    std::optional<bool> hyperlinks;
+    std::optional<std::string> terminal_program;
+};
+
 struct DiscoveryRequest {
     EnvHints env;
+    TerminfoHints terminfo;
+    ActiveProbeResults probes;
     Size size{80, 24};
     std::string backend_name = "headless";
     std::string backend_version = "1.0";
+    std::int64_t probe_timeout_ms = CapabilityProfile::kProbeTimeoutMs;
     // Explicit override (Table 5.1 lists it as a detection source); when set
     // it wins over every discovered layer for color.level.
     std::optional<ColorLevel> color_level_override;
 };
 
-// Layered profile selection (AVUI-BCK-007). Effective order in this
-// skeleton: conservative base -> bundled profile database (by TERM) ->
-// environment hints (COLORTERM / NO_COLOR / LANG / TERM_PROGRAM) ->
-// explicit override. terminfo and active probes are TODO(AVUI-BCK-007, M4).
-// An unknown terminal degrades to a functional profile; discovery never
-// fails or hangs.
+// Layered profile selection (AVUI-BCK-007): conservative base, bundled
+// profile constraints, terminfo/platform observations, environment hints,
+// bounded/cached active probes, and finally explicit overrides. The
+// discovery record is ordered as terminfo, env, profile-db, probe/cache,
+// override to mirror §5.1.3. An unknown terminal degrades to a functional
+// profile; discovery never performs I/O, fails, or hangs.
 CapabilityProfile discover_profile(const DiscoveryRequest& request);
 
 // The bundled terminal profile database (N-33): minimal overrides for known
