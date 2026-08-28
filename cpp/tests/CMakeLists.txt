@@ -4,6 +4,7 @@ add_executable(avui_tests
     test_geometry.cpp
     test_address.cpp
     config/test_config_source.cpp
+    config/test_config_conformance.cpp
     config/test_config_composition.cpp
     config/test_config_schema.cpp
     config/test_config_validation.cpp
@@ -108,6 +109,9 @@ target_compile_definitions(avui_tests
 # Shared generated declarative schema (AVUI-CFG-003/006).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_SCHEMA_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../schemas")
+# Shared declarative conformance corpora (AVUI-CFG-006).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_CONFIG_CONFORMANCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/config/conformance")
 # Transform grammar corpus (§7.6.3, AVUI-DAT-035/036; cross-language parity).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_TRANSFORM_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/transforms")

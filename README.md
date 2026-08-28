@@ -14,7 +14,7 @@ ratified decision log (`D-01..D-34`) and correction register (`C-01..C-12`) in
 | Path | Contents |
 |---|---|
 | `cpp/` | AVUI/C++17+ realization (`avui_core` library) |
-| `python/` | AVUI/Python 3.11+ realization (scaffolding for now) |
+| `python/` | AVUI/Python 3.11+ realization (declarative loader in progress) |
 | `docs/specs/` | Normative specification master set |
 | `docs/decisions/` | ADRs (process mandated by spec §1.2.3) |
 | `scripts/` | Build / test / configure helpers |
@@ -73,7 +73,9 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   typed merge/`!append`, explicit typed interpolation, the shared generated
   JSON Schema/profile/lint artifacts, registered widget config schemas, and
   the complete inert ten-stage C++ validation/construction-plan pipeline are
-  implemented; Python behavioral parity and the CLI remain.)*
+  implemented; Python now has matching safe source + structural validation
+  and a shared C++/Python diagnostic corpus, with composition and stages 6–10
+  still to port before the CLI is exposed.)*
 - **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group
   operations, config packages.
 - **M6 — Optional/deferred**: process isolation, MCP/AHP control plane,

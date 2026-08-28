@@ -1,0 +1,56 @@
+{
+  "schema": "avui.config-conformance/v1",
+  "stage": "1-5",
+  "cases": [
+    {
+      "name": "minimal-yaml",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\n",
+      "codes": []
+    },
+    {
+      "name": "minimal-json",
+      "source": "{\"schema\":\"avui.app/v1\",\"application\":{\"name\":\"Demo\",\"id\":\"com.example.demo\",\"profile\":\"core\"}}",
+      "codes": []
+    },
+    {
+      "name": "yaml-12-legacy-word-is-string",
+      "source": "schema: avui.app/v1\napplication: {name: yes, id: com.example.demo, profile: core}\n",
+      "codes": []
+    },
+    {
+      "name": "syntax",
+      "source": "schema: avui.app/v1\nbroken: [\n",
+      "codes": ["AVC-SYNTAX"]
+    },
+    {
+      "name": "missing-schema",
+      "source": "application: {name: Demo, id: com.example.demo, profile: core}\n",
+      "codes": ["AVC-SCHEMA-MISSING", "AVC-STRUCTURE-REQUIRED"]
+    },
+    {
+      "name": "wrong-schema",
+      "source": "schema: avui.app/v2\napplication: {name: Demo, id: com.example.demo, profile: core}\n",
+      "codes": ["AVC-SCHEMA-UNKNOWN", "AVC-STRUCTURE-ENUM"]
+    },
+    {
+      "name": "unknown-top-level",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nunexpected: true\n",
+      "codes": ["AVC-STRUCTURE-UNKNOWN"]
+    },
+    {
+      "name": "application-defects-accumulate",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: bad, profile: nowhere, profille: core}\n",
+      "codes": ["AVC-STRUCTURE-ENUM", "AVC-STRUCTURE-PATTERN", "AVC-STRUCTURE-UNKNOWN"]
+    },
+    {
+      "name": "extension-is-open",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nx-acme: {anything: [1, 2, 3]}\n",
+      "codes": []
+    },
+    {
+      "name": "duplicate-key",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\napplication: {}\n",
+      "codes": ["AVC-SYNTAX"]
+    }
+  ]
+}

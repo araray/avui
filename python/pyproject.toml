@@ -15,10 +15,17 @@ requires-python = ">=3.11"
 dependencies = [
     "confy @ file:../vendor/confy",
     "jsonschema>=4.20",
+    "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "types-jsonschema>=4.20",
+    "types-PyYAML>=6.0",
+]
 
 [tool.setuptools.packages.find]
 include = ["avui*"]

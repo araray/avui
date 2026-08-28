@@ -33,7 +33,9 @@ complete; M4d-1 registered built-in widget config-schema metadata and shared
 fragment validation are complete; M4d-2 deterministic off-terminal
 construction planning and post-build invariant validation (stage 10) are
 complete — the full C++ Table 8.8 pipeline is implemented; Python behavioral
-parity and the declarative CLI are next — **M4 ACTIVE**).
+parity has safe source/schema-version + structural stages and the first shared
+C++/Python diagnostic corpus; Python composition and stages 6–10 plus the
+declarative CLI are next — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -2047,6 +2049,47 @@ M3e-6 implementation decisions:
   validate`/`check` and canonical `config normalize` directly to the complete
   pipeline. Do not create a second parser or validator path.
 
+### M4e-1 — Python safe source + structural parity (COMPLETE, 845 C++ / 29 Python tests green; M4 ACTIVE)
+
+- `python/avui/config/source.py` is the first real AVUI/Python loader layer,
+  matching C++ Table 8.8 stages 1–2 rather than wrapping a permissive native
+  object loader (AVUI-CFG-003–006/027/028). It composes PyYAML syntax nodes
+  through a closed YAML 1.2 core resolver, then performs AVUI-owned conversion
+  into JSON-compatible data with byte/node/depth bounds, per-node RFC 6901
+  provenance, duplicate/non-scalar key rejection, recursive-alias rejection,
+  exact one-document handling, and a custom-tag set containing only sequence
+  `!append`. JSON uses the same front end; YAML 1.1 `yes`/`on` stay strings;
+  explicit bad core tags and non-finite/out-of-range numbers are errors.
+- Python now exposes the same immutable diagnostic shape as C++: stable code,
+  severity, message, file/line/column, object path, optional suggestion, and
+  import chain, plus content-vs-environment failure separation for CLI exit
+  codes. Exact `schema: avui.app/v1` checking never infers a version.
+- `python/avui/config/structure.py` validates stage 5 against the exact
+  packaged/generated Draft 2020-12 artifact. It maps JSON-Schema failures to
+  the C++ stable code families for type/required/enum/pattern/range/unknown/
+  unique/schema/limit, emits one unknown-key diagnostic with edit-distance
+  suggestion per key, preserves `x-` extensions, applies only
+  `settings.unknown_keys: warn`, and supports strict mode and bounded
+  accumulation. `validate_schema_fragment()` is shared for the later Python
+  registered-widget construction stage.
+- `tests/config/conformance/stages_1_5.json` is the first shared behavioral
+  corpus required by AVUI-CFG-006. Both a C++ GoogleTest and parametrized
+  Python tests load its ten YAML/JSON/syntax/schema/unknown/pattern/enum/
+  extension/duplicate cases and assert identical accept/reject diagnostic
+  code multisets. Extend this artifact as Python stages 3–10 land; do not
+  replace it with language-local fixtures.
+- Ten focused source tests and four structural tests cover parity details,
+  provenance, hostile tags/aliases, explicit tags, bounds, UTF-8/I-O policy,
+  diagnostics/suggestions/severity, and accumulation. PyYAML and its type
+  stubs are explicit dependencies; `config_schema.py` now satisfies strict
+  mypy instead of returning unchecked `Any`. Final gate: warning-free build,
+  845/845 C++ + 29/29 Python green, `ruff` clean, strict `mypy` clean for the
+  loader and tests, and `git diff --check` clean.
+- Next: port bounded local include composition/alias rewriting/typed merge and
+  interpolation (stages 3–4), then registry/reference/semantic/security/
+  construction stages 6–10. Only after the complete Python pipeline is green
+  should `avui validate`/`check` and canonical normalization be exposed.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2071,10 +2114,11 @@ M3e-6 implementation decisions:
   profile matrix and completes stages 6–7; M4c-1 publishes the lint catalog
   and completes stage 8; M4c-2 completes inert security/capability stage 9;
   M4d-1/2 complete registered widget schemas/defaults and inert construction-
-  plan/post-build stage 10. Next: Python validation parity, `avui` CLI
-  (`validate`/`check` and `config normalize` first, then inspect/explain-
-  layout/doctor, run/record/replay), and real backends (Python curses; C++
-  ANSI/VT; Windows tiered).
+  plan/post-build stage 10; M4e-1 completes Python stages 1–2 and 5 plus the
+  first shared diagnostic corpus. Next: Python composition/interpolation and
+  stages 6–10, then `avui` CLI (`validate`/`check` and `config normalize`
+  first, then inspect/explain-layout/doctor, run/record/replay), and real
+  backends (Python curses; C++ ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
