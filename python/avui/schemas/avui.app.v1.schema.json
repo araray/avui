@@ -1004,6 +1004,16 @@
         "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
       },
       "properties": {
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/widget"
+            }
+          ]
+        },
         "children": {
           "items": {
             "$ref": "#/$defs/widget"

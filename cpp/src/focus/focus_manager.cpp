@@ -25,6 +25,12 @@ void FocusManager::unwatch(const events::Node* node) {
     if (node == nullptr) {
         return;
     }
+    for (const ScopeState& scope : scopes_) {
+        if (scope.focused == node || scope.config.root == node ||
+            scope.config.default_target == node) {
+            return;
+        }
+    }
     const auto it = std::find(watched_.begin(), watched_.end(), node);
     if (it != watched_.end()) {
         watched_.erase(it);
@@ -47,6 +53,12 @@ void FocusManager::on_node_destroyed(const events::Node* node) {
     for (ScopeState& scope : scopes_) {
         if (scope.focused == node) {
             scope.focused = nullptr; // relocation runs on reevaluate()
+        }
+        if (scope.config.default_target == node) {
+            scope.config.default_target = nullptr;
+        }
+        if (scope.config.root == node) {
+            scope.config.root = nullptr;
         }
     }
 }
@@ -485,6 +497,8 @@ void FocusManager::push_scope(ScopeConfig config, std::string reason) {
     state.config = std::move(config);
     scopes_.push_back(state);
     ScopeState& scope = scopes_.back();
+    watch(scope.config.root);
+    watch(scope.config.default_target);
 
     if (scope.config.modal) {
         // Guard 1/4: modal entry (possibly nested) goes through TRAPPING and
@@ -522,12 +536,17 @@ void FocusManager::push_scope(ScopeConfig config, std::string reason) {
                               {{"scope", scope.config.id}, {"reason", reason}},
                               std::nullopt, EventPhase::Direct);
             deliver(empty, nullptr);
-            transition_to(TrapState::RESTORING, scope.config.id, "trap-empty");
+            const std::string empty_scope_id = scope.config.id;
+            const events::Node* empty_root = scope.config.root;
+            const events::Node* empty_default = scope.config.default_target;
+            transition_to(TrapState::RESTORING, empty_scope_id, "trap-empty");
             scopes_.pop_back();
+            unwatch(empty_default);
+            unwatch(empty_root);
             // A nested failure restores the enclosing modal's trap.
             transition_to(was_trapped ? TrapState::TRAPPED
                                       : TrapState::UNTRAPPED,
-                          scope.config.id, "trap-unwound");
+                          empty_scope_id, "trap-unwound");
             return;
         }
         change_focus(scope, nullptr, target, reason);
@@ -566,6 +585,8 @@ bool FocusManager::pop_scope(std::string reason) {
     scopes_.pop_back();
     outside_dismiss_handlers_.erase(popped.config.id);
     unwatch(popped.focused);
+    unwatch(popped.config.default_target);
+    unwatch(popped.config.root);
 
     if (popped.config.modal) {
         // Guard 5: TRAPPED → RESTORING on dismiss/complete/cancel.
@@ -577,8 +598,9 @@ bool FocusManager::pop_scope(std::string reason) {
         // Restore the remembered target when still eligible, else run the
         // AVUI-FOC-004 relocation inside the restored scope (guard 5).
         const events::Node* target = restored_scope.focused;
-        if (target != nullptr && restored_scope.config.root != nullptr &&
-            !eligible_in(*target, *restored_scope.config.root)) {
+        if (restored_scope.config.root != nullptr &&
+            (target == nullptr ||
+             !eligible_in(*target, *restored_scope.config.root))) {
             target = relocate(restored_scope, target);
         }
         change_focus(restored_scope, nullptr, target, reason);
@@ -614,9 +636,16 @@ void FocusManager::restore_scopes(SuspendedStack stack) {
     scopes_ = std::move(stack.scopes);
     trap_ = stack.trap;
     // Widgets may have been destroyed while the stack was suspended; their
-    // watcher registration is gone, so any unwatched focused pointer is
-    // stale — clear it before any dereference.
+    // watcher registration is gone, so every unwatched pointer is stale —
+    // clear it before any dereference.
     for (ScopeState& scope : scopes_) {
+        if (scope.config.root != nullptr && !watched(scope.config.root)) {
+            scope.config.root = nullptr;
+        }
+        if (scope.config.default_target != nullptr &&
+            !watched(scope.config.default_target)) {
+            scope.config.default_target = nullptr;
+        }
         if (scope.focused != nullptr && !watched(scope.focused)) {
             scope.focused = nullptr;
         }
@@ -625,8 +654,9 @@ void FocusManager::restore_scopes(SuspendedStack stack) {
     // changed eligibility while suspended.
     if (!scopes_.empty()) {
         ScopeState& scope = scopes_.back();
-        if (scope.focused != nullptr && scope.config.root != nullptr &&
-            !eligible_in(*scope.focused, *scope.config.root)) {
+        if (scope.config.root != nullptr &&
+            (scope.focused == nullptr ||
+             !eligible_in(*scope.focused, *scope.config.root))) {
             const events::Node* target = relocate(scope, scope.focused);
             change_focus(scope, nullptr, target, "scope-restored");
         }

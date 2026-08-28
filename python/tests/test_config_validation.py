@@ -54,6 +54,7 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert {
         "checkbox",
         "command-palette",
+        "dialog",
         "label",
         "menu",
         "radio-group",
@@ -71,6 +72,9 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert {
         "app.diagnostics_dump",
         "app.quit",
+        "dialog.accept",
+        "dialog.cancel",
+        "dialog.dismiss",
         "form.select_option",
         "form.toggle",
         "menu.invoke",
@@ -87,7 +91,7 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "stack",
     }
     assert "label" not in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 19
+    assert len(catalog.widget_config_schemas) == 20
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -117,6 +121,36 @@ views:
     )
     assert diagnostic_count(agent, "AVC-REGISTRY-PROFILE-DENIED") == 0
     assert diagnostic_count(agent, "AVC-REGISTRY-TYPE") == 0
+
+
+def test_dialog_is_agent_profiled_and_action_commands_are_referenced() -> None:
+    dashboard = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views: {main: {children: [{type: dialog, id: confirm, body: "Confirm?"}]}}
+"""
+    )
+    assert diagnostic_count(dashboard, "AVC-REGISTRY-PROFILE-DENIED") == 1
+
+    agent = reference_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+views:
+  main:
+    children:
+      - type: dialog
+        id: confirm
+        body: {type: label, id: prompt, text: "Confirm?"}
+        actions:
+          - {label: OK, command: command:missing, role: default}
+"""
+    )
+    assert diagnostic_count(agent, "AVC-REFERENCE-DANGLING") == 1
+    item = diagnostic(agent, "AVC-REFERENCE-DANGLING")
+    assert item is not None
+    assert item.object_path == "/views/main/children/0/actions/0/command"
 
     catalog = core_declarative_catalog()
     valid_menu = {

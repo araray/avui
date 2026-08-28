@@ -24,6 +24,7 @@
 #include <avui/widget/registry.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/builtins.hpp>
+#include <avui/widgets/dialog.hpp>
 
 namespace avui::config {
 namespace {
@@ -264,7 +265,11 @@ class DeclarativeRuntimeHost::Impl {
         command_graph_.reset();
         binding_graph_.reset();
         mounted_root_.reset();
+        if (owned_confirmations_ != nullptr) {
+            owned_confirmations_->detach();
+        }
         tree_.reset();
+        owned_confirmations_.reset();
         forest_.reset();
         model_graph_.reset();
         provider_graph_.reset();
@@ -457,7 +462,13 @@ class DeclarativeRuntimeHost::Impl {
         tree_config.scheduler = &app_.scheduler();
         tree_config.commands = &commands_;
         tree_config.router = &router_;
-        tree_config.confirmations = config_.confirmations;
+        if (config_.confirmations == nullptr) {
+            owned_confirmations_ =
+                std::make_unique<widgets::DialogConfirmationService>();
+            tree_config.confirmations = owned_confirmations_.get();
+        } else {
+            tree_config.confirmations = config_.confirmations;
+        }
         tree_config.text_validators = config_.text_validators;
         tree_config.clipboard = config_.clipboard;
         tree_config.item_renderers = config_.item_renderers;
@@ -476,6 +487,9 @@ class DeclarativeRuntimeHost::Impl {
             "avui://app/" + encode_segment(app_.app_id()) + "/view/" +
             encode_segment(selected_view_id_) + "/widget/";
         tree_ = std::make_unique<WidgetTree>(std::move(tree_config));
+        if (owned_confirmations_ != nullptr) {
+            owned_confirmations_->attach(*tree_);
+        }
 
         app_.add_lifecycle_observer([this](const LifecycleNotification& note) {
             publish_direct(emitter_.emit(
@@ -655,6 +669,7 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<ThemeFileWatcher> theme_watcher_;
     std::uint64_t initial_theme_fingerprint_ = 0;
     std::unique_ptr<layout::LayoutEngine> layout_engine_;
+    std::unique_ptr<widgets::DialogConfirmationService> owned_confirmations_;
     std::unique_ptr<WidgetTree> tree_;
     std::unique_ptr<RuntimeCommandGraph> command_graph_;
     std::unique_ptr<RuntimeSession> session_;

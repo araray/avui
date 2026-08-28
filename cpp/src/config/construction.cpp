@@ -811,6 +811,13 @@ build_app_construction_plan(SourceDocument document,
                     "slot:" + slot.key());
             }
         }
+        const auto body = widget.find("body");
+        if (type == "dialog" && body != widget.end() && body->is_object()) {
+            plan_widget(*body, child_path(path, "body"), view,
+                        id.empty() ? parent
+                                   : std::optional<std::string>{id},
+                        "slot:body");
+        }
     };
 
     const auto views = document.value.find("views");

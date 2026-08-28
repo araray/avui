@@ -185,6 +185,11 @@ void walk_widgets(const nlohmann::json& widget, const std::string& path,
                          visitor);
         }
     }
+    if (const auto body = widget.find("body");
+        body != widget.end() && body->is_object() &&
+        widget.value("type", "") == "dialog") {
+        walk_widgets(*body, child_path(path, "body"), visitor);
+    }
 }
 
 void for_each_widget(const nlohmann::json& document,
@@ -653,6 +658,9 @@ DeclarativeCatalog core_declarative_catalog() {
                                    transform_names.end());
     catalog.command_names = {"app.diagnostics_dump",
                              "app.quit",
+                             "dialog.accept",
+                             "dialog.cancel",
+                             "dialog.dismiss",
                              "form.select_option",
                              "form.toggle",
                              "list.cursor_edge",
@@ -1003,6 +1011,27 @@ SourceResult validate_app_references(SourceDocument document,
             command != widget.end()) {
             validate_reference(*command, child_path(path, "command"),
                                {"command"}, symbols, sink);
+        }
+        if (name == "dialog") {
+            const auto actions = widget.find("actions");
+            if (actions != widget.end() && actions->is_array()) {
+                for (std::size_t index = 0; index < actions->size(); ++index) {
+                    const nlohmann::json& action = (*actions)[index];
+                    if (!action.is_object()) {
+                        continue;
+                    }
+                    const auto command = action.find("command");
+                    if (command != action.end() && command->is_string() &&
+                        !command->get_ref<const std::string&>().empty()) {
+                        validate_reference(
+                            *command,
+                            child_path(index_path(child_path(path, "actions"),
+                                                  index),
+                                       "command"),
+                            {"command"}, symbols, sink);
+                    }
+                }
+            }
         }
         if (const auto theme = widget.find("theme"); theme != widget.end()) {
             validate_reference(*theme, child_path(path, "theme"), {"theme"},

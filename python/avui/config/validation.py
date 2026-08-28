@@ -194,6 +194,9 @@ def _walk_widget(value: Any, object_path: str) -> Iterator[tuple[dict[str, Any],
         slots_path = child_path(object_path, "slots")
         for name in sorted(slots):
             yield from _walk_widget(slots[name], child_path(slots_path, name))
+    body = widget.get("body")
+    if widget.get("type") == "dialog" and isinstance(body, dict):
+        yield from _walk_widget(body, child_path(object_path, "body"))
 
 
 def _widgets(document: Any) -> Iterator[tuple[dict[str, Any], str]]:
@@ -636,6 +639,23 @@ def validate_app_references(
                     symbols,
                     sink,
                 )
+        if type_name == "dialog":
+            actions = widget.get("actions")
+            if isinstance(actions, list):
+                for index, action_value in enumerate(actions):
+                    action = _mapping(action_value)
+                    command = action.get("command") if action is not None else None
+                    if isinstance(command, str) and command:
+                        _validate_reference(
+                            command,
+                            child_path(
+                                index_path(child_path(object_path, "actions"), index),
+                                "command",
+                            ),
+                            frozenset({"command"}),
+                            symbols,
+                            sink,
+                        )
         if (
             "children" in widget
             and type_name not in settings.catalog.child_container_types

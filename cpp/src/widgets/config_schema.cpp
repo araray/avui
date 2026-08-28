@@ -136,6 +136,34 @@ json button_schema() {
          {"disabled", bindable(boolean_rule(false))}});
 }
 
+json dialog_schema() {
+    json action = {
+        {"type", "object"},
+        {"properties",
+         {{"label", {{"type", "string"}, {"maxLength", 4096}}},
+          {"command", string_rule()},
+          {"args", defaulted({{"type", "object"}}, json::object())},
+          {"role",
+           enum_rule({"ordinary", "default", "cancel"}, "ordinary")},
+          {"variant",
+           enum_rule({"default", "primary", "danger"}, "default")}}},
+        {"additionalProperties", false},
+    };
+    return widget_schema(
+        "dialog",
+        {{"title", bindable(defaulted(string_rule(), ""))},
+         {"body", bindable(defaulted(
+                      {{"type", {"string", "object"}}}, ""))},
+         {"actions",
+          bindable(defaulted({{"type", "array"},
+                              {"items", std::move(action)},
+                              {"maxItems", 32}},
+                             json::array()))},
+         {"modal", bindable(boolean_rule(true))},
+         {"dismiss_policy",
+          bindable(enum_rule({"reject", "dismiss"}, "reject"))}});
+}
+
 json boolean_form_schema(std::string name) {
     return widget_schema(
         std::move(name),
@@ -393,6 +421,7 @@ const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
         {"checkbox", boolean_form_schema("checkbox")},
         {"command-palette",
          choice_surface_schema("command-palette", true, false)},
+        {"dialog", dialog_schema()},
         {"dock", dock_schema()},
         {"label", label_schema()},
         {"list-view", list_view_schema()},

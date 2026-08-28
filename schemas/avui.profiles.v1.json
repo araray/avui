@@ -33,6 +33,7 @@
         "allow": [
           "button",
           "command-palette",
+          "dialog",
           "dock",
           "label",
           "list-view",
@@ -266,6 +267,7 @@
           "button",
           "checkbox",
           "command-palette",
+          "dialog",
           "dock",
           "label",
           "list-view",

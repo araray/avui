@@ -202,10 +202,10 @@ class FocusManager : private events::Node::DestroyListener {
     Delivery delivery_;
     std::function<void(std::string)> diagnostic_;
 
-    // Dangling-focus protection (AVUI-FOC-004, D01:FOC-006/007): every node
-    // referenced by a ScopeState::focused pointer is watched for destruction.
-    // on_node_destroyed clears the pointer (never dereferences it); the next
-    // reevaluate() relocates from the null anchor.
+    // Dangling-scope protection (AVUI-FOC-004, D01:FOC-006/007): every node
+    // referenced as a scope root, default target, or focused target is
+    // watched for destruction. on_node_destroyed clears the pointer (never
+    // dereferences it); the next reevaluate/pop relocates from a null anchor.
     void watch(const events::Node* node);
     void unwatch(const events::Node* node);
     bool watched(const events::Node* node) const;

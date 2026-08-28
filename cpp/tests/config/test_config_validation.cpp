@@ -106,6 +106,7 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.widget_types.count("checkbox"));
     EXPECT_TRUE(catalog.widget_types.count("tree-view"));
     EXPECT_TRUE(catalog.widget_types.count("command-palette"));
+    EXPECT_TRUE(catalog.widget_types.count("dialog"));
     EXPECT_TRUE(catalog.widget_types.count("menu"));
     EXPECT_TRUE(catalog.widget_types.count("select"));
     EXPECT_TRUE(catalog.provider_types.count("command-stream"));
@@ -117,6 +118,7 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.command_names.count("form.toggle"));
     EXPECT_TRUE(catalog.command_names.count("tree.expand"));
     EXPECT_TRUE(catalog.command_names.count("palette.open"));
+    EXPECT_TRUE(catalog.command_names.count("dialog.accept"));
     EXPECT_TRUE(catalog.child_container_types.count("stack"));
     EXPECT_FALSE(catalog.child_container_types.count("label"));
     ASSERT_TRUE(catalog.widget_config_schemas.count("label"));
@@ -144,6 +146,33 @@ views:
 )YAML");
     EXPECT_EQ(diagnostic_count(agent, "AVC-REGISTRY-PROFILE-DENIED"), 0u);
     EXPECT_EQ(diagnostic_count(agent, "AVC-REGISTRY-TYPE"), 0u);
+}
+
+TEST(ConfigValidation, DialogUsesAgentProfileAndValidatesNestedActionCommands) {
+    const SourceResult dashboard = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views: {main: {children: [{type: dialog, id: confirm, body: "Confirm?"}]}}
+)YAML");
+    EXPECT_EQ(diagnostic_count(dashboard, "AVC-REGISTRY-PROFILE-DENIED"),
+              1u);
+
+    const SourceResult agent = reference_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+views:
+  main:
+    children:
+      - type: dialog
+        id: confirm
+        body: {type: label, id: prompt, text: "Confirm?"}
+        actions:
+          - {label: OK, command: "command:missing", role: default}
+)YAML");
+    EXPECT_EQ(diagnostic_count(agent, "AVC-REFERENCE-DANGLING"), 1u);
+    ASSERT_NE(diagnostic(agent, "AVC-REFERENCE-DANGLING"), nullptr);
+    EXPECT_EQ(diagnostic(agent, "AVC-REFERENCE-DANGLING")->object_path,
+              "/views/main/children/0/actions/0/command");
 }
 
 TEST(ConfigValidation, TreeViewUsesDashboardAndTrustedProfiles) {

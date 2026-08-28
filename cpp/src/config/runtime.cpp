@@ -10,6 +10,7 @@
 #include <avui/layout/units.hpp>
 #include <avui/widgets/choice_surfaces.hpp>
 #include <avui/widgets/containers.hpp>
+#include <avui/widgets/dialog.hpp>
 #include <avui/widgets/list_view.hpp>
 #include <avui/widgets/table.hpp>
 #include <avui/widgets/text_area.hpp>
@@ -445,6 +446,10 @@ void apply_special_config(Widget& widget, const json& config,
             fail(widget_id, child_path(object_path, "submenus"), error);
         }
         consumed.insert({"separators", "submenus"});
+    }
+    if (dynamic_cast<widgets::Dialog*>(&widget) != nullptr &&
+        config.contains("body") && config.at("body").is_object()) {
+        consumed.insert("body");
     }
 
     const auto reject_reference = [&](std::string_view member) {
@@ -1053,6 +1058,23 @@ RuntimeWidgetForest instantiate_widget_forest(
             if (widget_views.at(parent_id) != view_id) {
                 fail(id, object_path,
                      "parent '" + parent_id + "' belongs to a different view");
+            }
+            if (relation == "slot:body") {
+                auto* dialog = dynamic_cast<widgets::Dialog*>(parent_widget);
+                if (dialog == nullptr) {
+                    fail(id, object_path,
+                         "dialog body relation requires a Dialog parent");
+                }
+                try {
+                    dialog->set_body_widget(std::move(widget));
+                } catch (const std::exception& error) {
+                    fail(id, object_path,
+                         "cannot attach dialog body to parent '" + parent_id +
+                             "': " + error.what());
+                }
+                result.widgets_.emplace(id, raw);
+                widget_views.emplace(id, view_id);
+                continue;
             }
             if (relation.rfind("slot:", 0) == 0) {
                 fail(id, object_path,

@@ -301,6 +301,7 @@ def generated_schema() -> Json:
             "style": {"type": "object"},
             "constraints": {"type": "object"},
             "children": array(ref("widget")),
+            "body": {"anyOf": [string(), ref("widget")]},
             "slots": {
                 "type": "object",
                 "propertyNames": identifier,
@@ -512,8 +513,11 @@ def generated_profiles() -> Json:
     staged_form_widgets = ["checkbox", "radio-group", "toggle"]
     staged_dashboard_widgets = ["tree-view"]
     staged_selection_widgets = ["command-palette", "menu", "select"]
+    staged_dialog_widgets = ["dialog"]
     dashboard_widgets = sorted(baseline_widgets + staged_dashboard_widgets)
-    agent_widgets = sorted(dashboard_widgets + staged_selection_widgets)
+    agent_widgets = sorted(
+        dashboard_widgets + staged_selection_widgets + staged_dialog_widgets
+    )
     all_widgets = sorted(agent_widgets + staged_form_widgets)
     inert_providers = [
         "channel",

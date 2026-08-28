@@ -7,6 +7,7 @@
 #include <avui/config/runtime.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/containers.hpp>
+#include <avui/widgets/dialog.hpp>
 #include <avui/widgets/form_controls.hpp>
 #include <avui/widgets/label.hpp>
 #include <avui/widgets/progress_bar.hpp>
@@ -150,6 +151,46 @@ views:
     EXPECT_TRUE(radio->radio_options()[1].disabled);
     EXPECT_TRUE(toggle->checked());
     EXPECT_EQ(toggle->enablement(), Enablement::DISABLED);
+}
+
+TEST(ConfigRuntime, ConstructsDialogBodySubtreeThroughItsNamedRelation) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+views:
+  main:
+    children:
+      - type: stack
+        id: root
+        children:
+          - {type: button, id: launch, text: Launch}
+          - type: dialog
+            id: confirm
+            title: Confirm action
+            modal: true
+            dismiss_policy: dismiss
+            actions:
+              - {label: Cancel, role: cancel}
+              - {label: Continue, role: default, variant: primary}
+            body: {type: label, id: prompt, text: "Continue now?"}
+)");
+    WidgetRegistry registry = builtins();
+    RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
+
+    auto* dialog = dynamic_cast<widgets::Dialog*>(forest.find("confirm"));
+    auto* prompt = dynamic_cast<widgets::Label*>(forest.find("prompt"));
+    ASSERT_NE(dialog, nullptr);
+    ASSERT_NE(prompt, nullptr);
+    EXPECT_EQ(forest.widget_count(), 4u);
+    EXPECT_EQ(dialog->body_widget(), prompt);
+    EXPECT_EQ(prompt->parent_widget(), dialog);
+    EXPECT_EQ(dialog->title(), "Confirm action");
+    EXPECT_TRUE(dialog->modal());
+    EXPECT_EQ(dialog->dismiss_policy(), "dismiss");
+    ASSERT_EQ(dialog->action_specs().size(), 2u);
+    EXPECT_EQ(dialog->action_specs()[1].role,
+              widgets::DialogActionRole::Default);
+    EXPECT_EQ(prompt->text_property().get(), "Continue now?");
 }
 
 TEST(ConfigRuntime, AppliesExplicitHighlightTableAndScrollAdapters) {

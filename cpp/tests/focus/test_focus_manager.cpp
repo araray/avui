@@ -323,6 +323,22 @@ TEST_F(ModalFixture, NestedModalStacksAndUnwindsInReverse) {
     EXPECT_EQ(fm.focused()->id(), "a");
 }
 
+TEST_F(FocusFixture, DestroyedScopeDefaultRelocatesWhenModalRestores) {
+    ScopeConfig view{"main", root.get(), &w("a")};
+    fm.push_scope(view);
+    ASSERT_EQ(fm.focused()->id(), "a");
+
+    auto modal = std::make_unique<MockWidget>("modal", "Dialog");
+    modal->add_child(std::make_unique<MockWidget>("ok", "Button", true));
+    fm.push_scope(ScopeConfig{"modal", modal.get(), nullptr, true});
+    ASSERT_EQ(fm.focused()->id(), "ok");
+
+    root->remove_child("a");
+    EXPECT_TRUE(fm.pop_scope("restore-after-destroy"));
+    ASSERT_NE(fm.focused(), nullptr);
+    EXPECT_EQ(fm.focused()->id(), "c");
+}
+
 TEST_F(ModalFixture, EmptyModalFailsToRestoringWithDiagnostic) {
     auto empty_dialog = std::make_unique<MockWidget>("empty", "Dialog");
     // No focusable content and the root itself is not focusable (guard 2).
@@ -406,6 +422,33 @@ TEST_F(FocusFixture, SuspendRestoreScopeStack) {
     fm.restore_scopes(std::move(suspended));
     EXPECT_EQ(fm.scope_depth(), 1u);
     EXPECT_EQ(fm.focused()->id(), "b"); // history survived the view switch
+}
+
+TEST_F(FocusFixture, SuspendRestoreDropsDestroyedTargetsAndRelocates) {
+    ScopeConfig scope{"main", root.get(), &w("a")};
+    fm.push_scope(scope);
+    ASSERT_EQ(fm.focused()->id(), "a");
+
+    auto suspended = fm.suspend_scopes();
+    root->remove_child("a");
+    fm.restore_scopes(std::move(suspended));
+
+    ASSERT_NE(fm.active_scope(), nullptr);
+    EXPECT_EQ(fm.active_scope()->default_target, nullptr);
+    ASSERT_NE(fm.focused(), nullptr);
+    EXPECT_EQ(fm.focused()->id(), "c");
+}
+
+TEST_F(FocusFixture, SuspendRestoreDropsDestroyedScopeRoot) {
+    push_view_scope();
+    auto suspended = fm.suspend_scopes();
+    root.reset();
+
+    fm.restore_scopes(std::move(suspended));
+
+    ASSERT_NE(fm.active_scope(), nullptr);
+    EXPECT_EQ(fm.active_scope()->root, nullptr);
+    EXPECT_EQ(fm.focused(), nullptr);
 }
 
 // --- AVUI-FOC-006: oscillation bounded by the dispatch depth limit ---

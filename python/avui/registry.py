@@ -45,6 +45,7 @@ _WIDGETS = (
         focusable=True,
         config_schema=_SCHEMAS["command-palette"],
     ),
+    WidgetRegistration("dialog", config_schema=_SCHEMAS["dialog"]),
     WidgetRegistration("dock", child_container=True, config_schema=_SCHEMAS["dock"]),
     WidgetRegistration("label", config_schema=_SCHEMAS["label"]),
     WidgetRegistration(
@@ -124,6 +125,9 @@ _COMMANDS = tuple(
     for name in (
         "app.diagnostics_dump",
         "app.quit",
+        "dialog.accept",
+        "dialog.cancel",
+        "dialog.dismiss",
         "form.select_option",
         "form.toggle",
         "list.cursor_edge",

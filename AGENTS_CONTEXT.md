@@ -128,6 +128,12 @@ overlay, focus-trap, and command infrastructure, including bounded nested menu
 composition, predicate-only command enablement, converged keyboard/pointer/
 outside-dismiss interaction, accessibility, and C++/Python declarative/runtime
 parity (AVUI-WID-024/036; **M5 ACTIVE**).
+M5b-4 completes Dialog as a real owner-bound modal/modeless overlay with
+bounded text or widget bodies, command-backed action roles, focus trapping and
+safe restoration, resize/body-scroll behavior, accessibility, and C++/Python
+declarative/runtime parity. It also supplies the default concrete Button
+confirmation service through the same Dialog path (AVUI-WID-014/025; **M5
+ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -4087,6 +4093,67 @@ M3e-6 implementation decisions:
   and changed-core terminal-dependency scans are clean. The isolated sanitizer
   and cross-compiler temporary directories were removed after verification.
 
+### M5b-4 — Dialog and concrete Button confirmation (COMPLETE, AVUI-WID-014/025; 1022 C++ / 177 Python tests green; M5 ACTIVE)
+
+- Added the backend-neutral `Dialog` built-in as a hidden mounted owner of a
+  real overlay root. It supports bounded sanitized title/text content or one
+  widget-body subtree, an ordered 32-action maximum, ordinary/default/cancel
+  roles, default/primary/danger variants, command arguments, modal/modeless
+  operation, and reject/dismiss outside-press policy. Action configuration is
+  atomic, permits at most one default and cancel action, and rejects recursive
+  dialog command references.
+- Opening, keyboard Enter/Escape, Tab/Shift-Tab wrap, pointer actions, outside
+  presses, and semantic `dialog.accept`/`cancel`/`dismiss` commands converge on
+  the shared command, Router, overlay, and FocusManager machinery. Commands
+  that are unknown, disabled, cancelled, or failed leave the dialog open with
+  a bounded diagnostic. `dialog.opened` and `dialog.closed` are registered
+  events with action-role, command, correlation, and close-reason metadata.
+- Modal dimming, focus trapping, focus restoration, and dependent-overlay
+  teardown are owner-bound. Modeless dialogs use the same scoped surface
+  without dimming. Resize always re-centers and re-clamps the panel; constrained
+  layouts keep the action row visible and scroll/clip only the body. Widget
+  bodies reparent into the clipped overlay viewport while open and return to
+  the owner on close without lifecycle re-entry. Queue saturation hides the
+  surface immediately, diagnoses the rejected deferred removal, and recovers
+  on the next open or owner teardown.
+- Accessibility/inspection projects the dialog name, modal/inert semantics,
+  body/action geometry, outside policy, action role/variant/enablement, and
+  scroll state without declaring persistence. Destroy-safe callback guards
+  prevent a close observer that tears down its owner from producing a later
+  owner dereference.
+- Added `DialogConfirmationService` as the concrete default implementation of
+  Button's existing confirmation boundary. It presents a bounded FIFO of modal
+  Dialog confirmations, resolves cancel/default actions through the same path,
+  allows only one pending request per owner, and cancels safely on Button or
+  tree teardown. `DeclarativeRuntimeHost` installs and owns this service unless
+  an embedding explicitly injects a different one, preserving that extension
+  seam while making declarative `confirm` functional by default.
+- The FocusManager now watches scope roots and declared defaults as well as the
+  focused node. Modal restoration relocates when any remembered target was
+  destroyed, and suspended stacks clear destroyed focused/default/root pointers
+  before they can be dereferenced; focused regressions cover both child-target
+  and whole-root destruction during suspension (AVUI-FOC-004/005).
+- The typed built-in registry now has 20 factories. Dialog schema, nested-body
+  construction, action command-reference validation, runtime body attachment,
+  focusability, command/event catalogs, and generated profile artifacts have
+  C++/Python parity. `dialog` is admitted by `agent-repl` and `trusted`; the
+  baseline, restricted, dashboard, and embedded-minimal profiles remain
+  unchanged.
+- Final verification is warning-clean: 1022/1022 C++ and 177/177 Python tests
+  pass, including all 1066 individual CTest registrations; Ruff and strict
+  package mypy pass; 17 focused Dialog/focus/config tests pass five consecutive
+  ASan + UBSan runs with leak detection; all nine affected production
+  translation units compile as C++17 with the MinGW-w64 POSIX-thread toolchain;
+  generated-schema drift, diff, placeholder, and changed-core terminal-
+  dependency scans are clean. The isolated sanitizer and cross-compiler
+  temporary artifacts were removed after verification.
+- Next: audit and implement the smallest complete remaining first-release
+  widget slice. StatusBar/NotificationCenter (AVUI-WID-027) is the leading
+  candidate because it can reuse the overlay, scheduler, presentation-state,
+  and Dialog foundations; keep Canvas/custom-widget error-boundary,
+  persistence, and conformance claims gated where files 13/14 are still
+  absent rather than inventing those contracts.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4170,11 +4237,12 @@ M3e-6 implementation decisions:
   completes TreeView, its indexed model substrate, and declarative runtime
   integration (AVUI-WID-022/028…031); M5b-3 completes Select/Menu/
   CommandPalette and optional bounded submenus over the shared overlay/focus/
-  command infrastructure (AVUI-WID-024/036). Next: Dialog over that now-
-  proven owned-overlay and modal-focus path (AVUI-WID-025), then status/
-  notification surfaces and Canvas/custom widgets; export/snapshot, filtered-
-  inspector control, migration fixtures, tag telemetry, config packages/
-  lockfile, and Python VT/Windows backends remain.
+  command infrastructure (AVUI-WID-024/036); M5b-4 completes Dialog, safe
+  modal restoration, and the concrete default Button-confirmation path
+  (AVUI-WID-014/025). Next: StatusBar/NotificationCenter (AVUI-WID-027), then
+  the locally implementable Canvas/custom-widget substrate; export/snapshot,
+  filtered-inspector control, migration fixtures, tag telemetry, config
+  packages/lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).
 

@@ -713,6 +713,15 @@ def build_app_construction_plan(
                     widget_id or parent,
                     f"slot:{name}",
                 )
+        body = widget.get("body")
+        if type_name == "dialog" and isinstance(body, dict):
+            plan_widget(
+                body,
+                child_path(object_path, "body"),
+                view_name,
+                widget_id or parent,
+                "slot:body",
+            )
 
     root = _mapping(document.value)
     views = _mapping(root.get("views")) if root is not None else None

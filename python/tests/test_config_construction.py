@@ -108,6 +108,37 @@ def test_widget_schemas_publish_binding_access_metadata() -> None:
     assert "x-avui-binding" not in schemas["label"]["properties"]["id"]
 
 
+def test_dialog_body_is_planned_as_a_recursive_named_relation() -> None:
+    result = construct(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+views:
+  main:
+    children:
+      - type: stack
+        id: root
+        children:
+          - {type: button, id: launch, text: Launch}
+          - type: dialog
+            id: confirm
+            title: Confirm
+            actions:
+              - {label: Cancel, role: cancel}
+              - {label: Continue, role: default, variant: primary}
+            body: {type: label, id: prompt, text: "Continue now?"}
+"""
+    )
+    assert result.ok
+    dialog = planned_widget(result, "confirm")
+    prompt = planned_widget(result, "prompt")
+    assert dialog["parent"] == "root"
+    assert prompt["parent"] == "confirm"
+    assert prompt["relation"] == "slot:body"
+    assert prompt["object_path"] == "/views/main/children/0/children/1/body"
+    assert dialog["config"]["dismiss_policy"] == "reject"
+
+
 def test_widget_schemas_reject_typos_enums_and_ranges() -> None:
     result = construct(
         """

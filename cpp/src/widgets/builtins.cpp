@@ -6,6 +6,7 @@
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/choice_surfaces.hpp>
 #include <avui/widgets/containers.hpp>
+#include <avui/widgets/dialog.hpp>
 #include <avui/widgets/form_controls.hpp>
 #include <avui/widgets/label.hpp>
 #include <avui/widgets/list_view.hpp>
@@ -46,8 +47,9 @@ WidgetRegistration registration(std::string name, std::string type_name) {
 
 const std::vector<std::string>& builtin_widget_names() {
     static const std::vector<std::string> names = {
-        "button",          "checkbox",     "command-palette", "dock",
-        "label",           "list-view",    "menu",            "overlay",
+        "button",          "checkbox",     "command-palette", "dialog",
+        "dock",            "label",        "list-view",       "menu",
+        "overlay",
         "progress-bar",    "radio-group",  "scroll-view",     "select",
         "stack",           "table",        "text-area",       "text-input",
         "text-view",       "toggle",       "tree-view",
@@ -71,6 +73,7 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
         registration<Checkbox>("checkbox", "Checkbox"));
     registrations.push_back(registration<CommandPalette>(
         "command-palette", "CommandPalette"));
+    registrations.push_back(registration<Dialog>("dialog", "Dialog"));
     registrations.push_back(registration<Dock>("dock", "Dock"));
     registrations.push_back(registration<Label>("label", "Label"));
     registrations.push_back(registration<ListView>("list-view", "ListView"));

@@ -135,6 +135,36 @@ def _radio_group_schema() -> dict[str, Any]:
     )
 
 
+def _dialog_schema() -> dict[str, Any]:
+    action = {
+        "type": "object",
+        "properties": {
+            "label": {"type": "string", "maxLength": 4096},
+            "command": _string(),
+            "args": _defaulted({"type": "object"}, {}),
+            "role": _enum(["ordinary", "default", "cancel"], "ordinary"),
+            "variant": _enum(["default", "primary", "danger"], "default"),
+        },
+        "additionalProperties": False,
+    }
+    return _widget_schema(
+        "dialog",
+        {
+            "title": _bindable(_defaulted(_string(), "")),
+            "body": _bindable(
+                _defaulted({"type": ["string", "object"]}, "")
+            ),
+            "actions": _bindable(
+                _defaulted(
+                    {"type": "array", "items": action, "maxItems": 32}, []
+                )
+            ),
+            "modal": _bindable(_boolean(True)),
+            "dismiss_policy": _bindable(_enum(["reject", "dismiss"], "reject")),
+        },
+    )
+
+
 def _choice_surface_schema(
     name: str, *, filtering: bool, menu: bool
 ) -> dict[str, Any]:
@@ -216,6 +246,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
         "command-palette": _choice_surface_schema(
             "command-palette", filtering=True, menu=False
         ),
+        "dialog": _dialog_schema(),
         "text-input": _widget_schema(
             "text-input",
             {
