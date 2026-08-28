@@ -64,7 +64,9 @@ fallback and typed VT-to-legacy selection; M4i-4 completes scenario-scoped
 ConPTY hosting with bounded VT I/O, resize, and owned child-tree teardown —
 the C++ Windows tiering of AVUI-BCK-009 is complete; M4j-1 adds the native
 and Python-bridged render-once/plain-text runner path, selected automatically
-for `TERM=dumb`, completing AVUI-BCK-010 (**M4 ACTIVE**).
+for `TERM=dumb`, completing AVUI-BCK-010; M4j-2 exposes the settled layout
+derivation through non-executing, provenance-rich text/JSON `explain-layout`
+output with bounded selector filtering (**M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3295,6 +3297,51 @@ M3e-6 implementation decisions:
   depend on the undrafted owning files 10/13; Python direct Windows/VT remains
   staged under AVUI-BCK-014.
 
+### M4j-2 — Non-executing layout explanation (COMPLETE, 962 C++ / 170 Python tests green; M4 ACTIVE)
+
+- The stable Python CLI now exposes `avui explain-layout <config>` with
+  `--widget SELECTOR` and `--format text|json`, and bridges to a native runner
+  mode that executes the same complete ten-stage load, validation, security,
+  and construction pipeline as `run`. It evaluates declarations under the
+  document's selected profile while forcing the tooling non-execution posture:
+  providers are constructed inert but never activated, so command, network,
+  plugin, and control-plane declarations cannot execute (AVUI-CFG-025/028,
+  AVUI-CLI-001/002).
+- `FramePipeline` now owns and exposes the `LayoutRecorder` for the final
+  settled pass, clears stale data on non-layout and too-small paths, and avoids
+  duplicate records during oscillation fallback. `LayoutEngine` records the
+  root as well as descendants, so every laid-out widget has its requested
+  constraints, measured result, arranged rectangle, overflow decision/cause,
+  and source provenance available through the ordinary runtime path
+  (AVUI-LAY-010).
+- Explanation uses a deterministic 80x24 `HeadlessBackend`, mounts the selected
+  real view through `DeclarativeRuntimeHost`, commits its first frame, captures
+  the final layout pass, then performs ordinary ordered shutdown. The stable
+  JSON shape is `avui.layout-explanation/v1`; its derivation nodes carry the
+  five AVUI-CFG-030 fields plus widget identity/type, selection state, and
+  children. Source objects contain file/line/column and the complete structured
+  import chain. The human pipe table serializes those same five field objects
+  compactly, and acceptance coverage proves exact field equivalence.
+- `--widget` compiles through the shared bounded style-selector implementation.
+  Matching descendants retain their ancestor path, while matching ancestors
+  retain their subtree; invalid selectors are usage failures (exit 2) and a
+  valid selector with no laid-out match is a content failure (exit 1). No
+  escape sequences are emitted in either format.
+- Acceptance coverage uses an imported trusted document containing a hostile
+  command provider and proves that neither JSON, text, filtered, nor error
+  paths create its sentinel file. It also pins include provenance, deterministic
+  geometry, root/container derivation causes, text/JSON equivalence, selector
+  behavior, full-pipeline invalid-document rejection, and the CLI exit-code
+  split. Verification is warning-clean: 962/962 C++ and 170/170 Python tests
+  pass; Ruff, strict mypy, native clang-format/diff checks, a C++17 MinGW-w64
+  runner compile, and the core terminal-dependency scan all pass.
+- Next practical M4 slice: audit and implement the read-only `avui doctor`
+  report from the already typed capability, backend, path-permission, and
+  security seams (AVUI-CLI-007/011), without inventing the undrafted file-14
+  security-matrix details. `config migrate`, `reload`, and record/replay remain
+  gated on their undrafted owning files; Python curses/VT remains required for
+  the Python core path.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3348,9 +3395,10 @@ M3e-6 implementation decisions:
   M4i-3 completes the semantic legacy Console API fallback and typed tier
   selection; M4i-4 completes bounded ConPTY sessions only for AVUI-hosted
   children; M4j-1 completes the `TERM=dumb` and explicit render-once/plain-text
-  runner path. Next: `explain-layout`, using the inspection substrate already
-  required and implemented by AVUI-LAY-010; doctor and the file-10/13-owned
-  record/replay, migrate, and reload surfaces remain open
+  runner path; M4j-2 exposes the final settled layout derivation through
+  non-executing, equivalent text/JSON `explain-layout` output. Next: audit and
+  implement the read-only `doctor` surface from already specified seams; the
+  file-10/13-owned record/replay, migrate, and reload surfaces remain open
   (Python curses remains required for the Python core path).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.

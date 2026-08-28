@@ -1,6 +1,6 @@
 // Layout inspection record tests (§5.4.6, AVUI-LAY-010): per-widget
 // constraint -> measurement -> arrangement chains as deterministic JSON,
-// sufficient for the future `explain-layout` CLI without re-running layout.
+// sufficient for the `explain-layout` CLI without re-running layout.
 #include <gtest/gtest.h>
 
 #include <string>
@@ -54,16 +54,22 @@ TEST(LayoutInspect, RecordsChainCompleteness) {
     const LayoutResult r = f.run(engine, 1);
     ASSERT_TRUE(r.settled);
 
-    // Records cover the arranged children at both levels (the final settle
-    // pass), in arrangement order.
+    // Records cover the root and arranged children at both levels (the final
+    // settle pass), in document/preorder arrangement order.
     std::vector<std::string> ids;
     for (const LayoutRecord& rec : f.recorder.records()) {
         ids.push_back(rec.node_id);
     }
-    EXPECT_EQ(ids, (std::vector<std::string>{"header", "body", "rail",
-                                             "main"}));
+    EXPECT_EQ(ids, (std::vector<std::string>{"root", "header", "body",
+                                             "rail", "main"}));
 
-    const LayoutRecord& header = f.recorder.records()[0];
+    const LayoutRecord& root = f.recorder.records()[0];
+    EXPECT_EQ(root.arranged_by, "root");
+    EXPECT_TRUE(root.requested_unit.is_null());
+    EXPECT_EQ(root.constraint, (Size{40, 12}));
+    EXPECT_EQ(root.arranged, (Rect{0, 0, 40, 12}));
+
+    const LayoutRecord& header = f.recorder.records()[1];
     // The full derivation chain (AVUI-LAY-010): requested constraint,
     // measured result, arranged rect, clipping, overflow, cause.
     EXPECT_EQ(header.arranged_by, "stack:vertical");
@@ -80,16 +86,16 @@ TEST(LayoutInspect, RecordsChainCompleteness) {
     EXPECT_GT(header.pass, 0u);
     EXPECT_TRUE(header.source_location.empty());
 
-    const LayoutRecord& body = f.recorder.records()[1];
+    const LayoutRecord& body = f.recorder.records()[2];
     EXPECT_EQ(body.requested_unit, nlohmann::json("*")); // 1fr canonical
     EXPECT_EQ(body.arranged, (Rect{0, 2, 40, 10}));
 
     // Nested records carry their own container's derivation.
-    const LayoutRecord& rail = f.recorder.records()[2];
+    const LayoutRecord& rail = f.recorder.records()[3];
     EXPECT_EQ(rail.arranged_by, "dock");
     EXPECT_EQ(rail.arranged, (Rect{0, 2, 6, 10}));
     EXPECT_EQ(rail.source_location, "app.avui:14:5");
-    const LayoutRecord& main = f.recorder.records()[3];
+    const LayoutRecord& main = f.recorder.records()[4];
     EXPECT_EQ(main.arranged, (Rect{6, 2, 34, 10}));
 }
 
@@ -107,10 +113,9 @@ TEST(LayoutInspect, JsonIsDeterministicAndSchemaComplete) {
     EXPECT_EQ(first, second);
 
     const nlohmann::json j = f.recorder.to_json(1, 2);
-    ASSERT_EQ(j.at("records").size(), 4u);
+    ASSERT_EQ(j.at("records").size(), 5u);
     for (const auto& rec : j.at("records")) {
-        // The `explain-layout` schema fields (AVUI-LAY-010; provisional
-        // shape pending file 07).
+        // The recorder fields consumed by `explain-layout` (AVUI-LAY-010).
         for (const char* key :
              {"node", "arranged_by", "requested_unit", "constraint",
               "measured", "arranged", "content", "box", "too_small",
@@ -123,10 +128,10 @@ TEST(LayoutInspect, JsonIsDeterministicAndSchemaComplete) {
     }
     // The overlay/absolute-style null: rail/main have requested units only
     // if configured; the dock records null without configured extents.
-    EXPECT_TRUE(j.at("records").at(2).at("requested_unit").is_null());
+    EXPECT_TRUE(j.at("records").at(3).at("requested_unit").is_null());
     // Source location is null when absent, the string when present.
     EXPECT_TRUE(j.at("records").at(0).at("source_location").is_null());
-    EXPECT_EQ(j.at("records").at(2).at("source_location"), "app.avui:14:5");
+    EXPECT_EQ(j.at("records").at(3).at("source_location"), "app.avui:14:5");
 }
 
 TEST(LayoutInspect, RecordsReflectTheFinalSettlePass) {

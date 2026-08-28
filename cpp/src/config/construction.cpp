@@ -226,9 +226,16 @@ nlohmann::json materialize_defaults(const nlohmann::json& value,
 nlohmann::json source_json(const SourceDocument& document,
                            const std::string& path) {
     const SourceLocation source = document.location_for(path);
+    nlohmann::json import_chain = nlohmann::json::array();
+    for (const SourceLocation& site : document.import_chain_for(path)) {
+        import_chain.push_back({{"file", site.file},
+                                {"line", site.line},
+                                {"column", site.column}});
+    }
     return {{"file", source.file},
             {"line", source.line},
-            {"column", source.column}};
+            {"column", source.column},
+            {"import_chain", std::move(import_chain)}};
 }
 
 struct GraphDependency {

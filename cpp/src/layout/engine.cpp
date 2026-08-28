@@ -71,6 +71,36 @@ void collect_collapsed(LayoutNode& n, std::vector<std::string>& out) {
     }
 }
 
+// The root has no arranging parent, but it is still a laid-out widget and
+// therefore owns a complete derivation record (AVUI-LAY-010).
+void record_root(LayoutContext& ctx, LayoutNode& root, Size constraint,
+                 Rect frame) {
+    if (ctx.recorder == nullptr) {
+        return;
+    }
+    LayoutRecord record;
+    record.node_id = std::string(root.id());
+    record.arranged_by = "root";
+    record.constraint = constraint;
+    record.measured = root.measured_size();
+    record.arranged = frame;
+    record.box = root.box_model();
+    const BoxRects box = resolve_box(frame, record.box);
+    record.content = box.content;
+    record.too_small = box.collapsed;
+    record.overflow =
+        resolve_overflow(root.overflow_policy(Axis::Horizontal),
+                         root.overflow_policy(Axis::Vertical),
+                         root.measured_size(), box.content.size,
+                         root.ellipsis_placement(), ctx.reduced_motion);
+    record.clipped = record.overflow.clipped_x || record.overflow.clipped_y;
+    record.cause = ctx.cause;
+    record.source_location = std::string(root.source_location());
+    record.epoch = ctx.epoch;
+    record.pass = ctx.pass;
+    ctx.recorder->record(std::move(record));
+}
+
 } // namespace
 
 LayoutResult LayoutEngine::run(LayoutContext& ctx, LayoutNode& root,
@@ -98,7 +128,9 @@ LayoutResult LayoutEngine::run(LayoutContext& ctx, LayoutNode& root,
             ctx.recorder->clear();
         }
         root.measure(ctx, viewport);
-        root.arrange(ctx, Rect{Point{0, 0}, viewport});
+        const Rect root_frame{Point{0, 0}, viewport};
+        record_root(ctx, root, viewport, root_frame);
+        root.arrange(ctx, root_frame);
         Snapshot snap;
         snapshot_into(root, snap);
         if (!passes.empty() && same_geometry(snap, passes.back())) {

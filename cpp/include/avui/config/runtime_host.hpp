@@ -71,6 +71,11 @@ struct RuntimeHostConfig {
     std::optional<std::uint32_t> target_fps;
     RuntimeSessionConfig session;
 
+    // Tooling such as explain-layout mounts and renders the validated graph
+    // but must never execute a declared provider (AVUI-CFG-025/028). Bindings
+    // and inert model/widget construction remain available for layout.
+    bool activate_providers = true;
+
     // A supplied registry must outlive the host. Null creates and owns the
     // complete core widget registry.
     const WidgetRegistry* widget_registry = nullptr;

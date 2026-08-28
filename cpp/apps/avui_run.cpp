@@ -14,6 +14,7 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -23,13 +24,24 @@
 #include <avui/config/schema.hpp>
 #include <avui/config/validation.hpp>
 #include <avui/render/pipeline.hpp>
+#include <avui/style/selector.hpp>
+#include <avui/widget/widget.hpp>
+#include <avui/widget/widget_tree.hpp>
 
 namespace {
 
 using avui::ColorLevel;
 using avui::config::TrustStance;
 
+enum class RunnerMode { Run, ExplainLayout };
+enum class OutputFormat { Text, Json };
+
 class UsageError : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
+
+class ContentError : public std::runtime_error {
 public:
   using std::runtime_error::runtime_error;
 };
@@ -41,6 +53,9 @@ struct Options {
   std::optional<TrustStance> trust;
   std::optional<std::uint32_t> fps;
   std::optional<ColorLevel> colors;
+  std::optional<OutputFormat> format;
+  std::optional<std::string> widget_selector;
+  RunnerMode mode = RunnerMode::Run;
   bool no_shell = false;
   bool strict = false;
   bool ascii = false;
@@ -55,7 +70,9 @@ void print_usage(std::ostream &stream) {
             "[--strict]\n"
             "                [--fps N] [--ascii] "
             "[--colors {auto,truecolor,256,16,8,mono}]\n"
-            "                [--render-once]\n";
+            "                [--render-once]\n"
+            "       avui-run CONFIG --explain-layout "
+            "[--widget SELECTOR] [--format {text,json}]\n";
 }
 
 std::string take_value(int &index, int argc, char **argv,
@@ -114,6 +131,16 @@ std::optional<ColorLevel> parse_colors(std::string_view value) {
     return ColorLevel::Mono;
   }
   throw UsageError("--colors must be auto, truecolor, 256, 16, 8, or mono");
+}
+
+OutputFormat parse_format(std::string_view value) {
+  if (value == "text") {
+    return OutputFormat::Text;
+  }
+  if (value == "json") {
+    return OutputFormat::Json;
+  }
+  throw UsageError("--format must be text or json");
 }
 
 std::uint32_t parse_fps(std::string_view spelling) {
@@ -185,6 +212,14 @@ Options parse_options(int argc, char **argv) {
       } else if (name == "--render-once") {
         require_boolean_option(name, attached);
         options.render_once = true;
+      } else if (name == "--explain-layout") {
+        require_boolean_option(name, attached);
+        options.mode = RunnerMode::ExplainLayout;
+      } else if (name == "--format") {
+        options.format =
+            parse_format(take_value(index, argc, argv, name, attached));
+      } else if (name == "--widget") {
+        options.widget_selector = take_value(index, argc, argv, name, attached);
       } else {
         throw UsageError("unknown option '" + name + "'");
       }
@@ -197,6 +232,17 @@ Options parse_options(int argc, char **argv) {
   }
   if (!options.help && options.config.empty()) {
     throw UsageError("CONFIG path is required");
+  }
+  if (options.mode == RunnerMode::Run &&
+      (options.format.has_value() || options.widget_selector.has_value())) {
+    throw UsageError("--format and --widget require --explain-layout");
+  }
+  if (options.mode == RunnerMode::ExplainLayout &&
+      (options.render_once || options.fps.has_value() || options.ascii ||
+       options.colors.has_value() || options.profile.has_value() ||
+       options.trust.has_value() || options.no_shell || options.strict ||
+       !options.arguments.empty())) {
+    throw UsageError("--explain-layout accepts only --widget and --format");
   }
   return options;
 }
@@ -256,14 +302,211 @@ void write_set(std::ostream &stream, const std::set<std::string> &values) {
   }
 }
 
-int run(const Options &options) {
-  const bool explicit_trust = options.trust.has_value();
-  const TrustStance trust = options.trust.value_or(TrustStance::Restricted);
-  const std::optional<std::string> effective_profile =
-      explicit_trust ? options.profile
-                     : std::optional<std::string>("restricted");
+using WidgetSources = std::map<std::string, nlohmann::json>;
+using LayoutRecords = std::map<std::string, const avui::layout::LayoutRecord *>;
 
-  if (!explicit_trust && options.profile.has_value() &&
+WidgetSources
+planned_widget_sources(const avui::config::ConstructionPlan &plan) {
+  WidgetSources sources;
+  const auto widgets = plan.value.find("widgets");
+  if (widgets == plan.value.end() || !widgets->is_array()) {
+    return sources;
+  }
+  for (const auto &widget : *widgets) {
+    if (!widget.is_object()) {
+      continue;
+    }
+    const auto id = widget.find("id");
+    const auto source = widget.find("source");
+    if (id != widget.end() && id->is_string() && source != widget.end() &&
+        source->is_object()) {
+      sources[id->get<std::string>()] = *source;
+    }
+  }
+  return sources;
+}
+
+LayoutRecords
+index_layout_records(const avui::layout::LayoutRecorder &recorder) {
+  LayoutRecords records;
+  for (const avui::layout::LayoutRecord &record : recorder.records()) {
+    records[record.node_id] = &record;
+  }
+  return records;
+}
+
+std::optional<nlohmann::json>
+layout_derivation(const avui::Widget &widget, const LayoutRecords &records,
+                  const WidgetSources &sources,
+                  const std::set<std::string> &selected, bool filter_active,
+                  bool selected_ancestor = false) {
+  const std::string id(widget.id());
+  const bool matched = !filter_active || selected.count(id) != 0;
+  const bool include_descendants = selected_ancestor || matched;
+
+  nlohmann::json children = nlohmann::json::array();
+  for (std::size_t index = 0; index < widget.child_count(); ++index) {
+    const avui::Widget *child = widget.child_widget(index);
+    if (child == nullptr) {
+      continue;
+    }
+    auto derivation = layout_derivation(*child, records, sources, selected,
+                                        filter_active, include_descendants);
+    if (derivation.has_value()) {
+      children.push_back(std::move(*derivation));
+    }
+  }
+
+  const auto record = records.find(id);
+  if (record == records.end() ||
+      (filter_active && !matched && !selected_ancestor && children.empty())) {
+    return std::nullopt;
+  }
+
+  const nlohmann::json raw = avui::layout::to_json(*record->second);
+  const auto source = sources.find(id);
+  return nlohmann::json{{"id", id},
+                        {"type", std::string(widget.type_name())},
+                        {"selected", filter_active && selected.count(id) != 0},
+                        {"requested",
+                         {{"arranged_by", raw.at("arranged_by")},
+                          {"unit", raw.at("requested_unit")},
+                          {"constraint", raw.at("constraint")}}},
+                        {"measured", raw.at("measured")},
+                        {"arranged", raw.at("arranged")},
+                        {"overflow",
+                         {{"decision", raw.at("overflow")},
+                          {"content", raw.at("content")},
+                          {"clipped", raw.at("clipped")},
+                          {"too_small", raw.at("too_small")}}},
+                        {"source", source == sources.end()
+                                       ? nlohmann::json(nullptr)
+                                       : source->second},
+                        {"children", std::move(children)}};
+}
+
+std::set<std::string> select_widgets(const std::optional<std::string> &selector,
+                                     avui::WidgetTree &tree) {
+  std::set<std::string> selected;
+  if (!selector.has_value()) {
+    return selected;
+  }
+  const avui::tags::TypeRegistry *types =
+      tree.tag_index() != nullptr ? &tree.tag_index()->types() : nullptr;
+  avui::style::SelectorResult compiled =
+      avui::style::compile_selector(*selector, types);
+  if (!compiled.ok()) {
+    const std::string detail = compiled.diagnostics.empty()
+                                   ? "invalid selector"
+                                   : compiled.diagnostics.front().message;
+    throw UsageError("invalid --widget selector: " + detail);
+  }
+  for (avui::Widget *widget : tree.preorder()) {
+    if (widget != nullptr && compiled.selector->matches(*widget)) {
+      selected.emplace(widget->id());
+    }
+  }
+  return selected;
+}
+
+nlohmann::json build_layout_report(const Options &options,
+                                   avui::config::DeclarativeRuntimeHost &host,
+                                   const WidgetSources &sources) {
+  const auto &metrics = host.pipeline().last_metrics();
+  if (!metrics.has_value() || !metrics->commit_succeeded) {
+    throw std::runtime_error("layout explanation has no committed frame");
+  }
+  const LayoutRecords records =
+      index_layout_records(host.pipeline().layout_recorder());
+  const bool filter_active = options.widget_selector.has_value();
+  const std::set<std::string> selected =
+      select_widgets(options.widget_selector, host.tree());
+  if (filter_active && selected.empty()) {
+    throw ContentError("widget selector matched no widgets");
+  }
+
+  nlohmann::json roots = nlohmann::json::array();
+  for (const auto &root : host.tree().roots()) {
+    if (root == nullptr) {
+      continue;
+    }
+    auto derivation =
+        layout_derivation(*root, records, sources, selected, filter_active);
+    if (derivation.has_value()) {
+      roots.push_back(std::move(*derivation));
+    }
+  }
+  if (roots.empty()) {
+    throw ContentError("layout explanation contains no laid-out widgets");
+  }
+
+  const avui::Size viewport = host.pipeline().viewport();
+  return nlohmann::json{
+      {"schema", "avui.layout-explanation/v1"},
+      {"config", options.config.string()},
+      {"view", host.selected_view_id()},
+      {"viewport", {{"width", viewport.width}, {"height", viewport.height}}},
+      {"epoch", metrics->epoch},
+      {"pass", metrics->layout_passes},
+      {"settled", !metrics->layout_oscillated},
+      {"selector", options.widget_selector.has_value()
+                       ? nlohmann::json(*options.widget_selector)
+                       : nlohmann::json(nullptr)},
+      {"roots", std::move(roots)}};
+}
+
+void write_layout_rows(const nlohmann::json &node, std::size_t depth) {
+  std::cout << std::string(depth * 2, ' ') << node.at("id").get<std::string>()
+            << " (" << node.at("type").get<std::string>() << ") | "
+            << node.at("requested").dump() << " | "
+            << node.at("measured").dump() << " | " << node.at("arranged").dump()
+            << " | " << node.at("overflow").dump() << " | "
+            << node.at("source").dump() << '\n';
+  for (const auto &child : node.at("children")) {
+    write_layout_rows(child, depth + 1);
+  }
+}
+
+void write_layout_report(const nlohmann::json &report, OutputFormat format) {
+  if (format == OutputFormat::Json) {
+    std::cout << report.dump(2) << '\n';
+    return;
+  }
+  const auto &viewport = report.at("viewport");
+  std::cout << "layout: " << report.at("config").get<std::string>() << '\n'
+            << "view: " << report.at("view").get<std::string>()
+            << "  viewport: " << viewport.at("width") << 'x'
+            << viewport.at("height") << "  epoch: " << report.at("epoch")
+            << "  pass: " << report.at("pass") << "  settled: "
+            << (report.at("settled").get<bool>() ? "yes" : "no") << '\n'
+            << "widget | requested | measured | arranged | overflow | source\n";
+  for (const auto &root : report.at("roots")) {
+    write_layout_rows(root, 0);
+  }
+}
+
+void shutdown_host(avui::config::DeclarativeRuntimeHost &host,
+                   std::string reason) {
+  if (host.request_shutdown(std::move(reason)) == avui::PostResult::Rejected) {
+    throw std::runtime_error("tooling shutdown request was rejected");
+  }
+  while (host.application().state() == avui::AppState::RUNNING) {
+    (void)host.run_cycle();
+  }
+}
+
+int run(const Options &options) {
+  const bool explain_layout = options.mode == RunnerMode::ExplainLayout;
+  const bool explicit_trust = options.trust.has_value();
+  const TrustStance trust = options.trust.value_or(
+      explain_layout ? TrustStance::InspectOnly : TrustStance::Restricted);
+  const std::optional<std::string> effective_profile =
+      explain_layout
+          ? options.profile
+          : (explicit_trust ? options.profile
+                            : std::optional<std::string>("restricted"));
+
+  if (!explain_layout && !explicit_trust && options.profile.has_value() &&
       *options.profile != "restricted") {
     std::cerr << "avui: --profile '" << *options.profile
               << "' requires explicit --trust; using restricted\n";
@@ -310,7 +553,7 @@ int run(const Options &options) {
   write_set(std::cerr, classification.required_capabilities);
   std::cerr << '\n';
 
-  if (trust == TrustStance::InspectOnly) {
+  if (!explain_layout && trust == TrustStance::InspectOnly) {
     std::cerr << "avui: inspect-only trust validates metadata but does not "
                  "permit execution\n";
     return 1;
@@ -322,11 +565,17 @@ int run(const Options &options) {
       environment.term == std::optional<std::string>("dumb");
   // AVUI-BCK-010: a dumb terminal never enters interactive acquisition; the
   // explicit spelling makes the same validated headless path useful to pipes.
-  const bool render_once = options.render_once || dumb_terminal;
+  const bool render_once =
+      !explain_layout && (options.render_once || dumb_terminal);
+
+  const WidgetSources sources =
+      explain_layout ? planned_widget_sources(*result.plan) : WidgetSources{};
 
   std::unique_ptr<avui::backend::Backend> backend;
   avui::backend::HeadlessBackend *plain_backend = nullptr;
-  if (render_once) {
+  if (explain_layout) {
+    backend = std::make_unique<avui::backend::HeadlessBackend>();
+  } else if (render_once) {
     avui::backend::HeadlessBackend::Config plain_config;
     avui::backend::DiscoveryRequest discovery;
     discovery.env = environment;
@@ -350,6 +599,7 @@ int run(const Options &options) {
   avui::SystemClock clock;
   avui::config::RuntimeHostConfig host_config;
   host_config.target_fps = options.fps;
+  host_config.activate_providers = !explain_layout;
   if (options.ascii) {
     avui::style::Theme theme;
     theme.name = "avui-cli-ascii";
@@ -368,18 +618,21 @@ int run(const Options &options) {
   }
 
   try {
-    if (render_once) {
+    if (explain_layout) {
+      host->start();
+      const nlohmann::json report =
+          build_layout_report(options, *host, sources);
+      shutdown_host(*host, "layout explanation captured");
+      write_layout_report(report, options.format.value_or(OutputFormat::Text));
+      if (!std::cout) {
+        throw std::runtime_error("layout explanation output write failed");
+      }
+    } else if (render_once) {
       std::cerr << "avui: " << (dumb_terminal ? "TERM=dumb; " : "")
                 << "using render-once/plain-text mode\n";
       host->start();
       const std::string frame = plain_backend->plain_text();
-      if (host->request_shutdown("render-once frame committed") ==
-          avui::PostResult::Rejected) {
-        throw std::runtime_error("render-once shutdown request was rejected");
-      }
-      while (host->application().state() == avui::AppState::RUNNING) {
-        (void)host->run_cycle();
-      }
+      shutdown_host(*host, "render-once frame committed");
       std::cout << frame << '\n';
       if (!std::cout) {
         throw std::runtime_error("plain-text output write failed");
@@ -387,6 +640,11 @@ int run(const Options &options) {
     } else {
       host->run();
     }
+  } catch (const UsageError &) {
+    throw;
+  } catch (const ContentError &error) {
+    std::cerr << "avui: layout explanation failed: " << error.what() << '\n';
+    return 1;
   } catch (const std::exception &error) {
     std::cerr << "avui: runtime environment failure: " << error.what() << '\n';
     return 2;

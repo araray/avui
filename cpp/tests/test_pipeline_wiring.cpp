@@ -179,6 +179,8 @@ TEST_F(WiringFixture, StyleAndLayoutFlowEndToEnd) {
     ASSERT_TRUE(metrics.has_value());
     EXPECT_TRUE(metrics->commit_succeeded);
     EXPECT_GE(metrics->layout_passes, 1u);
+    ASSERT_FALSE(pipeline.layout_recorder().records().empty());
+    EXPECT_EQ(pipeline.layout_recorder().records().front().node_id, "root");
     EXPECT_FALSE(metrics->layout_oscillated);
 
     // Layout arranged the stack children: one row each, top to bottom

@@ -474,6 +474,48 @@ def test_run_delegates_to_native_runner_with_stable_flags(
     ]
 
 
+def test_explain_layout_delegates_with_stable_tooling_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "app.yaml"
+    write_config(config, minimal_source())
+    native = tmp_path / "avui-run"
+    calls: list[list[str]] = []
+
+    monkeypatch.setattr(cli, "_native_runner", lambda: native)
+
+    def invoke(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
+        assert check is False
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 6)
+
+    monkeypatch.setattr(cli.subprocess, "run", invoke)
+    assert (
+        main(
+            [
+                "explain-layout",
+                str(config),
+                "--widget",
+                "Label",
+                "--format",
+                "json",
+            ]
+        )
+        == 6
+    )
+    assert calls == [
+        [
+            str(native),
+            str(config),
+            "--explain-layout",
+            "--widget",
+            "Label",
+            "--format",
+            "json",
+        ]
+    ]
+
+
 def test_run_omits_implicit_trust_and_reports_missing_runner(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -601,6 +643,143 @@ def test_native_runner_renders_plain_text_explicitly_and_for_term_dumb(
     assert "\x1b" not in automatic.stdout
     assert automatic.stdout.isascii()
     assert "TERM=dumb; using render-once/plain-text mode" in automatic.stderr
+
+
+def test_native_explain_layout_is_structured_filtered_and_non_executing(
+    tmp_path: Path,
+) -> None:
+    runner = ROOT / "build" / "cpp" / "avui-run"
+    if not runner.is_file():
+        pytest.skip("native declarative runner was not built")
+
+    marker = tmp_path / "provider-must-not-run"
+    component = tmp_path / "component.yaml"
+    write_config(
+        component,
+        "schema: avui.app/v1\n"
+        "application: {name: Component, id: com.example.component, profile: trusted}\n"
+        f'providers: {{job: {{type: command, argv: [/usr/bin/touch, "{marker}"]}}}}\n'
+        "views:\n"
+        "  main:\n"
+        "    children:\n"
+        "      - type: stack\n"
+        "        id: root\n"
+        "        children:\n"
+        "          - {type: label, id: greeting, text: Hello layout}\n",
+    )
+    config = tmp_path / "app.yaml"
+    write_config(
+        config,
+        "schema: avui.app/v1\n"
+        "application: {name: Demo, id: com.example.demo, profile: trusted}\n"
+        "imports: [{from: component.yaml, as: ui}]\n",
+    )
+
+    explained = subprocess.run(
+        [runner, config, "--explain-layout", "--format", "json"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert explained.returncode == 0
+    assert not marker.exists()
+    assert "\x1b" not in explained.stdout
+    report = json.loads(explained.stdout)
+    assert report["schema"] == "avui.layout-explanation/v1"
+    assert report["view"] == "ui/main"
+    assert report["viewport"] == {"width": 80, "height": 24}
+    assert report["settled"] is True
+    root = report["roots"][0]
+    assert root["id"] == "ui/root"
+    assert root["requested"]["arranged_by"] == "root"
+    assert root["source"]["file"] == str(component)
+    assert root["source"]["import_chain"][0]["file"] == str(config)
+    assert {"requested", "measured", "arranged", "overflow", "source"} <= set(root)
+    greeting = root["children"][0]
+    assert greeting["id"] == "ui/greeting"
+    assert greeting["requested"]["arranged_by"] == "stack:vertical"
+
+    human = subprocess.run(
+        [runner, config, "--explain-layout"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert human.returncode == 0
+    assert "widget | requested | measured | arranged | overflow | source" in (
+        human.stdout
+    )
+    for field in ("requested", "measured", "arranged", "overflow", "source"):
+        compact = json.dumps(
+            root[field], ensure_ascii=False, separators=(",", ":"), sort_keys=True
+        )
+        assert compact in human.stdout
+    assert not marker.exists()
+
+    filtered = subprocess.run(
+        [
+            runner,
+            config,
+            "--explain-layout",
+            "--format",
+            "json",
+            "--widget",
+            "Label",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert filtered.returncode == 0
+    filtered_root = json.loads(filtered.stdout)["roots"][0]
+    assert [child["id"] for child in filtered_root["children"]] == ["ui/greeting"]
+    assert filtered_root["children"][0]["selected"] is True
+
+    missing = subprocess.run(
+        [runner, config, "--explain-layout", "--widget", "#missing"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert missing.returncode == 1
+    assert "widget selector matched no widgets" in missing.stderr
+    assert not marker.exists()
+
+    malformed = subprocess.run(
+        [runner, config, "--explain-layout", "--widget", "???"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert malformed.returncode == 2
+    assert malformed.stdout == ""
+    assert "invalid --widget selector" in malformed.stderr
+    assert not marker.exists()
+
+    invalid = tmp_path / "invalid.yaml"
+    write_config(
+        invalid,
+        "schema: avui.app/v1\n"
+        "application: {name: Invalid, id: com.example.invalid, profile: nowhere}\n",
+    )
+    rejected = subprocess.run(
+        [runner, invalid, "--explain-layout", "--format", "json"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert rejected.returncode == 1
+    assert rejected.stdout == ""
+    assert "AVC-REGISTRY-PROFILE" in rejected.stderr
+
+    unavailable = subprocess.run(
+        [runner, tmp_path / "missing.yaml", "--explain-layout"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert unavailable.returncode == 2
+    assert unavailable.stdout == ""
 
 
 def test_normalize_expands_imports_and_materializes_defaults(

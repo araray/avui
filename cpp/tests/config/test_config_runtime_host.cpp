@@ -136,6 +136,31 @@ TEST(ConfigRuntimeHost, DeclarativeKeymapCanRequestOrderlyShutdown) {
     EXPECT_TRUE(backend.shutdown_called());
 }
 
+TEST(ConfigRuntimeHost, ToolingModeLaysOutWithoutStartingProviders) {
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    RuntimeHostConfig config;
+    config.activate_providers = false;
+    DeclarativeRuntimeHost host(complete_plan(), backend, clock,
+                                std::move(config));
+
+    host.start();
+
+    EXPECT_EQ(host.application().state(), AppState::RUNNING);
+    EXPECT_FALSE(host.providers().started());
+    EXPECT_EQ(host.pipeline().frames_committed(), 1u);
+    ASSERT_EQ(host.pipeline().layout_recorder().records().size(), 4u);
+    EXPECT_EQ(host.pipeline().layout_recorder().records().front().node_id,
+              "root");
+    EXPECT_NE(backend.plain_text().find("Ready"), std::string::npos);
+
+    EXPECT_NE(host.request_shutdown("tooling layout captured"),
+              PostResult::Rejected);
+    (void)host.run_cycle();
+    EXPECT_EQ(host.application().state(), AppState::TERMINATED);
+    EXPECT_TRUE(backend.shutdown_called());
+}
+
 TEST(ConfigRuntimeHost, InjectedChannelHubIsSharedWithWidgetEventRouting) {
     const ConstructionPlan plan = plan_from(R"yaml(
 schema: avui.app/v1

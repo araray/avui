@@ -93,6 +93,7 @@ views:
     assert status["parent"] == "root"
     assert status["object_path"] == "/views/main/children/0/children/0"
     assert status["source"]["file"] == "construction-test.yaml"
+    assert status["source"]["import_chain"] == []
 
     detached = first.plan.to_json()
     detached["provider_order"].append("mutated")

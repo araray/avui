@@ -428,7 +428,9 @@ class DeclarativeRuntimeHost::Impl {
                     };
                 command_graph_ = instantiate_command_graph(
                     plan_, std::move(command_services));
-                provider_graph_->start();
+                if (config_.activate_providers) {
+                    provider_graph_->start();
+                }
                 drain_initialization("provider and binding initialization");
             });
         hooks_[3] = app_.set_step_hook(

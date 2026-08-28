@@ -26,6 +26,7 @@
 #include <vector>
 
 #include <avui/backend/backend.hpp>
+#include <avui/layout/inspect.hpp>
 #include <avui/render/canvas.hpp>
 #include <avui/render/damage.hpp>
 #include <avui/render/diff.hpp>
@@ -232,6 +233,12 @@ class FramePipeline {
     const std::optional<FrameMetrics>& last_metrics() const {
         return last_metrics_;
     }
+    // Final settle-pass derivations for the most recent frame. The recorder
+    // is wired by the pipeline itself so tooling never re-runs layout with a
+    // second, potentially divergent path (AVUI-LAY-010).
+    const layout::LayoutRecorder& layout_recorder() const {
+        return layout_recorder_;
+    }
     std::uint64_t epoch() const { return epoch_; }
     std::uint64_t frames_committed() const { return frames_committed_; }
     std::size_t overlay_count() const;
@@ -276,6 +283,7 @@ class FramePipeline {
     style::StyleEngine* style_engine_ = nullptr;
     layout::LayoutNode* layout_root_ = nullptr;
     layout::LayoutEngine* layout_engine_ = nullptr;
+    layout::LayoutRecorder layout_recorder_;
     bool layout_ran_once_ = false;
 
     std::optional<Canvas> committed_;  // diff base; advances only on a

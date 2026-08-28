@@ -283,6 +283,7 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     bool layout_too_small = false;
     if (!too_small && layout_engine_ != nullptr && layout_root_ != nullptr) {
         layout::LayoutContext ctx;
+        ctx.recorder = &layout_recorder_;
         ctx.epoch = epoch_;
         ctx.cause = !layout_ran_once_ ? layout::InvalidationCause::Initial
                     : size_changed    ? layout::InvalidationCause::Resize
@@ -295,6 +296,9 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
         metrics.layout_oscillated = result.oscillated;
         if (result.oscillated) {
             // Present the deterministic fallback geometry (AVUI-LAY-009).
+            // Keep the recorder as the engine's final bounded settle pass;
+            // fallback arrangement must not append duplicate derivations.
+            ctx.recorder = nullptr;
             apply_fallback_geometry(*layout_root_, ctx, result.geometry);
         }
         layout_too_small = result.too_small;
@@ -308,6 +312,10 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
                     Rect{0, 0, viewport_.width, viewport_.height});
             }
         }
+    } else {
+        // A too-small or legacy frame has no current layout derivation; do
+        // not expose stale records from a preceding ordinary frame.
+        layout_recorder_.clear();
     }
     metrics.stages.measure_ms = timer.elapsed_ms() - measure_start;
     const std::int64_t arrange_start = timer.elapsed_ms();

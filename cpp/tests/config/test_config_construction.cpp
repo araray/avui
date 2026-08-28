@@ -167,6 +167,7 @@ views:
     EXPECT_EQ(status->at("parent"), "root");
     EXPECT_EQ(status->at("object_path"), "/views/main/children/0/children/0");
     EXPECT_EQ(status->at("source").at("file"), "construction-test.yaml");
+    EXPECT_TRUE(status->at("source").at("import_chain").empty());
 }
 
 TEST(ConfigConstruction, WidgetSchemasPublishBindingAccessMetadata) {

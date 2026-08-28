@@ -208,8 +208,12 @@ def _materialize_defaults(value: Any, schema: Mapping[str, Any]) -> Any:
     return result
 
 
-def _source_json(document: SourceDocument, object_path: str) -> dict[str, str | int]:
-    return document.location_for(object_path).to_json()
+def _source_json(document: SourceDocument, object_path: str) -> dict[str, Any]:
+    source: dict[str, Any] = document.location_for(object_path).to_json()
+    source["import_chain"] = [
+        location.to_json() for location in document.import_chain_for(object_path)
+    ]
+    return source
 
 
 @dataclass(frozen=True, slots=True)
