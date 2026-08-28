@@ -164,6 +164,12 @@ class PropertyBase {
     bool config_eligible() const noexcept { return config_eligible_; }
     virtual bool assign_config(const nlohmann::json& value) = 0;
     virtual nlohmann::json value_json() const = 0;
+    // Type-erased observation for declarative two-way bindings. The callback
+    // re-reads value_json(), so it cannot retain a reference to a temporary
+    // typed value.
+    virtual std::uint64_t
+    add_erased_observer(std::function<void()> observer) = 0;
+    virtual bool remove_erased_observer(std::uint64_t id) = 0;
 
   protected:
     PropertyBase(PropertyCoordinator* host, std::string name,
@@ -359,6 +365,18 @@ class Property final : public PropertyBase {
     }
 
     nlohmann::json value_json() const override { return value_; }
+
+    std::uint64_t
+    add_erased_observer(std::function<void()> observer) override {
+        return add_observer(
+            [observer = std::move(observer)](const T&, const T&) {
+                observer();
+            });
+    }
+
+    bool remove_erased_observer(std::uint64_t id) override {
+        return remove_observer(id);
+    }
 
     // Assign through validation/normalization and change detection. Returns
     // false when the normalized value equals the current one (no observer

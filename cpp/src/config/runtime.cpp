@@ -732,6 +732,16 @@ const RuntimeView* RuntimeWidgetForest::find_view(std::string_view id) const {
     return found == views_.end() ? nullptr : &*found;
 }
 
+std::vector<std::string> RuntimeWidgetForest::widget_ids() const {
+    std::vector<std::string> ids;
+    ids.reserve(widgets_.size());
+    for (const auto& [id, widget] : widgets_) {
+        (void)widget;
+        ids.push_back(id);
+    }
+    return ids;
+}
+
 RuntimeWidgetForest instantiate_widget_forest(
     const ConstructionPlan& plan, const WidgetRegistry& registry,
     RuntimeWidgetServices services) {

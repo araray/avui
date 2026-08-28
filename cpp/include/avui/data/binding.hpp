@@ -199,6 +199,11 @@ struct PropertyAdapter {
     std::function<void(std::uint64_t)> unobserve;
 };
 
+// Builds an adapter from the declarative PropertyBase seam. Its effective
+// binding type is derived from the property's JSON projection; assignment
+// still runs through the property's typed normalization/validation.
+PropertyAdapter make_property_adapter(PropertyBase& property);
+
 // Builds an adapter over a reactive Property<T>: assignments run through
 // Property<T>::set (validation + change detection + invalidation marking
 // included).
@@ -367,6 +372,10 @@ class Binding {
     void detach();
     // Re-evaluates the freshness presentation now (provider sources).
     void refresh_freshness();
+    // Enqueue the source's current value once after a declarative graph has
+    // been assembled. Constructors remain subscription-only so embeddings
+    // can choose when initial propagation joins the runtime queue.
+    void synchronize();
 
   private:
     friend class BindingEngine;

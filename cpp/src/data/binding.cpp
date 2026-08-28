@@ -402,6 +402,33 @@ bool json_to_bool(const nlohmann::json& j, bool& out) {
 
 nlohmann::json identity_to_json(const nlohmann::json& v) { return v; }
 
+PropertyAdapter make_property_adapter(PropertyBase& property) {
+    PropertyAdapter adapter;
+    const nlohmann::json initial = property.value_json();
+    adapter.type = json_type_name(initial);
+    if (adapter.type == "null") {
+        adapter.type = "any";
+    }
+    adapter.assign = [&property](const nlohmann::json& value,
+                                 std::string& error) {
+        try {
+            property.assign_config(value);
+            return true;
+        } catch (const std::exception& failure) {
+            error = failure.what();
+            return false;
+        }
+    };
+    adapter.current = [&property] { return property.value_json(); };
+    adapter.observe = [&property](std::function<void()> observer) {
+        return property.add_erased_observer(std::move(observer));
+    };
+    adapter.unobserve = [&property](std::uint64_t id) {
+        property.remove_erased_observer(id);
+    };
+    return adapter;
+}
+
 // --- WidgetBindingRegistry ---
 
 void WidgetBindingRegistry::register_widget(std::string id, Widget* widget) {
@@ -777,6 +804,20 @@ void Binding::detach() {
         resolved_.source_adapter->unobserve(source_widget_observer_);
         source_widget_observer_ = 0;
     }
+}
+
+void Binding::synchronize() {
+    if (!enabled_ || decl_.direction == BindingDirection::OneWayToSource) {
+        return;
+    }
+    if (resolved_.source.kind == BindingRef::Kind::Model) {
+        on_model_change();
+    } else if (resolved_.source.kind == BindingRef::Kind::Widget &&
+               resolved_.source_adapter != nullptr) {
+        push_value(resolved_.source_adapter->current(), 0);
+    }
+    // Providers are normally started after declarative graph construction.
+    // Their first good Sample flows through the existing subscription path.
 }
 
 // --- source events ---

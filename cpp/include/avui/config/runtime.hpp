@@ -58,6 +58,7 @@ class RuntimeWidgetForest {
     Widget* find(std::string_view id) const;
     RuntimeView* find_view(std::string_view id);
     const RuntimeView* find_view(std::string_view id) const;
+    std::vector<std::string> widget_ids() const;
     std::size_t widget_count() const noexcept { return widgets_.size(); }
 
   private:

@@ -2768,6 +2768,38 @@ M3e-6 implementation decisions:
   stream widget-model shorthands, then assemble and mount a selected view into
   the existing `WidgetTree` + `RuntimeSession` host.
 
+### M4h-4 — Declarative reactive binding graph (COMPLETE, 914 C++ / 164 Python tests green; M4 ACTIVE)
+
+- Added `config::instantiate_binding_graph`, which registers every live widget
+  in a forest, exposes all config-eligible reactive properties through a typed
+  adapter, and constructs the plan's explicit Schema 7.2 bindings in exact
+  deterministic `binding_order`. The order must be unique and total over the
+  declaration array; failures carry the binding ID and declaration/order JSON
+  path through `BindingConstructionError`.
+- `PropertyBase` now supports type-erased observer registration/removal, so the
+  generic adapter preserves each `Property<T>`'s existing normalization,
+  validation, equality, invalidation, and observer semantics without a
+  concrete-widget switch. This makes declarative one-way-to-source and two-way
+  bindings use the same safe reactive path as bindings assembled directly in
+  C++.
+- Runtime graph construction remains terminal-inert. After every binding has
+  resolved and subscribed, it explicitly queues one current-value delivery for
+  model and widget forward sources; provider sources continue to receive their
+  first value through normal provider startup. This keeps the general Binding
+  constructor subscription-only while ensuring a declarative view does not
+  wait indefinitely for a model mutation before showing initial state.
+- Graph member order is deliberate: `BindingEngine` detaches every model/widget
+  observer before the widget adapter registry is destroyed. Models and the
+  widget forest remain caller-owned and must outlive the graph.
+- Four tests cover queued initial projection plus later model changes, generic
+  two-way property observation/write-back, safe graph teardown, and corrupted
+  binding-order coverage. Final gate: 914/914 C++ + 164/164 Python green;
+  warning-enabled build, core terminal-dependency scan, and `git diff --check`
+  are clean.
+- Next: expose the schema's write-only container/Table fields (and Table's
+  string/object filter shape) as live binding adapters, then instantiate
+  providers/commands and assemble the selected mounted run host.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2805,9 +2837,10 @@ M3e-6 implementation decisions:
   completes the backend-neutral single-writer runtime session and real PTY
   runner path; M4h-1 adds the typed declarative property-assignment seam.
   M4h-2 turns validated plans into strict owned widget forests; M4h-3 builds
-  every core model kind and injects collection models into ListView/Table.
-  Next: declarative binding/provider graph and mounted `run` host plus C++
-  Windows tiering;
+  every core model kind and injects collection models into ListView/Table;
+  M4h-4 constructs the explicit reactive binding graph with initial model/
+  widget synchronization. Next: remaining write-only binding adapters,
+  provider/command graph, mounted `run` host, and C++ Windows tiering;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).
