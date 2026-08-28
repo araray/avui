@@ -23,7 +23,8 @@ composed-root hit testing complete — **M3 COMPLETE**; M4a-1 safe bounded YAML
 1.2/JSON source parsing, provenance, closed tags, and exact schema-ID
 validation complete; M4a-2 bounded local include composition, aliasing, typed
 merge/`!append`, import chains, and typed explicit interpolation complete —
-**M4 ACTIVE**).
+M4b-1 shared generated `avui.app/v1` schema publication and the C++ structural
+validator (Table 8.8 stage 5) complete — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -1785,10 +1786,45 @@ M3e-6 implementation decisions:
   roots/sources, typed/nonrecursive interpolation, cfg cycles, origin-relative
   files, secret preservation, and accumulated faults. Together with the 12
   source tests, the warning-free full gate is 778/778 C++ + 1/1 Python green.
-- Next implementation target: generated `avui.app/v1` structural artifacts and
-  the stage 5 validator, followed by registry/reference/semantic/security/
-  construction-plan stages 6-10. The stable CLI should consume this single
-  pipeline rather than growing a second parser path.
+- The generated structural artifact and C++ stage 5 validator subsequently
+  landed in M4b-1. Next are registry/reference/semantic/security/construction-
+  plan stages 6-10. The stable CLI should consume this single pipeline rather
+  than growing a second parser path.
+
+### M4b-1 — Generated schema + structural validation (COMPLETE, 786/786 tests green; M4 ACTIVE)
+
+- `scripts/generate_config_schema.py` is the data-model source for the
+  `avui.app/v1` Draft 2020-12 JSON Schema (AVUI-CFG-003). It deterministically
+  publishes byte-identical artifacts to `schemas/` and the `avui.schemas`
+  Python package; `--check` is the generation-drift gate. The artifact is
+  schema-valid and currently contains 14 reusable `$defs` covering the closed
+  top-level model, declarations, recursive widget tree, and extension keys.
+- CMake embeds that exact artifact into `avui_core` at configure time, so
+  installed/embedded C++ consumers need no source-tree data path.
+  `config/schema.{hpp,cpp}` exposes the artifact and implements Table 8.8 stage
+  5 over the include-expanded/interpolated `SourceDocument`: types, required
+  keys, constants/enums, numeric/string/array bounds, patterns, unique arrays,
+  recursive properties, declaration-name validation, and closed unknown keys.
+- Structural diagnostics retain object paths, nearest-node provenance, and
+  import chains. Unknown keys include edit-distance suggestions and may be
+  downgraded only by `settings.unknown_keys: warn`; strict mode overrides that
+  document policy. Accumulation is capped (default 256 plus one stable limit
+  diagnostic) for hostile inputs (AVUI-CFG-014/027/028).
+- Widget stage-5 shape validates the common `type`/`id`/`children`/`slots`
+  contract while deliberately leaving registered per-widget properties open.
+  Registry-owned type schemas, profile availability, and declared-slot rules
+  belong to stages 6-7 and are the immediate next work (AVUI-CFG-008/010).
+- `python/avui/config_schema.py` publishes the same packaged artifact and the
+  Python tests validate generation drift and Draft 2020-12 correctness. This
+  is artifact parity only: a Python behavioral validator plus a shared
+  valid/invalid diagnostic corpus are still required before claiming full
+  AVUI-CFG-006 loader parity.
+- Eight C++ schema tests cover artifact identity, the normative worked model,
+  accumulated keyword failures, declaration/property-name checks, unknown-key
+  suggestions and policy, recursive widget shape, included-file provenance,
+  and the diagnostic ceiling. Final gate: warning-free build, 786/786 C++ +
+  3/3 Python green, generated outputs byte-identical, generator/packaging lint
+  clean, and `git diff --check` clean.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -1809,10 +1845,12 @@ M3e-6 implementation decisions:
   clip chains, 12 built-in factories, full-pipeline golden coverage, and the
   overlay stack with cursor/title/hit-test integration.
 - **M4** (current): M4a-1 source parsing/schema identification and M4a-2
-  local include composition/typed interpolation are done. Next: generated
-  schema and validation stages 5-10, trust/profile/lint artifacts, `avui` CLI
-  (validate/inspect/explain-layout/doctor first, then run/record/replay), and
-  real backends (Python curses; C++ ANSI/VT; Windows tiered).
+  local include composition/typed interpolation are done; M4b-1 publishes the
+  shared generated schema and completes C++ stage 5. Next: registry/reference/
+  semantic/security/construction-plan stages 6-10, Python validation parity,
+  trust/profile/lint artifacts, `avui` CLI (validate/inspect/explain-layout/
+  doctor first, then run/record/replay), and real backends (Python curses; C++
+  ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

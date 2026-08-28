@@ -1,0 +1,16 @@
+"""Published generated schema access for AVUI/Python (AVUI-CFG-003/006)."""
+
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from importlib.resources import files
+from typing import Any
+
+
+@lru_cache(maxsize=1)
+def app_schema() -> dict[str, Any]:
+    """Return the generated ``avui.app/v1`` JSON Schema."""
+
+    resource = files("avui.schemas").joinpath("avui.app.v1.schema.json")
+    return json.loads(resource.read_text(encoding="utf-8"))

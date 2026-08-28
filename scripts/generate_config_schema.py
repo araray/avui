@@ -1,0 +1,511 @@
+#!/usr/bin/env python3
+"""Generate the shared avui.app/v1 structural JSON Schema.
+
+The Python data model in this file is the single source for the published
+artifact consumed by AVUI/C++ and AVUI/Python (AVUI-CFG-003/006).  Keep model
+changes here; generated JSON files are checked for drift in tests/CI.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUTS = (
+    ROOT / "schemas" / "avui.app.v1.schema.json",
+    ROOT / "python" / "avui" / "schemas" / "avui.app.v1.schema.json",
+)
+
+Json = dict[str, Any]
+
+
+def string(*, pattern: str | None = None, minimum: int | None = None) -> Json:
+    value: Json = {"type": "string"}
+    if pattern is not None:
+        value["pattern"] = pattern
+    if minimum is not None:
+        value["minLength"] = minimum
+    return value
+
+
+def array(items: Json, *, unique: bool = False) -> Json:
+    value: Json = {"type": "array", "items": items}
+    if unique:
+        value["uniqueItems"] = True
+    return value
+
+
+def strict_object(
+    properties: dict[str, Json],
+    *,
+    required: tuple[str, ...] = (),
+    extensions: bool = True,
+) -> Json:
+    value: Json = {
+        "type": "object",
+        "properties": properties,
+        "additionalProperties": False,
+    }
+    if required:
+        value["required"] = list(required)
+    if extensions:
+        value["patternProperties"] = {
+            r"^x-[A-Za-z0-9][A-Za-z0-9._-]*$": True
+        }
+    return value
+
+
+def ref(name: str) -> Json:
+    return {"$ref": f"#/$defs/{name}"}
+
+
+def generated_schema() -> Json:
+    identifier = string(pattern=r"^[A-Za-z][A-Za-z0-9._/-]{0,127}$")
+    alias = string(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+    registered_type = string(pattern=r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+    reference = string(
+        pattern=(
+            r"^(provider|model|widget|command|theme|transform):"
+            r"[A-Za-z][A-Za-z0-9._/-]{0,255}$"
+        )
+    )
+    nonnegative_number: Json = {"type": "number", "minimum": 0}
+    positive_integer: Json = {"type": "integer", "minimum": 1}
+
+    retry = strict_object(
+        {
+            "max": {"type": "integer", "minimum": 0},
+            "backoff": {"enum": ["exponential", "fixed"]},
+            "base": nonnegative_number,
+            "cap": nonnegative_number,
+        }
+    )
+    buffer = strict_object(
+        {
+            "capacity": positive_integer,
+            "eviction": {
+                "enum": ["drop-oldest", "drop-newest", "block", "summarize"]
+            },
+        }
+    )
+    parser = strict_object(
+        {
+            "kind": {
+                "enum": [
+                    "raw",
+                    "lines",
+                    "columns",
+                    "csv",
+                    "tsv",
+                    "json",
+                    "jsonl",
+                    "regex",
+                    "kv",
+                    "proc",
+                    "passthrough",
+                ]
+            },
+            "keep_raw": {"type": "boolean"},
+            "strip": {"type": "boolean"},
+            "skip_empty": {"type": "boolean"},
+            "skip_pattern": string(),
+            "header": {"type": ["boolean", "array"]},
+            "sep": string(),
+            "maxsplit": {"type": "integer", "minimum": 0},
+            "skip_rows": {"type": "integer", "minimum": 0},
+            "names": array(string(minimum=1), unique=True),
+            "delimiter": string(minimum=1),
+            "quotechar": string(minimum=1),
+            "dialect": string(minimum=1),
+            "path": string(),
+            "array": {"type": "boolean"},
+            "strict": {"type": "boolean"},
+            "pattern": string(minimum=1),
+            "multiline": {"type": "boolean"},
+            "on_nomatch": {"enum": ["skip", "raw", "error"]},
+            "pair_sep": string(),
+            "unquote": {"type": "boolean"},
+            "format": string(minimum=1),
+        }
+    )
+    test_step = strict_object(
+        {
+            "delay_ms": {"type": "integer", "minimum": 0},
+            "kind": {
+                "enum": [
+                    "value",
+                    "degraded",
+                    "error",
+                    "timeout",
+                    "mid-stream-kill",
+                    "overflow",
+                    "flood",
+                    "gap",
+                    "wait",
+                ]
+            },
+            "value": True,
+            "error": string(),
+            "count": {"type": "integer", "minimum": 0},
+            "exit_code": {"type": "integer"},
+        }
+    )
+    provider = strict_object(
+        {
+            "type": registered_type,
+            "value": True,
+            "path": string(minimum=1),
+            "mode": {"enum": ["read", "tail", "pull", "push"]},
+            "max_bytes": positive_integer,
+            "metric": string(minimum=1),
+            "argv": array(string()),
+            "cmd": string(minimum=1),
+            "command": string(minimum=1),
+            "shell": {"type": "boolean"},
+            "cwd": string(minimum=1),
+            "env": {"type": "object", "additionalProperties": string()},
+            "env_clear": {"type": "boolean"},
+            "max_output": positive_integer,
+            "stderr": {"enum": ["capture", "log", "merge", "ignore"]},
+            "ok_exit_codes": array({"type": "integer"}, unique=True),
+            "encoding": string(minimum=1),
+            "errors": {"enum": ["strict", "replace", "ignore"]},
+            "kill_grace_ms": {"type": "integer", "minimum": 0},
+            "interval": nonnegative_number,
+            "interval_from": {"enum": ["completion", "start"]},
+            "initial_delay": nonnegative_number,
+            "run_on_start": {"type": "boolean"},
+            "timeout": nonnegative_number,
+            "jitter": {"type": "number", "minimum": 0, "maximum": 1},
+            "retry": retry,
+            "stale_after": nonnegative_number,
+            "overlap": {"enum": ["skip", "queue", "parallel", "kill"]},
+            "max_parallel": positive_integer,
+            "coalesce": {"enum": ["latest-value", "append-concat", "none"]},
+            "parser": parser,
+            "merge": {"enum": ["replace", "append", "upsert"]},
+            "buffer": buffer,
+            "sandbox_hook": string(minimum=1),
+            "steps": array(test_step),
+            "repeat": {"type": "boolean"},
+            "channel": string(minimum=1),
+            "sources": array(reference),
+            "sync": {"enum": ["latest-all", "latest-any", "sequence-window"]},
+            "url": string(minimum=1),
+            "socket": string(minimum=1),
+        },
+        required=("type",),
+    )
+    column = strict_object(
+        {
+            "key": identifier,
+            "name": string(minimum=1),
+            "type": string(minimum=1),
+            "width": {"type": ["string", "integer", "number"]},
+            "sortable": {"type": "boolean"},
+            "filterable": {"type": "boolean"},
+            "hidden": {"type": "boolean"},
+        },
+        required=("key",),
+    )
+    model = strict_object(
+        {
+            "type": {
+                "enum": [
+                    "scalar",
+                    "object",
+                    "keyed-list",
+                    "selection",
+                    "tree",
+                    "table",
+                    "validation",
+                    "stream",
+                ]
+            },
+            "value": True,
+            "values": {"type": ["array", "object"]},
+            "value_type": string(minimum=1),
+            "key": identifier,
+            "node_key": identifier,
+            "parent_key": identifier,
+            "host": reference,
+            "keys": array(string()),
+            "columns": array(column),
+            "buffer": buffer,
+        },
+        required=("type",),
+    )
+    binding_update = strict_object(
+        {
+            "mode": {
+                "enum": ["latest-value", "every-sample", "sample-every-N", "window"]
+            },
+            "n": positive_integer,
+            "window": nonnegative_number,
+        },
+        required=("mode",),
+    )
+    binding_queue = strict_object(
+        {
+            "depth": positive_integer,
+            "overflow": {
+                "enum": ["coalesce-latest", "drop-oldest", "pause-upstream"]
+            },
+        }
+    )
+    binding = strict_object(
+        {
+            "id": identifier,
+            "source": reference,
+            "target": reference,
+            "type": string(minimum=1),
+            "direction": {"enum": ["one-way", "one-way-to-source", "two-way"]},
+            "transform": array({"type": ["string", "object"]}),
+            "on_null": {"enum": ["skip", "fallback", "error"]},
+            "fallback": True,
+            "on_error": {
+                "enum": [
+                    "keep-last-good",
+                    "assign-fallback",
+                    "mark-target-error",
+                    "disable-binding",
+                    "fail-application",
+                ]
+            },
+            "merge": {"enum": ["replace", "append", "upsert"]},
+            "stale_after": nonnegative_number,
+            "update": binding_update,
+            "queue": binding_queue,
+            "validate": {"type": "object"},
+        },
+        required=("id", "source", "target"),
+    )
+    widget: Json = strict_object(
+        {
+            "type": registered_type,
+            "id": identifier,
+            "tags": array(string(minimum=1), unique=True),
+            "classes": array(string(minimum=1), unique=True),
+            "style": {"type": "object"},
+            "constraints": {"type": "object"},
+            "children": array(ref("widget")),
+            "slots": {
+                "type": "object",
+                "propertyNames": identifier,
+                "additionalProperties": ref("widget"),
+            },
+        },
+        required=("type", "id"),
+    )
+    # Widget-specific properties belong to the registered per-type schema at
+    # stage 6. Stage 5 owns the common recursive tree shape.
+    widget["additionalProperties"] = True
+    view = strict_object(
+        {
+            "id": identifier,
+            "children": array(ref("widget")),
+            "slots": {
+                "type": "object",
+                "propertyNames": identifier,
+                "additionalProperties": ref("widget"),
+            },
+            "focus": string(minimum=1),
+        }
+    )
+    command = strict_object(
+        {
+            "command": reference,
+            "args": {"type": "object"},
+            "title": string(minimum=1),
+            "description": string(),
+        },
+        required=("command",),
+    )
+    keymap = strict_object(
+        {"key": string(minimum=1), "command": reference, "when": string()},
+        required=("key", "command"),
+    )
+    theme = strict_object(
+        {
+            "name": string(minimum=1),
+            "path": string(minimum=1),
+            "styles": {"type": "object"},
+            "tokens": {"type": "object"},
+            "version": string(minimum=1),
+        }
+    )
+    persistence_field = strict_object(
+        {
+            "key": string(minimum=1),
+            "type": string(minimum=1),
+            "default": True,
+            "sensitivity": {"enum": ["public", "private", "secret"]},
+        },
+        required=("key", "type"),
+    )
+    plugin = strict_object(
+        {
+            "name": identifier,
+            "version": string(minimum=1),
+            "path": string(minimum=1),
+            "capabilities": array(string(minimum=1), unique=True),
+        },
+        required=("name",),
+    )
+    control_endpoint = strict_object(
+        {
+            "enabled": {"type": "boolean"},
+            "capabilities": array(string(minimum=1), unique=True),
+            "listen": string(minimum=1),
+        }
+    )
+
+    definitions: dict[str, Json] = {
+        "application": strict_object(
+            {
+                "name": string(minimum=1),
+                "id": string(
+                    pattern=(
+                        r"^[A-Za-z][A-Za-z0-9-]*(?:\."
+                        r"[A-Za-z][A-Za-z0-9-]*)+$"
+                    )
+                ),
+                "profile": {
+                    "enum": [
+                        "core",
+                        "dashboard",
+                        "agent-repl",
+                        "embedded-minimal",
+                        "restricted",
+                        "trusted",
+                    ]
+                },
+                "version": string(
+                    pattern=r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$"
+                ),
+                "description": string(),
+                "metadata": {"type": "object"},
+            },
+            required=("name", "id", "profile"),
+        ),
+        "import": strict_object(
+            {"from": string(minimum=1), "as": alias}, required=("from",)
+        ),
+        "settings": strict_object(
+            {
+                "target_fps": {"type": "integer", "minimum": 1, "maximum": 120},
+                "persist": {"type": "boolean"},
+                "log": string(minimum=1),
+                "colors": {"enum": ["auto", "mono", "8", "16", "256", "truecolor"]},
+                "unknown_keys": {"enum": ["error", "warn"]},
+                "capabilities": array(string(minimum=1), unique=True),
+                "lint": strict_object(
+                    {"disable": array(string(pattern=r"^AVL-[A-Z0-9-]+$"), unique=True)}
+                ),
+            }
+        ),
+        "provider": provider,
+        "model": model,
+        "binding": binding,
+        "widget": widget,
+        "view": view,
+        "command": command,
+        "keymap": keymap,
+        "theme": theme,
+        "persistence": strict_object(
+            {"fields": array(persistence_field), "path": string(minimum=1)},
+            required=("fields",),
+        ),
+        "plugin": plugin,
+        "control": strict_object({"mcp": control_endpoint, "ahp": control_endpoint}),
+    }
+
+    top = strict_object(
+        {
+            "schema": {"const": "avui.app/v1"},
+            "application": ref("application"),
+            "imports": array(ref("import")),
+            "settings": ref("settings"),
+            "providers": {
+                "type": "object",
+                "propertyNames": identifier,
+                "additionalProperties": ref("provider"),
+            },
+            "models": {
+                "type": "object",
+                "propertyNames": identifier,
+                "additionalProperties": ref("model"),
+            },
+            "transforms": {
+                "type": "object",
+                "propertyNames": identifier,
+                "additionalProperties": {"type": ["string", "object"]},
+            },
+            "bindings": array(ref("binding")),
+            "commands": {
+                "type": "object",
+                "propertyNames": identifier,
+                "additionalProperties": ref("command"),
+            },
+            "keymaps": array(ref("keymap")),
+            "themes": array(ref("theme")),
+            "views": {
+                "type": "object",
+                "propertyNames": identifier,
+                "additionalProperties": ref("view"),
+            },
+            "persistence": ref("persistence"),
+            "plugins": array(ref("plugin")),
+            "control": ref("control"),
+        },
+        required=("schema", "application"),
+    )
+    top.update(
+        {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "https://avui.dev/schemas/avui.app.v1.schema.json",
+            "title": "AVUI declarative application",
+            "description": "Generated shared structural model for avui.app/v1",
+            "x-avui-schema": "avui.app/v1",
+            "$defs": definitions,
+        }
+    )
+    return top
+
+
+def encoded_schema() -> str:
+    return json.dumps(generated_schema(), indent=2, sort_keys=True) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--check", action="store_true", help="fail when generated files drift"
+    )
+    parser.add_argument("--stdout", action="store_true", help="write schema to stdout")
+    args = parser.parse_args()
+    encoded = encoded_schema()
+    if args.stdout:
+        print(encoded, end="")
+        return 0
+    stale: list[Path] = []
+    for output in OUTPUTS:
+        if args.check:
+            if not output.exists() or output.read_text(encoding="utf-8") != encoded:
+                stale.append(output)
+            continue
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(encoded, encoding="utf-8")
+    if stale:
+        for output in stale:
+            print(f"stale generated schema: {output.relative_to(ROOT)}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

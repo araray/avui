@@ -19,11 +19,26 @@ option(AVUI_ENABLE_MCP "Build the optional MCP adapter module (D-27: disabled by
 # yaml-cpp is used only for syntax and source marks.
 find_package(yaml-cpp 0.7 REQUIRED)
 
+# Embed the single generated schema artifact in the library so installed and
+# embedded consumers do not depend on a source-tree data path (AVUI-CFG-003).
+set(AVUI_APP_SCHEMA_PATH
+    "${CMAKE_CURRENT_SOURCE_DIR}/../schemas/avui.app.v1.schema.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${AVUI_APP_SCHEMA_PATH}")
+file(READ "${AVUI_APP_SCHEMA_PATH}" AVUI_APP_SCHEMA_JSON)
+file(MAKE_DIRECTORY
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/config")
+configure_file(
+    src/config/app_schema.generated.hpp.in
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/config/app_schema.generated.hpp"
+    @ONLY)
+
 # --- avui_core: no terminal dependency allowed in this target (Table 2.8) ---
 add_library(avui_core
     src/core/address.cpp
     src/config/source.cpp
     src/config/composition.cpp
+    src/config/schema.cpp
     src/render/style.cpp
     src/render/canvas.cpp
     src/render/display_list.cpp
@@ -102,6 +117,7 @@ add_library(avui_core
 add_library(avui::core ALIAS avui_core)
 target_include_directories(avui_core
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )
 avui_set_warnings(avui_core)
 target_link_libraries(avui_core PRIVATE yaml-cpp)
