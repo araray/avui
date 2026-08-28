@@ -51,6 +51,7 @@ namespace widgets {
 class ModalConfirmationService;
 class TextValidatorRegistry;
 class ClipboardService;
+class ItemRendererRegistry;
 }
 
 class WidgetTree {
@@ -83,6 +84,9 @@ class WidgetTree {
         // text editors (file 05 §6.2.3).
         widgets::TextValidatorRegistry* text_validators = nullptr;
         widgets::ClipboardService* clipboard = nullptr;
+        // Registered-only record-to-text renderers for ListView/Table. A
+        // declarative renderer name never resolves to ad-hoc executable code.
+        widgets::ItemRendererRegistry* item_renderers = nullptr;
         // Safe registered transforms used by value-formatting widgets such as
         // ProgressBar (AVUI-WID-016/AVUI-DAT-035).
         const data::TransformRegistry* transforms = nullptr;
@@ -129,6 +133,9 @@ class WidgetTree {
     }
     widgets::ClipboardService* clipboard_service() const {
         return config_.clipboard;
+    }
+    widgets::ItemRendererRegistry* item_renderer_registry() const {
+        return config_.item_renderers;
     }
     const data::TransformRegistry* transform_registry() const {
         return config_.transforms;

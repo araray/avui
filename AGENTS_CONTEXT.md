@@ -16,7 +16,8 @@ chains, and virtualization primitives; M3e-2 Button + ProgressBar complete;
 M3e-3 TextInput + focused cursor/privacy complete; M3e-4a TextArea/TextView
 bounded text-buffer and wrap-cache substrate complete; M3e-4b TextView complete
 and M3e-4c stable multiline edit substrate complete; M3e-4d TextArea complete
-— **M3e remains active with two baseline widget types left**).
+and M3e-5 ListView complete — **M3e remains active with one baseline widget
+type left**).
 
 ## 1. What AVUI is
 
@@ -1522,6 +1523,46 @@ M3e-4d implementation decisions:
   semantics as TextView and selects the current match, which makes the result
   immediately editable without a second cursor model.
 
+### M3e-5 — ListView (COMPLETE, 733/733 tests green)
+
+- `widgets/list_view.{hpp,cpp}` implements AVUI-WID-017 over an injected
+  `KeyedListModel`. Filter and sort produce a separate model-index vector and
+  never mutate the model; cursor, scroll anchor, and selection use the existing
+  stable-key virtualization primitives, so surviving identities persist across
+  filter/sort/replacement while removed model keys are pruned.
+- Reactive properties cover selection none/single/multi, sort
+  none/asc/desc/natural, bounded filter query/mode/case, count footer, empty
+  text, and registered item renderer name. Natural comparison walks decoded
+  Unicode code points, compares ASCII digit runs numerically (including stable
+  leading-zero ties), and uses stable sort for equal labels.
+- Substring, fuzzy-subsequence, and budgeted-regex filters are supported.
+  Smart case is sensitive only when the query contains ASCII uppercase; the
+  insensitive path folds ASCII while leaving non-ASCII UTF-8 exact. Regex
+  folding preserves escaped classes such as `\D` rather than changing their
+  semantics. Compile errors enter the visible Error presentation state and are
+  returned by the `list.filter` command, never thrown through the event path.
+- `ItemRendererRegistry` and its `WidgetTree` injection seam resolve named
+  record-to-text functions only. Missing/throwing renderers produce visible,
+  bounded error text and presentation diagnostics. With no filter/sort,
+  rebuilding uses `iota` and does not invoke renderers; paint invokes them for
+  viewport rows only (100,000-row test: exactly five calls for five rows).
+- Cursor movement never selects. Space toggles selection, pointer click moves
+  and selects per mode, Enter activates, and type-ahead prefix navigation wraps
+  from the current cursor and resets on a 1-second monotonic Scheduler timer.
+  Exact selection/filter/activation semantic events are in the closed event
+  taxonomy; all handlers and pending timers detach on unmount.
+- Paint is O(visible rows), with cursor/selected/match/count style parts,
+  ellipsis, optional logical/total count, and all DataWidget presentation
+  states. Accessibility exposes only the visible option fragments but gives
+  each its position and set size from the full filtered logical vector. Export
+  returns the currently filtered/sorted records as typed JSON command data.
+- Ten tests cover natural Unicode/digit sorting and all filter modes, cursor vs
+  stable-key selection across filters/model removals, keyboard/pointer/events,
+  deterministic type-ahead timing, exact canvas/state styles, 100,000-row
+  virtualization, registered/missing renderers, view-order export/lifecycle,
+  logical accessibility positions, and distinct Empty/Loading states. Default
+  build: 733/733 C++ + 1/1 Python green.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -1545,8 +1586,8 @@ M3e-4d implementation decisions:
   M3e-3 TextInput + focused descendant cursor resolution done. M3e-4a shared
   TextArea/TextView bounded buffer + wrap cache substrate done; M3e-4b TextView,
   M3e-4c stable editor mutation, and M3e-4d TextArea done. Remaining M3e
-  baseline types: ListView and Table, followed by built-in registry/golden
-  integration. Overlay-stack composition (AVUI-REN-013) remains.
+  baseline work: Table, followed by built-in registry/golden integration.
+  Overlay-stack composition (AVUI-REN-013) remains.
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
   CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
   real backends (Python curses; C++ ANSI/VT; Windows tiered).

@@ -1,0 +1,324 @@
+// ListView keyed identity/filter/sort/virtualization contract (AVUI-WID-017).
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <avui/focus/focus_manager.hpp>
+#include <avui/render/canvas.hpp>
+#include <avui/runtime/scheduler.hpp>
+#include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/list_view.hpp>
+
+namespace avui::widgets::test {
+namespace {
+
+WidgetConfig config(std::string id) {
+    WidgetConfig value;
+    value.id = std::move(id);
+    return value;
+}
+
+nlohmann::json record(std::string id, std::string label) {
+    return {{"id", std::move(id)}, {"label", std::move(label)}};
+}
+
+std::vector<std::string> paint_rows(ListView& list, std::int32_t width,
+                                    std::int32_t height) {
+    layout::LayoutContext layout;
+    list.measure(layout, Size{width, height});
+    list.arrange(layout, Rect{0, 0, width, height});
+    Canvas canvas(Size{width, height});
+    Painter painter(canvas, Rect{0, 0, width, height});
+    list.paint(painter);
+    std::vector<std::string> out;
+    for (std::int32_t y = 0; y < height; ++y) {
+        std::string row;
+        for (std::int32_t x = 0; x < width; ++x) {
+            row += canvas.cell(Point{x, y}).grapheme;
+        }
+        out.push_back(std::move(row));
+    }
+    return out;
+}
+
+struct ListViewFixture : ::testing::Test {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler{clock, queue};
+    std::uint64_t sequence = 0;
+    EventEmitter emitter{[this] { return ++sequence; }, clock,
+                         "list-view-test"};
+    commands::CommandRegistry commands{emitter};
+    focus::FocusManager focus{emitter};
+    events::Router router{emitter, commands};
+    ItemRendererRegistry renderers;
+    std::vector<Event> widget_events;
+    std::vector<std::string> diagnostics;
+    std::unique_ptr<WidgetTree> tree;
+    std::unique_ptr<data::KeyedListModel> model;
+    ListView* list = nullptr;
+
+    void SetUp() override {
+        router.set_focus_manager(&focus);
+        model = std::make_unique<data::KeyedListModel>("items", "id");
+        model->replace_all({record("a", "apple"), record("b", "banana"),
+                            record("c", "cherry"), record("d", "date")});
+        WidgetTree::Config tree_config;
+        tree_config.queue = &queue;
+        tree_config.scheduler = &scheduler;
+        tree_config.commands = &commands;
+        tree_config.router = &router;
+        tree_config.focus = &focus;
+        tree_config.item_renderers = &renderers;
+        tree_config.emitter = &emitter;
+        tree_config.widget_event_sink = [this](const Event& event) {
+            widget_events.push_back(event);
+        };
+        tree_config.diagnostic_sink = [this](std::string message) {
+            diagnostics.push_back(std::move(message));
+        };
+        tree = std::make_unique<WidgetTree>(std::move(tree_config));
+    }
+
+    ListView& mount(const std::function<void(ListView&)>& configure = nullptr,
+                    std::int32_t width = 8, std::int32_t height = 3) {
+        auto owner = std::make_unique<ListView>(config("list"), *model);
+        if (configure) {
+            configure(*owner);
+        }
+        list = static_cast<ListView*>(&tree->mount_root(std::move(owner)));
+        layout::LayoutContext layout;
+        list->measure(layout, Size{width, height});
+        list->arrange(layout, Rect{0, 0, width, height});
+        router.set_roots({list});
+        focus.push_scope(focus::ScopeConfig{"main", list});
+        queue.drain();
+        EXPECT_TRUE(focus.request_focus(*list, "test"));
+        return *list;
+    }
+
+    Event key(std::string value) {
+        return emitter.emit("input.key.pressed",
+                            {{"key", std::move(value)}, {"repeat", false}});
+    }
+
+    Event text(std::string value) {
+        return emitter.emit("input.text", {{"text", std::move(value)}});
+    }
+
+    Event mouse(std::string type, std::int32_t y, std::int32_t delta_y = 0) {
+        return emitter.emit(std::move(type), {{"x", 0},
+                                              {"y", y},
+                                              {"button", "left"},
+                                              {"delta_x", 0},
+                                              {"delta_y", delta_y},
+                                              {"capture", false}});
+    }
+};
+
+TEST(ListView, NaturalSortAndAllFilterModesUseAnIndexVector) {
+    data::KeyedListModel model("files", "id");
+    model.replace_all({record("2", u8"éclair2"), record("10", u8"éclair10"),
+                       record("1", u8"éclair1"), record("02", u8"éclair02")});
+    ListView list(config("natural"), model);
+    list.set_sort_mode(ListSortMode::Natural);
+    ASSERT_EQ(list.visible_item_count(), 4u);
+    EXPECT_EQ(model.at(list.index_vector()[0])["id"], "1");
+    EXPECT_EQ(model.at(list.index_vector()[1])["id"], "2");
+    EXPECT_EQ(model.at(list.index_vector()[2])["id"], "02");
+    EXPECT_EQ(model.at(list.index_vector()[3])["id"], "10");
+
+    list.set_filter_case(ListFilterCase::Insensitive);
+    list.set_filter("CLAIR10");
+    EXPECT_EQ(list.visible_item_count(), 1u);
+    EXPECT_EQ(model.at(list.index_vector()[0])["id"], "10");
+    list.set_filter_mode(ListFilterMode::Fuzzy);
+    list.set_filter("cl10");
+    EXPECT_EQ(list.visible_item_count(), 1u);
+    EXPECT_EQ(model.at(list.index_vector()[0])["id"], "10");
+    list.set_filter_mode(ListFilterMode::Regex);
+    list.set_filter("[unterminated");
+    EXPECT_FALSE(list.filter_error().empty());
+    EXPECT_EQ(list.presentation_state(), PresentationState::Error);
+}
+
+TEST_F(ListViewFixture, CursorAndSelectionStayDistinctAndKeyStable) {
+    ListView& mounted = mount([](ListView& value) {
+        value.set_selection_mode(ListSelectionMode::Multi);
+    });
+    EXPECT_EQ(*mounted.cursor_key(), "a");
+    router.dispatch_input(key("Down"));
+    EXPECT_EQ(*mounted.cursor_key(), "b");
+    EXPECT_TRUE(mounted.selection().empty());
+    router.dispatch_input(key("Space"));
+    ASSERT_TRUE(mounted.selection().contains("b"));
+
+    mounted.set_filter("zzz");
+    EXPECT_EQ(mounted.visible_item_count(), 0u);
+    EXPECT_TRUE(mounted.selection().contains("b"));
+    mounted.clear_filter();
+    EXPECT_TRUE(mounted.selection().contains("b"));
+
+    mounted.set_sort_mode(ListSortMode::Desc);
+    EXPECT_TRUE(mounted.selection().contains("b"));
+    model->remove("a");
+    EXPECT_TRUE(mounted.selection().contains("b"));
+    model->remove("b");
+    EXPECT_FALSE(mounted.selection().contains("b"));
+}
+
+TEST_F(ListViewFixture, KeyboardPointerActivationAndEventsConverge) {
+    ListView& mounted = mount();
+    router.dispatch_input(mouse("input.mouse.pressed", 1));
+    ASSERT_TRUE(mounted.cursor_key().has_value());
+    EXPECT_EQ(*mounted.cursor_key(), "b");
+    ASSERT_TRUE(mounted.selection().contains("b"));
+    ASSERT_FALSE(widget_events.empty());
+    EXPECT_EQ(widget_events.back().type, "list.selection_changed");
+
+    router.dispatch_input(key("Enter"));
+    EXPECT_EQ(widget_events.back().type, "list.item_activated");
+    EXPECT_EQ(widget_events.back().payload["key"], "b");
+    EXPECT_EQ(widget_events.back().payload["position"], 2);
+
+    commands::CommandContext context;
+    context.target = &mounted;
+    const commands::CommandResult filtered =
+        commands.invoke("list.filter", {{"query", "an"}}, context);
+    ASSERT_EQ(filtered.status, commands::CommandStatus::Completed);
+    EXPECT_EQ(filtered.value["matched"], 1);
+    EXPECT_EQ(widget_events.back().type, "list.filter_changed");
+}
+
+TEST_F(ListViewFixture, TypeAheadWrapsAndResetsOnMonotonicTimer) {
+    ListView& mounted = mount();
+    router.dispatch_input(text("c"));
+    EXPECT_EQ(*mounted.cursor_key(), "c");
+    EXPECT_EQ(mounted.inspect()["list_view"]["typeahead"], "c");
+    clock.advance_ms(1000);
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    queue.drain();
+    EXPECT_EQ(mounted.inspect()["list_view"]["typeahead"], "");
+    router.dispatch_input(text("b"));
+    EXPECT_EQ(*mounted.cursor_key(), "b");
+}
+
+TEST(ListViewGolden, RowsCountCursorAndSelectionAreExact) {
+    data::KeyedListModel model("items", "id");
+    model.replace_all(
+        {record("a", "apple"), record("b", "banana"), record("c", "cherry")});
+    ListView list(config("golden"), model);
+    list.set_show_count(true);
+    list.toggle_selection();
+    EXPECT_EQ(paint_rows(list, 8, 3),
+              (std::vector<std::string>{"apple   ", "banana  ", "3/3     "}));
+    layout::LayoutContext layout;
+    list.measure(layout, Size{8, 3});
+    list.arrange(layout, Rect{0, 0, 8, 3});
+    Canvas canvas(Size{8, 3});
+    Painter painter(canvas, Rect{0, 0, 8, 3});
+    list.paint(painter);
+    EXPECT_TRUE(canvas.cell(Point{0, 0}).style.attrs.has(Attr::Reverse));
+    EXPECT_TRUE(canvas.cell(Point{0, 0}).style.attrs.has(Attr::Underline));
+}
+
+TEST(ListView, LargeModelPaintMaterializesOnlyViewportRows) {
+    data::KeyedListModel model("large", "id");
+    std::vector<nlohmann::json> records;
+    records.reserve(100000);
+    for (int index = 0; index < 100000; ++index) {
+        records.push_back(
+            {{"id", index}, {"label", "row-" + std::to_string(index)}});
+    }
+    model.replace_all(records);
+    int rendered = 0;
+    ItemRendererRegistry renderers;
+    ASSERT_TRUE(renderers.add("app.row", [&](const nlohmann::json& value) {
+        ++rendered;
+        return value.at("label").get<std::string>();
+    }));
+    Queue queue;
+    WidgetTree::Config tree_config;
+    tree_config.queue = &queue;
+    tree_config.item_renderers = &renderers;
+    WidgetTree tree(tree_config);
+    auto owner = std::make_unique<ListView>(config("large-list"), model);
+    owner->set_item_renderer("app.row");
+    ListView& list = static_cast<ListView&>(tree.mount_root(std::move(owner)));
+    queue.drain();
+    EXPECT_EQ(rendered, 0);
+    paint_rows(list, 12, 5);
+    EXPECT_EQ(rendered, 5);
+    EXPECT_EQ(list.visible_range().count, 5u);
+    EXPECT_EQ(list.visible_range().overscan_count, 7u);
+}
+
+TEST_F(ListViewFixture, RegisteredRendererAndFailuresStayVisible) {
+    ASSERT_TRUE(renderers.add("app.upper", [](const nlohmann::json& value) {
+        std::string out = value.at("label").get<std::string>();
+        for (char& c : out) {
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        return out;
+    }));
+    ListView& mounted =
+        mount([](ListView& value) { value.set_item_renderer("app.upper"); });
+    EXPECT_EQ(paint_rows(mounted, 8, 1)[0], "APPLE   ");
+    EXPECT_EQ(mounted.inspect()["accessibility"]["options"][0]["label"],
+              "APPLE");
+
+    mounted.set_item_renderer("app.missing");
+    EXPECT_EQ(mounted.presentation_state(), PresentationState::Error);
+    EXPECT_NE(mounted.filter_error().find("not registered"), std::string::npos);
+    EXPECT_EQ(paint_rows(mounted, 18, 1)[0], "(error) renderer '");
+}
+
+TEST_F(ListViewFixture, ExportUsesFilteredSortedViewAndHandlersDetach) {
+    ListView& mounted = mount([](ListView& value) {
+        value.set_filter("a");
+        value.set_sort_mode(ListSortMode::Desc);
+    });
+    commands::CommandContext context;
+    context.target = &mounted;
+    commands::CommandResult result =
+        commands.invoke("model.export", nlohmann::json::object(), context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Completed);
+    ASSERT_EQ(result.value["records"].size(), 3u);
+    EXPECT_EQ(result.value["records"][0]["label"], "date");
+    EXPECT_EQ(result.value["records"][1]["label"], "banana");
+    EXPECT_EQ(result.value["records"][2]["label"], "apple");
+
+    std::unique_ptr<Widget> detached = tree->unmount("list");
+    queue.drain();
+    EXPECT_FALSE(commands.is_enabled("list.cursor_move", context));
+    detached.reset();
+}
+
+TEST_F(ListViewFixture, AccessibilityUsesLogicalPositionsNotFragments) {
+    ListView& mounted = mount(nullptr, 8, 2);
+    mounted.move_cursor_edge(true);
+    const nlohmann::json inspected = mounted.inspect();
+    EXPECT_EQ(inspected["accessibility"]["role"], "listbox");
+    EXPECT_EQ(inspected["accessibility"]["set_size"], 4);
+    ASSERT_EQ(inspected["accessibility"]["options"].size(), 2u);
+    EXPECT_EQ(inspected["accessibility"]["options"][0]["position_in_set"], 3);
+    EXPECT_EQ(inspected["accessibility"]["options"][0]["set_size"], 4);
+    EXPECT_EQ(inspected["accessibility"]["options"][1]["position_in_set"], 4);
+}
+
+TEST_F(ListViewFixture, EmptyAndLoadingPresentationStatesAreDistinct) {
+    ListView& mounted = mount();
+    mounted.set_presentation_state(PresentationState::Loading);
+    EXPECT_EQ(paint_rows(mounted, 10, 1)[0], "loading…  ");
+    model->clear();
+    EXPECT_EQ(mounted.presentation_state(), PresentationState::Empty);
+    EXPECT_EQ(paint_rows(mounted, 10, 1)[0], "(empty)   ");
+    EXPECT_TRUE(mounted.selection().empty());
+}
+
+} // namespace
+} // namespace avui::widgets::test

@@ -69,6 +69,7 @@ add_library(avui_core
     src/widgets/text_buffer.cpp
     src/widgets/text_view.cpp
     src/widgets/text_area.cpp
+    src/widgets/list_view.cpp
     src/widgets/virtualization.cpp
     src/data/sample.cpp
     src/data/provider.cpp

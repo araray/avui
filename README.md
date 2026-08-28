@@ -67,8 +67,8 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
 - **M3 — Baseline widgets + data**: 8 baseline widgets with virtualization,
   providers + parsers + backpressure, models, bindings/transforms. *(current:
   the data stack is complete; Label, Button, ProgressBar, TextInput, TextArea,
-  TextView, container widgets, and virtualization primitives are integrated;
-  two baseline widget types remain.)*
+  TextView, ListView, container widgets, and virtualization primitives are
+  integrated; one baseline widget type remains.)*
 - **M4 — Declarative CLI**: `avui.app/v1` loader + validation + trust profiles,
   `avui` CLI (`validate`, `inspect`, `run`, …), real backends.
 - **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group
