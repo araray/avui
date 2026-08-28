@@ -52,6 +52,7 @@ add_library(avui_core
     src/config/construction.cpp
     src/config/runtime.cpp
     src/config/model_runtime.cpp
+    src/config/transform_runtime.cpp
     src/config/binding_runtime.cpp
     src/config/provider_runtime.cpp
     src/config/command_runtime.cpp

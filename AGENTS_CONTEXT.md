@@ -50,9 +50,10 @@ resize-settle contract; M4g-4 completes bounded live probes, secure per-TERM
 cache, late-response filtering, and real PTY/VT-parser conformance; M4g-5
 completes the backend-neutral single-writer runtime session, bounded loop,
 ordered first-frame/startup/shutdown ownership, and real PTY runtime path;
-M4h-1…8 now turn validated plans into typed widget/model/binding/provider
+M4h-1…9 now turn validated plans into typed widget/model/binding/provider
 graphs plus native declarative command aliases, tracked live keymaps, and
-scalar/stream widget-model shorthand bindings — **M4 ACTIVE**).
+scalar/stream widget-model shorthand bindings, with named restricted
+transforms compiled into the shared live registry — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -2945,6 +2946,29 @@ M3e-6 implementation decisions:
   with the provider/parser follow-up; C++ Windows backend tiers follow the
   mounted POSIX path.
 
+### M4h-9 — Declarative named transform graph (COMPLETE, 935 C++ / 164 Python tests green; M4 ACTIVE)
+
+- Added `config::instantiate_transform_graph`, which starts from the complete
+  built-in TransformRegistry, compiles every top-level `transforms` expression
+  exactly once under the existing restricted grammar/budgets, and registers
+  the result by its deterministic declaration name. Construction is inert and
+  failures carry the transform ID and declaration JSON path through
+  `TransformConstructionError`; document declarations cannot shadow trusted
+  built-ins.
+- `instantiate_binding_graph` now accepts the shared immutable transform
+  registry rather than always constructing a private built-in-only registry.
+  Named document transforms therefore resolve in actual BindingEngine chains,
+  and the same registry is ready to be supplied to mounted widgets such as
+  ProgressBar formatters by the run host.
+- Tests prove deterministic registry construction, built-in preservation,
+  named-expression evaluation through a live model-to-widget binding, and
+  typed rejection of built-in shadowing/corrupted expressions. Final gate:
+  935/935 C++ + 164/164 Python green; warning build, core terminal-dependency
+  scan, and diff check are clean.
+- Next: assemble, mount, and activate a selected declarative view as the
+  standalone RuntimeSession/CLI `run` host, using this registry for both
+  bindings and widget formatting.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2989,7 +3013,8 @@ M3e-6 implementation decisions:
   provider graph and starts it only after dependent subscribers exist; M4h-7
   adds native declarative command aliases and live tracked keymaps; M4h-8
   wires ProgressBar scalar and TextView bounded-stream model shorthands through
-  the same binding lifecycle. Next: mounted `run` host and C++ Windows tiering;
+  the same binding lifecycle; M4h-9 compiles declarative named transforms into
+  the shared runtime registry. Next: mounted `run` host and C++ Windows tiering;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).

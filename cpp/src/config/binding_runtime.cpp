@@ -746,19 +746,22 @@ BindingConstructionError::BindingConstructionError(std::string binding_id,
 
 RuntimeBindingGraph::RuntimeBindingGraph(Application& application,
                                          data::ModelRegistry& models,
-                                         data::ProviderManager* providers) {
+                                         data::ProviderManager* providers,
+                                         std::shared_ptr<const data::TransformRegistry>
+                                             transforms) {
     data::BindingContext context;
     context.providers = providers;
     context.models = &models;
     context.widgets = &widgets_;
-    engine_ =
-        std::make_unique<data::BindingEngine>(application, std::move(context));
+    engine_ = std::make_unique<data::BindingEngine>(
+        application, std::move(context), std::move(transforms));
 }
 
 std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
     const ConstructionPlan& plan, Application& application,
     data::ModelRegistry& models, RuntimeWidgetForest& forest,
-    data::ProviderManager* providers) {
+    data::ProviderManager* providers,
+    std::shared_ptr<const data::TransformRegistry> transforms) {
     if (!plan.value.is_object()) {
         fail({}, {}, "construction plan must be an object");
     }
@@ -781,7 +784,8 @@ std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
     }
 
     auto graph = std::unique_ptr<RuntimeBindingGraph>(
-        new RuntimeBindingGraph(application, models, providers));
+        new RuntimeBindingGraph(application, models, providers,
+                                std::move(transforms)));
     for (const std::string& id : forest.widget_ids()) {
         Widget* widget = forest.find(id);
         if (widget == nullptr) {

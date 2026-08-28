@@ -44,10 +44,12 @@ class RuntimeBindingGraph {
   private:
     friend std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
         const ConstructionPlan&, Application&, data::ModelRegistry&,
-        RuntimeWidgetForest&, data::ProviderManager*);
+        RuntimeWidgetForest&, data::ProviderManager*,
+        std::shared_ptr<const data::TransformRegistry>);
 
     RuntimeBindingGraph(Application& application, data::ModelRegistry& models,
-                        data::ProviderManager* providers);
+                        data::ProviderManager* providers,
+                        std::shared_ptr<const data::TransformRegistry> transforms);
 
     // Destruction order is load-bearing: engine detaches observers before the
     // widget adapter registry is destroyed.
@@ -63,6 +65,8 @@ class RuntimeBindingGraph {
 std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
     const ConstructionPlan& plan, Application& application,
     data::ModelRegistry& models, RuntimeWidgetForest& forest,
-    data::ProviderManager* providers = nullptr);
+    data::ProviderManager* providers = nullptr,
+    std::shared_ptr<const data::TransformRegistry> transforms =
+        data::TransformRegistry::with_builtins());
 
 } // namespace avui::config

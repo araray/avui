@@ -13,6 +13,7 @@ add_executable(avui_tests
     config/test_config_construction.cpp
     config/test_config_runtime.cpp
     config/test_config_model_runtime.cpp
+    config/test_config_transform_runtime.cpp
     config/test_config_binding_runtime.cpp
     config/test_config_provider_runtime.cpp
     config/test_config_command_runtime.cpp
