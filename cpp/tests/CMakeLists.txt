@@ -49,6 +49,7 @@ add_executable(avui_tests
     widget/test_widget_integration.cpp
     widgets/test_containers.cpp
     widgets/test_label.cpp
+    widgets/test_button.cpp
     widgets/test_virtualization.cpp
     data/test_data_sample.cpp
     data/test_data_provider_fsm.cpp

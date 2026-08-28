@@ -69,6 +69,11 @@ GlyphSet GlyphSet::ascii() {
     g.error_mark = "x";
     g.stale_mark = "o";
     g.selected_mark = "*";
+    g.disabled_mark = "!";
+    g.unavailable_mark = "?";
+    g.busy_mark = "*";
+    g.progress_fill = "#";
+    g.progress_track = "-";
     return g;
 }
 
@@ -84,6 +89,11 @@ GlyphSet GlyphSet::light() {
     g.error_mark = "\xE2\x9C\x95";   // ✕
     g.stale_mark = "\xE2\x97\x8B";   // ○
     g.selected_mark = "\xE2\x97\x8F";// ●
+    g.disabled_mark = "\xE2\x8A\x98";    // ⊘
+    g.unavailable_mark = "\xE2\x88\x85"; // ∅
+    g.busy_mark = "\xE2\x97\x8C";        // ◌
+    g.progress_fill = "\xE2\x96\x88";    // █
+    g.progress_track = "\xE2\x96\x91";   // ░
     return g;
 }
 

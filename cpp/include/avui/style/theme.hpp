@@ -87,6 +87,13 @@ struct GlyphSet {
     std::string error_mark;
     std::string stale_mark;
     std::string selected_mark;
+    // Widget-catalog capability-aware marks (file 05): Button state and
+    // ProgressBar track/fill/working indicators all have ASCII fallbacks.
+    std::string disabled_mark;
+    std::string unavailable_mark;
+    std::string busy_mark;
+    std::string progress_fill;
+    std::string progress_track;
 
     bool requires_utf8() const noexcept {
         return kind != GlyphSetKind::Ascii;
@@ -108,7 +115,12 @@ struct GlyphSet {
                top_right == o.top_right && bottom_left == o.bottom_left &&
                bottom_right == o.bottom_right && horizontal == o.horizontal &&
                vertical == o.vertical && error_mark == o.error_mark &&
-               stale_mark == o.stale_mark && selected_mark == o.selected_mark;
+               stale_mark == o.stale_mark && selected_mark == o.selected_mark &&
+               disabled_mark == o.disabled_mark &&
+               unavailable_mark == o.unavailable_mark &&
+               busy_mark == o.busy_mark &&
+               progress_fill == o.progress_fill &&
+               progress_track == o.progress_track;
     }
 };
 

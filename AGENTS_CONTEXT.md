@@ -12,8 +12,8 @@ lifecycle FSM, sample envelope, core provider types, freshness mapping;
 M3c command/process execution layer + parser library + bounded
 buffers/backpressure done; M3d model layer + binding engine + transform
 registry done; M3e-1 integrated Label, real container widgets, content clip
-chains, and virtualization primitives — **M3e remains active with seven
-baseline widget types left**).
+chains, and virtualization primitives; M3e-2 Button is complete — **M3e
+remains active with six baseline widget types left**).
 
 ## 1. What AVUI is
 
@@ -1275,15 +1275,38 @@ M3e-1 implementation decisions:
 - `marquee_speed` defaults to 5 cells/s and `marquee_gap` to 2 cells because
   the draft spec names the knobs but pins no defaults.
 
-### M3e-2 — Button + ProgressBar (ACTIVE)
+### M3e-2 — Button complete; ProgressBar ACTIVE (664/664 tests green)
 
 Foundation landed first for AVUI-WID-013/AVUI-EVT-011/012: the event router
 now distinguishes the physical release hit from the pointer-capture routing
 target (so dragging outside before release never activates), suppresses
 Enter/Space repeat activation, and owns the transient `:hover` projection.
 `CommandRegistry` widget-local handlers are now detachable by registration ID,
-which prevents stale Button handlers after unmount. Button and ProgressBar
-implementations/tests are the immediate next changes in this slice.
+which prevents stale Button handlers after unmount.
+
+- `widgets/button.{hpp,cpp}` — complete baseline Button: reactive text,
+  registered command + typed JSON args, default/primary/danger variant tags,
+  confirmation prompt, disabled/busy properties, mnemonic stripping and
+  underlined mnemonic part, monochrome-safe state glyphs, accessibility
+  inspection, and the fixed `widget.activate` convergence command.
+- Async commands are tracked through detachable command lifecycle observers by
+  command + correlation ID. Pending work projects BUSY and DISABLED, arms the
+  configured monotonic warning timer, emits `widget.activated` only after a
+  successful bound-command dispatch, and cleans every registration/timer on
+  unmount or destruction.
+- `ModalConfirmationService` is the runtime seam to the modal Dialog presenter:
+  the declarative surface stores prompt text only, cancel has no command side
+  effect, acceptance dispatches the snapshotted command/args on the runtime
+  queue, and missing/rejecting presenters fail visibly. The concrete visual
+  Dialog presenter lands with the catalog's Dialog type; Button itself does
+  not fake modality.
+- Capability glyph sets now include disabled/unavailable/busy and progress
+  fill/track marks with mandatory ASCII fallbacks. `widget.activated` was added
+  to the validated event taxonomy because file 05 requires it explicitly.
+- Five Button tests cover mnemonic/accessibility painting, Enter/Space/pointer
+  exact-once activation, key repeat and pointer-capture drag-out, disabled
+  diagnostics, correlated async busy/warnings, confirm cancel/accept, and
+  lifecycle detachment. ProgressBar is the immediate next implementation.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -1304,8 +1327,8 @@ implementations/tests are the immediate next changes in this slice.
   command/process execution layer + parser library + bounded buffers/
   backpressure (M3c done); model layer + binding engine + transform
   registry (M3d done); M3e-1 done: Label, container widgets, content clip
-  chains, and virtualization primitives. Remaining M3e baseline types:
-  Button, TextInput, TextArea, TextView, ProgressBar, ListView, and Table,
+  chains, and virtualization primitives; M3e-2 Button done. Remaining M3e
+  baseline types: TextInput, TextArea, TextView, ProgressBar, ListView, and Table,
   followed by built-in registry/golden integration. Overlay-stack composition
   (AVUI-REN-013) and focus-aware cursor resolution (AVUI-REN-014) also remain.
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`

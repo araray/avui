@@ -16,6 +16,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -43,6 +44,12 @@
 namespace avui {
 
 class WidgetRegistry; // registry.hpp
+namespace data {
+class TransformRegistry;
+}
+namespace widgets {
+class ModalConfirmationService;
+}
 
 class WidgetTree {
   public:
@@ -66,6 +73,17 @@ class WidgetTree {
         // Event router for widget pointer/key handlers (M3e: the button's
         // PRESSED interaction dimension tracks pointer press/release).
         events::Router* router = nullptr;
+        // Modal confirmation presenter used by Button `confirm`. The service
+        // owns the visual Dialog/focus trap and resolves on the runtime queue;
+        // declarative state contains only prompt text (AVUI-WID-014).
+        widgets::ModalConfirmationService* confirmations = nullptr;
+        // Safe registered transforms used by value-formatting widgets such as
+        // ProgressBar (AVUI-WID-016/AVUI-DAT-035).
+        const data::TransformRegistry* transforms = nullptr;
+        // Widget diagnostics (long-running commands, missing runtime
+        // services, formatting failures). Messages are display-safe digests.
+        std::function<void(std::string)> diagnostic_sink;
+        std::int64_t command_warning_ms = 5000;
         // Registered type names are mirrored into the tag index's
         // TypeRegistry at mount (file 05 ↔ file 08 stand-in wiring).
         const WidgetRegistry* registry = nullptr;
@@ -95,6 +113,20 @@ class WidgetTree {
         return config_.commands;
     }
     events::Router* router() const { return config_.router; }
+    widgets::ModalConfirmationService* confirmation_service() const {
+        return config_.confirmations;
+    }
+    const data::TransformRegistry* transform_registry() const {
+        return config_.transforms;
+    }
+    std::int64_t command_warning_ms() const {
+        return config_.command_warning_ms;
+    }
+    void diagnose(std::string message) const {
+        if (config_.diagnostic_sink) {
+            config_.diagnostic_sink(std::move(message));
+        }
+    }
 
     // --- mounting (UNMOUNTED → MOUNTED, AVUI-WID-003) ---
     // Runs on_create (once, synchronously, before insertion), rejects
