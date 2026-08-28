@@ -447,6 +447,7 @@ def test_run_delegates_to_native_runner_with_stable_flags(
                 "--ascii",
                 "--colors",
                 "256",
+                "--render-once",
             ]
         )
         == 7
@@ -468,6 +469,7 @@ def test_run_delegates_to_native_runner_with_stable_flags(
             "--ascii",
             "--colors",
             "256",
+            "--render-once",
         ]
     ]
 
@@ -544,6 +546,61 @@ def test_native_runner_preserves_usage_environment_and_content_exit_codes(
     assert inspect_only.returncode == 1
     assert "trust=inspect-only (explicit)" in inspect_only.stderr
     assert "does not permit execution" in inspect_only.stderr
+
+
+def test_native_runner_renders_plain_text_explicitly_and_for_term_dumb(
+    tmp_path: Path,
+) -> None:
+    runner = ROOT / "build" / "cpp" / "avui-run"
+    if not runner.is_file():
+        pytest.skip("native ANSI/VT runner was not built")
+
+    config = tmp_path / "plain.yaml"
+    write_config(
+        config,
+        minimal_source(
+            "views:\n"
+            "  main:\n"
+            "    children:\n"
+            "      - type: stack\n"
+            "        id: root\n"
+            "        children:\n"
+            "          - {type: label, id: hello, text: Hello plain text}\n"
+            "          - {type: progress-bar, id: meter, min: 0, max: 100, value: 50}\n"
+        ),
+    )
+
+    explicit_env = os.environ.copy()
+    explicit_env["TERM"] = "xterm-256color"
+    explicit = subprocess.run(
+        [runner, config, "--render-once", "--ascii"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=explicit_env,
+    )
+    assert explicit.returncode == 0
+    assert "Hello plain text" in explicit.stdout
+    assert "#" in explicit.stdout
+    assert "\x1b" not in explicit.stdout
+    assert "using render-once/plain-text mode" in explicit.stderr
+
+    dumb_env = os.environ.copy()
+    dumb_env["TERM"] = "dumb"
+    dumb_env["LC_ALL"] = "C"
+    automatic = subprocess.run(
+        [runner, config],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=dumb_env,
+    )
+    assert automatic.returncode == 0
+    assert "Hello plain text" in automatic.stdout
+    assert "#" in automatic.stdout
+    assert "\x1b" not in automatic.stdout
+    assert automatic.stdout.isascii()
+    assert "TERM=dumb; using render-once/plain-text mode" in automatic.stderr
 
 
 def test_normalize_expands_imports_and_materializes_defaults(

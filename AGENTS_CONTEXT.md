@@ -62,7 +62,9 @@ preferred Windows Console VT terminal tier, native event translation, and
 Win32 runner build path; M4i-3 completes the honest legacy Windows Console API
 fallback and typed VT-to-legacy selection; M4i-4 completes scenario-scoped
 ConPTY hosting with bounded VT I/O, resize, and owned child-tree teardown —
-the C++ Windows tiering of AVUI-BCK-009 is complete (**M4 ACTIVE**).
+the C++ Windows tiering of AVUI-BCK-009 is complete; M4j-1 adds the native
+and Python-bridged render-once/plain-text runner path, selected automatically
+for `TERM=dumb`, completing AVUI-BCK-010 (**M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3260,6 +3262,39 @@ M3e-6 implementation decisions:
   render-once/plain-text path for `TERM=dumb`; Python Windows/VT parity remains
   staged under AVUI-BCK-014.
 
+### M4j-1 — `TERM=dumb` render-once/plain-text runner (COMPLETE, 961 C++ / 168 Python tests green; M4 ACTIVE)
+
+- `avui-run` now accepts `--render-once`, and exact `TERM=dumb` selects the
+  same mode automatically instead of attempting interactive terminal
+  acquisition. Full source composition, validation, trust/capability checks,
+  construction planning, and runtime-host construction still precede backend
+  startup, so the degraded path does not create an unvalidated execution seam
+  (AVUI-BCK-010, AVUI-CLI-002/003).
+- Render-once injects a deterministic 80x24 `HeadlessBackend` with a capability
+  profile discovered from the real environment, then uses the ordinary
+  `DeclarativeRuntimeHost` startup order. Providers and bindings initialize,
+  theme/glyph selection sees the degraded profile, and the first successful
+  committed frame is captured as trimmed plain text. The host then performs
+  its normal lifecycle-queued ordered shutdown before stdout is written. No
+  terminal session is acquired and no ANSI transaction is emitted.
+- `TERM=dumb` remains a hard mono/no-cursor profile and `LC_ALL=C` forces the
+  ASCII glyph fallback; explicit `--render-once` is also available for pipes,
+  files, and other non-terminal consumers without weakening the ordinary
+  interactive path. The Python `avui run` bridge exposes the same stable flag.
+- Acceptance coverage runs a validated label/progress-bar application both
+  explicitly under `xterm-256color` and automatically under
+  `TERM=dumb LC_ALL=C`, checking success, readable frame content, ASCII glyphs,
+  absence of escape bytes, and the degraded-mode diagnostic. Verification is
+  warning-clean: 961/961 C++ and 168/168 Python tests pass; Ruff, strict mypy,
+  native clang-format/diff checks, and a C++17 MinGW-w64 compile of the changed
+  runner pass. AVUI-BCK-010 is complete together with M4g-1/M4g-4's already
+  bounded SSH/tmux/screen discovery and capability fallbacks.
+- Next practical M4 slice: expose the existing recorded layout-inspection data
+  through `avui explain-layout` with stable text/JSON output (AVUI-LAY-010,
+  AVUI-CLI-001/002/007). `config migrate`, `reload`, and record/replay still
+  depend on the undrafted owning files 10/13; Python direct Windows/VT remains
+  staged under AVUI-BCK-014.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3312,9 +3347,10 @@ M3e-6 implementation decisions:
   provider execution; M4i-2 completes the preferred Windows Console VT tier;
   M4i-3 completes the semantic legacy Console API fallback and typed tier
   selection; M4i-4 completes bounded ConPTY sessions only for AVUI-hosted
-  children. Next: AVUI-BCK-010 render-once/plain-text handling for `TERM=dumb`;
-  explain-layout/doctor/record/replay and migrate/reload also await their
-  missing owning specs
+  children; M4j-1 completes the `TERM=dumb` and explicit render-once/plain-text
+  runner path. Next: `explain-layout`, using the inspection substrate already
+  required and implemented by AVUI-LAY-010; doctor and the file-10/13-owned
+  record/replay, migrate, and reload surfaces remain open
   (Python curses remains required for the Python core path).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.

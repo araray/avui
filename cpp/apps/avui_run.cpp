@@ -18,6 +18,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/backend/ansi_vt.hpp>
+#include <avui/backend/headless.hpp>
 #include <avui/config/runtime_host.hpp>
 #include <avui/config/schema.hpp>
 #include <avui/config/validation.hpp>
@@ -43,6 +44,7 @@ struct Options {
   bool no_shell = false;
   bool strict = false;
   bool ascii = false;
+  bool render_once = false;
   bool help = false;
 };
 
@@ -52,7 +54,8 @@ void print_usage(std::ostream &stream) {
             "                [--trust {inspect-only,restricted,trusted}] "
             "[--strict]\n"
             "                [--fps N] [--ascii] "
-            "[--colors {auto,truecolor,256,16,8,mono}]\n";
+            "[--colors {auto,truecolor,256,16,8,mono}]\n"
+            "                [--render-once]\n";
 }
 
 std::string take_value(int &index, int argc, char **argv,
@@ -179,6 +182,9 @@ Options parse_options(int argc, char **argv) {
       } else if (name == "--colors") {
         options.colors =
             parse_colors(take_value(index, argc, argv, name, attached));
+      } else if (name == "--render-once") {
+        require_boolean_option(name, attached);
+        options.render_once = true;
       } else {
         throw UsageError("unknown option '" + name + "'");
       }
@@ -310,14 +316,37 @@ int run(const Options &options) {
     return 1;
   }
 
-  avui::backend::ansi_vt::AnsiVtBackend::Config backend_config;
-  backend_config.enable_active_probes = true;
-  backend_config.color_level_override =
-      options.ascii ? std::optional<ColorLevel>(ColorLevel::Colors8)
-                    : options.colors;
-  std::unique_ptr<avui::backend::Backend> backend =
-      avui::backend::ansi_vt::make_native_terminal_backend(
-          std::move(backend_config));
+  const avui::backend::EnvHints environment =
+      avui::backend::EnvHints::from_process_env();
+  const bool dumb_terminal =
+      environment.term == std::optional<std::string>("dumb");
+  // AVUI-BCK-010: a dumb terminal never enters interactive acquisition; the
+  // explicit spelling makes the same validated headless path useful to pipes.
+  const bool render_once = options.render_once || dumb_terminal;
+
+  std::unique_ptr<avui::backend::Backend> backend;
+  avui::backend::HeadlessBackend *plain_backend = nullptr;
+  if (render_once) {
+    avui::backend::HeadlessBackend::Config plain_config;
+    avui::backend::DiscoveryRequest discovery;
+    discovery.env = environment;
+    discovery.size = plain_config.size;
+    discovery.backend_name = "headless";
+    discovery.backend_version = plain_config.backend_version;
+    discovery.terminal_cache_key = "render-once";
+    auto plain = std::make_unique<avui::backend::HeadlessBackend>(
+        plain_config, avui::backend::discover_profile(discovery));
+    plain_backend = plain.get();
+    backend = std::move(plain);
+  } else {
+    avui::backend::ansi_vt::AnsiVtBackend::Config backend_config;
+    backend_config.enable_active_probes = true;
+    backend_config.color_level_override =
+        options.ascii ? std::optional<ColorLevel>(ColorLevel::Colors8)
+                      : options.colors;
+    backend = avui::backend::ansi_vt::make_native_terminal_backend(
+        std::move(backend_config));
+  }
   avui::SystemClock clock;
   avui::config::RuntimeHostConfig host_config;
   host_config.target_fps = options.fps;
@@ -339,7 +368,25 @@ int run(const Options &options) {
   }
 
   try {
-    host->run();
+    if (render_once) {
+      std::cerr << "avui: " << (dumb_terminal ? "TERM=dumb; " : "")
+                << "using render-once/plain-text mode\n";
+      host->start();
+      const std::string frame = plain_backend->plain_text();
+      if (host->request_shutdown("render-once frame committed") ==
+          avui::PostResult::Rejected) {
+        throw std::runtime_error("render-once shutdown request was rejected");
+      }
+      while (host->application().state() == avui::AppState::RUNNING) {
+        (void)host->run_cycle();
+      }
+      std::cout << frame << '\n';
+      if (!std::cout) {
+        throw std::runtime_error("plain-text output write failed");
+      }
+    } else {
+      host->run();
+    }
   } catch (const std::exception &error) {
     std::cerr << "avui: runtime environment failure: " << error.what() << '\n';
     return 2;

@@ -433,6 +433,8 @@ def _run(args: argparse.Namespace) -> int:
         command.append("--ascii")
     if args.colors != "auto":
         command.extend(("--colors", args.colors))
+    if args.render_once:
+        command.append("--render-once")
 
     try:
         return subprocess.run(command, check=False).returncode
@@ -502,6 +504,7 @@ def _add_run_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--fps", type=int)
     parser.add_argument("--ascii", action="store_true")
+    parser.add_argument("--render-once", action="store_true")
     parser.add_argument(
         "--colors",
         choices=("auto", "truecolor", "256", "16", "8", "mono"),
