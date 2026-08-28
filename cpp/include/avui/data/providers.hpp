@@ -183,9 +183,10 @@ class ChannelProvider final : public Provider {
 
 // --- combined (Table 7.7: pull or push; merge declared per instance) ---
 // Derives a value from two or more providers under a declared
-// synchronization policy. M3b implements latest-all and latest-any; the
-// join-by-sequence-window policy requires the M3c buffer machinery and is
-// rejected at construction.
+// synchronization policy. Latest-all/latest-any can operate as push
+// derivations or as interval-polled snapshots over the latest member values.
+// The draft names join-by-sequence-window but does not declare a window bound;
+// declarative construction rejects that spelling rather than inventing one.
 class CombinedProvider final : public Provider {
   public:
     enum class SyncPolicy : std::uint8_t {
@@ -194,7 +195,8 @@ class CombinedProvider final : public Provider {
     };
 
     CombinedProvider(ProviderConfig config, ProviderManager& manager,
-                     std::vector<std::string> member_ids, SyncPolicy policy);
+                     std::vector<std::string> member_ids, SyncPolicy policy,
+                     ProviderMode mode = ProviderMode::Push);
 
     const std::vector<std::string>& member_ids() const { return member_ids_; }
     SyncPolicy policy() const { return policy_; }
@@ -202,6 +204,7 @@ class CombinedProvider final : public Provider {
   protected:
     void on_start() override;
     void on_stop() override;
+    PollResult poll() override;
 
   private:
     void on_member_sample(std::size_t member_index, const Sample& sample);

@@ -410,6 +410,24 @@ TEST(CommandProviderConfig, SandboxHookMustBeRegistered) {
     EXPECT_EQ(ok.command_spec().sandbox_hook, "bwrap");
 }
 
+TEST(CommandStreamProviderConfig, SandboxHookMustBeRegistered) {
+    ProviderConfig config;
+    config.id = "stream-sandbox";
+    CommandSpec spec = argv_spec({"/fake"});
+    spec.sandbox_hook = "bwrap";
+    EXPECT_THROW(CommandStreamProvider(config, spec), ProviderError);
+
+    SandboxHookRegistry hooks;
+    hooks.register_hook("bwrap", [](ExecSpec& exec, std::string&) {
+        exec.argv.insert(exec.argv.begin(), "/usr/bin/bwrap");
+        return true;
+    });
+    CommandStreamProvider ok(std::move(config), std::move(spec), nullptr, {},
+                             RecordBuffer::kDefaultCapacity,
+                             EvictionPolicy::DropOldest, &hooks);
+    EXPECT_EQ(ok.command_spec().sandbox_hook, "bwrap");
+}
+
 // --- command-stream ---
 
 TEST_F(CommandFixture, CommandStreamAppendsParsedRecords) {

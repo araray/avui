@@ -134,9 +134,11 @@ TestStep::Kind test_step_kind_from_string(const std::string& s,
 // forms of §7.3.1: argv list (default), cmd string (shlex tokenized at
 // config time — metacharacters are config errors, AVUI-DAT-012), shell:
 // true (trusted escape hatch, AVUI-CFG-001).
-CommandSpec command_spec_from_config(const nlohmann::json& tc,
-                                     ProviderConfig& config,
-                                     const char* type) {
+} // namespace
+
+CommandSpec command_spec_from_provider_config(const nlohmann::json& tc,
+                                              ProviderConfig& config,
+                                              const char* type) {
     CommandSpec spec;
     const bool shell =
         tc.contains("shell") && tc.at("shell").is_boolean() &&
@@ -191,7 +193,8 @@ CommandSpec command_spec_from_config(const nlohmann::json& tc,
     spec.env_clear = tc.contains("env_clear") && tc.at("env_clear").is_boolean() &&
                      tc.at("env_clear").get<bool>();
     if (const auto it = tc.find("max_output");
-        it != tc.end() && (it->is_number_unsigned() || it->is_number_integer())) {
+        it != tc.end() &&
+        (it->is_number_unsigned() || it->is_number_integer())) {
         spec.max_output = it->get<std::uint64_t>();
     }
     if (const auto it = tc.find("stderr"); it != tc.end() && it->is_string()) {
@@ -236,7 +239,8 @@ CommandSpec command_spec_from_config(const nlohmann::json& tc,
         }
     }
     if (const auto it = tc.find("max_parallel");
-        it != tc.end() && it->is_number_unsigned()) {
+        it != tc.end() &&
+        (it->is_number_unsigned() || it->is_number_integer())) {
         spec.max_parallel = it->get<std::uint32_t>();
     }
     if (const auto it = tc.find("sandbox_hook");
@@ -259,8 +263,6 @@ CommandSpec command_spec_from_config(const nlohmann::json& tc,
     }
     return spec;
 }
-
-} // namespace
 
 ProviderRegistry make_core_provider_registry() {
     ProviderRegistry reg;
@@ -304,7 +306,8 @@ ProviderRegistry make_core_provider_registry() {
                                     : "read";
             std::uint64_t max_bytes = FileProvider::kDefaultMaxBytes;
             if (const auto it = tc.find("max_bytes");
-                it != tc.end() && it->is_number_unsigned()) {
+                it != tc.end() &&
+                (it->is_number_unsigned() || it->is_number_integer())) {
                 max_bytes = it->get<std::uint64_t>();
             }
             if (mode == "read") {
@@ -327,7 +330,7 @@ ProviderRegistry make_core_provider_registry() {
         "implemented",
         [](ProviderConfig config, const nlohmann::json& tc) {
             CommandSpec spec =
-                command_spec_from_config(tc, config, "command");
+                command_spec_from_provider_config(tc, config, "command");
             return std::make_unique<CommandProvider>(std::move(config),
                                                      std::move(spec));
         }});
@@ -337,7 +340,8 @@ ProviderRegistry make_core_provider_registry() {
         "implemented",
         [](ProviderConfig config, const nlohmann::json& tc) {
             CommandSpec spec =
-                command_spec_from_config(tc, config, "command-stream");
+                command_spec_from_provider_config(tc, config,
+                                                  "command-stream");
             // §7.5.1 buffer declaration: {capacity, eviction}.
             std::size_t capacity = RecordBuffer::kDefaultCapacity;
             EvictionPolicy eviction = EvictionPolicy::DropOldest;
@@ -400,12 +404,12 @@ ProviderRegistry make_core_provider_registry() {
 
     add(ProviderRegistration{
         "channel", ProviderMode::Push, false, "append", false, "core",
-        "code-only (needs the application ChannelHub; config wiring M4)",
+        "service-injected by config runtime (application ChannelHub)",
         nullptr});
 
     add(ProviderRegistration{
         "combined", ProviderMode::Push, true, "declared", false, "core",
-        "code-only (needs provider-manager access; config wiring M4)",
+        "service-injected by config runtime (ProviderManager)",
         nullptr});
 
     add(ProviderRegistration{
@@ -439,7 +443,8 @@ ProviderRegistry make_core_provider_registry() {
                         step.error = e->get<std::string>();
                     }
                     if (const auto c = js.find("count");
-                        c != js.end() && c->is_number_unsigned()) {
+                        c != js.end() &&
+                        (c->is_number_unsigned() || c->is_number_integer())) {
                         step.count = c->get<std::uint64_t>();
                     }
                     if (const auto x = js.find("exit_code");

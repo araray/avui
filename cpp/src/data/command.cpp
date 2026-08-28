@@ -139,8 +139,9 @@ CommandProvider::CommandProvider(ProviderConfig config, CommandSpec spec,
     } else if (spec_.argv.empty()) {
         reject("command requires argv or cmd");
     }
-    if (spec_.sandbox_hook.empty() == false && sandbox_hooks_ != nullptr &&
-        !sandbox_hooks_->has(spec_.sandbox_hook)) {
+    if (!spec_.sandbox_hook.empty() &&
+        (sandbox_hooks_ == nullptr ||
+         !sandbox_hooks_->has(spec_.sandbox_hook))) {
         // Declaration validation (AVUI-DAT-020): the hook must be
         // registered; unknown hook names are rejected at configure time.
         reject("sandbox hook '" + spec_.sandbox_hook + "' is not registered");
@@ -520,11 +521,13 @@ std::int64_t steady_ms() {
 CommandStreamProvider::CommandStreamProvider(
     ProviderConfig config, CommandSpec spec,
     std::shared_ptr<ThreadExecutor> executor, ExecFn fn,
-    std::size_t buffer_capacity, EvictionPolicy eviction)
+    std::size_t buffer_capacity, EvictionPolicy eviction,
+    SandboxHookRegistry* sandbox_hooks, ShellWarningSink shell_warning)
     : Provider(std::move(config)),
       spec_(std::move(spec)),
       executor_(std::move(executor)),
       fn_(std::move(fn)),
+      sandbox_hooks_(sandbox_hooks),
       stream_(std::make_shared<StreamShared>(buffer_capacity, eviction)),
       redactor_(spec_.redaction) {
     const auto reject = [this](const std::string& what) {
@@ -536,6 +539,14 @@ CommandStreamProvider::CommandStreamProvider(
         }
     } else if (spec_.argv.empty()) {
         reject("command-stream requires argv or cmd");
+    }
+    if (!spec_.sandbox_hook.empty() &&
+        (sandbox_hooks_ == nullptr ||
+         !sandbox_hooks_->has(spec_.sandbox_hook))) {
+        reject("sandbox hook '" + spec_.sandbox_hook + "' is not registered");
+    }
+    if (spec_.shell && shell_warning) {
+        shell_warning(id());
     }
     mutable_config().mode = ProviderMode::Push;
     // Append streams NEVER coalesce (Table 7.9: records would be lost).
@@ -560,7 +571,9 @@ void CommandStreamProvider::on_start() {
 void CommandStreamProvider::on_stop() {
     // Cancellation, not failure (AVUI-RUN-036): grace sequence via the
     // cancellation token; wake a worker paused by block-policy backpressure.
-    stream_->cancel->request();
+    if (stream_->cancel) {
+        stream_->cancel->request();
+    }
     stream_->cv.notify_all();
     stream_->streaming = false;
 }
@@ -574,6 +587,18 @@ void CommandStreamProvider::spawn() {
         deliver(PollResult::failure(redactor_.redact_text(error)));
         schedule_restart();
         return;
+    }
+    if (!spec_.sandbox_hook.empty()) {
+        std::string hook_error;
+        if (!sandbox_hooks_->apply(spec_.sandbox_hook, exec, hook_error)) {
+            PollResult failure = PollResult::failure(
+                "spawn-failed (sandbox hook '" + spec_.sandbox_hook +
+                "'): " + redactor_.redact_text(hook_error));
+            failure.metadata["sandbox_hook"] = spec_.sandbox_hook;
+            deliver(std::move(failure));
+            schedule_restart();
+            return;
+        }
     }
     stream_->cancel = std::make_shared<ProcessCancellation>();
     stream_->streaming = true;

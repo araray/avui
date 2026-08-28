@@ -395,16 +395,36 @@ void ChannelProvider::on_start() {
 CombinedProvider::CombinedProvider(ProviderConfig config,
                                    ProviderManager& manager,
                                    std::vector<std::string> member_ids,
-                                   SyncPolicy policy)
+                                   SyncPolicy policy, ProviderMode mode)
     : Provider(std::move(config)), manager_(&manager),
       member_ids_(std::move(member_ids)), policy_(policy) {
-    mutable_config().mode = ProviderMode::Push;
+    mutable_config().mode = mode;
     if (member_ids_.size() < 2) {
         throw ProviderError("CREATED",
                             "configure (combined requires >= 2 members)",
                             mutable_config().id);
     }
     latest_.resize(member_ids_.size());
+}
+
+PollResult CombinedProvider::poll() {
+    if (policy_ == SyncPolicy::LatestAll) {
+        for (const auto& value : latest_) {
+            if (!value.has_value()) {
+                PollResult result;
+                result.no_sample = true;
+                return result;
+            }
+        }
+    }
+    nlohmann::json value = nlohmann::json::object();
+    for (std::size_t index = 0; index < member_ids_.size(); ++index) {
+        value[member_ids_[index]] = latest_[index].has_value()
+                                        ? *latest_[index]
+                                        : nlohmann::json(nullptr);
+    }
+    return PollResult::good(
+        std::move(value), mutable_config().default_merge != "append");
 }
 
 void CombinedProvider::on_start() {
@@ -439,6 +459,9 @@ void CombinedProvider::on_member_sample(std::size_t member_index,
     }
     latest_[member_index] = sample.value;
     ++produced_count_;
+    if (mutable_config().mode == ProviderMode::Pull) {
+        return;
+    }
     if (policy_ == SyncPolicy::LatestAll) {
         // latest-all: emit only once every member has produced.
         for (const auto& v : latest_) {
@@ -447,13 +470,7 @@ void CombinedProvider::on_member_sample(std::size_t member_index,
             }
         }
     }
-    nlohmann::json value = nlohmann::json::object();
-    for (std::size_t i = 0; i < member_ids_.size(); ++i) {
-        value[member_ids_[i]] =
-            latest_[i].has_value() ? *latest_[i] : nlohmann::json(nullptr);
-    }
-    PollResult r = PollResult::good(std::move(value),
-                                    mutable_config().default_merge != "append");
+    PollResult r = poll();
     r.metadata["trigger"] = member_ids_[member_index];
     deliver(std::move(r));
 }

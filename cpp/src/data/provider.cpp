@@ -135,8 +135,10 @@ Provider::Provider(ProviderConfig config) : config_(std::move(config)) {
     if (config_.retry.max == 0) {
         reject("retry.max must be at least 1");
     }
-    if (config_.default_merge != "replace" && config_.default_merge != "append") {
-        reject("default_merge must be 'replace' or 'append'");
+    if (config_.default_merge != "replace" &&
+        config_.default_merge != "append" &&
+        config_.default_merge != "upsert") {
+        reject("default_merge must be replace, append, or upsert");
     }
 }
 

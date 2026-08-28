@@ -2828,6 +2828,50 @@ M3e-6 implementation decisions:
   remaining model shorthand links before assembling the selected mounted run
   host.
 
+### M4h-6 — Inert declarative provider graph + ordered activation (COMPLETE, 922 C++ / 164 Python tests green; M4 ACTIVE)
+
+- Added `config::instantiate_provider_graph`, which translates every common
+  provider schedule/retry/freshness field from declarative seconds to bounded
+  monotonic milliseconds, constructs declarations in exact dependency-first
+  `provider_order`, and owns them in one Application-attached
+  `ProviderManager`. Construction is acquisition-inert: no provider starts,
+  channel subscribes, or child process spawns until the caller explicitly
+  calls `RuntimeProviderGraph::start()` after models/widgets/bindings exist.
+- Activation walks reverse dependency order, so Combined and external binding
+  subscribers are attached before one-shot Static/Callable sources emit.
+  Teardown walks the same dependent-first order and is idempotent. A live
+  integration test proves a declarative Static provider reaches a Label only
+  after the full binding graph subscribes.
+- Core Static/Timer/File/System/Test and command factories use the registered
+  provider contract. Callable declarations resolve only through an injected
+  trusted function keyed by declaration ID; Channel receives the application
+  ChannelHub/type registry; Combined receives the live manager and now honors
+  both push mode and interval-polled pull snapshots for latest-all/latest-any.
+  Command and CommandStream receive injected executor/exec/sandbox/warning
+  services; both now reject an absent/unregistered sandbox hook, and the stream
+  applies its hook before spawn instead of silently ignoring it.
+- Provider declarations are exact/unique/total over `provider_order` and every
+  explicit field must have a live adapter. Constructor overrides of explicit
+  merge/coalesce/mode are detected and rejected. `encoding`/`errors` remain a
+  typed rejection until the byte-decoder policy is added; optional HTTP/socket
+  remain unavailable because their owning spec files 10/14 do not exist. The
+  file-06 draft names `sequence-window` without declaring a bound/window field,
+  so runtime construction rejects it rather than inventing an unbounded join.
+- Binding endpoint resolution now re-resolves against the longest registered
+  provider/model/widget ID. IDs containing dots therefore retain their
+  validated identity instead of being truncated at the first dot and mistaken
+  for a value path.
+- Tests cover inert construction and explicit lifecycle, reverse-order
+  Combined delivery, Timer/Test/Channel execution, seconds conversion and
+  non-running Command construction, trusted Callable injection, pull Combined,
+  exact-order/unrepresentable-field rejection, dotted provider/model/widget
+  binding, and CommandStream sandbox validation. Final gate: 922/922 C++ + 164/164
+  Python green; warning build, core terminal-dependency scan, and diff check
+  are clean.
+- Next: construct commands/keymaps and scalar/stream widget-model shorthand
+  links, then assemble/mount the selected view into RuntimeSession. Byte decode
+  policies should land with the command/provider parsing pass.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2868,8 +2912,9 @@ M3e-6 implementation decisions:
   every core model kind and injects collection models into ListView/Table;
   M4h-4 constructs the explicit reactive binding graph with initial model/
   widget synchronization; M4h-5 completes every built-in writable binding
-  adapter, including Table's union-shaped filter. Next: provider/command graph,
-  mounted `run` host, and C++ Windows tiering;
+  adapter, including Table's union-shaped filter; M4h-6 constructs the inert
+  provider graph and starts it only after dependent subscribers exist. Next:
+  command/keymap graph, mounted `run` host, and C++ Windows tiering;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).

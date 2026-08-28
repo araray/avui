@@ -173,7 +173,8 @@ struct ProviderConfig {
                                                 // never auto-stales
     OverlapPolicy overlap = OverlapPolicy::Skip;
     CoalesceMode coalesce = CoalesceMode::LatestValue;
-    // Kind-based merge default of Tables 7.7/7.13 ("replace" | "append");
+    // Kind-based merge default of Tables 7.7/7.13
+    // ("replace" | "append" | "upsert");
     // consumed by the binding layer (M3d).
     std::string default_merge = "replace";
 };

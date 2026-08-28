@@ -6,6 +6,7 @@
 
 #include <avui/config/binding_runtime.hpp>
 #include <avui/config/model_runtime.hpp>
+#include <avui/config/provider_runtime.hpp>
 #include <avui/runtime/scheduler.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/containers.hpp>
@@ -98,10 +99,10 @@ TEST(ConfigBindingRuntime, GenericPropertyObservationSupportsTwoWayFlow) {
 schema: avui.app/v1
 application: {name: Demo, id: com.example.demo, profile: core}
 models:
-  message: {type: scalar, value_type: string, value: Initial}
+  message.state: {type: scalar, value_type: string, value: Initial}
 bindings:
   - id: edit
-    source: model:message
+    source: model:message.state
     target: widget:title.text
     direction: two-way
 views:
@@ -111,7 +112,7 @@ views:
 )");
     auto* label = dynamic_cast<widgets::Label*>(live.forest.find("title"));
     auto* message =
-        dynamic_cast<data::ScalarModel*>(live.models->find("message"));
+        dynamic_cast<data::ScalarModel*>(live.models->find("message.state"));
     ASSERT_NE(label, nullptr);
     ASSERT_NE(message, nullptr);
 
@@ -297,6 +298,37 @@ views:
     EXPECT_EQ(stack->gap(), 3);
     EXPECT_EQ(live.bindings->engine().lookup("stack-gap")->counters().errors,
               1u);
+}
+
+TEST(ConfigBindingRuntime, ProviderGraphStartsOnlyAfterBindingsSubscribe) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers: {message.live: {type: static, value: Live}}
+bindings:
+  - {id: show, source: provider:message.live, target: widget:title.main.text}
+views:
+  main:
+    children:
+      - {type: label, id: title.main, text: Waiting}
+)");
+    VirtualClock clock;
+    Application application("provider-binding", clock);
+    auto providers = instantiate_provider_graph(plan, application);
+    auto models = instantiate_model_graph(plan, application);
+    WidgetRegistry registry = builtins();
+    RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
+    auto bindings = instantiate_binding_graph(
+        plan, application, models->registry(), forest,
+        &providers->manager());
+    auto* title = dynamic_cast<widgets::Label*>(forest.find("title.main"));
+    ASSERT_NE(title, nullptr);
+    EXPECT_EQ(title->text_property().get(), "Waiting");
+
+    providers->start();
+    application.drain(4096);
+    EXPECT_EQ(title->text_property().get(), "Live");
+    EXPECT_EQ(bindings->engine().lookup("show")->counters().updates, 1u);
 }
 
 } // namespace

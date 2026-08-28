@@ -1,0 +1,262 @@
+// Declarative provider-graph construction tests (AVUI-CFG-027/028,
+// AVUI-DAT-001…020).
+#include <gtest/gtest.h>
+
+#include <string_view>
+#include <vector>
+
+#include <avui/config/provider_runtime.hpp>
+#include <avui/events/channels.hpp>
+#include <avui/runtime/event.hpp>
+#include <avui/runtime/scheduler.hpp>
+
+namespace avui::config::test {
+namespace {
+
+ConstructionPlan plan_from(std::string_view source) {
+    SourceResult parsed =
+        parse_app_source(source, "provider-runtime-test.yaml");
+    if (!parsed.document.has_value()) {
+        throw std::runtime_error("test source did not parse");
+    }
+    ConstructionResult built =
+        build_app_construction_plan(std::move(*parsed.document));
+    if (!built.ok()) {
+        throw std::runtime_error("test source did not produce a clean plan");
+    }
+    return std::move(*built.plan);
+}
+
+TEST(ConfigProviderRuntime, ConstructsInertGraphThenStartsDependentsFirst) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  left: {type: static, value: 1}
+  right: {type: static, value: 2}
+  pair:
+    type: combined
+    sources: [provider:left, provider:right]
+    sync: latest-all
+  ticks: {type: timer, interval: 0.1, jitter: 0}
+  scripted:
+    type: test
+    steps: [{kind: value, value: scripted}]
+  bus: {type: channel, channel: user.metrics}
+views: {}
+)");
+    VirtualClock clock;
+    Application application("providers", clock);
+    events::ChannelHub channels;
+    RuntimeProviderServices services;
+    services.channels = &channels;
+    auto graph = instantiate_provider_graph(plan, application, services);
+
+    ASSERT_EQ(graph->manager().size(), 6u);
+    EXPECT_FALSE(graph->started());
+    for (const std::string& id : graph->provider_order()) {
+        ASSERT_NE(graph->find(id), nullptr);
+        EXPECT_EQ(graph->find(id)->state(), data::ProviderState::CREATED);
+        EXPECT_EQ(graph->find(id)->counters().polls, 0u);
+    }
+
+    std::vector<data::Sample> pair;
+    std::vector<data::Sample> scripted;
+    std::vector<data::Sample> bus;
+    std::vector<data::Sample> ticks;
+    graph->manager().subscribe("pair",
+                               [&](const data::Sample& sample) {
+                                   pair.push_back(sample);
+                               });
+    graph->manager().subscribe(
+        "scripted", [&](const data::Sample& sample) {
+            scripted.push_back(sample);
+        });
+    graph->manager().subscribe("bus",
+                               [&](const data::Sample& sample) {
+                                   bus.push_back(sample);
+                               });
+    graph->manager().subscribe("ticks",
+                               [&](const data::Sample& sample) {
+                                   ticks.push_back(sample);
+                               });
+
+    graph->start();
+    EXPECT_TRUE(graph->started());
+    application.drain(4096);
+    ASSERT_EQ(pair.size(), 1u);
+    EXPECT_EQ(pair[0].value, nlohmann::json({{"left", 1}, {"right", 2}}));
+    ASSERT_EQ(scripted.size(), 1u);
+    EXPECT_EQ(scripted[0].value, "scripted");
+
+    EventEmitter emitter{[&] { return application.next_sequence(); }, clock,
+                         "test:provider-runtime"};
+    channels.publish(emitter.emit("user.metrics", {{"cpu", 12}}), nullptr);
+    application.drain(4096);
+    ASSERT_EQ(bus.size(), 1u);
+    EXPECT_EQ(bus[0].value.at("payload"), nlohmann::json({{"cpu", 12}}));
+
+    clock.set_ms(100);
+    application.drain(4096);
+    ASSERT_EQ(ticks.size(), 1u);
+    EXPECT_EQ(ticks[0].value.at("tick"), 0);
+
+    graph->stop();
+    EXPECT_FALSE(graph->started());
+    for (const std::string& id : graph->provider_order()) {
+        EXPECT_EQ(graph->find(id)->state(), data::ProviderState::STOPPED);
+    }
+    EXPECT_EQ(channels.subscriber_count(), 0u);
+}
+
+TEST(ConfigProviderRuntime, ConvertsSecondsAndConstructsCommandWithoutRunning) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  job:
+    type: command
+    argv: [/bin/true]
+    interval: 1.25
+    interval_from: start
+    initial_delay: 0.5
+    run_on_start: false
+    timeout: 2.5
+    jitter: 0.25
+    stale_after: 4
+    retry: {max: 4, backoff: fixed, base: 0.2, cap: 2}
+    overlap: parallel
+    max_parallel: 2
+views: {}
+)");
+    VirtualClock clock;
+    Application application("command-config", clock);
+    auto graph = instantiate_provider_graph(plan, application);
+    auto* command = dynamic_cast<data::CommandProvider*>(graph->find("job"));
+    ASSERT_NE(command, nullptr);
+    const data::ProviderConfig& config = command->config();
+    EXPECT_EQ(config.interval_ms, 1250);
+    EXPECT_TRUE(config.interval_from_start);
+    EXPECT_EQ(config.initial_delay_ms, 500);
+    EXPECT_FALSE(config.run_on_start);
+    EXPECT_EQ(config.timeout_ms, 2500);
+    EXPECT_DOUBLE_EQ(config.jitter, 0.25);
+    EXPECT_EQ(config.stale_after_ms, 4000);
+    EXPECT_EQ(config.retry.max, 4u);
+    EXPECT_EQ(config.retry.backoff, data::BackoffKind::Fixed);
+    EXPECT_EQ(config.retry.base_ms, 200);
+    EXPECT_EQ(config.retry.cap_ms, 2000);
+    EXPECT_EQ(config.overlap, data::OverlapPolicy::Parallel);
+    EXPECT_EQ(command->command_spec().max_parallel, 2u);
+    EXPECT_EQ(command->counters().polls, 0u);
+}
+
+TEST(ConfigProviderRuntime, ResolvesTrustedCallableByDeclarationId) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers: {computed: {type: callable}}
+views: {}
+)");
+    VirtualClock clock;
+    Application application("callable", clock);
+    RuntimeProviderServices services;
+    services.callable = [](std::string_view id, const nlohmann::json&) {
+        return id == "computed"
+                   ? data::CallableProvider::Fn(
+                         [] { return data::PollResult::good(42); })
+                   : data::CallableProvider::Fn{};
+    };
+    auto graph = instantiate_provider_graph(plan, application, services);
+    std::vector<data::Sample> samples;
+    graph->manager().subscribe(
+        "computed", [&](const data::Sample& sample) {
+            samples.push_back(sample);
+        });
+    graph->start();
+    application.drain(4096);
+    ASSERT_EQ(samples.size(), 1u);
+    EXPECT_EQ(samples[0].value, 42);
+}
+
+TEST(ConfigProviderRuntime, PullCombinedPollsLatestMemberSnapshot) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  left: {type: static, value: 1}
+  right: {type: static, value: 2}
+  pair:
+    type: combined
+    mode: pull
+    interval: 0.1
+    jitter: 0
+    sources: [provider:left, provider:right]
+    sync: latest-all
+views: {}
+)");
+    VirtualClock clock;
+    Application application("pull-combined", clock);
+    auto graph = instantiate_provider_graph(plan, application);
+    std::vector<data::Sample> samples;
+    graph->manager().subscribe(
+        "pair", [&](const data::Sample& sample) { samples.push_back(sample); });
+    graph->start();
+    application.drain(4096);
+    EXPECT_TRUE(samples.empty());
+    clock.set_ms(100);
+    application.drain(4096);
+    ASSERT_EQ(samples.size(), 1u);
+    EXPECT_EQ(samples[0].value,
+              nlohmann::json({{"left", 1}, {"right", 2}}));
+}
+
+TEST(ConfigProviderRuntime, RejectsCorruptOrderAndUnrepresentableFields) {
+    ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers: {fixed: {type: static, value: 1}}
+views: {}
+)");
+    plan.value["provider_order"] = nlohmann::json::array();
+    VirtualClock clock;
+    Application application("provider-errors", clock);
+    try {
+        (void)instantiate_provider_graph(plan, application);
+        FAIL() << "expected a provider construction failure";
+    } catch (const ProviderConstructionError& error) {
+        EXPECT_EQ(error.provider_id(), "fixed");
+        EXPECT_EQ(error.object_path(), "/declarations/providers/fixed");
+    }
+
+    const ConstructionPlan unsupported = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  file: {type: file, path: /tmp/input, encoding: latin-1}
+views: {}
+)");
+    EXPECT_THROW(instantiate_provider_graph(unsupported, application),
+                 ProviderConstructionError);
+
+    const ConstructionPlan no_callable = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers: {computed: {type: callable}}
+views: {}
+)");
+    EXPECT_THROW(instantiate_provider_graph(no_callable, application),
+                 ProviderConstructionError);
+
+    const ConstructionPlan ignored_policy = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers: {fixed: {type: static, value: 1, merge: append}}
+views: {}
+)");
+    EXPECT_THROW(instantiate_provider_graph(ignored_policy, application),
+                 ProviderConstructionError);
+}
+
+} // namespace
+} // namespace avui::config::test

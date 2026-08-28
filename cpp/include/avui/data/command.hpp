@@ -185,7 +185,9 @@ class CommandStreamProvider final : public Provider {
                           ExecFn fn = {},
                           std::size_t buffer_capacity =
                               RecordBuffer::kDefaultCapacity,
-                          EvictionPolicy eviction = EvictionPolicy::DropOldest);
+                          EvictionPolicy eviction = EvictionPolicy::DropOldest,
+                          SandboxHookRegistry* sandbox_hooks = nullptr,
+                          ShellWarningSink shell_warning = {});
 
     const CommandSpec& command_spec() const { return spec_; }
     const RecordBuffer& buffer() const { return stream_->buffer; }
@@ -207,6 +209,7 @@ class CommandStreamProvider final : public Provider {
     CommandSpec spec_;
     std::shared_ptr<ThreadExecutor> executor_;
     ExecFn fn_;
+    SandboxHookRegistry* sandbox_hooks_; // non-owning
     std::shared_ptr<StreamShared> stream_;
     Redactor redactor_;
 };

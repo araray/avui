@@ -260,6 +260,7 @@ class WidgetBindingRegistry {
 
     Widget* widget(std::string_view id) const;
     DataWidget* data_widget(std::string_view id) const;
+    std::vector<std::string> widget_ids() const;
     const PropertyAdapter* property(std::string_view widget_id,
                                     std::string_view property) const;
 

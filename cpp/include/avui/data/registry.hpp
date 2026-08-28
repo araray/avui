@@ -29,6 +29,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/data/provider.hpp>
+#include <avui/data/command.hpp>
 
 namespace avui::data {
 
@@ -50,8 +51,9 @@ struct ProviderRegistration {
     // Human-readable implementation status for registry introspection
     // ("implemented", stub reasons name the owning milestone).
     std::string status = "implemented";
-    // Config-driven factory (M4 loader seam); may be empty for types that
-    // are constructible only from code (callable, channel, combined).
+    // Config-driven factory; may be empty for types that require trusted or
+    // application-owned services supplied by config::RuntimeProviderGraph
+    // (callable, channel, combined).
     std::function<std::unique_ptr<Provider>(ProviderConfig,
                                             const nlohmann::json&)>
         factory;
@@ -77,9 +79,9 @@ class ProviderRegistry {
     bool is_registered(std::string_view name) const {
         return lookup(name) != nullptr;
     }
-    // Factory access for the future declarative loader (M4). Throws
-    // ProviderError for unregistered names and for stubbed types (the
-    // diagnostic names the owning milestone).
+    // Factory access used by the declarative loader. Throws ProviderError for
+    // unregistered names and for stubbed types (the diagnostic names the
+    // owning milestone).
     std::unique_ptr<Provider> create(std::string_view name,
                                      ProviderConfig config,
                                      const nlohmann::json& type_config) const;
@@ -91,12 +93,16 @@ class ProviderRegistry {
     std::map<std::string, ProviderRegistration> by_name_;
 };
 
-// The Table 7.7 core registry: all twelve types registered under their
-// stable names. Implemented in M3b: static, callable (code-only), timer,
-// file, channel (code-only), combined (code-only), test. Stubs that fail
-// construction with a clear milestone diagnostic: command, command-stream
-// (M3c process layer), system (M3c platform API surface), http,
-// stream-socket (optional-capability; TODO spec files 10/14).
+// The Table 7.7 core registry: all twelve types registered under their stable
+// names. Every core-profile type is constructible; callable/channel/combined
+// are service-injected by config::RuntimeProviderGraph. HTTP and stream-socket
+// remain optional-capability stubs pending their owning spec files 10/14.
 ProviderRegistry make_core_provider_registry();
+
+// Shared strict parser for the declarative command/command-stream execution
+// surface. `config.overlap` is updated from the declaration.
+CommandSpec command_spec_from_provider_config(const nlohmann::json&,
+                                              ProviderConfig&,
+                                              const char* provider_type);
 
 } // namespace avui::data

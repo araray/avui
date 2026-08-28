@@ -462,6 +462,16 @@ DataWidget* WidgetBindingRegistry::data_widget(std::string_view id) const {
     return dynamic_cast<DataWidget*>(w);
 }
 
+std::vector<std::string> WidgetBindingRegistry::widget_ids() const {
+    std::vector<std::string> ids;
+    ids.reserve(widgets_.size());
+    for (const auto& [id, entry] : widgets_) {
+        (void)entry;
+        ids.push_back(id);
+    }
+    return ids;
+}
+
 const PropertyAdapter*
 WidgetBindingRegistry::property(std::string_view widget_id,
                                 std::string_view property) const {
@@ -475,12 +485,61 @@ WidgetBindingRegistry::property(std::string_view widget_id,
 
 // --- resolution + validation (shared by Binding and BindingEngine) ---
 
+namespace {
+
+BindingRef resolve_declared_id(BindingRef ref, std::string_view spelling,
+                               const std::vector<std::string>& ids) {
+    const std::size_t colon = spelling.find(':');
+    const std::string_view body = spelling.substr(colon + 1);
+    const std::string* best = nullptr;
+    for (const std::string& id : ids) {
+        if (body == id ||
+            (body.size() > id.size() && body.substr(0, id.size()) == id &&
+             body[id.size()] == '.')) {
+            if (best == nullptr || id.size() > best->size()) {
+                best = &id;
+            }
+        }
+    }
+    if (best != nullptr) {
+        ref.id = *best;
+        ref.path = body.size() == best->size()
+                       ? std::string()
+                       : std::string(body.substr(best->size() + 1));
+    }
+    return ref;
+}
+
+} // namespace
+
 ResolvedBinding resolve_binding(const BindingDeclaration& decl,
                                 const BindingContext& context,
                                 const TransformRegistry* transforms) {
     ResolvedBinding r;
     r.source = parse_binding_ref(decl.source);
     r.target = parse_binding_ref(decl.target);
+    if (r.source.kind == BindingRef::Kind::Provider &&
+        context.providers != nullptr) {
+        r.source = resolve_declared_id(
+            std::move(r.source), decl.source,
+            context.providers->provider_ids());
+    } else if (r.source.kind == BindingRef::Kind::Model &&
+               context.models != nullptr) {
+        r.source = resolve_declared_id(std::move(r.source), decl.source,
+                                       context.models->model_ids());
+    } else if (r.source.kind == BindingRef::Kind::Widget &&
+               context.widgets != nullptr) {
+        r.source = resolve_declared_id(std::move(r.source), decl.source,
+                                       context.widgets->widget_ids());
+    }
+    if (r.target.kind == BindingRef::Kind::Model && context.models != nullptr) {
+        r.target = resolve_declared_id(std::move(r.target), decl.target,
+                                       context.models->model_ids());
+    } else if (r.target.kind == BindingRef::Kind::Widget &&
+               context.widgets != nullptr) {
+        r.target = resolve_declared_id(std::move(r.target), decl.target,
+                                       context.widgets->widget_ids());
+    }
     // The expected type defaults from the target property's declared type
     // (Table 7.19 `target`); "any" when neither declares one.
     r.effective_type = decl.type.empty() ? "any" : decl.type;
