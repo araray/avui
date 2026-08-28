@@ -7,6 +7,7 @@
 #include <avui/config/runtime.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/containers.hpp>
+#include <avui/widgets/form_controls.hpp>
 #include <avui/widgets/label.hpp>
 #include <avui/widgets/progress_bar.hpp>
 #include <avui/widgets/table.hpp>
@@ -111,6 +112,44 @@ views:
     EXPECT_DOUBLE_EQ(progress->max_property().get(), 300.0);
     EXPECT_DOUBLE_EQ(progress->value_property().get(), 250.0);
     EXPECT_EQ(progress->clamp_policy_property().get(), "error");
+}
+
+TEST(ConfigRuntime, ConstructsStagedFormControlsThroughLiveProperties) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+views:
+  main:
+    children:
+      - {type: checkbox, id: agree, checked: true, label: Agree, invalid: true}
+      - type: radio-group
+        id: mode
+        label: Mode
+        options:
+          - {value: safe, label: Safe}
+          - {value: fast, label: Fast, disabled: true}
+        value: safe
+      - {type: toggle, id: power, checked: true, label: Power, disabled: true}
+)");
+    WidgetRegistry registry = builtins();
+    RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
+
+    auto* checkbox =
+        dynamic_cast<widgets::Checkbox*>(forest.find("agree"));
+    auto* radio =
+        dynamic_cast<widgets::RadioGroup*>(forest.find("mode"));
+    auto* toggle = dynamic_cast<widgets::Toggle*>(forest.find("power"));
+    ASSERT_NE(checkbox, nullptr);
+    ASSERT_NE(radio, nullptr);
+    ASSERT_NE(toggle, nullptr);
+    EXPECT_TRUE(checkbox->checked());
+    EXPECT_TRUE(checkbox->invalid());
+    EXPECT_EQ(checkbox->label(), "Agree");
+    EXPECT_EQ(radio->value(), "safe");
+    ASSERT_EQ(radio->radio_options().size(), 2u);
+    EXPECT_TRUE(radio->radio_options()[1].disabled);
+    EXPECT_TRUE(toggle->checked());
+    EXPECT_EQ(toggle->enablement(), Enablement::DISABLED);
 }
 
 TEST(ConfigRuntime, AppliesExplicitHighlightTableAndScrollAdapters) {

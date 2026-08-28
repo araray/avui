@@ -5,6 +5,7 @@
 
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/containers.hpp>
+#include <avui/widgets/form_controls.hpp>
 #include <avui/widgets/label.hpp>
 #include <avui/widgets/list_view.hpp>
 #include <avui/widgets/progress_bar.hpp>
@@ -43,9 +44,10 @@ WidgetRegistration registration(std::string name, std::string type_name) {
 
 const std::vector<std::string>& builtin_widget_names() {
     static const std::vector<std::string> names = {
-        "button",  "dock",         "label",       "list-view",
-        "overlay", "progress-bar", "scroll-view", "stack",
-        "table",   "text-area",    "text-input",  "text-view",
+        "button",      "checkbox",     "dock",        "label",
+        "list-view",   "overlay",      "progress-bar", "radio-group",
+        "scroll-view", "stack",        "table",       "text-area",
+        "text-input",  "text-view",    "toggle",
     };
     return names;
 }
@@ -62,6 +64,8 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
     std::vector<WidgetRegistration> registrations;
     registrations.reserve(builtin_widget_names().size());
     registrations.push_back(registration<Button>("button", "Button"));
+    registrations.push_back(
+        registration<Checkbox>("checkbox", "Checkbox"));
     registrations.push_back(registration<Dock>("dock", "Dock"));
     registrations.push_back(registration<Label>("label", "Label"));
     registrations.push_back(registration<ListView>("list-view", "ListView"));
@@ -69,12 +73,15 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
     registrations.push_back(
         registration<ProgressBar>("progress-bar", "ProgressBar"));
     registrations.push_back(
+        registration<RadioGroup>("radio-group", "RadioGroup"));
+    registrations.push_back(
         registration<ScrollView>("scroll-view", "ScrollView"));
     registrations.push_back(registration<Stack>("stack", "Stack"));
     registrations.push_back(registration<Table>("table", "Table"));
     registrations.push_back(registration<TextArea>("text-area", "TextArea"));
     registrations.push_back(registration<TextInput>("text-input", "TextInput"));
     registrations.push_back(registration<TextView>("text-view", "TextView"));
+    registrations.push_back(registration<Toggle>("toggle", "Toggle"));
 
     for (WidgetRegistration& value : registrations) {
         const RegistrationResult result = registry.add(std::move(value));
@@ -84,7 +91,7 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
     }
     return {true, "registered " +
                       std::to_string(builtin_widget_names().size()) +
-                      " core widget types"};
+                      " built-in widget types"};
 }
 
 RegistrationResult register_builtin_widgets() {

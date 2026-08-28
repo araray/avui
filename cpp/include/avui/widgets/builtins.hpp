@@ -1,5 +1,5 @@
-// Core widget registration — stable external names and config-aware factories
-// for the eight baseline widgets plus the four core layout containers.
+// Built-in widget registration — stable external names and config-aware
+// factories for the baseline/core catalog and completed staged controls.
 #pragma once
 
 #include <map>
@@ -18,7 +18,7 @@ const std::vector<std::string>& builtin_widget_names();
 // validator-specific catalog (AVUI-WID-001/011/032).
 const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas();
 
-// Registers the complete core set atomically with origin `core`, state
+// Registers the complete built-in set atomically with origin `core`, state
 // version 1, and `avui.widget/<name>.config/v1` schema identifiers. A conflict
 // is reported before any registration is added.
 RegistrationResult register_builtin_widgets(WidgetRegistry& registry);

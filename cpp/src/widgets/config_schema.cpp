@@ -1,5 +1,6 @@
 // Registered declarative schemas for the core widget catalog.
 #include <avui/widgets/builtins.hpp>
+#include <avui/widgets/form_controls.hpp>
 
 #include <cstdint>
 #include <initializer_list>
@@ -132,6 +133,47 @@ json button_schema() {
          {"variant",
           bindable(enum_rule({"default", "primary", "danger"}, "default"))},
          {"confirm", bindable(defaulted(string_rule(), ""))},
+         {"disabled", bindable(boolean_rule(false))}});
+}
+
+json boolean_form_schema(std::string name) {
+    return widget_schema(
+        std::move(name),
+        {{"checked", bindable(boolean_rule(false))},
+         {"label", bindable(defaulted(string_rule(), ""))},
+         {"command", bindable(defaulted(string_rule(), ""))},
+         {"invalid", bindable(boolean_rule(false))},
+         {"disabled", bindable(boolean_rule(false))}});
+}
+
+json radio_group_schema() {
+    json option = {
+        {"type", "object"},
+        {"properties",
+         {{"value",
+           {{"type", "string"},
+            {"minLength", 1},
+            {"maxLength", kMaxRadioValueBytes}}},
+          {"label",
+           {{"type", "string"}, {"maxLength", kMaxFormLabelBytes}}},
+          {"disabled", boolean_rule(false)}}},
+        {"additionalProperties", false},
+        {"required", {"value", "label"}}};
+    return widget_schema(
+        "radio-group",
+        {{"label", bindable(defaulted(string_rule(), ""))},
+         {"options",
+          bindable(defaulted(
+              {{"type", "array"},
+               {"items", std::move(option)},
+               {"maxItems", kMaxRadioOptions}},
+              json::array()))},
+         {"value",
+          bindable(defaulted(
+              {{"type", "string"}, {"maxLength", kMaxRadioValueBytes}},
+              ""))},
+         {"command", bindable(defaulted(string_rule(), ""))},
+         {"invalid", bindable(boolean_rule(false))},
          {"disabled", bindable(boolean_rule(false))}});
 }
 
@@ -294,17 +336,20 @@ json scroll_view_schema() {
 const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
     static const std::map<std::string, json> schemas = {
         {"button", button_schema()},
+        {"checkbox", boolean_form_schema("checkbox")},
         {"dock", dock_schema()},
         {"label", label_schema()},
         {"list-view", list_view_schema()},
         {"overlay", overlay_schema()},
         {"progress-bar", progress_bar_schema()},
+        {"radio-group", radio_group_schema()},
         {"scroll-view", scroll_view_schema()},
         {"stack", stack_schema()},
         {"table", table_schema()},
         {"text-area", text_area_schema()},
         {"text-input", text_input_schema()},
         {"text-view", text_view_schema()},
+        {"toggle", boolean_form_schema("toggle")},
     };
     return schemas;
 }

@@ -259,17 +259,20 @@
       "widgets": {
         "allow": [
           "button",
+          "checkbox",
           "dock",
           "label",
           "list-view",
           "overlay",
           "progress-bar",
+          "radio-group",
           "scroll-view",
           "stack",
           "table",
           "text-area",
           "text-input",
-          "text-view"
+          "text-view",
+          "toggle"
         ]
       }
     }

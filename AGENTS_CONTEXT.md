@@ -113,6 +113,11 @@ channels, indexed diagnostics/devtools queries, and direct test queries; it
 also closes the implementable legacy-mapping audit and records the exact
 missing-file gates on tag telemetry (AVUI-TAG-024/025; AVUI-TAG-026 gated;
 **M5 ACTIVE**).
+M5b-1 completes the staged Checkbox, RadioGroup, and Toggle controls with
+semantic checked state, group-owned radio selection, converged keyboard/
+pointer commands, pre-commit bound-command rollback, distinct monochrome
+states, accessibility and persistence metadata, and C++/Python declarative
+catalog/profile parity (AVUI-WID-023; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3926,6 +3931,44 @@ M3e-6 implementation decisions:
   scans are clean. The isolated sanitizer and cross-compiler temporary
   directories were removed after verification.
 
+### M5b-1 — Staged form controls (COMPLETE, AVUI-WID-023; 1031 C++ / 174 Python tests green; M5 ACTIVE)
+
+- Added backend-neutral `Checkbox`, `RadioGroup`, and `Toggle` built-ins with
+  live, bounded property declarations for their complete §6.3.1 contract.
+  Boolean controls expose checked/label/command/invalid/disabled; radio groups
+  add canonical bounded options and value. Checked/value are serializable and
+  have explicit persistence-field declarations. The registry now owns 15
+  built-in factories and matching C++/Python config-schema documents.
+- All Space and pointer activation converges through `form.toggle` or
+  `form.select_option`. An optional bound state-change command receives the
+  proposed value before mutation; immediate disabled, unknown, cancelled, or
+  failed dispatch preserves the prior state and emits a widget diagnostic.
+  Accepted changes emit the newly registered `form.value_changed` event with
+  previous/current value and correlation metadata. Key repeat is still
+  consumed by the shared router without a second activation.
+- Each `RadioGroup` owns its `RadioSelectionModel`; values are unique and
+  bounded, options are capped at 1,024, directional navigation skips disabled
+  options, programmatic value changes keep the cursor coherent, and pointer
+  rows use that same model and semantic command. No global ID lookup or cross-
+  group state exists. Rejected option replacement is atomic.
+- Checkbox/radio/switch roles, checked/name/enabled/invalid accessibility
+  projections, semantic style roles and parts, and glyph-distinct indicators
+  are inspectable. ASCII paint distinguishes unavailable, invalid, disabled,
+  cursor, and checked states without relying on color, including combined
+  invalid+disabled state.
+- The generated closed profile matrix remains conservative per Table 8.6:
+  baseline profiles reject these staged controls, while `trusted` (the full
+  registered catalog) admits all three. C++ and Python typed registries,
+  config fragments, command catalogs, focusability metadata, generated
+  artifacts, profile-denial tests, and live runtime construction agree.
+- Final verification is warning-clean: 1031/1031 C++ and 174/174 Python tests
+  pass; 10 focused form/registry/config tests pass under ASan + UBSan with leak
+  detection; Ruff and strict mypy pass; all five affected production
+  translation units compile as C++17 with the MinGW-w64 POSIX-thread
+  toolchain; generated-schema drift, diff, placeholder, and changed-core
+  terminal-dependency scans are clean. The isolated sanitizer and cross-
+  compiler temporary directories were removed after verification.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4004,10 +4047,12 @@ M3e-6 implementation decisions:
   with provider lifecycle/overlap and transitive reverse-binding integration
   (AVUI-TAG-019); M5a-8 completes shared selector-consumer parity and the
   implementable legacy-mapping audit (AVUI-TAG-024/025), while AVUI-TAG-026
-  remains gated on files 10/13. Next: audit the next independently
-  implementable staged surface; export/snapshot, filtered-inspector control,
-  migration fixtures, tag telemetry, staged widgets, config packages/lockfile,
-  and Python VT/Windows backends remain.
+  remains gated on files 10/13. M5b-1 completes Checkbox/RadioGroup/Toggle and
+  their declarative catalog/profile integration (AVUI-WID-023). Next: the
+  next independently implementable staged widget surface (TreeView is the
+  leading candidate); export/snapshot, filtered-inspector control, migration
+  fixtures, tag telemetry, the remaining staged widgets, config packages/
+  lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).
 

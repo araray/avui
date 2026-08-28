@@ -51,7 +51,9 @@ def diagnostic(result: SourceResult, code: str) -> Diagnostic | None:
 
 def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     catalog = core_declarative_catalog()
-    assert {"label", "table", "stack"} <= catalog.widget_types
+    assert {"checkbox", "label", "radio-group", "table", "toggle"} <= (
+        catalog.widget_types
+    )
     assert {"command-stream", "http", "callable"} <= catalog.provider_types
     assert {"selection", "table"} <= catalog.model_types
     assert {"jsonl", "regex"} <= catalog.parser_types
@@ -59,6 +61,8 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert {
         "app.diagnostics_dump",
         "app.quit",
+        "form.select_option",
+        "form.toggle",
         "table.sort",
         "widget.activate",
     } <= catalog.command_names
@@ -69,7 +73,7 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "stack",
     }
     assert "label" not in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 12
+    assert len(catalog.widget_config_schemas) == 15
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -92,6 +96,27 @@ def test_registered_widget_fragments_use_shared_structural_diagnostics() -> None
         "AVC-STRUCTURE-RANGE",
         "AVC-STRUCTURE-UNKNOWN",
     }
+
+
+def test_staged_form_controls_require_full_catalog_profile() -> None:
+    core = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: checkbox, id: agree}]}}
+"""
+    )
+    assert diagnostic_count(core, "AVC-REGISTRY-PROFILE-DENIED") == 1
+
+    trusted = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+views: {main: {children: [{type: checkbox, id: agree}]}}
+"""
+    )
+    assert diagnostic_count(trusted, "AVC-REGISTRY-PROFILE-DENIED") == 0
+    assert diagnostic_count(trusted, "AVC-REGISTRY-TYPE") == 0
 
 
 def test_registered_types_and_profile_denials_accumulate() -> None:

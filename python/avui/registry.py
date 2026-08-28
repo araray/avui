@@ -37,6 +37,9 @@ class NamedRegistration:
 _SCHEMAS = builtin_widget_config_schemas()
 _WIDGETS = (
     WidgetRegistration("button", focusable=True, config_schema=_SCHEMAS["button"]),
+    WidgetRegistration(
+        "checkbox", focusable=True, config_schema=_SCHEMAS["checkbox"]
+    ),
     WidgetRegistration("dock", child_container=True, config_schema=_SCHEMAS["dock"]),
     WidgetRegistration("label", config_schema=_SCHEMAS["label"]),
     WidgetRegistration(
@@ -46,6 +49,9 @@ _WIDGETS = (
         "overlay", child_container=True, config_schema=_SCHEMAS["overlay"]
     ),
     WidgetRegistration("progress-bar", config_schema=_SCHEMAS["progress-bar"]),
+    WidgetRegistration(
+        "radio-group", focusable=True, config_schema=_SCHEMAS["radio-group"]
+    ),
     WidgetRegistration(
         "scroll-view", child_container=True, config_schema=_SCHEMAS["scroll-view"]
     ),
@@ -60,6 +66,7 @@ _WIDGETS = (
     WidgetRegistration(
         "text-view", focusable=True, config_schema=_SCHEMAS["text-view"]
     ),
+    WidgetRegistration("toggle", focusable=True, config_schema=_SCHEMAS["toggle"]),
 )
 
 _PROVIDERS = tuple(
@@ -105,6 +112,8 @@ _COMMANDS = tuple(
     for name in (
         "app.diagnostics_dump",
         "app.quit",
+        "form.select_option",
+        "form.toggle",
         "list.cursor_edge",
         "list.cursor_move",
         "list.cursor_page",

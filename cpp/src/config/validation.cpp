@@ -653,6 +653,8 @@ DeclarativeCatalog core_declarative_catalog() {
                                    transform_names.end());
     catalog.command_names = {"app.diagnostics_dump",
                              "app.quit",
+                             "form.select_option",
+                             "form.toggle",
                              "list.cursor_edge",
                              "list.cursor_move",
                              "list.cursor_page",
@@ -695,8 +697,10 @@ DeclarativeCatalog core_declarative_catalog() {
                              "view.toggle_wrap",
                              "widget.activate"};
     catalog.child_container_types = {"dock", "overlay", "scroll-view", "stack"};
-    catalog.focusable_widget_types = {"button",    "list-view",  "table",
-                                      "text-area", "text-input", "text-view"};
+    catalog.focusable_widget_types = {
+        "button",      "checkbox",  "list-view", "radio-group",
+        "table",       "text-area", "text-input", "text-view",
+        "toggle"};
     return catalog;
 }
 

@@ -216,17 +216,20 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
     ASSERT_TRUE(result.ok) << result.diagnostic;
 
     const std::vector<std::string> expected_names = {
-        "button",      "dock",        "label",       "list-view",
-        "overlay",     "progress-bar", "scroll-view", "stack",
-        "table",       "text-area",   "text-input",  "text-view",
+        "button",      "checkbox",     "dock",        "label",
+        "list-view",   "overlay",      "progress-bar", "radio-group",
+        "scroll-view", "stack",        "table",       "text-area",
+        "text-input",  "text-view",    "toggle",
     };
     const std::map<std::string, std::string> expected_types = {
-        {"button", "Button"},           {"dock", "Dock"},
-        {"label", "Label"},             {"list-view", "ListView"},
-        {"overlay", "Overlay"},         {"progress-bar", "ProgressBar"},
-        {"scroll-view", "ScrollView"},  {"stack", "Stack"},
-        {"table", "Table"},             {"text-area", "TextArea"},
-        {"text-input", "TextInput"},     {"text-view", "TextView"},
+        {"button", "Button"},          {"checkbox", "Checkbox"},
+        {"dock", "Dock"},              {"label", "Label"},
+        {"list-view", "ListView"},     {"overlay", "Overlay"},
+        {"progress-bar", "ProgressBar"},
+        {"radio-group", "RadioGroup"}, {"scroll-view", "ScrollView"},
+        {"stack", "Stack"},            {"table", "Table"},
+        {"text-area", "TextArea"},     {"text-input", "TextInput"},
+        {"text-view", "TextView"},     {"toggle", "Toggle"},
     };
     EXPECT_EQ(widgets::builtin_widget_names(), expected_names);
     EXPECT_EQ(registry.names(), expected_names);

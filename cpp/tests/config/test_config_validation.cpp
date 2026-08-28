@@ -103,17 +103,36 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     const DeclarativeCatalog catalog = core_declarative_catalog();
     EXPECT_TRUE(catalog.widget_types.count("label"));
     EXPECT_TRUE(catalog.widget_types.count("table"));
+    EXPECT_TRUE(catalog.widget_types.count("checkbox"));
     EXPECT_TRUE(catalog.provider_types.count("command-stream"));
     EXPECT_TRUE(catalog.provider_types.count("http"));
     EXPECT_TRUE(catalog.model_types.count("selection"));
     EXPECT_TRUE(catalog.parser_types.count("jsonl"));
     EXPECT_TRUE(catalog.transform_types.count("clamp"));
     EXPECT_TRUE(catalog.command_names.count("table.sort"));
+    EXPECT_TRUE(catalog.command_names.count("form.toggle"));
     EXPECT_TRUE(catalog.child_container_types.count("stack"));
     EXPECT_FALSE(catalog.child_container_types.count("label"));
     ASSERT_TRUE(catalog.widget_config_schemas.count("label"));
     EXPECT_EQ(catalog.widget_config_schemas.at("label").at("$id"),
               "avui.widget/label.config/v1");
+}
+
+TEST(ConfigValidation, StagedFormControlsRequireFullCatalogProfile) {
+    const SourceResult core = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: checkbox, id: agree}]}}
+)YAML");
+    EXPECT_EQ(diagnostic_count(core, "AVC-REGISTRY-PROFILE-DENIED"), 1u);
+
+    const SourceResult trusted = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+views: {main: {children: [{type: checkbox, id: agree}]}}
+)YAML");
+    EXPECT_EQ(diagnostic_count(trusted, "AVC-REGISTRY-PROFILE-DENIED"), 0u);
+    EXPECT_EQ(diagnostic_count(trusted, "AVC-REGISTRY-TYPE"), 0u);
 }
 
 TEST(ConfigValidation, RegisteredTypesAndProfileDenialsAccumulate) {

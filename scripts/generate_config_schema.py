@@ -495,7 +495,7 @@ def generated_profiles() -> Json:
     trusted capabilities are allowlisted, never ambient grants.
     """
 
-    widgets = [
+    baseline_widgets = [
         "button",
         "dock",
         "label",
@@ -509,6 +509,8 @@ def generated_profiles() -> Json:
         "text-input",
         "text-view",
     ]
+    staged_form_widgets = ["checkbox", "radio-group", "toggle"]
+    all_widgets = sorted(baseline_widgets + staged_form_widgets)
     inert_providers = [
         "channel",
         "combined",
@@ -547,6 +549,7 @@ def generated_profiles() -> Json:
         extends: str | None,
         providers: list[str],
         caps: dict[str, str],
+        widgets: list[str] = baseline_widgets,
         target_fps: int = 30,
     ) -> Json:
         value: Json = {
@@ -590,6 +593,7 @@ def generated_profiles() -> Json:
         "trusted": profile(
             extends="dashboard",
             providers=inert_providers + process_providers + optional_providers,
+            widgets=all_widgets,
             caps=capabilities(
                 process="allowlisted",
                 shell="allowlisted",

@@ -46,6 +46,9 @@ def test_python_publishes_the_same_closed_profile_matrix() -> None:
         "trusted",
     }
     profiles = published["profiles"]
+    staged_forms = {"checkbox", "radio-group", "toggle"}
+    assert staged_forms.isdisjoint(profiles["core"]["widgets"]["allow"])
+    assert staged_forms <= set(profiles["trusted"]["widgets"]["allow"])
     for name, profile in profiles.items():
         assert "*" not in profile["widgets"]["allow"]
         assert "*" not in profile["providers"]["allow"]

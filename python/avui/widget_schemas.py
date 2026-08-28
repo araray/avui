@@ -92,6 +92,49 @@ def _length_array() -> dict[str, Any]:
     }
 
 
+def _boolean_form_schema(name: str) -> dict[str, Any]:
+    return _widget_schema(
+        name,
+        {
+            "checked": _bindable(_boolean(False)),
+            "label": _bindable(_defaulted(_string(), "")),
+            "command": _bindable(_defaulted(_string(), "")),
+            "invalid": _bindable(_boolean(False)),
+            "disabled": _bindable(_boolean(False)),
+        },
+    )
+
+
+def _radio_group_schema() -> dict[str, Any]:
+    option = {
+        "type": "object",
+        "properties": {
+            "value": {"type": "string", "minLength": 1, "maxLength": 128},
+            "label": {"type": "string", "maxLength": 64 * 1024},
+            "disabled": _boolean(False),
+        },
+        "additionalProperties": False,
+        "required": ["value", "label"],
+    }
+    return _widget_schema(
+        "radio-group",
+        {
+            "label": _bindable(_defaulted(_string(), "")),
+            "options": _bindable(
+                _defaulted(
+                    {"type": "array", "items": option, "maxItems": 1024}, []
+                )
+            ),
+            "value": _bindable(
+                _defaulted({"type": "string", "maxLength": 128}, "")
+            ),
+            "command": _bindable(_defaulted(_string(), "")),
+            "invalid": _bindable(_boolean(False)),
+            "disabled": _bindable(_boolean(False)),
+        },
+    )
+
+
 @lru_cache(maxsize=1)
 def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
     """Return the schema documents attached to the typed registrations."""
@@ -126,6 +169,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
                 "disabled": _bindable(_boolean(False)),
             },
         ),
+        "checkbox": _boolean_form_schema("checkbox"),
         "text-input": _widget_schema(
             "text-input",
             {
@@ -179,6 +223,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
                 "orientation": _bindable(_enum(["horizontal"], "horizontal")),
             },
         ),
+        "radio-group": _radio_group_schema(),
         "list-view": _widget_schema(
             "list-view",
             {
@@ -286,5 +331,6 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
             },
             True,
         ),
+        "toggle": _boolean_form_schema("toggle"),
     }
     return MappingProxyType(schemas)

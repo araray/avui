@@ -72,6 +72,7 @@ add_executable(avui_tests
     widgets/test_containers.cpp
     widgets/test_label.cpp
     widgets/test_button.cpp
+    widgets/test_form_controls.cpp
     widgets/test_progress_bar.cpp
     widgets/test_text_input.cpp
     widgets/test_text_buffer.cpp
