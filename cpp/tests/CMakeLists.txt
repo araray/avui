@@ -123,6 +123,29 @@ endif()
 include(GoogleTest)
 gtest_discover_tests(avui_tests)
 
+if(TARGET avui_backend_ansi_vt)
+    add_executable(avui_ansi_vt_tests
+        backend/test_posix_terminal.cpp
+    )
+    target_include_directories(avui_ansi_vt_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../backends/ansi_vt/src)
+    target_link_libraries(avui_ansi_vt_tests PRIVATE
+        avui_backend_ansi_vt GTest::gtest_main)
+    find_library(AVUI_UTIL_LIBRARY util)
+    if(AVUI_UTIL_LIBRARY)
+        target_link_libraries(avui_ansi_vt_tests PRIVATE ${AVUI_UTIL_LIBRARY})
+    endif()
+    if(CURSES_FOUND)
+        target_compile_definitions(avui_ansi_vt_tests
+            PRIVATE AVUI_TEST_HAS_TERMINFO=1)
+    else()
+        target_compile_definitions(avui_ansi_vt_tests
+            PRIVATE AVUI_TEST_HAS_TERMINFO=0)
+    endif()
+    avui_set_warnings(avui_ansi_vt_tests)
+    gtest_discover_tests(avui_ansi_vt_tests)
+endif()
+
 # Optional MCP adapter link smoke test (D-27: independently removable).
 if(AVUI_ENABLE_MCP)
     add_executable(avui_mcp_smoke test_cmcp_smoke.cpp)

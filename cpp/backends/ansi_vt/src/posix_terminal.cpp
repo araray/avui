@@ -1,0 +1,386 @@
+#include "posix_terminal.hpp"
+
+#include <array>
+#include <cerrno>
+#include <csignal>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <utility>
+
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <termios.h>
+#include <unistd.h>
+
+#include <avui/backend/backend.hpp>
+
+namespace avui::backend::ansi_vt {
+namespace {
+
+constexpr std::size_t kMaxPhysicalTerminals = 32;
+
+struct SignalSlot {
+    bool used = false;
+    dev_t device = 0;
+    ino_t inode = 0;
+};
+
+std::mutex g_signal_mutex;
+std::array<SignalSlot, kMaxPhysicalTerminals> g_signal_slots{};
+volatile std::sig_atomic_t g_resize_write_fds[kMaxPhysicalTerminals] = {
+    -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1,
+};
+std::size_t g_signal_slot_count = 0;
+struct sigaction g_previous_sigwinch {};
+bool g_sigwinch_installed = false;
+
+void resize_signal_handler(int) {
+    const int saved_errno = errno;
+    const unsigned char byte = 1;
+    for (std::size_t i = 0; i < kMaxPhysicalTerminals; ++i) {
+        const int fd = static_cast<int>(g_resize_write_fds[i]);
+        if (fd >= 0) {
+            const ssize_t ignored = ::write(fd, &byte, 1);
+            (void)ignored;
+        }
+    }
+    errno = saved_errno;
+}
+
+std::string error_detail(const char* context, int error_number) {
+    return std::string(context) + " failed (errno " +
+           std::to_string(error_number) + ")";
+}
+
+void set_fd_flag(int fd, int command, int flag) {
+    const int current = ::fcntl(fd, command);
+    if (current < 0) {
+        throw BackendError(BackendErrorKind::Fatal, "initialize",
+                           error_detail("fcntl get", errno));
+    }
+    if (::fcntl(fd, command == F_GETFL ? F_SETFL : F_SETFD, current | flag) <
+        0) {
+        throw BackendError(BackendErrorKind::Fatal, "initialize",
+                           error_detail("fcntl set", errno));
+    }
+}
+
+void make_self_pipe(int (&fds)[2]) {
+    if (::pipe(fds) < 0) {
+        throw BackendError(BackendErrorKind::Fatal, "initialize",
+                           error_detail("self-pipe creation", errno));
+    }
+    try {
+        set_fd_flag(fds[0], F_GETFL, O_NONBLOCK);
+        set_fd_flag(fds[1], F_GETFL, O_NONBLOCK);
+        set_fd_flag(fds[0], F_GETFD, FD_CLOEXEC);
+        set_fd_flag(fds[1], F_GETFD, FD_CLOEXEC);
+    } catch (...) {
+        ::close(fds[0]);
+        ::close(fds[1]);
+        fds[0] = -1;
+        fds[1] = -1;
+        throw;
+    }
+}
+
+std::pair<dev_t, ino_t> terminal_identity(int fd) {
+    struct stat info {};
+    if (::fstat(fd, &info) < 0) {
+        throw BackendError(BackendErrorKind::Fatal, "initialize",
+                           error_detail("terminal identity", errno));
+    }
+    return {info.st_rdev, info.st_ino};
+}
+
+std::size_t register_resize_pipe(int write_fd, int terminal_fd) {
+    const auto identity = terminal_identity(terminal_fd);
+    std::lock_guard<std::mutex> lock(g_signal_mutex);
+
+    for (const SignalSlot& slot : g_signal_slots) {
+        if (slot.used && slot.device == identity.first &&
+            slot.inode == identity.second) {
+            throw BackendError(BackendErrorKind::Fatal, "initialize",
+                               "physical terminal is already acquired");
+        }
+    }
+
+    std::size_t index = kMaxPhysicalTerminals;
+    for (std::size_t i = 0; i < kMaxPhysicalTerminals; ++i) {
+        if (!g_signal_slots[i].used) {
+            index = i;
+            break;
+        }
+    }
+    if (index == kMaxPhysicalTerminals) {
+        throw BackendError(BackendErrorKind::Fatal, "initialize",
+                           "too many acquired physical terminals");
+    }
+
+    if (!g_sigwinch_installed) {
+        struct sigaction action {};
+        action.sa_handler = resize_signal_handler;
+        ::sigemptyset(&action.sa_mask);
+        action.sa_flags = SA_RESTART;
+        if (::sigaction(SIGWINCH, &action, &g_previous_sigwinch) < 0) {
+            throw BackendError(BackendErrorKind::Fatal, "initialize",
+                               error_detail("SIGWINCH handler install", errno));
+        }
+        g_sigwinch_installed = true;
+    }
+
+    g_signal_slots[index] = SignalSlot{true, identity.first, identity.second};
+    g_resize_write_fds[index] = static_cast<std::sig_atomic_t>(write_fd);
+    ++g_signal_slot_count;
+    return index;
+}
+
+void unregister_resize_pipe(std::size_t index) noexcept {
+    if (index >= kMaxPhysicalTerminals) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(g_signal_mutex);
+    if (!g_signal_slots[index].used) {
+        return;
+    }
+
+    g_resize_write_fds[index] = -1;
+    g_signal_slots[index] = SignalSlot{};
+    --g_signal_slot_count;
+    if (g_signal_slot_count == 0 && g_sigwinch_installed) {
+        (void)::sigaction(SIGWINCH, &g_previous_sigwinch, nullptr);
+        g_sigwinch_installed = false;
+    }
+}
+
+class PosixTerminalTransport final : public TerminalTransport {
+public:
+    PosixTerminalTransport(int input_fd, int output_fd)
+        : input_fd_(input_fd), output_fd_(output_fd) {}
+
+    ~PosixTerminalTransport() override { release(); }
+
+    void acquire() override {
+        if (acquired_) {
+            return;
+        }
+        if (::isatty(input_fd_) != 1 || ::isatty(output_fd_) != 1) {
+            throw BackendError(BackendErrorKind::Fatal, "initialize",
+                               "input and output must both be terminals");
+        }
+        if (::tcgetattr(input_fd_, &saved_termios_) < 0) {
+            throw BackendError(BackendErrorKind::Fatal, "initialize",
+                               error_detail("terminal mode read", errno));
+        }
+        saved_input_flags_ = ::fcntl(input_fd_, F_GETFL);
+        if (saved_input_flags_ < 0) {
+            throw BackendError(BackendErrorKind::Fatal, "initialize",
+                               error_detail("input flags read", errno));
+        }
+
+        try {
+            make_self_pipe(resize_pipe_);
+            signal_slot_ = register_resize_pipe(resize_pipe_[1], input_fd_);
+
+            struct termios raw = saved_termios_;
+            raw.c_iflag &= static_cast<tcflag_t>(
+                ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL |
+                  IXON));
+            raw.c_oflag &= static_cast<tcflag_t>(~OPOST);
+            raw.c_lflag &=
+                static_cast<tcflag_t>(~(ECHO | ECHONL | ICANON | ISIG | IEXTEN));
+            raw.c_cflag &= static_cast<tcflag_t>(~(CSIZE | PARENB));
+            raw.c_cflag |= CS8;
+            // O_NONBLOCK makes reads non-blocking; VMIN=1 keeps a zero-byte
+            // read available as a real EOF signal instead of "no input yet".
+            raw.c_cc[VMIN] = 1;
+            raw.c_cc[VTIME] = 0;
+            if (::tcsetattr(input_fd_, TCSAFLUSH, &raw) < 0) {
+                throw BackendError(BackendErrorKind::Fatal, "initialize",
+                                   error_detail("raw mode entry", errno));
+            }
+            termios_changed_ = true;
+
+            if (::fcntl(input_fd_, F_SETFL,
+                        saved_input_flags_ | O_NONBLOCK) < 0) {
+                throw BackendError(BackendErrorKind::Fatal, "initialize",
+                                   error_detail("non-blocking input", errno));
+            }
+            input_flags_changed_ = true;
+            acquired_ = true;
+        } catch (...) {
+            rollback_partial();
+            throw;
+        }
+    }
+
+    void release() noexcept override {
+        rollback_partial();
+        acquired_ = false;
+    }
+
+    bool acquired() const noexcept override { return acquired_; }
+
+    Size query_size() const override {
+        require_acquired("size");
+        struct winsize size {};
+        if (::ioctl(output_fd_, TIOCGWINSZ, &size) < 0 &&
+            ::ioctl(input_fd_, TIOCGWINSZ, &size) < 0) {
+            throw BackendError(BackendErrorKind::Fatal, "size",
+                               error_detail("terminal size query", errno));
+        }
+        if (size.ws_col == 0 || size.ws_row == 0) {
+            throw BackendError(BackendErrorKind::Fatal, "size",
+                               "terminal reported an impossible zero size");
+        }
+        return Size{static_cast<std::int32_t>(size.ws_col),
+                    static_cast<std::int32_t>(size.ws_row)};
+    }
+
+    TerminfoHints terminfo_hints() const override {
+        require_acquired("capability discovery");
+        return read_posix_terminfo_hints(output_fd_);
+    }
+
+    ReadResult read(std::size_t max_bytes) override {
+        require_acquired("read");
+        if (max_bytes == 0) {
+            throw BackendError(BackendErrorKind::Fatal, "read",
+                               "input chunk bound must be positive");
+        }
+        std::string bytes(max_bytes, '\0');
+        while (true) {
+            const ssize_t count = ::read(input_fd_, bytes.data(), bytes.size());
+            if (count > 0) {
+                bytes.resize(static_cast<std::size_t>(count));
+                return ReadResult{ReadStatus::Data, std::move(bytes)};
+            }
+            if (count == 0) {
+                return ReadResult{ReadStatus::EndOfInput, {}};
+            }
+            if (errno == EINTR) {
+                continue;
+            }
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                return ReadResult{ReadStatus::WouldBlock, {}};
+            }
+            if (errno == EIO) {
+                return ReadResult{ReadStatus::EndOfInput, {}};
+            }
+            throw BackendError(BackendErrorKind::Fatal, "read",
+                               error_detail("terminal input", errno));
+        }
+    }
+
+    bool write_all(std::string_view bytes) override {
+        require_acquired("commit");
+        std::size_t offset = 0;
+        while (offset < bytes.size()) {
+            const ssize_t count =
+                ::write(output_fd_, bytes.data() + offset, bytes.size() - offset);
+            if (count > 0) {
+                offset += static_cast<std::size_t>(count);
+                continue;
+            }
+            if (count == 0) {
+                throw BackendError(BackendErrorKind::Fatal, "commit",
+                                   "terminal output closed during flush");
+            }
+            if (errno == EINTR) {
+                continue;
+            }
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                return false;
+            }
+            throw BackendError(BackendErrorKind::Fatal, "commit",
+                               error_detail("terminal output", errno));
+        }
+        return true;
+    }
+
+    bool consume_resize_notification() override {
+        require_acquired("resize");
+        bool observed = false;
+        std::array<unsigned char, 64> bytes{};
+        while (true) {
+            const ssize_t count =
+                ::read(resize_pipe_[0], bytes.data(), bytes.size());
+            if (count > 0) {
+                observed = true;
+                continue;
+            }
+            if (count < 0 && errno == EINTR) {
+                continue;
+            }
+            if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                break;
+            }
+            if (count == 0) {
+                break;
+            }
+            throw BackendError(BackendErrorKind::Fatal, "resize",
+                               error_detail("self-pipe read", errno));
+        }
+        return observed;
+    }
+
+private:
+    void require_acquired(const char* operation) const {
+        if (!acquired_) {
+            throw BackendError(BackendErrorKind::Fatal, operation,
+                               "terminal transport is not acquired");
+        }
+    }
+
+    void rollback_partial() noexcept {
+        if (input_flags_changed_) {
+            (void)::fcntl(input_fd_, F_SETFL, saved_input_flags_);
+            input_flags_changed_ = false;
+        }
+        if (termios_changed_) {
+            (void)::tcsetattr(input_fd_, TCSAFLUSH, &saved_termios_);
+            termios_changed_ = false;
+        }
+        if (signal_slot_ < kMaxPhysicalTerminals) {
+            unregister_resize_pipe(signal_slot_);
+            signal_slot_ = kMaxPhysicalTerminals;
+        }
+        if (resize_pipe_[0] >= 0) {
+            (void)::close(resize_pipe_[0]);
+            resize_pipe_[0] = -1;
+        }
+        if (resize_pipe_[1] >= 0) {
+            (void)::close(resize_pipe_[1]);
+            resize_pipe_[1] = -1;
+        }
+    }
+
+    int input_fd_ = -1;
+    int output_fd_ = -1;
+    int saved_input_flags_ = 0;
+    struct termios saved_termios_ {};
+    int resize_pipe_[2] = {-1, -1};
+    std::size_t signal_slot_ = kMaxPhysicalTerminals;
+    bool termios_changed_ = false;
+    bool input_flags_changed_ = false;
+    bool acquired_ = false;
+};
+
+} // namespace
+
+std::unique_ptr<TerminalTransport> make_posix_terminal_transport() {
+    return make_posix_terminal_transport_for_fds(STDIN_FILENO, STDOUT_FILENO);
+}
+
+std::unique_ptr<TerminalTransport>
+make_posix_terminal_transport_for_fds(int input_fd, int output_fd) {
+    return std::make_unique<PosixTerminalTransport>(input_fd, output_fd);
+}
+
+} // namespace avui::backend::ansi_vt

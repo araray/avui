@@ -43,7 +43,8 @@ now exposes full-pipeline `validate`/`check`, canonical `config normalize`,
 generated-artifact `schema`, tool/artifact/ABI-status `version`, and resolved,
 redacted, provenance-rich `inspect`; M4g-1 completes the backend-neutral typed
 capability-discovery contract, deterministic layered merge, and hardened
-`TERM=dumb` posture
+`TERM=dumb` posture; M4g-2 adds the separate warning-clean ANSI/VT target and
+its production POSIX terminal-session/restoration substrate
 — **M4 ACTIVE**).
 
 ## 1. What AVUI is
@@ -2479,6 +2480,41 @@ M3e-6 implementation decisions:
   raw input, signal-safe resize notification/debounce, and transactional VT
   output while keeping `avui_core` terminal-independent.
 
+### M4g-2 — POSIX terminal-session substrate (COMPLETE, 860 C++ / 164 Python tests green; M4 ACTIVE)
+
+- CMake now builds terminal-dependent code in the separate
+  `avui_backend_ansi_vt` / `avui::ansi_vt` target. Its public
+  `TerminalTransport` boundary contains no descriptors, termios records,
+  signal constants, terminfo handles, or platform headers; `avui_core`
+  remains mechanically terminal-independent (AVUI-BCK-001/005).
+- The production POSIX transport is inert until explicit `acquire()`. It
+  validates that both streams are terminals, records terminal mode and input
+  flags, enters bounded nonblocking raw input, and rolls every completed step
+  back on partial startup failure. `release()` and destruction restore the
+  exact saved termios/flags and process signal disposition idempotently
+  without throwing (AVUI-BCK-002/013).
+- POSIX resize delivery uses nonblocking close-on-exec self-pipes. The
+  `SIGWINCH` handler only preserves `errno` and writes one byte to each active
+  session; normal code drains/coalesces notifications. A bounded process
+  registry preserves/restores the host's previous handler, supports distinct
+  physical terminals, and rejects acquiring the same physical terminal twice
+  (AVUI-RUN-005, AVUI-BCK-011).
+- Reads distinguish data, would-block, EOF, and typed fatal terminal loss;
+  writes retry interrupts, complete one logical flush, report would-block as
+  recoverable, and type terminal loss as fatal. Size reads reject impossible
+  zero dimensions. Optional ncurses/terminfo linkage is private to this target
+  and translates `setupterm`/`tiget*` data into backend-neutral
+  `TerminfoHints`; builds without terminfo remain supported (AVUI-BCK-007/013).
+- Six real pseudo-terminal tests cover raw-mode entry/exact restoration,
+  bounded input/output, signal-safe resize coalescing and host-handler
+  restoration, duplicate physical acquisition, typed terminfo observations,
+  and pre-mutation non-terminal rejection. Final gate: 860/860 C++ + 164/164
+  Python green; warning-enabled build and `git diff --check` are clean.
+- Next: add `AnsiVtBackend` over this transport: exact absolute-positioned
+  transaction encoding, capability-degraded SGR/OSC 8, synchronized output,
+  cursor/title/input-mode negotiation, normalized input/EOF handoff, and
+  resize debounce/event delivery. Then add bounded active probes/cache.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2508,10 +2544,12 @@ M3e-6 implementation decisions:
   corpora; M4f-1 exposes `validate`/`check` and canonical `config normalize`;
   M4f-2 publishes schema/version metadata; M4f-3 adds resolved/redacted
   inspection; M4g-1 completes the typed, layered, side-effect-free capability
-  discovery seam. Next: the separate production POSIX ANSI/VT backend target,
-  followed by the runtime seam that enables explain-layout/doctor/run/record/
-  replay; migrate/reload also await their missing owning specs (Python curses;
-  C++ ANSI/VT; Windows tiered).
+  discovery seam; M4g-2 establishes the production POSIX terminal session in
+  its separate target with restoration, I/O, self-pipe resize, and terminfo.
+  Next: complete the ANSI/VT Backend transaction/input contract, bounded probe
+  cache, and runtime seam that enables explain-layout/doctor/run/record/replay;
+  migrate/reload also await their missing owning specs (Python curses; C++
+  Windows tiering).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

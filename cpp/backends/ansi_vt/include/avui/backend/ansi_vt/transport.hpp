@@ -1,0 +1,54 @@
+// Terminal transport used by the direct ANSI/VT backend. This interface is
+// deliberately free of file descriptors, termios records, signal constants,
+// and terminfo handles: platform adapters own those details (AVUI-BCK-005).
+#pragma once
+
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include <avui/backend/capabilities.hpp>
+#include <avui/core/geometry.hpp>
+
+namespace avui::backend::ansi_vt {
+
+enum class ReadStatus : std::uint8_t { Data, WouldBlock, EndOfInput };
+
+struct ReadResult {
+    ReadStatus status = ReadStatus::WouldBlock;
+    std::string bytes;
+};
+
+// One acquired terminal stream. Construction is inert; acquire() is the only
+// terminal-mode entry point and release() is idempotent and noexcept so it can
+// run during exception unwinding and partial-startup rollback (AVUI-BCK-001/2).
+class TerminalTransport {
+public:
+    virtual ~TerminalTransport() = default;
+
+    virtual void acquire() = 0;
+    virtual void release() noexcept = 0;
+    virtual bool acquired() const noexcept = 0;
+
+    virtual Size query_size() const = 0;
+    virtual TerminfoHints terminfo_hints() const = 0;
+
+    // Non-blocking input. `max_bytes` must be positive and bounds the returned
+    // chunk. Terminal loss is reported as BackendError{Fatal}.
+    virtual ReadResult read(std::size_t max_bytes) = 0;
+
+    // Write one logical flush completely. false means a recoverable would-
+    // block condition; terminal loss throws BackendError{Fatal}.
+    virtual bool write_all(std::string_view bytes) = 0;
+
+    // Drain/coalesce the signal-safe resize notification source. Dimensions
+    // are deliberately re-read later by query_size(), after backend debounce.
+    virtual bool consume_resize_notification() = 0;
+};
+
+// Production POSIX transport over the process standard input/output streams.
+// The factory is inert; no terminal state changes until acquire().
+std::unique_ptr<TerminalTransport> make_posix_terminal_transport();
+
+} // namespace avui::backend::ansi_vt

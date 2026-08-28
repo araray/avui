@@ -11,6 +11,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(warnings)
 
 option(AVUI_BUILD_TESTS "Build AVUI/C++ tests" ON)
+option(AVUI_BUILD_ANSI_VT "Build the direct POSIX ANSI/VT backend" ON)
 option(AVUI_ENABLE_CONFY "Wire confy-cpp for configuration management" ON)
 option(AVUI_ENABLE_MCP "Build the optional MCP adapter module (D-27: disabled by default, independently removable)" OFF)
 
@@ -132,6 +133,35 @@ target_include_directories(avui_core
 )
 avui_set_warnings(avui_core)
 target_link_libraries(avui_core PRIVATE yaml-cpp)
+
+# --- Direct ANSI/VT backend: separate terminal-dependent target ---
+if(AVUI_BUILD_ANSI_VT AND UNIX)
+    add_library(avui_backend_ansi_vt
+        backends/ansi_vt/src/posix_terminal.cpp
+        backends/ansi_vt/src/terminfo.cpp
+    )
+    add_library(avui::ansi_vt ALIAS avui_backend_ansi_vt)
+    target_include_directories(avui_backend_ansi_vt
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/backends/ansi_vt/include>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/backends/ansi_vt/src
+    )
+    target_link_libraries(avui_backend_ansi_vt PUBLIC avui_core)
+    avui_set_warnings(avui_backend_ansi_vt)
+
+    find_package(Curses QUIET)
+    if(CURSES_FOUND)
+        target_compile_definitions(avui_backend_ansi_vt
+            PRIVATE AVUI_ANSI_VT_HAS_TERMINFO=1)
+        target_include_directories(avui_backend_ansi_vt
+            PRIVATE ${CURSES_INCLUDE_DIRS})
+        target_link_libraries(avui_backend_ansi_vt PRIVATE ${CURSES_LIBRARIES})
+    else()
+        target_compile_definitions(avui_backend_ansi_vt
+            PRIVATE AVUI_ANSI_VT_HAS_TERMINFO=0)
+    endif()
+endif()
 
 # --- confy-cpp (configuration management) ---
 if(AVUI_ENABLE_CONFY)
