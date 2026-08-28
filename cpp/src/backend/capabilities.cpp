@@ -435,9 +435,13 @@ CapabilityProfile discover_profile(const DiscoveryRequest& request) {
         assign_if(request.terminfo.strike, profile.attributes.strike);
         assign_if(request.terminfo.title, profile.output.title);
         if (request.terminfo.mouse.has_value()) {
-            profile.input.mouse = *request.terminfo.mouse
-                                      ? MouseMode::X10
-                                      : MouseMode::None;
+            if (!*request.terminfo.mouse) {
+                profile.input.mouse = MouseMode::None;
+            } else if (profile.input.mouse == MouseMode::None) {
+                // terminfo's `kmous` proves mouse support but does not encode
+                // X10 vs. SGR 1006. Preserve a stronger profile-DB mode.
+                profile.input.mouse = MouseMode::X10;
+            }
         }
     }
 

@@ -146,6 +146,41 @@ TEST_F(NormFixture, CsiFunctionKeysAndModifiers) {
     }
 }
 
+TEST_F(NormFixture, KittyKeyboardTextNamedKeysModifiersAndRepeat) {
+    auto evs = feed("\x1b[97u"); // printable "a"
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].type, "input.text");
+    EXPECT_EQ(evs[0].payload["text"], "a");
+
+    evs = feed("\x1b[97;5u"); // Ctrl+A
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].payload["key"], "Ctrl+A");
+    EXPECT_EQ(evs[0].modifiers, (std::vector<std::string>{"ctrl"}));
+
+    evs = feed("\x1b[57352;1:2u"); // repeating Up
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].payload["key"], "Up");
+    EXPECT_EQ(evs[0].payload["repeat"], true);
+
+    evs = feed("\x1b[57368;3u"); // Alt+F5
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].payload["key"], "Alt+F5");
+}
+
+TEST_F(NormFixture, KittyKeyboardAssociatedTextIsGraphemeSafe) {
+    // Associated text e + U+0301 is emitted as one composed grapheme event.
+    const auto evs = feed("\x1b[101;1;101:769u");
+    ASSERT_EQ(evs.size(), 1u);
+    EXPECT_EQ(evs[0].type, "input.text");
+    EXPECT_EQ(evs[0].payload["text"], "e\xCC\x81");
+}
+
+TEST_F(NormFixture, KittyKeyboardReleaseAndMalformedSequencesAreDropped) {
+    EXPECT_TRUE(feed("\x1b[97;1:3u").empty());
+    EXPECT_TRUE(feed("\x1b[999999999999999999999u").empty());
+    EXPECT_TRUE(feed("\x1b[55296u").empty()); // surrogate, not scalar
+}
+
 TEST_F(NormFixture, Ss3FunctionKeys) {
     for (const auto& c :
          std::vector<std::pair<const char*, const char*>>{{"\x1bOP", "F1"},

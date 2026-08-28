@@ -44,7 +44,9 @@ generated-artifact `schema`, tool/artifact/ABI-status `version`, and resolved,
 redacted, provenance-rich `inspect`; M4g-1 completes the backend-neutral typed
 capability-discovery contract, deterministic layered merge, and hardened
 `TERM=dumb` posture; M4g-2 adds the separate warning-clean ANSI/VT target and
-its production POSIX terminal-session/restoration substrate
+its production POSIX terminal-session/restoration substrate; M4g-3 completes
+the direct ANSI/VT Backend transaction, normalized-input, enhancement, and
+resize-settle contract
 — **M4 ACTIVE**).
 
 ## 1. What AVUI is
@@ -2515,6 +2517,62 @@ M3e-6 implementation decisions:
   cursor/title/input-mode negotiation, normalized input/EOF handoff, and
   resize debounce/event delivery. Then add bounded active probes/cache.
 
+### M4g-3 — Direct ANSI/VT Backend contract (COMPLETE, 875 C++ / 164 Python tests green; M4 ACTIVE)
+
+- `AnsiVtBackend` is a production `Backend` implementation over the transport
+  seam. Explicit initialization acquires the terminal, merges process or
+  injected environment, private terminfo observations, typed probe/cache
+  evidence, size, and explicit color override into `avui.caps/v1`; it refuses
+  interactive mode when cursor addressing is unavailable, including the hard
+  `TERM=dumb` posture, and rolls partial setup back before propagating a typed
+  error (AVUI-BCK-004/006/010/013).
+- Output transactions are bounded and single-flush. Every run uses an absolute
+  cursor position, validates wide-cell pairs before emitting, clips only at
+  complete-cell boundaries, capability-degrades style/color, gates individual
+  attributes, emits direct `38;2`/`48;2` truecolor, and safely brackets
+  capability-gated OSC 8 links. Clear regions use clipped absolute row writes;
+  cursor visibility/shape, sanitized bounded title, and optional DECSET 2026
+  synchronized output are committed in the same transaction
+  (AVUI-BCK-004/012, AVUI-REN-002/011).
+- Terminal-controlled OSC payloads are independently defended: malformed,
+  control-bearing, over-bound, or unadvertised hyperlinks are dropped and
+  counted; titles pass through the terminal-text sanitizer, newline folding,
+  and UTF-8-safe byte bounds. Transaction overflow and would-block preserve
+  the previous committed frame via `commit()==false`; a configured run of
+  repeated recoverable failures escalates to typed fatal terminal loss without
+  including control bytes in diagnostics (AVUI-TXT-006, AVUI-BCK-013).
+- Input-mode negotiation emits reversible bracketed-paste, focus, X10/SGR
+  mouse, and Kitty progressive-keyboard push/pop sequences only when the
+  immutable profile advertises them. `InputNormalizer` now decodes Kitty text,
+  associated composed text, portable modifiers, named navigation/edit/F1-F24
+  keys, repeat events, and safely drops releases/malformed scalars while
+  preserving legacy decoding (AVUI-BCK-012, AVUI-EVT-004/005).
+- Raw input is read in bounded chunks and normalized into a bounded event
+  queue. The common `Backend` contract now exposes end-of-input/disconnect as
+  a consumable lifecycle intent rather than fabricating an event; headless has
+  the same scriptable seam. Resize self-pipe notifications are coalesced,
+  settled against the injected monotonic clock at 120 ms, then re-read once,
+  update only profile dimensions, and enqueue a priority `view.resized` direct
+  event. The existing frame pipeline observes the changed size, bumps geometry
+  epoch, and promotes full damage (AVUI-BCK-006/011).
+- Shutdown is idempotent and attempts the fixed restoration order: leave the
+  alternate screen and disable negotiated modes/enhancements, restore
+  canonical input/echo, show the cursor, then release terminal hooks; any
+  orderly failure triggers a best-effort complete VT reset and cleanup errors
+  are counted (AVUI-BCK-002).
+- Eleven deterministic transport-fake tests pin the exact byte stream,
+  discovery/refusal, restoration order, clipping/color degradation, OSC
+  defense, input modes, normalized input/EOF, resize settle, transaction
+  bounds/failure escalation, wide-run validation, and queue bounds. Three core
+  tests pin Kitty decoding and one pins the common headless EOF intent; the six
+  real PTY transport tests remain green. Final gate: 875/875 C++ + 164/164
+  Python green; warning-enabled build, core terminal-dependency scan, and
+  `git diff --check` are clean.
+- Next: implement the optional bounded DA1/XTVERSION/width/Kitty startup probe
+  runner and per-TERM user cache, with probe replies separated from preserved
+  user input. Then add a real PTY end-to-end transaction/resize/restoration
+  test and wire the runtime/CLI runner onto this backend.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2545,11 +2603,12 @@ M3e-6 implementation decisions:
   M4f-2 publishes schema/version metadata; M4f-3 adds resolved/redacted
   inspection; M4g-1 completes the typed, layered, side-effect-free capability
   discovery seam; M4g-2 establishes the production POSIX terminal session in
-  its separate target with restoration, I/O, self-pipe resize, and terminfo.
-  Next: complete the ANSI/VT Backend transaction/input contract, bounded probe
-  cache, and runtime seam that enables explain-layout/doctor/run/record/replay;
-  migrate/reload also await their missing owning specs (Python curses; C++
-  Windows tiering).
+  its separate target with restoration, I/O, self-pipe resize, and terminfo;
+  M4g-3 completes the direct ANSI/VT Backend's bounded transaction, normalized
+  input/enhancement, EOF lifecycle, and resize-settle behavior. Next: bounded
+  startup probes/cache, real PTY end-to-end conformance, and the runtime seam
+  that enables explain-layout/doctor/run/record/replay; migrate/reload also
+  await their missing owning specs (Python curses; C++ Windows tiering).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

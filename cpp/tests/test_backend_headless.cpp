@@ -99,6 +99,15 @@ TEST(BackendHeadless, ScriptedInput) {
     EXPECT_FALSE(b.poll_event().has_value());
 }
 
+TEST(BackendHeadless, ScriptedEndOfInputUsesLifecycleIntent) {
+    HeadlessBackend b;
+    b.initialize();
+    EXPECT_FALSE(b.take_shutdown_request());
+    b.request_shutdown();
+    EXPECT_TRUE(b.take_shutdown_request());
+    EXPECT_FALSE(b.take_shutdown_request());
+}
+
 TEST(BackendHeadless, FailureInjection) {
     HeadlessBackend b(HeadlessBackend::Config{Size{10, 3}});
     b.initialize();

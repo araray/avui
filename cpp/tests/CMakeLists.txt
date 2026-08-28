@@ -125,6 +125,7 @@ gtest_discover_tests(avui_tests)
 
 if(TARGET avui_backend_ansi_vt)
     add_executable(avui_ansi_vt_tests
+        backend/test_ansi_vt.cpp
         backend/test_posix_terminal.cpp
     )
     target_include_directories(avui_ansi_vt_tests PRIVATE

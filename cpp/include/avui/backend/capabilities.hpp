@@ -84,7 +84,7 @@ struct CapabilityProfile {
     };
     struct DiscoveryInfo {
         std::vector<std::string> sources; // e.g. {"profile-db", "env"}
-        std::vector<std::string> probes;  // empty until M4 probes exist
+        std::vector<std::string> probes;  // stable names completed this session
         std::int64_t probe_timeout_ms = kProbeTimeoutMs;
     };
 

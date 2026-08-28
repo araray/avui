@@ -142,6 +142,57 @@ int parse_param(std::string_view field, int fallback) {
     return value;
 }
 
+bool parse_code_point(std::string_view field, char32_t& value) {
+    if (field.empty()) {
+        return false;
+    }
+    std::uint32_t parsed = 0;
+    const auto res = std::from_chars(field.data(),
+                                     field.data() + field.size(), parsed);
+    if (res.ec != std::errc() || res.ptr != field.data() + field.size() ||
+        parsed > 0x10FFFF || (parsed >= 0xD800 && parsed <= 0xDFFF)) {
+        return false;
+    }
+    value = static_cast<char32_t>(parsed);
+    return true;
+}
+
+std::vector<std::string> decode_kitty_modifiers(int encoded) {
+    const int bits = encoded > 0 ? encoded - 1 : 0;
+    std::vector<std::string> modifiers;
+    if (bits & 1)
+        modifiers.emplace_back("shift");
+    if (bits & 2)
+        modifiers.emplace_back("alt");
+    if (bits & 4)
+        modifiers.emplace_back("ctrl");
+    // AVUI has one portable meta modifier; kitty super/hyper/meta collapse to
+    // it rather than leaking protocol-specific modifier names.
+    if (bits & (8 | 16 | 32))
+        modifiers.emplace_back("meta");
+    return modifiers;
+}
+
+const char* kitty_functional_key(char32_t code_point) {
+    switch (code_point) {
+    case 57344: return "Esc";
+    case 57345: return "Enter";
+    case 57346: return "Tab";
+    case 57347: return "Backspace";
+    case 57348: return "Insert";
+    case 57349: return "Delete";
+    case 57350: return "Left";
+    case 57351: return "Right";
+    case 57352: return "Up";
+    case 57353: return "Down";
+    case 57354: return "PageUp";
+    case 57355: return "PageDown";
+    case 57356: return "Home";
+    case 57357: return "End";
+    default: return nullptr;
+    }
+}
+
 } // namespace
 
 std::optional<std::int64_t> InputNormalizer::esc_deadline_ms() const {
@@ -245,6 +296,10 @@ InputNormalizer::Step InputNormalizer::decode_csi(std::string_view buf) const {
     const char final = buf[final_pos];
     const std::string_view params = buf.substr(2, final_pos - 2);
 
+    if (final == 'u') {
+        return decode_kitty(params, final_pos + 1);
+    }
+
     Step s;
     s.consumed = final_pos + 1;
 
@@ -300,6 +355,144 @@ InputNormalizer::Step InputNormalizer::decode_csi(std::string_view buf) const {
 
     s.kind = Step::Kind::Drop; // well-formed but unknown: drop
     return s;
+}
+
+InputNormalizer::Step InputNormalizer::decode_kitty(
+    std::string_view params, std::size_t consumed) const {
+    Step step;
+    step.consumed = consumed;
+    step.kind = Step::Kind::Drop;
+
+    std::vector<std::string_view> fields;
+    std::size_t begin = 0;
+    while (begin <= params.size()) {
+        const std::size_t end = params.find(';', begin);
+        fields.push_back(params.substr(
+            begin, end == std::string_view::npos ? params.size() - begin
+                                                  : end - begin));
+        if (end == std::string_view::npos) {
+            break;
+        }
+        begin = end + 1;
+    }
+    if (fields.empty()) {
+        return step;
+    }
+
+    // key[:shifted-key[:base-layout-key]]
+    const std::string_view key_field = fields[0];
+    const std::size_t key_colon = key_field.find(':');
+    char32_t key = 0;
+    if (!parse_code_point(key_field.substr(0, key_colon), key)) {
+        return step;
+    }
+    std::optional<char32_t> shifted_key;
+    if (key_colon != std::string_view::npos) {
+        const std::size_t shifted_end = key_field.find(':', key_colon + 1);
+        char32_t parsed = 0;
+        if (parse_code_point(
+                key_field.substr(key_colon + 1,
+                                 shifted_end == std::string_view::npos
+                                     ? key_field.size() - key_colon - 1
+                                     : shifted_end - key_colon - 1),
+                parsed)) {
+            shifted_key = parsed;
+        }
+    }
+
+    // modifiers[:event-type], where event 1=press, 2=repeat, 3=release.
+    int modifiers_encoded = 1;
+    int event_type = 1;
+    if (fields.size() > 1 && !fields[1].empty()) {
+        const std::size_t colon = fields[1].find(':');
+        modifiers_encoded = parse_param(fields[1].substr(0, colon), 1);
+        if (colon != std::string_view::npos) {
+            event_type = parse_param(fields[1].substr(colon + 1), 1);
+        }
+    }
+    if (event_type == 3) {
+        return step; // AVUI's normalized taxonomy has no key-release event.
+    }
+    if (event_type != 1 && event_type != 2) {
+        return step;
+    }
+    std::vector<std::string> modifiers =
+        decode_kitty_modifiers(modifiers_encoded);
+    step.repeat = event_type == 2;
+
+    // Associated text wins when present; it may contain a complete composed
+    // grapheme encoded as colon-separated Unicode scalar values.
+    if (fields.size() > 2 && !fields[2].empty()) {
+        std::string associated;
+        std::size_t text_begin = 0;
+        while (text_begin <= fields[2].size()) {
+            const std::size_t end = fields[2].find(':', text_begin);
+            char32_t code_point = 0;
+            if (!parse_code_point(
+                    fields[2].substr(
+                        text_begin,
+                        end == std::string_view::npos
+                            ? fields[2].size() - text_begin
+                            : end - text_begin),
+                    code_point) ||
+                code_point < 0x20 || code_point == 0x7F ||
+                (code_point >= 0x80 && code_point <= 0x9F)) {
+                return step;
+            }
+            text::encode_one(code_point, associated);
+            if (end == std::string_view::npos) {
+                break;
+            }
+            text_begin = end + 1;
+        }
+        step.kind = Step::Kind::Text;
+        step.text = std::move(associated);
+        return step;
+    }
+
+    if (const char* functional = kitty_functional_key(key)) {
+        step.kind = Step::Kind::Key;
+        step.chord = make_chord(functional, std::move(modifiers));
+        return step;
+    }
+    if (key >= 57364 && key < 57364 + 24) {
+        step.kind = Step::Kind::Key;
+        step.chord = make_chord(
+            "F" + std::to_string(static_cast<int>(key - 57364 + 1)),
+            std::move(modifiers));
+        return step;
+    }
+
+    const bool modified = std::find(modifiers.begin(), modifiers.end(), "ctrl") !=
+                              modifiers.end() ||
+                          std::find(modifiers.begin(), modifiers.end(), "alt") !=
+                              modifiers.end() ||
+                          std::find(modifiers.begin(), modifiers.end(), "meta") !=
+                              modifiers.end();
+    const bool shifted =
+        std::find(modifiers.begin(), modifiers.end(), "shift") !=
+        modifiers.end();
+    const char32_t printable = shifted && shifted_key.has_value()
+                                   ? *shifted_key
+                                   : key;
+    if (!modified && printable >= 0x20 && printable != 0x7F &&
+        !(printable >= 0x80 && printable <= 0x9F)) {
+        step.kind = Step::Kind::Text;
+        text::encode_one(printable, step.text);
+        return step;
+    }
+    if (printable == U' ') {
+        step.kind = Step::Kind::Key;
+        step.chord = make_chord("Space", std::move(modifiers));
+        return step;
+    }
+    if (printable >= 0x21 && printable <= 0x7E) {
+        step.kind = Step::Kind::Key;
+        step.chord = make_chord(
+            std::string(1, static_cast<char>(printable)),
+            std::move(modifiers));
+    }
+    return step;
 }
 
 InputNormalizer::Step
@@ -411,11 +604,12 @@ InputNormalizer::Step InputNormalizer::decode_step(std::string_view buf) const {
     return s;
 }
 
-void InputNormalizer::emit_key(NormalizeResult& out, const KeyChord& chord) {
+void InputNormalizer::emit_key(NormalizeResult& out, const KeyChord& chord,
+                               bool repeat) {
     flush_text(out);
     Event e = emitter_.emit(
         "input.key.pressed",
-        {{"key", chord.canonical()}, {"text", nullptr}, {"repeat", false}});
+        {{"key", chord.canonical()}, {"text", nullptr}, {"repeat", repeat}});
     e.modifiers = chord.modifiers;
     out.events.push_back(std::move(e));
 }
@@ -537,8 +731,14 @@ void InputNormalizer::process(NormalizeResult& out, bool resolve_held) {
 
         pending_.erase(0, s.consumed);
         switch (s.kind) {
-        case Step::Kind::Key: emit_key(out, s.chord); break;
-        case Step::Kind::Text: emit_text(out, s.code_point); break;
+        case Step::Kind::Key: emit_key(out, s.chord, s.repeat); break;
+        case Step::Kind::Text:
+            if (!s.text.empty()) {
+                text_acc_ += s.text;
+            } else {
+                emit_text(out, s.code_point);
+            }
+            break;
         case Step::Kind::PasteStart:
             flush_text(out);
             in_paste_ = true;

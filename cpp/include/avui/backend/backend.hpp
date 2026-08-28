@@ -85,6 +85,9 @@ public:
     // deliver already-normalized records. Returns std::nullopt when empty.
     virtual std::optional<Event> poll_event() = 0;
     virtual std::size_t pending_events() const = 0;
+    // End-of-input/disconnect is a lifecycle intent rather than a fabricated
+    // Event: the runtime consumes it and posts its lane-0 shutdown request.
+    virtual bool take_shutdown_request() = 0;
 
     // Output transaction (AVUI-BCK-004): exactly one per frame, bracketed by
     // begin_transaction()/commit() with a single flush. Runs carry absolute

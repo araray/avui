@@ -137,6 +137,7 @@ target_link_libraries(avui_core PRIVATE yaml-cpp)
 # --- Direct ANSI/VT backend: separate terminal-dependent target ---
 if(AVUI_BUILD_ANSI_VT AND UNIX)
     add_library(avui_backend_ansi_vt
+        backends/ansi_vt/src/ansi_vt.cpp
         backends/ansi_vt/src/posix_terminal.cpp
         backends/ansi_vt/src/terminfo.cpp
     )

@@ -92,6 +92,8 @@ class InputNormalizer {
         } kind = Kind::Incomplete;
         KeyChord chord;
         char32_t code_point = 0;
+        std::string text; // kitty associated text (one or more code points)
+        bool repeat = false;
         // Mouse payload fields (SGR 1006 / X10).
         int button = 0;   // raw button/modifier bits
         int x = 0, y = 0; // 0-based cell position
@@ -101,10 +103,12 @@ class InputNormalizer {
     Step decode_step(std::string_view buf) const;
     Step decode_escape(std::string_view buf) const;
     Step decode_csi(std::string_view buf) const;
+    Step decode_kitty(std::string_view params, std::size_t consumed) const;
     Step decode_mouse_sgr(std::string_view buf) const;
     Step decode_mouse_x10(std::string_view buf) const;
 
-    void emit_key(NormalizeResult& out, const KeyChord& chord);
+    void emit_key(NormalizeResult& out, const KeyChord& chord,
+                  bool repeat = false);
     void emit_text(NormalizeResult& out, char32_t cp);
     void flush_text(NormalizeResult& out);
     void emit_mouse(NormalizeResult& out, const Step& step);

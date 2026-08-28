@@ -48,6 +48,11 @@ public:
     Size size() const override { return profile_.size; }
     std::optional<Event> poll_event() override;
     std::size_t pending_events() const override { return input_.size(); }
+    bool take_shutdown_request() override {
+        const bool requested = shutdown_requested_;
+        shutdown_requested_ = false;
+        return requested;
+    }
     void begin_transaction() override;
     void write_run(Point at, const Style& style,
                    const std::vector<Cell>& cells) override;
@@ -64,6 +69,9 @@ public:
     // Enqueue a synthetic normalized input event (paste/resize/provider/
     // timer events are just Events here; raw input decoding is M2).
     void push_event(Event event);
+    // Script EOF/disconnect without inventing an Event type; the runtime
+    // consumes this through the common Backend lifecycle-intent method.
+    void request_shutdown() { shutdown_requested_ = true; }
     // Scripted resize: updates the size fields of the capability profile —
     // the only permitted profile refresh point besides startup/resume is
     // resize-settle (AVUI-BCK-006/011). The frame pipeline observes the new
@@ -123,6 +131,7 @@ private:
     bool in_transaction_ = false;
 
     std::deque<Event> input_;
+    bool shutdown_requested_ = false;
 
     Canvas committed_;
     std::optional<Canvas> staged_; // transaction scratch

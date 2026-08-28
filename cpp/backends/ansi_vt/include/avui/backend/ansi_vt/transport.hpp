@@ -28,6 +28,9 @@ public:
     virtual ~TerminalTransport() = default;
 
     virtual void acquire() = 0;
+    // Restore canonical input/echo while retaining the output stream long
+    // enough for the backend to restore cursor visibility in fixed order.
+    virtual void restore_input() noexcept = 0;
     virtual void release() noexcept = 0;
     virtual bool acquired() const noexcept = 0;
 

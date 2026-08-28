@@ -221,8 +221,35 @@ public:
     }
 
     void release() noexcept override {
-        rollback_partial();
+        restore_input();
+        rollback_terminal_hooks();
         acquired_ = false;
+    }
+
+    void restore_input() noexcept override {
+        if (input_flags_changed_) {
+            (void)::fcntl(input_fd_, F_SETFL, saved_input_flags_);
+            input_flags_changed_ = false;
+        }
+        if (termios_changed_) {
+            (void)::tcsetattr(input_fd_, TCSAFLUSH, &saved_termios_);
+            termios_changed_ = false;
+        }
+    }
+
+    void rollback_terminal_hooks() noexcept {
+        if (signal_slot_ < kMaxPhysicalTerminals) {
+            unregister_resize_pipe(signal_slot_);
+            signal_slot_ = kMaxPhysicalTerminals;
+        }
+        if (resize_pipe_[0] >= 0) {
+            (void)::close(resize_pipe_[0]);
+            resize_pipe_[0] = -1;
+        }
+        if (resize_pipe_[1] >= 0) {
+            (void)::close(resize_pipe_[1]);
+            resize_pipe_[1] = -1;
+        }
     }
 
     bool acquired() const noexcept override { return acquired_; }
@@ -339,26 +366,8 @@ private:
     }
 
     void rollback_partial() noexcept {
-        if (input_flags_changed_) {
-            (void)::fcntl(input_fd_, F_SETFL, saved_input_flags_);
-            input_flags_changed_ = false;
-        }
-        if (termios_changed_) {
-            (void)::tcsetattr(input_fd_, TCSAFLUSH, &saved_termios_);
-            termios_changed_ = false;
-        }
-        if (signal_slot_ < kMaxPhysicalTerminals) {
-            unregister_resize_pipe(signal_slot_);
-            signal_slot_ = kMaxPhysicalTerminals;
-        }
-        if (resize_pipe_[0] >= 0) {
-            (void)::close(resize_pipe_[0]);
-            resize_pipe_[0] = -1;
-        }
-        if (resize_pipe_[1] >= 0) {
-            (void)::close(resize_pipe_[1]);
-            resize_pipe_[1] = -1;
-        }
+        restore_input();
+        rollback_terminal_hooks();
     }
 
     int input_fd_ = -1;

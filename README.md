@@ -78,8 +78,11 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   deterministic, idempotent `config normalize`, exact generated-artifact
   `schema` output, truthful `version` reporting, and resolved/redacted
   full-pipeline `inspect` reports. The C++ core also has the complete typed,
-  layered capability-discovery seam without terminal dependencies. Layout
-  explanation, runtime commands, and real terminal backends remain.)*
+  layered capability-discovery seam without terminal dependencies, plus a
+  separate production POSIX direct ANSI/VT backend with safe restoration,
+  transactional output, normalized input, and resize handling. Layout
+  explanation, runtime commands, active-probe caching, and Windows backend
+  tiering remain.)*
 - **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group
   operations, config packages.
 - **M6 — Optional/deferred**: process isolation, MCP/AHP control plane,
