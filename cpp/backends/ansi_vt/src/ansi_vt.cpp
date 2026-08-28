@@ -679,6 +679,18 @@ std::optional<Event> AnsiVtBackend::poll_event() {
     return event;
 }
 
+bool AnsiVtBackend::wait_for_event(std::int64_t timeout_ms) {
+    require_initialized("wait_for_event");
+    if (timeout_ms < 0) {
+        throw BackendError(BackendErrorKind::Fatal, "wait_for_event",
+                           "timeout must not be negative");
+    }
+    if (!input_events_.empty() || shutdown_requested_) {
+        return true;
+    }
+    return terminal_->wait_for_activity(timeout_ms);
+}
+
 bool AnsiVtBackend::take_shutdown_request() {
     const bool requested = shutdown_requested_;
     shutdown_requested_ = false;

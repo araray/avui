@@ -88,6 +88,17 @@ std::optional<Event> HeadlessBackend::poll_event() {
     return e;
 }
 
+bool HeadlessBackend::wait_for_event(std::int64_t timeout_ms) {
+    require_initialized("wait_for_event");
+    if (timeout_ms < 0) {
+        throw BackendError(BackendErrorKind::Fatal, "wait_for_event",
+                           "timeout must not be negative");
+    }
+    // Deterministic headless runs never advance or sleep implicitly. A test
+    // drives its VirtualClock and calls the runtime cycle explicitly.
+    return !input_.empty() || shutdown_requested_;
+}
+
 void HeadlessBackend::begin_transaction() {
     require_initialized("begin_transaction");
     if (in_transaction_) {

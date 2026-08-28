@@ -67,6 +67,9 @@ struct Message {
     // Monotonic sequence number from the Application's sequence domain,
     // assigned on acceptance.
     std::uint64_t sequence = 0;
+    // Latest-value coalescing: replace the pending callback rather than
+    // keeping the first one. Used for resize and scalar-state arrivals.
+    bool replace_on_coalesce = false;
 };
 
 // Exposed counters of Table 4.7 (subset applicable per lane).
@@ -113,6 +116,10 @@ public:
     QueueCounters counters(Lane lane) const;
     std::size_t depth(Lane lane) const;
     std::size_t total_depth() const;
+
+    // Shutdown teardown: discard all queued non-lifecycle work after scopes
+    // have been cancelled. This is not overflow and does not alter counters.
+    std::size_t discard_non_lifecycle();
 
     // Timer missed-tick accounting (§4.4.4 missed-tick policy, lane 3
     // `missed` counter of Table 4.7); called by the scheduler.

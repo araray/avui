@@ -81,8 +81,10 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   layered capability-discovery seam without terminal dependencies, plus a
   separate production POSIX direct ANSI/VT backend with safe restoration,
   transactional output, normalized input, resize handling, bounded active
-  probes, and a secure per-TERM cache. Layout explanation, runtime commands,
-  Python curses, and Windows backend tiering remain.)*
+  probes, and a secure per-TERM cache. A backend-neutral single-writer runtime
+  session now owns ordered acquisition, input/scheduler/queue cycles, frame
+  deadlines, and restoration, including a real PTY path. Declarative runtime
+  commands, Python curses, and Windows backend tiering remain.)*
 - **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group
   operations, config packages.
 - **M6 — Optional/deferred**: process isolation, MCP/AHP control plane,

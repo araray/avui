@@ -47,7 +47,9 @@ capability-discovery contract, deterministic layered merge, and hardened
 its production POSIX terminal-session/restoration substrate; M4g-3 completes
 the direct ANSI/VT Backend transaction, normalized-input, enhancement, and
 resize-settle contract; M4g-4 completes bounded live probes, secure per-TERM
-cache, late-response filtering, and real PTY/VT-parser conformance
+cache, late-response filtering, and real PTY/VT-parser conformance; M4g-5
+completes the backend-neutral single-writer runtime session, bounded loop,
+ordered first-frame/startup/shutdown ownership, and real PTY runtime path
 — **M4 ACTIVE**).
 
 ## 1. What AVUI is
@@ -171,8 +173,11 @@ scripts/test.sh                               # ctest + pytest
 - `runtime/application.{hpp,cpp}` — 8-state lifecycle FSM (CREATED→…→
   TERMINATED), sequence-numbered app.lifecycle.changed, fixed 11-step startup
   / 9-step shutdown with aggregated cleanup errors (AVUI-RUN-025..031);
-  backend/render steps are cited TODO stubs. `drain_once()`/`drain(max)` only;
-  no interactive run loop yet (needs M1 backends).
+  M4g-5 now attaches its backend/render actions through removable hook tokens.
+- `runtime/session.{hpp,cpp}` (added M4g-5) — the executable single-writer
+  owner over Application + Backend + FramePipeline, with explicit `run()` and
+  deterministic `run_cycle()`, bounded backend waits/input batches, first-
+  frame guard, writer identity, lane-0 host/EOF stop, and RAII restoration.
 
 M0 interpretation notes (recorded by the implementing agent):
 - `.`/`..` are unrepresentable as IDs (Schema 3.1) — rejected, not encoded.
@@ -293,7 +298,8 @@ M1b interpretation decisions (recorded by the implementing agent):
 - commit() returns bool for recoverable output errors; fatal errors throw
   BackendError. Only successful commits arm the target_fps throttle, so a
   failed frame retries on the very next pass (AVUI-BCK-013).
-- Discovery precedence as implemented (terminfo stubbed): bundled DB first,
+- Discovery precedence at the historical M1b seam (terminfo was then stubbed;
+  the production POSIX layer landed in M4g-2): bundled DB first,
   then env hints refine/override it, explicit override wins; NO_COLOR beats
   COLORTERM. Sources are recorded in `discovery.sources`
   ("profile-db"/"env"/"override").
@@ -2613,9 +2619,59 @@ M3e-6 implementation decisions:
   AVUI-REN-011).
 - Final gate: 883/883 C++ + 164/164 Python green; warning-enabled build, core
   terminal-dependency scan, and `git diff --check` are clean. The production
-  POSIX direct ANSI/VT backend is complete against files 00–09. Next: build the
-  single-writer runtime session/runner around it, then implement required C++
-  Windows VT/ConPTY/legacy tiering on a Windows-qualified path (AVUI-BCK-009).
+  POSIX direct ANSI/VT backend is complete against files 00–09. M4g-5
+  subsequently built the single-writer runtime session around it. Next:
+  declarative runner wiring and required C++ Windows VT/ConPTY/legacy tiering
+  on a Windows-qualified path (AVUI-BCK-009).
+
+### M4g-5 — Single-writer runtime session (COMPLETE, 898 C++ / 164 Python tests green; M4 ACTIVE)
+
+- Added the backend-neutral `RuntimeSession` executable seam over
+  `Application`, `Backend`, `Queue`/`Scheduler`, and `FramePipeline`. Session
+  construction is terminal-inert and claims exactly one runtime owner per
+  Application; removable lifecycle-hook tokens prevent dangling callbacks
+  when an unstarted session is discarded. Startup performs Backend acquisition
+  and input-mode negotiation at the named acquisition step, requires a real
+  successful first-frame commit before the `RUNNING` transition is observed,
+  and executes ordered shutdown/restoration before propagating any partial-
+  startup failure (AVUI-RUN-003/004/025/029, AVUI-BCK-001/002).
+- The explicit run loop stamps normalized backend input into the Application's
+  monotonic sequence/time domain, admits at most one input-lane batch per
+  cycle, retains rejected input for backpressure, drains timers and all lanes
+  through the existing fairness policy, and attempts at most one due frame.
+  Wait bounds are computed from the next monotonic timer, the pipeline FPS
+  deadline, and a 10 ms decoder/host-wakeup ceiling; the Backend owns the
+  bounded platform wait. Both `run()` and deterministic non-blocking
+  `run_cycle()` are public embedding surfaces (AVUI-RUN-007/033/037/039).
+- Host and EOF/disconnect stops enter the thread-safe lane-0 emergency path.
+  Resize events use latest-value callback replacement under their coalescing
+  key. If shutdown admission engages while lane 0 drains, lower-lane callbacks
+  are no longer executed afterward; scope cancellation discards their queued
+  remnants, preventing stale mounted-state mutation after teardown.
+- The starting thread is recorded as the sole UI writer and every cycle
+  asserts that identity. Handler, timer, pipeline, backend-poll, backend-wait,
+  and fatal-output exceptions transition through failure and ordered cleanup
+  before escaping. Destroying a started session is a final RAII restoration
+  guard; backend shutdown remains idempotent.
+- `Backend::wait_for_event` now expresses the common bounded wait contract.
+  The POSIX transport polls both terminal input and the SIGWINCH self-pipe for
+  runtime activity, while active probes retain a narrower input-only wait so
+  resize traffic cannot spin the probe deadline. `FramePipeline` exposes only
+  backend-neutral pending-work/next-frame-deadline scheduling state.
+- Eleven deterministic session tests cover inert/exclusive ownership, hook
+  removal, first-frame ordering, full `run()`, input stamping/dispatch,
+  latest-resize coalescing, EOF shutdown, startup and handler failure cleanup,
+  destructor restoration, writer identity, and bounded multi-cycle input.
+  An Application guard test independently proves `STARTING -> RUNNING` cannot
+  occur without explicit successful-commit confirmation. Two queue tests pin
+  latest-value replacement and the no-post-shutdown lower-lane rule. A
+  production PTY test drives `Application` + `RuntimeSession` +
+  `FramePipeline` + `AnsiVtBackend` together through startup VT state, absolute
+  first-frame paint, raw input, lane-0 quit, and exact termios/VT restoration.
+- Final gate: 898/898 C++ + 164/164 Python green; warning-enabled build, core
+  terminal-dependency scan, and `git diff --check` are clean. Next: make the
+  declarative `run` surface construct this session, and implement the required
+  Windows backend tiers on a Windows-qualified build path.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -2650,9 +2706,11 @@ M3e-6 implementation decisions:
   its separate target with restoration, I/O, self-pipe resize, and terminfo;
   M4g-3 completes the direct ANSI/VT Backend's bounded transaction, normalized
   input/enhancement, EOF lifecycle, and resize-settle behavior; M4g-4 completes
-  bounded startup probes/cache and real PTY/VT-parser conformance. Next: the
-  runtime seam that enables explain-layout/doctor/run/record/replay, then C++
-  Windows tiering; migrate/reload also await their missing owning specs
+  bounded startup probes/cache and real PTY/VT-parser conformance; M4g-5
+  completes the backend-neutral single-writer runtime session and real PTY
+  runner path. Next: declarative `run` construction plus C++ Windows tiering;
+  explain-layout/doctor/record/replay and migrate/reload also await their
+  missing owning specs
   (Python curses remains required for the Python core path).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.

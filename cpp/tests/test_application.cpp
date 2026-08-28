@@ -10,6 +10,12 @@
 
 namespace {
 
+void confirm_first_frame(avui::Application& app) {
+    (void)app.set_step_hook("commit_first_frame", [](avui::Application& owner) {
+        owner.confirm_first_frame_committed();
+    });
+}
+
 TEST(Application, ConstructionTouchesNoTerminal) {
     avui::Application app("test-app");
     EXPECT_EQ(app.state(), avui::AppState::CREATED);
@@ -18,6 +24,7 @@ TEST(Application, ConstructionTouchesNoTerminal) {
 
 TEST(Application, StartupRunsStepsInSpecOrder) {
     avui::Application app("test-app");
+    confirm_first_frame(app);
     app.run_startup();
     EXPECT_EQ(app.state(), avui::AppState::RUNNING);
     // AVUI-RUN-029: the fixed 11-step ordering of §4.3.3.
@@ -28,8 +35,17 @@ TEST(Application, StartupRunsStepsInSpecOrder) {
     EXPECT_EQ(app.executed_steps()[4], "acquire_backend");
 }
 
+TEST(Application, StartupCannotEnterRunningWithoutCommittedFirstFrame) {
+    avui::Application app("test-app");
+    EXPECT_THROW(app.run_startup(), avui::LifecycleError);
+    EXPECT_EQ(app.state(), avui::AppState::FAILED);
+    app.run_shutdown("failed startup cleanup");
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+}
+
 TEST(Application, ShutdownRunsStepsInSpecOrder) {
     avui::Application app("test-app");
+    confirm_first_frame(app);
     app.run_startup();
     app.run_shutdown("user quit");
     EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
@@ -77,6 +93,7 @@ TEST(Application, IllegalTransitionsThrowTypedError) {
 
 TEST(Application, FullLegalPathThroughTheMatrix) {
     avui::Application app("test-app");
+    confirm_first_frame(app);
     app.run_startup();
     app.transition(avui::AppState::SUSPENDED, "host suspend");
     app.transition(avui::AppState::RUNNING, "resume");
@@ -87,6 +104,7 @@ TEST(Application, FullLegalPathThroughTheMatrix) {
 
 TEST(Application, NotificationsAreSequenceNumberedAndMonotonic) {
     avui::Application app("test-app");
+    confirm_first_frame(app);
     std::vector<avui::LifecycleNotification> notes;
     app.add_lifecycle_observer(
         [&](const avui::LifecycleNotification& n) { notes.push_back(n); });
@@ -106,6 +124,7 @@ TEST(Application, NotificationsAreSequenceNumberedAndMonotonic) {
 
 TEST(Application, RepeatedStopRequestsCreateNoNewTransitions) {
     avui::Application app("test-app");
+    confirm_first_frame(app);
     std::vector<avui::LifecycleNotification> notes;
     app.add_lifecycle_observer(
         [&](const avui::LifecycleNotification& n) { notes.push_back(n); });
@@ -125,6 +144,7 @@ TEST(Application, RepeatedStopRequestsCreateNoNewTransitions) {
 
 TEST(Application, CleanupErrorsAreAggregatedNotFatal) {
     avui::Application app("test-app");
+    confirm_first_frame(app);
     app.run_startup();
     // A failing unmount hook is recorded and cleanup proceeds
     // (AVUI-RUN-031): the termination marker still lands.

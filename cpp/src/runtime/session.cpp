@@ -1,0 +1,286 @@
+#include <avui/runtime/session.hpp>
+
+#include <algorithm>
+#include <exception>
+#include <memory>
+#include <utility>
+
+namespace avui {
+
+RuntimeSession::RuntimeSession(Application& application,
+                               backend::Backend& backend,
+                               render::FramePipeline& pipeline,
+                               RuntimeSessionConfig config)
+    : app_(application), backend_(backend), pipeline_(pipeline),
+      config_(std::move(config)) {
+    if (config_.max_backend_events_per_cycle == 0 ||
+        config_.max_backend_events_per_cycle > lane_capacity(Lane::Input)) {
+        throw std::invalid_argument(
+            "avui::RuntimeSession: max_backend_events_per_cycle must be in "
+            "[1, input lane capacity]");
+    }
+    if (config_.max_idle_wait_ms < 0) {
+        throw std::invalid_argument(
+            "avui::RuntimeSession: max_idle_wait_ms must not be negative");
+    }
+
+    if (!app_.claim_runtime_session()) {
+        throw RuntimeSessionError(
+            "avui::RuntimeSession: Application already has a runtime session");
+    }
+    application_claimed_ = true;
+
+    try {
+        Application* application_ptr = &app_;
+        pipeline_.set_sequence_source(
+            [application_ptr] { return application_ptr->next_sequence(); });
+
+        // Application owns the normative step names/order. The session
+        // supplies backend-bearing actions without making Application depend
+        // on a terminal implementation.
+        step_hooks_[0] =
+            app_.set_step_hook("acquire_backend", [this](Application&) {
+                backend_touched_ = true;
+                capabilities_ = &backend_.initialize();
+                backend_started_ = true;
+                effective_input_modes_ =
+                    backend_.set_input_modes(config_.input_modes);
+            });
+        step_hooks_[1] =
+            app_.set_step_hook("commit_first_frame", [this](Application& app) {
+                pipeline_.invalidate_all();
+                const std::optional<render::FrameMetrics> first =
+                    pipeline_.render_frame();
+                if (!first.has_value() || !first->commit_succeeded) {
+                    throw RuntimeSessionError(
+                        "avui::RuntimeSession: first frame did not commit");
+                }
+                app.confirm_first_frame_committed();
+            });
+        step_hooks_[2] =
+            app_.set_step_hook("restore_terminal", [this](Application&) {
+                if (backend_touched_) {
+                    backend_.shutdown();
+                    backend_started_ = false;
+                }
+            });
+    } catch (...) {
+        for (const Application::StepHookId id : step_hooks_) {
+            if (id != 0) {
+                (void)app_.remove_step_hook(id);
+            }
+        }
+        app_.release_runtime_session();
+        application_claimed_ = false;
+        throw;
+    }
+}
+
+RuntimeSession::~RuntimeSession() {
+    if (writer_bound_ && app_.state() != AppState::TERMINATED) {
+        fail_and_shutdown("runtime session destroyed");
+    }
+    for (const Application::StepHookId id : step_hooks_) {
+        if (id != 0) {
+            (void)app_.remove_step_hook(id);
+        }
+    }
+    if (application_claimed_) {
+        app_.release_runtime_session();
+    }
+}
+
+void RuntimeSession::assert_writer(const char* operation) const {
+    if (!writer_bound_ || std::this_thread::get_id() != writer_thread_) {
+        throw RuntimeSessionError(std::string("avui::RuntimeSession::") +
+                                  operation +
+                                  " called outside the UI-writer context");
+    }
+}
+
+void RuntimeSession::start() {
+    if (writer_bound_) {
+        throw RuntimeSessionError(
+            "avui::RuntimeSession::start called more than once");
+    }
+    writer_thread_ = std::this_thread::get_id();
+    writer_bound_ = true;
+    try {
+        app_.run_startup();
+    } catch (...) {
+        fail_and_shutdown("startup failure");
+        throw;
+    }
+}
+
+PostResult RuntimeSession::request_shutdown(std::string reason) {
+    Message message;
+    message.lane = Lane::Lifecycle;
+    message.coalesce_key = "application-shutdown";
+    message.emergency = true;
+    Application* application = &app_;
+    message.fn = [application, reason = std::move(reason)]() mutable {
+        application->run_shutdown(std::move(reason));
+    };
+    return app_.queue().post(std::move(message));
+}
+
+std::optional<Event> RuntimeSession::post_event(Event event) {
+    // Backends normalize shape; the runtime owns the final Application
+    // sequence/timestamp domain seen by dispatch, recording, and diagnostics.
+    event.seq = app_.next_sequence();
+    event.ts_ms = app_.clock().now_ms();
+    event.validate();
+
+    Message message;
+    message.lane = Lane::Input;
+    if (event.type == "view.resized") {
+        message.coalesce_key =
+            "resize:" + event.target.value_or(std::string("application"));
+        message.replace_on_coalesce = true;
+    }
+    EventHandler handler = event_handler_;
+    auto shared_event = std::make_shared<Event>(std::move(event));
+    message.fn = [handler = std::move(handler), shared_event]() mutable {
+        if (handler) {
+            handler(*shared_event);
+        }
+    };
+    if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
+        return std::move(*shared_event);
+    }
+    return std::nullopt;
+}
+
+std::size_t RuntimeSession::pump_backend_events() {
+    std::size_t accepted = 0;
+    while (accepted < config_.max_backend_events_per_cycle &&
+           app_.queue().depth(Lane::Input) < lane_capacity(Lane::Input)) {
+        std::optional<Event> event;
+        if (!deferred_events_.empty()) {
+            event = std::move(deferred_events_.front());
+            deferred_events_.pop_front();
+        } else {
+            event = backend_.poll_event();
+        }
+        if (!event.has_value()) {
+            break;
+        }
+        std::optional<Event> rejected = post_event(std::move(*event));
+        if (rejected.has_value()) {
+            deferred_events_.push_front(std::move(*rejected));
+            break;
+        }
+        ++accepted;
+    }
+    return accepted;
+}
+
+RuntimeCycle RuntimeSession::run_cycle_impl() {
+    RuntimeCycle cycle;
+    cycle.backend_events = pump_backend_events();
+    if (backend_.take_shutdown_request()) {
+        cycle.shutdown_requested = true;
+        (void)request_shutdown("end of input");
+    }
+
+    cycle.queue_messages = app_.drain_once();
+    if (app_.state() != AppState::RUNNING) {
+        return cycle;
+    }
+
+    if (pipeline_.work_pending()) {
+        const std::optional<render::FrameMetrics> frame =
+            pipeline_.render_frame();
+        if (frame.has_value()) {
+            cycle.frame_attempted = true;
+            cycle.frame_committed = frame->commit_succeeded;
+        }
+    }
+    return cycle;
+}
+
+RuntimeCycle RuntimeSession::run_cycle() {
+    assert_writer("run_cycle");
+    if (app_.state() != AppState::RUNNING) {
+        throw LifecycleError(app_.state(), "run cycle", app_.app_id());
+    }
+    try {
+        return run_cycle_impl();
+    } catch (...) {
+        fail_and_shutdown("runtime failure");
+        throw;
+    }
+}
+
+std::int64_t RuntimeSession::next_wait_ms() const {
+    std::int64_t wait = config_.max_idle_wait_ms;
+    const std::int64_t now = app_.clock().now_ms();
+    const auto include_deadline = [now, &wait](std::int64_t deadline) {
+        if (deadline < 0) {
+            return;
+        }
+        const std::int64_t remaining = std::max<std::int64_t>(deadline - now, 0);
+        wait = std::min(wait, remaining);
+    };
+    include_deadline(app_.scheduler().next_deadline_ms());
+    include_deadline(pipeline_.next_frame_deadline_ms());
+    return wait;
+}
+
+void RuntimeSession::fail_and_shutdown(const std::string& reason) noexcept {
+    try {
+        if (app_.state() != AppState::FAILED &&
+            app_.state() != AppState::STOPPING &&
+            app_.state() != AppState::TERMINATED &&
+            app_.can_transition(AppState::FAILED)) {
+            app_.transition(AppState::FAILED, reason);
+        }
+    } catch (...) {
+        // A lifecycle observer is user code. State changes before observers
+        // run, so cleanup can and must continue after observer failure.
+    }
+    try {
+        if (app_.state() != AppState::TERMINATED) {
+            app_.run_shutdown(reason);
+        }
+    } catch (...) {
+        // run_shutdown aggregates step errors; this final guard covers a
+        // hostile lifecycle observer without compromising restoration.
+        try {
+            if (backend_touched_) {
+                backend_.shutdown();
+                backend_started_ = false;
+            }
+        } catch (...) {
+        }
+        try {
+            if (app_.state() != AppState::TERMINATED &&
+                app_.can_transition(AppState::TERMINATED)) {
+                app_.transition(AppState::TERMINATED, reason);
+            }
+        } catch (...) {
+            // transition updates state before notifying observers
+        }
+    }
+}
+
+void RuntimeSession::run() {
+    start();
+    while (app_.state() == AppState::RUNNING) {
+        RuntimeCycle cycle = run_cycle();
+        if (app_.state() != AppState::RUNNING) {
+            break;
+        }
+        if (!cycle.did_work()) {
+            try {
+                (void)backend_.wait_for_event(next_wait_ms());
+            } catch (...) {
+                fail_and_shutdown("backend wait failure");
+                throw;
+            }
+        }
+    }
+}
+
+} // namespace avui

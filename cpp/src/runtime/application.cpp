@@ -71,6 +71,11 @@ bool Application::can_transition(AppState to) const {
 }
 
 void Application::transition(AppState to, std::string reason) {
+    if (state_ == AppState::STARTING && to == AppState::RUNNING &&
+        !first_frame_committed_) {
+        throw LifecycleError(state_, "enter RUNNING before first frame commit",
+                             app_id_);
+    }
     if (!can_transition(to)) {
         throw LifecycleError(state_, std::string("transition to ") +
                                          to_string(to),
@@ -123,8 +128,44 @@ const std::vector<std::string>& Application::shutdown_step_names() {
     return kSteps;
 }
 
-void Application::set_step_hook(std::string step_name, StepHook hook) {
-    step_hooks_[std::move(step_name)].push_back(std::move(hook));
+Application::StepHookId Application::set_step_hook(std::string step_name,
+                                                   StepHook hook) {
+    const StepHookId id = ++next_step_hook_id_;
+    step_hooks_[std::move(step_name)].push_back(
+        StepHookEntry{id, std::move(hook)});
+    return id;
+}
+
+bool Application::remove_step_hook(StepHookId id) {
+    for (auto& named : step_hooks_) {
+        auto& entries = named.second;
+        for (auto it = entries.begin(); it != entries.end(); ++it) {
+            if (it->id == id) {
+                entries.erase(it);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool Application::claim_runtime_session() {
+    if (runtime_session_bound_) {
+        return false;
+    }
+    runtime_session_bound_ = true;
+    return true;
+}
+
+void Application::release_runtime_session() {
+    runtime_session_bound_ = false;
+}
+
+void Application::confirm_first_frame_committed() {
+    if (state_ != AppState::STARTING) {
+        throw LifecycleError(state_, "confirm first frame commit", app_id_);
+    }
+    first_frame_committed_ = true;
 }
 
 void Application::run_step(
@@ -136,8 +177,8 @@ void Application::run_step(
     }
     const auto it = step_hooks_.find(name);
     if (it != step_hooks_.end()) {
-        for (const auto& hook : it->second) {
-            hook(*this);
+        for (const auto& entry : it->second) {
+            entry.hook(*this);
         }
     }
 }
@@ -146,44 +187,47 @@ void Application::execute_startup_steps() {
     // Steps 1-3 run in VALIDATING, entirely outside terminal mode.
     transition(AppState::VALIDATING, "startup");
     run_step("validate_config", [](Application&) {
-        // TODO(M1, AVUI-RUN-029): wire the file-07 validation pipeline.
+        // Declarative runners attach the file-07 validation pipeline here;
+        // imperative applications have already built typed objects.
     });
     run_step("resolve_registrations", [](Application&) {
-        // TODO(M1): Registry lands with the widget/provider catalogs.
+        // Registries validate eagerly; runners attach deferred resolution.
     });
     run_step("construct_graph", [](Application&) {
-        // TODO(M1): ID/parentage/cycle verification (AVUI-DOM-006).
+        // WidgetTree construction performs ID/parentage/cycle verification.
     });
 
     transition(AppState::STARTING, "validation complete");
     run_step("install_restoration_hooks", [](Application&) {
-        // TODO(AVUI-RUN-029 step 4): process-level restoration hooks.
+        // Backend transports install scoped platform hooks during acquisition;
+        // RuntimeSession has already established its finally-safe owner.
     });
     run_step("acquire_backend", [](Application&) {
-        // TODO(AVUI-RUN-029 step 5, AVUI-BCK-002): terminal acquisition and
-        // capability discovery land with the Backend subsystem (M1).
+        // RuntimeSession attaches Backend::initialize and mode negotiation.
     });
     run_step("resolve_theme", [](Application&) {
-        // TODO(AVUI-RUN-029 step 6): theme cascade against capabilities.
+        // Typed Theme instances resolve lazily against the acquired profile;
+        // declarative runners may attach explicit initial resolution here.
     });
     run_step("mount_tree", [](Application&) {
-        // TODO(AVUI-RUN-029 step 7): deterministic pre-order mount.
+        // WidgetTree owns deterministic pre-order lifecycle mounting.
     });
     run_step("init_providers_bindings", [](Application&) {
-        // TODO(AVUI-RUN-029 step 8): providers perform no backend calls.
+        // ProviderManager/BindingEngine initialization is attached by hosts.
     });
     run_step("establish_initial_focus", [](Application&) {
-        // TODO(AVUI-RUN-029 step 9): focus policy of file 04.
+        // FocusManager policy is applied by the mounted widget integration.
     });
     run_step("commit_first_frame", [](Application&) {
-        // TODO(AVUI-RUN-029 step 10): rendering pipeline of file 04.
+        // RuntimeSession attaches the required successful FramePipeline pass.
     });
 
-    // STARTING -> RUNNING requires a committed first frame (§4.3.1 rule 2);
-    // the M0 stub commits nothing, which is the no-backend headless case.
+    // STARTING -> RUNNING requires a committed first frame (§4.3.1 rule 2).
+    // RuntimeSession or an embedding host must explicitly confirm it.
     transition(AppState::RUNNING, "first frame committed");
     run_step("enter_event_loop", [](Application&) {
-        // TODO(M1): interactive run loop; use drain()/drain_once() for now.
+        // Step marker: RuntimeSession begins its loop after startup returns,
+        // so exceptions remain outside raw terminal mode diagnostics.
     });
 }
 
@@ -197,7 +241,8 @@ void Application::run_startup() {
         // Failure at or after backend acquisition: terminal restoration is
         // attempted before the failure propagates (AVUI-RUN-029,
         // AVUI-BCK-002).
-        // TODO(AVUI-BCK-002): real terminal restoration with the Backend.
+        // RuntimeSession catches the failure and executes ordered shutdown;
+        // Backend::initialize itself rolls back partial acquisition.
         if (state_ != AppState::FAILED && can_transition(AppState::FAILED)) {
             transition(AppState::FAILED, "startup failure");
         }
@@ -220,11 +265,12 @@ const std::function<void(Application&)>& default_shutdown_action(
              }},
             // Step 3: cancellable shutdown-request events.
             {"dispatch_shutdown_events", [](Application&) {
-                 // TODO(M1): post cancellable shutdown events to observers.
+                 // Policy-bearing hosts attach cancellable shutdown events.
              }},
             // Step 4: cancel providers/workers within the grace limit.
             {"cancel_providers_workers", [](Application& app) {
                  app.root_scope().cancel();
+                 (void)app.queue().discard_non_lifecycle();
              }},
             // Step 5: unmount overlays and the root tree, child-first.
             {"unmount_tree", [](Application& app) {
@@ -232,11 +278,11 @@ const std::function<void(Application&)>& default_shutdown_action(
              }},
             // Step 6: flush diagnostics and persistence checkpoints.
             {"flush_diagnostics", [](Application&) {
-                 // TODO(file 13): diagnostics/persistence flush.
+                 // File-13 sinks attach their flush action at this step.
              }},
             // Step 7: restore terminal after child reaping.
             {"restore_terminal", [](Application&) {
-                 // TODO(AVUI-BCK-002): terminal restoration (M1).
+                 // RuntimeSession attaches Backend::shutdown here.
              }},
             // Step 8: termination marker.
             {"mark_terminated", [](Application& app) {
@@ -244,7 +290,7 @@ const std::function<void(Application&)>& default_shutdown_action(
              }},
             // Step 9: exit policy.
             {"apply_exit_policy", [](Application&) {
-                 // TODO(M1): configured exit policy (host API decides).
+                 // The embedding API/runner applies its return/raise policy.
              }},
         };
     return kActions.at(name);

@@ -61,6 +61,10 @@ public:
         return !reads.empty() && reads.front().status != ReadStatus::WouldBlock;
     }
 
+    bool wait_for_activity(std::int64_t timeout_ms) override {
+        return wait_readable(timeout_ms);
+    }
+
     bool write_all(std::string_view bytes) override {
         writes.emplace_back(bytes);
         operations.push_back("write");

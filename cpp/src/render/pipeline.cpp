@@ -160,6 +160,22 @@ std::size_t FramePipeline::overlay_count() const {
     return count;
 }
 
+bool FramePipeline::work_pending() const {
+    return !pending_damage_.empty() || !pending_mounts_.empty() ||
+           !pending_unmounts_.empty() || backend_.size() != viewport_;
+}
+
+std::int64_t FramePipeline::next_frame_deadline_ms() const {
+    if (!work_pending()) {
+        return -1;
+    }
+    if (last_commit_ms_ < 0) {
+        return clock_.now_ms();
+    }
+    return last_commit_ms_ +
+           static_cast<std::int64_t>(1000 / config_.target_fps);
+}
+
 std::optional<FrameMetrics> FramePipeline::render_frame() {
     // Idle = zero work (AVUI-REN-008): no damage and no queued structural
     // mutation means no frame, and the backend is never touched.

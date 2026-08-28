@@ -60,6 +60,7 @@ public:
     Size size() const override { return profile_.size; }
     std::optional<Event> poll_event() override;
     std::size_t pending_events() const override { return input_events_.size(); }
+    bool wait_for_event(std::int64_t timeout_ms) override;
     bool take_shutdown_request() override;
     void begin_transaction() override;
     void write_run(Point at, const Style& style,

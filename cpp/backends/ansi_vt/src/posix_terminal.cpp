@@ -310,41 +310,11 @@ public:
     }
 
     bool wait_readable(std::int64_t timeout_ms) override {
-        require_acquired("probe");
-        if (timeout_ms < 0) {
-            throw BackendError(BackendErrorKind::Fatal, "probe",
-                               "read wait timeout must not be negative");
-        }
-        const auto deadline = std::chrono::steady_clock::now() +
-                              std::chrono::milliseconds(timeout_ms);
-        while (true) {
-            const auto now = std::chrono::steady_clock::now();
-            const auto remaining =
-                std::chrono::duration_cast<std::chrono::milliseconds>(deadline -
-                                                                       now)
-                    .count();
-            const int bounded = static_cast<int>(std::min<std::int64_t>(
-                std::max<std::int64_t>(remaining, 0),
-                std::numeric_limits<int>::max()));
-            struct pollfd descriptor {};
-            descriptor.fd = input_fd_;
-            descriptor.events = POLLIN;
-            const int result = ::poll(&descriptor, 1, bounded);
-            if (result > 0) {
-                if ((descriptor.revents & POLLNVAL) != 0) {
-                    throw BackendError(BackendErrorKind::Fatal, "probe",
-                                       "terminal input descriptor is invalid");
-                }
-                return (descriptor.revents & (POLLIN | POLLHUP | POLLERR)) != 0;
-            }
-            if (result == 0) {
-                return false;
-            }
-            if (errno != EINTR) {
-                throw BackendError(BackendErrorKind::Fatal, "probe",
-                                   error_detail("terminal input wait", errno));
-            }
-        }
+        return wait_descriptors(timeout_ms, false);
+    }
+
+    bool wait_for_activity(std::int64_t timeout_ms) override {
+        return wait_descriptors(timeout_ms, true);
     }
 
     bool write_all(std::string_view bytes) override {
@@ -400,6 +370,51 @@ public:
     }
 
 private:
+    bool wait_descriptors(std::int64_t timeout_ms, bool include_resize) {
+        require_acquired("wait_for_event");
+        if (timeout_ms < 0) {
+            throw BackendError(BackendErrorKind::Fatal, "wait_for_event",
+                               "read wait timeout must not be negative");
+        }
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(timeout_ms);
+        while (true) {
+            const auto now = std::chrono::steady_clock::now();
+            const auto remaining =
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline -
+                                                                       now)
+                    .count();
+            const int bounded = static_cast<int>(std::min<std::int64_t>(
+                std::max<std::int64_t>(remaining, 0),
+                std::numeric_limits<int>::max()));
+            std::array<struct pollfd, 2> descriptors{};
+            descriptors[0].fd = input_fd_;
+            descriptors[0].events = POLLIN;
+            descriptors[1].fd = include_resize ? resize_pipe_[0] : -1;
+            descriptors[1].events = include_resize ? POLLIN : 0;
+            const nfds_t count = include_resize ? 2 : 1;
+            const int result = ::poll(descriptors.data(), count, bounded);
+            if (result > 0) {
+                if ((descriptors[0].revents & POLLNVAL) != 0 ||
+                    (descriptors[1].revents & POLLNVAL) != 0) {
+                    throw BackendError(BackendErrorKind::Fatal,
+                                       "wait_for_event",
+                                       "terminal input descriptor is invalid");
+                }
+                return (descriptors[0].revents &
+                        (POLLIN | POLLHUP | POLLERR)) != 0 ||
+                       (descriptors[1].revents &
+                        (POLLIN | POLLHUP | POLLERR)) != 0;
+            }
+            if (result == 0) {
+                return false;
+            }
+            if (errno != EINTR) {
+                throw BackendError(BackendErrorKind::Fatal, "wait_for_event",
+                                   error_detail("terminal input wait", errno));
+            }
+        }
+    }
     void require_acquired(const char* operation) const {
         if (!acquired_) {
             throw BackendError(BackendErrorKind::Fatal, operation,

@@ -188,6 +188,12 @@ class FramePipeline {
     void invalidate(Rect r) { pending_damage_.add(r); }
     void invalidate_all() { pending_damage_.promote_full(); }
     bool damage_pending() const { return !pending_damage_.empty(); }
+    // Runtime-loop scheduling seam: includes queued structural changes and
+    // backend size changes, not only explicit DamageSet entries.
+    bool work_pending() const;
+    // Earliest monotonic time at which pending work may pass the FPS gate;
+    // -1 means no frame work is pending.
+    std::int64_t next_frame_deadline_ms() const;
 
     // One pipeline pass over the ten stages. Returns std::nullopt — with no
     // backend interaction — when idle (no damage, AVUI-REN-008) or when the

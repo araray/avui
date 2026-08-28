@@ -28,8 +28,12 @@ PostResult Queue::post_locked(Message msg) {
     // (Table 4.7; lifecycle intents merge with added metadata — represented
     // here by absorbing the duplicate into the in-flight request).
     if (!msg.coalesce_key.empty()) {
-        for (const auto& pending : lane) {
+        for (auto& pending : lane) {
             if (pending.coalesce_key == msg.coalesce_key) {
+                if (msg.replace_on_coalesce) {
+                    pending.fn = std::move(msg.fn);
+                    pending.replace_on_coalesce = true;
+                }
                 ++ctr.coalesced;
                 return PostResult::Coalesced;
             }
@@ -98,6 +102,12 @@ std::size_t Queue::drain(std::size_t budget) {
         ++executed;
     }
 
+    // A lane-0 shutdown action may engage admission while it is executing.
+    // Never run stale input/provider/timer/internal callbacks afterward.
+    if (shutdown_admission()) {
+        return executed;
+    }
+
     // Lanes 1–4 in strict lane-priority order with per-lane batch caps.
     for (std::size_t li = 1; li < kLaneCount && executed < budget; ++li) {
         std::size_t lane_done = 0;
@@ -150,6 +160,16 @@ std::size_t Queue::total_depth() const {
         total += lane.size();
     }
     return total;
+}
+
+std::size_t Queue::discard_non_lifecycle() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::size_t discarded = 0;
+    for (std::size_t index = 1; index < kLaneCount; ++index) {
+        discarded += lanes_[index].size();
+        lanes_[index].clear();
+    }
+    return discarded;
 }
 
 void Queue::note_missed_ticks(std::uint64_t count) {

@@ -15,6 +15,7 @@ add_executable(avui_tests
     test_scope.cpp
     test_scheduler.cpp
     test_application.cpp
+    test_runtime_session.cpp
     test_render_style.cpp
     test_render_cell_canvas.cpp
     test_render_display_list.cpp

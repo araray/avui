@@ -67,6 +67,39 @@ TEST(Queue, CoalescingByKey) {
     EXPECT_EQ(q.counters(avui::Lane::Input).accepted, 2u);
 }
 
+TEST(Queue, LatestValueCoalescingReplacesPendingCallback) {
+    avui::Queue q;
+    std::vector<std::string> log;
+    avui::Message first =
+        make_msg(avui::Lane::Input, "old", &log, "resize:root");
+    first.replace_on_coalesce = true;
+    ASSERT_EQ(q.post(std::move(first)), avui::PostResult::Accepted);
+    avui::Message latest =
+        make_msg(avui::Lane::Input, "latest", &log, "resize:root");
+    latest.replace_on_coalesce = true;
+    EXPECT_EQ(q.post(std::move(latest)), avui::PostResult::Coalesced);
+    EXPECT_EQ(q.drain(), 1u);
+    EXPECT_EQ(log, (std::vector<std::string>{"latest"}));
+}
+
+TEST(Queue, ShutdownAdmissionStopsLowerLanesAndTeardownDiscardsThem) {
+    avui::Queue q;
+    std::vector<std::string> log;
+    ASSERT_EQ(q.post(make_msg(avui::Lane::Input, "stale", &log)),
+              avui::PostResult::Accepted);
+    avui::Message stop = make_msg(avui::Lane::Lifecycle, "stop", &log);
+    stop.fn = [&] {
+        log.push_back("stop");
+        q.set_shutdown_admission(true);
+    };
+    ASSERT_EQ(q.post(std::move(stop)), avui::PostResult::Accepted);
+
+    EXPECT_EQ(q.drain(), 1u);
+    EXPECT_EQ(log, (std::vector<std::string>{"stop"}));
+    EXPECT_EQ(q.discard_non_lifecycle(), 1u);
+    EXPECT_EQ(q.total_depth(), 0u);
+}
+
 TEST(Queue, InputLaneCapacityEnforcedWithBackpressure) {
     avui::Queue q;
     std::vector<std::string> log;

@@ -62,6 +62,7 @@ add_library(avui_core
     src/runtime/scope.cpp
     src/runtime/scheduler.cpp
     src/runtime/application.cpp
+    src/runtime/session.cpp
     src/runtime/event.cpp
     src/tags/tag.cpp
     src/tags/predicate.cpp

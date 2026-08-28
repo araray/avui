@@ -19,6 +19,9 @@
 
 #include <avui/backend/ansi_vt.hpp>
 #include <avui/backend/backend.hpp>
+#include <avui/render/pipeline.hpp>
+#include <avui/runtime/application.hpp>
+#include <avui/runtime/session.hpp>
 
 namespace avui::backend::ansi_vt {
 namespace {
@@ -194,6 +197,18 @@ private:
     std::vector<std::string> cells_;
 };
 
+class RuntimeTextRoot final : public ::avui::render::Paintable {
+public:
+    Size measure(Size available) override { return available; }
+    void arrange(Rect final_rect) override { rect_ = final_rect; }
+    void paint(::avui::Painter& painter) const override {
+        painter.write_text(rect_.origin, "R", Style{});
+    }
+
+private:
+    Rect rect_;
+};
+
 TEST(PosixTerminalTransport, AcquireEntersRawModeAndReleaseRestoresExactly) {
     PtyPair pty(97, 31);
     struct termios before {};
@@ -267,6 +282,7 @@ TEST(PosixTerminalTransport, SigwinchHandlerOnlyQueuesAndDrainCoalesces) {
     EXPECT_FALSE(terminal->consume_resize_notification());
     ASSERT_EQ(::raise(SIGWINCH), 0);
     ASSERT_EQ(::raise(SIGWINCH), 0);
+    EXPECT_TRUE(terminal->wait_for_activity(10));
     EXPECT_TRUE(terminal->consume_resize_notification());
     EXPECT_FALSE(terminal->consume_resize_notification());
     EXPECT_EQ(g_previous_handler_called, 0);
@@ -382,6 +398,58 @@ TEST(PosixTerminalTransport, RealBackendEndToEndThroughPtyAndVtParser) {
     EXPECT_EQ(backend.size(), (Size{12, 4}));
 
     backend.shutdown();
+    screen.feed(drain_fd(pty.master()));
+    EXPECT_FALSE(screen.alternate_screen());
+    EXPECT_TRUE(screen.cursor_visible());
+    struct termios after {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &after), 0);
+    EXPECT_EQ(after.c_iflag, before.c_iflag);
+    EXPECT_EQ(after.c_oflag, before.c_oflag);
+    EXPECT_EQ(after.c_cflag, before.c_cflag);
+    EXPECT_EQ(after.c_lflag, before.c_lflag);
+}
+
+TEST(PosixTerminalTransport, RuntimeSessionOwnsRealPtyLoopAndRestoration) {
+    ScopedTerm term("xterm-256color");
+    PtyPair pty(8, 3);
+    struct termios before {};
+    ASSERT_EQ(::tcgetattr(pty.slave(), &before), 0);
+
+    VirtualClock clock;
+    Application app("pty-runtime", clock);
+    AnsiVtBackend::Config config;
+    EnvHints env;
+    env.term = "xterm-256color";
+    env.lang = "C.UTF-8";
+    config.environment = env;
+    AnsiVtBackend backend(
+        make_posix_terminal_transport_for_fds(pty.slave(), pty.slave()), clock,
+        [&app] { return app.next_sequence(); }, config);
+    ::avui::render::FramePipeline pipeline(backend, clock);
+    RuntimeTextRoot root;
+    pipeline.mount_ref("root", &root);
+    RuntimeSession session(app, backend, pipeline);
+    std::vector<Event> input;
+    session.set_event_handler([&](Event& event) {
+        input.push_back(event);
+        (void)session.request_shutdown("typed quit");
+    });
+
+    session.start();
+    TestVtScreen screen(8, 3);
+    screen.feed(drain_fd(pty.master()));
+    EXPECT_TRUE(screen.alternate_screen());
+    EXPECT_EQ(screen.cell(0, 0), 'R');
+
+    ASSERT_EQ(::write(pty.master(), "q", 1), 1);
+    EXPECT_TRUE(backend.wait_for_event(10));
+    EXPECT_EQ(session.run_cycle().backend_events, 1u);
+    ASSERT_EQ(input.size(), 1u);
+    EXPECT_EQ(input.front().payload["text"], "q");
+    EXPECT_EQ(app.state(), AppState::RUNNING);
+    EXPECT_EQ(session.run_cycle().queue_messages, 1u);
+    EXPECT_EQ(app.state(), AppState::TERMINATED);
+
     screen.feed(drain_fd(pty.master()));
     EXPECT_FALSE(screen.alternate_screen());
     EXPECT_TRUE(screen.cursor_visible());

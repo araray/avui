@@ -48,6 +48,7 @@ public:
     Size size() const override { return profile_.size; }
     std::optional<Event> poll_event() override;
     std::size_t pending_events() const override { return input_.size(); }
+    bool wait_for_event(std::int64_t timeout_ms) override;
     bool take_shutdown_request() override {
         const bool requested = shutdown_requested_;
         shutdown_requested_ = false;

@@ -85,6 +85,10 @@ public:
     // deliver already-normalized records. Returns std::nullopt when empty.
     virtual std::optional<Event> poll_event() = 0;
     virtual std::size_t pending_events() const = 0;
+    // Bounded event-loop wait. Returns true when input, disconnect, or a
+    // platform notification may be ready; false on timeout. The backend may
+    // return spuriously, and must never wait longer than timeout_ms.
+    virtual bool wait_for_event(std::int64_t timeout_ms) = 0;
     // End-of-input/disconnect is a lifecycle intent rather than a fabricated
     // Event: the runtime consumes it and posts its lane-0 shutdown request.
     virtual bool take_shutdown_request() = 0;

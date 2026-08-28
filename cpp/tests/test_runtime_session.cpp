@@ -1,0 +1,252 @@
+// Executable runtime seam: ordered backend acquisition/first-frame/restore,
+// queue-mediated normalized input, bounded cycles, host/EOF shutdown, and
+// exception-safe single-writer behavior (AVUI-RUN-004/007/029/030/033/039).
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <avui/backend/headless.hpp>
+#include <avui/render/pipeline.hpp>
+#include <avui/runtime/session.hpp>
+
+namespace {
+
+class TextRoot final : public avui::render::Paintable {
+public:
+    avui::Size measure(avui::Size available) override { return available; }
+    void arrange(avui::Rect final_rect) override { rect_ = final_rect; }
+    void paint(avui::Painter& painter) const override {
+        painter.write_text(rect_.origin, text, avui::Style{});
+    }
+
+    std::string text = "ready";
+
+private:
+    avui::Rect rect_;
+};
+
+avui::Event input_text(std::string text) {
+    avui::Event event;
+    event.type = "input.text";
+    event.source = "backend:headless";
+    event.payload = {{"text", std::move(text)}};
+    return event;
+}
+
+avui::Event resized(int width) {
+    avui::Event event;
+    event.type = "view.resized";
+    event.source = "backend:headless";
+    event.phase = avui::EventPhase::Direct;
+    event.payload = {{"old", {{"width", width - 1}, {"height", 5}}},
+                     {"new", {{"width", width}, {"height", 5}}}};
+    return event;
+}
+
+struct Fixture {
+    avui::VirtualClock clock;
+    avui::Application app{"runtime", clock};
+    avui::backend::HeadlessBackend backend{
+        avui::backend::HeadlessBackend::Config{avui::Size{20, 5}, "test", 32}};
+    avui::render::FramePipeline pipeline{backend, clock};
+    TextRoot root;
+
+    Fixture() { pipeline.mount_ref("root", &root); }
+};
+
+TEST(RuntimeSession, ConstructionIsInertAndStartupCommitsBeforeRunning) {
+    Fixture fixture;
+    bool committed_at_running = false;
+    fixture.app.add_lifecycle_observer(
+        [&](const avui::LifecycleNotification& note) {
+            if (note.to == avui::AppState::RUNNING) {
+                committed_at_running = fixture.backend.commits_succeeded() == 1;
+            }
+        });
+
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline};
+    EXPECT_FALSE(fixture.backend.initialized());
+
+    session.start();
+    EXPECT_EQ(fixture.app.state(), avui::AppState::RUNNING);
+    EXPECT_TRUE(fixture.backend.initialized());
+    EXPECT_TRUE(committed_at_running);
+    ASSERT_NE(session.capabilities(), nullptr);
+    EXPECT_EQ(session.capabilities()->size, (avui::Size{20, 5}));
+    EXPECT_EQ(fixture.backend.plain_text(), "ready\n\n\n\n");
+
+    EXPECT_EQ(session.request_shutdown("host request"),
+              avui::PostResult::Accepted);
+    const avui::RuntimeCycle stopped = session.run_cycle();
+    EXPECT_EQ(stopped.queue_messages, 1u);
+    EXPECT_EQ(fixture.app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(fixture.backend.shutdown_called());
+}
+
+TEST(RuntimeSession, ApplicationRejectsTwoLiveRuntimeOwners) {
+    Fixture fixture;
+    avui::RuntimeSession first{fixture.app, fixture.backend, fixture.pipeline};
+    EXPECT_THROW((avui::RuntimeSession{fixture.app, fixture.backend,
+                                       fixture.pipeline}),
+                 avui::RuntimeSessionError);
+}
+
+TEST(RuntimeSession, UnstartedDestructionRemovesLifecycleHooks) {
+    Fixture fixture;
+    {
+        avui::RuntimeSession unused{fixture.app, fixture.backend,
+                                    fixture.pipeline};
+    }
+    (void)fixture.app.set_step_hook(
+        "commit_first_frame", [](avui::Application& app) {
+            app.confirm_first_frame_committed();
+        });
+    EXPECT_NO_THROW(fixture.app.run_startup());
+    EXPECT_FALSE(fixture.backend.initialized());
+    fixture.app.run_shutdown("lifecycle only");
+}
+
+TEST(RuntimeSession, FullRunRoutesInputThroughQueueThenHonorsRequestedStop) {
+    Fixture fixture;
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline};
+    std::vector<avui::Event> delivered;
+    session.set_event_handler([&](avui::Event& event) {
+        delivered.push_back(event);
+        fixture.root.text = event.payload.at("text").get<std::string>();
+        fixture.pipeline.invalidate_all();
+        (void)session.request_shutdown("input handler quit");
+    });
+    fixture.backend.push_event(input_text("done"));
+
+    session.run();
+
+    ASSERT_EQ(delivered.size(), 1u);
+    EXPECT_GT(delivered.front().seq, 0u);
+    EXPECT_EQ(delivered.front().ts_ms, 0);
+    EXPECT_EQ(fixture.app.shutdown_reason(), "input handler quit");
+    EXPECT_EQ(fixture.app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(fixture.backend.shutdown_called());
+}
+
+TEST(RuntimeSession, ResizeCoalescingDeliversTheLatestPayload) {
+    Fixture fixture;
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline};
+    std::vector<int> widths;
+    session.set_event_handler([&](avui::Event& event) {
+        widths.push_back(event.payload.at("new").at("width").get<int>());
+    });
+    fixture.backend.push_event(resized(21));
+    fixture.backend.push_event(resized(22));
+    session.start();
+
+    const avui::RuntimeCycle cycle = session.run_cycle();
+    EXPECT_EQ(cycle.backend_events, 2u);
+    EXPECT_EQ(widths, (std::vector<int>{22}));
+    EXPECT_EQ(fixture.app.queue().counters(avui::Lane::Input).coalesced, 1u);
+
+    (void)session.request_shutdown("done");
+    (void)session.run_cycle();
+}
+
+TEST(RuntimeSession, BackendEndOfInputBecomesPreemptiveLaneZeroShutdown) {
+    Fixture fixture;
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline};
+    session.start();
+    fixture.backend.request_shutdown();
+
+    const avui::RuntimeCycle cycle = session.run_cycle();
+    EXPECT_TRUE(cycle.shutdown_requested);
+    EXPECT_EQ(cycle.queue_messages, 1u);
+    EXPECT_EQ(fixture.app.shutdown_reason(), "end of input");
+    EXPECT_EQ(fixture.app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(fixture.backend.shutdown_called());
+}
+
+TEST(RuntimeSession, FailedFirstCommitRestoresBeforeErrorEscapes) {
+    Fixture fixture;
+    fixture.backend.fail_next_commits(1);
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline};
+
+    EXPECT_THROW(session.start(), avui::RuntimeSessionError);
+    EXPECT_EQ(fixture.app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(fixture.backend.shutdown_called());
+    EXPECT_EQ(fixture.backend.commits_succeeded(), 0u);
+}
+
+TEST(RuntimeSession, DestructionOfStartedSessionPerformsOrderedRestore) {
+    Fixture fixture;
+    {
+        avui::RuntimeSession session{fixture.app, fixture.backend,
+                                     fixture.pipeline};
+        session.start();
+        ASSERT_TRUE(fixture.backend.initialized());
+    }
+    EXPECT_EQ(fixture.app.state(), avui::AppState::TERMINATED);
+    EXPECT_EQ(fixture.app.shutdown_reason(), "runtime session destroyed");
+    EXPECT_TRUE(fixture.backend.shutdown_called());
+}
+
+TEST(RuntimeSession, HandlerFailureRestoresBeforeErrorEscapes) {
+    Fixture fixture;
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline};
+    session.set_event_handler([](avui::Event&) {
+        throw std::runtime_error("handler failed");
+    });
+    fixture.backend.push_event(input_text("boom"));
+    session.start();
+
+    EXPECT_THROW((void)session.run_cycle(), std::runtime_error);
+    EXPECT_EQ(fixture.app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(fixture.backend.shutdown_called());
+}
+
+TEST(RuntimeSession, OnlyStartingThreadMayDriveBackendAndFrames) {
+    Fixture fixture;
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline};
+    session.start();
+
+    std::atomic<bool> rejected{false};
+    std::thread worker([&] {
+        try {
+            (void)session.run_cycle();
+        } catch (const avui::RuntimeSessionError&) {
+            rejected = true;
+        }
+    });
+    worker.join();
+
+    EXPECT_TRUE(rejected.load());
+    EXPECT_EQ(fixture.app.state(), avui::AppState::RUNNING);
+    (void)session.request_shutdown("done");
+    (void)session.run_cycle();
+}
+
+TEST(RuntimeSession, PumpBoundPreservesBackendBackpressureAcrossCycles) {
+    Fixture fixture;
+    avui::RuntimeSessionConfig config;
+    config.max_backend_events_per_cycle = 3;
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline,
+                                 config};
+    std::size_t delivered = 0;
+    session.set_event_handler([&](avui::Event&) { ++delivered; });
+    for (int i = 0; i < 8; ++i) {
+        fixture.backend.push_event(input_text(std::to_string(i)));
+    }
+    session.start();
+
+    EXPECT_EQ(session.run_cycle().backend_events, 3u);
+    EXPECT_EQ(delivered, 3u);
+    EXPECT_EQ(session.run_cycle().backend_events, 3u);
+    EXPECT_EQ(delivered, 6u);
+    EXPECT_EQ(session.run_cycle().backend_events, 2u);
+    EXPECT_EQ(delivered, 8u);
+
+    (void)session.request_shutdown("done");
+    (void)session.run_cycle();
+}
+
+} // namespace
