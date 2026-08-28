@@ -35,9 +35,9 @@ construction planning and post-build invariant validation (stage 10) are
 complete — the full C++ Table 8.8 pipeline is implemented; Python behavioral
 parity now covers safe source/schema-version, bounded local composition,
 typed interpolation, structural validation, registry/profile validation, and
-closed reference resolution plus generated-catalog semantic linting (stages
-1–8), backed by shared C++/Python corpora; Python stages 9–10 plus the
-declarative CLI are next — **M4 ACTIVE**).
+closed reference resolution, generated-catalog semantic linting, and inert
+security/capability enforcement (stages 1–9), backed by shared C++/Python
+corpora; Python stage 10 plus the declarative CLI are next — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -91,7 +91,7 @@ avui/
 │   ├── include/avui/       # public headers, include root = cpp/include
 │   ├── src/                # mirrors include/
 │   └── tests/              # GoogleTest, ctest-registered
-├── python/                 # Python package; config stages 1–8 implemented
+├── python/                 # Python package; config stages 1–9 implemented
 ├── docs/specs/             # normative spec master set (DO NOT edit casually;
 │                           # changes follow the ADR process in spec §1.2.3)
 ├── docs/decisions/         # ADRs (template: ADR-0000-template.md)
@@ -2223,7 +2223,50 @@ M3e-6 implementation decisions:
   executable-artifact marking, required/requested capabilities, profile and
   trust stance decisions, attributable grants, shell gates, source ownership/
   mode checks, origin-relative declared-path confinement, plugin permissions,
-  one profile override across stages, and the inert stages-1–9 loader.
+  one profile override across stages, and the inert stages-1–9 loader. This
+  subsequently landed in M4e-5.
+
+### M4e-5 — Python security/capability parity (COMPLETE, 849 C++ / 120 Python tests green; M4 ACTIVE)
+
+- `python/avui/config/security.py` ports the inert Table 8.8 stage 9 surface
+  (AVUI-CFG-006/025–028). Public frozen value types expose the exact stable
+  `inspect-only`/`restricted`/`trusted` stances, deterministic executable-
+  artifact classification, required/requested capability sets, injected
+  grants, profile override, `no_shell`, permission checking, allowed roots,
+  and diagnostic bounds. `load_security_validated_app()` is the accumulated
+  stages-1–9 file entry point and shares one effective profile override with
+  stage 6.
+- Capability use is derived only from declarative metadata: command process,
+  shell, HTTP/socket, plugin, marked-secret, and enabled MCP/AHP declarations.
+  `settings.capabilities` remain requests and never self-grant. The generated
+  profile matrix is authoritative; known-profile unknowns and denials are
+  diagnosed before trust posture, trusted allowlisted uses require exact
+  externally injected grants, restricted posture rejects powerful features,
+  and inspect-only permits inert process/network/plugin inspection while
+  rejecting shell and enabled controls. No declaration is executed or loaded.
+- POSIX source ownership and group/world-write inspection mirrors C++ and is
+  a safe no-op when the platform lacks those APIs. Unsafe source files warn
+  and cannot authorize shell. Provider `path`/`cwd`, theme, persistence, and
+  plugin paths resolve relative to their declaring source, skip opaque secret
+  paths, and are confined to injected roots; the file entry point defaults to
+  the root config directory. Existing writable plugin paths are hard errors.
+- `tests/config/conformance/stage_9.json` adds 12 shared C++/Python cases for
+  classification, inspect/restricted/trusted posture, grants, document and
+  plugin requests, controls, shell/profile gates, override, malformed nodes,
+  and diagnostic ceilings. The C++ conformance runner consumes the same file.
+  Seventeen focused Python tests additionally pin paths and POSIX permission
+  behavior plus end-to-end stages 1–9.
+- Final gate: warning-free existing C++ build, 849/849 C++ + 120/120 Python
+  green; all five shared config corpora green in both languages; `ruff`,
+  strict `mypy`, JSON validation, and `git diff --check` clean.
+- Next: port stage 10 construction planning and post-build invariants from
+  `cpp/src/config/construction.cpp`: deterministic complete inert plan,
+  registered widget default materialization, dependency ordering, widget
+  schema/binding metadata checks, focus eligibility/scope, provider/model and
+  binding cycles, widget cross-field invariants, one catalog/profile snapshot,
+  bounded diagnostics, and `load_fully_validated_app()`. Add one shared stage-
+  10 corpus before exposing CLI validation/normalization; keep the stage inert
+  and prove command/plugin declarations are not executed.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -2249,9 +2292,9 @@ M3e-6 implementation decisions:
   profile matrix and completes stages 6–7; M4c-1 publishes the lint catalog
   and completes stage 8; M4c-2 completes inert security/capability stage 9;
   M4d-1/2 complete registered widget schemas/defaults and inert construction-
-  plan/post-build stage 10; M4e-1/2/3/4 complete Python stages 1–8 plus shared
-  diagnostic/composition/resolution/semantic corpora. Next: Python stages
-  9–10, then `avui` CLI
+  plan/post-build stage 10; M4e-1/2/3/4/5 complete Python stages 1–9 plus
+  shared diagnostic/composition/resolution/semantic/security corpora. Next:
+  Python stage 10, then `avui` CLI
   (`validate`/`check` and `config normalize`
   first, then inspect/explain-layout/doctor, run/record/replay), and real
   backends (Python curses; C++ ANSI/VT; Windows tiered).

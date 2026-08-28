@@ -254,5 +254,62 @@ TEST(ConfigConformance, SharedStageEightSemanticBehavior) {
     }
 }
 
+TEST(ConfigConformance, SharedStageNineSecurityBehavior) {
+    const nlohmann::json corpus = read_corpus("stage_9.json");
+    ASSERT_EQ(corpus.at("schema"), "avui.config-conformance/v1");
+
+    for (const auto& test_case : corpus.at("cases")) {
+        SCOPED_TRACE(test_case.at("name").get<std::string>());
+        SourceResult parsed =
+            parse_app_source(test_case.at("source").get<std::string>(),
+                             test_case.at("name").get<std::string>() +
+                                 ".yaml");
+        ASSERT_TRUE(parsed.document.has_value());
+        if (test_case.contains("secret_paths")) {
+            for (const auto& path : test_case.at("secret_paths")) {
+                parsed.document->secret_paths.insert(path.get<std::string>());
+            }
+        }
+        if (test_case.contains("classification")) {
+            EXPECT_EQ(classify_app_security(*parsed.document).to_json(),
+                      test_case.at("classification"));
+        }
+
+        SecurityValidationOptions options;
+        const std::string trust =
+            test_case.value("trust", std::string("inspect-only"));
+        if (trust == "restricted") {
+            options.trust = TrustStance::Restricted;
+        } else if (trust == "trusted") {
+            options.trust = TrustStance::Trusted;
+        }
+        if (test_case.contains("profile_override")) {
+            options.profile_override =
+                test_case.at("profile_override").get<std::string>();
+        }
+        if (test_case.contains("granted_capabilities")) {
+            options.granted_capabilities =
+                test_case.at("granted_capabilities")
+                    .get<std::set<std::string>>();
+        }
+        options.no_shell = test_case.value("no_shell", false);
+        options.check_file_permissions = false;
+        options.max_diagnostics =
+            test_case.value("max_diagnostics", 256u);
+
+        const SourceResult result = validate_app_security(
+            std::move(*parsed.document), options);
+        std::vector<std::string> actual;
+        for (const Diagnostic& diagnostic : result.diagnostics) {
+            actual.push_back(diagnostic.code);
+        }
+        std::vector<std::string> expected =
+            test_case.at("codes").get<std::vector<std::string>>();
+        std::sort(actual.begin(), actual.end());
+        std::sort(expected.begin(), expected.end());
+        EXPECT_EQ(actual, expected);
+    }
+}
+
 } // namespace
 } // namespace avui::config::test

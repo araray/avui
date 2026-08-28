@@ -1,0 +1,118 @@
+{
+  "schema": "avui.config-conformance/v1",
+  "stage": "9",
+  "cases": [
+    {
+      "name": "classification-is-explicit",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: trusted}\nsettings: {capabilities: [network.http, process.execute]}\ncommands: {refresh: {command: \"command:table.sort\"}}\nproviders:\n  job: {type: command, cmd: \"printf ok\", shell: true}\n  web: {type: http, url: \"https://example.invalid\"}\nplugins: [{name: charts, path: ./charts}]\ncontrol: {mcp: {enabled: true}}\n",
+      "secret_paths": ["/providers/job/env/TOKEN"],
+      "trust": "trusted",
+      "codes": [
+        "AVC-SECURITY-CAPABILITY",
+        "AVC-SECURITY-CAPABILITY",
+        "AVC-SECURITY-CAPABILITY",
+        "AVC-SECURITY-CAPABILITY",
+        "AVC-SECURITY-CAPABILITY",
+        "AVC-SECURITY-CAPABILITY"
+      ],
+      "classification": {
+        "executable_artifact": true,
+        "requested_capabilities": ["network.http", "process.execute"],
+        "required_capabilities": [
+          "control.mcp",
+          "network.http",
+          "plugins.load",
+          "process.execute",
+          "process.shell",
+          "secrets.read"
+        ]
+      }
+    },
+    {
+      "name": "inspect-only-command-metadata",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nproviders: {job: {type: command, argv: [/bin/true]}}\n",
+      "codes": []
+    },
+    {
+      "name": "restricted-powerful-declarations",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: trusted}\nproviders:\n  job: {type: command, argv: [/bin/true]}\n  web: {type: http, url: \"https://example.invalid\"}\n  socket: {type: stream-socket, path: ./agent.sock}\nplugins: [{name: charts}]\ncontrol: {mcp: {enabled: true}}\n",
+      "trust": "restricted",
+      "codes": [
+        "AVC-SECURITY-TRUST",
+        "AVC-SECURITY-TRUST",
+        "AVC-SECURITY-TRUST",
+        "AVC-SECURITY-TRUST",
+        "AVC-SECURITY-TRUST"
+      ]
+    },
+    {
+      "name": "trusted-features-need-grants",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: trusted}\nproviders:\n  job: {type: command, argv: [/bin/true]}\n  web: {type: http, url: \"https://example.invalid\"}\nplugins: [{name: charts}]\ncontrol: {mcp: {enabled: true}}\n",
+      "trust": "trusted",
+      "codes": [
+        "AVC-SECURITY-CAPABILITY",
+        "AVC-SECURITY-CAPABILITY",
+        "AVC-SECURITY-CAPABILITY",
+        "AVC-SECURITY-CAPABILITY"
+      ]
+    },
+    {
+      "name": "trusted-features-with-grants",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: trusted}\nproviders:\n  job: {type: command, argv: [/bin/true]}\n  web: {type: http, url: \"https://example.invalid\"}\nplugins: [{name: charts}]\ncontrol: {mcp: {enabled: true}}\n",
+      "trust": "trusted",
+      "granted_capabilities": [
+        "control.mcp",
+        "network.http",
+        "plugins.load",
+        "process.execute"
+      ],
+      "codes": []
+    },
+    {
+      "name": "document-requests-do-not-self-grant",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nsettings: {capabilities: [not.real, network.http]}\n",
+      "codes": ["AVC-SECURITY-CAPABILITY", "AVC-SECURITY-CAPABILITY"]
+    },
+    {
+      "name": "plugin-capabilities-use-closed-matrix",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: trusted}\nplugins: [{name: charts, capabilities: [not.real]}]\n",
+      "trust": "trusted",
+      "granted_capabilities": ["plugins.load"],
+      "codes": ["AVC-SECURITY-CAPABILITY"]
+    },
+    {
+      "name": "control-listed-capability-is-checked",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: trusted}\ncontrol: {mcp: {enabled: true, capabilities: [not.real]}}\n",
+      "trust": "trusted",
+      "granted_capabilities": ["control.mcp"],
+      "codes": ["AVC-SECURITY-CONTROL"]
+    },
+    {
+      "name": "no-shell-and-profile-denial-accumulate",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nproviders: {job: {type: command, cmd: \"printf ok\", shell: true}}\n",
+      "no_shell": true,
+      "codes": ["AVC-SECURITY-CAPABILITY", "AVC-SECURITY-SHELL"]
+    },
+    {
+      "name": "profile-override-is-authoritative",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: trusted}\nproviders: {web: {type: http, url: \"https://example.invalid\"}}\n",
+      "profile_override": "core",
+      "codes": ["AVC-SECURITY-CAPABILITY"]
+    },
+    {
+      "name": "malformed-nodes-remain-inert",
+      "source": "schema: avui.app/v1\napplication: wrong\nsettings: {capabilities: wrong}\nproviders: {bad: nope, odd: {type: 4, shell: yes, path: []}}\nplugins: nope\ncontrol: {mcp: wrong}\n",
+      "codes": []
+    },
+    {
+      "name": "bounded-security-diagnostics",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nsettings: {capabilities: [not.one, not.two, not.three]}\n",
+      "max_diagnostics": 2,
+      "codes": [
+        "AVC-SECURITY-CAPABILITY",
+        "AVC-SECURITY-CAPABILITY",
+        "AVC-DIAGNOSTIC-LIMIT"
+      ]
+    }
+  ]
+}

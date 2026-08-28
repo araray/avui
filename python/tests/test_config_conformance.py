@@ -13,13 +13,17 @@ import pytest
 from avui.config import (
     CompositionOptions,
     RegistryValidationOptions,
+    SecurityValidationOptions,
     SemanticValidationOptions,
+    TrustStance,
+    classify_app_security,
     core_declarative_catalog,
     load_composed_app,
     parse_app_source,
     validate_app_references,
     validate_app_registry,
     validate_app_semantics,
+    validate_app_security,
     validate_app_structure,
 )
 
@@ -35,6 +39,9 @@ RESOLUTION_CORPUS = json.loads(
 )
 SEMANTIC_CORPUS = json.loads(
     (ROOT / "tests/config/conformance/stage_8.json").read_text(encoding="utf-8")
+)
+SECURITY_CORPUS = json.loads(
+    (ROOT / "tests/config/conformance/stage_9.json").read_text(encoding="utf-8")
 )
 
 
@@ -123,6 +130,31 @@ def test_stage_8_semantic_parity(case: dict[str, Any]) -> None:
         parsed.document,
         SemanticValidationOptions(
             strict=case.get("strict", False),
+            max_diagnostics=case.get("max_diagnostics", 256),
+        ),
+    )
+    assert sorted(item.code for item in result.diagnostics) == sorted(case["codes"])
+
+
+@pytest.mark.parametrize(
+    "case", SECURITY_CORPUS["cases"], ids=lambda case: case["name"]
+)
+def test_stage_9_security_parity(case: dict[str, Any]) -> None:
+    parsed = parse_app_source(case["source"], f"{case['name']}.yaml")
+    assert parsed.document is not None
+    parsed.document.secret_paths.update(case.get("secret_paths", []))
+    if "classification" in case:
+        assert (
+            classify_app_security(parsed.document).to_json() == case["classification"]
+        )
+    result = validate_app_security(
+        parsed.document,
+        SecurityValidationOptions(
+            trust=TrustStance(case.get("trust", "inspect-only")),
+            profile_override=case.get("profile_override"),
+            granted_capabilities=frozenset(case.get("granted_capabilities", [])),
+            no_shell=case.get("no_shell", False),
+            check_file_permissions=False,
             max_diagnostics=case.get("max_diagnostics", 256),
         ),
     )

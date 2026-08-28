@@ -12,6 +12,14 @@ from .source import (
     load_app_source,
     parse_app_source,
 )
+from .security import (
+    SecurityClassification,
+    SecurityValidationOptions,
+    TrustStance,
+    classify_app_security,
+    load_security_validated_app,
+    validate_app_security,
+)
 from .structure import (
     StructuralValidationOptions,
     load_structurally_validated_app,
@@ -41,12 +49,17 @@ __all__ = [
     "SourceLocation",
     "SourceResult",
     "RegistryValidationOptions",
+    "SecurityClassification",
+    "SecurityValidationOptions",
     "SemanticValidationOptions",
     "StructuralValidationOptions",
+    "TrustStance",
+    "classify_app_security",
     "load_app_source",
     "load_composed_app",
     "load_resolved_app",
     "load_semantically_validated_app",
+    "load_security_validated_app",
     "load_structurally_validated_app",
     "parse_app_source",
     "interpolate_app",
@@ -54,6 +67,7 @@ __all__ = [
     "validate_app_references",
     "validate_app_registry",
     "validate_app_semantics",
+    "validate_app_security",
     "validate_schema_fragment",
     "core_declarative_catalog",
 ]
