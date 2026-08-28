@@ -30,7 +30,10 @@ lint catalog and semantic validation (stage 8) complete; M4c-2
 executable-artifact classification plus inert trust/capability,
 shell/control, source-permission, and declared-path validation (stage 9) is
 complete; M4d-1 registered built-in widget config-schema metadata and shared
-fragment validation are complete — **M4 ACTIVE**).
+fragment validation are complete; M4d-2 deterministic off-terminal
+construction planning and post-build invariant validation (stage 10) are
+complete — the full C++ Table 8.8 pipeline is implemented; Python behavioral
+parity and the declarative CLI are next — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -1753,8 +1756,8 @@ M3e-6 implementation decisions:
 - M4a-2 subsequently completed local-file composition and interpolation.
   Package/lockfile composition remains staged with M5; generated structural
   schema/profile/lint artifacts and C++ stages 5-9 subsequently landed.
-  Stage 10, Python behavioral parity, the stable CLI command set, and real
-  backends remain open in M4.
+  Stage 10 subsequently landed in M4d-2. Python behavioral parity, the stable
+  CLI command set, and real backends remain open in M4.
 
 ### M4a-2 — Local include composition + interpolation (COMPLETE, 778/778 tests green; M4 ACTIVE)
 
@@ -1793,9 +1796,9 @@ M3e-6 implementation decisions:
   roots/sources, typed/nonrecursive interpolation, cfg cycles, origin-relative
   files, secret preservation, and accumulated faults. Together with the 12
   source tests, the warning-free full gate is 778/778 C++ + 1/1 Python green.
-- The generated structural/profile/lint artifacts and C++ stages 5-9
-  subsequently landed in M4b/M4c. Stage 10 is next. The stable CLI must
-  consume this single pipeline rather than growing a second parser path.
+- The generated structural/profile/lint artifacts and C++ stages 5-10
+  subsequently landed in M4b/M4c/M4d. The stable CLI must consume this single
+  pipeline rather than growing a second parser path.
 
 ### M4b-1 — Generated schema + structural validation (COMPLETE, 786/786 tests green; M4 ACTIVE)
 
@@ -1875,11 +1878,10 @@ M3e-6 implementation decisions:
   end-to-end stage accumulation. Final gate: warning-free build, 800/800 C++
   + 4/4 Python green, generated outputs byte-identical, lint and
   `git diff --check` clean.
-- Stages 8 and 9 subsequently landed in M4c-1/M4c-2. Next is the stage-10
-  off-terminal construction plan. Registry-specific widget configuration
-  schemas/default materialization must be completed before stage 10 is
-  considered done; the common stage-5 tree intentionally remains open for
-  those registered properties.
+- Stages 8-10 subsequently landed in M4c-1/M4c-2/M4d-2. Registry-specific
+  widget configuration schemas/default materialization landed in M4d-1/2;
+  the common stage-5 tree intentionally remains open for registered
+  properties, which stage 10 validates against the selected immutable catalog.
 
 ### M4c-1 — Generated lint catalog + semantic validation (COMPLETE, 812/812 tests green; M4 ACTIVE)
 
@@ -1917,9 +1919,8 @@ M3e-6 implementation decisions:
   marking/extension opacity, unknown suppressions, tree composition, and
   malformed preceding-stage values. Final gate: warning-free build, 812/812
   C++ + 5/5 Python green, generator drift/lint and `git diff --check` clean.
-- Stage 9 subsequently landed in M4c-2. Next is stage 10: produce and verify
-  the off-terminal construction plan, including registered widget defaults/
-  property schemas and post-build graph invariants.
+- Stages 9-10 subsequently landed in M4c-2/M4d-2, including registered widget
+  defaults/property schemas and post-build graph invariants.
 
 ### M4c-2 — Security/capability validation (COMPLETE, 828/828 tests green; M4 ACTIVE)
 
@@ -1994,10 +1995,57 @@ M3e-6 implementation decisions:
   enum/range/unknown-key diagnostics with source locations. Full gate:
   warning-free build and 831/831 C++ tests green (Python remains 5/5 from the
   stage-9 full gate).
-- Next: M4d-2 must materialize schema/profile defaults into a deterministic
-  off-terminal construction plan and enforce view-focus, provider-dependency,
-  binding-property/direction, and cross-binding cycle invariants before stage
-  10 can be marked complete.
+- M4d-2 subsequently materialized these schemas into the complete inert stage-
+  10 construction plan and post-build invariant checks described below.
+
+### M4d-2 — Construction plan + post-build invariants (COMPLETE, 844/844 tests green; M4 ACTIVE)
+
+- `config/construction.cpp` and the public `ConstructionPlan`/
+  `ConstructionResult` API implement Table 8.8 stage 10. The deterministic
+  JSON-compatible plan contains the effective application/profile/settings,
+  complete inert provider/model/transform/binding/command/keymap/theme/
+  persistence/control/plugin declarations, preserved top-level `x-`
+  extensions, dependency orders, view roots/focus entries, and a flat
+  preorder widget plan with parent/relation/object-path/source metadata and
+  fully materialized registered widget defaults (AVUI-CFG-027–029).
+- `load_fully_validated_app()` is the single stages-1–10 file entry point. It
+  preserves accumulated diagnostics wherever parsing succeeds, applies one
+  profile override across registry/security/construction, and uses the
+  `RegistryValidationOptions` catalog as the one immutable metadata snapshot
+  for registry, semantic, and construction checks. Direct plan callers may
+  inject a catalog through `ConstructionPlanOptions`.
+- Post-build checks reject registered declarative widget types without a
+  config schema, invalid type-specific config fragments, explicit focus
+  targets outside their view or lacking focus eligibility, combined-provider
+  dependency cycles, model-host cycles, and exact widget binding properties
+  whose read/write direction is unsupported. Binding cycle detection mirrors
+  the runtime graph rule: a single two-way binding's two flows are legal, but
+  a cycle involving at least two binding IDs is rejected (AVUI-DAT-033).
+  Progress range/clamp invariants and per-child container vector cardinality
+  are also checked before runtime construction.
+- Built-in widget schemas now publish `x-avui-binding: read-write|write`
+  metadata on their supported property surfaces. Construction reads this
+  already-registered metadata and never probes a factory or runtime instance.
+  Provider/model ordering is deterministic and dependency-first; widget
+  traversal is document/preorder; commands are lexicographically ordered and
+  themes/bindings retain declaration order.
+- Stage 10 remains deliberately inert: it creates no `Application`, widget,
+  provider, model, backend, or plugin object; performs no terminal I/O; loads
+  no plugin; and executes no declaration. A focused acceptance test supplies
+  a real `/usr/bin/touch` command provider and proves the marker is absent
+  after the complete loader returns (AVUI-CFG-025/028).
+- Thirteen focused tests cover plan/default determinism, preserved complete
+  declarations/extensions, binding metadata, schema diagnostics, missing
+  registered schemas, focus checks (including later views), provider/model
+  cycles, endpoint directions, runtime-equivalent binding cycles, widget
+  cross-field invariants, malformed-node/diagnostic bounds, one profile and
+  catalog snapshot across all stages, and non-execution. Final gate:
+  warning-free build, 844/844 C++ + 5/5 Python green, and `git diff --check`
+  clean.
+- Next: implement Python behavioral parity over the same generated artifacts
+  and a shared accept/reject + stable-diagnostic corpus, then wire `avui
+  validate`/`check` and canonical `config normalize` directly to the complete
+  pipeline. Do not create a second parser or validator path.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -2021,10 +2069,11 @@ M3e-6 implementation decisions:
   local include composition/typed interpolation are done; M4b-1 publishes the
   shared generated schema and completes C++ stage 5; M4b-2 publishes the
   profile matrix and completes stages 6–7; M4c-1 publishes the lint catalog
-  and completes stage 8; M4c-2 completes inert security/capability stage 9.
-  Next: construction-plan stage 10, registered widget configuration schemas,
-  Python validation parity, `avui` CLI (validate/inspect/explain-layout/doctor
-  first, then run/record/replay), and real backends (Python curses; C++
+  and completes stage 8; M4c-2 completes inert security/capability stage 9;
+  M4d-1/2 complete registered widget schemas/defaults and inert construction-
+  plan/post-build stage 10. Next: Python validation parity, `avui` CLI
+  (`validate`/`check` and `config normalize` first, then inspect/explain-
+  layout/doctor, run/record/replay), and real backends (Python curses; C++
   ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.

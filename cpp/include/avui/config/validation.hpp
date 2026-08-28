@@ -115,6 +115,44 @@ SourceResult load_security_validated_app(
     SemanticValidationOptions semantic_options = {},
     SecurityValidationOptions security_options = {});
 
+struct ConstructionPlanOptions {
+    DeclarativeCatalog catalog = core_declarative_catalog();
+    std::optional<std::string> profile_override;
+    bool strict_unknown_keys = false;
+    std::size_t max_diagnostics = 256;
+};
+
+struct ConstructionPlan {
+    // Deterministic, JSON-compatible effective plan. It contains no runtime
+    // pointers, factories, handles, or resolved secret values.
+    nlohmann::json value;
+
+    nlohmann::json to_json() const { return value; }
+};
+
+struct ConstructionResult {
+    SourceResult source;
+    std::optional<ConstructionPlan> plan;
+
+    bool has_errors() const noexcept { return source.has_errors(); }
+    bool ok() const noexcept { return plan.has_value() && source.ok(); }
+};
+
+// Stage 10: materialize a deterministic off-terminal build plan and prove
+// post-build graph invariants without invoking any registered factory.
+ConstructionResult build_app_construction_plan(
+    SourceDocument document, ConstructionPlanOptions options = {});
+
+// Complete Table 8.8 stages 1-10 entry point for every config-loading CLI.
+ConstructionResult load_fully_validated_app(
+    const std::filesystem::path& root_path,
+    CompositionOptions composition_options = {},
+    StructuralValidationOptions structural_options = {},
+    RegistryValidationOptions registry_options = {},
+    SemanticValidationOptions semantic_options = {},
+    SecurityValidationOptions security_options = {},
+    ConstructionPlanOptions construction_options = {});
+
 // Shared stages 1-7 entry point. All stages remain off-terminal and inert.
 SourceResult
 load_resolved_app(const std::filesystem::path& root_path,

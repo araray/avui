@@ -18,6 +18,16 @@ json defaulted(json rule, json value) {
     return rule;
 }
 
+json bindable(json rule) {
+    rule["x-avui-binding"] = "read-write";
+    return rule;
+}
+
+json writable(json rule) {
+    rule["x-avui-binding"] = "write";
+    return rule;
+}
+
 json string_rule() { return {{"type", "string"}}; }
 
 json nonempty_string() { return {{"type", "string"}, {"minLength", 1}}; }
@@ -96,48 +106,56 @@ json length_array() {
 json label_schema() {
     return widget_schema(
         "label",
-        {{"text", defaulted(string_rule(), "")},
-         {"align", enum_rule({"left", "center", "right"}, "left")},
-         {"ellipsis", enum_rule({"end", "start", "middle", "none"}, "end")},
-         {"max_length", integer_rule(0)},
-         {"selectable", boolean_rule(false)},
-         {"marquee", boolean_rule(false)},
+        {{"text", bindable(defaulted(string_rule(), ""))},
+         {"align",
+          bindable(enum_rule({"left", "center", "right"}, "left"))},
+         {"ellipsis",
+          bindable(enum_rule({"end", "start", "middle", "none"}, "end"))},
+         {"max_length", bindable(integer_rule(0))},
+         {"selectable", bindable(boolean_rule(false))},
+         {"marquee", bindable(boolean_rule(false))},
          {"marquee_speed",
-          defaulted({{"type", "number"}, {"exclusiveMinimum", 0}}, 5.0)},
-         {"marquee_gap", integer_rule(2)},
-         {"marquee_mode", enum_rule({"loop", "bounce"}, "loop")}});
+          bindable(defaulted(
+              {{"type", "number"}, {"exclusiveMinimum", 0}}, 5.0))},
+         {"marquee_gap", bindable(integer_rule(2))},
+         {"marquee_mode",
+          bindable(enum_rule({"loop", "bounce"}, "loop"))}});
 }
 
 json button_schema() {
     return widget_schema(
         "button",
-        {{"text", defaulted(string_rule(), "")},
-         {"command", defaulted(string_rule(), "")},
-         {"command_args", defaulted({{"type", "object"}}, json::object())},
-         {"variant", enum_rule({"default", "primary", "danger"}, "default")},
-         {"confirm", defaulted(string_rule(), "")},
-         {"disabled", boolean_rule(false)}});
+        {{"text", bindable(defaulted(string_rule(), ""))},
+         {"command", bindable(defaulted(string_rule(), ""))},
+         {"command_args",
+          bindable(defaulted({{"type", "object"}}, json::object()))},
+         {"variant",
+          bindable(enum_rule({"default", "primary", "danger"}, "default"))},
+         {"confirm", bindable(defaulted(string_rule(), ""))},
+         {"disabled", bindable(boolean_rule(false))}});
 }
 
 json text_input_schema() {
     return widget_schema(
         "text-input",
-        {{"value", defaulted(string_rule(), "")},
-         {"placeholder", defaulted(string_rule(), "")},
-         {"read_only", boolean_rule(false)},
-         {"password", boolean_rule(false)},
-         {"validate", defaulted(string_rule(), "")},
-         {"max_length", integer_rule(0)},
-         {"mode", enum_rule({"controlled", "uncontrolled"}, "uncontrolled")}});
+        {{"value", bindable(defaulted(string_rule(), ""))},
+         {"placeholder", bindable(defaulted(string_rule(), ""))},
+         {"read_only", bindable(boolean_rule(false))},
+         {"password", bindable(boolean_rule(false))},
+         {"validate", bindable(defaulted(string_rule(), ""))},
+         {"max_length", bindable(integer_rule(0))},
+         {"mode", bindable(enum_rule({"controlled", "uncontrolled"},
+                                     "uncontrolled"))}});
 }
 
 json text_area_schema() {
     return widget_schema(
         "text-area",
-        {{"wrap", enum_rule({"none", "char", "word"}, "word")},
-         {"align", enum_rule({"left", "center", "right"}, "left")},
-         {"line_numbers", boolean_rule(false)},
-         {"selectable", boolean_rule(true)},
+        {{"wrap", bindable(enum_rule({"none", "char", "word"}, "word"))},
+         {"align",
+          bindable(enum_rule({"left", "center", "right"}, "left"))},
+         {"line_numbers", bindable(boolean_rule(false))},
+         {"selectable", bindable(boolean_rule(true))},
          {"highlight", defaulted({{"type", "array"}}, json::array())},
          {"buffer", {{"type", {"string", "object"}}}}});
 }
@@ -146,12 +164,13 @@ json text_view_schema() {
     return widget_schema(
         "text-view",
         {{"model", model_reference()},
-         {"wrap", enum_rule({"none", "char", "word"}, "word")},
-         {"align", enum_rule({"left", "center", "right"}, "left")},
-         {"follow", boolean_rule(false)},
-         {"line_numbers", boolean_rule(false)},
-         {"parse_ansi", boolean_rule(false)},
-         {"selectable", boolean_rule(true)},
+         {"wrap", bindable(enum_rule({"none", "char", "word"}, "word"))},
+         {"align",
+          bindable(enum_rule({"left", "center", "right"}, "left"))},
+         {"follow", bindable(boolean_rule(false))},
+         {"line_numbers", bindable(boolean_rule(false))},
+         {"parse_ansi", bindable(boolean_rule(false))},
+         {"selectable", bindable(boolean_rule(true))},
          {"highlight", defaulted({{"type", "array"}}, json::array())},
          {"buffer", {{"type", {"string", "object"}}}}});
 }
@@ -160,14 +179,16 @@ json progress_bar_schema() {
     return widget_schema(
         "progress-bar",
         {{"model", model_reference()},
-         {"min", number_rule(0.0)},
-         {"max", number_rule(100.0)},
-         {"value", number_rule(0.0)},
-         {"clamp_policy", enum_rule({"clamp", "error"}, "clamp")},
-         {"indeterminate", boolean_rule(false)},
-         {"label", defaulted(string_rule(), "")},
-         {"formatter", defaulted(string_rule(), "")},
-         {"orientation", enum_rule({"horizontal"}, "horizontal")}});
+         {"min", bindable(number_rule(0.0))},
+         {"max", bindable(number_rule(100.0))},
+         {"value", bindable(number_rule(0.0))},
+         {"clamp_policy",
+          bindable(enum_rule({"clamp", "error"}, "clamp"))},
+         {"indeterminate", bindable(boolean_rule(false))},
+         {"label", bindable(defaulted(string_rule(), ""))},
+         {"formatter", bindable(defaulted(string_rule(), ""))},
+         {"orientation",
+          bindable(enum_rule({"horizontal"}, "horizontal"))}});
 }
 
 json list_view_schema() {
@@ -176,47 +197,56 @@ json list_view_schema() {
         {{"model", model_reference()},
          {"items", model_reference()},
          {"row_key", nonempty_string()},
-         {"selection", enum_rule({"none", "single", "multi"}, "single")},
-         {"sort", enum_rule({"none", "asc", "desc", "natural"}, "none")},
-         {"filter", defaulted(string_rule(), "")},
+         {"selection",
+          bindable(enum_rule({"none", "single", "multi"}, "single"))},
+         {"sort",
+          bindable(enum_rule({"none", "asc", "desc", "natural"}, "none"))},
+         {"filter", bindable(defaulted(string_rule(), ""))},
          {"filter_mode",
-          enum_rule({"regex", "substring", "fuzzy"}, "substring")},
+          bindable(enum_rule({"regex", "substring", "fuzzy"}, "substring"))},
          {"filter_case",
-          enum_rule({"smart", "sensitive", "insensitive"}, "smart")},
-         {"show_count", boolean_rule(false)},
-         {"empty_text", defaulted(string_rule(), "(empty)")},
-         {"item_renderer", defaulted(string_rule(), "")}});
+          bindable(enum_rule({"smart", "sensitive", "insensitive"},
+                             "smart"))},
+         {"show_count", bindable(boolean_rule(false))},
+         {"empty_text", bindable(defaulted(string_rule(), "(empty)"))},
+         {"item_renderer", bindable(defaulted(string_rule(), ""))}});
 }
 
 json table_schema() {
     return widget_schema(
         "table",
         {{"model", model_reference()},
-         {"columns", defaulted({{"type", "array"}}, json::array())},
-         {"header", boolean_rule(true)},
-         {"grid", boolean_rule(false)},
-         {"zebra", boolean_rule(false)},
-         {"selection", enum_rule({"none", "row", "multi_row", "cell"}, "row")},
-         {"sort", defaulted({{"type", "array"}}, json::array())},
-         {"filter", {{"type", {"string", "object"}}}},
-         {"filter_mode", enum_rule({"substring", "regex"}, "substring")},
+         {"columns", writable(defaulted({{"type", "array"}}, json::array()))},
+         {"header", bindable(boolean_rule(true))},
+         {"grid", bindable(boolean_rule(false))},
+         {"zebra", bindable(boolean_rule(false))},
+         {"selection",
+          bindable(enum_rule({"none", "row", "multi_row", "cell"}, "row"))},
+         {"sort", writable(defaulted({{"type", "array"}}, json::array()))},
+         {"filter", bindable({{"type", {"string", "object"}}})},
+         {"filter_mode",
+          bindable(enum_rule({"substring", "regex"}, "substring"))},
          {"pin_columns",
-          defaulted({{"type", "integer"}, {"minimum", 0}, {"maximum", 4096}},
-                    0)},
+          bindable(defaulted({{"type", "integer"},
+                              {"minimum", 0},
+                              {"maximum", 4096}},
+                             0))},
          {"row_key", nonempty_string()},
-         {"show_counts", boolean_rule(false)},
+         {"show_counts", bindable(boolean_rule(false))},
          {"renderers", defaulted({{"type", "object"}}, json::object())},
-         {"row_renderer", defaulted(string_rule(), "")},
-         {"extra_cells", enum_rule({"ignore", "surface"}, "ignore")}});
+         {"row_renderer", bindable(defaulted(string_rule(), ""))},
+         {"extra_cells",
+          bindable(enum_rule({"ignore", "surface"}, "ignore"))}});
 }
 
 json stack_schema() {
     return widget_schema(
         "stack",
-        {{"axis", enum_rule({"vertical", "horizontal"}, "vertical")},
-         {"gap", integer_rule(0)},
-         {"cross_fill", boolean_rule(true)},
-         {"tracks", defaulted(length_array(), json::array())}},
+        {{"axis",
+          writable(enum_rule({"vertical", "horizontal"}, "vertical"))},
+         {"gap", writable(integer_rule(0))},
+         {"cross_fill", writable(boolean_rule(true))},
+         {"tracks", writable(defaulted(length_array(), json::array()))}},
         true);
 }
 
@@ -224,9 +254,11 @@ json dock_schema() {
     json edge = {{"enum", {"top", "bottom", "left", "right", "fill"}}};
     return widget_schema(
         "dock",
-        {{"edges", defaulted({{"type", "array"}, {"items", std::move(edge)}},
-                             json::array())},
-         {"extents", defaulted(length_array(), json::array())}},
+        {{"edges",
+          writable(defaulted(
+              {{"type", "array"}, {"items", std::move(edge)}},
+              json::array()))},
+         {"extents", writable(defaulted(length_array(), json::array()))}},
         true);
 }
 
@@ -242,17 +274,18 @@ json overlay_schema() {
     return widget_schema(
         "overlay",
         {{"placements",
-          defaulted({{"type", "array"}, {"items", std::move(placement)}},
-                    json::array())}},
+          writable(defaulted(
+              {{"type", "array"}, {"items", std::move(placement)}},
+              json::array()))}},
         true);
 }
 
 json scroll_view_schema() {
     return widget_schema("scroll-view",
-                         {{"scroll_x", boolean_rule(false)},
-                          {"scroll_y", boolean_rule(true)},
-                          {"offset_x", integer_rule(0)},
-                          {"offset_y", integer_rule(0)}},
+                         {{"scroll_x", writable(boolean_rule(false))},
+                          {"scroll_y", writable(boolean_rule(true))},
+                          {"offset_x", writable(integer_rule(0))},
+                          {"offset_y", writable(integer_rule(0))}},
                          true);
 }
 
