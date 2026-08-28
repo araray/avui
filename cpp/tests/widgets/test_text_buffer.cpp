@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include <avui/text/grapheme.hpp>
 #include <avui/widgets/text_buffer.hpp>
 
 namespace avui::widgets::test {
@@ -163,6 +164,69 @@ TEST(TextBuffer, OversizedAndNonSgrEscapesAreDroppedBoundedly) {
     buffer.append_bytes("mb\x1b[2Kc\x1b(Bd");
     EXPECT_EQ(buffer.plain_line(0), "abcd");
     EXPECT_EQ(buffer.line(0).bytes, "abcd");
+}
+
+TEST(TextBuffer, GraphemeRangeReplacementPreservesUnaffectedLineIdentity) {
+    TextBuffer buffer;
+    buffer.set_text(u8"ábc\nsecond\nthird");
+    const std::uint64_t first = buffer.line(0).id;
+    const std::uint64_t second = buffer.line(1).id;
+    const std::uint64_t third = buffer.line(2).id;
+    const std::uint64_t second_revision = buffer.line(1).revision;
+    const TextBufferPoint cursor = buffer.replace(
+        TextBufferPoint{first, 1}, TextBufferPoint{first, 2}, u8"🙂");
+    EXPECT_EQ(buffer.text(), u8"á🙂c\nsecond\nthird");
+    EXPECT_EQ(cursor.line_id, first);
+    EXPECT_EQ(cursor.grapheme, 2u);
+    EXPECT_EQ(buffer.line(1).id, second);
+    EXPECT_EQ(buffer.line(1).revision, second_revision);
+    EXPECT_EQ(buffer.line(2).id, third);
+}
+
+TEST(TextBuffer, MultilineReplacementReportsStableStructuralChanges) {
+    TextBuffer buffer;
+    buffer.set_text("zero\none\ntwo\nthree");
+    const std::uint64_t zero = buffer.line(0).id;
+    const std::uint64_t one = buffer.line(1).id;
+    const std::uint64_t three = buffer.line(3).id;
+    std::vector<TextBufferChangeKind> changes;
+    buffer.add_observer([&](const TextBufferChange& change) {
+        changes.push_back(change.kind);
+    });
+    const TextBufferPoint cursor = buffer.replace(
+        TextBufferPoint{one, 1}, TextBufferPoint{three, 2}, "A\nB");
+    ASSERT_EQ(buffer.size(), 3u);
+    EXPECT_EQ(buffer.text(), "zero\noA\nBree");
+    EXPECT_EQ(buffer.line(0).id, zero);
+    EXPECT_EQ(buffer.line(1).id, one);
+    EXPECT_NE(buffer.line(2).id, three);
+    EXPECT_EQ(cursor.line_id, buffer.line(2).id);
+    EXPECT_EQ(cursor.grapheme, 1u);
+    EXPECT_EQ(changes,
+              (std::vector<TextBufferChangeKind>{
+                  TextBufferChangeKind::LineErased,
+                  TextBufferChangeKind::LineErased,
+                  TextBufferChangeKind::LineMutated,
+                  TextBufferChangeKind::LineInserted}));
+}
+
+TEST(TextBuffer, ReplacementSanitizesControlsAndRespectsRetention) {
+    TextBuffer::Config config;
+    config.max_lines = 2;
+    config.max_line_bytes = 32;
+    TextBuffer buffer(config);
+    const std::uint64_t original = buffer.line(0).id;
+    const TextBufferPoint cursor = buffer.replace(
+        TextBufferPoint{original, 0}, TextBufferPoint{original, 0},
+        "first\nsecond\x1b]52;c;secret\x07\n" + std::string(100, 'x'));
+    ASSERT_EQ(buffer.size(), 2u);
+    EXPECT_EQ(buffer.plain_line(0), "second");
+    EXPECT_NE(buffer.plain_line(1).find("[line truncated]"),
+              std::string::npos);
+    EXPECT_EQ(buffer.dropped_lines(), 1u);
+    EXPECT_EQ(cursor.line_id, buffer.line(1).id);
+    EXPECT_LE(cursor.grapheme,
+              text::grapheme_count(buffer.plain_line(1)));
 }
 
 TEST(TextBuffer, EnumSpellingsAreClosed) {

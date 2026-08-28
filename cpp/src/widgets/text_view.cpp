@@ -532,6 +532,11 @@ void TextView::note_buffer_change(const TextBufferChange& change) {
         clear_selection();
     } else if (change.kind == TextBufferChangeKind::LineMutated) {
         wrap_cache_.invalidate_line(change.line_id);
+    } else if (change.kind == TextBufferChangeKind::LineErased) {
+        wrap_cache_.invalidate_line(change.line_id);
+        const Anchor anchor = normalized_anchor({top_line_id_, top_wrap_row_});
+        top_line_id_ = anchor.line_id;
+        top_wrap_row_ = anchor.wrap_row;
     } else if (change.kind == TextBufferChangeKind::LinesEvicted) {
         const Anchor anchor = normalized_anchor({top_line_id_, top_wrap_row_});
         top_line_id_ = anchor.line_id;

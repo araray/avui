@@ -15,7 +15,8 @@ registry done; M3e-1 integrated Label, real container widgets, content clip
 chains, and virtualization primitives; M3e-2 Button + ProgressBar complete;
 M3e-3 TextInput + focused cursor/privacy complete; M3e-4a TextArea/TextView
 bounded text-buffer and wrap-cache substrate complete; M3e-4b TextView complete
-— **M3e remains active with three baseline widget types left**).
+and M3e-4c stable multiline edit substrate complete — **M3e remains active
+with three baseline widget types left**).
 
 ## 1. What AVUI is
 
@@ -1457,6 +1458,24 @@ M3e-4a implementation decisions:
   the real style engine, multiline pointer selection/clipboard, export/wrap
   command lifecycle, distinct presentation placeholders, and cache
   invalidation. Default build: 710/710 C++ + 1/1 Python green.
+
+### M3e-4c — Stable multiline edit substrate (COMPLETE, 713/713 tests green)
+
+- `TextBuffer::replace` performs sanitized grapheme-domain range replacement
+  across one or many lines. It preserves the identity and revision of every
+  unaffected line, mutates the retained first line in place, assigns monotonic
+  IDs to inserted lines, reports erased/inserted line events individually for
+  precise wrap-cache invalidation, and returns the stable insertion-end point.
+- Replacement text goes through the same incremental UTF-8, NUL, escape,
+  max-line, and max-lines policy as streamed text. Decode, truncation, and
+  retention counters are propagated; a cursor whose inserted line is evicted
+  by an intentionally tiny retention bound is reanchored to the first retained
+  line rather than becoming dangling.
+- TextView now invalidates a removed line's cache entry and normalizes its
+  stable top anchor when a shared buffer is edited structurally. Three tests
+  cover combining/emoji replacement with unaffected revisions, multiline
+  insert/erase event order and IDs, and hostile/overlong paste under retention.
+  Default build: 713/713 C++ + 1/1 Python green.
 
 ### Backlog (milestone order, from spec staging labels)
 

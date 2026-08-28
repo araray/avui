@@ -10,6 +10,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -41,6 +42,8 @@ enum class TextBufferChangeKind : std::uint8_t {
     Reset,
     LineMutated,
     LineAppended,
+    LineInserted,
+    LineErased,
     LinesEvicted,
 };
 
@@ -49,6 +52,11 @@ struct TextBufferChange {
     std::uint64_t line_id = 0;
     std::size_t index = 0;
     std::size_t count = 0;
+};
+
+struct TextBufferPoint {
+    std::uint64_t line_id = 0;
+    std::size_t grapheme = 0;
 };
 
 class TextBuffer {
@@ -68,6 +76,7 @@ class TextBuffer {
     }
     const TextLine& line(std::size_t index) const { return lines_.at(index); }
     const TextLine& back() const { return lines_.back(); }
+    std::optional<std::size_t> find_line(std::uint64_t line_id) const;
     std::string plain_line(std::size_t index) const;
     std::string text() const;
 
@@ -76,6 +85,12 @@ class TextBuffer {
     void set_text(std::string_view bytes);
     void append_bytes(std::string_view bytes);
     void finish_stream();
+    // Replaces a grapheme-domain range with display-safe multiline text.
+    // Unaffected lines retain identity/revision; the returned point is the
+    // insertion end before the preserved suffix. Throws when either stable
+    // line ID is no longer retained.
+    TextBufferPoint replace(TextBufferPoint begin, TextBufferPoint end,
+                            std::string_view bytes);
 
     std::uint64_t revision() const { return revision_; }
     std::uint64_t dropped_lines() const { return dropped_lines_; }

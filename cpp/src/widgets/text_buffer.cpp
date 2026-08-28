@@ -57,6 +57,41 @@ std::vector<Cluster> clusters(std::string_view value) {
     return out;
 }
 
+std::size_t byte_at_grapheme(std::string_view value, std::size_t grapheme) {
+    const auto parts = text::grapheme_clusters(value);
+    return grapheme >= parts.size() ? value.size() : parts[grapheme].byte_offset;
+}
+
+std::vector<std::string> split_lines(std::string_view value) {
+    std::vector<std::string> out;
+    std::size_t begin = 0;
+    while (begin <= value.size()) {
+        const std::size_t end = value.find('\n', begin);
+        out.emplace_back(value.substr(begin, end == std::string_view::npos
+                                                ? value.size() - begin
+                                                : end - begin));
+        if (end == std::string_view::npos) {
+            break;
+        }
+        begin = end + 1;
+    }
+    return out;
+}
+
+std::string bounded_line(std::string value, std::size_t max_bytes,
+                         bool& truncated) {
+    const std::string_view marker(kTextLineTruncated);
+    if (value.size() <= max_bytes) {
+        truncated = false;
+        return value;
+    }
+    const std::size_t prefix_limit = max_bytes - marker.size();
+    value.resize(utf8_prefix(value, prefix_limit));
+    value += marker;
+    truncated = true;
+    return value;
+}
+
 } // namespace
 
 const char* to_string(TextWrap wrap) noexcept {
@@ -130,6 +165,16 @@ std::string TextBuffer::plain_line(std::size_t index) const {
     return text::sanitize(line(index).bytes);
 }
 
+std::optional<std::size_t>
+TextBuffer::find_line(std::uint64_t line_id) const {
+    for (std::size_t index = 0; index < lines_.size(); ++index) {
+        if (lines_[index].id == line_id) {
+            return index;
+        }
+    }
+    return std::nullopt;
+}
+
 std::string TextBuffer::text() const {
     std::string out;
     for (std::size_t i = 0; i < lines_.size(); ++i) {
@@ -158,6 +203,110 @@ void TextBuffer::finish_stream() {
     append_decoded(decoder_.finish());
     escape_state_ = EscapeState::Normal;
     pending_escape_.clear();
+}
+
+TextBufferPoint TextBuffer::replace(TextBufferPoint begin, TextBufferPoint end,
+                                    std::string_view bytes) {
+    std::optional<std::size_t> begin_index = find_line(begin.line_id);
+    std::optional<std::size_t> end_index = find_line(end.line_id);
+    if (!begin_index.has_value() || !end_index.has_value()) {
+        throw std::out_of_range(
+            "TextBuffer replace point refers to an evicted line");
+    }
+    if (*end_index < *begin_index ||
+        (*end_index == *begin_index && end.grapheme < begin.grapheme)) {
+        std::swap(begin, end);
+        std::swap(begin_index, end_index);
+    }
+
+    const std::string first = plain_line(*begin_index);
+    const std::string last = plain_line(*end_index);
+    begin.grapheme = std::min(begin.grapheme, text::grapheme_count(first));
+    end.grapheme = std::min(end.grapheme, text::grapheme_count(last));
+    const std::size_t begin_byte = byte_at_grapheme(first, begin.grapheme);
+    const std::size_t end_byte = byte_at_grapheme(last, end.grapheme);
+
+    TextBuffer inserted(config_);
+    inserted.set_text(bytes);
+    dropped_lines_ += inserted.dropped_lines();
+    truncated_lines_ += inserted.truncated_lines();
+    replacement_codepoints_ += inserted.replacement_codepoints();
+    nul_codepoints_ += inserted.nul_codepoints();
+    if (inserted.dropped_lines() != 0) {
+        notify(TextBufferChange{TextBufferChangeKind::LinesEvicted, 0, 0,
+                                static_cast<std::size_t>(
+                                    inserted.dropped_lines())});
+    }
+    std::vector<std::string> replacement = split_lines(inserted.text());
+    if (replacement.size() == 1 && replacement.front().empty() &&
+        *begin_index == *end_index && begin.grapheme == end.grapheme) {
+        return begin;
+    }
+
+    const std::string prefix = first.substr(0, begin_byte);
+    const std::string suffix = last.substr(end_byte);
+    replacement.front().insert(0, prefix);
+    std::size_t result_grapheme = text::grapheme_count(
+        replacement.size() == 1 ? replacement.front() : replacement.back());
+    replacement.back() += suffix;
+
+    const std::size_t erased_begin = *begin_index + 1;
+    const std::size_t erased_count = *end_index - *begin_index;
+    for (std::size_t i = 0; i < erased_count; ++i) {
+        const std::uint64_t erased_id = lines_[erased_begin].id;
+        lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(erased_begin));
+        ++revision_;
+        notify(TextBufferChange{TextBufferChangeKind::LineErased, erased_id,
+                                erased_begin, 1});
+    }
+
+    TextLine& retained = lines_[*begin_index];
+    bool first_truncated = false;
+    retained.bytes = bounded_line(std::move(replacement.front()),
+                                  config_.max_line_bytes, first_truncated);
+    retained.truncated = first_truncated;
+    if (first_truncated) {
+        ++truncated_lines_;
+    }
+    ++retained.revision;
+    ++revision_;
+    notify(TextBufferChange{TextBufferChangeKind::LineMutated, retained.id,
+                            *begin_index, 1});
+
+    std::uint64_t result_line_id = retained.id;
+    std::size_t insert_index = *begin_index + 1;
+    for (std::size_t i = 1; i < replacement.size(); ++i) {
+        bool truncated = false;
+        std::string value = bounded_line(std::move(replacement[i]),
+                                         config_.max_line_bytes, truncated);
+        if (truncated) {
+            ++truncated_lines_;
+        }
+        const std::uint64_t id = next_line_id_++;
+        lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(insert_index),
+                      TextLine{id, 1, std::move(value), truncated});
+        ++revision_;
+        notify(TextBufferChange{TextBufferChangeKind::LineInserted, id,
+                                insert_index, 1});
+        result_line_id = id;
+        ++insert_index;
+    }
+
+    while (lines_.size() > config_.max_lines) {
+        const std::uint64_t evicted = lines_.front().id;
+        lines_.pop_front();
+        ++dropped_lines_;
+        ++revision_;
+        notify(TextBufferChange{TextBufferChangeKind::LinesEvicted, evicted, 0,
+                                1});
+    }
+    if (!find_line(result_line_id).has_value()) {
+        return TextBufferPoint{lines_.front().id, 0};
+    }
+    const std::size_t result_index = *find_line(result_line_id);
+    result_grapheme = std::min(
+        result_grapheme, text::grapheme_count(plain_line(result_index)));
+    return TextBufferPoint{result_line_id, result_grapheme};
 }
 
 void TextBuffer::append_decoded(std::string_view decoded) {
