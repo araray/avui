@@ -56,7 +56,8 @@ graphs plus native declarative command aliases, tracked live keymaps, and
 scalar/stream widget-model shorthand bindings, with named restricted
 transforms compiled into the shared live registry and a backend-neutral
 mounted runtime host owning ordered activation/restoration, then expose that
-host as the real `avui-run` executable — **M4 ACTIVE**).
+host as the real `avui-run` executable; M4i-1 completes Windows Job Object
+process-provider execution with owned-tree termination — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -1042,7 +1043,9 @@ AVUI-RUN-040; Tables 7.9/7.10/7.12/7.15/7.16).
   status pipe for exec-failure detection, 10 ms poll() loop, max_output
   8 MiB truncation kill (DS:DATA-011), TERM → kill_grace 2 s → SIGKILL
   against the process GROUP (AVUI-DAT-014), first 2 KiB stderr head
-  (DS:DATA-016)). Windows is a documented TODO stub (Job Objects).
+  (DS:DATA-016)). M4i-1 completes the Windows path with suspended creation,
+  restricted handle inheritance, kill-on-close Job Objects, UTF-16 argv/env/
+  cwd conversion, bounded pipe supervision, and whole-job termination.
   `SandboxHookRegistry` = the §7.3.6 integration point (AVUI-DAT-020):
   registered-hook validation at configure time, hook failure classifies as
   spawn failure; NOT a security guarantee.
@@ -3065,14 +3068,51 @@ M3e-6 implementation decisions:
 - Final gate: warning-clean build; 944/944 C++ and 167/167 Python tests green;
   Ruff and strict mypy clean; direct Python/C++ example validation clean;
   native help/unknown-flag/content/environment/inspect-only exit-code tests
-  green; core terminal-dependency scan and diff check remain to be rerun after
-  this context update.
+  green; core terminal-dependency scan and diff check clean.
 - Next: implement the C++ Windows backend tiers without leaking platform APIs
   into `avui_core`; then continue the remaining M4 CLI surfaces as their owned
   runtime mechanisms/specifications become available. Reconcile printable
   text versus single-character declarative hotkeys when advancing the input
   contract: legacy terminals correctly emit printable input as `input.text`,
   while the file-07 example currently spells a bare `s` keymap.
+
+### M4i-1 — Windows Job Object process execution (COMPLETE, 945 C++ / 167 Python tests green; M4 ACTIVE)
+
+- Replaced the `_WIN32` `run_process` failure stub with the complete
+  AVUI-DAT-014 process-tree path. UTF-8 argv, environment overrides, and cwd
+  are converted strictly to UTF-16; argv elements use the Microsoft CRT
+  backslash/quote algorithm so empty, spaced, quoted, and trailing-backslash
+  values remain exactly one child argument. Explicit `shell: true` is routed
+  through `COMSPEC /D /S /C`; non-shell argv never enters `cmd.exe`.
+- Children are created suspended with a `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`
+  containing only stdin/stdout/stderr, assigned to a fresh Job Object with
+  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and resumed only after assignment.
+  Failure to obtain owned tree semantics is a structured spawn failure rather
+  than a weaker single-process fallback. Timeout, cancellation, truncation,
+  read failure, and unwind terminate the entire job; ordinary return closes
+  the job and cannot orphan descendants.
+- Windows pipe supervision uses bounded 64 KiB chunks and a 10 ms wait slice,
+  preserving the same max-output, incremental stream callback, four stderr
+  dispositions, 2 KiB diagnostic head, cancellation, timeout, exit-code, and
+  environment-clear behavior as POSIX. No Windows handle/type leaked into the
+  public API or any terminal path.
+- Added a separate dependency-free `avui_exec_test_helper` so process tests no
+  longer depend on `/bin` tools and are runnable unchanged on POSIX and
+  Windows. Coverage now includes exact adversarial argv, all stderr modes,
+  environment merge/clear, streaming, timeout, cancellation, truncation, and
+  a descendant that attempts a delayed sentinel write after its parent is
+  killed. The descendant is killed on both POSIX and the Windows Job Object
+  path.
+- Verification: the normal warning-clean build and all 17 focused Exec tests
+  pass on Linux; the Windows production translation unit and helper compile
+  warning-clean with MinGW-w64; a statically linked Win64 smoke harness runs
+  successfully under Wine, including exact quoted argv, cleared environment,
+  explicit `cmd.exe` pipeline execution, timeout, and descendant-kill/no-
+  sentinel checks. The full 945/945 C++ and 167/167 Python suites pass; the
+  core terminal-dependency scan and diff check are clean.
+- Next: implement the actual C++ Windows terminal backend tiering (VT first,
+  honest legacy-console fallback, Console input/resize/mouse, and ConPTY only
+  for AVUI-hosted child sessions) under AVUI-BCK-009/011.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -3122,7 +3162,8 @@ M3e-6 implementation decisions:
   the shared runtime registry; M4h-10 mounts and activates the selected view
   through the complete backend-neutral declarative runtime host; M4h-11 adds
   the native POSIX runner and stable Python `avui run` bridge with restricted-
-  by-default trust enforcement. Next: C++ Windows backend tiers;
+  by-default trust enforcement; M4i-1 completes Windows Job Object process-
+  provider execution. Next: C++ Windows terminal backend tiers;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).

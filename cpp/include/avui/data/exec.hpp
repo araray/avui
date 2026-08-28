@@ -18,7 +18,9 @@
 // Process management (§7.3.2): the framework manages process TREES, not
 // processes. On POSIX each child starts in its own session (own process
 // group); timeout/cancellation targets the group with kill_signal →
-// kill_grace (default 2.0 s) → SIGKILL (AVUI-DAT-014). Output is read
+// kill_grace (default 2.0 s) → SIGKILL. On Windows each suspended child is
+// assigned to a kill-on-close Job Object before it can run, and cancellation
+// or timeout terminates the whole job atomically (AVUI-DAT-014). Output is read
 // incrementally into bounded storage; exceeding max_output (default 8 MiB)
 // terminates the tree and yields a truncation error (AVUI-DAT-013,
 // DS:DATA-011). Child stderr supports capture (default) / log / merge /
@@ -29,11 +31,6 @@
 //
 // Execution runs on a bounded executor (AVUI-RUN-040), never on the
 // UI-writer context; completions are posted to lane 2 by the caller.
-//
-// TODO(AVUI-DAT-014, Windows): Job Object assignment with
-// kill-on-close and tree termination via the job object; fallback = tree
-// enumeration + termination with the limitation recorded in diagnostics.
-// This milestone is POSIX-only (Linux).
 //
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
@@ -47,8 +44,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include <nlohmann/json.hpp>
 
 namespace avui::data {
 
@@ -165,11 +160,11 @@ using StderrLogSink = std::function<void(std::string_view chunk)>;
 
 // Execute a process tree synchronously (call from a bounded executor
 // worker — AVUI-RUN-040/AVUI-DAT-013). POSIX implementation: the child is
-// exec'd without a shell in its own session; the parent reads pipes
-// incrementally with poll(), enforcing timeout/max_output/cancellation via
-// the kill_signal → kill_grace → SIGKILL sequence against the process
-// group. `on_stdout_chunk`, when set, receives stdout incrementally
-// (streaming providers); stdout_bytes still accumulates up to max_output.
+// executed without a shell in an owned process tree; the parent reads pipes
+// incrementally, enforcing timeout/max_output/cancellation against the whole
+// POSIX process group or Windows Job Object. `on_stdout_chunk`, when set,
+// receives stdout incrementally (streaming providers); stdout_bytes still
+// accumulates up to max_output.
 ExecResult run_process(const ExecSpec& spec,
                        const std::shared_ptr<ProcessCancellation>& cancel,
                        const OutputChunkSink& on_stdout_chunk = {},

@@ -99,6 +99,9 @@ add_executable(avui_tests
     golden/test_golden_m3e.cpp
     golden/test_golden_overlays.cpp
 )
+add_executable(avui_exec_test_helper data/exec_test_helper.cpp)
+avui_set_warnings(avui_exec_test_helper)
+add_dependencies(avui_tests avui_exec_test_helper)
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)
 avui_set_warnings(avui_tests)
 # Golden DisplayList data directory (AVUI-REN-003 golden tests; regenerate
@@ -123,6 +126,8 @@ target_compile_definitions(avui_tests
 # Transform grammar corpus (§7.6.3, AVUI-DAT-035/036; cross-language parity).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_TRANSFORM_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/transforms")
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
 
 if(AVUI_ENABLE_CONFY)
     target_sources(avui_tests PRIVATE test_confy_smoke.cpp)

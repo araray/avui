@@ -1,11 +1,24 @@
 // Process execution layer implementation — file 06 §7.3
-// (AVUI-DAT-012…016, 020). POSIX (Linux); Windows Job Objects are a
-// documented TODO stub (AVUI-DAT-014).
+// (AVUI-DAT-012…016, 020). POSIX sessions and Windows Job Objects provide
+// equivalent bounded process-tree ownership (AVUI-DAT-014).
+#ifdef _WIN32
+#if !defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0601
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0601
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#endif
 #include <avui/data/exec.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 #ifndef _WIN32
@@ -16,6 +29,8 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#else
+#include <windows.h>
 #endif
 
 namespace avui::data {
@@ -569,19 +584,543 @@ ExecResult run_process(const ExecSpec& spec,
     return result;
 }
 
-#else // _WIN32 — TODO stub (AVUI-DAT-014: Job Objects)
+#else // _WIN32 — Job Object process-tree ownership (AVUI-DAT-014)
 
-ExecResult run_process(const ExecSpec&, const std::shared_ptr<ProcessCancellation>&,
-                       const OutputChunkSink&, const StderrLogSink&) {
-    // TODO(AVUI-DAT-014, Windows): assign each child to a Job Object
-    // configured to kill the tree on close; termination via the job object
-    // so descendants are included; where job assignment is unavailable, the
-    // documented fallback is tree enumeration + termination with the
-    // limitation recorded in diagnostics.
+namespace {
+
+class WinHandle {
+  public:
+    WinHandle() = default;
+    explicit WinHandle(HANDLE handle) : handle_(handle) {}
+    ~WinHandle() { reset(); }
+
+    WinHandle(const WinHandle&) = delete;
+    WinHandle& operator=(const WinHandle&) = delete;
+
+    WinHandle(WinHandle&& other) noexcept : handle_(other.release()) {}
+    WinHandle& operator=(WinHandle&& other) noexcept {
+        if (this != &other) {
+            reset(other.release());
+        }
+        return *this;
+    }
+
+    bool valid() const noexcept {
+        return handle_ != nullptr && handle_ != INVALID_HANDLE_VALUE;
+    }
+    HANDLE get() const noexcept { return handle_; }
+    HANDLE release() noexcept {
+        HANDLE value = handle_;
+        handle_ = nullptr;
+        return value;
+    }
+    void reset(HANDLE value = nullptr) noexcept {
+        if (valid()) {
+            ::CloseHandle(handle_);
+        }
+        handle_ = value;
+    }
+
+  private:
+    HANDLE handle_ = nullptr;
+};
+
+std::int64_t steady_now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+std::string win_error(std::string_view operation,
+                      DWORD code = ::GetLastError()) {
+    return std::string(operation) + " failed (Win32 error " +
+           std::to_string(code) + ")";
+}
+
+bool utf8_to_wide(std::string_view input, std::wstring& output,
+                  std::string& error, std::string_view field) {
+    output.clear();
+    if (input.empty()) {
+        return true;
+    }
+    if (input.size() >
+        static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        error =
+            std::string(field) + " exceeds the Windows UTF-8 conversion bound";
+        return false;
+    }
+    const int bytes = static_cast<int>(input.size());
+    const int required = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                               input.data(), bytes, nullptr, 0);
+    if (required <= 0) {
+        error = std::string(field) + " is not valid UTF-8";
+        return false;
+    }
+    output.resize(static_cast<std::size_t>(required));
+    if (::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, input.data(),
+                              bytes, output.data(), required) != required) {
+        error = win_error("MultiByteToWideChar");
+        output.clear();
+        return false;
+    }
+    return true;
+}
+
+// Microsoft C-runtime command-line quoting. This preserves one declared argv
+// element as exactly one child argv element, including empty strings and runs
+// of backslashes before quotes (AVUI-DAT-012).
+std::wstring quote_windows_argument(std::wstring_view argument) {
+    if (!argument.empty() &&
+        argument.find_first_of(L" \t\n\v\"") == std::wstring_view::npos) {
+        return std::wstring(argument);
+    }
+    std::wstring quoted(1, L'"');
+    std::size_t backslashes = 0;
+    for (const wchar_t character : argument) {
+        if (character == L'\\') {
+            ++backslashes;
+            continue;
+        }
+        if (character == L'"') {
+            quoted.append(backslashes * 2 + 1, L'\\');
+            quoted.push_back(L'"');
+        } else {
+            quoted.append(backslashes, L'\\');
+            quoted.push_back(character);
+        }
+        backslashes = 0;
+    }
+    quoted.append(backslashes * 2, L'\\');
+    quoted.push_back(L'"');
+    return quoted;
+}
+
+bool command_line_for(const ExecSpec& spec, std::wstring& command_line,
+                      std::string& error) {
+    command_line.clear();
+    if (spec.shell) {
+        DWORD required = ::GetEnvironmentVariableW(L"COMSPEC", nullptr, 0);
+        std::wstring shell = L"cmd.exe";
+        if (required > 1) {
+            std::wstring value(static_cast<std::size_t>(required), L'\0');
+            const DWORD copied =
+                ::GetEnvironmentVariableW(L"COMSPEC", value.data(), required);
+            if (copied != 0 && copied < required) {
+                value.resize(copied);
+                shell = std::move(value);
+            }
+        }
+        std::wstring source;
+        if (!utf8_to_wide(spec.shell_command, source, error, "shell command")) {
+            return false;
+        }
+        // `shell: true` is the explicit escape hatch: cmd.exe owns parsing of
+        // the raw command between the outer /S /C quotes.
+        command_line =
+            quote_windows_argument(shell) + L" /D /S /C \"" + source + L"\"";
+        return true;
+    }
+    if (spec.argv.empty() || spec.argv.front().empty()) {
+        error = "empty argv";
+        return false;
+    }
+    for (std::size_t index = 0; index < spec.argv.size(); ++index) {
+        std::wstring argument;
+        if (!utf8_to_wide(spec.argv[index], argument, error,
+                          "argv[" + std::to_string(index) + "]")) {
+            return false;
+        }
+        if (!command_line.empty()) {
+            command_line.push_back(L' ');
+        }
+        command_line += quote_windows_argument(argument);
+    }
+    return true;
+}
+
+struct WideCaseLess {
+    bool operator()(const std::wstring& left,
+                    const std::wstring& right) const noexcept {
+        return ::CompareStringOrdinal(
+                   left.data(), static_cast<int>(left.size()), right.data(),
+                   static_cast<int>(right.size()), TRUE) == CSTR_LESS_THAN;
+    }
+};
+
+bool environment_for(const ExecSpec& spec, std::vector<wchar_t>& block,
+                     std::string& error) {
+    std::map<std::wstring, std::wstring, WideCaseLess> values;
+    if (!spec.env_clear) {
+        LPWCH inherited = ::GetEnvironmentStringsW();
+        if (inherited == nullptr) {
+            error = win_error("GetEnvironmentStringsW");
+            return false;
+        }
+        for (const wchar_t* entry = inherited; *entry != L'\0';) {
+            const std::wstring item(entry);
+            const std::size_t separator =
+                item.find(L'=', !item.empty() && item.front() == L'=' ? 1 : 0);
+            if (separator != std::wstring::npos) {
+                values[item.substr(0, separator)] = item.substr(separator + 1);
+            }
+            entry += item.size() + 1;
+        }
+        ::FreeEnvironmentStringsW(inherited);
+    }
+    for (const auto& [key, value] : spec.env) {
+        if (key.empty() || key.find('=') != std::string::npos) {
+            error = "environment variable names must be non-empty and contain "
+                    "no '='";
+            return false;
+        }
+        std::wstring wide_key;
+        std::wstring wide_value;
+        if (!utf8_to_wide(key, wide_key, error, "environment variable name") ||
+            !utf8_to_wide(value, wide_value, error,
+                          "environment variable value")) {
+            return false;
+        }
+        values[std::move(wide_key)] = std::move(wide_value);
+    }
+
+    block.clear();
+    for (const auto& [key, value] : values) {
+        block.insert(block.end(), key.begin(), key.end());
+        block.push_back(L'=');
+        block.insert(block.end(), value.begin(), value.end());
+        block.push_back(L'\0');
+    }
+    if (block.empty()) {
+        block.push_back(L'\0');
+    }
+    block.push_back(L'\0');
+    return true;
+}
+
+bool make_pipe(WinHandle& read, WinHandle& write, std::string& error) {
+    SECURITY_ATTRIBUTES security{};
+    security.nLength = sizeof(security);
+    security.bInheritHandle = TRUE;
+    HANDLE read_handle = nullptr;
+    HANDLE write_handle = nullptr;
+    if (!::CreatePipe(&read_handle, &write_handle, &security, 0)) {
+        error = win_error("CreatePipe");
+        return false;
+    }
+    read.reset(read_handle);
+    write.reset(write_handle);
+    if (!::SetHandleInformation(read.get(), HANDLE_FLAG_INHERIT, 0)) {
+        error = win_error("SetHandleInformation");
+        return false;
+    }
+    return true;
+}
+
+enum class PipeState { Open, Closed, Failed };
+
+template <typename ChunkFn>
+PipeState drain_pipe(WinHandle& pipe, ChunkFn&& consume, std::string& error) {
+    for (;;) {
+        DWORD available = 0;
+        if (!::PeekNamedPipe(pipe.get(), nullptr, 0, nullptr, &available,
+                             nullptr)) {
+            const DWORD code = ::GetLastError();
+            if (code == ERROR_BROKEN_PIPE) {
+                pipe.reset();
+                return PipeState::Closed;
+            }
+            error = win_error("PeekNamedPipe", code);
+            return PipeState::Failed;
+        }
+        if (available == 0) {
+            return PipeState::Open;
+        }
+        char buffer[65536];
+        const DWORD wanted =
+            std::min<DWORD>(available, static_cast<DWORD>(sizeof(buffer)));
+        DWORD received = 0;
+        if (!::ReadFile(pipe.get(), buffer, wanted, &received, nullptr)) {
+            const DWORD code = ::GetLastError();
+            if (code == ERROR_BROKEN_PIPE) {
+                pipe.reset();
+                return PipeState::Closed;
+            }
+            error = win_error("ReadFile", code);
+            return PipeState::Failed;
+        }
+        if (received == 0) {
+            pipe.reset();
+            return PipeState::Closed;
+        }
+        if (!consume(std::string_view(buffer, received))) {
+            return PipeState::Failed;
+        }
+    }
+}
+
+} // namespace
+
+ExecResult run_process(const ExecSpec& spec,
+                       const std::shared_ptr<ProcessCancellation>& cancel,
+                       const OutputChunkSink& on_stdout_chunk,
+                       const StderrLogSink& stderr_log) {
     ExecResult result;
-    result.outcome = ExecOutcome::SpawnFailed;
-    result.error = "process execution not implemented on this platform "
-                   "(TODO AVUI-DAT-014: Windows Job Objects)";
+    const std::int64_t start_ms = steady_now_ms();
+    (void)spec.kill_signal; // Windows termination is atomic at the Job Object.
+
+    std::wstring command_line;
+    std::vector<wchar_t> environment;
+    std::wstring cwd;
+    if (!command_line_for(spec, command_line, result.error) ||
+        !environment_for(spec, environment, result.error) ||
+        (!spec.cwd.empty() &&
+         !utf8_to_wide(spec.cwd, cwd, result.error, "working directory"))) {
+        result.outcome = ExecOutcome::SpawnFailed;
+        result.duration_ms = steady_now_ms() - start_ms;
+        return result;
+    }
+
+    const bool capture_stderr =
+        spec.stderr_mode == StderrDisposition::Capture ||
+        spec.stderr_mode == StderrDisposition::Log;
+    WinHandle stdout_read, stdout_write, stderr_read, stderr_write;
+    if (!make_pipe(stdout_read, stdout_write, result.error) ||
+        (capture_stderr &&
+         !make_pipe(stderr_read, stderr_write, result.error))) {
+        result.outcome = ExecOutcome::SpawnFailed;
+        result.duration_ms = steady_now_ms() - start_ms;
+        return result;
+    }
+
+    SECURITY_ATTRIBUTES inheritable{};
+    inheritable.nLength = sizeof(inheritable);
+    inheritable.bInheritHandle = TRUE;
+    WinHandle null_input(
+        ::CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                      &inheritable, OPEN_EXISTING, 0, nullptr));
+    WinHandle null_error;
+    if (spec.stderr_mode == StderrDisposition::Ignore) {
+        null_error.reset(::CreateFileW(
+            L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+            &inheritable, OPEN_EXISTING, 0, nullptr));
+    }
+    if (!null_input.valid() || (spec.stderr_mode == StderrDisposition::Ignore &&
+                                !null_error.valid())) {
+        result.outcome = ExecOutcome::SpawnFailed;
+        result.error = win_error("CreateFileW(NUL)");
+        result.duration_ms = steady_now_ms() - start_ms;
+        return result;
+    }
+
+    HANDLE stderr_target = stderr_write.get();
+    if (spec.stderr_mode == StderrDisposition::Merge) {
+        stderr_target = stdout_write.get();
+    } else if (spec.stderr_mode == StderrDisposition::Ignore) {
+        stderr_target = null_error.get();
+    }
+    std::vector<HANDLE> inherited_handles;
+    for (HANDLE candidate :
+         {null_input.get(), stdout_write.get(), stderr_target}) {
+        if (std::find(inherited_handles.begin(), inherited_handles.end(),
+                      candidate) == inherited_handles.end()) {
+            inherited_handles.push_back(candidate);
+        }
+    }
+
+    SIZE_T attribute_bytes = 0;
+    (void)::InitializeProcThreadAttributeList(nullptr, 1, 0, &attribute_bytes);
+    std::vector<unsigned char> attribute_storage(attribute_bytes);
+    auto* attributes =
+        reinterpret_cast<PPROC_THREAD_ATTRIBUTE_LIST>(attribute_storage.data());
+    bool attributes_initialized = false;
+    if (attribute_bytes == 0 ||
+        !(attributes_initialized =
+              ::InitializeProcThreadAttributeList(attributes, 1, 0,
+                                                  &attribute_bytes) != FALSE) ||
+        !::UpdateProcThreadAttribute(
+            attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+            inherited_handles.data(), inherited_handles.size() * sizeof(HANDLE),
+            nullptr, nullptr)) {
+        result.outcome = ExecOutcome::SpawnFailed;
+        result.error = win_error("process handle-list setup");
+        result.duration_ms = steady_now_ms() - start_ms;
+        if (attributes_initialized) {
+            ::DeleteProcThreadAttributeList(attributes);
+        }
+        return result;
+    }
+
+    STARTUPINFOEXW startup{};
+    startup.StartupInfo.cb = sizeof(startup);
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = null_input.get();
+    startup.StartupInfo.hStdOutput = stdout_write.get();
+    startup.StartupInfo.hStdError = stderr_target;
+    startup.lpAttributeList = attributes;
+
+    WinHandle job(::CreateJobObjectW(nullptr, nullptr));
+    if (!job.valid()) {
+        ::DeleteProcThreadAttributeList(attributes);
+        result.outcome = ExecOutcome::SpawnFailed;
+        result.error = win_error("CreateJobObjectW");
+        result.duration_ms = steady_now_ms() - start_ms;
+        return result;
+    }
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!::SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation,
+                                   &limits, sizeof(limits))) {
+        ::DeleteProcThreadAttributeList(attributes);
+        result.outcome = ExecOutcome::SpawnFailed;
+        result.error = win_error("SetInformationJobObject");
+        result.duration_ms = steady_now_ms() - start_ms;
+        return result;
+    }
+
+    PROCESS_INFORMATION process_info{};
+    const DWORD creation_flags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT |
+                                 CREATE_NO_WINDOW |
+                                 EXTENDED_STARTUPINFO_PRESENT;
+    const BOOL created = ::CreateProcessW(
+        nullptr, command_line.data(), nullptr, nullptr, TRUE, creation_flags,
+        environment.data(), cwd.empty() ? nullptr : cwd.c_str(),
+        &startup.StartupInfo, &process_info);
+    const DWORD create_error = created ? ERROR_SUCCESS : ::GetLastError();
+    ::DeleteProcThreadAttributeList(attributes);
+    if (!created) {
+        result.outcome = ExecOutcome::SpawnFailed;
+        result.error = win_error("CreateProcessW", create_error);
+        result.duration_ms = steady_now_ms() - start_ms;
+        return result;
+    }
+
+    WinHandle process(process_info.hProcess);
+    WinHandle thread(process_info.hThread);
+    if (!::AssignProcessToJobObject(job.get(), process.get())) {
+        const DWORD code = ::GetLastError();
+        (void)::TerminateProcess(process.get(), 1);
+        (void)::WaitForSingleObject(process.get(), INFINITE);
+        result.outcome = ExecOutcome::SpawnFailed;
+        result.error = win_error("AssignProcessToJobObject", code);
+        result.duration_ms = steady_now_ms() - start_ms;
+        return result;
+    }
+    if (::ResumeThread(thread.get()) == static_cast<DWORD>(-1)) {
+        const DWORD code = ::GetLastError();
+        (void)::TerminateJobObject(job.get(), 1);
+        (void)::WaitForSingleObject(process.get(), INFINITE);
+        result.outcome = ExecOutcome::SpawnFailed;
+        result.error = win_error("ResumeThread", code);
+        result.duration_ms = steady_now_ms() - start_ms;
+        return result;
+    }
+    thread.reset();
+    stdout_write.reset();
+    stderr_write.reset();
+    null_error.reset();
+    null_input.reset();
+
+    const std::int64_t deadline_ms =
+        spec.timeout_ms > 0 ? start_ms + spec.timeout_ms
+                            : std::numeric_limits<std::int64_t>::max();
+    bool process_done = false;
+    bool killed = false;
+    const auto terminate_tree = [&] {
+        (void)::TerminateJobObject(job.get(), 1);
+        (void)::WaitForSingleObject(process.get(), INFINITE);
+        process_done = true;
+    };
+
+    while (stdout_read.valid() || stderr_read.valid() || !process_done) {
+        if (!killed && cancel != nullptr && cancel->requested()) {
+            killed = true;
+            result.outcome = ExecOutcome::Cancelled;
+            terminate_tree();
+        } else if (!killed && steady_now_ms() >= deadline_ms) {
+            killed = true;
+            result.outcome = ExecOutcome::Timeout;
+            result.error =
+                "timeout after " + std::to_string(spec.timeout_ms) + " ms";
+            terminate_tree();
+        }
+
+        if (stdout_read.valid()) {
+            const PipeState state = drain_pipe(
+                stdout_read,
+                [&](std::string_view chunk) {
+                    if (on_stdout_chunk) {
+                        on_stdout_chunk(chunk);
+                    }
+                    if (chunk.size() >
+                        spec.max_output -
+                            std::min<std::uint64_t>(result.stdout_bytes.size(),
+                                                    spec.max_output)) {
+                        killed = true;
+                        result.outcome = ExecOutcome::Truncated;
+                        result.error = "output exceeded max_output (" +
+                                       std::to_string(spec.max_output) +
+                                       " bytes)";
+                        terminate_tree();
+                        return false;
+                    }
+                    result.stdout_bytes.append(chunk.data(), chunk.size());
+                    return true;
+                },
+                result.error);
+            if (state == PipeState::Failed && !killed) {
+                killed = true;
+                result.outcome = ExecOutcome::SpawnFailed;
+                terminate_tree();
+            }
+        }
+        if (stderr_read.valid()) {
+            const PipeState state = drain_pipe(
+                stderr_read,
+                [&](std::string_view chunk) {
+                    if (stderr_log) {
+                        stderr_log(chunk);
+                    }
+                    const std::size_t room =
+                        ExecSpec::kStderrHeadBytes -
+                        std::min(result.stderr_head.size(),
+                                 ExecSpec::kStderrHeadBytes);
+                    result.stderr_head.append(chunk.data(),
+                                              std::min(room, chunk.size()));
+                    return true;
+                },
+                result.error);
+            if (state == PipeState::Failed && !killed) {
+                killed = true;
+                result.outcome = ExecOutcome::SpawnFailed;
+                terminate_tree();
+            }
+        }
+        if (!process_done) {
+            const DWORD waited = ::WaitForSingleObject(process.get(), 10);
+            if (waited == WAIT_OBJECT_0) {
+                process_done = true;
+            } else if (waited == WAIT_FAILED) {
+                killed = true;
+                result.outcome = ExecOutcome::SpawnFailed;
+                result.error = win_error("WaitForSingleObject");
+                terminate_tree();
+            }
+        } else if (stdout_read.valid() || stderr_read.valid()) {
+            ::Sleep(1);
+        }
+    }
+
+    if (result.outcome == ExecOutcome::Exited && !killed) {
+        DWORD exit_code = 0;
+        if (::GetExitCodeProcess(process.get(), &exit_code)) {
+            result.exit_code = static_cast<int>(exit_code);
+        } else {
+            result.outcome = ExecOutcome::SpawnFailed;
+            result.error = win_error("GetExitCodeProcess");
+        }
+    }
+    result.duration_ms = steady_now_ms() - start_ms;
     return result;
 }
 

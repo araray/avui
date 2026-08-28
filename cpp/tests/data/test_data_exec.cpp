@@ -1,10 +1,11 @@
 // Process execution layer tests — file 06 §7.3 (AVUI-DAT-012…016, 020).
-// Real POSIX processes; small and robust (echo/printf/ls/sleep/head).
+// Real child processes through a separate cross-platform helper executable.
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <vector>
@@ -24,11 +25,17 @@ ExecResult run(ExecSpec spec) {
     return run_process(spec, std::make_shared<ProcessCancellation>());
 }
 
+ExecSpec helper(std::initializer_list<std::string> arguments) {
+    ExecSpec spec;
+    spec.argv.emplace_back(AVUI_EXEC_TEST_HELPER);
+    spec.argv.insert(spec.argv.end(), arguments.begin(), arguments.end());
+    return spec;
+}
+
 // --- execution forms (§7.3.1, AVUI-DAT-012) ---
 
 TEST(Exec, ArgvExecutesWithoutShell) {
-    ExecSpec spec;
-    spec.argv = {"/bin/echo", "hello"};
+    ExecSpec spec = helper({"echo-args", "hello"});
     const ExecResult r = run(spec);
     ASSERT_EQ(r.outcome, ExecOutcome::Exited);
     EXPECT_EQ(r.exit_code, 0);
@@ -39,11 +46,12 @@ TEST(Exec, ArgvExecutesWithoutShell) {
 TEST(Exec, MetacharactersInArgvAreLiteral) {
     // The no-shell guarantee (AVUI-DAT-012): $, *, ;, |, redirections are
     // passed to the program untouched.
-    ExecSpec spec;
-    spec.argv = {"/bin/echo", "$HOME", "*", ";", "|", ">", "`id`"};
+    ExecSpec spec = helper({"echo-args", "$HOME", "*", ";", "|", ">", "`id`",
+                            "", "a b", "say\"hi", "trail\\"});
     const ExecResult r = run(spec);
     ASSERT_EQ(r.outcome, ExecOutcome::Exited);
-    EXPECT_EQ(r.stdout_bytes, "$HOME * ; | > `id`\n");
+    EXPECT_EQ(r.stdout_bytes,
+              "$HOME\n*\n;\n|\n>\n`id`\n\na b\nsay\"hi\ntrail\\\n");
 }
 
 TEST(Exec, ShlexTokenizesCmdStrings) {
@@ -84,10 +92,18 @@ TEST(Exec, ShellTrueRoutesThroughSh) {
     // constructs work.
     ExecSpec spec;
     spec.shell = true;
+#ifdef _WIN32
+    spec.shell_command = "echo hi | findstr hi";
+#else
     spec.shell_command = "echo hi | tr a-z A-Z";
+#endif
     const ExecResult r = run(spec);
     ASSERT_EQ(r.outcome, ExecOutcome::Exited);
+#ifdef _WIN32
+    EXPECT_NE(r.stdout_bytes.find("hi"), std::string::npos);
+#else
     EXPECT_EQ(r.stdout_bytes, "HI\n");
+#endif
 }
 
 // --- process management (§7.3.2) ---
@@ -101,8 +117,7 @@ TEST(Exec, SpawnFailureIsStructured) {
 }
 
 TEST(Exec, NonOkExitCodeClassifies) {
-    ExecSpec spec;
-    spec.argv = {"/bin/false"};
+    ExecSpec spec = helper({"exit", "1"});
     const ExecResult r = run(spec);
     ASSERT_EQ(r.outcome, ExecOutcome::Exited);
     EXPECT_EQ(r.exit_code, 1);
@@ -115,49 +130,44 @@ TEST(Exec, NonOkExitCodeClassifies) {
 TEST(Exec, StderrCaptureKeepsTwoKiBHead) {
     // DS:DATA-016: structured error records carry the first 2 KiB of
     // captured stderr.
-    ExecSpec spec;
-    spec.shell = true;
-    spec.shell_command = "i=0; while [ $i -lt 400 ]; do echo 0123456789 >&2; i=$((i+1)); done; exit 3";
+    ExecSpec spec = helper({"stderr", "4400", "3"});
     const ExecResult r = run(spec);
     ASSERT_EQ(r.outcome, ExecOutcome::Exited);
     EXPECT_EQ(r.exit_code, 3);
     EXPECT_EQ(r.stderr_head.size(), ExecSpec::kStderrHeadBytes);
-    EXPECT_EQ(r.stderr_head.substr(0, 11), "0123456789\n");
+    EXPECT_EQ(r.stderr_head.substr(0, 11), "xxxxxxxxxxx");
 }
 
 TEST(Exec, StderrDispositions) {
     // AVUI-DAT-015: capture (default) / log / merge / ignore.
-    ExecSpec spec;
-    spec.argv = {"/bin/ls", "/nonexistent-path-xyz"};
+    ExecSpec spec = helper({"both", "3"});
 
     spec.stderr_mode = StderrDisposition::Capture;
     ExecResult r = run(spec);
-    EXPECT_NE(r.stderr_head.find("nonexistent-path-xyz"), std::string::npos);
-    EXPECT_TRUE(r.stdout_bytes.empty());
+    EXPECT_NE(r.stderr_head.find("stderr-marker"), std::string::npos);
+    EXPECT_NE(r.stdout_bytes.find("stdout-marker"), std::string::npos);
 
     spec.stderr_mode = StderrDisposition::Merge;
     r = run(spec);
     EXPECT_TRUE(r.stderr_head.empty());
-    EXPECT_NE(r.stdout_bytes.find("nonexistent-path-xyz"), std::string::npos);
+    EXPECT_NE(r.stdout_bytes.find("stdout-marker"), std::string::npos);
+    EXPECT_NE(r.stdout_bytes.find("stderr-marker"), std::string::npos);
 
     spec.stderr_mode = StderrDisposition::Ignore;
     r = run(spec);
     EXPECT_TRUE(r.stderr_head.empty());
-    EXPECT_TRUE(r.stdout_bytes.empty());
+    EXPECT_NE(r.stdout_bytes.find("stdout-marker"), std::string::npos);
 
     spec.stderr_mode = StderrDisposition::Log;
     std::string logged;
     r = run_process(spec, std::make_shared<ProcessCancellation>(), {},
                     [&logged](std::string_view chunk) { logged += chunk; });
-    EXPECT_NE(logged.find("nonexistent-path-xyz"), std::string::npos);
+    EXPECT_NE(logged.find("stderr-marker"), std::string::npos);
 }
 
 TEST(Exec, TimeoutRunsTheGraceSequence) {
-    // AVUI-DAT-014: timeout targets the process tree with TERM → grace →
-    // KILL. The child here IGNORES TERM, so KILL must land within grace.
-    ExecSpec spec;
-    spec.shell = true;
-    spec.shell_command = "trap '' TERM; while :; do sleep 1; done";
+    // AVUI-DAT-014: timeout targets the owned process group / Job Object.
+    ExecSpec spec = helper({"sleep", "30000"});
     spec.timeout_ms = 300;
     spec.kill_grace_ms = 300;
     const std::int64_t start = r_now();
@@ -170,9 +180,7 @@ TEST(Exec, TimeoutRunsTheGraceSequence) {
 
 TEST(Exec, CancellationTerminatesTheTree) {
     // Cancellation reports cancellation, not failure (AVUI-RUN-036).
-    ExecSpec spec;
-    spec.shell = true;
-    spec.shell_command = "sleep 30 & sleep 30; wait"; // a small tree
+    ExecSpec spec = helper({"sleep", "30000"});
     spec.timeout_ms = 60000;
     auto cancel = std::make_shared<ProcessCancellation>();
     std::atomic<bool> done{false};
@@ -188,11 +196,27 @@ TEST(Exec, CancellationTerminatesTheTree) {
     EXPECT_LT(result.duration_ms, 10000);
 }
 
+TEST(Exec, TimeoutKillsDescendantsBeforeTheyCanEscape) {
+    const std::filesystem::path sentinel =
+        std::filesystem::temp_directory_path() /
+        ("avui-exec-tree-" + std::to_string(r_now()));
+    std::error_code ignored;
+    std::filesystem::remove(sentinel, ignored);
+
+    ExecSpec spec = helper({"spawn-sentinel", sentinel.string(), "800"});
+    spec.timeout_ms = 200;
+    spec.kill_grace_ms = 100;
+    const ExecResult result = run(spec);
+    EXPECT_EQ(result.outcome, ExecOutcome::Timeout);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    EXPECT_FALSE(std::filesystem::exists(sentinel));
+    std::filesystem::remove(sentinel, ignored);
+}
+
 TEST(Exec, MaxOutputTruncates) {
     // AVUI-DAT-013 / DS:DATA-011: exceeding max_output terminates the tree
     // with a truncation error rather than consuming memory.
-    ExecSpec spec;
-    spec.argv = {"/usr/bin/head", "-c", "10000000", "/dev/zero"};
+    ExecSpec spec = helper({"output", "10000000"});
     spec.max_output = 65536;
     const ExecResult r = run(spec);
     EXPECT_EQ(r.outcome, ExecOutcome::Truncated);
@@ -201,26 +225,28 @@ TEST(Exec, MaxOutputTruncates) {
 }
 
 TEST(Exec, EnvMergeAndClear) {
-    ExecSpec spec;
-    spec.argv = {"/usr/bin/env"};
+    ExecSpec spec = helper({"env", "AVUI_TEST_SENTINEL"});
     spec.env = {{"AVUI_TEST_SENTINEL", "xyz"}};
     ExecResult r = run(spec);
-    EXPECT_NE(r.stdout_bytes.find("AVUI_TEST_SENTINEL=xyz"),
-              std::string::npos);
+    EXPECT_EQ(r.stdout_bytes, "xyz\n");
 
     spec.env_clear = true;
     r = run(spec);
-    // Empty base + the one declared variable, nothing inherited.
-    EXPECT_EQ(r.stdout_bytes, "AVUI_TEST_SENTINEL=xyz\n");
+    EXPECT_EQ(r.stdout_bytes, "xyz\n");
+
+    spec.argv = helper({"env", "PATH"}).argv;
+    r = run(spec);
+    EXPECT_EQ(r.outcome, ExecOutcome::Exited);
+    EXPECT_EQ(r.exit_code, 1);
+    EXPECT_TRUE(r.stdout_bytes.empty());
 }
 
 TEST(Exec, StreamingChunkSinkSeesIncrementalOutput) {
-    ExecSpec spec;
-    spec.argv = {"/bin/echo", "chunked"};
+    ExecSpec spec = helper({"echo-args", "chunked"});
     std::string chunks;
-    const ExecResult r = run_process(
-        spec, std::make_shared<ProcessCancellation>(),
-        [&chunks](std::string_view c) { chunks += c; }, {});
+    const ExecResult r =
+        run_process(spec, std::make_shared<ProcessCancellation>(),
+                    [&chunks](std::string_view c) { chunks += c; }, {});
     EXPECT_EQ(r.exit_code, 0);
     EXPECT_EQ(chunks, "chunked\n");
 }
@@ -229,14 +255,14 @@ TEST(Exec, StreamingChunkSinkSeesIncrementalOutput) {
 
 TEST(Exec, SandboxHookWrapsTheResolvedCommandLine) {
     SandboxHookRegistry hooks;
+    const std::string helper_path = AVUI_EXEC_TEST_HELPER;
     hooks.register_hook("force-echo",
-                        [](ExecSpec& spec, std::string&) {
-                            spec.argv = {"/bin/echo", "wrapped"};
+                        [helper_path](ExecSpec& spec, std::string&) {
+                            spec.argv = {helper_path, "echo-args", "wrapped"};
                             spec.shell = false;
                             return true;
                         });
-    ExecSpec spec;
-    spec.argv = {"/bin/false"};
+    ExecSpec spec = helper({"exit", "1"});
     std::string error;
     ASSERT_TRUE(hooks.apply("force-echo", spec, error));
     const ExecResult r = run(spec);
