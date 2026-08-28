@@ -14,7 +14,8 @@ buffers/backpressure done; M3d model layer + binding engine + transform
 registry done; M3e-1 integrated Label, real container widgets, content clip
 chains, and virtualization primitives; M3e-2 Button + ProgressBar complete;
 M3e-3 TextInput + focused cursor/privacy complete — **M3e remains active with
-four baseline widget types left**).
+four baseline widget types left**; M3e-4a TextArea/TextView bounded text-buffer
+and wrap-cache substrate complete).
 
 ## 1. What AVUI is
 
@@ -1376,6 +1377,42 @@ M3e-3 implementation decisions:
   the widget backend-neutral and prevents validator names from becoming an
   arbitrary import/execution surface.
 
+### M3e-4a — TextArea/TextView buffer substrate (COMPLETE, 694/694 tests green)
+
+- `widgets/text_buffer.{hpp,cpp}` is the shared AVUI-WID-015 storage layer for
+  the upcoming TextArea and TextView widgets. `TextBuffer` owns a bounded deque
+  of stable monotonic line IDs and per-line revisions, retains at most 10,000
+  lines by default, reports dropped-line accounting, and hard-truncates a line
+  at the specified 64 KiB default with a visible marker and counter.
+- Stream input passes through the existing incremental UTF-8 decoder, so split
+  code points do not spray replacements. CR, LF, and chunk-split CRLF are
+  normalized to line boundaries; incomplete input becomes one replacement on
+  `finish_stream`; and binary NUL becomes a visible replacement with explicit
+  accounting. The plain projection uses the shared sanitizer, stripping ANSI
+  SGR and OSC rather than allowing terminal controls into rendered text.
+- `TextWrapCache` implements the AVUI-TXT-005 none/character/word policies in
+  grapheme space, including wide-cluster fallback. Entries are keyed by stable
+  line identity + revision under one active wrap/width layout and therefore
+  survive unrelated line changes; only line mutation/eviction or an actual
+  width/wrap change invalidates relevant cached rows.
+- Ten focused tests cover split and incomplete UTF-8, NUL, split CRLF,
+  truncation, retention and stable IDs, observer detach/change kinds,
+  grapheme-safe wrapping, cache invalidation, ANSI/OSC stripping, and closed
+  enum spellings. Default build: 694/694 C++ + 1/1 Python green.
+
+M3e-4a implementation decisions:
+- Raw line bytes remain available beside the sanitized plain projection so a
+  designated TextView can later interpret the spec's opt-in SGR subset without
+  ever exposing OSC. The default and all TextArea paths use sanitized text.
+- The buffer is deliberately text-specific rather than reusing `RecordBuffer`:
+  the latter has JSON-record semantics, while editors/log views require stable
+  line anchors, per-line revisions, incremental byte decoding, and wrap-cache
+  invalidation at line granularity.
+- This commit is substrate only: it does not reduce the four-widget remaining
+  count. The next step is to build TextArea editing and TextView follow/search/
+  selection/scroll behavior on this API, then add their registry and golden
+  integration.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -1396,7 +1433,8 @@ M3e-3 implementation decisions:
   backpressure (M3c done); model layer + binding engine + transform
   registry (M3d done); M3e-1 done: Label, container widgets, content clip
   chains, and virtualization primitives; M3e-2 Button + ProgressBar done.
-  M3e-3 TextInput + focused descendant cursor resolution done. Remaining M3e
+  M3e-3 TextInput + focused descendant cursor resolution done. M3e-4a shared
+  TextArea/TextView bounded buffer + wrap cache substrate done. Remaining M3e
   baseline types: TextArea, TextView, ListView, and Table, followed by built-in
   registry/golden integration. Overlay-stack composition (AVUI-REN-013) remains.
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
