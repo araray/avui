@@ -2800,6 +2800,34 @@ M3e-6 implementation decisions:
   string/object filter shape) as live binding adapters, then instantiate
   providers/commands and assemble the selected mounted run host.
 
+### M4h-5 — Complete built-in widget binding adapters (COMPLETE, 915 C++ / 164 Python tests green; M4 ACTIVE)
+
+- The runtime binding registry now covers every core widget property carrying
+  `x-avui-binding` metadata, including the write-only non-reactive surfaces:
+  Stack axis/gap/cross-fill/tracks, Dock edges/extents, Overlay placements,
+  ScrollView axes/requested offsets, and Table columns/sort. Assignments parse
+  and validate dynamic JSON before calling the same live widget mutators used
+  by direct C++; array writes replace the complete prior value rather than
+  leaving stale trailing entries.
+- Container widgets expose read-only policy snapshots and whole-vector setters
+  required by those adapters. Requested ScrollView offsets are projected
+  separately from currently clamped offsets, so a pre-layout bound value is
+  not reported as zero merely because the content extent is not known yet.
+- Table's schema-level `filter` union is no longer narrowed to its internal
+  global-string Property adapter. A dedicated live adapter accepts either a
+  global string or a column-to-string object, replaces the other shape,
+  validates column/filterability, and observes both global and per-column
+  changes for legitimate two-way write-back. Observer removal is explicit and
+  participates in normal binding-graph teardown.
+- The construction test drives every write-only field through real model
+  bindings, verifies Table filter two-way flow, proves shorter/empty arrays
+  replace previous state, and confirms an invalid negative gap is counted as a
+  binding error while retaining the last good widget value. Final gate:
+  915/915 C++ + 164/164 Python green; warning-enabled build is clean.
+- Next: construct providers in `provider_order`, then commands/keymaps and the
+  remaining model shorthand links before assembling the selected mounted run
+  host.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2839,8 +2867,9 @@ M3e-6 implementation decisions:
   M4h-2 turns validated plans into strict owned widget forests; M4h-3 builds
   every core model kind and injects collection models into ListView/Table;
   M4h-4 constructs the explicit reactive binding graph with initial model/
-  widget synchronization. Next: remaining write-only binding adapters,
-  provider/command graph, mounted `run` host, and C++ Windows tiering;
+  widget synchronization; M4h-5 completes every built-in writable binding
+  adapter, including Table's union-shaped filter. Next: provider/command graph,
+  mounted `run` host, and C++ Windows tiering;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).

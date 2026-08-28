@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <avui/layout/containers.hpp>
 #include <avui/widget/widget.hpp>
@@ -41,6 +42,10 @@ class Stack final : public Widget {
     void set_gap(std::int32_t gap);
     bool cross_fill() const noexcept { return policy_.cross_fill; }
     void set_cross_fill(bool fill);
+    const std::vector<layout::Length>& tracks() const noexcept {
+        return policy_.tracks;
+    }
+    void set_tracks(std::vector<layout::Length> tracks);
     // Track unit per child index (absolute, including collapsed children);
     // children past the end default to `auto` (§5.4.1).
     void set_track(std::size_t child_index, layout::Length track);
@@ -62,6 +67,14 @@ class Dock final : public Widget {
   public:
     explicit Dock(WidgetConfig config);
 
+    const std::vector<layout::DockEdge>& edges() const noexcept {
+        return policy_.edges;
+    }
+    void set_edges(std::vector<layout::DockEdge> edges);
+    const std::vector<layout::Length>& extents() const noexcept {
+        return policy_.extents;
+    }
+    void set_extents(std::vector<layout::Length> extents);
     // Edge per child index (default Top); at most one Fill is honored.
     void set_edge(std::size_t child_index, layout::DockEdge edge);
     // Optional configured dock extent per child index (default auto =
@@ -86,6 +99,12 @@ class Overlay final : public Widget {
   public:
     explicit Overlay(WidgetConfig config);
 
+    const std::vector<layout::OverlayLayout::Placement>& placements() const
+        noexcept {
+        return policy_.placements;
+    }
+    void set_placements(
+        std::vector<layout::OverlayLayout::Placement> placements);
     // Placement per child index (relative to the content origin); children
     // past the end receive the full content rect.
     void set_placement(std::size_t child_index, Point origin, Size size);
@@ -121,6 +140,12 @@ class ScrollView final : public Widget {
     // [0, content_extent - viewport] per axis at arrange time.
     std::int32_t offset_x() const noexcept { return policy_.offset_x; }
     std::int32_t offset_y() const noexcept { return policy_.offset_y; }
+    std::int32_t requested_offset_x() const noexcept {
+        return requested_offset_.x;
+    }
+    std::int32_t requested_offset_y() const noexcept {
+        return requested_offset_.y;
+    }
     // Requested offsets survive pre-arrange calls: they are applied and
     // clamped against the fresh content extent on every arrangement.
     void scroll_to(std::int32_t x, std::int32_t y);

@@ -8,7 +8,9 @@
 #include <avui/config/model_runtime.hpp>
 #include <avui/runtime/scheduler.hpp>
 #include <avui/widgets/builtins.hpp>
+#include <avui/widgets/containers.hpp>
 #include <avui/widgets/label.hpp>
+#include <avui/widgets/table.hpp>
 
 namespace avui::config::test {
 namespace {
@@ -164,6 +166,137 @@ TEST(ConfigBindingRuntime, RequiresExactUniqueBindingOrderCoverage) {
     EXPECT_THROW(instantiate_binding_graph(plan, application,
                                            models->registry(), forest),
                  BindingConstructionError);
+}
+
+TEST(ConfigBindingRuntime, AppliesEveryWriteOnlyBuiltinAdapterAndUnionFilter) {
+    LiveConfig live(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+models:
+  ui:
+    type: object
+    values:
+      axis: horizontal
+      gap: 3
+      cross_fill: false
+      tracks: [cells(4), "*"]
+      edges: [left, fill]
+      extents: [cells(5), auto]
+      placements: [{x: 2, y: 3, width: 10, height: 4}]
+      scroll_x: true
+      scroll_y: false
+      offset_x: 7
+      offset_y: 9
+      columns:
+        - {key: name, header: Name, width: cells(8)}
+        - {key: score, type: int, sortable: true}
+      sort: [{column: score, direction: desc, nulls: first}]
+      filter: {name: Ada}
+bindings:
+  - {id: stack-axis, source: model:ui.axis, target: widget:stack.axis}
+  - {id: stack-gap, source: model:ui.gap, target: widget:stack.gap}
+  - {id: stack-fill, source: model:ui.cross_fill, target: widget:stack.cross_fill}
+  - {id: stack-tracks, source: model:ui.tracks, target: widget:stack.tracks}
+  - {id: dock-edges, source: model:ui.edges, target: widget:dock.edges}
+  - {id: dock-extents, source: model:ui.extents, target: widget:dock.extents}
+  - {id: overlay-placements, source: model:ui.placements, target: widget:overlay.placements}
+  - {id: scroll-x, source: model:ui.scroll_x, target: widget:scroll.scroll_x}
+  - {id: scroll-y, source: model:ui.scroll_y, target: widget:scroll.scroll_y}
+  - {id: offset-x, source: model:ui.offset_x, target: widget:scroll.offset_x}
+  - {id: offset-y, source: model:ui.offset_y, target: widget:scroll.offset_y}
+  - {id: table-columns, source: model:ui.columns, target: widget:table.columns}
+  - {id: table-sort, source: model:ui.sort, target: widget:table.sort}
+  - {id: table-filter, source: model:ui.filter, target: widget:table.filter, direction: two-way}
+views:
+  main:
+    children:
+      - type: stack
+        id: stack
+        children:
+          - {type: label, id: stack-a, text: A}
+          - {type: label, id: stack-b, text: B}
+      - type: dock
+        id: dock
+        children:
+          - {type: label, id: dock-a, text: A}
+          - {type: label, id: dock-b, text: B}
+      - type: overlay
+        id: overlay
+        children:
+          - {type: label, id: overlay-a, text: A}
+      - type: scroll-view
+        id: scroll
+        children:
+          - {type: label, id: scroll-a, text: A}
+      - {type: table, id: table}
+)");
+    auto* stack = dynamic_cast<widgets::Stack*>(live.forest.find("stack"));
+    auto* dock = dynamic_cast<widgets::Dock*>(live.forest.find("dock"));
+    auto* overlay =
+        dynamic_cast<widgets::Overlay*>(live.forest.find("overlay"));
+    auto* scroll =
+        dynamic_cast<widgets::ScrollView*>(live.forest.find("scroll"));
+    auto* table = dynamic_cast<widgets::Table*>(live.forest.find("table"));
+    auto* ui = dynamic_cast<data::ObjectModel*>(live.models->find("ui"));
+    ASSERT_NE(stack, nullptr);
+    ASSERT_NE(dock, nullptr);
+    ASSERT_NE(overlay, nullptr);
+    ASSERT_NE(scroll, nullptr);
+    ASSERT_NE(table, nullptr);
+    ASSERT_NE(ui, nullptr);
+
+    live.pump();
+    EXPECT_EQ(stack->axis(), layout::Axis::Horizontal);
+    EXPECT_EQ(stack->gap(), 3);
+    EXPECT_FALSE(stack->cross_fill());
+    ASSERT_EQ(stack->tracks().size(), 2u);
+    EXPECT_EQ(stack->tracks()[0], layout::Length::cells(4));
+    EXPECT_EQ(stack->tracks()[1], layout::Length::fr(1));
+    ASSERT_EQ(dock->edges().size(), 2u);
+    EXPECT_EQ(dock->edges()[0], layout::DockEdge::Left);
+    EXPECT_EQ(dock->edges()[1], layout::DockEdge::Fill);
+    ASSERT_EQ(dock->extents().size(), 2u);
+    EXPECT_EQ(dock->extents()[0], layout::Length::cells(5));
+    ASSERT_EQ(overlay->placements().size(), 1u);
+    EXPECT_EQ(overlay->placements()[0].origin, (Point{2, 3}));
+    EXPECT_EQ(overlay->placements()[0].size, (Size{10, 4}));
+    EXPECT_TRUE(scroll->scroll_x());
+    EXPECT_FALSE(scroll->scroll_y());
+    EXPECT_EQ(scroll->requested_offset_x(), 7);
+    EXPECT_EQ(scroll->requested_offset_y(), 9);
+    ASSERT_EQ(table->columns().size(), 2u);
+    EXPECT_EQ(table->columns()[0].key, "name");
+    EXPECT_EQ(table->columns()[1].type, "int");
+    ASSERT_EQ(table->sorting().size(), 1u);
+    EXPECT_EQ(table->sorting()[0].column, "score");
+    EXPECT_EQ(table->sorting()[0].direction,
+              widgets::TableSortDirection::Desc);
+    EXPECT_EQ(table->column_filters().at("name"), "Ada");
+
+    // Whole-array assignment replaces stale trailing values.
+    EXPECT_TRUE(ui->set_field("tracks", nlohmann::json::array()));
+    EXPECT_TRUE(ui->set_field("edges", nlohmann::json::array()));
+    live.pump();
+    EXPECT_TRUE(stack->tracks().empty());
+    EXPECT_TRUE(dock->edges().empty());
+
+    // The union-shaped Table filter observes column-filter edits and writes
+    // them back through the same two-way declaration.
+    ASSERT_TRUE(table->set_column_filter("name", "Grace"));
+    live.pump();
+    ASSERT_NE(ui->field("filter"), nullptr);
+    EXPECT_EQ(*ui->field("filter"), nlohmann::json({{"name", "Grace"}}));
+    table->set_filter("global");
+    live.pump();
+    ASSERT_NE(ui->field("filter"), nullptr);
+    EXPECT_EQ(*ui->field("filter"), "global");
+
+    // Runtime adapter validation retains the last good target state.
+    EXPECT_TRUE(ui->set_field("gap", -1));
+    live.pump();
+    EXPECT_EQ(stack->gap(), 3);
+    EXPECT_EQ(live.bindings->engine().lookup("stack-gap")->counters().errors,
+              1u);
 }
 
 } // namespace

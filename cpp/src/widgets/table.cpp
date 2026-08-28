@@ -328,7 +328,12 @@ Table::Table(WidgetConfig config, data::TableModel& model)
             }
         });
     filter_.add_observer([this](const std::string&, const std::string&) {
+        if (assigning_binding_filter_) {
+            return;
+        }
+        binding_filter_columns_shape_ = false;
         rebuild_index(true, false);
+        notify_binding_filter_observers();
     });
     filter_mode_.add_observer(
         [this](const std::string&, const std::string& value) {
@@ -780,12 +785,19 @@ bool Table::set_column_filter(std::string column, std::string pattern) {
         return false;
     }
     pattern = safe_line(pattern, kMaxFilterBytes);
+    const auto previous = column_filters_.find(column);
+    if ((pattern.empty() && previous == column_filters_.end()) ||
+        (previous != column_filters_.end() && previous->second == pattern)) {
+        return true;
+    }
     if (pattern.empty()) {
         column_filters_.erase(column);
     } else {
         column_filters_[std::move(column)] = std::move(pattern);
     }
+    binding_filter_columns_shape_ = true;
     rebuild_index(true, false);
+    notify_binding_filter_observers();
     return filter_error_.empty();
 }
 
@@ -794,7 +806,100 @@ void Table::clear_column_filters() {
         return;
     }
     column_filters_.clear();
+    binding_filter_columns_shape_ = true;
     rebuild_index(true, false);
+    notify_binding_filter_observers();
+}
+
+nlohmann::json Table::binding_filter_value() const {
+    if (binding_filter_columns_shape_) {
+        return column_filters_;
+    }
+    return filter_.get();
+}
+
+bool Table::assign_binding_filter(const nlohmann::json& value,
+                                  std::string& error) {
+    std::string global;
+    std::map<std::string, std::string> columns;
+    const bool columns_shape = value.is_object();
+    if (value.is_string()) {
+        global = safe_line(value.get_ref<const std::string&>(),
+                           kMaxFilterBytes);
+    } else if (value.is_object()) {
+        for (auto entry = value.begin(); entry != value.end(); ++entry) {
+            if (!entry.value().is_string()) {
+                error = "table.filter: column '" + entry.key() +
+                        "' filter must be a string";
+                return false;
+            }
+            const std::optional<std::size_t> column = find_column(entry.key());
+            if (!column.has_value() || !columns_[*column].filterable) {
+                error = "table.filter: column '" + entry.key() +
+                        "' is not filterable";
+                return false;
+            }
+            std::string pattern = safe_line(
+                entry.value().get_ref<const std::string&>(), kMaxFilterBytes);
+            if (!pattern.empty()) {
+                columns.emplace(entry.key(), std::move(pattern));
+            }
+        }
+    } else {
+        error = "table.filter: expected a string or object";
+        return false;
+    }
+
+    if (filter_.get() == global && column_filters_ == columns &&
+        binding_filter_columns_shape_ == columns_shape) {
+        return true;
+    }
+    assigning_binding_filter_ = true;
+    try {
+        if (filter_.get() != global && !filter_.set(std::move(global))) {
+            assigning_binding_filter_ = false;
+            error = "table.filter: global filter change was rejected";
+            return false;
+        }
+    } catch (...) {
+        assigning_binding_filter_ = false;
+        throw;
+    }
+    column_filters_ = std::move(columns);
+    binding_filter_columns_shape_ = columns_shape;
+    assigning_binding_filter_ = false;
+    rebuild_index(true, false);
+    notify_binding_filter_observers();
+    return true;
+}
+
+std::uint64_t
+Table::add_binding_filter_observer(std::function<void()> observer) {
+    if (!observer) {
+        throw WidgetError("table.filter: observer callback is empty");
+    }
+    const std::uint64_t id = next_binding_filter_observer_++;
+    binding_filter_observers_.emplace(id, std::move(observer));
+    return id;
+}
+
+bool Table::remove_binding_filter_observer(std::uint64_t id) {
+    return binding_filter_observers_.erase(id) != 0;
+}
+
+void Table::notify_binding_filter_observers() {
+    std::vector<std::uint64_t> ids;
+    ids.reserve(binding_filter_observers_.size());
+    for (const auto& [id, observer] : binding_filter_observers_) {
+        (void)observer;
+        ids.push_back(id);
+    }
+    for (const std::uint64_t id : ids) {
+        const auto observer = binding_filter_observers_.find(id);
+        if (observer != binding_filter_observers_.end()) {
+            observer->second();
+        }
+    }
 }
 
 bool Table::set_sort(std::vector<TableSortDescriptor> sorting, bool announce) {

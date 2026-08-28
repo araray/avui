@@ -64,12 +64,21 @@ void Stack::set_cross_fill(bool fill) {
     }
 }
 
+void Stack::set_tracks(std::vector<layout::Length> tracks) {
+    if (policy_.tracks != tracks) {
+        policy_.tracks = std::move(tracks);
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
 void Stack::set_track(std::size_t child_index, layout::Length track) {
     if (child_index >= policy_.tracks.size()) {
         policy_.tracks.resize(child_index + 1, layout::Length::auto_());
     }
-    policy_.tracks[child_index] = track;
-    mark_invalidated(InvalidationClass::Measure);
+    if (policy_.tracks[child_index] != track) {
+        policy_.tracks[child_index] = track;
+        mark_invalidated(InvalidationClass::Measure);
+    }
 }
 
 Size Stack::on_measure(layout::LayoutContext& ctx, Size available) {
@@ -91,20 +100,38 @@ void Stack::paint_children(Painter& painter) const {
 Dock::Dock(WidgetConfig config)
     : Widget(detail::container_config(std::move(config), "Dock")) {}
 
+void Dock::set_edges(std::vector<layout::DockEdge> edges) {
+    if (policy_.edges != edges) {
+        policy_.edges = std::move(edges);
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void Dock::set_extents(std::vector<layout::Length> extents) {
+    if (policy_.extents != extents) {
+        policy_.extents = std::move(extents);
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
 void Dock::set_edge(std::size_t child_index, layout::DockEdge edge) {
     if (child_index >= policy_.edges.size()) {
         policy_.edges.resize(child_index + 1, layout::DockEdge::Top);
     }
-    policy_.edges[child_index] = edge;
-    mark_invalidated(InvalidationClass::Measure);
+    if (policy_.edges[child_index] != edge) {
+        policy_.edges[child_index] = edge;
+        mark_invalidated(InvalidationClass::Measure);
+    }
 }
 
 void Dock::set_extent(std::size_t child_index, layout::Length extent) {
     if (child_index >= policy_.extents.size()) {
         policy_.extents.resize(child_index + 1, layout::Length::auto_());
     }
-    policy_.extents[child_index] = extent;
-    mark_invalidated(InvalidationClass::Measure);
+    if (policy_.extents[child_index] != extent) {
+        policy_.extents[child_index] = extent;
+        mark_invalidated(InvalidationClass::Measure);
+    }
 }
 
 Size Dock::on_measure(layout::LayoutContext& ctx, Size available) {
@@ -125,6 +152,12 @@ void Dock::paint_children(Painter& painter) const {
 
 Overlay::Overlay(WidgetConfig config)
     : Widget(detail::container_config(std::move(config), "Overlay")) {}
+
+void Overlay::set_placements(
+    std::vector<layout::OverlayLayout::Placement> placements) {
+    policy_.placements = std::move(placements);
+    mark_invalidated(InvalidationClass::Arrange);
+}
 
 void Overlay::set_placement(std::size_t child_index, Point origin, Size size) {
     if (child_index >= policy_.placements.size()) {

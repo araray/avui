@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -133,6 +134,14 @@ class Table final : public DataWidget {
     const std::map<std::string, std::string>& column_filters() const {
         return column_filters_;
     }
+    // Declarative `filter` is a string (global filter) or an object mapping
+    // columns to filters. Assignment replaces the other shape as one
+    // binding-level change.
+    nlohmann::json binding_filter_value() const;
+    bool assign_binding_filter(const nlohmann::json& value,
+                               std::string& error);
+    std::uint64_t add_binding_filter_observer(std::function<void()> observer);
+    bool remove_binding_filter_observer(std::uint64_t id);
     bool set_column_filter(std::string column, std::string pattern);
     void clear_column_filters();
     void set_filter(std::string pattern) { filter_.set(std::move(pattern)); }
@@ -253,6 +262,7 @@ class Table final : public DataWidget {
     void announce_selection();
     void announce_filter();
     void announce_sort();
+    void notify_binding_filter_observers();
     void note_model_change(data::Model& model);
     void register_commands();
     void register_input_handlers();
@@ -266,6 +276,10 @@ class Table final : public DataWidget {
     std::vector<std::size_t> indices_;
     std::vector<TableSortDescriptor> sorting_;
     std::map<std::string, std::string> column_filters_;
+    std::map<std::uint64_t, std::function<void()>> binding_filter_observers_;
+    std::uint64_t next_binding_filter_observer_ = 1;
+    bool assigning_binding_filter_ = false;
+    bool binding_filter_columns_shape_ = false;
     std::vector<TableConditionalStyle> conditional_styles_;
 
     KeyedCursor cursor_;
