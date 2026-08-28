@@ -35,8 +35,9 @@ construction planning and post-build invariant validation (stage 10) are
 complete — the full C++ Table 8.8 pipeline is implemented; Python behavioral
 parity now covers safe source/schema-version, bounded local composition,
 typed interpolation, structural validation, registry/profile validation, and
-closed reference resolution (stages 1–7), backed by shared C++/Python corpora;
-Python stages 8–10 plus the declarative CLI are next — **M4 ACTIVE**).
+closed reference resolution plus generated-catalog semantic linting (stages
+1–8), backed by shared C++/Python corpora; Python stages 9–10 plus the
+declarative CLI are next — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -90,7 +91,7 @@ avui/
 │   ├── include/avui/       # public headers, include root = cpp/include
 │   ├── src/                # mirrors include/
 │   └── tests/              # GoogleTest, ctest-registered
-├── python/                 # Python package; config stages 1–7 implemented
+├── python/                 # Python package; config stages 1–8 implemented
 ├── docs/specs/             # normative spec master set (DO NOT edit casually;
 │                           # changes follow the ADR process in spec §1.2.3)
 ├── docs/decisions/         # ADRs (template: ADR-0000-template.md)
@@ -2178,7 +2179,51 @@ M3e-6 implementation decisions:
   strict/error-leaning severity, provider usage/staleness, overlapping
   hotkeys, command chains/forms, binding cross-field rules, stable table keys,
   inline-secret detection, view/tree invariants, and the inert stages-1–8
-  loader. Preserve the C++ diagnostic order and malformed-node safety.
+  loader. Preserve the C++ diagnostic order and malformed-node safety. This
+  subsequently landed in M4e-4.
+
+### M4e-4 — Python semantic/lint parity (COMPLETE, 848 C++ / 91 Python tests green; M4 ACTIVE)
+
+- `validate_app_semantics()` implements inert Table 8.8 stage 8 from the
+  exact packaged/generated `avui.lints/v1` catalog (AVUI-CFG-006/027/031).
+  Only catalog IDs are suppressible through `settings.lint.disable`; unknown
+  suppressions are stable errors. Catalog `info`/`warning` severities are
+  preserved, and only `error-leaning` entries promote under strict mode.
+  Messages/remediations are materialized from the artifact rather than a
+  validator-local lint string table.
+- Provider semantics distinguish unused declarations from bound providers
+  lacking any provider/binding stale policy. Command and command-stream
+  declarations enforce exactly one shell/non-shell execution form, non-empty
+  argv, bounded parallel overlap, minimum combined-provider inputs, and safe
+  non-shell `cmd` tokenization. The tokenizer recognizes quoting/escaping but
+  rejects every unquoted shell metacharacter and never invokes a shell
+  (AVUI-DAT-012).
+- Binding checks cover duplicate IDs, fallback-policy values,
+  sample-every-N/window parameters, and keyed-model upsert targets. Keymap
+  duplicates are reported only when scopes may overlap; command aliases must
+  transitively reach a typed registered handler and cycles lint each stranded
+  declaration. Table widgets warn on models without stable keys.
+- View roots must choose `children` or `slots`; focusability is derived from
+  the typed widget registry; scroll views accept at most one child. Inline
+  secret linting uses the generated catalog, skips opaque `x-` trees and
+  `${secret:}` references, and honors secret-path propagation from stage 4.
+  Malformed preceding-stage nodes are skipped safely and diagnostics remain
+  bounded. `load_semantically_validated_app()` is the accumulated inert
+  stages-1–8 entry point.
+- `tests/config/conformance/stage_8.json` adds ten shared C++/Python semantic
+  cases covering suppression/strictness, provider use/staleness, execution
+  forms, binding rules, command cycles, view/scroll invariants, inline-secret
+  opacity, unknown lint IDs, and table keys. Thirteen focused Python tests
+  additionally cover severity, exact paths, limits, malformed-node safety,
+  and end-to-end stage ordering.
+- Final gate: warning-free build, 848/848 C++ + 91/91 Python green; all four
+  shared config corpora green in both languages; `ruff`, strict affected-file
+  `mypy`, JSON validation, and `git diff --check` clean.
+- Next: port stage 9 security classification and validation: explicit
+  executable-artifact marking, required/requested capabilities, profile and
+  trust stance decisions, attributable grants, shell gates, source ownership/
+  mode checks, origin-relative declared-path confinement, plugin permissions,
+  one profile override across stages, and the inert stages-1–9 loader.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -2204,8 +2249,9 @@ M3e-6 implementation decisions:
   profile matrix and completes stages 6–7; M4c-1 publishes the lint catalog
   and completes stage 8; M4c-2 completes inert security/capability stage 9;
   M4d-1/2 complete registered widget schemas/defaults and inert construction-
-  plan/post-build stage 10; M4e-1/2/3 complete Python stages 1–7 plus shared
-  diagnostic/composition/resolution corpora. Next: Python stages 8–10, then `avui` CLI
+  plan/post-build stage 10; M4e-1/2/3/4 complete Python stages 1–8 plus shared
+  diagnostic/composition/resolution/semantic corpora. Next: Python stages
+  9–10, then `avui` CLI
   (`validate`/`check` and `config normalize`
   first, then inspect/explain-layout/doctor, run/record/replay), and real
   backends (Python curses; C++ ANSI/VT; Windows tiered).

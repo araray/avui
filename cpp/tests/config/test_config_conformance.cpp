@@ -225,5 +225,34 @@ TEST(ConfigConformance, SharedStagesSixAndSevenRegistryReferenceBehavior) {
     }
 }
 
+TEST(ConfigConformance, SharedStageEightSemanticBehavior) {
+    const nlohmann::json corpus = read_corpus("stage_8.json");
+    ASSERT_EQ(corpus.at("schema"), "avui.config-conformance/v1");
+
+    for (const auto& test_case : corpus.at("cases")) {
+        SCOPED_TRACE(test_case.at("name").get<std::string>());
+        SourceResult parsed =
+            parse_app_source(test_case.at("source").get<std::string>(),
+                             test_case.at("name").get<std::string>() +
+                                 ".yaml");
+        ASSERT_TRUE(parsed.document.has_value());
+        SemanticValidationOptions options;
+        options.strict = test_case.value("strict", false);
+        options.max_diagnostics =
+            test_case.value("max_diagnostics", 256u);
+        const SourceResult result = validate_app_semantics(
+            std::move(*parsed.document), options);
+        std::vector<std::string> actual;
+        for (const Diagnostic& diagnostic : result.diagnostics) {
+            actual.push_back(diagnostic.code);
+        }
+        std::vector<std::string> expected =
+            test_case.at("codes").get<std::vector<std::string>>();
+        std::sort(actual.begin(), actual.end());
+        std::sort(expected.begin(), expected.end());
+        EXPECT_EQ(actual, expected);
+    }
+}
+
 } // namespace
 } // namespace avui::config::test

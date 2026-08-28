@@ -1,0 +1,69 @@
+{
+  "schema": "avui.config-conformance/v1",
+  "stage": "8",
+  "cases": [
+    {
+      "name": "suppression-and-focus-lint",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nsettings: {lint: {disable: [AVL-PROVIDER-UNUSED]}}\nproviders: {unused: {type: static, value: 1}}\nviews: {main: {children: [{type: label, id: status}]}}\n",
+      "codes": ["AVL-FOCUS-NONE"]
+    },
+    {
+      "name": "strict-promotes-error-leaning-lint",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews: {main: {children: [{type: label, id: status}]}}\n",
+      "strict": true,
+      "codes": ["AVL-FOCUS-NONE"]
+    },
+    {
+      "name": "provider-usage-and-stale-policy",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nproviders:\n  used: {type: static, value: 1}\n  unused: {type: static, value: 2}\nmodels: {state: {type: scalar}}\nbindings: [{id: feed, source: \"provider:used\", target: \"model:state\"}]\n",
+      "codes": ["AVL-PROVIDER-UNUSED", "AVL-PROVIDER-NO-STALE-POLICY"]
+    },
+    {
+      "name": "command-forms-and-bounds",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nsettings: {lint: {disable: [AVL-PROVIDER-UNUSED]}}\nproviders:\n  missing: {type: command}\n  ambiguous: {type: command, argv: [/bin/true], cmd: /bin/true}\n  shell-mix: {type: command, shell: true, argv: [/bin/true], cmd: /bin/true}\n  unbounded: {type: command, argv: [/bin/true], overlap: parallel}\n  bad-tokenization: {type: command, cmd: \"echo value > output\"}\n",
+      "codes": [
+        "AVC-SEMANTIC-EXECUTION",
+        "AVC-SEMANTIC-EXECUTION",
+        "AVC-SEMANTIC-EXECUTION",
+        "AVC-SEMANTIC-EXECUTION",
+        "AVC-SEMANTIC-EXECUTION",
+        "AVL-COMMAND-SHELL"
+      ]
+    },
+    {
+      "name": "binding-cross-field-rules",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nproviders: {source: {type: static, value: [], stale_after: 5}}\nmodels: {rows: {type: table}}\nbindings:\n  - {id: duplicate, source: \"provider:source\", target: \"model:rows\", on_null: fallback}\n  - {id: duplicate, source: \"provider:source\", target: \"model:rows\", merge: upsert, update: {mode: sample-every-N}}\n",
+      "codes": [
+        "AVC-SEMANTIC-DUPLICATE",
+        "AVC-SEMANTIC-BINDING",
+        "AVC-SEMANTIC-BINDING",
+        "AVC-SEMANTIC-BINDING"
+      ]
+    },
+    {
+      "name": "command-handler-cycles",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\ncommands:\n  good: {command: \"command:table.sort\"}\n  alias: {command: \"command:good\"}\n  cycle-a: {command: \"command:cycle-b\"}\n  cycle-b: {command: \"command:cycle-a\"}\n",
+      "codes": ["AVL-COMMAND-NO-HANDLER", "AVL-COMMAND-NO-HANDLER"]
+    },
+    {
+      "name": "view-and-scroll-tree-invariants",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews:\n  main:\n    children: [{type: button, id: action}]\n    slots:\n      body:\n        type: scroll-view\n        id: scroller\n        children:\n          - {type: button, id: one}\n          - {type: button, id: two}\n",
+      "codes": ["AVC-SEMANTIC-TREE", "AVC-SEMANTIC-TREE"]
+    },
+    {
+      "name": "inline-secret-and-extension-opacity",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nsettings: {lint: {disable: [AVL-PROVIDER-UNUSED]}}\nproviders:\n  source:\n    type: static\n    value: 1\n    env: {API_TOKEN: inline-value, PASSWORD: \"${secret:vault/password}\"}\nx-vendor: {access_token: intentionally-opaque}\n",
+      "codes": ["AVL-SECRET-INLINE"]
+    },
+    {
+      "name": "unknown-lint-suppression",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nsettings: {lint: {disable: [AVL-NOT-REAL]}}\n",
+      "codes": ["AVC-SEMANTIC-LINT"]
+    },
+    {
+      "name": "table-model-requires-stable-key",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: dashboard}\nmodels: {rows: {type: table}}\nviews: {main: {children: [{type: table, id: grid, model: \"model:rows\"}]}}\n",
+      "codes": ["AVL-TABLE-NO-KEY"]
+    }
+  ]
+}

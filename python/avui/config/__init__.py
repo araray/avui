@@ -21,10 +21,13 @@ from .structure import (
 from .validation import (
     DeclarativeCatalog,
     RegistryValidationOptions,
+    SemanticValidationOptions,
     core_declarative_catalog,
     load_resolved_app,
+    load_semantically_validated_app,
     validate_app_references,
     validate_app_registry,
+    validate_app_semantics,
 )
 
 __all__ = [
@@ -38,16 +41,19 @@ __all__ = [
     "SourceLocation",
     "SourceResult",
     "RegistryValidationOptions",
+    "SemanticValidationOptions",
     "StructuralValidationOptions",
     "load_app_source",
     "load_composed_app",
     "load_resolved_app",
+    "load_semantically_validated_app",
     "load_structurally_validated_app",
     "parse_app_source",
     "interpolate_app",
     "validate_app_structure",
     "validate_app_references",
     "validate_app_registry",
+    "validate_app_semantics",
     "validate_schema_fragment",
     "core_declarative_catalog",
 ]

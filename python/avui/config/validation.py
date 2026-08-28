@@ -8,7 +8,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Iterable, Iterator, Mapping
 
-from avui.config_schema import app_schema, profile_matrix
+from avui.config_schema import app_schema, lint_catalog, profile_matrix
 from avui.registry import (
     builtin_command_registrations,
     builtin_transform_registrations,
@@ -40,6 +40,11 @@ _REFERENCE_DANGLING = "AVC-REFERENCE-DANGLING"
 _REFERENCE_DUPLICATE = "AVC-REFERENCE-DUPLICATE"
 _REFERENCE_CHILDREN = "AVC-REFERENCE-CHILDREN"
 _REFERENCE_SLOT = "AVC-REFERENCE-SLOT"
+_SEMANTIC_DUPLICATE = "AVC-SEMANTIC-DUPLICATE"
+_SEMANTIC_EXECUTION = "AVC-SEMANTIC-EXECUTION"
+_SEMANTIC_BINDING = "AVC-SEMANTIC-BINDING"
+_SEMANTIC_LINT = "AVC-SEMANTIC-LINT"
+_SEMANTIC_TREE = "AVC-SEMANTIC-TREE"
 _DIAGNOSTIC_LIMIT = "AVC-DIAGNOSTIC-LIMIT"
 
 
@@ -136,12 +141,13 @@ class _DiagnosticSink:
         message: str,
         object_path: str,
         suggestion: str | None = None,
+        severity: Severity = Severity.ERROR,
     ) -> None:
         if len(self.diagnostics) < self.maximum:
             self.diagnostics.append(
                 Diagnostic(
                     code,
-                    Severity.ERROR,
+                    severity,
                     message,
                     self.document.location_for(object_path),
                     object_path,
@@ -651,6 +657,553 @@ def validate_app_references(
     return SourceResult(document, sink.diagnostics)
 
 
+@dataclass(frozen=True, slots=True)
+class SemanticValidationOptions:
+    catalog: DeclarativeCatalog = field(default_factory=core_declarative_catalog)
+    strict: bool = False
+    max_diagnostics: int = 256
+
+
+def _lint_suppressions(document: Any) -> frozenset[str]:
+    root = _mapping(document)
+    settings = _mapping(root.get("settings")) if root is not None else None
+    lint = _mapping(settings.get("lint")) if settings is not None else None
+    disabled = lint.get("disable") if lint is not None else None
+    return (
+        frozenset(item for item in disabled if isinstance(item, str))
+        if isinstance(disabled, list)
+        else frozenset()
+    )
+
+
+@lru_cache(maxsize=1)
+def _lint_definitions() -> Mapping[str, Mapping[str, Any]]:
+    definitions: dict[str, Mapping[str, Any]] = {}
+    entries = lint_catalog().get("lints", [])
+    if isinstance(entries, list):
+        for entry in entries:
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+                definitions[entry["id"]] = entry
+    return MappingProxyType(definitions)
+
+
+def _emit_lint(
+    sink: _DiagnosticSink,
+    suppressed: frozenset[str],
+    strict: bool,
+    lint_id: str,
+    object_path: str,
+    replacements: Mapping[str, str],
+) -> None:
+    if lint_id in suppressed:
+        return
+    definition = _lint_definitions().get(lint_id)
+    if definition is None:
+        return
+    message = definition.get("message")
+    remediation = definition.get("remediation")
+    declared_severity = definition.get("severity")
+    if not isinstance(message, str) or not isinstance(remediation, str):
+        return
+    for name, value in replacements.items():
+        message = message.replace(f"{{{name}}}", value)
+    severity = Severity.WARNING
+    if declared_severity == "info":
+        severity = Severity.INFO
+    elif declared_severity == "error-leaning" and strict:
+        severity = Severity.ERROR
+    sink.add(lint_id, message, object_path, remediation, severity)
+
+
+def _string_value(value: dict[str, Any] | None, key: str, fallback: str = "") -> str:
+    candidate = value.get(key) if value is not None else None
+    return candidate if isinstance(candidate, str) else fallback
+
+
+def _bool_value(value: dict[str, Any] | None, key: str, fallback: bool = False) -> bool:
+    candidate = value.get(key) if value is not None else None
+    return candidate if isinstance(candidate, bool) else fallback
+
+
+def _reference_symbol(value: Any, prefix: str, symbols: frozenset[str]) -> str | None:
+    marker = f"{prefix}:"
+    if not isinstance(value, str) or not value.startswith(marker):
+        return None
+    return _resolved_symbol(value[len(marker) :], symbols)
+
+
+def _command_tokens_valid(command: str) -> tuple[bool, int, str]:
+    """Validate C++ shlex_split's closed no-shell command-string surface."""
+
+    position = 0
+    while position < len(command):
+        char = command[position]
+        if char in " \t\n\r":
+            position += 1
+            continue
+        if char == "\\":
+            if position + 1 >= len(command):
+                return False, position, "trailing backslash"
+            position += 2
+            continue
+        if char == "'":
+            close = command.find("'", position + 1)
+            if close < 0:
+                return False, position, "unterminated single quote"
+            position = close + 1
+            continue
+        if char == '"':
+            start = position
+            position += 1
+            closed = False
+            while position < len(command):
+                nested = command[position]
+                if nested == '"':
+                    position += 1
+                    closed = True
+                    break
+                if (
+                    nested == "\\"
+                    and position + 1 < len(command)
+                    and command[position + 1] in '$`"\\\n'
+                ):
+                    position += 2
+                else:
+                    position += 1
+            if not closed:
+                return False, start, "unterminated double quote"
+            continue
+        if char in "|&;<>()$`":
+            return (
+                False,
+                position,
+                f"shell metacharacter '{char}' is a syntax error in a cmd "
+                "string (AVUI-DAT-012: no shell is ever invoked)",
+            )
+        position += 1
+    return True, 0, ""
+
+
+def _overlapping_keymap_scope(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    left_when = _string_value(left, "when")
+    right_when = _string_value(right, "when")
+    if not left_when or not right_when or left_when == right_when:
+        return True
+    dimensions = {
+        "state:available": "availability",
+        "state:unavailable": "availability",
+        "state:enabled": "enablement",
+        "state:disabled": "enablement",
+        "state:visible": "visibility",
+        "state:hidden": "visibility",
+        "state:collapsed": "visibility",
+    }
+    left_dimension = dimensions.get(left_when, "")
+    right_dimension = dimensions.get(right_when, "")
+    return not left_dimension or left_dimension != right_dimension
+
+
+def _tree_has_focusable(value: Any, catalog: DeclarativeCatalog) -> bool:
+    return any(
+        isinstance(widget.get("type"), str)
+        and widget["type"] in catalog.focusable_widget_types
+        for widget, _ in _walk_widget(value, "")
+    )
+
+
+def _command_has_handler(
+    name: str,
+    commands: dict[str, Any] | None,
+    catalog: DeclarativeCatalog,
+    visiting: set[str],
+) -> bool:
+    if name in catalog.command_names:
+        return True
+    if commands is None or name not in commands or name in visiting:
+        return False
+    command = _mapping(commands[name])
+    if command is None:
+        return False
+    visiting.add(name)
+    names = frozenset(commands) | catalog.command_names
+    target = _reference_symbol(command.get("command"), "command", names)
+    result = target is not None and _command_has_handler(
+        target, commands, catalog, visiting
+    )
+    visiting.remove(name)
+    return result
+
+
+def _looks_sensitive_key(key: str) -> bool:
+    lowered = key.lower()
+    return any(
+        marker in lowered
+        for marker in (
+            "password",
+            "passwd",
+            "token",
+            "secret",
+            "credential",
+            "api_key",
+            "api-key",
+            "authorization",
+        )
+    )
+
+
+def _lint_inline_secrets(
+    value: Any,
+    object_path: str,
+    document: SourceDocument,
+    sink: _DiagnosticSink,
+    suppressed: frozenset[str],
+    strict: bool,
+) -> None:
+    if isinstance(value, list):
+        for index, child in enumerate(value):
+            _lint_inline_secrets(
+                child,
+                index_path(object_path, index),
+                document,
+                sink,
+                suppressed,
+                strict,
+            )
+        return
+    if not isinstance(value, dict):
+        return
+    for key in sorted(value):
+        if key.startswith("x-"):
+            continue
+        member_path = child_path(object_path, key)
+        child = value[key]
+        if (
+            _looks_sensitive_key(key)
+            and isinstance(child, str)
+            and member_path not in document.secret_paths
+            and child
+            and not child.startswith("${secret:")
+        ):
+            _emit_lint(
+                sink,
+                suppressed,
+                strict,
+                "AVL-SECRET-INLINE",
+                member_path,
+                {"path": member_path},
+            )
+        _lint_inline_secrets(child, member_path, document, sink, suppressed, strict)
+
+
+def validate_app_semantics(
+    document: SourceDocument,
+    options: SemanticValidationOptions | None = None,
+) -> SourceResult:
+    """Apply generated lints and cross-node invariants without execution."""
+
+    settings = options or SemanticValidationOptions()
+    sink = _DiagnosticSink(document, settings.max_diagnostics)
+    suppressed = _lint_suppressions(document.value)
+    for lint_id in sorted(suppressed):
+        if lint_id not in _lint_definitions():
+            sink.add(
+                _SEMANTIC_LINT,
+                f"lint suppression '{lint_id}' is not present in avui.lints/v1",
+                "/settings/lint/disable",
+            )
+    provider_names = _declaration_names(document.value, "providers")
+    model_names = _declaration_names(document.value, "models")
+    provider_bindings: dict[str, list[int]] = {}
+    used_providers: set[str] = set()
+    root = _mapping(document.value)
+    providers = _mapping(root.get("providers")) if root is not None else None
+
+    if providers is not None:
+        for provider_name in sorted(providers):
+            provider = _mapping(providers[provider_name])
+            if provider is None:
+                continue
+            object_path = child_path("/providers", provider_name)
+            type_name = _string_value(provider, "type")
+            if type_name in {"command", "command-stream"}:
+                shell = _bool_value(provider, "shell")
+                has_argv = "argv" in provider
+                has_cmd = "cmd" in provider
+                has_command = "command" in provider
+                forms = sum((has_argv, has_cmd, has_command))
+                valid_form = (
+                    not has_argv and forms == 1 and (has_cmd or has_command)
+                    if shell
+                    else not has_command and forms == 1 and (has_argv or has_cmd)
+                )
+                if not valid_form or (
+                    has_argv
+                    and isinstance(provider.get("argv"), list)
+                    and not provider["argv"]
+                ):
+                    sink.add(
+                        _SEMANTIC_EXECUTION,
+                        "shell command provider requires exactly one cmd/command "
+                        "string and no argv"
+                        if shell
+                        else "command provider requires exactly one non-empty argv "
+                        "or cmd form",
+                        object_path,
+                    )
+                cmd = provider.get("cmd")
+                if not shell and isinstance(cmd, str):
+                    valid, position, message = _command_tokens_valid(cmd)
+                    if not valid:
+                        sink.add(
+                            _SEMANTIC_EXECUTION,
+                            f"cmd tokenization failed at byte {position}: {message}",
+                            child_path(object_path, "cmd"),
+                        )
+                if shell:
+                    _emit_lint(
+                        sink,
+                        suppressed,
+                        settings.strict,
+                        "AVL-COMMAND-SHELL",
+                        child_path(object_path, "shell"),
+                        {"name": provider_name},
+                    )
+            if _string_value(provider, "overlap") == "parallel" and (
+                "max_parallel" not in provider
+            ):
+                sink.add(
+                    _SEMANTIC_EXECUTION,
+                    "overlap: parallel requires max_parallel",
+                    object_path,
+                    "add a positive max_parallel bound",
+                )
+            if type_name == "combined":
+                sources = provider.get("sources")
+                if not isinstance(sources, list) or len(sources) < 2:
+                    sink.add(
+                        _SEMANTIC_EXECUTION,
+                        "combined provider requires at least two sources",
+                        child_path(object_path, "sources"),
+                    )
+                else:
+                    for source in sources:
+                        symbol = _reference_symbol(source, "provider", provider_names)
+                        if symbol is not None:
+                            used_providers.add(symbol)
+
+    bindings = root.get("bindings") if root is not None else None
+    models = _mapping(root.get("models")) if root is not None else None
+    binding_ids: set[str] = set()
+    if isinstance(bindings, list):
+        for index, binding_value in enumerate(bindings):
+            binding = _mapping(binding_value)
+            if binding is None:
+                continue
+            object_path = index_path("/bindings", index)
+            binding_id = binding.get("id")
+            if isinstance(binding_id, str):
+                if binding_id in binding_ids:
+                    sink.add(
+                        _SEMANTIC_DUPLICATE,
+                        f"duplicate binding id '{binding_id}'",
+                        child_path(object_path, "id"),
+                    )
+                binding_ids.add(binding_id)
+            symbol = _reference_symbol(
+                binding.get("source"), "provider", provider_names
+            )
+            if symbol is not None:
+                used_providers.add(symbol)
+                provider_bindings.setdefault(symbol, []).append(index)
+            on_null = _string_value(binding, "on_null", "skip")
+            on_error = _string_value(binding, "on_error", "keep-last-good")
+            if (
+                on_null == "fallback" or on_error == "assign-fallback"
+            ) and "fallback" not in binding:
+                sink.add(
+                    _SEMANTIC_BINDING,
+                    "fallback policy requires a fallback value",
+                    object_path,
+                    "add fallback or choose a different policy",
+                )
+            update = _mapping(binding.get("update"))
+            if update is not None:
+                mode = _string_value(update, "mode")
+                if mode == "sample-every-N" and "n" not in update:
+                    sink.add(
+                        _SEMANTIC_BINDING,
+                        "sample-every-N update mode requires n",
+                        child_path(object_path, "update"),
+                    )
+                if mode == "window" and "window" not in update:
+                    sink.add(
+                        _SEMANTIC_BINDING,
+                        "window update mode requires window",
+                        child_path(object_path, "update"),
+                    )
+            if _string_value(binding, "merge", "replace") == "upsert":
+                target = _reference_symbol(binding.get("target"), "model", model_names)
+                model = (
+                    _mapping(models.get(target))
+                    if models is not None and target is not None
+                    else None
+                )
+                key = model.get("key") if model is not None else None
+                if not isinstance(key, str) or not key:
+                    sink.add(
+                        _SEMANTIC_BINDING,
+                        "upsert binding target requires a model with a declared key",
+                        child_path(object_path, "merge"),
+                    )
+
+    if providers is not None:
+        for provider_name in sorted(providers):
+            provider = _mapping(providers[provider_name])
+            object_path = child_path("/providers", provider_name)
+            if provider_name not in used_providers:
+                _emit_lint(
+                    sink,
+                    suppressed,
+                    settings.strict,
+                    "AVL-PROVIDER-UNUSED",
+                    object_path,
+                    {"name": provider_name},
+                )
+                continue
+            binding_has_stale = any(
+                isinstance(bindings, list)
+                and isinstance(bindings[index], dict)
+                and "stale_after" in bindings[index]
+                for index in provider_bindings.get(provider_name, [])
+            )
+            if (
+                provider is not None
+                and "stale_after" not in provider
+                and not binding_has_stale
+            ):
+                _emit_lint(
+                    sink,
+                    suppressed,
+                    settings.strict,
+                    "AVL-PROVIDER-NO-STALE-POLICY",
+                    object_path,
+                    {"name": provider_name},
+                )
+
+    keymaps = root.get("keymaps") if root is not None else None
+    if isinstance(keymaps, list):
+        for right_index, right_value in enumerate(keymaps):
+            right = _mapping(right_value)
+            if right is None:
+                continue
+            chord = right.get("key")
+            if not isinstance(chord, str):
+                continue
+            for left_value in keymaps[:right_index]:
+                left = _mapping(left_value)
+                if (
+                    left is None
+                    or _string_value(left, "key") != chord
+                    or not _overlapping_keymap_scope(left, right)
+                ):
+                    continue
+                _emit_lint(
+                    sink,
+                    suppressed,
+                    settings.strict,
+                    "AVL-HOTKEY-DUPLICATE",
+                    child_path(index_path("/keymaps", right_index), "key"),
+                    {
+                        "chord": chord,
+                        "a": _string_value(left, "command"),
+                        "b": _string_value(right, "command"),
+                    },
+                )
+                break
+
+    commands = _mapping(root.get("commands")) if root is not None else None
+    if commands is not None:
+        for command_name in sorted(commands):
+            if not _command_has_handler(
+                command_name, commands, settings.catalog, set()
+            ):
+                _emit_lint(
+                    sink,
+                    suppressed,
+                    settings.strict,
+                    "AVL-COMMAND-NO-HANDLER",
+                    child_path("/commands", command_name),
+                    {"name": command_name},
+                )
+
+    views = _mapping(root.get("views")) if root is not None else None
+    if views is not None:
+        for view_name in sorted(views):
+            view = _mapping(views[view_name])
+            if view is None:
+                continue
+            object_path = child_path("/views", view_name)
+            if "children" in view and "slots" in view:
+                sink.add(
+                    _SEMANTIC_TREE,
+                    "view must compose its root by children or slots, not both",
+                    object_path,
+                )
+            focusable = "focus" in view
+            children = view.get("children")
+            if isinstance(children, list):
+                focusable = focusable or any(
+                    _tree_has_focusable(child, settings.catalog) for child in children
+                )
+            slots = view.get("slots")
+            if isinstance(slots, dict):
+                focusable = focusable or any(
+                    _tree_has_focusable(slots[name], settings.catalog)
+                    for name in sorted(slots)
+                )
+            if not focusable:
+                _emit_lint(
+                    sink,
+                    suppressed,
+                    settings.strict,
+                    "AVL-FOCUS-NONE",
+                    object_path,
+                    {"view": view_name},
+                )
+
+    if models is not None:
+        for widget, object_path in _widgets(document.value):
+            if _string_value(widget, "type") != "table" or "model" not in widget:
+                continue
+            symbol = _reference_symbol(widget["model"], "model", model_names)
+            model = _mapping(models.get(symbol)) if symbol is not None else None
+            if model is not None and "key" not in model:
+                _emit_lint(
+                    sink,
+                    suppressed,
+                    settings.strict,
+                    "AVL-TABLE-NO-KEY",
+                    child_path(object_path, "model"),
+                    {"id": _string_value(widget, "id")},
+                )
+
+    for widget, object_path in _widgets(document.value):
+        if _string_value(widget, "type") != "scroll-view":
+            continue
+        children = widget.get("children")
+        if isinstance(children, list) and len(children) > 1:
+            sink.add(
+                _SEMANTIC_TREE,
+                "scroll-view accepts at most one child",
+                child_path(object_path, "children"),
+            )
+
+    _lint_inline_secrets(
+        document.value, "", document, sink, suppressed, settings.strict
+    )
+    return SourceResult(document, sink.diagnostics)
+
+
 def load_resolved_app(
     root_path: str | Path,
     composition_options: CompositionOptions | None = None,
@@ -671,4 +1224,24 @@ def load_resolved_app(
     references = validate_app_references(result.document, registry_options)
     result.document = references.document
     result.diagnostics.extend(references.diagnostics)
+    return result
+
+
+def load_semantically_validated_app(
+    root_path: str | Path,
+    composition_options: CompositionOptions | None = None,
+    structural_options: StructuralValidationOptions = StructuralValidationOptions(),
+    registry_options: RegistryValidationOptions | None = None,
+    semantic_options: SemanticValidationOptions | None = None,
+) -> SourceResult:
+    """Run inert stages 1-8 and accumulate diagnostics in stage order."""
+
+    result = load_resolved_app(
+        root_path, composition_options, structural_options, registry_options
+    )
+    if result.document is None:
+        return result
+    semantic = validate_app_semantics(result.document, semantic_options)
+    result.document = semantic.document
+    result.diagnostics.extend(semantic.diagnostics)
     return result
