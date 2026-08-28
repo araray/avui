@@ -2673,6 +2673,28 @@ M3e-6 implementation decisions:
   declarative `run` surface construct this session, and implement the required
   Windows backend tiers on a Windows-qualified build path.
 
+### M4h-1 — Typed declarative property assignment (COMPLETE, 900 C++ / 164 Python tests green; M4 ACTIVE)
+
+- `PropertyCoordinator` now owns a deterministic, lifetime-safe registry of a
+  widget's reactive properties. Declarative construction can look properties
+  up by name, enumerate them for diagnostics/inspection, and capture the
+  current config-eligible values without knowing concrete widget types.
+- JSON values cross the type-erased boundary through `assign_config`, then use
+  the existing typed property's normalization, validation, equality,
+  observer, transaction, and invalidation path. Unknown properties,
+  non-configurable properties, JSON type errors, and property-level validation
+  failures are rejected without changing the previous value; duplicate live
+  property names are rejected at construction.
+- Two tests pin typed/validated assignment and inspection plus coordinator
+  registration across property lifetime. Final gate: 900/900 C++ + 164/164
+  Python green; warning-enabled build, core terminal-dependency scan, and
+  `git diff --check` are clean.
+- Next: consume this seam while turning a fully validated `ConstructionPlan`
+  into owned, configured widget forests. Construction must explicitly apply
+  common fields and container/model-specific state or reject it with a typed
+  error; it must never silently render widget defaults in place of validated
+  configuration.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2708,7 +2730,8 @@ M3e-6 implementation decisions:
   input/enhancement, EOF lifecycle, and resize-settle behavior; M4g-4 completes
   bounded startup probes/cache and real PTY/VT-parser conformance; M4g-5
   completes the backend-neutral single-writer runtime session and real PTY
-  runner path. Next: declarative `run` construction plus C++ Windows tiering;
+  runner path; M4h-1 adds the typed declarative property-assignment seam.
+  Next: declarative widget-forest/`run` construction plus C++ Windows tiering;
   explain-layout/doctor/record/replay and migrate/reload also await their
   missing owning specs
   (Python curses remains required for the Python core path).

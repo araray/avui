@@ -254,5 +254,50 @@ TEST_F(PropertyFixture, HostlessPropertyStillValidates) {
     EXPECT_FALSE(p.set(1));
 }
 
+TEST_F(PropertyFixture, DeclarativeAssignmentIsTypedValidatedAndInspectable) {
+    PropertyDeclaration<std::int64_t> count_decl;
+    count_decl.initial = 2;
+    count_decl.config_eligible = true;
+    count_decl.normalize = [](std::int64_t value) {
+        if (value < 0 || value > 10) {
+            throw PropertyError("count outside [0, 10]");
+        }
+        return value;
+    };
+    Property<std::int64_t> count(&host, "count", std::move(count_decl));
+    PropertyDeclaration<std::string> text_decl;
+    text_decl.initial = "default";
+    text_decl.config_eligible = true;
+    Property<std::string> text(&host, "text", std::move(text_decl));
+    Property<int> internal(&host, "internal");
+
+    EXPECT_EQ(host.property_names(),
+              (std::vector<std::string>{"count", "internal", "text"}));
+    EXPECT_EQ(host.find("count"), &count);
+    EXPECT_TRUE(host.assign_config("count", 7));
+    EXPECT_TRUE(host.assign_config("text", "configured"));
+    EXPECT_EQ(count.get(), 7);
+    EXPECT_EQ(text.get(), "configured");
+    EXPECT_EQ(host.config_values(),
+              nlohmann::json({{"count", 7}, {"text", "configured"}}));
+
+    EXPECT_THROW(host.assign_config("count", "seven"), PropertyError);
+    EXPECT_THROW(host.assign_config("count", 11), PropertyError);
+    EXPECT_THROW(host.assign_config("internal", 1), PropertyError);
+    EXPECT_THROW(host.assign_config("missing", 1), PropertyError);
+    EXPECT_EQ(count.get(), 7);
+}
+
+TEST_F(PropertyFixture, PropertyLifetimeMaintainsCoordinatorRegistry) {
+    EXPECT_TRUE(host.property_names().empty());
+    {
+        Property<int> first(&host, "value");
+        EXPECT_EQ(host.find("value"), &first);
+        EXPECT_THROW((Property<int>{&host, "value"}), PropertyError);
+    }
+    EXPECT_EQ(host.find("value"), nullptr);
+    EXPECT_TRUE(host.property_names().empty());
+}
+
 } // namespace
 } // namespace avui::widget::test

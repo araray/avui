@@ -26,11 +26,15 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 namespace avui {
 
@@ -122,7 +126,19 @@ class PropertyCoordinator {
         }
     }
 
+    // Type-erased declarative construction seam. Properties register for the
+    // duration of their lifetime; only config_eligible declarations accept
+    // JSON assignment (AVUI-CFG-028 stage-10 plan -> live construction).
+    PropertyBase* find(std::string_view name) const;
+    bool assign_config(std::string_view name, const nlohmann::json& value);
+    nlohmann::json config_values() const;
+    std::vector<std::string> property_names() const;
+
   private:
+    friend class PropertyBase;
+    void register_property(PropertyBase& property);
+    void unregister_property(PropertyBase& property) noexcept;
+
     std::function<void(InvalidationClass, const PropertyBase&)> invalidation_sink_;
     std::function<void(std::string)> diagnostic_sink_;
     std::size_t tx_depth_ = 0;
@@ -131,6 +147,7 @@ class PropertyCoordinator {
     std::uint64_t cycle_rejections_ = 0;
     std::uint64_t depth_rejections_ = 0;
     std::uint64_t tx_committed_ = 0;
+    std::map<std::string, PropertyBase*> properties_;
 };
 
 // Type-erased base: identity, name, invalidation class, and the transaction
@@ -139,19 +156,25 @@ class PropertyBase {
   public:
     PropertyBase(const PropertyBase&) = delete;
     PropertyBase& operator=(const PropertyBase&) = delete;
-    virtual ~PropertyBase() = default;
+    virtual ~PropertyBase();
 
     const std::string& name() const noexcept { return name_; }
     InvalidationClass invalidation() const noexcept { return invalidation_; }
     bool serializable() const noexcept { return serializable_; }
     bool config_eligible() const noexcept { return config_eligible_; }
+    virtual bool assign_config(const nlohmann::json& value) = 0;
+    virtual nlohmann::json value_json() const = 0;
 
   protected:
     PropertyBase(PropertyCoordinator* host, std::string name,
                  InvalidationClass invalidation, bool serializable,
                  bool config_eligible)
         : host_(host), name_(std::move(name)), invalidation_(invalidation),
-          serializable_(serializable), config_eligible_(config_eligible) {}
+          serializable_(serializable), config_eligible_(config_eligible) {
+        if (host_ != nullptr) {
+            host_->register_property(*this);
+        }
+    }
 
     // Transaction plumbing (PropertyCoordinator is the only caller).
     virtual void capture_pre_tx() = 0;   // snapshot the pre-transaction value
@@ -176,6 +199,69 @@ class PropertyBase {
     bool serializable_;
     bool config_eligible_;
 };
+
+inline PropertyBase::~PropertyBase() {
+    if (host_ != nullptr) {
+        host_->unregister_property(*this);
+    }
+}
+
+inline void PropertyCoordinator::register_property(PropertyBase& property) {
+    const auto inserted =
+        properties_.emplace(property.name(), &property).second;
+    if (!inserted) {
+        throw PropertyError("property.duplicate: property '" +
+                            property.name() + "' is already registered");
+    }
+}
+
+inline void
+PropertyCoordinator::unregister_property(PropertyBase& property) noexcept {
+    const auto found = properties_.find(property.name());
+    if (found != properties_.end() && found->second == &property) {
+        properties_.erase(found);
+    }
+}
+
+inline PropertyBase* PropertyCoordinator::find(std::string_view name) const {
+    const auto found = properties_.find(std::string(name));
+    return found == properties_.end() ? nullptr : found->second;
+}
+
+inline bool PropertyCoordinator::assign_config(
+    std::string_view name, const nlohmann::json& value) {
+    PropertyBase* property = find(name);
+    if (property == nullptr) {
+        throw PropertyError("property.config: unknown property '" +
+                            std::string(name) + "'");
+    }
+    if (!property->config_eligible()) {
+        throw PropertyError("property.config: property '" +
+                            std::string(name) +
+                            "' is not declaratively configurable");
+    }
+    return property->assign_config(value);
+}
+
+inline nlohmann::json PropertyCoordinator::config_values() const {
+    nlohmann::json values = nlohmann::json::object();
+    for (const auto& [name, property] : properties_) {
+        if (property->config_eligible()) {
+            values[name] = property->value_json();
+        }
+    }
+    return values;
+}
+
+inline std::vector<std::string> PropertyCoordinator::property_names() const {
+    std::vector<std::string> names;
+    names.reserve(properties_.size());
+    for (const auto& [name, property] : properties_) {
+        (void)property;
+        names.push_back(name);
+    }
+    return names;
+}
 
 inline void PropertyCoordinator::commit_transaction() {
     if (tx_depth_ == 0) {
@@ -258,6 +344,21 @@ class Property final : public PropertyBase {
           value_(std::move(decl.initial)) {}
 
     const T& get() const noexcept { return value_; }
+
+    bool assign_config(const nlohmann::json& value) override {
+        if (!config_eligible()) {
+            throw PropertyError("property.config: property '" + name() +
+                                "' is not declaratively configurable");
+        }
+        try {
+            return set(value.template get<T>());
+        } catch (const nlohmann::json::exception& error) {
+            throw PropertyError("property.config: invalid value for '" +
+                                name() + "': " + error.what());
+        }
+    }
+
+    nlohmann::json value_json() const override { return value_; }
 
     // Assign through validation/normalization and change detection. Returns
     // false when the normalized value equals the current one (no observer
