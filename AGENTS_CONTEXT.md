@@ -15,8 +15,8 @@ registry done; M3e-1 integrated Label, real container widgets, content clip
 chains, and virtualization primitives; M3e-2 Button + ProgressBar complete;
 M3e-3 TextInput + focused cursor/privacy complete; M3e-4a TextArea/TextView
 bounded text-buffer and wrap-cache substrate complete; M3e-4b TextView complete
-and M3e-4c stable multiline edit substrate complete — **M3e remains active
-with three baseline widget types left**).
+and M3e-4c stable multiline edit substrate complete; M3e-4d TextArea complete
+— **M3e remains active with two baseline widget types left**).
 
 ## 1. What AVUI is
 
@@ -1477,6 +1477,51 @@ M3e-4a implementation decisions:
   insert/erase event order and IDs, and hostile/overlong paste under retention.
   Default build: 713/713 C++ + 1/1 Python green.
 
+### M3e-4d — TextArea (COMPLETE, 723/723 tests green)
+
+- `widgets/text_area.{hpp,cpp}` is the complete editable half of
+  AVUI-WID-015. It is deliberately a plain `Widget`, not a `DataWidget`, and
+  owns the EDITING/selecting interaction projections, injected bounded buffer,
+  reactive wrap/align/line-number/selectable properties, stable scroll-anchor
+  persistence declaration, `textbox` multiline accessibility semantics, and
+  one focused descendant cursor request.
+- Insert, Enter, multiline paste, backward/forward delete (including line
+  joins), cut/copy, select-all, pointer drag, and replacement all converge on
+  `TextBuffer::replace`. Cursor and selection points are stable line IDs plus
+  grapheme indices; combining sequences, emoji, wide clusters, and newlines are
+  never split. Successful user edits emit `text.changed` with the resulting
+  value, stable cursor point, and visible retention/truncation accounting.
+- Left/right navigation crosses logical line boundaries. Up/down and page
+  movement traverse visual wrapped rows while retaining a preferred display
+  cell; line/document Home/End, mouse wheel viewport scrolling, no-wrap
+  horizontal keeping, and cursor visibility share the same on-demand anchor
+  traversal as TextView. Navigation work is explicitly bounded, with extreme
+  deltas converging on document edges.
+- Rendering provides none/char/word wrapping, all three alignments, line-number
+  gutters, ordered later-wins highlights, search/current-match styles,
+  selection reversal, and horizontal clipping. TextArea never opts into SGR;
+  its buffer projection is display-safe and OSC/non-SGR input is already gone.
+- The command surface includes shared text insert/delete/move/select/clipboard,
+  visual-line/page/boundary commands, all view scroll/search/wrap commands, and
+  typed `text/plain` model export. Metadata schemas intentionally match
+  TextInput/TextView where IDs overlap, so any mounting order is valid; local
+  handlers detach on unmount.
+- Ten tests cover grapheme/multiline replacement and stable unaffected IDs,
+  routed keys and exact `text.changed` events, preferred-cell visual/page
+  movement, cross-line pointer cut/paste, exact wrap/number/alignment/selection
+  canvases, search/export/accessibility, focused cursor placement, line-local
+  wrap invalidation, disabled/lifecycle behavior, and hostile overlong paste.
+  Default build: 723/723 C++ + 1/1 Python green.
+
+M3e-4d implementation decisions:
+- `parse_ansi` and tail `follow` remain TextView-only: the catalog calls
+  SGR parsing an opt-in for designated views and describes FOLLOWING as a view
+  state. TextArea shares wrap/alignment/highlight/selection but always edits
+  the sanitized plain projection.
+- Search uses the same bounded literal, ASCII-case-folded/non-ASCII-exact
+  semantics as TextView and selects the current match, which makes the result
+  immediately editable without a second cursor model.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -1498,10 +1543,10 @@ M3e-4a implementation decisions:
   registry (M3d done); M3e-1 done: Label, container widgets, content clip
   chains, and virtualization primitives; M3e-2 Button + ProgressBar done.
   M3e-3 TextInput + focused descendant cursor resolution done. M3e-4a shared
-  TextArea/TextView bounded buffer + wrap cache substrate done; M3e-4b TextView
-  done. Remaining M3e baseline types: TextArea, ListView, and Table, followed by
-  built-in registry/golden integration. Overlay-stack composition
-  (AVUI-REN-013) remains.
+  TextArea/TextView bounded buffer + wrap cache substrate done; M3e-4b TextView,
+  M3e-4c stable editor mutation, and M3e-4d TextArea done. Remaining M3e
+  baseline types: ListView and Table, followed by built-in registry/golden
+  integration. Overlay-stack composition (AVUI-REN-013) remains.
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
   CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
   real backends (Python curses; C++ ANSI/VT; Windows tiered).
