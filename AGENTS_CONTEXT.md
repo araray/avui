@@ -13,9 +13,9 @@ M3c command/process execution layer + parser library + bounded
 buffers/backpressure done; M3d model layer + binding engine + transform
 registry done; M3e-1 integrated Label, real container widgets, content clip
 chains, and virtualization primitives; M3e-2 Button + ProgressBar complete;
-M3e-3 TextInput + focused cursor/privacy complete — **M3e remains active with
-four baseline widget types left**; M3e-4a TextArea/TextView bounded text-buffer
-and wrap-cache substrate complete).
+M3e-3 TextInput + focused cursor/privacy complete; M3e-4a TextArea/TextView
+bounded text-buffer and wrap-cache substrate complete; M3e-4b TextView complete
+— **M3e remains active with three baseline widget types left**).
 
 ## 1. What AVUI is
 
@@ -1416,10 +1416,47 @@ M3e-4a implementation decisions:
   the latter has JSON-record semantics, while editors/log views require stable
   line anchors, per-line revisions, incremental byte decoding, and wrap-cache
   invalidation at line granularity.
-- This commit is substrate only: it does not reduce the four-widget remaining
-  count. The next step is to build TextArea editing and TextView follow/search/
-  selection/scroll behavior on this API, then add their registry and golden
-  integration.
+- The substrate commit itself did not reduce the four-widget remaining count;
+  TextView is now complete in M3e-4b. TextArea editing is the next consumer,
+  followed by ListView/Table and built-in registry/golden integration.
+
+### M3e-4b — TextView (COMPLETE, 710/710 tests green)
+
+- `widgets/text_view.{hpp,cpp}` is the complete read-only AVUI-WID-015 data
+  widget. It accepts an injected bounded `TextBuffer`, exposes reactive
+  wrap/align/follow/line-number/parse-ANSI/selectable properties, declares the
+  stable scroll-anchor and follow persistence fields, and reports the `log`
+  accessibility role plus live search counts and buffer accounting.
+- Scrolling is anchored by stable line ID + wrapped-row offset. Navigation
+  steps through cached rows on demand instead of materializing a global row
+  vector, keeping ordinary paint/navigation proportional to the viewport.
+  Line/page/document/horizontal commands, keyboard bindings, mouse wheel, and
+  wrap cycling converge on the same methods. User scroll-up pauses tail follow;
+  reaching the bottom or the explicit command resumes it and emits the exact
+  `view.follow_paused` / `view.follow_resumed` semantic events.
+- Search is incremental over sanitized text, supports next/previous wraparound,
+  reanchors to the matching wrapped row, emits `view.searched`, and is bounded
+  at a 1 KiB query and 100,000 retained match records with visible truncation
+  accounting. ASCII case-insensitive matching preserves exact non-ASCII UTF-8;
+  all stored locations remain in the grapheme domain.
+- Rendering covers none/character/word wrapping, left/center/right alignment,
+  line-number gutters, no-wrap horizontal scrolling, opt-in SGR style spans,
+  ordered literal highlight rules (later colors win on overlap), current/all
+  search matches, and drag selection. Paint precedence is base/SGR → ordered
+  highlights → search → selection; OSC and non-SGR controls never reach it.
+- Selection spans stable line IDs, copies display-safe multiline text through
+  the injected clipboard, and is cleared when selection is disabled or the
+  Empty presentation state is entered. All DataWidget presentation states are
+  available; the widget owns no terminal or file I/O.
+- The `model.export` widget-local handler returns a typed `text/plain` command
+  result containing the bounded buffer. This supplies useful export semantics
+  now without inventing the missing file-13 file-dialog/storage service or
+  hard-coding filesystem access into the widget.
+- Nine tests cover exact wrapped/numbered/aligned canvases, follow event edges,
+  search commands/accessibility, SGR/OSC safety, later-wins highlights through
+  the real style engine, multiline pointer selection/clipboard, export/wrap
+  command lifecycle, distinct presentation placeholders, and cache
+  invalidation. Default build: 710/710 C++ + 1/1 Python green.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -1442,9 +1479,10 @@ M3e-4a implementation decisions:
   registry (M3d done); M3e-1 done: Label, container widgets, content clip
   chains, and virtualization primitives; M3e-2 Button + ProgressBar done.
   M3e-3 TextInput + focused descendant cursor resolution done. M3e-4a shared
-  TextArea/TextView bounded buffer + wrap cache substrate done. Remaining M3e
-  baseline types: TextArea, TextView, ListView, and Table, followed by built-in
-  registry/golden integration. Overlay-stack composition (AVUI-REN-013) remains.
+  TextArea/TextView bounded buffer + wrap cache substrate done; M3e-4b TextView
+  done. Remaining M3e baseline types: TextArea, ListView, and Table, followed by
+  built-in registry/golden integration. Overlay-stack composition
+  (AVUI-REN-013) remains.
 - **M4**: `avui.app/v1` loader + 10-stage validation + trust profiles, `avui`
   CLI (validate/inspect/explain-layout/doctor first, then run/record/replay),
   real backends (Python curses; C++ ANSI/VT; Windows tiered).

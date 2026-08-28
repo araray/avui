@@ -67,6 +67,7 @@ add_library(avui_core
     src/widgets/progress_bar.cpp
     src/widgets/text_input.cpp
     src/widgets/text_buffer.cpp
+    src/widgets/text_view.cpp
     src/widgets/virtualization.cpp
     src/data/sample.cpp
     src/data/provider.cpp
