@@ -13,6 +13,10 @@
 #include <avui/text/utf8.hpp>
 
 namespace avui::backend::ansi_vt {
+#ifdef _WIN32
+std::unique_ptr<Backend>
+make_native_windows_backend(AnsiVtBackend::Config config);
+#endif
 namespace {
 
 constexpr std::string_view kCsi = "\x1b[";
@@ -704,6 +708,19 @@ bool AnsiVtBackend::take_shutdown_request() {
     const bool requested = shutdown_requested_;
     shutdown_requested_ = false;
     return requested;
+}
+
+std::unique_ptr<Backend> make_native_terminal_backend() {
+    return make_native_terminal_backend(AnsiVtBackend::Config{});
+}
+
+std::unique_ptr<Backend>
+make_native_terminal_backend(AnsiVtBackend::Config config) {
+#ifdef _WIN32
+    return make_native_windows_backend(std::move(config));
+#else
+    return std::make_unique<AnsiVtBackend>(std::move(config));
+#endif
 }
 
 } // namespace avui::backend::ansi_vt

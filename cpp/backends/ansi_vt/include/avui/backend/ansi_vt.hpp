@@ -1,7 +1,7 @@
-// Production direct ANSI/VT Backend for POSIX terminals and the preferred
-// Windows Console VT tier (Table 5.2, AVUI-BCK-009). Terminal dependencies
-// live in the separate avui_backend_ansi_vt target; consumers see only
-// backend-neutral AVUI records and the transport test seam.
+// Production terminal Backend for POSIX plus the preferred Windows Console
+// VT tier and semantic legacy Console fallback (Table 5.2, AVUI-BCK-009).
+// Terminal dependencies live in the separate avui_backend_ansi_vt target;
+// consumers see only backend-neutral AVUI records and transport test seams.
 #pragma once
 
 #include <cstddef>
@@ -144,5 +144,12 @@ private:
     std::uint64_t input_events_dropped_ = 0;
     std::uint64_t cleanup_errors_ = 0;
 };
+
+// Production terminal backend for the current platform. POSIX selects the
+// direct ANSI/VT backend. Windows selects VT first and falls back only when
+// the Console explicitly rejects VT modes (AVUI-BCK-009).
+std::unique_ptr<Backend> make_native_terminal_backend();
+std::unique_ptr<Backend>
+make_native_terminal_backend(AnsiVtBackend::Config config);
 
 } // namespace avui::backend::ansi_vt

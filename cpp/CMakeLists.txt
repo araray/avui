@@ -147,13 +147,18 @@ if(AVUI_BUILD_ANSI_VT AND (UNIX OR WIN32))
     set(AVUI_ANSI_VT_SOURCES
         backends/ansi_vt/src/ansi_vt.cpp
         backends/ansi_vt/src/probe.cpp
-        backends/ansi_vt/src/windows_input.cpp)
+        backends/ansi_vt/src/windows_input.cpp
+        backends/ansi_vt/src/windows_legacy.cpp
+        backends/ansi_vt/src/windows_tiered.cpp)
     if(UNIX)
         list(APPEND AVUI_ANSI_VT_SOURCES
             backends/ansi_vt/src/posix_terminal.cpp
             backends/ansi_vt/src/terminfo.cpp)
     elseif(WIN32)
         list(APPEND AVUI_ANSI_VT_SOURCES
+            backends/ansi_vt/src/windows_console_input.cpp
+            backends/ansi_vt/src/windows_legacy_terminal.cpp
+            backends/ansi_vt/src/windows_native_backend.cpp
             backends/ansi_vt/src/windows_terminal.cpp)
     endif()
     add_library(avui_backend_ansi_vt ${AVUI_ANSI_VT_SOURCES})

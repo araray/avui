@@ -45,7 +45,9 @@ struct CapabilityProfile {
     static constexpr std::int64_t kProbeTimeoutMs = 100;
 
     struct BackendInfo {
-        std::string name; // headless|curses|terminfo|ansi-vt|windows-console
+        // Common values include headless, curses, ansi-vt, windows-console,
+        // and windows-console-legacy. The field remains extensible.
+        std::string name;
         std::string version;
     };
     struct TerminalInfo {

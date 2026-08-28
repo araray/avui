@@ -139,7 +139,8 @@ gtest_discover_tests(avui_tests)
 if(TARGET avui_backend_ansi_vt)
     set(AVUI_ANSI_VT_TEST_SOURCES
         backend/test_ansi_vt.cpp
-        backend/test_windows_input.cpp)
+        backend/test_windows_input.cpp
+        backend/test_windows_legacy.cpp)
     if(UNIX)
         list(APPEND AVUI_ANSI_VT_TEST_SOURCES
             backend/test_posix_terminal.cpp)

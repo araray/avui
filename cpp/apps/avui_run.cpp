@@ -315,7 +315,9 @@ int run(const Options &options) {
   backend_config.color_level_override =
       options.ascii ? std::optional<ColorLevel>(ColorLevel::Colors8)
                     : options.colors;
-  avui::backend::ansi_vt::AnsiVtBackend backend(std::move(backend_config));
+  std::unique_ptr<avui::backend::Backend> backend =
+      avui::backend::ansi_vt::make_native_terminal_backend(
+          std::move(backend_config));
   avui::SystemClock clock;
   avui::config::RuntimeHostConfig host_config;
   host_config.target_fps = options.fps;
@@ -330,7 +332,7 @@ int run(const Options &options) {
   std::unique_ptr<avui::config::DeclarativeRuntimeHost> host;
   try {
     host = std::make_unique<avui::config::DeclarativeRuntimeHost>(
-        std::move(*result.plan), backend, clock, std::move(host_config));
+        std::move(*result.plan), *backend, clock, std::move(host_config));
   } catch (const std::exception &error) {
     std::cerr << "avui: cannot construct application: " << error.what() << '\n';
     return 1;
