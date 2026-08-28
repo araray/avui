@@ -1,0 +1,12 @@
+{"comment":"exact tag","query":"prod","style":".prod","expect":["header","metrics","alerts","refresh","confirm"]}
+{"comment":"second exact tag","query":"metrics","style":".metrics","expect":["metrics"]}
+{"comment":"registered type","query":"Table","style":"Table","expect":["metrics","alerts"]}
+{"comment":"type and tag compact form","query":"Table.metrics","style":"Table.metrics","expect":["metrics"]}
+{"comment":"widget id","query":"#refresh","style":"#refresh","expect":["refresh"]}
+{"comment":"type and disabled state","query":"Button:disabled","style":"Button:disabled","expect":["refresh"]}
+{"comment":"live loading state","query":":loading","style":":loading","expect":["metrics"]}
+{"comment":"two-tag conjunction","query":"prod,metrics","style":".prod.metrics","expect":["metrics"]}
+{"comment":"type and tag","query":"Button.prod","style":"Button.prod","expect":["refresh","confirm"]}
+{"comment":"tag and pressed state","query":"prod,:pressed","style":".prod:pressed","expect":["confirm"]}
+{"comment":"unknown type is a warning and matches nothing","query":"Widget","style":"Widget","warn":"tag.query.unknown_type","expect":[]}
+{"comment":"unknown state is rejected everywhere","query":":bogus-state","style":":bogus-state","error":"tag.query.unknown_state"}

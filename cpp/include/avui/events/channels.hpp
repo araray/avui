@@ -42,7 +42,7 @@ class ChannelHub {
     struct SubscribeResult {
         std::optional<SubscriptionId> id;
         std::vector<tags::Diagnostic>
-            diagnostics; // compile errors surface here
+            diagnostics; // compile errors and lint warnings surface here
         bool ok() const noexcept { return id.has_value(); }
     };
 

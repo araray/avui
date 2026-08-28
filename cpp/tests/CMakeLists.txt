@@ -45,6 +45,7 @@ add_executable(avui_tests
     tags/test_index.cpp
     tags/test_selection.cpp
     tags/test_group_operations.cpp
+    tags/test_consumer_parity.cpp
     style/test_style_tokens.cpp
     style/test_style_selector.cpp
     style/test_style_resolve.cpp

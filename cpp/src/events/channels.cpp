@@ -39,8 +39,11 @@ ChannelHub::subscribe(Scope& lifetime, std::string_view selector_text,
     SubscribeResult result;
     tags::CombinedResult compiled =
         tags::compile_combined(selector_text, types);
+    // Successful compilation may still carry lint warnings (for example an
+    // unknown registered type). All selector consumers expose those shared
+    // diagnostics; accepting the subscription must not discard them.
+    result.diagnostics = std::move(compiled.diagnostics);
     if (!compiled.ok()) {
-        result.diagnostics = std::move(compiled.diagnostics);
         return result;
     }
     if (matches_keyboard(compiled.selector->event)) {

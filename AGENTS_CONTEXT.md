@@ -108,6 +108,11 @@ aware manual-refresh contract, command-provider overlap reuse, direction- and
 path-aware reverse binding traversal, shared-provider deduplication, and exact
 per-member accounting (Table 9.8 refresh-providers row / AVUI-TAG-019;
 **M5 ACTIVE**).
+M5a-8 completes shared tag-selector consumer parity across styling, event
+channels, indexed diagnostics/devtools queries, and direct test queries; it
+also closes the implementable legacy-mapping audit and records the exact
+missing-file gates on tag telemetry (AVUI-TAG-024/025; AVUI-TAG-026 gated;
+**M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3879,6 +3884,48 @@ M3e-6 implementation decisions:
   gated on missing file 13; the filtered-inspector row needs the devtools
   service contract rather than a local stand-in.
 
+### M5a-8 — Shared selector-consumer parity (COMPLETE, 1025 C++ / 173 Python tests green; M5 ACTIVE)
+
+- Added committed `cpp/tests/tags/data/consumer_parity.jsonl` coverage for the
+  common tag/type/ID/state surface and one shared driver that runs every row
+  through the direct testing matcher, the live `TagIndex` diagnostics/devtools
+  query path, the style-selector adapter, and event-channel combined selectors.
+  Successful membership remains in canonical document order, while shared
+  warning and error codes are checked across all compiling consumers
+  (AVUI-TAG-024).
+- The audit confirmed that style compounds delegate to `tags::compile_query`,
+  channels delegate to `tags::compile_combined`, and index queries execute the
+  resulting immutable `Matcher`; no consumer owns a second tag grammar or
+  matching implementation. The parity corpus covers 12 representative cases,
+  including registered/unknown types, compact conjunctions, pseudo-states,
+  and a rejected unknown state, with shrink guards for all three outcome
+  classes.
+- Fixed one real consumer drift exposed by the corpus: `ChannelHub::subscribe`
+  accepted a selector carrying a lint warning but discarded its diagnostics.
+  Successful subscriptions now retain shared compiler warnings, while compile
+  errors and the independent keyboard-channel rejection continue to surface
+  normally.
+- AVUI-TAG-025's required legacy mapping is already normative in file 08 Table
+  9.10. A repository audit found no legacy `get_win_by_tag`, `wprint`, panel-
+  mutation, or linear-scan shim to repair; the optional compatibility shim is
+  intentionally not introduced. Its migration-fixture acceptance method is
+  owned by missing file 15 and therefore remains a future conformance gate,
+  not a reason to invent legacy application APIs now.
+- AVUI-TAG-026 remains explicitly gated. File 08 pins the four series,
+  membership-at-emission attribution, independent overlap accounting, the
+  32-query limit, and fixed-window counter constraint, but assigns emission,
+  storage, sampling, export, and devtools mechanics to missing file 13 and the
+  query/control surface to missing file 10. Implementing a window lifecycle or
+  public telemetry service before those contracts exist would create the very
+  private semantics AVUI-TAG-024 forbids.
+- Final verification is warning-clean: 1025/1025 C++ and 173/173 Python tests
+  pass; all 12 relevant parity/channel/style/core-corpus tests pass under ASan
+  + UBSan with leak detection; Ruff and strict mypy pass; the affected
+  production translation unit compiles as C++17 with the MinGW-w64 POSIX-
+  thread toolchain; diff, placeholder, and changed-core terminal-dependency
+  scans are clean. The isolated sanitizer and cross-compiler temporary
+  directories were removed after verification.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3955,10 +4002,12 @@ M3e-6 implementation decisions:
   authority command invocation (AVUI-TAG-022, with its external capability
   clause gated on file 10); M5a-7 completes the local refresh-providers row
   with provider lifecycle/overlap and transitive reverse-binding integration
-  (AVUI-TAG-019). Next: audit and close the independently implementable tag-
-  consumer/legacy mapping requirements (AVUI-TAG-024…026); export/snapshot,
-  filtered-inspector control, staged widgets, config packages/lockfile, and
-  Python VT/Windows backends remain.
+  (AVUI-TAG-019); M5a-8 completes shared selector-consumer parity and the
+  implementable legacy-mapping audit (AVUI-TAG-024/025), while AVUI-TAG-026
+  remains gated on files 10/13. Next: audit the next independently
+  implementable staged surface; export/snapshot, filtered-inspector control,
+  migration fixtures, tag telemetry, staged widgets, config packages/lockfile,
+  and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).
 
