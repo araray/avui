@@ -144,6 +144,7 @@ class Router : private Node::DestroyListener {
 
     // --- pointer capture (AVUI-EVT-011) ---
     const Node* pointer_capture() const { return capture_; }
+    const Node* pointer_hover() const { return hover_; }
     void release_pointer_capture(); // explicit release (no cancel event)
 
     std::size_t dispatch_depth() const { return depth_; }
@@ -182,6 +183,7 @@ class Router : private Node::DestroyListener {
 
     void dispatch_mouse(Event& event);
     void cancel_capture_ineligible();
+    void update_pointer_hover(const Node* target);
 
     EventEmitter emitter_;
     commands::CommandRegistry& commands_;
@@ -211,6 +213,7 @@ class Router : private Node::DestroyListener {
     void on_node_destroyed(const Node* node) override;
     const Node* capture_ = nullptr;
     const Node* press_target_ = nullptr;
+    const Node* hover_ = nullptr;
 };
 
 } // namespace avui::events

@@ -1275,6 +1275,16 @@ M3e-1 implementation decisions:
 - `marquee_speed` defaults to 5 cells/s and `marquee_gap` to 2 cells because
   the draft spec names the knobs but pins no defaults.
 
+### M3e-2 — Button + ProgressBar (ACTIVE)
+
+Foundation landed first for AVUI-WID-013/AVUI-EVT-011/012: the event router
+now distinguishes the physical release hit from the pointer-capture routing
+target (so dragging outside before release never activates), suppresses
+Enter/Space repeat activation, and owns the transient `:hover` projection.
+`CommandRegistry` widget-local handlers are now detachable by registration ID,
+which prevents stale Button handlers after unmount. Button and ProgressBar
+implementations/tests are the immediate next changes in this slice.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile

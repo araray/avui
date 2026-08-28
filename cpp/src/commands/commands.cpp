@@ -128,14 +128,29 @@ CommandRegistry::lookup(std::string_view id) const {
     return nullptr;
 }
 
-void CommandRegistry::add_handler(std::string command_id, HandlerTier tier,
-                                  std::string scope_id,
-                                  EnabledPredicate enabled,
-                                  CommandHandler handler) {
+std::uint64_t CommandRegistry::add_handler(std::string command_id,
+                                           HandlerTier tier,
+                                           std::string scope_id,
+                                           EnabledPredicate enabled,
+                                           CommandHandler handler) {
+    const std::uint64_t id = next_handler_id_++;
     handlers_.emplace_back(std::move(command_id),
-                           HandlerEntry{tier, std::move(scope_id),
+                           HandlerEntry{id, tier, std::move(scope_id),
                                         std::move(enabled),
                                         std::move(handler)});
+    return id;
+}
+
+bool CommandRegistry::remove_handler(std::uint64_t handler_id) {
+    const auto it = std::find_if(
+        handlers_.begin(), handlers_.end(), [handler_id](const auto& entry) {
+            return entry.second.id == handler_id;
+        });
+    if (it == handlers_.end()) {
+        return false;
+    }
+    handlers_.erase(it);
+    return true;
 }
 
 bool CommandRegistry::tier_matches(const HandlerEntry& h,

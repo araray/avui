@@ -217,6 +217,9 @@ bool Widget::pseudo_state(std::string_view name) const {
         return tree_ != nullptr &&
                tree_->focus_state(*this) == Focus::FOCUS_WITHIN;
     }
+    if (name == "hover") {
+        return pointer_hovered_;
+    }
     // Interaction-dimension projections: selected / checked / hover /
     // pressed / invalid hold iff some declared dimension currently holds
     // that value (AVUI-WID-004).
@@ -227,6 +230,18 @@ bool Widget::pseudo_state(std::string_view name) const {
         }
     }
     return false;
+}
+
+void Widget::set_pointer_hovered(bool hovered) const {
+    if (pointer_hovered_ == hovered) {
+        return;
+    }
+    pointer_hovered_ = hovered;
+    Widget* self = const_cast<Widget*>(this);
+    if (tree_ != nullptr && tree_->style_engine() != nullptr) {
+        tree_->style_engine()->invalidate_state(*this);
+    }
+    self->mark_invalidated(InvalidationClass::Style);
 }
 
 // --- interaction dimensions (AVUI-WID-004) ---

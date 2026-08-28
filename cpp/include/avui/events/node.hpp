@@ -97,6 +97,12 @@ class Node {
     // empty means the widget is not activatable.
     virtual std::string_view activation_command() const { return {}; }
 
+    // Pointer-position projection for the closed `:hover` pseudo-state.
+    // Routing owns this transient state: it updates the physical hit target
+    // even while another node holds pointer capture. Logically const because
+    // it changes presentation state, not identity/tree structure.
+    virtual void set_pointer_hovered(bool) const {}
+
   private:
     mutable std::vector<DestroyListener*> destroy_listeners_;
 };

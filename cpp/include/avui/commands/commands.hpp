@@ -153,9 +153,10 @@ class CommandRegistry {
     // (empty = matches all contexts at that tier). `enabled` may be null
     // (always enabled). Handlers at the same (tier, scope) chain in
     // registration order.
-    void add_handler(std::string command_id, HandlerTier tier,
-                     std::string scope_id, EnabledPredicate enabled,
-                     CommandHandler handler);
+    std::uint64_t add_handler(std::string command_id, HandlerTier tier,
+                              std::string scope_id, EnabledPredicate enabled,
+                              CommandHandler handler);
+    bool remove_handler(std::uint64_t handler_id);
 
     // --- enablement query WITHOUT execution (AVUI-CMD-002) ---
     // True when some handler in precedence order reports enabled for the
@@ -180,6 +181,7 @@ class CommandRegistry {
 
   private:
     struct HandlerEntry {
+        std::uint64_t id;
         HandlerTier tier;
         std::string scope_id;
         EnabledPredicate enabled; // may be null
@@ -205,6 +207,7 @@ class CommandRegistry {
     std::uint64_t next_observer_id_ = 1;
     std::vector<Metadata> commands_; // registration order
     std::vector<std::pair<std::string, HandlerEntry>> handlers_; // by cmd id
+    std::uint64_t next_handler_id_ = 1;
     std::vector<PendingInvocation> pending_;
     std::uint64_t correlation_counter_ = 0;
 };

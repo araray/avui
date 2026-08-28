@@ -79,6 +79,10 @@ class MockWidget : public Node {
         return "avui://app/test/view/main/widget/" + id_;
     }
     std::string_view activation_command() const override { return activation_; }
+    void set_pointer_hovered(bool hovered) const override {
+        hovered_ = hovered;
+    }
+    bool pointer_hovered() const { return hovered_; }
 
   private:
     std::string id_;
@@ -95,6 +99,7 @@ class MockWidget : public Node {
     PointerPolicy pointer_policy_ = PointerPolicy::Auto;
     bool clips_ = true;
     std::string activation_;
+    mutable bool hovered_ = false;
 };
 
 } // namespace avui::events::test

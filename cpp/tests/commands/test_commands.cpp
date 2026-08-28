@@ -197,6 +197,29 @@ TEST_F(CommandsFixture, LifecycleObserversCanSubscribeAndDetach) {
     EXPECT_TRUE(observed.empty());
 }
 
+TEST_F(CommandsFixture, WidgetLocalHandlersCanDetachWithTheirWidget) {
+    reg.register_command("widget.activate", "Activate widget");
+    int calls = 0;
+    const std::uint64_t handler = reg.add_handler(
+        "widget.activate", HandlerTier::WidgetLocal, "ok", nullptr,
+        [&calls](const CommandContext&) {
+            ++calls;
+            return CommandResult::completed();
+        });
+
+    CommandContext c = ctx();
+    c.target = &button;
+    EXPECT_EQ(reg.invoke("widget.activate", nullptr, c).status,
+              CommandStatus::Completed);
+    EXPECT_EQ(calls, 1);
+
+    EXPECT_TRUE(reg.remove_handler(handler));
+    EXPECT_FALSE(reg.remove_handler(handler));
+    EXPECT_EQ(reg.invoke("widget.activate", nullptr, c).status,
+              CommandStatus::Disabled);
+    EXPECT_EQ(calls, 1);
+}
+
 TEST_F(CommandsFixture, AsyncHandlerCompletionAndCancellation) {
     reg.register_command("provider.refresh", "Refresh");
     reg.add_handler("provider.refresh", HandlerTier::Application, "", nullptr,

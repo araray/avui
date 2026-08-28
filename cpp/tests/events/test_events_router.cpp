@@ -349,6 +349,8 @@ TEST_F(RouterFixture, PointerCaptureHoldsUntilRelease) {
     router.dispatch_input(make_mouse(emitter, "input.mouse.moved", 35, 9));
     EXPECT_EQ(seen, (std::vector<std::string>{"input.mouse.pressed",
                                               "input.mouse.moved"}));
+    EXPECT_FALSE(w("editor").pointer_hovered());
+    EXPECT_TRUE(w("root").pointer_hovered());
     router.dispatch_input(make_mouse(emitter, "input.mouse.released", 35, 9));
     EXPECT_EQ(router.pointer_capture(), nullptr); // released
     EXPECT_EQ(seen.size(), 3u);
@@ -394,6 +396,12 @@ TEST_F(RouterFixture, ClickFocusesThenActivatesExactlyOnce) {
     // Release without a matching press target: no activation.
     router.dispatch_input(make_mouse(emitter, "input.mouse.released", 30, 9));
     EXPECT_EQ(activations, 1);
+
+    // Capture still routes the release to the pressed widget, but a release
+    // outside its physical hit region must not activate it (EVT-011/012).
+    router.dispatch_input(make_mouse(emitter, "input.mouse.pressed", 3, 3));
+    router.dispatch_input(make_mouse(emitter, "input.mouse.released", 30, 9));
+    EXPECT_EQ(activations, 1);
 }
 
 TEST_F(RouterFixture, KeyboardActivationUsesTheSameCommand) {
@@ -408,6 +416,11 @@ TEST_F(RouterFixture, KeyboardActivationUsesTheSameCommand) {
     w("editor").set_activation_command("button.press");
     fm.request_focus(w("editor"), "test");
     router.dispatch_input(key("Enter"));
+    EXPECT_EQ(activations, 1);
+
+    Event repeated = key("Space");
+    repeated.payload["repeat"] = true;
+    router.dispatch_input(std::move(repeated));
     EXPECT_EQ(activations, 1);
 }
 

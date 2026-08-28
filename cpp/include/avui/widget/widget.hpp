@@ -243,6 +243,7 @@ class Widget : public tags::TaggableNode,
     std::string_view activation_command() const override {
         return activation_command_;
     }
+    void set_pointer_hovered(bool hovered) const override;
 
     // --- style role + sub-targets (§6.1.1 item 4) ---
     std::string_view style_role() const noexcept { return style_role_; }
@@ -374,6 +375,7 @@ class Widget : public tags::TaggableNode,
     Visibility visibility_ = Visibility::VISIBLE;
     Enablement enablement_ = Enablement::ENABLED;
     Availability availability_ = Availability::AVAILABLE;
+    mutable bool pointer_hovered_ = false; // router-owned `:hover` projection
     std::map<std::string, std::pair<std::vector<std::string>, std::string>>
         interactions_; // name → (declared values, current)
 

@@ -15,10 +15,15 @@ Router::Router(EventEmitter emitter, commands::CommandRegistry& commands,
     : emitter_(std::move(emitter)), commands_(commands), config_(config) {}
 
 Router::~Router() {
-    if (capture_ != nullptr) {
+    if (hover_ != nullptr) {
+        hover_->set_pointer_hovered(false);
+        hover_->remove_destroy_listener(this);
+    }
+    if (capture_ != nullptr && capture_ != hover_) {
         capture_->remove_destroy_listener(this);
     }
-    if (press_target_ != nullptr && press_target_ != capture_) {
+    if (press_target_ != nullptr && press_target_ != capture_ &&
+        press_target_ != hover_) {
         press_target_->remove_destroy_listener(this);
     }
 }
@@ -30,6 +35,9 @@ void Router::on_node_destroyed(const Node* node) {
     }
     if (press_target_ == node) {
         press_target_ = nullptr;
+    }
+    if (hover_ == node) {
+        hover_ = nullptr;
     }
     // Purge the dead node's handler registrations (pointer compare only).
     for (auto it = handlers_.begin(); it != handlers_.end();) {
@@ -203,6 +211,15 @@ bool Router::resolve_key(Event& event, const Node& target) {
             emit_widget_error(event, target, ex.what());
         }
     }
+    // Progressive keyboard protocols can identify repeated key presses.
+    // An activation key's repeat is consumed but never invokes again: one
+    // physical interaction means one semantic activation (AVUI-WID-013).
+    const bool activation_key = chord == input::make_chord("Enter") ||
+                                chord == input::make_chord("Space");
+    if (activation_key && event.payload.value("repeat", false)) {
+        event.handled = true;
+        return true;
+    }
     if ((chord == input::make_chord("Enter") ||
          chord == input::make_chord("Space")) &&
         !target.activation_command().empty()) {
@@ -370,8 +387,11 @@ void Router::cancel_capture_ineligible() {
         return;
     }
     const Node* revoked = capture_;
-    revoked->remove_destroy_listener(this);
-    if (press_target_ != nullptr && press_target_ != revoked) {
+    if (revoked != hover_) {
+        revoked->remove_destroy_listener(this);
+    }
+    if (press_target_ != nullptr && press_target_ != revoked &&
+        press_target_ != hover_) {
         press_target_->remove_destroy_listener(this);
     }
     capture_ = nullptr;
@@ -384,14 +404,33 @@ void Router::cancel_capture_ineligible() {
 }
 
 void Router::release_pointer_capture() {
-    if (capture_ != nullptr) {
+    if (capture_ != nullptr && capture_ != hover_) {
         capture_->remove_destroy_listener(this);
     }
-    if (press_target_ != nullptr && press_target_ != capture_) {
+    if (press_target_ != nullptr && press_target_ != capture_ &&
+        press_target_ != hover_) {
         press_target_->remove_destroy_listener(this);
     }
     capture_ = nullptr;
     press_target_ = nullptr;
+}
+
+void Router::update_pointer_hover(const Node* target) {
+    if (target == hover_) {
+        return;
+    }
+    const Node* old = hover_;
+    if (old != nullptr) {
+        old->set_pointer_hovered(false);
+        if (old != capture_ && old != press_target_) {
+            old->remove_destroy_listener(this);
+        }
+    }
+    hover_ = target;
+    if (hover_ != nullptr) {
+        hover_->add_destroy_listener(this);
+        hover_->set_pointer_hovered(true);
+    }
 }
 
 void Router::dispatch_mouse(Event& event) {
@@ -401,13 +440,13 @@ void Router::dispatch_mouse(Event& event) {
     const bool pressed = event.type == "input.mouse.pressed";
     const bool released = event.type == "input.mouse.released";
 
-    // Captured events route directly to the capturing widget (drag
-    // robustness, AVUI-EVT-011).
+    // Hover follows the physical pointer, independently of capture. Captured
+    // events still route to the capturer for drag robustness (AVUI-EVT-011).
+    const HitResult physical_hit = hit_test(roots_, p);
+    update_pointer_hover(physical_hit.target);
     const Node* target = capture_;
-    HitResult hit;
     if (target == nullptr) {
-        hit = hit_test(roots_, p);
-        target = hit.target;
+        target = physical_hit.target;
     }
 
     // Modal trap (§5.6.2 guard 3): outside presses are rejected (counted) or
@@ -449,7 +488,8 @@ void Router::dispatch_mouse(Event& event) {
     if (released) {
         // Activation convergence (AVUI-EVT-012): exactly one activation per
         // physical interaction — press and release on the same widget.
-        if (press_target_ != nullptr && press_target_ == target &&
+        if (press_target_ != nullptr &&
+            press_target_ == physical_hit.target &&
             !target->activation_command().empty()) {
             commands::CommandContext cctx;
             cctx.target = target;
