@@ -33,8 +33,9 @@ complete; M4d-1 registered built-in widget config-schema metadata and shared
 fragment validation are complete; M4d-2 deterministic off-terminal
 construction planning and post-build invariant validation (stage 10) are
 complete — the full C++ Table 8.8 pipeline is implemented; Python behavioral
-parity has safe source/schema-version + structural stages and the first shared
-C++/Python diagnostic corpus; Python composition and stages 6–10 plus the
+parity now covers safe source/schema-version, bounded local composition,
+typed interpolation, and structural validation (stages 1–5), backed by shared
+C++/Python diagnostic and composition corpora; Python stages 6–10 plus the
 declarative CLI are next — **M4 ACTIVE**).
 
 ## 1. What AVUI is
@@ -89,7 +90,7 @@ avui/
 │   ├── include/avui/       # public headers, include root = cpp/include
 │   ├── src/                # mirrors include/
 │   └── tests/              # GoogleTest, ctest-registered
-├── python/                 # scaffolding only (pyproject, avui/__init__.py)
+├── python/                 # Python package; config stages 1–5 implemented
 ├── docs/specs/             # normative spec master set (DO NOT edit casually;
 │                           # changes follow the ADR process in spec §1.2.3)
 ├── docs/decisions/         # ADRs (template: ADR-0000-template.md)
@@ -2087,8 +2088,47 @@ M3e-6 implementation decisions:
   loader and tests, and `git diff --check` clean.
 - Next: port bounded local include composition/alias rewriting/typed merge and
   interpolation (stages 3–4), then registry/reference/semantic/security/
-  construction stages 6–10. Only after the complete Python pipeline is green
-  should `avui validate`/`check` and canonical normalization be exposed.
+  construction stages 6–10. Stages 3–4 subsequently landed in M4e-2. Only
+  after the complete Python pipeline is green should `avui validate`/`check`
+  and canonical normalization be exposed.
+
+### M4e-2 — Python composition + interpolation parity (COMPLETE, 846 C++ / 45 Python tests green; M4 ACTIVE)
+
+- `python/avui/config/composition.py` implements the Python Table 8.8 stages
+  3–4 path over the same `SourceDocument` model as stages 1–2
+  (AVUI-CFG-006/016–020/027). Local relative and `file:` imports form a
+  bounded, root-confined graph with independent depth/node/byte ceilings,
+  import-cycle diagnostics, source provenance/import chains, typed recursive
+  mapping merge, sequence replacement, and explicit `!append` concatenation.
+  Network and package sources stay closed in the core offline loader.
+- Aliased imports namespace provider/model/transform/command/view/widget/
+  binding/theme identifiers and rewrite only matching typed references.
+  Imported `schema`, `application`, and `imports` declarations never leak
+  into their parent. Merge-shape diagnostics name both sources, and malformed
+  non-mapping aliased documents are diagnosed without crashing later stages.
+- Typed, non-recursive interpolation supports `${env:}`, `${arg:}`, `${file:}`,
+  `${cfg:}`, and opaque `${secret:provider/path}` references. Whole-scalar
+  substitutions preserve JSON types; embedded structured values serialize
+  compactly; cfg references resolve as a bounded dependency graph with cycle
+  detection; file reads are origin-relative, root-confined, UTF-8-only, and
+  byte-bounded. Secret values are never read, and secret provenance propagates
+  through cfg copies.
+- `load_structurally_validated_app()` is now the Python stages 1–5 file entry
+  point and preserves imported source locations/chains on stage-5 diagnostics.
+  `tests/config/conformance/stages_3_4.json` extends AVUI-CFG-006 with shared
+  C++/Python cases for aliasing, `!append`, typed env/arg/cfg interpolation,
+  secret marking, import/cfg cycles, offline import rejection, and accumulated
+  interpolation faults. Ten focused Python composition tests mirror the C++
+  acceptance suite, including limits, traversal, UTF-8, and non-execution.
+- Final gate: warning-free build, 846/846 C++ + 45/45 Python green, shared
+  stages-1–5 and stages-3–4 corpora green in both languages, `ruff` clean,
+  strict `mypy` clean for the affected package/tests, and `git diff --check`
+  clean.
+- Next: port the immutable typed registry catalog, profile selection, closed
+  reference symbol table, suggestions, widget tree/slot checks, and bounded
+  stages-6–7 loader. Derive all built-in names/metadata from the generated
+  artifacts or the Python typed registries; do not introduce a handwritten
+  validator-only catalog.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -2114,9 +2154,9 @@ M3e-6 implementation decisions:
   profile matrix and completes stages 6–7; M4c-1 publishes the lint catalog
   and completes stage 8; M4c-2 completes inert security/capability stage 9;
   M4d-1/2 complete registered widget schemas/defaults and inert construction-
-  plan/post-build stage 10; M4e-1 completes Python stages 1–2 and 5 plus the
-  first shared diagnostic corpus. Next: Python composition/interpolation and
-  stages 6–10, then `avui` CLI (`validate`/`check` and `config normalize`
+  plan/post-build stage 10; M4e-1/2 complete Python stages 1–5 plus shared
+  diagnostic/composition corpora. Next: Python stages 6–10, then `avui` CLI
+  (`validate`/`check` and `config normalize`
   first, then inspect/explain-layout/doctor, run/record/replay), and real
   backends (Python curses; C++ ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config

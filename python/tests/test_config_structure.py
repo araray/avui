@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from avui.config import (
     Severity,
     SourceResult,
     StructuralValidationOptions,
+    load_structurally_validated_app,
     parse_app_source,
     validate_app_structure,
 )
@@ -63,9 +66,7 @@ settings: {unknown_keys: warn, typo: true}
 """
     relaxed = validate(source)
     diagnostic = next(
-        item
-        for item in relaxed.diagnostics
-        if item.code == "AVC-STRUCTURE-UNKNOWN"
+        item for item in relaxed.diagnostics if item.code == "AVC-STRUCTURE-UNKNOWN"
     )
     assert diagnostic.severity is Severity.WARNING
     assert relaxed.ok
@@ -89,3 +90,36 @@ another: true
     )
     assert len(result.diagnostics) == 2
     assert result.diagnostics[-1].code == "AVC-DIAGNOSTIC-LIMIT"
+
+
+def test_composed_structural_diagnostic_retains_import_context(
+    tmp_path: Path,
+) -> None:
+    child = tmp_path / "child.yaml"
+    child.write_text(
+        """
+schema: avui.app/v1
+application: {name: Child, id: com.example.child, profile: core}
+providers:
+  source: {type: static, value: 1, valu: 2}
+""",
+        encoding="utf-8",
+    )
+    root = tmp_path / "app.yaml"
+    root.write_text(
+        """
+schema: avui.app/v1
+application: {name: Root, id: com.example.root, profile: core}
+imports: [{from: child.yaml, as: metrics}]
+""",
+        encoding="utf-8",
+    )
+
+    result = load_structurally_validated_app(str(root))
+    unknown = next(
+        item for item in result.diagnostics if item.code == "AVC-STRUCTURE-UNKNOWN"
+    )
+
+    assert unknown.object_path == "/providers/metrics~1source/valu"
+    assert unknown.location.file == str(child)
+    assert unknown.import_chain[0].file == str(root)

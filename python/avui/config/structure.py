@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Iterable
 
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
@@ -15,6 +16,7 @@ from jsonschema.exceptions import (  # type: ignore[import-untyped]
 
 from avui.config_schema import app_schema
 
+from .composition import CompositionOptions, load_composed_app
 from .source import (
     Diagnostic,
     Severity,
@@ -230,7 +232,9 @@ def validate_schema_fragment(
 ) -> list[Diagnostic]:
     """Validate a value against one self-contained registered schema."""
 
-    settings = document.value.get("settings", {}) if isinstance(document.value, dict) else {}
+    settings = (
+        document.value.get("settings", {}) if isinstance(document.value, dict) else {}
+    )
     warn_unknown = (
         not options.strict_unknown_keys
         and isinstance(settings, dict)
@@ -296,3 +300,19 @@ def validate_app_structure(
         document,
         validate_schema_fragment(document, document.value, app_schema(), "", options),
     )
+
+
+def load_structurally_validated_app(
+    root_path: str | Path,
+    composition_options: CompositionOptions | None = None,
+    validation_options: StructuralValidationOptions = StructuralValidationOptions(),
+) -> SourceResult:
+    """Compose and structurally validate an app without executing it."""
+
+    result = load_composed_app(root_path, composition_options)
+    if result.document is None:
+        return result
+    structural = validate_app_structure(result.document, validation_options)
+    result.document = structural.document
+    result.diagnostics.extend(structural.diagnostics)
+    return result

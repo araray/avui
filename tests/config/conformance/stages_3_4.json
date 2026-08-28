@@ -1,0 +1,66 @@
+{
+  "schema": "avui.config-conformance/v1",
+  "stage": "3-4",
+  "cases": [
+    {
+      "name": "alias-append-and-typed-interpolation",
+      "root": "app.yaml",
+      "files": {
+        "component.yaml": "schema: avui.app/v1\napplication: {name: Component, id: com.example.component, profile: core}\nproviders: {source: {type: static, value: 7}}\nx-list: [component]\n",
+        "app.yaml": "schema: avui.app/v1\napplication: {name: Root, id: com.example.root, profile: core}\nimports: [{from: component.yaml, as: metrics}]\nx-list: !append [root]\nx-count: \"${arg:count}\"\nx-copy: \"${cfg:/x-count}\"\nx-name: \"hello-${env:NAME}\"\nx-secret: \"${secret:vault/key}\"\n"
+      },
+      "arguments": {"count": 42},
+      "environment": {"NAME": "world"},
+      "codes": [],
+      "values": {
+        "/providers/metrics~1source/value": 7,
+        "/x-list": ["component", "root"],
+        "/x-count": 42,
+        "/x-copy": 42,
+        "/x-name": "hello-world",
+        "/x-secret": "${secret:vault/key}"
+      },
+      "secret_paths": ["/x-secret"]
+    },
+    {
+      "name": "import-cycle",
+      "root": "a.yaml",
+      "files": {
+        "a.yaml": "schema: avui.app/v1\napplication: {name: A, id: com.example.a, profile: core}\nimports: [{from: b.yaml}]\n",
+        "b.yaml": "schema: avui.app/v1\napplication: {name: B, id: com.example.b, profile: core}\nimports: [{from: a.yaml}]\n"
+      },
+      "codes": ["AVC-IMPORT-CYCLE"]
+    },
+    {
+      "name": "offline-import-sources",
+      "root": "app.yaml",
+      "files": {
+        "app.yaml": "schema: avui.app/v1\napplication: {name: Root, id: com.example.root, profile: core}\nimports:\n  - {from: https://example.invalid/app.yaml}\n  - {from: pkg:example/component}\n"
+      },
+      "codes": ["AVC-IMPORT-NETWORK", "AVC-IMPORT-PACKAGE"]
+    },
+    {
+      "name": "interpolation-faults-accumulate",
+      "root": "app.yaml",
+      "files": {
+        "app.yaml": "schema: avui.app/v1\napplication: {name: Root, id: com.example.root, profile: core}\nx-env: \"${env:ABSENT}\"\nx-arg: \"${arg:absent}\"\nx-cfg: \"${cfg:no.such.path}\"\nx-source: \"${network:anywhere}\"\nx-syntax: \"${env:}\"\n"
+      },
+      "environment": {},
+      "codes": [
+        "AVC-INTERPOLATION-UNRESOLVED",
+        "AVC-INTERPOLATION-UNRESOLVED",
+        "AVC-INTERPOLATION-UNRESOLVED",
+        "AVC-INTERPOLATION-SOURCE",
+        "AVC-INTERPOLATION-SYNTAX"
+      ]
+    },
+    {
+      "name": "cfg-cycle",
+      "root": "app.yaml",
+      "files": {
+        "app.yaml": "schema: avui.app/v1\napplication: {name: Root, id: com.example.root, profile: core}\nx-a: \"${cfg:x-b}\"\nx-b: \"${cfg:x-a}\"\n"
+      },
+      "codes": ["AVC-INTERPOLATION-CYCLE"]
+    }
+  ]
+}

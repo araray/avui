@@ -2,26 +2,83 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
 #include <nlohmann/json.hpp>
 
+#include <avui/config/composition.hpp>
 #include <avui/config/schema.hpp>
 
 namespace avui::config::test {
 namespace {
 
-TEST(ConfigConformance, SharedStagesOneThroughFiveDiagnosticCodes) {
-    const std::string path =
-        std::string(AVUI_CONFIG_CONFORMANCE_DIR) + "/stages_1_5.json";
+class ConformanceTree {
+  public:
+    ConformanceTree() {
+        static std::atomic<std::uint64_t> counter{0};
+        while (true) {
+            const std::filesystem::path candidate =
+                std::filesystem::temp_directory_path() /
+                ("avui-config-conformance-" + std::to_string(++counter));
+            std::error_code error;
+            if (std::filesystem::create_directory(candidate, error)) {
+                root_ = candidate;
+                break;
+            }
+            if (error &&
+                error != std::make_error_code(std::errc::file_exists)) {
+                throw std::filesystem::filesystem_error(
+                    "cannot create AVUI conformance directory", candidate,
+                    error);
+            }
+        }
+    }
+
+    ~ConformanceTree() {
+        std::error_code error;
+        std::filesystem::remove_all(root_, error);
+    }
+
+    std::filesystem::path path(std::string_view relative) const {
+        return root_ / std::filesystem::path(relative);
+    }
+
+    void write(std::string_view relative, const std::string& contents) const {
+        const std::filesystem::path destination = path(relative);
+        std::filesystem::create_directories(destination.parent_path());
+        std::ofstream stream(destination, std::ios::binary | std::ios::trunc);
+        stream.write(contents.data(),
+                     static_cast<std::streamsize>(contents.size()));
+        stream.close();
+        ASSERT_TRUE(stream.good());
+    }
+
+  private:
+    std::filesystem::path root_;
+};
+
+nlohmann::json read_corpus(std::string_view name) {
+    const std::string path = std::string(AVUI_CONFIG_CONFORMANCE_DIR) + "/" +
+                             std::string(name);
     std::ifstream stream(path, std::ios::binary);
-    ASSERT_TRUE(stream.good()) << path;
-    const nlohmann::json corpus = nlohmann::json::parse(
+    EXPECT_TRUE(stream.good()) << path;
+    return nlohmann::json::parse(
         std::string{std::istreambuf_iterator<char>(stream),
                     std::istreambuf_iterator<char>()});
+}
+
+TEST(ConfigConformance, SharedStagesOneThroughFiveDiagnosticCodes) {
+    const nlohmann::json corpus = read_corpus("stages_1_5.json");
     ASSERT_EQ(corpus.at("schema"), "avui.config-conformance/v1");
 
     for (const auto& test_case : corpus.at("cases")) {
@@ -45,6 +102,71 @@ TEST(ConfigConformance, SharedStagesOneThroughFiveDiagnosticCodes) {
         std::sort(actual.begin(), actual.end());
         std::sort(expected.begin(), expected.end());
         EXPECT_EQ(actual, expected);
+    }
+}
+
+TEST(ConfigConformance, SharedStagesThreeAndFourCompositionBehavior) {
+    const nlohmann::json corpus = read_corpus("stages_3_4.json");
+    ASSERT_EQ(corpus.at("schema"), "avui.config-conformance/v1");
+
+    for (const auto& test_case : corpus.at("cases")) {
+        SCOPED_TRACE(test_case.at("name").get<std::string>());
+        ConformanceTree tree;
+        for (const auto& [relative, contents] :
+             test_case.at("files").items()) {
+            tree.write(relative, contents.get<std::string>());
+        }
+
+        CompositionOptions options;
+        if (test_case.contains("arguments")) {
+            options.arguments = test_case.at("arguments")
+                                    .get<std::map<std::string,
+                                                  nlohmann::json>>();
+        }
+        const std::map<std::string, std::string> environment =
+            test_case.value("environment",
+                            nlohmann::json::object())
+                .get<std::map<std::string, std::string>>();
+        options.environment =
+            [environment](std::string_view name)
+            -> std::optional<std::string> {
+            const auto found = environment.find(std::string(name));
+            return found == environment.end()
+                       ? std::nullopt
+                       : std::optional<std::string>(found->second);
+        };
+
+        const SourceResult result = load_composed_app(
+            tree.path(test_case.at("root").get<std::string>()), options);
+        std::vector<std::string> actual;
+        for (const Diagnostic& diagnostic : result.diagnostics) {
+            actual.push_back(diagnostic.code);
+        }
+        std::vector<std::string> expected =
+            test_case.at("codes").get<std::vector<std::string>>();
+        std::sort(actual.begin(), actual.end());
+        std::sort(expected.begin(), expected.end());
+        EXPECT_EQ(actual, expected);
+
+        if (test_case.contains("values")) {
+            ASSERT_TRUE(result.document.has_value());
+            for (const auto& [object_path, value] :
+                 test_case.at("values").items()) {
+                EXPECT_EQ(result.document->value.at(
+                              nlohmann::json::json_pointer(object_path)),
+                          value);
+            }
+            std::vector<std::string> actual_secrets{
+                result.document->secret_paths.begin(),
+                result.document->secret_paths.end()};
+            std::vector<std::string> expected_secrets =
+                test_case.value("secret_paths",
+                                nlohmann::json::array())
+                    .get<std::vector<std::string>>();
+            std::sort(actual_secrets.begin(), actual_secrets.end());
+            std::sort(expected_secrets.begin(), expected_secrets.end());
+            EXPECT_EQ(actual_secrets, expected_secrets);
+        }
     }
 }
 
