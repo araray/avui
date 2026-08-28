@@ -311,5 +311,63 @@ TEST(ConfigConformance, SharedStageNineSecurityBehavior) {
     }
 }
 
+TEST(ConfigConformance, SharedStageTenConstructionBehavior) {
+    const nlohmann::json corpus = read_corpus("stage_10.json");
+    ASSERT_EQ(corpus.at("schema"), "avui.config-conformance/v1");
+
+    for (const auto& test_case : corpus.at("cases")) {
+        SCOPED_TRACE(test_case.at("name").get<std::string>());
+        SourceResult parsed =
+            parse_app_source(test_case.at("source").get<std::string>(),
+                             test_case.at("name").get<std::string>() +
+                                 ".yaml");
+        ASSERT_TRUE(parsed.document.has_value());
+
+        ConstructionPlanOptions options;
+        if (test_case.contains("profile_override")) {
+            options.profile_override =
+                test_case.at("profile_override").get<std::string>();
+        }
+        options.strict_unknown_keys =
+            test_case.value("strict_unknown_keys", false);
+        options.max_diagnostics =
+            test_case.value("max_diagnostics", 256u);
+        if (test_case.contains("add_widget_types")) {
+            for (const auto& type : test_case.at("add_widget_types")) {
+                options.catalog.widget_types.insert(type.get<std::string>());
+            }
+        }
+        if (test_case.contains("remove_widget_schemas")) {
+            for (const auto& type :
+                 test_case.at("remove_widget_schemas")) {
+                options.catalog.widget_config_schemas.erase(
+                    type.get<std::string>());
+            }
+        }
+
+        const ConstructionResult result = build_app_construction_plan(
+            std::move(*parsed.document), options);
+        std::vector<std::string> actual;
+        for (const Diagnostic& diagnostic : result.source.diagnostics) {
+            actual.push_back(diagnostic.code);
+        }
+        std::vector<std::string> expected =
+            test_case.at("codes").get<std::vector<std::string>>();
+        std::sort(actual.begin(), actual.end());
+        std::sort(expected.begin(), expected.end());
+        EXPECT_EQ(actual, expected);
+
+        ASSERT_TRUE(result.plan.has_value());
+        if (test_case.contains("plan_values")) {
+            for (const auto& [object_path, value] :
+                 test_case.at("plan_values").items()) {
+                EXPECT_EQ(result.plan->value.at(
+                              nlohmann::json::json_pointer(object_path)),
+                          value);
+            }
+        }
+    }
+}
+
 } // namespace
 } // namespace avui::config::test

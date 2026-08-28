@@ -1,6 +1,13 @@
 """Declarative AVUI configuration loading and validation."""
 
 from .composition import CompositionOptions, interpolate_app, load_composed_app
+from .construction import (
+    ConstructionPlan,
+    ConstructionPlanOptions,
+    ConstructionResult,
+    build_app_construction_plan,
+    load_fully_validated_app,
+)
 from .source import (
     APP_SCHEMA,
     Diagnostic,
@@ -41,6 +48,9 @@ from .validation import (
 __all__ = [
     "APP_SCHEMA",
     "CompositionOptions",
+    "ConstructionPlan",
+    "ConstructionPlanOptions",
+    "ConstructionResult",
     "DeclarativeCatalog",
     "Diagnostic",
     "Severity",
@@ -54,9 +64,11 @@ __all__ = [
     "SemanticValidationOptions",
     "StructuralValidationOptions",
     "TrustStance",
+    "build_app_construction_plan",
     "classify_app_security",
     "load_app_source",
     "load_composed_app",
+    "load_fully_validated_app",
     "load_resolved_app",
     "load_semantically_validated_app",
     "load_security_validated_app",

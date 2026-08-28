@@ -12,10 +12,12 @@ import pytest
 
 from avui.config import (
     CompositionOptions,
+    ConstructionPlanOptions,
     RegistryValidationOptions,
     SecurityValidationOptions,
     SemanticValidationOptions,
     TrustStance,
+    build_app_construction_plan,
     classify_app_security,
     core_declarative_catalog,
     load_composed_app,
@@ -42,6 +44,9 @@ SEMANTIC_CORPUS = json.loads(
 )
 SECURITY_CORPUS = json.loads(
     (ROOT / "tests/config/conformance/stage_9.json").read_text(encoding="utf-8")
+)
+CONSTRUCTION_CORPUS = json.loads(
+    (ROOT / "tests/config/conformance/stage_10.json").read_text(encoding="utf-8")
 )
 
 
@@ -159,3 +164,37 @@ def test_stage_9_security_parity(case: dict[str, Any]) -> None:
         ),
     )
     assert sorted(item.code for item in result.diagnostics) == sorted(case["codes"])
+
+
+@pytest.mark.parametrize(
+    "case", CONSTRUCTION_CORPUS["cases"], ids=lambda case: case["name"]
+)
+def test_stage_10_construction_parity(case: dict[str, Any]) -> None:
+    parsed = parse_app_source(case["source"], f"{case['name']}.yaml")
+    assert parsed.document is not None
+    catalog = core_declarative_catalog()
+    schemas = {
+        name: schema
+        for name, schema in catalog.widget_config_schemas.items()
+        if name not in case.get("remove_widget_schemas", [])
+    }
+    catalog = replace(
+        catalog,
+        widget_types=catalog.widget_types | frozenset(case.get("add_widget_types", [])),
+        widget_config_schemas=MappingProxyType(schemas),
+    )
+    result = build_app_construction_plan(
+        parsed.document,
+        ConstructionPlanOptions(
+            catalog=catalog,
+            profile_override=case.get("profile_override"),
+            strict_unknown_keys=case.get("strict_unknown_keys", False),
+            max_diagnostics=case.get("max_diagnostics", 256),
+        ),
+    )
+    assert sorted(item.code for item in result.source.diagnostics) == sorted(
+        case["codes"]
+    )
+    assert result.plan is not None
+    for object_path, expected in case.get("plan_values", {}).items():
+        assert pointer(result.plan.value, object_path) == expected

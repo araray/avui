@@ -36,8 +36,10 @@ complete — the full C++ Table 8.8 pipeline is implemented; Python behavioral
 parity now covers safe source/schema-version, bounded local composition,
 typed interpolation, structural validation, registry/profile validation, and
 closed reference resolution, generated-catalog semantic linting, and inert
-security/capability enforcement (stages 1–9), backed by shared C++/Python
-corpora; Python stage 10 plus the declarative CLI are next — **M4 ACTIVE**).
+security/capability enforcement plus deterministic construction planning and
+post-build invariants (stages 1–10), backed by shared C++/Python corpora — the
+full Table 8.8 pipeline has cross-runtime parity; the declarative CLI is next
+— **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -91,7 +93,7 @@ avui/
 │   ├── include/avui/       # public headers, include root = cpp/include
 │   ├── src/                # mirrors include/
 │   └── tests/              # GoogleTest, ctest-registered
-├── python/                 # Python package; config stages 1–9 implemented
+├── python/                 # Python package; config stages 1–10 implemented
 ├── docs/specs/             # normative spec master set (DO NOT edit casually;
 │                           # changes follow the ADR process in spec §1.2.3)
 ├── docs/decisions/         # ADRs (template: ADR-0000-template.md)
@@ -2266,7 +2268,52 @@ M3e-6 implementation decisions:
   binding cycles, widget cross-field invariants, one catalog/profile snapshot,
   bounded diagnostics, and `load_fully_validated_app()`. Add one shared stage-
   10 corpus before exposing CLI validation/normalization; keep the stage inert
-  and prove command/plugin declarations are not executed.
+  and prove command/plugin declarations are not executed. This subsequently
+  landed in M4e-6.
+
+### M4e-6 — Python construction-plan parity (COMPLETE, 850 C++ / 145 Python tests green; M4 ACTIVE)
+
+- `python/avui/config/construction.py` completes Python Table 8.8 stage 10
+  (AVUI-CFG-006/025/027–029). `ConstructionPlanOptions`, `ConstructionPlan`,
+  `ConstructionResult`, `build_app_construction_plan()`, and
+  `load_fully_validated_app()` are exported from `avui.config`. The plan is a
+  deterministic JSON-compatible value and remains completely off-terminal:
+  no provider/widget/model/plugin factory, process, secret, or backend is
+  invoked.
+- Plans contain the effective application/profile and profile defaults merged
+  with declared settings, preserved complete provider/model/transform/binding/
+  command/keymap/theme/persistence/control/plugin declarations and top-level
+  extensions, dependency-first provider/model order, declaration-order
+  bindings/themes, lexical command order, per-view roots/focus entry, and a
+  flat preorder widget plan with parent relation, source/provenance, focus
+  eligibility, and recursively materialized registered defaults.
+- Post-build checks share the one typed `DeclarativeCatalog` snapshot used by
+  stages 6 and 8. They reject registered widget types lacking schemas,
+  type-specific fragment defects, invalid focus scope/eligibility, provider
+  and model-host cycles, unsupported widget binding properties/directions,
+  provider write-back, multi-binding cycles, progress range/clamp violations,
+  and overlong per-child container vectors. A single two-way binding's inverse
+  edges remain legal. Malformed earlier-stage nodes are skipped safely and
+  construction diagnostics have their own stable ceiling.
+- The full loader resolves one profile override with precedence construction
+  then security then registry, injects it into all affected stages, and forces
+  semantic/construction metadata to the registry catalog snapshot. It still
+  builds a plan when parseable earlier stages report diagnostics, preserving
+  the established accumulate-all stage order.
+- `tests/config/conformance/stage_10.json` adds 12 shared C++/Python cases for
+  exact plan fields/defaults/orders, widget fragment/schema checks, focus,
+  graph and binding cycles, binding access, cross-field invariants, profile
+  override, malformed safety, and diagnostic bounds. Thirteen focused Python
+  tests mirror the C++ construction acceptance suite and include a real
+  `/usr/bin/touch` command declaration whose marker remains absent.
+- Final gate: warning-free existing C++ build, 850/850 C++ + 145/145 Python
+  green; all six shared config corpora green in both languages; `ruff`, strict
+  `mypy`, JSON validation, and `git diff --check` clean.
+- Next: expose the completed pipeline through one Python `avui` CLI entry
+  point. Implement `validate`/`check` and canonical `config normalize` first,
+  with stable diagnostics/exit codes and no alternate parser path; then add
+  the spec-pinned inspect/explain-layout/doctor surfaces before runtime
+  run/record/replay and real terminal backends.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -2292,9 +2339,9 @@ M3e-6 implementation decisions:
   profile matrix and completes stages 6–7; M4c-1 publishes the lint catalog
   and completes stage 8; M4c-2 completes inert security/capability stage 9;
   M4d-1/2 complete registered widget schemas/defaults and inert construction-
-  plan/post-build stage 10; M4e-1/2/3/4/5 complete Python stages 1–9 plus
-  shared diagnostic/composition/resolution/semantic/security corpora. Next:
-  Python stage 10, then `avui` CLI
+  plan/post-build stage 10; M4e-1/2/3/4/5/6 complete Python stages 1–10 plus
+  shared diagnostic/composition/resolution/semantic/security/construction
+  corpora. Next: `avui` CLI
   (`validate`/`check` and `config normalize`
   first, then inspect/explain-layout/doctor, run/record/replay), and real
   backends (Python curses; C++ ANSI/VT; Windows tiered).

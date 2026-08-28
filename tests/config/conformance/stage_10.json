@@ -1,0 +1,99 @@
+{
+  "schema": "avui.config-conformance/v1",
+  "stage": "10",
+  "cases": [
+    {
+      "name": "deterministic-plan-and-defaults",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nsettings: {target_fps: 60}\nx-plan: {keep: true}\nproviders:\n  base: {type: static, value: 1}\n  other: {type: static, value: 2}\n  combined: {type: combined, sources: [provider:other, provider:base]}\nmodels:\n  host: {type: scalar}\n  child: {type: selection, host: model:host}\nbindings: [{id: show, source: model:child.value, target: widget:status.text}]\ncommands:\n  zed: {command: command:table.sort}\n  alpha: {command: command:table.sort}\nthemes: [{name: night, styles: {}}]\nviews:\n  main:\n    children:\n      - type: stack\n        id: root\n        children:\n          - {type: label, id: status, text: Ready}\n          - {type: button, id: apply, text: Apply}\n",
+      "codes": [],
+      "plan_values": {
+        "/provider_order": ["base", "other", "combined"],
+        "/model_order": ["host", "child"],
+        "/binding_order": ["show"],
+        "/command_order": ["alpha", "zed"],
+        "/theme_order": ["night"],
+        "/effective_settings/target_fps": 60,
+        "/effective_settings/unknown_keys": "error",
+        "/views/0/focus_entry": "apply",
+        "/widgets/0/config/axis": "vertical",
+        "/widgets/1/config/align": "left",
+        "/declarations/extensions/x-plan/keep": true
+      }
+    },
+    {
+      "name": "widget-fragment-errors",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews: {main: {children: [{type: label, id: title, align: sideways, marquee_speed: 0, max_lenght: 3}]}}\n",
+      "codes": [
+        "AVC-STRUCTURE-ENUM",
+        "AVC-STRUCTURE-RANGE",
+        "AVC-STRUCTURE-UNKNOWN"
+      ]
+    },
+    {
+      "name": "registered-widget-needs-schema",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews: {main: {children: [{type: custom-chart, id: chart}]}}\n",
+      "add_widget_types": ["custom-chart"],
+      "codes": ["AVC-PLAN-WIDGET-SCHEMA"]
+    },
+    {
+      "name": "focus-scope-and-eligibility",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews:\n  first:\n    focus: later\n    children: [{type: button, id: first-button}]\n  second:\n    focus: plain\n    children: [{type: button, id: later}, {type: label, id: plain}]\n",
+      "codes": ["AVC-PLAN-FOCUS", "AVC-PLAN-FOCUS"]
+    },
+    {
+      "name": "provider-and-model-cycles",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nproviders:\n  alpha: {type: combined, sources: [provider:beta]}\n  beta: {type: combined, sources: [provider:alpha]}\nmodels:\n  left: {type: scalar, host: model:right}\n  right: {type: scalar, host: model:left}\n",
+      "codes": ["AVC-PLAN-PROVIDER-CYCLE", "AVC-PLAN-MODEL-CYCLE"]
+    },
+    {
+      "name": "binding-access-and-direction",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nproviders: {source: {type: static, value: 1}}\nmodels: {state: {type: scalar}}\nbindings:\n  - {id: provider-target, source: model:state, target: provider:source}\n  - {id: common-field, source: widget:title.id, target: model:state}\n  - {id: missing-field, source: model:state, target: widget:title.text.nested}\n  - {id: reverse-provider, source: provider:source, target: widget:title.text, direction: two-way}\nviews: {main: {children: [{type: label, id: title}]}}\n",
+      "codes": [
+        "AVC-PLAN-BINDING",
+        "AVC-PLAN-BINDING",
+        "AVC-PLAN-BINDING",
+        "AVC-PLAN-BINDING"
+      ]
+    },
+    {
+      "name": "distinct-binding-cycle",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nbindings:\n  - {id: forward, source: widget:first.text, target: widget:second.text}\n  - {id: backward, source: widget:second.text, target: widget:first.text}\nviews: {main: {children: [{type: label, id: first}, {type: label, id: second}]}}\n",
+      "codes": ["AVC-PLAN-BINDING-CYCLE"]
+    },
+    {
+      "name": "single-two-way-binding-is-legal",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nbindings: [{id: sync, source: widget:first.text, target: widget:second.text, direction: two-way}]\nviews: {main: {children: [{type: label, id: first}, {type: label, id: second}]}}\n",
+      "codes": []
+    },
+    {
+      "name": "widget-cross-field-invariants",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews:\n  main:\n    children:\n      - {type: progress-bar, id: progress, min: 10, max: 5}\n      - {type: stack, id: stack, tracks: [auto, auto], children: [{type: label, id: only}]}\n",
+      "codes": ["AVC-PLAN-WIDGET-CONFIG", "AVC-PLAN-WIDGET-CONFIG"]
+    },
+    {
+      "name": "profile-override-controls-effective-plan",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\n",
+      "profile_override": "dashboard",
+      "codes": [],
+      "plan_values": {
+        "/application/profile": "dashboard",
+        "/effective_settings/target_fps": 30
+      }
+    },
+    {
+      "name": "bounded-construction-diagnostics",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews: {main: {children: [{type: chart-one, id: one}, {type: chart-two, id: two}, {type: chart-three, id: three}]}}\n",
+      "add_widget_types": ["chart-one", "chart-two", "chart-three"],
+      "max_diagnostics": 1,
+      "codes": ["AVC-PLAN-WIDGET-SCHEMA", "AVC-DIAGNOSTIC-LIMIT"]
+    },
+    {
+      "name": "malformed-nodes-remain-inert",
+      "source": "schema: avui.app/v1\napplication: broken\nviews: {bad: 7, main: {children: [nope, {type: label, id: title}]}}\n",
+      "codes": [],
+      "plan_values": {
+        "/widgets/0/id": "title"
+      }
+    }
+  ]
+}
