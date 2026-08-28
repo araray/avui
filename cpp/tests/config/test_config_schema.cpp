@@ -12,6 +12,7 @@
 #include <system_error>
 
 #include <avui/config/schema.hpp>
+#include <avui/widgets/builtins.hpp>
 
 namespace avui::config::test {
 namespace {
@@ -123,6 +124,43 @@ TEST(ConfigSchema, EmbeddedLintsExactlyMatchPublishedGeneratedFile) {
     EXPECT_EQ(lint_catalog_json(), published);
     EXPECT_EQ(lint_catalog_document()["schema"], "avui.lints/v1");
     EXPECT_EQ(lint_catalog_document()["lints"].size(), 9u);
+}
+
+TEST(ConfigSchema, RegisteredWidgetFragmentsReuseStructuralDiagnostics) {
+    SourceResult parsed = parse_app_source(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - {type: label, id: title, align: sideways, marquee_speed: 0, max_lenght: 3}
+)",
+                                           "widget-fragment.yaml");
+    ASSERT_TRUE(parsed.document.has_value());
+    const nlohmann::json& widget =
+        parsed.document->value.at("views").at("main").at("children").at(0);
+    const auto& schema =
+        widgets::builtin_widget_config_schemas().at("label");
+    const std::vector<Diagnostic> diagnostics = validate_schema_fragment(
+        *parsed.document, widget, schema, "/views/main/children/0");
+    EXPECT_EQ(std::count_if(diagnostics.begin(), diagnostics.end(),
+                            [](const Diagnostic& value) {
+                                return value.code == "AVC-STRUCTURE-ENUM";
+                            }),
+              1);
+    EXPECT_EQ(std::count_if(diagnostics.begin(), diagnostics.end(),
+                            [](const Diagnostic& value) {
+                                return value.code == "AVC-STRUCTURE-RANGE";
+                            }),
+              1);
+    const auto unknown = std::find_if(
+        diagnostics.begin(), diagnostics.end(), [](const Diagnostic& value) {
+            return value.code == "AVC-STRUCTURE-UNKNOWN";
+        });
+    ASSERT_NE(unknown, diagnostics.end());
+    EXPECT_EQ(unknown->location.file, "widget-fragment.yaml");
+    ASSERT_TRUE(unknown->suggestion.has_value());
+    EXPECT_NE(unknown->suggestion->find("max_length"), std::string::npos);
 }
 
 TEST(ConfigSchema, WorkedModelPassesTheGeneratedStructuralSchema) {

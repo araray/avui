@@ -145,6 +145,37 @@ TEST_F(RegistryFixture, RegistrationRequiresFactoryAndValidName) {
     EXPECT_FALSE(r2.ok);
 }
 
+TEST_F(RegistryFixture, RegisteredSchemaDocumentMustMatchItsIdentifier) {
+    WidgetRegistration registration = make_registration("sparkline");
+    registration.factory = [] { return std::make_unique<Sparkline>(); };
+    registration.config_schema_document =
+        {{"$id", "avui.widget/not-sparkline.config/v1"},
+         {"type", "object"}};
+    const RegistrationResult result = registry.add(std::move(registration));
+    EXPECT_FALSE(result.ok);
+    EXPECT_NE(result.diagnostic.find("$id"), std::string::npos);
+}
+
+TEST_F(RegistryFixture, BuiltinsCarryCompleteRegisteredConfigSchemas) {
+    const RegistrationResult result =
+        widgets::register_builtin_widgets(registry);
+    ASSERT_TRUE(result.ok) << result.diagnostic;
+    EXPECT_EQ(registry.size(), widgets::builtin_widget_names().size());
+    for (const std::string& name : widgets::builtin_widget_names()) {
+        const WidgetRegistration* registration = registry.lookup(name);
+        ASSERT_NE(registration, nullptr) << name;
+        ASSERT_TRUE(registration->config_schema_document.is_object()) << name;
+        EXPECT_EQ(registration->config_schema_document.at("$id"),
+                  registration->config_schema);
+        EXPECT_EQ(registration->config_schema_document.at("properties")
+                      .at("type")
+                      .at("const"),
+                  name);
+        EXPECT_FALSE(registration->config_schema_document.at(
+                         "additionalProperties"));
+    }
+}
+
 TEST_F(RegistryFixture, NamesEnumerateDeterministically) {
     ASSERT_TRUE(registry::register_widget<Sparkline>(
                        registry, make_registration("zeta"))

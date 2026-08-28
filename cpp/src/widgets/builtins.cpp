@@ -22,6 +22,8 @@ WidgetRegistration registration(std::string name, std::string type_name) {
     value.name = std::move(name);
     value.type_name = std::move(type_name);
     value.config_schema = "avui.widget/" + value.name + ".config/v1";
+    value.config_schema_document =
+        builtin_widget_config_schemas().at(value.name);
     value.state_version = 1;
     value.origin = "core";
     value.configured_factory =

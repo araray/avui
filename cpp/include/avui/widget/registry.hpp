@@ -37,8 +37,12 @@ struct WidgetRegistration {
     // interpretation decision recorded in AGENTS_CONTEXT.md).
     std::string type_name;
     // Config-schema identifier placeholder ("avui.widget/<name>.config/v1");
-    // the validation machinery is M4 (file 07 owns the schema documents).
+    // file 07 owns validation and file 05 requires the registered document.
     std::string config_schema;
+    // Self-contained JSON Schema fragment for the complete declarative widget
+    // object. Null retains source compatibility for in-code-only registrations;
+    // declarative stage 10 rejects a missing document (AVUI-WID-001/032).
+    nlohmann::json config_schema_document;
     // Integer state version for avui.snapshot/v1 persistence
     // (§6.5.1 item 3; mechanics TODO(spec file 13)).
     std::uint32_t state_version = 0;

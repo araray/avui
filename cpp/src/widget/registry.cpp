@@ -52,6 +52,23 @@ RegistrationResult WidgetRegistry::add(WidgetRegistration registration) {
     if (registration.type_name.empty()) {
         registration.type_name = registered_type_spelling(registration.name);
     }
+    if (!registration.config_schema_document.is_null()) {
+        if (!registration.config_schema_document.is_object()) {
+            return {false, "widget.registry.config-schema: '" +
+                               registration.name +
+                               "' schema document must be an object"};
+        }
+        const auto identifier = registration.config_schema_document.find("$id");
+        if (registration.config_schema.empty() ||
+            identifier == registration.config_schema_document.end() ||
+            !identifier->is_string() ||
+            identifier->get<std::string>() != registration.config_schema) {
+            return {false, "widget.registry.config-schema: '" +
+                               registration.name +
+                               "' document $id must equal registered id '" +
+                               registration.config_schema + "'"};
+        }
+    }
     const auto it = by_name_.find(registration.name);
     if (it != by_name_.end()) {
         // Duplicate registration fails unless an explicit override is

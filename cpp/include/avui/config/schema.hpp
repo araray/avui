@@ -3,7 +3,9 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -33,6 +35,14 @@ const nlohmann::json& lint_catalog_document();
 // execution, or terminal I/O occurs here.
 SourceResult validate_app_structure(SourceDocument document,
                                     StructuralValidationOptions options = {});
+
+// Validate one subtree against a self-contained registered JSON-Schema
+// fragment using the same diagnostics, provenance, strictness, and bounds as
+// stage 5. `$ref` values resolve within `schema` (AVUI-WID-032).
+std::vector<Diagnostic> validate_schema_fragment(
+    const SourceDocument& document, const nlohmann::json& value,
+    const nlohmann::json& schema, std::string object_path,
+    StructuralValidationOptions options = {});
 
 // Shared stages 1-5 entry point for CLI/library consumers.
 SourceResult load_structurally_validated_app(

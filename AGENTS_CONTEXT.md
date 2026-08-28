@@ -29,7 +29,8 @@ inert registry/reference validation (stages 6–7) complete; M4c-1 generated
 lint catalog and semantic validation (stage 8) complete; M4c-2
 executable-artifact classification plus inert trust/capability,
 shell/control, source-permission, and declared-path validation (stage 9) is
-complete — **M4 ACTIVE**).
+complete; M4d-1 registered built-in widget config-schema metadata and shared
+fragment validation are complete — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -1967,6 +1968,36 @@ M3e-6 implementation decisions:
   malformed-node safety, one profile override across stages, and end-to-end
   stages 1–9. Final gate: warning-free build, 828/828 C++ + 5/5 Python green,
   and `git diff --check` clean.
+
+### M4d-1 — Registered widget config schemas (COMPLETE, 831/831 tests green; M4 ACTIVE)
+
+- Every core `WidgetRegistration` now carries its actual self-contained Draft
+  2020-12 config-schema document beside the already-stable
+  `avui.widget/<type>.config/v1` identifier (AVUI-WID-001/011/032). Registry
+  admission rejects a present schema whose `$id` does not exactly match the
+  registered identifier; in-code-only registrations may remain schema-less,
+  while stage 10 will reject them if a declarative document selects them.
+- The 12 built-in schemas close type-specific keys, preserve `x-` extension
+  keys, pin enums/ranges and effective defaults, and cover the four mandatory
+  containers plus all eight baseline widgets. They include the implemented
+  property surface and spec-declared data/model/buffer/renderer/layout seams;
+  runtime construction consumes the same registration metadata rather than a
+  validator-only duplicate table.
+- `validate_schema_fragment()` refactors the existing bounded structural
+  validator so registered widget schemas get identical stable diagnostics,
+  edit-distance suggestions, strict unknown-key policy, provenance, import
+  chains, and diagnostic ceilings. JSON-Schema numeric exclusive bounds are
+  now supported for positive widget properties such as marquee speed.
+- `DeclarativeCatalog` snapshots the schema documents from a temporary typed
+  built-in registry without calling any widget factory. Three focused tests
+  cover schema-ID integrity/completeness, catalog derivation, and fragment
+  enum/range/unknown-key diagnostics with source locations. Full gate:
+  warning-free build and 831/831 C++ tests green (Python remains 5/5 from the
+  stage-9 full gate).
+- Next: M4d-2 must materialize schema/profile defaults into a deterministic
+  off-terminal construction plan and enforce view-focus, provider-dependency,
+  binding-property/direction, and cross-binding cycle invariants before stage
+  10 can be marked complete.
 
 ### Backlog (milestone order, from spec staging labels)
 

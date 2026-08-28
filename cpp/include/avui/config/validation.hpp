@@ -30,6 +30,9 @@ struct DeclarativeCatalog {
     std::set<std::string> child_container_types;
     std::set<std::string> focusable_widget_types;
     std::map<std::string, std::set<std::string>> widget_slots;
+    // Self-contained schema fragments from already-registered metadata.
+    // Validation never invokes the associated factories.
+    std::map<std::string, nlohmann::json> widget_config_schemas;
 };
 
 DeclarativeCatalog core_declarative_catalog();

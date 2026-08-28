@@ -141,9 +141,11 @@ std::optional<std::string> closest_property(std::string_view key,
 class StructuralValidator {
   public:
     StructuralValidator(const SourceDocument& document,
+                        const nlohmann::json& value,
+                        const nlohmann::json& schema, std::string object_path,
                         StructuralValidationOptions options)
-        : document_(document), options_(options),
-          schema_(app_schema_document()) {
+        : document_(document), value_(value), schema_(schema),
+          object_path_(std::move(object_path)), options_(options) {
         const auto settings = document_.value.find("settings");
         if (!options_.strict_unknown_keys &&
             settings != document_.value.end() && settings->is_object()) {
@@ -155,7 +157,7 @@ class StructuralValidator {
     }
 
     std::vector<Diagnostic> run() {
-        validate(document_.value, schema_, "");
+        validate(value_, schema_, object_path_);
         return std::move(diagnostics_);
     }
 
@@ -410,11 +412,28 @@ class StructuralValidator {
             add(std::string(kRangeCode),
                 "number exceeds the generated schema maximum", path);
         }
+        if (const auto minimum = rule.find("exclusiveMinimum");
+            minimum != rule.end() && minimum->is_number() &&
+            number <= minimum->get<long double>()) {
+            add(std::string(kRangeCode),
+                "number does not exceed the generated schema exclusive "
+                "minimum",
+                path);
+        }
+        if (const auto maximum = rule.find("exclusiveMaximum");
+            maximum != rule.end() && maximum->is_number() &&
+            number >= maximum->get<long double>()) {
+            add(std::string(kRangeCode),
+                "number is not below the generated schema exclusive maximum",
+                path);
+        }
     }
 
     const SourceDocument& document_;
-    StructuralValidationOptions options_;
+    const nlohmann::json& value_;
     const nlohmann::json& schema_;
+    std::string object_path_;
+    StructuralValidationOptions options_;
     std::vector<Diagnostic> diagnostics_;
     bool unknown_keys_warn_ = false;
     bool limit_reported_ = false;
@@ -455,10 +474,20 @@ const nlohmann::json& lint_catalog_document() {
 SourceResult validate_app_structure(SourceDocument document,
                                     StructuralValidationOptions options) {
     SourceResult result;
-    StructuralValidator validator(document, options);
+    StructuralValidator validator(document, document.value,
+                                  app_schema_document(), "", options);
     result.diagnostics = validator.run();
     result.document = std::move(document);
     return result;
+}
+
+std::vector<Diagnostic> validate_schema_fragment(
+    const SourceDocument& document, const nlohmann::json& value,
+    const nlohmann::json& schema, std::string object_path,
+    StructuralValidationOptions options) {
+    StructuralValidator validator(document, value, schema,
+                                  std::move(object_path), options);
+    return validator.run();
 }
 
 SourceResult load_structurally_validated_app(

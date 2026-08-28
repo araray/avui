@@ -617,8 +617,22 @@ void lint_inline_secrets(const nlohmann::json& value, const std::string& path,
 
 DeclarativeCatalog core_declarative_catalog() {
     DeclarativeCatalog catalog;
-    const auto& widgets = widgets::builtin_widget_names();
-    catalog.widget_types.insert(widgets.begin(), widgets.end());
+    const auto& widget_names = widgets::builtin_widget_names();
+    catalog.widget_types.insert(widget_names.begin(), widget_names.end());
+    WidgetRegistry widget_registry;
+    const RegistrationResult widget_result =
+        widgets::register_builtin_widgets(widget_registry);
+    if (widget_result.ok) {
+        for (const std::string& name : widget_registry.names()) {
+            const WidgetRegistration* registration =
+                widget_registry.lookup(name);
+            if (registration != nullptr &&
+                !registration->config_schema_document.is_null()) {
+                catalog.widget_config_schemas.emplace(
+                    name, registration->config_schema_document);
+            }
+        }
+    }
     const data::ProviderRegistry providers =
         data::make_core_provider_registry();
     const std::vector<std::string> provider_names = providers.names();
