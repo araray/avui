@@ -156,6 +156,11 @@ public:
     // back to the normalized expression description so every selected
     // member remains explainable.
     std::vector<std::string> match_reasons(const TaggableNode& node) const;
+    // True when matching observes a pseudo-state that may change without a
+    // structural/tag index mutation (focus, visibility, enablement, etc.).
+    // Live selections use this to avoid caching state-sensitive membership
+    // solely by TagIndex generation.
+    bool observes_runtime_state() const noexcept;
     const Expr& root() const noexcept { return root_; }
     const std::string& normalized_text() const noexcept { return normalized_; }
     std::size_t atom_count() const noexcept { return atoms_; }

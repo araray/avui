@@ -1112,7 +1112,7 @@ void TextView::register_input_handlers() {
     std::weak_ptr<int> guard = alive_;
     router_handlers_.push_back(router_->add_handler(
         *this, "input.key.pressed",
-        [this, guard](events::EventContext& context) {
+        [guard](events::EventContext& context) {
             if (guard.expired()) {
                 return;
             }

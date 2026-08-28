@@ -1,0 +1,101 @@
+// Uniform group-operation foundation — file 08 §9.5
+// (AVUI-TAG-019; Table 9.8 visibility and enablement rows).
+//
+// Every invocation snapshots stable widget IDs in document order before it
+// mutates anything, validates and applies each target independently, and
+// accounts for every target in a structured result. The implementation is
+// local-application authority only; external capability policy belongs to the
+// missing file-10 control-plane contract and is not inferred here.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include <avui/core/state.hpp>
+
+namespace avui {
+
+class Widget;
+class WidgetTree;
+
+namespace tags {
+
+class SelectionSet;
+
+enum class GroupTargetStatus : std::uint8_t { Applied, Skipped, Failed };
+const char* to_string(GroupTargetStatus status) noexcept;
+
+struct GroupTargetRecord {
+    std::string address;
+    GroupTargetStatus status = GroupTargetStatus::Skipped;
+    std::string code;
+    std::string message;
+
+    nlohmann::json to_json() const;
+};
+
+struct GroupResult {
+    std::size_t requested = 0;
+    std::size_t applied = 0;
+    std::size_t skipped = 0;
+    std::size_t failed = 0;
+    std::vector<GroupTargetRecord> records;
+
+    bool fully_accounted() const noexcept {
+        return requested == applied + skipped + failed &&
+               requested == records.size();
+    }
+    nlohmann::json to_json() const;
+};
+
+class GroupOperationError : public std::runtime_error {
+public:
+    explicit GroupOperationError(std::string message)
+        : std::runtime_error(std::move(message)) {}
+};
+
+class GroupOperations {
+public:
+    explicit GroupOperations(WidgetTree& tree) : tree_(&tree) {}
+
+    GroupResult set_visibility(SelectionSet& selection, Visibility value);
+    GroupResult set_visibility(std::string_view query, Visibility value);
+    GroupResult show(SelectionSet& selection);
+    GroupResult show(std::string_view query);
+    GroupResult hide(SelectionSet& selection);
+    GroupResult hide(std::string_view query);
+    GroupResult collapse(SelectionSet& selection);
+    GroupResult collapse(std::string_view query);
+
+    GroupResult set_enablement(SelectionSet& selection, Enablement value);
+    GroupResult set_enablement(std::string_view query, Enablement value);
+    GroupResult enable(SelectionSet& selection);
+    GroupResult enable(std::string_view query);
+    GroupResult disable(SelectionSet& selection);
+    GroupResult disable(std::string_view query);
+
+private:
+    struct Target {
+        std::string id;
+        std::string address;
+    };
+
+    std::vector<Target> resolve(SelectionSet& selection) const;
+    std::vector<Target> resolve(std::string_view query) const;
+    GroupResult apply(const std::vector<Target>& targets,
+                      std::string success_message,
+                      const std::function<void(Widget&)>& operation) const;
+
+    WidgetTree* tree_ = nullptr;
+};
+
+} // namespace tags
+} // namespace avui

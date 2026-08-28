@@ -165,12 +165,12 @@ Label::Label(WidgetConfig config)
             m == "bounce" ? MarqueeMode::Bounce : MarqueeMode::Loop;
     };
     sync_enums();
-    align_.add_observer([this, sync_enums](const std::string&,
-                                           const std::string&) { sync_enums(); });
-    ellipsis_.add_observer([this, sync_enums](const std::string&,
-                                              const std::string&) { sync_enums(); });
-    marquee_mode_.add_observer([this, sync_enums](const std::string&,
-                                                  const std::string&) { sync_enums(); });
+    align_.add_observer([sync_enums](const std::string&,
+                                     const std::string&) { sync_enums(); });
+    ellipsis_.add_observer([sync_enums](const std::string&,
+                                        const std::string&) { sync_enums(); });
+    marquee_mode_.add_observer([sync_enums](const std::string&,
+                                            const std::string&) { sync_enums(); });
     // Marquee reconfiguration re-arms the scheduler timer (AVUI-WID-012).
     const auto rearm = [this](const auto&, const auto&) {
         marquee_offset_ = 0;

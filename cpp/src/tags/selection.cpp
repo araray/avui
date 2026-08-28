@@ -126,7 +126,9 @@ void SelectionSet::resolve_initial() {
 }
 
 void SelectionSet::refresh_live() {
-    if (mode_ != SelectionMode::Live || generation_ == index_->generation())
+    if (mode_ != SelectionMode::Live ||
+        (generation_ == index_->generation() &&
+         !matcher_.observes_runtime_state()))
         return;
     QueryResult result = index_->query(matcher_);
     std::vector<SelectionMember> resolved = resolve_members(result);

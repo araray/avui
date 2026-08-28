@@ -82,9 +82,11 @@ public:
         return created_ts_ms_;
     }
 
-    // Live-set observation points. Each re-resolves at most once per index
-    // generation. Frozen membership never changes; stats still count nodes
-    // that have subsequently unmounted as dangling.
+    // Live-set observation points. Index-only matchers re-resolve at most
+    // once per index generation; pseudo-state matchers re-evaluate on each
+    // observation because focus and interaction state can change without an
+    // index mutation. Frozen membership never changes; stats still count
+    // nodes that have subsequently unmounted as dangling.
     std::uint64_t revision();
     std::uint64_t generation();
     const std::vector<SelectionMember>& members();

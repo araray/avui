@@ -193,6 +193,17 @@ void collect_positive_reasons(const Expr& e, const TaggableNode& n,
     }
 }
 
+bool expr_observes_runtime_state(const Expr& e) noexcept {
+    if (e.kind == Expr::Kind::Atom)
+        return e.atom.kind == AtomKind::State;
+    if (e.kind == Expr::Kind::Not)
+        return expr_observes_runtime_state(e.children.front());
+    return std::any_of(e.children.begin(), e.children.end(),
+                       [](const Expr& child) {
+                           return expr_observes_runtime_state(child);
+                       });
+}
+
 } // namespace
 
 bool Matcher::matches(const TaggableNode& node) const { return eval(root_, node); }
@@ -212,6 +223,10 @@ Matcher::match_reasons(const TaggableNode& node) const {
     if (unique.empty())
         unique.push_back(describe(root_));
     return unique;
+}
+
+bool Matcher::observes_runtime_state() const noexcept {
+    return expr_observes_runtime_state(root_);
 }
 
 // --- the compiler ---

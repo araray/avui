@@ -82,6 +82,10 @@ selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
 reasons (AVUI-TAG-016…018; **M5 ACTIVE alongside the remaining gated M4
 surface**).
+M5a-2 adds the uniform local group-operation foundation over query and
+selection targets, structured per-target accounting, failure isolation,
+dangling skips, and total visibility/enablement operations with focus-safe
+relocation (AVUI-TAG-019; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3561,10 +3565,12 @@ M3e-6 implementation decisions:
   reasons once; their generation/revision/membership never change. Later
   unmounts remain visible in the member list, partition current stats into
   `matched` and `dangling`, and are therefore ready for the group-operation
-  layer to skip rather than fail. Live sets re-resolve lazily at most once per
-  tag-index generation, update ranks/reasons/order, and bump revision exactly
-  when the identity membership changes—not for an irrelevant tag mutation,
-  provenance-only duplicate assignment, or reorder of the same IDs
+  layer to skip rather than fail. Live sets with index-only predicates
+  re-resolve lazily at most once per tag-index generation; state-sensitive
+  predicates re-evaluate on observation because focus/interaction state may
+  change without an index generation. Both update ranks/reasons/order and bump
+  revision exactly when identity membership changes—not for an irrelevant tag
+  mutation, provenance-only duplicate assignment, or reorder of the same IDs
   (AVUI-TAG-017, AVUI-DOM-007/008).
 - `Matcher::match_reasons` now returns deduplicated positive atom descriptions
   in expression order. Negated filters stay out of mixed-query reasons, so the
@@ -3600,6 +3606,60 @@ M3e-6 implementation decisions:
   applicable Table 9.8 rows). Keep command invocation, provider refresh,
   export/snapshot, and external-capability enforcement separated where their
   file-10/13 contracts are still absent.
+
+### M5a-2 — Uniform group-operation results and total state operations (COMPLETE, 1008 C++ / 173 Python tests green; M5 ACTIVE)
+
+- Added `tags::GroupOperations` for both ephemeral widget-targeting queries
+  and named selection sets. Every call resolves and copies stable widget IDs
+  and canonical addresses in document order before applying effects, so an
+  operation whose predicate is changed by its own first mutation still acts on
+  the complete invocation snapshot (AVUI-TAG-019, AVUI-DOM-007/008).
+- Added `GroupResult` with exact `requested`/`applied`/`skipped`/`failed`
+  accounting and ordered per-target `address`, status, stable code, and message
+  records, plus deterministic JSON projection. Every resolved target is
+  represented exactly once; frozen dangling members are skipped with
+  `tag.group.target_unmounted`, address/identity mismatches and caught target
+  exceptions fail only that record, and later targets continue. Invalid common
+  values and invalid widget-targeting queries are rejected before any mutation
+  (AVUI-TAG-019).
+- Implemented the complete Table 9.8 visibility and enablement rows:
+  `show`/`hide`/`collapse`, `enable`/`disable`, and their typed setters work for
+  either a query or selection. Successful idempotent assignments still count
+  as applied because the requested total state was established. The operations
+  delegate to the Widget dimension setters, retaining normal layout/style
+  invalidation and deterministic relocation when a focused target is hidden or
+  disabled.
+- Corrected live-selection cache semantics discovered by the new operations.
+  `Matcher::observes_runtime_state` detects pseudo-state predicates; live sets
+  containing them re-query on each observation even when the TagIndex
+  generation is unchanged. This covers enablement, focus, availability,
+  hover, and declared interaction projections without coupling the tag index
+  to every state producer, while index-only live sets retain the
+  once-per-generation fast path (AVUI-TAG-017).
+- External-agent capability checks are intentionally not present in this local
+  application-authority API. Their exact grants and operation envelope belong
+  to missing file 10; adding guessed policy here would make later adapters
+  inconsistent. Provider refresh, command invocation, export/snapshot, and
+  inspector transport remain separated for the same file-10/13 ownership
+  reason.
+- Clang's warning pass also removed seven redundant lambda captures from
+  Label, TextView, and TextArea observers/handlers. This is a no-semantics
+  C++17 portability cleanup; the relevant widget suites remain green
+  (AVUI-CPP-001).
+- Seven conformance tests cover frozen dangling accounting, exact result JSON,
+  query and selection overloads, stable document-order snapshots, all state
+  aliases, same-generation pseudo-state refresh, focus relocation, per-target
+  address failure isolation, request-wide preflight, and the required live
+  TagIndex seam. Final verification is warning-clean: 1008/1008 C++ and
+  173/173 Python tests pass; 39 relevant selection/group/Label/TextView/TextArea
+  tests pass under ASan + UBSan with leak detection; Ruff and strict mypy pass;
+  all six changed production translation units compile as C++17 with the
+  MinGW-w64 POSIX-thread toolchain; diff and changed-core terminal-dependency
+  scans are clean.
+- Next: implement heterogeneous batch property assignment with per-target
+  declaration/type/normalization validation and atomic target-local mutation
+  (AVUI-TAG-020). Focus-first-eligible (AVUI-TAG-021) can follow on the same
+  structured engine; file-10/13-owned operations remain gated as above.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -3668,9 +3728,11 @@ M3e-6 implementation decisions:
   security-matrix surfaces remain open; Python curses remains required for the
   Python core path.
 - **M5** (ACTIVE): M5a-1 completes the C++ named live/frozen selection-set
-  core and exact `avui.selection/v1` output (AVUI-TAG-016…018). Next is the
-  ungated group-operation foundation/total state operations; staged widgets,
-  config packages/lockfile, and Python VT/Windows backends remain.
+  core and exact `avui.selection/v1` output (AVUI-TAG-016…018); M5a-2 completes
+  the uniform structured group-operation engine plus total visibility and
+  enablement rows (AVUI-TAG-019). Next is heterogeneous batch property set
+  (AVUI-TAG-020); staged widgets, config packages/lockfile, and Python
+  VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).
 
