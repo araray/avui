@@ -1,0 +1,278 @@
+{
+  "profiles": {
+    "agent-repl": {
+      "capabilities": {
+        "control.ahp": "allowlisted",
+        "control.mcp": "allowlisted",
+        "network.http": "denied",
+        "packages.load": "denied",
+        "plugins.load": "denied",
+        "process.execute": "allowlisted",
+        "process.shell": "denied",
+        "secrets.read": "granted"
+      },
+      "defaults": {
+        "target_fps": 30,
+        "unknown_keys": "error"
+      },
+      "extends": "dashboard",
+      "providers": {
+        "allow": [
+          "channel",
+          "combined",
+          "command",
+          "command-stream",
+          "file",
+          "static",
+          "system",
+          "test",
+          "timer"
+        ]
+      },
+      "widgets": {
+        "allow": [
+          "button",
+          "dock",
+          "label",
+          "list-view",
+          "overlay",
+          "progress-bar",
+          "scroll-view",
+          "stack",
+          "table",
+          "text-area",
+          "text-input",
+          "text-view"
+        ]
+      }
+    },
+    "core": {
+      "capabilities": {
+        "control.ahp": "denied",
+        "control.mcp": "denied",
+        "network.http": "denied",
+        "packages.load": "denied",
+        "plugins.load": "denied",
+        "process.execute": "allowlisted",
+        "process.shell": "denied",
+        "secrets.read": "granted"
+      },
+      "defaults": {
+        "target_fps": 30,
+        "unknown_keys": "error"
+      },
+      "extends": "embedded-minimal",
+      "providers": {
+        "allow": [
+          "channel",
+          "combined",
+          "command",
+          "command-stream",
+          "file",
+          "static",
+          "system",
+          "test",
+          "timer"
+        ]
+      },
+      "widgets": {
+        "allow": [
+          "button",
+          "dock",
+          "label",
+          "list-view",
+          "overlay",
+          "progress-bar",
+          "scroll-view",
+          "stack",
+          "table",
+          "text-area",
+          "text-input",
+          "text-view"
+        ]
+      }
+    },
+    "dashboard": {
+      "capabilities": {
+        "control.ahp": "denied",
+        "control.mcp": "denied",
+        "network.http": "denied",
+        "packages.load": "denied",
+        "plugins.load": "denied",
+        "process.execute": "allowlisted",
+        "process.shell": "denied",
+        "secrets.read": "granted"
+      },
+      "defaults": {
+        "target_fps": 30,
+        "unknown_keys": "error"
+      },
+      "extends": "core",
+      "providers": {
+        "allow": [
+          "channel",
+          "combined",
+          "command",
+          "command-stream",
+          "file",
+          "static",
+          "system",
+          "test",
+          "timer"
+        ]
+      },
+      "widgets": {
+        "allow": [
+          "button",
+          "dock",
+          "label",
+          "list-view",
+          "overlay",
+          "progress-bar",
+          "scroll-view",
+          "stack",
+          "table",
+          "text-area",
+          "text-input",
+          "text-view"
+        ]
+      }
+    },
+    "embedded-minimal": {
+      "capabilities": {
+        "control.ahp": "denied",
+        "control.mcp": "denied",
+        "network.http": "denied",
+        "packages.load": "denied",
+        "plugins.load": "denied",
+        "process.execute": "denied",
+        "process.shell": "denied",
+        "secrets.read": "denied"
+      },
+      "defaults": {
+        "target_fps": 30,
+        "unknown_keys": "error"
+      },
+      "providers": {
+        "allow": [
+          "channel",
+          "combined",
+          "file",
+          "static",
+          "system",
+          "test",
+          "timer"
+        ]
+      },
+      "widgets": {
+        "allow": [
+          "button",
+          "dock",
+          "label",
+          "list-view",
+          "overlay",
+          "progress-bar",
+          "scroll-view",
+          "stack",
+          "table",
+          "text-area",
+          "text-input",
+          "text-view"
+        ]
+      }
+    },
+    "restricted": {
+      "capabilities": {
+        "control.ahp": "denied",
+        "control.mcp": "denied",
+        "network.http": "denied",
+        "packages.load": "denied",
+        "plugins.load": "denied",
+        "process.execute": "denied",
+        "process.shell": "denied",
+        "secrets.read": "denied"
+      },
+      "defaults": {
+        "target_fps": 30,
+        "unknown_keys": "error"
+      },
+      "extends": "embedded-minimal",
+      "providers": {
+        "allow": [
+          "channel",
+          "combined",
+          "file",
+          "static",
+          "system",
+          "test",
+          "timer"
+        ]
+      },
+      "widgets": {
+        "allow": [
+          "button",
+          "dock",
+          "label",
+          "list-view",
+          "overlay",
+          "progress-bar",
+          "scroll-view",
+          "stack",
+          "table",
+          "text-area",
+          "text-input",
+          "text-view"
+        ]
+      }
+    },
+    "trusted": {
+      "capabilities": {
+        "control.ahp": "allowlisted",
+        "control.mcp": "allowlisted",
+        "network.http": "allowlisted",
+        "packages.load": "allowlisted",
+        "plugins.load": "allowlisted",
+        "process.execute": "allowlisted",
+        "process.shell": "allowlisted",
+        "secrets.read": "allowlisted"
+      },
+      "defaults": {
+        "target_fps": 30,
+        "unknown_keys": "error"
+      },
+      "extends": "dashboard",
+      "providers": {
+        "allow": [
+          "channel",
+          "combined",
+          "command",
+          "command-stream",
+          "file",
+          "http",
+          "static",
+          "stream-socket",
+          "system",
+          "test",
+          "timer"
+        ]
+      },
+      "widgets": {
+        "allow": [
+          "button",
+          "dock",
+          "label",
+          "list-view",
+          "overlay",
+          "progress-bar",
+          "scroll-view",
+          "stack",
+          "table",
+          "text-area",
+          "text-input",
+          "text-view"
+        ]
+      }
+    }
+  },
+  "schema": "avui.profiles/v1"
+}

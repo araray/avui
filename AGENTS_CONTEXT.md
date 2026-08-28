@@ -24,7 +24,8 @@ composed-root hit testing complete — **M3 COMPLETE**; M4a-1 safe bounded YAML
 validation complete; M4a-2 bounded local include composition, aliasing, typed
 merge/`!append`, import chains, and typed explicit interpolation complete —
 M4b-1 shared generated `avui.app/v1` schema publication and the C++ structural
-validator (Table 8.8 stage 5) complete — **M4 ACTIVE**).
+validator (Table 8.8 stage 5) complete; M4b-2 generated profile metadata and
+inert registry/reference validation (stages 6–7) complete — **M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -1826,6 +1827,54 @@ M3e-6 implementation decisions:
   3/3 Python green, generated outputs byte-identical, generator/packaging lint
   clean, and `git diff --check` clean.
 
+### M4b-2 — Profiles + registry/reference validation (COMPLETE, 800/800 tests green; M4 ACTIVE)
+
+- The data-model generator now also publishes byte-identical
+  `avui.profiles/v1` artifacts in `schemas/` and `avui.schemas`, embedded with
+  the application schema in C++ (AVUI-CFG-024). The exact six profiles form
+  single-inheritance trees rooted at `embedded-minimal`; widget/provider
+  allowlists are explicit (no wildcard), every listed capability resolves to
+  `granted`, `denied`, or `allowlisted`, and Python tests prove closed names,
+  valid parents, acyclic inheritance, and artifact identity.
+- Capability entries are the conservative schema-facing surface pinned by
+  file 07. Values whose detailed runtime authority belongs to missing spec
+  file 14 remain denied or allowlisted rather than being silently granted.
+  The later stage-9 implementation must consume this artifact and explicit
+  trust grants; it must not invent a second profile table.
+- `config/validation.{hpp,cpp}` implements Table 8.8 stages 6–7. Its immutable
+  `DeclarativeCatalog` is populated from the actual built-in widget names,
+  provider registry, model/parser sets, transform registry, implemented widget
+  command metadata, and container composition metadata. Applications can add
+  already-registered metadata for custom types/plugins; validation never runs
+  factories, imports modules, loads plugins, starts providers, or touches a
+  terminal (AVUI-CFG-010/024/027/028).
+- Stage 6 rejects unregistered widget/provider/model/parser types, serialized
+  `callable` providers, profile-denied types, unknown plugin metadata, and
+  transform entries that are neither registered/named nor accepted by the
+  existing bounded restricted grammar. A CLI profile override is applied at
+  validation time without mutating the document.
+- Stage 7 constructs one symbol table for provider/model/widget/command/theme/
+  transform namespaces after includes, with document commands taking
+  precedence over built-in command metadata. It accumulates dangling
+  references, duplicate widget/theme identities, invalid children, and
+  undeclared slots with provenance-aware diagnostics (AVUI-CFG-008/009).
+  Reference interpretation is limited to declared reference-bearing fields;
+  arbitrary metadata, provider values, command args, widget text, and `x-`
+  extension subtrees remain opaque data (AVUI-CFG-015).
+- `load_resolved_app()` is the single stages-1–7 entry point and continues
+  through parseable structural errors to accumulate later-stage diagnostics.
+  Thirteen tests cover catalog derivation, profile decisions/override, inert
+  plugin metadata injection, hostile transforms, all reference namespaces,
+  literal/extension isolation, duplicate/tree/slot errors, bounds, and
+  end-to-end stage accumulation. Final gate: warning-free build, 800/800 C++
+  + 4/4 Python green, generated outputs byte-identical, lint and
+  `git diff --check` clean.
+- Next: stage 8 semantic/lint rules, stage 9 trust/capability/path hygiene,
+  then the stage-10 off-terminal construction plan. Registry-specific widget
+  configuration schemas/default materialization must be completed before
+  stage 10 is considered done; the common stage-5 tree intentionally remains
+  open for those registered properties.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -1846,11 +1895,12 @@ M3e-6 implementation decisions:
   overlay stack with cursor/title/hit-test integration.
 - **M4** (current): M4a-1 source parsing/schema identification and M4a-2
   local include composition/typed interpolation are done; M4b-1 publishes the
-  shared generated schema and completes C++ stage 5. Next: registry/reference/
-  semantic/security/construction-plan stages 6-10, Python validation parity,
-  trust/profile/lint artifacts, `avui` CLI (validate/inspect/explain-layout/
-  doctor first, then run/record/replay), and real backends (Python curses; C++
-  ANSI/VT; Windows tiered).
+  shared generated schema and completes C++ stage 5; M4b-2 publishes the
+  profile matrix and completes stages 6–7. Next: semantic/security/
+  construction-plan stages 8–10, registered widget configuration schemas,
+  Python validation parity, lint artifacts, `avui` CLI (validate/inspect/
+  explain-layout/doctor first, then run/record/replay), and real backends
+  (Python curses; C++ ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

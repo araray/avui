@@ -101,6 +101,18 @@ TEST(ConfigSchema, EmbeddedArtifactExactlyMatchesPublishedGeneratedFile) {
               "https://json-schema.org/draft/2020-12/schema");
 }
 
+TEST(ConfigSchema, EmbeddedProfilesExactlyMatchPublishedGeneratedFile) {
+    const std::filesystem::path path =
+        std::filesystem::path(AVUI_SCHEMA_DATA_DIR) / "avui.profiles.v1.json";
+    std::ifstream stream(path, std::ios::binary);
+    ASSERT_TRUE(stream.good());
+    const std::string published{std::istreambuf_iterator<char>(stream),
+                                std::istreambuf_iterator<char>()};
+    EXPECT_EQ(profile_matrix_json(), published);
+    EXPECT_EQ(profile_matrix_document()["schema"], "avui.profiles/v1");
+    EXPECT_EQ(profile_matrix_document()["profiles"].size(), 6u);
+}
+
 TEST(ConfigSchema, WorkedModelPassesTheGeneratedStructuralSchema) {
     const SourceResult result = structurally_validate(R"(
 schema: avui.app/v1

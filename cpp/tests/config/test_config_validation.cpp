@@ -1,0 +1,326 @@
+// Registry/reference validation tests (Table 8.8 stages 6-7).
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
+
+#include <avui/config/validation.hpp>
+
+namespace avui::config::test {
+namespace {
+
+SourceResult parse_document(std::string_view source) {
+    return parse_app_source(source, "registry-test.yaml");
+}
+
+std::size_t diagnostic_count(const SourceResult& result,
+                             std::string_view code) {
+    return static_cast<std::size_t>(
+        std::count_if(result.diagnostics.begin(), result.diagnostics.end(),
+                      [code](const Diagnostic& diagnostic) {
+                          return diagnostic.code == code;
+                      }));
+}
+
+const Diagnostic* diagnostic(const SourceResult& result,
+                             std::string_view code) {
+    const auto found =
+        std::find_if(result.diagnostics.begin(), result.diagnostics.end(),
+                     [code](const Diagnostic& diagnostic) {
+                         return diagnostic.code == code;
+                     });
+    return found == result.diagnostics.end() ? nullptr : &*found;
+}
+
+SourceResult registry_validate(std::string_view source,
+                               RegistryValidationOptions options = {}) {
+    SourceResult parsed = parse_document(source);
+    if (!parsed.document.has_value()) {
+        return parsed;
+    }
+    return validate_app_registry(std::move(*parsed.document),
+                                 std::move(options));
+}
+
+SourceResult reference_validate(std::string_view source,
+                                RegistryValidationOptions options = {}) {
+    SourceResult parsed = parse_document(source);
+    if (!parsed.document.has_value()) {
+        return parsed;
+    }
+    return validate_app_references(std::move(*parsed.document),
+                                   std::move(options));
+}
+
+class TempConfig {
+  public:
+    explicit TempConfig(std::string_view source) {
+        static std::atomic<std::uint64_t> counter{0};
+        while (true) {
+            directory_ = std::filesystem::temp_directory_path() /
+                         ("avui-stage-seven-" + std::to_string(++counter));
+            std::error_code error;
+            if (std::filesystem::create_directory(directory_, error)) {
+                break;
+            }
+            if (error &&
+                error != std::make_error_code(std::errc::file_exists)) {
+                throw std::filesystem::filesystem_error(
+                    "cannot create temporary AVUI directory", directory_,
+                    error);
+            }
+        }
+        path_ = directory_ / "app.yaml";
+        std::ofstream stream(path_, std::ios::binary | std::ios::trunc);
+        stream.write(source.data(),
+                     static_cast<std::streamsize>(source.size()));
+        stream.close();
+        if (!stream.good()) {
+            throw std::runtime_error("cannot write temporary AVUI config");
+        }
+    }
+
+    ~TempConfig() {
+        std::error_code error;
+        std::filesystem::remove_all(directory_, error);
+    }
+
+    const std::filesystem::path& path() const { return path_; }
+
+  private:
+    std::filesystem::path directory_;
+    std::filesystem::path path_;
+};
+
+TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
+    const DeclarativeCatalog catalog = core_declarative_catalog();
+    EXPECT_TRUE(catalog.widget_types.count("label"));
+    EXPECT_TRUE(catalog.widget_types.count("table"));
+    EXPECT_TRUE(catalog.provider_types.count("command-stream"));
+    EXPECT_TRUE(catalog.provider_types.count("http"));
+    EXPECT_TRUE(catalog.model_types.count("selection"));
+    EXPECT_TRUE(catalog.parser_types.count("jsonl"));
+    EXPECT_TRUE(catalog.transform_types.count("clamp"));
+    EXPECT_TRUE(catalog.command_names.count("table.sort"));
+    EXPECT_TRUE(catalog.child_container_types.count("stack"));
+    EXPECT_FALSE(catalog.child_container_types.count("label"));
+}
+
+TEST(ConfigValidation, RegisteredTypesAndProfileDenialsAccumulate) {
+    const SourceResult result = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  code: {type: callable}
+  net: {type: http, url: "https://example.invalid"}
+  mystery: {type: invented}
+models: {state: {type: invented}}
+views:
+  main:
+    children: [{type: invented, id: mystery}]
+)YAML");
+    EXPECT_GE(diagnostic_count(result, "AVC-REGISTRY-TYPE"), 4u);
+    EXPECT_EQ(diagnostic_count(result, "AVC-REGISTRY-PROFILE-DENIED"), 1u);
+}
+
+TEST(ConfigValidation, TrustedProfileAdmitsRegisteredOptionalProviderMetadata) {
+    const SourceResult result = registry_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+providers:
+  net: {type: http, url: "https://example.invalid"}
+)");
+    EXPECT_TRUE(result.ok());
+}
+
+TEST(ConfigValidation, ProfileOverrideIsAppliedBeforeRuntimeConstruction) {
+    RegistryValidationOptions options;
+    options.profile_override = "restricted";
+    const SourceResult result = registry_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+providers: {job: {type: command, argv: [/bin/true]}}
+)",
+                                                  options);
+    EXPECT_EQ(diagnostic_count(result, "AVC-REGISTRY-PROFILE-DENIED"), 1u);
+}
+
+TEST(ConfigValidation, PluginsResolveOnlyAgainstInjectedMetadata) {
+    constexpr std::string_view source = R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+plugins: [{name: charts, version: "1.0.0"}]
+)";
+    EXPECT_EQ(
+        diagnostic_count(registry_validate(source), "AVC-REGISTRY-PLUGIN"), 1u);
+
+    RegistryValidationOptions options;
+    options.catalog.plugin_names.insert("charts");
+    EXPECT_TRUE(registry_validate(source, std::move(options)).ok());
+}
+
+TEST(ConfigValidation, TransformNamesOrRestrictedExpressionsOnly) {
+    const SourceResult result = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers: {source: {type: static, value: 2}}
+models: {target: {type: scalar}}
+bindings:
+  - id: valid
+    source: provider:source
+    target: model:target
+    transform: [round, "value > 1"]
+  - id: hostile
+    source: provider:source
+    target: model:target
+    transform: ["__import__('os')"]
+)YAML");
+    ASSERT_EQ(diagnostic_count(result, "AVC-REGISTRY-TRANSFORM"), 1u);
+    EXPECT_NE(diagnostic(result, "AVC-REGISTRY-TRANSFORM")
+                  ->message.find("neither registered"),
+              std::string::npos);
+}
+
+TEST(ConfigValidation, AllClosedReferenceNamespacesResolveFromOneSymbolTable) {
+    const SourceResult result = reference_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+providers: {source: {type: static, value: 1}}
+models: {state: {type: scalar}}
+transforms: {positive: "value > 0"}
+bindings:
+  - {id: feed, source: "provider:source.value", target: "model:state.value", transform: [positive]}
+  - {id: paint, source: "model:state.value", target: "widget:grid.value"}
+commands:
+  sort: {command: "command:table.sort", args: {widget: grid}}
+keymaps: [{key: s, command: "command:sort"}]
+themes: [{name: night, styles: {}}]
+views:
+  main:
+    children:
+      - type: stack
+        id: root
+        children:
+          - {type: table, id: grid, model: "model:state", theme: "theme:night"}
+          - {type: label, id: status}
+)");
+    EXPECT_TRUE(result.ok());
+}
+
+TEST(ConfigValidation, DanglingReferencesAccumulateWithSuggestions) {
+    const SourceResult result = reference_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers: {source: {type: static, value: 1}}
+models: {state: {type: scalar}}
+bindings:
+  - {id: broken, source: "provider:missing.value", target: "widget:nope.text"}
+commands: {go: {command: "command:nope"}}
+views: {main: {children: [{type: label, id: status}]}}
+)");
+    EXPECT_EQ(diagnostic_count(result, "AVC-REFERENCE-DANGLING"), 3u);
+    const Diagnostic* dangling = diagnostic(result, "AVC-REFERENCE-DANGLING");
+    ASSERT_NE(dangling, nullptr);
+    EXPECT_TRUE(dangling->suggestion.has_value());
+}
+
+TEST(ConfigValidation, LiteralPayloadsAndExtensionTreesAreNotReferences) {
+    const SourceResult result = reference_validate(R"(
+schema: avui.app/v1
+application:
+  name: Demo
+  id: com.example.demo
+  profile: core
+  metadata: {example: "provider:not-a-symbol"}
+providers:
+  source: {type: static, value: "model:not-a-symbol"}
+commands:
+  show: {command: "command:table.sort", args: {text: "widget:not-a-symbol"}}
+views:
+  main:
+    children: [{type: label, id: status, text: "theme:not-a-symbol"}]
+x-vendor: {source: "provider:not-a-symbol"}
+)");
+    EXPECT_TRUE(result.ok());
+}
+
+TEST(ConfigValidation, DuplicateWidgetIdsAndInvalidCompositionAreRejected) {
+    const SourceResult result = reference_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - {type: label, id: same, children: [{type: label, id: child}]}
+      - {type: label, id: same, slots: {title: {type: label, id: slotted}}}
+)");
+    EXPECT_EQ(diagnostic_count(result, "AVC-REFERENCE-DUPLICATE"), 1u);
+    EXPECT_EQ(diagnostic_count(result, "AVC-REFERENCE-CHILDREN"), 1u);
+    EXPECT_EQ(diagnostic_count(result, "AVC-REFERENCE-SLOT"), 1u);
+}
+
+TEST(ConfigValidation, InjectedSlotMetadataValidatesExactSlotNames) {
+    RegistryValidationOptions options;
+    options.catalog.widget_types.insert("panel");
+    options.catalog.widget_slots["panel"] = {"header", "body"};
+    const SourceResult result = reference_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+views:
+  main:
+    children:
+      - type: panel
+        id: panel
+        slots:
+          header: {type: label, id: header}
+          footer: {type: label, id: footer}
+)",
+                                                   options);
+    EXPECT_EQ(diagnostic_count(result, "AVC-REFERENCE-SLOT"), 1u);
+    EXPECT_EQ(diagnostic(result, "AVC-REFERENCE-SLOT")->object_path,
+              "/views/main/children/0/slots/footer");
+}
+
+TEST(ConfigValidation, RegistryAndReferenceAccumulationIsBounded) {
+    RegistryValidationOptions options;
+    options.max_diagnostics = 2;
+    const SourceResult result = registry_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  one: {type: no-one}
+  two: {type: no-two}
+  three: {type: no-three}
+)",
+                                                  options);
+    EXPECT_EQ(result.diagnostics.size(), 3u);
+    EXPECT_NE(diagnostic(result, "AVC-DIAGNOSTIC-LIMIT"), nullptr);
+}
+
+TEST(ConfigValidation, IntegratedStagesOneThroughSevenAccumulateInOrder) {
+    TempConfig config(R"(
+schema: avui.app/v1
+application: {id: com.example.demo, profile: core}
+providers: {source: {type: invented}}
+bindings:
+  - {id: broken, source: "provider:missing", target: "model:missing"}
+)");
+    const SourceResult result = load_resolved_app(config.path());
+    ASSERT_TRUE(result.document.has_value());
+    EXPECT_NE(diagnostic(result, "AVC-STRUCTURE-REQUIRED"), nullptr);
+    EXPECT_NE(diagnostic(result, "AVC-REGISTRY-TYPE"), nullptr);
+    EXPECT_EQ(diagnostic_count(result, "AVC-REFERENCE-DANGLING"), 2u);
+    for (const Diagnostic& value : result.diagnostics) {
+        EXPECT_EQ(value.location.file, config.path().string());
+    }
+}
+
+} // namespace
+} // namespace avui::config::test

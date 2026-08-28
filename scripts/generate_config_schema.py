@@ -15,9 +15,13 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUTS = (
+APP_OUTPUTS = (
     ROOT / "schemas" / "avui.app.v1.schema.json",
     ROOT / "python" / "avui" / "schemas" / "avui.app.v1.schema.json",
+)
+PROFILE_OUTPUTS = (
+    ROOT / "schemas" / "avui.profiles.v1.json",
+    ROOT / "python" / "avui" / "schemas" / "avui.profiles.v1.json",
 )
 
 Json = dict[str, Any]
@@ -264,7 +268,7 @@ def generated_schema() -> Json:
             "target": reference,
             "type": string(minimum=1),
             "direction": {"enum": ["one-way", "one-way-to-source", "two-way"]},
-            "transform": array({"type": ["string", "object"]}),
+            "transform": array(string()),
             "on_null": {"enum": ["skip", "fallback", "error"]},
             "fallback": True,
             "on_error": {
@@ -443,7 +447,7 @@ def generated_schema() -> Json:
             "transforms": {
                 "type": "object",
                 "propertyNames": identifier,
-                "additionalProperties": {"type": ["string", "object"]},
+                "additionalProperties": string(minimum=1),
             },
             "bindings": array(ref("binding")),
             "commands": {
@@ -477,8 +481,130 @@ def generated_schema() -> Json:
     return top
 
 
-def encoded_schema() -> str:
-    return json.dumps(generated_schema(), indent=2, sort_keys=True) + "\n"
+def generated_profiles() -> Json:
+    """Return the closed profile matrix owned by AVUI-CFG-024.
+
+    Type allowlists are effective (not inheritance deltas), which keeps a
+    denial visible to editors without making them reimplement inheritance.
+    ``extends`` remains normative for defaults and capability policy. The
+    matrix is conservative until the file-14 permission surface is ratified:
+    trusted capabilities are allowlisted, never ambient grants.
+    """
+
+    widgets = [
+        "button",
+        "dock",
+        "label",
+        "list-view",
+        "overlay",
+        "progress-bar",
+        "scroll-view",
+        "stack",
+        "table",
+        "text-area",
+        "text-input",
+        "text-view",
+    ]
+    inert_providers = [
+        "channel",
+        "combined",
+        "file",
+        "static",
+        "system",
+        "test",
+        "timer",
+    ]
+    process_providers = ["command", "command-stream"]
+    optional_providers = ["http", "stream-socket"]
+
+    def capabilities(
+        *,
+        process: str = "denied",
+        shell: str = "denied",
+        network: str = "denied",
+        plugins: str = "denied",
+        packages: str = "denied",
+        control: str = "denied",
+        secrets: str = "denied",
+    ) -> dict[str, str]:
+        return {
+            "control.ahp": control,
+            "control.mcp": control,
+            "network.http": network,
+            "packages.load": packages,
+            "plugins.load": plugins,
+            "process.execute": process,
+            "process.shell": shell,
+            "secrets.read": secrets,
+        }
+
+    def profile(
+        *,
+        extends: str | None,
+        providers: list[str],
+        caps: dict[str, str],
+        target_fps: int = 30,
+    ) -> Json:
+        value: Json = {
+            "widgets": {"allow": widgets},
+            "providers": {"allow": sorted(providers)},
+            "capabilities": caps,
+            "defaults": {"target_fps": target_fps, "unknown_keys": "error"},
+        }
+        if extends is not None:
+            value["extends"] = extends
+        return value
+
+    profiles: dict[str, Json] = {
+        "embedded-minimal": profile(
+            extends=None,
+            providers=inert_providers,
+            caps=capabilities(),
+        ),
+        "core": profile(
+            extends="embedded-minimal",
+            providers=inert_providers + process_providers,
+            caps=capabilities(process="allowlisted", secrets="granted"),
+        ),
+        "dashboard": profile(
+            extends="core",
+            providers=inert_providers + process_providers,
+            caps=capabilities(process="allowlisted", secrets="granted"),
+        ),
+        "agent-repl": profile(
+            extends="dashboard",
+            providers=inert_providers + process_providers,
+            caps=capabilities(
+                process="allowlisted", control="allowlisted", secrets="granted"
+            ),
+        ),
+        "restricted": profile(
+            extends="embedded-minimal",
+            providers=inert_providers,
+            caps=capabilities(),
+        ),
+        "trusted": profile(
+            extends="dashboard",
+            providers=inert_providers + process_providers + optional_providers,
+            caps=capabilities(
+                process="allowlisted",
+                shell="allowlisted",
+                network="allowlisted",
+                plugins="allowlisted",
+                packages="allowlisted",
+                control="allowlisted",
+                secrets="allowlisted",
+            ),
+        ),
+    }
+    return {
+        "schema": "avui.profiles/v1",
+        "profiles": profiles,
+    }
+
+
+def encoded(document: Json) -> str:
+    return json.dumps(document, indent=2, sort_keys=True) + "\n"
 
 
 def main() -> int:
@@ -486,20 +612,33 @@ def main() -> int:
     parser.add_argument(
         "--check", action="store_true", help="fail when generated files drift"
     )
-    parser.add_argument("--stdout", action="store_true", help="write schema to stdout")
+    parser.add_argument("--stdout", action="store_true", help="write artifact to stdout")
+    parser.add_argument(
+        "--kind",
+        choices=("app", "profiles"),
+        default="app",
+        help="artifact selected by --stdout (all artifacts are generated/checked)",
+    )
     args = parser.parse_args()
-    encoded = encoded_schema()
+    artifacts = (
+        (APP_OUTPUTS, encoded(generated_schema())),
+        (PROFILE_OUTPUTS, encoded(generated_profiles())),
+    )
     if args.stdout:
-        print(encoded, end="")
+        print(artifacts[0 if args.kind == "app" else 1][1], end="")
         return 0
     stale: list[Path] = []
-    for output in OUTPUTS:
-        if args.check:
-            if not output.exists() or output.read_text(encoding="utf-8") != encoded:
-                stale.append(output)
-            continue
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(encoded, encoding="utf-8")
+    for outputs, artifact in artifacts:
+        for output in outputs:
+            if args.check:
+                if (
+                    not output.exists()
+                    or output.read_text(encoding="utf-8") != artifact
+                ):
+                    stale.append(output)
+                continue
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(artifact, encoding="utf-8")
     if stale:
         for output in stale:
             print(f"stale generated schema: {output.relative_to(ROOT)}")

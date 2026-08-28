@@ -117,10 +117,7 @@
         },
         "transform": {
           "items": {
-            "type": [
-              "string",
-              "object"
-            ]
+            "type": "string"
           },
           "type": "array"
         },
@@ -1146,10 +1143,8 @@
     },
     "transforms": {
       "additionalProperties": {
-        "type": [
-          "string",
-          "object"
-        ]
+        "minLength": 1,
+        "type": "string"
       },
       "propertyNames": {
         "pattern": "^[A-Za-z][A-Za-z0-9._/-]{0,127}$",

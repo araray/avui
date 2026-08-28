@@ -9,7 +9,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from avui.config_schema import app_schema
+from avui.config_schema import app_schema, profile_matrix
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,3 +29,35 @@ def test_python_publishes_the_same_valid_schema() -> None:
     assert app_schema() == published
     assert published["x-avui-schema"] == "avui.app/v1"
     Draft202012Validator.check_schema(published)
+
+
+def test_python_publishes_the_same_closed_profile_matrix() -> None:
+    published = json.loads(
+        (ROOT / "schemas/avui.profiles.v1.json").read_text(encoding="utf-8")
+    )
+    assert profile_matrix() == published
+    assert published["schema"] == "avui.profiles/v1"
+    assert set(published["profiles"]) == {
+        "core",
+        "dashboard",
+        "agent-repl",
+        "embedded-minimal",
+        "restricted",
+        "trusted",
+    }
+    profiles = published["profiles"]
+    for name, profile in profiles.items():
+        assert "*" not in profile["widgets"]["allow"]
+        assert "*" not in profile["providers"]["allow"]
+        assert set(profile["capabilities"].values()) <= {
+            "granted",
+            "denied",
+            "allowlisted",
+        }
+        seen = {name}
+        parent = profile.get("extends")
+        while parent is not None:
+            assert parent in profiles
+            assert parent not in seen
+            seen.add(parent)
+            parent = profiles[parent].get("extends")

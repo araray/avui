@@ -23,14 +23,17 @@ find_package(yaml-cpp 0.7 REQUIRED)
 # embedded consumers do not depend on a source-tree data path (AVUI-CFG-003).
 set(AVUI_APP_SCHEMA_PATH
     "${CMAKE_CURRENT_SOURCE_DIR}/../schemas/avui.app.v1.schema.json")
+set(AVUI_PROFILE_MATRIX_PATH
+    "${CMAKE_CURRENT_SOURCE_DIR}/../schemas/avui.profiles.v1.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${AVUI_APP_SCHEMA_PATH}")
+    "${AVUI_APP_SCHEMA_PATH}" "${AVUI_PROFILE_MATRIX_PATH}")
 file(READ "${AVUI_APP_SCHEMA_PATH}" AVUI_APP_SCHEMA_JSON)
+file(READ "${AVUI_PROFILE_MATRIX_PATH}" AVUI_PROFILE_MATRIX_JSON)
 file(MAKE_DIRECTORY
     "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/config")
 configure_file(
-    src/config/app_schema.generated.hpp.in
-    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/config/app_schema.generated.hpp"
+    src/config/config_artifacts.generated.hpp.in
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/config/config_artifacts.generated.hpp"
     @ONLY)
 
 # --- avui_core: no terminal dependency allowed in this target (Table 2.8) ---
@@ -39,6 +42,7 @@ add_library(avui_core
     src/config/source.cpp
     src/config/composition.cpp
     src/config/schema.cpp
+    src/config/validation.cpp
     src/render/style.cpp
     src/render/canvas.cpp
     src/render/display_list.cpp

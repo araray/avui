@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include <avui/config/app_schema.generated.hpp>
+#include <avui/config/config_artifacts.generated.hpp>
 
 namespace avui::config {
 namespace {
@@ -430,6 +430,16 @@ const nlohmann::json& app_schema_document() {
     static const nlohmann::json schema =
         nlohmann::json::parse(generated::kAppSchemaJson);
     return schema;
+}
+
+std::string_view profile_matrix_json() noexcept {
+    return generated::kProfileMatrixJson;
+}
+
+const nlohmann::json& profile_matrix_document() {
+    static const nlohmann::json profiles =
+        nlohmann::json::parse(generated::kProfileMatrixJson);
+    return profiles;
 }
 
 SourceResult validate_app_structure(SourceDocument document,

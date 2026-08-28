@@ -14,3 +14,11 @@ def app_schema() -> dict[str, Any]:
 
     resource = files("avui.schemas").joinpath("avui.app.v1.schema.json")
     return json.loads(resource.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def profile_matrix() -> dict[str, Any]:
+    """Return the generated ``avui.profiles/v1`` capability matrix."""
+
+    resource = files("avui.schemas").joinpath("avui.profiles.v1.json")
+    return json.loads(resource.read_text(encoding="utf-8"))
