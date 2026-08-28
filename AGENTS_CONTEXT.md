@@ -38,7 +38,8 @@ typed interpolation, structural validation, registry/profile validation, and
 closed reference resolution, generated-catalog semantic linting, and inert
 security/capability enforcement plus deterministic construction planning and
 post-build invariants (stages 1–10), backed by shared C++/Python corpora — the
-full Table 8.8 pipeline has cross-runtime parity; the declarative CLI is next
+full Table 8.8 pipeline has cross-runtime parity; the Python `avui` entry point
+now exposes full-pipeline `validate`/`check` plus canonical `config normalize`
 — **M4 ACTIVE**).
 
 ## 1. What AVUI is
@@ -2315,6 +2316,57 @@ M3e-6 implementation decisions:
   the spec-pinned inspect/explain-layout/doctor surfaces before runtime
   run/record/replay and real terminal backends.
 
+### M4f-1 — Validation and normalization CLI (COMPLETE, 850 C++ / 156 Python tests green; M4 ACTIVE)
+
+- `python/avui/cli.py`, `python/avui/__main__.py`, and the `avui` project script
+  expose the first standalone declarative CLI surface (AVUI-CLI-002/003/007–
+  009). `validate` and its exact `check` alias always call the single stages-
+  1–10 loader; no command, provider, plugin, terminal, or control-plane
+  facility is constructed. They support repeatable JSON-typed `--set`,
+  `--no-shell`, profile override, the three trust stances, strict lint
+  promotion, and deterministic text or `avui.validation/v1` JSON reports that
+  include executable-artifact and required/requested-capability
+  classification. Exit status is stable: 0 success, 1 content errors, and 2
+  usage/environment faults. Unknown flags are argparse usage failures.
+- Tooling defaults to inspect-only. Explicit `--trust trusted` is an
+  attributable CLI grant for capabilities the generated profile matrix marks
+  allowlisted; active-profile denials still win, and document
+  `settings.capabilities` remain requests that never self-grant. The tooling
+  remains off-terminal under every trust value. The validation report schema
+  name is provisional pending missing spec file 15's final conformance/output
+  schema ownership, but it is already explicitly versioned as required by
+  AVUI-CLI-007.
+- `python/avui/config/normalize.py` and `avui config normalize` implement
+  AVUI-CFG-029/AVUI-CLI-004. Successful input is fully validated first, then
+  includes are removed after expansion, non-secret interpolation and effective
+  application/profile settings are materialized, all registered widget
+  defaults become explicit, keys are sorted deterministically, `x-` trees and
+  `${secret:}` references remain intact, and JSON is the default (canonical
+  YAML is available with `--format text`). Output goes to stdout or through a
+  same-directory fsync + atomic replace for `--out`; the command refuses input
+  overwrite and never writes output after validation failure. Equal models are
+  byte-identical and normalized output is idempotent.
+- Making registered button defaults explicit exposed a cross-runtime layering
+  defect: its optional `command` default is the empty string, but stage 7 had
+  treated any present string as a namespaced reference. Both C++ and Python now
+  treat an empty optional reference as absent; required/non-empty constraints
+  remain stage-5 schema responsibilities. The shared stages-6–7 corpus carries
+  the regression, bringing that corpus to ten cases.
+- Ten CLI acceptance tests cover the alias/report shape, accumulated defects,
+  exit mapping, typed arguments/strictness, trust and shell gates, hostile
+  command non-execution, include/default/extension/secret normalization,
+  deterministic JSON/YAML equivalence, atomic writes, idempotence, input
+  preservation, the module entry point, and unknown flags. Final gate:
+  warning-free build, 850/850 C++ + 156/156 Python green; all six shared config
+  corpora pass in both languages; `ruff`, strict `mypy`, JSON validation, and
+  `git diff --check` are clean.
+- Next: add the generated-artifact `schema` and complete `version` surfaces,
+  then the full-pipeline `inspect` report. Follow with `explain-layout` only
+  once it can report the five AVUI-CFG-030 derivation fields from real layout
+  data; do not fabricate them from construction plans. `doctor`, run/record/
+  replay, migration/reload, and real backends remain after those tooling
+  surfaces.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -2341,10 +2393,10 @@ M3e-6 implementation decisions:
   M4d-1/2 complete registered widget schemas/defaults and inert construction-
   plan/post-build stage 10; M4e-1/2/3/4/5/6 complete Python stages 1–10 plus
   shared diagnostic/composition/resolution/semantic/security/construction
-  corpora. Next: `avui` CLI
-  (`validate`/`check` and `config normalize`
-  first, then inspect/explain-layout/doctor, run/record/replay), and real
-  backends (Python curses; C++ ANSI/VT; Windows tiered).
+  corpora; M4f-1 exposes `validate`/`check` and canonical `config normalize`.
+  Next: schema/version/inspect, then explain-layout/doctor,
+  run/record/replay/migrate/reload, and real backends (Python curses; C++
+  ANSI/VT; Windows tiered).
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

@@ -8,6 +8,11 @@
       "codes": []
     },
     {
+      "name": "empty-optional-reference-is-absent",
+      "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nviews: {main: {children: [{type: button, id: apply, command: \"\"}]}}\n",
+      "codes": []
+    },
+    {
       "name": "registry-and-profile-errors-accumulate",
       "source": "schema: avui.app/v1\napplication: {name: Demo, id: com.example.demo, profile: core}\nproviders:\n  code: {type: callable}\n  net: {type: http, url: \"https://example.invalid\"}\n  mystery: {type: invented}\nmodels: {state: {type: invented}}\nviews: {main: {children: [{type: invented, id: mystery}]}}\n",
       "codes": [

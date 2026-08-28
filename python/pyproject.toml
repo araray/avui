@@ -18,6 +18,9 @@ dependencies = [
     "PyYAML>=6.0",
 ]
 
+[project.scripts]
+avui = "avui.cli:main"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=8",

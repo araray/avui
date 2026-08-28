@@ -1,0 +1,310 @@
+"""Standalone AVUI declarative command-line interface."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Sequence, TextIO, cast
+
+import yaml  # type: ignore[import-untyped]
+
+from avui.config_schema import profile_matrix
+
+from .config import (
+    CompositionOptions,
+    ConstructionPlanOptions,
+    ConstructionResult,
+    RegistryValidationOptions,
+    SecurityValidationOptions,
+    SemanticValidationOptions,
+    StructuralValidationOptions,
+    TrustStance,
+    classify_app_security,
+    load_fully_validated_app,
+    normalize_app_document,
+)
+
+_VALIDATION_SCHEMA = "avui.validation/v1"
+
+
+class _Parser(argparse.ArgumentParser):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_abbrev", False)
+        super().__init__(*args, **kwargs)
+
+
+def _argument_value(spelling: str) -> Any:
+    try:
+        return json.loads(spelling)
+    except json.JSONDecodeError:
+        return spelling
+
+
+def _arguments(assignments: list[str]) -> dict[str, Any]:
+    values: dict[str, Any] = {}
+    for assignment in assignments:
+        name, separator, spelling = assignment.partition("=")
+        if not separator or not name:
+            raise ValueError("--set requires a non-empty KEY=VALUE")
+        values[name] = _argument_value(spelling)
+    return values
+
+
+def _trusted_capabilities() -> frozenset[str]:
+    grants: set[str] = set()
+    profiles = profile_matrix().get("profiles")
+    if not isinstance(profiles, dict):
+        return frozenset()
+    for profile in profiles.values():
+        capabilities = (
+            profile.get("capabilities") if isinstance(profile, dict) else None
+        )
+        if not isinstance(capabilities, dict):
+            continue
+        grants.update(
+            name for name, policy in capabilities.items() if policy == "allowlisted"
+        )
+    return frozenset(grants)
+
+
+def _load(args: argparse.Namespace) -> ConstructionResult:
+    arguments = _arguments(args.assignments)
+    trust = TrustStance(args.trust)
+    grants = _trusted_capabilities() if trust is TrustStance.TRUSTED else frozenset()
+    return load_fully_validated_app(
+        args.config,
+        CompositionOptions(arguments=arguments),
+        StructuralValidationOptions(strict_unknown_keys=args.strict),
+        RegistryValidationOptions(profile_override=args.profile),
+        SemanticValidationOptions(strict=args.strict),
+        SecurityValidationOptions(
+            trust=trust,
+            profile_override=args.profile,
+            granted_capabilities=grants,
+            no_shell=args.no_shell,
+        ),
+        ConstructionPlanOptions(
+            profile_override=args.profile,
+            strict_unknown_keys=args.strict,
+        ),
+    )
+
+
+def _classification(result: ConstructionResult) -> dict[str, bool | list[str]]:
+    if result.source.document is None:
+        return {
+            "executable_artifact": False,
+            "requested_capabilities": [],
+            "required_capabilities": [],
+        }
+    return classify_app_security(result.source.document).to_json()
+
+
+def _exit_code(result: ConstructionResult) -> int:
+    if result.source.environment_error:
+        return 2
+    return 1 if result.has_errors else 0
+
+
+def _validation_json(
+    result: ConstructionResult, config: Path, trust: str
+) -> dict[str, Any]:
+    return {
+        "schema": _VALIDATION_SCHEMA,
+        "ok": result.ok,
+        "environment_error": result.source.environment_error,
+        "config": str(config),
+        "trust": trust,
+        "classification": _classification(result),
+        "diagnostics": [item.to_json() for item in result.source.diagnostics],
+    }
+
+
+def _write_validation_text(
+    result: ConstructionResult, config: Path, stream: TextIO
+) -> None:
+    for diagnostic in result.source.diagnostics:
+        location = diagnostic.location
+        file_name = location.file or str(config)
+        stream.write(
+            f"{file_name}:{location.line}:{location.column}: "
+            f"{diagnostic.severity.value} {diagnostic.code}: {diagnostic.message}"
+        )
+        if diagnostic.object_path:
+            stream.write(f" [{diagnostic.object_path}]")
+        stream.write("\n")
+        if diagnostic.suggestion:
+            stream.write(f"  suggestion: {diagnostic.suggestion}\n")
+    classification = _classification(result)
+    artifact = "executable" if classification["executable_artifact"] else "inert"
+    required = cast(list[str], classification["required_capabilities"])
+    requested = cast(list[str], classification["requested_capabilities"])
+    stream.write(f"classification: {artifact}\n")
+    stream.write(
+        f"required capabilities: {', '.join(required) if required else 'none'}\n"
+    )
+    stream.write(
+        f"requested capabilities: {', '.join(requested) if requested else 'none'}\n"
+    )
+    stream.write(f"{'valid' if result.ok else 'invalid'}: {config}\n")
+
+
+def _validate(args: argparse.Namespace) -> int:
+    try:
+        result = _load(args)
+    except ValueError as error:
+        sys.stderr.write(f"avui: {error}\n")
+        return 2
+    if args.output_format == "json":
+        json.dump(
+            _validation_json(result, args.config, args.trust),
+            sys.stdout,
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        sys.stdout.write("\n")
+    else:
+        _write_validation_text(result, args.config, sys.stdout)
+    return _exit_code(result)
+
+
+def _canonical_text(value: dict[str, Any], output_format: str) -> str:
+    if output_format == "json":
+        return json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    return cast(
+        str,
+        yaml.safe_dump(
+            value,
+            allow_unicode=True,
+            default_flow_style=False,
+            sort_keys=True,
+        ),
+    )
+
+
+def _atomic_write(path: Path, contents: str) -> None:
+    temporary_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temporary_name = stream.name
+            stream.write(contents)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_name, path)
+        temporary_name = None
+    finally:
+        if temporary_name is not None:
+            try:
+                Path(temporary_name).unlink()
+            except OSError:
+                pass
+
+
+def _normalize(args: argparse.Namespace) -> int:
+    if args.out is not None and args.out.resolve(strict=False) == args.config.resolve(
+        strict=False
+    ):
+        sys.stderr.write("avui: config normalize refuses to overwrite its input\n")
+        return 2
+    load_args = argparse.Namespace(
+        config=args.config,
+        assignments=[],
+        strict=False,
+        profile=None,
+        trust=TrustStance.INSPECT_ONLY.value,
+        no_shell=False,
+    )
+    result = _load(load_args)
+    if not result.ok:
+        if args.output_format == "json":
+            json.dump(
+                _validation_json(result, args.config, load_args.trust),
+                sys.stderr,
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+            sys.stderr.write("\n")
+        else:
+            _write_validation_text(result, args.config, sys.stderr)
+        return _exit_code(result)
+    try:
+        contents = _canonical_text(normalize_app_document(result), args.output_format)
+        if args.out is None:
+            sys.stdout.write(contents)
+        else:
+            _atomic_write(args.out, contents)
+    except (OSError, UnicodeError, ValueError) as error:
+        sys.stderr.write(f"avui: cannot write normalized configuration: {error}\n")
+        return 2
+    for diagnostic in result.source.diagnostics:
+        if diagnostic.severity.value != "error":
+            location = diagnostic.location
+            sys.stderr.write(
+                f"{location.file}:{location.line}:{location.column}: "
+                f"{diagnostic.severity.value} {diagnostic.code}: "
+                f"{diagnostic.message}\n"
+            )
+    return 0
+
+
+def _add_loading_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("config", type=Path)
+    parser.add_argument(
+        "--set",
+        dest="assignments",
+        metavar="KEY=VALUE",
+        action="append",
+        default=[],
+    )
+    parser.add_argument("--no-shell", action="store_true")
+    parser.add_argument("--profile")
+    parser.add_argument(
+        "--trust",
+        choices=[item.value for item in TrustStance],
+        default=TrustStance.INSPECT_ONLY.value,
+    )
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument(
+        "--format", dest="output_format", choices=("text", "json"), default="text"
+    )
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = _Parser(prog="avui")
+    commands = parser.add_subparsers(dest="command", required=True)
+    validate = commands.add_parser("validate", aliases=["check"])
+    _add_loading_flags(validate)
+    validate.set_defaults(handler=_validate)
+
+    config = commands.add_parser("config")
+    config_commands = config.add_subparsers(dest="config_command", required=True)
+    normalize = config_commands.add_parser("normalize")
+    normalize.add_argument("config", type=Path)
+    normalize.add_argument("--out", type=Path)
+    normalize.add_argument(
+        "--format", dest="output_format", choices=("text", "json"), default="json"
+    )
+    normalize.set_defaults(handler=_normalize)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the CLI and return its stable AVUI-CLI-003 exit status."""
+
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    handler = args.handler
+    return int(handler(args))

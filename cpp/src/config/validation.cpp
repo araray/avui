@@ -352,6 +352,9 @@ void validate_reference(
         return;
     }
     const std::string spelling = value.get<std::string>();
+    if (spelling.empty()) {
+        return;
+    }
     for (const std::string& prefix : allowed_prefixes) {
         const std::string marker = prefix + ":";
         if (spelling.rfind(marker, 0) != 0) {

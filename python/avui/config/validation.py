@@ -489,6 +489,8 @@ def _validate_reference(
 ) -> None:
     if not isinstance(value, str):
         return
+    if not value:
+        return
     for prefix in sorted(allowed_prefixes):
         marker = f"{prefix}:"
         if not value.startswith(marker):

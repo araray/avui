@@ -8,6 +8,7 @@ from .construction import (
     build_app_construction_plan,
     load_fully_validated_app,
 )
+from .normalize import normalize_app_document
 from .source import (
     APP_SCHEMA,
     Diagnostic,
@@ -73,6 +74,7 @@ __all__ = [
     "load_semantically_validated_app",
     "load_security_validated_app",
     "load_structurally_validated_app",
+    "normalize_app_document",
     "parse_app_source",
     "interpolate_app",
     "validate_app_structure",
