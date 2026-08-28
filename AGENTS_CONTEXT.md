@@ -91,6 +91,10 @@ including declaration-driven type conversion and normalization, target-local
 atomicity, missing-property skips, fault isolation, and runtime assignment
 that remains distinct from declarative config eligibility (AVUI-TAG-020;
 **M5 ACTIVE**).
+M5a-4 completes focus-first-eligible for query and selection targets using
+the central active-scope eligibility predicate, document order, cancellable
+focus delivery, complete target accounting, and the required no-match
+diagnostic (AVUI-TAG-021; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3705,6 +3709,40 @@ M3e-6 implementation decisions:
   external-agent capability enforcement remain gated on their missing
   file-10/13 contracts.
 
+### M5a-4 — Focus first eligible group member (COMPLETE, 1015 C++ / 173 Python tests green; M5 ACTIVE)
+
+- Added `GroupOperations::focus_first_eligible` for both query and named
+  selection targets. It consumes the same stable document-order snapshot as
+  the other group operations and delegates eligibility to the central
+  `FocusManager`, preserving the full mounted/effectively-visible/enabled/
+  available/in-active-scope/focusable tuple (AVUI-TAG-021, AVUI-FOC-002).
+- Ineligible members before the chosen target are skipped with
+  `tag.group.focus_ineligible`; the first eligible member is focused through
+  the sole cancellable `request_focus` path; and remaining members are
+  accounted as `tag.group.focus_not_selected`. A veto fails the chosen target
+  with `tag.group.focus_rejected`, leaves focus unchanged, and does not bypass
+  that veto by trying a later target. Stable-ID dangling/address failures
+  retain the uniform AVUI-TAG-019 handling.
+- An active focus scope with a root is a request-wide precondition. When an
+  active scope exists but no resolved member is eligible (including an empty
+  group), the operation reports zero applied, leaves the current focus
+  unchanged, and emits exactly `tag.group.no_eligible_focus` through the
+  WidgetTree diagnostic sink.
+- Three focused conformance tests cover every eligibility dimension,
+  out-of-scope members, document order versus `tab_index` traversal order,
+  query and frozen-selection overloads, complete skipped/applied accounting,
+  empty and all-ineligible diagnostics, missing-scope preflight, and a
+  cancelled focus request. Final verification is warning-clean: 1015/1015 C++
+  and 173/173 Python tests pass; all 25 relevant group/focus tests pass under
+  ASan + UBSan with leak detection; Ruff and strict mypy pass; the three
+  relevant production translation units compile as C++17 with the MinGW-w64
+  POSIX-thread toolchain; clang-format, diff, placeholder, and changed-core
+  terminal-dependency scans are clean.
+- Next: implement the fully specified apply/remove style-class Table 9.8 rows
+  with code provenance, whole-request tag validation, idempotence, and normal
+  style invalidation. The export/snapshot half of AVUI-TAG-023 and command/
+  external-capability surfaces remain gated on missing file-10/13 contracts.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3775,9 +3813,10 @@ M3e-6 implementation decisions:
   core and exact `avui.selection/v1` output (AVUI-TAG-016…018); M5a-2 completes
   the uniform structured group-operation engine plus total visibility and
   enablement rows (AVUI-TAG-019); M5a-3 completes heterogeneous atomic batch
-  property assignment (AVUI-TAG-020). Next is focus-first-eligible
-  (AVUI-TAG-021); staged widgets, config packages/lockfile, and Python
-  VT/Windows backends remain.
+  property assignment (AVUI-TAG-020); M5a-4 completes focus-first-eligible
+  (AVUI-TAG-021). Next are the fully specified style-class group rows from
+  AVUI-TAG-023; staged widgets, config packages/lockfile, and Python VT/Windows
+  backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).
 

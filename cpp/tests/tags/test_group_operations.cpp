@@ -1,5 +1,5 @@
 // Group-operation conformance — file 08 §9.5, Table 9.8
-// (AVUI-TAG-019 visibility/enablement foundation).
+// (AVUI-TAG-019…021 implemented local mutation rows).
 
 #include <cstdint>
 #include <memory>
@@ -22,6 +22,7 @@
 namespace {
 
 using avui::Application;
+using avui::Availability;
 using avui::Enablement;
 using avui::Property;
 using avui::PropertyDeclaration;
@@ -52,6 +53,20 @@ WidgetTree::Config tree_config(Queue& queue, TagIndex& index) {
     return config;
 }
 
+WidgetTree::Config focus_tree_config(Application& app, TagIndex& index,
+                                     avui::focus::FocusManager& focus,
+                                     std::vector<std::string>& diagnostics) {
+    WidgetTree::Config config;
+    config.queue = &app.queue();
+    config.tag_index = &index;
+    config.focus = &focus;
+    config.address_prefix = "avui://app/fleet/view/main/widget/";
+    config.diagnostic_sink = [&diagnostics](std::string message) {
+        diagnostics.push_back(std::move(message));
+    };
+    return config;
+}
+
 std::unique_ptr<Widget> make_widget(std::string id, bool production = false,
                                     bool focusable = false) {
     WidgetConfig config;
@@ -62,6 +77,13 @@ std::unique_ptr<Widget> make_widget(std::string id, bool production = false,
             TagAssignment{Tag::parse("prod"), Provenance::Code});
     }
     return std::make_unique<Widget>(std::move(config));
+}
+
+std::unique_ptr<Widget> make_batch_widget(std::string id,
+                                          bool focusable = false) {
+    auto widget = make_widget(std::move(id), false, focusable);
+    widget->assign_tag("batch", Provenance::Code);
+    return widget;
 }
 
 std::string widget_address(const avui::tags::TaggableNode& node) {
@@ -367,6 +389,155 @@ TEST(GroupOperations, PropertySetIsAtomicPerTargetAndContinuesAfterFaults) {
     throw_now = false;
     EXPECT_TRUE(bounded->setting().set(3));
     EXPECT_EQ(bounded->setting().get(), 3);
+}
+
+TEST(GroupOperations, FocusFirstEligibleUsesDocumentOrderAndFullEligibility) {
+    VirtualClock clock;
+    Application app{"fleet", clock};
+    avui::EventEmitter emitter{[&app] { return app.next_sequence(); }, clock,
+                               "fleet"};
+    avui::focus::FocusManager focus{emitter};
+    TagIndex index;
+    std::vector<std::string> diagnostics;
+    WidgetTree tree{focus_tree_config(app, index, focus, diagnostics)};
+    GroupOperations groups{tree};
+
+    auto root = make_widget("root");
+    root->add_child(make_batch_widget("outside", true));
+    auto scope_owned = make_widget("scope");
+    Widget* scope = scope_owned.get();
+    Widget* existing =
+        &scope_owned->add_child(make_widget("existing", false, true));
+
+    auto disabled = make_batch_widget("disabled", true);
+    disabled->set_enablement(Enablement::DISABLED);
+    scope_owned->add_child(std::move(disabled));
+
+    auto hidden_parent = make_widget("hidden-parent");
+    hidden_parent->set_visibility(Visibility::HIDDEN);
+    hidden_parent->add_child(make_batch_widget("hidden", true));
+    scope_owned->add_child(std::move(hidden_parent));
+
+    auto unavailable = make_batch_widget("unavailable", true);
+    unavailable->set_availability(Availability::UNAVAILABLE);
+    scope_owned->add_child(std::move(unavailable));
+    scope_owned->add_child(make_batch_widget("not-focusable"));
+
+    auto first_owned = make_batch_widget("first-eligible", true);
+    first_owned->set_tab_index(8);
+    Widget* first = first_owned.get();
+    scope_owned->add_child(std::move(first_owned));
+    auto second_owned = make_batch_widget("second-eligible", true);
+    second_owned->set_tab_index(1);
+    scope_owned->add_child(std::move(second_owned));
+    root->add_child(std::move(scope_owned));
+    tree.mount_root(std::move(root));
+
+    avui::focus::ScopeConfig active;
+    active.id = "main";
+    active.root = scope;
+    focus.push_scope(active);
+    ASSERT_TRUE(focus.request_focus(*existing, "test-baseline"));
+
+    GroupResult result = groups.focus_first_eligible("*@batch");
+
+    EXPECT_EQ(result.requested, 7u);
+    EXPECT_EQ(result.applied, 1u);
+    EXPECT_EQ(result.skipped, 6u);
+    EXPECT_EQ(result.failed, 0u);
+    EXPECT_TRUE(result.fully_accounted());
+    ASSERT_EQ(result.records.size(), 7u);
+    for (std::size_t i = 0; i < 5; ++i) {
+        EXPECT_EQ(result.records[i].status, GroupTargetStatus::Skipped);
+        EXPECT_EQ(result.records[i].code, "tag.group.focus_ineligible");
+    }
+    EXPECT_EQ(result.records[5].status, GroupTargetStatus::Applied);
+    EXPECT_EQ(result.records[6].status, GroupTargetStatus::Skipped);
+    EXPECT_EQ(result.records[6].code, "tag.group.focus_not_selected");
+    EXPECT_EQ(focus.focused(), first);
+    EXPECT_TRUE(diagnostics.empty());
+}
+
+TEST(GroupOperations, FocusFirstEligibleNoMatchKeepsFocusAndDiagnoses) {
+    VirtualClock clock;
+    Application app{"fleet", clock};
+    avui::EventEmitter emitter{[&app] { return app.next_sequence(); }, clock,
+                               "fleet"};
+    avui::focus::FocusManager focus{emitter};
+    TagIndex index;
+    std::vector<std::string> diagnostics;
+    WidgetTree tree{focus_tree_config(app, index, focus, diagnostics)};
+    SelectionManager selections{app, index, widget_address};
+    GroupOperations groups{tree};
+
+    auto root = make_widget("root");
+    Widget* existing = &root->add_child(make_widget("existing", false, true));
+    auto disabled = make_batch_widget("disabled", true);
+    disabled->set_enablement(Enablement::DISABLED);
+    root->add_child(std::move(disabled));
+    tree.mount_root(std::move(root));
+    avui::focus::ScopeConfig active;
+    active.id = "main";
+    active.root = tree.find("root");
+    focus.push_scope(active);
+    ASSERT_EQ(focus.focused(), existing);
+    SelectionSet& set = selections.freeze("batch", "batch");
+
+    GroupResult result = groups.focus_first_eligible(set);
+
+    EXPECT_EQ(result.requested, 1u);
+    EXPECT_EQ(result.applied, 0u);
+    EXPECT_EQ(result.skipped, 1u);
+    EXPECT_EQ(result.failed, 0u);
+    EXPECT_TRUE(result.fully_accounted());
+    EXPECT_EQ(focus.focused(), existing);
+    EXPECT_EQ(diagnostics,
+              (std::vector<std::string>{"tag.group.no_eligible_focus"}));
+
+    GroupResult empty = groups.focus_first_eligible("#absent");
+    EXPECT_EQ(empty.requested, 0u);
+    EXPECT_TRUE(empty.fully_accounted());
+    ASSERT_EQ(diagnostics.size(), 2u);
+    EXPECT_EQ(diagnostics.back(), "tag.group.no_eligible_focus");
+}
+
+TEST(GroupOperations, FocusFirstEligibleRequiresScopeAndHonorsVeto) {
+    VirtualClock clock;
+    Application app{"fleet", clock};
+    avui::EventEmitter emitter{[&app] { return app.next_sequence(); }, clock,
+                               "fleet"};
+    avui::focus::FocusManager focus{emitter};
+    TagIndex index;
+    std::vector<std::string> diagnostics;
+    WidgetTree tree{focus_tree_config(app, index, focus, diagnostics)};
+    GroupOperations groups{tree};
+    auto root = make_widget("root");
+    Widget* existing = &root->add_child(make_widget("existing", false, true));
+    root->add_child(make_batch_widget("first", true));
+    root->add_child(make_batch_widget("second", true));
+    Widget& mounted_root = tree.mount_root(std::move(root));
+
+    EXPECT_THROW(groups.focus_first_eligible("batch"), GroupOperationError);
+
+    avui::focus::ScopeConfig active;
+    active.id = "main";
+    active.root = &mounted_root;
+    focus.push_scope(active);
+    ASSERT_TRUE(focus.request_focus(*existing, "test-baseline"));
+    focus.set_delivery([](const avui::Event& event, const avui::events::Node*) {
+        return event.type != "focus.request";
+    });
+
+    GroupResult result = groups.focus_first_eligible("batch");
+
+    EXPECT_EQ(result.requested, 2u);
+    EXPECT_EQ(result.applied, 0u);
+    EXPECT_EQ(result.skipped, 1u);
+    EXPECT_EQ(result.failed, 1u);
+    EXPECT_EQ(result.records[0].code, "tag.group.focus_rejected");
+    EXPECT_EQ(result.records[1].code, "tag.group.focus_not_selected");
+    EXPECT_EQ(focus.focused(), existing);
+    EXPECT_TRUE(diagnostics.empty());
 }
 
 TEST(GroupOperations, RequestValidationHappensBeforeAnyMutation) {

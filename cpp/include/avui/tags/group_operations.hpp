@@ -1,5 +1,5 @@
 // Uniform group-operation foundation — file 08 §9.5
-// (AVUI-TAG-019; Table 9.8 visibility and enablement rows).
+// (AVUI-TAG-019…021; implemented Table 9.8 local mutation rows).
 //
 // Every invocation snapshots stable widget IDs in document order before it
 // mutates anything, validates and applies each target independently, and
@@ -87,6 +87,9 @@ public:
     GroupResult set_property(std::string_view query, std::string property,
                              nlohmann::json value);
 
+    GroupResult focus_first_eligible(SelectionSet& selection);
+    GroupResult focus_first_eligible(std::string_view query);
+
 private:
     struct Target {
         std::string id;
@@ -109,6 +112,7 @@ private:
                   const std::function<TargetOutcome(Widget&)>& operation) const;
     GroupResult set_property(std::vector<Target> targets, std::string property,
                              nlohmann::json value);
+    GroupResult focus_first_eligible(std::vector<Target> targets);
 
     WidgetTree* tree_ = nullptr;
 };

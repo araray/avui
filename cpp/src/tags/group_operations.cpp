@@ -1,5 +1,5 @@
 // Uniform group-operation foundation — file 08 §9.5
-// (AVUI-TAG-019; Table 9.8 visibility and enablement rows).
+// (AVUI-TAG-019…021; implemented Table 9.8 local mutation rows).
 
 #include <avui/tags/group_operations.hpp>
 
@@ -7,6 +7,7 @@
 #include <utility>
 
 #include <avui/core/address.hpp>
+#include <avui/focus/focus_manager.hpp>
 #include <avui/tags/index.hpp>
 #include <avui/tags/predicate.hpp>
 #include <avui/tags/selection.hpp>
@@ -340,6 +341,55 @@ GroupResult GroupOperations::set_property(std::vector<Target> targets,
                                      error.what()};
             }
         });
+}
+
+GroupResult GroupOperations::focus_first_eligible(SelectionSet& selection) {
+    return focus_first_eligible(resolve(selection));
+}
+
+GroupResult GroupOperations::focus_first_eligible(std::string_view query) {
+    return focus_first_eligible(resolve(query));
+}
+
+GroupResult GroupOperations::focus_first_eligible(std::vector<Target> targets) {
+    focus::FocusManager* manager = tree_->focus_manager();
+    if (manager == nullptr || manager->active_scope() == nullptr ||
+        manager->active_scope()->root == nullptr) {
+        throw GroupOperationError(
+            "tag.group.focus_scope: an active focus scope is required");
+    }
+
+    bool attempted = false;
+    bool eligible_found = false;
+    GroupResult result = apply_checked(targets, [manager, &attempted,
+                                                 &eligible_found](
+                                                    Widget& widget) {
+        if (attempted) {
+            return TargetOutcome{GroupTargetStatus::Skipped,
+                                 "tag.group.focus_not_selected",
+                                 "an earlier eligible target was selected"};
+        }
+        if (!manager->eligible(widget)) {
+            return TargetOutcome{GroupTargetStatus::Skipped,
+                                 "tag.group.focus_ineligible",
+                                 "target is not focus eligible"};
+        }
+
+        eligible_found = true;
+        attempted = true;
+        if (!manager->request_focus(widget, "tag-group-focus-first-eligible")) {
+            return TargetOutcome{GroupTargetStatus::Failed,
+                                 "tag.group.focus_rejected",
+                                 "the first eligible target rejected focus"};
+        }
+        return TargetOutcome{GroupTargetStatus::Applied, "tag.group.applied",
+                             "focused the first eligible target"};
+    });
+
+    if (!eligible_found) {
+        tree_->diagnose("tag.group.no_eligible_focus");
+    }
+    return result;
 }
 
 } // namespace avui::tags
