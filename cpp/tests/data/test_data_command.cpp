@@ -101,6 +101,64 @@ ExecResult exited(int code, std::string out = {}, std::string err = {}) {
     return r;
 }
 
+class MapSecretProvider final : public secrets::SecretProvider {
+  public:
+    secrets::SecretResult resolve(std::string_view provider,
+                                  std::string_view path) override {
+        ++calls[{std::string(provider), std::string(path)}];
+        const auto found =
+            values.find({std::string(provider), std::string(path)});
+        return found == values.end()
+                   ? secrets::SecretResult::failure(
+                         secrets::SecretError::NotFound)
+                   : secrets::SecretResult::success(found->second);
+    }
+
+    std::vector<std::string> configured_providers() const override {
+        return {"vault"};
+    }
+
+    secrets::SecretProbeResult probe(std::string_view) override {
+        return secrets::SecretProbeResult::reachable_result();
+    }
+
+    std::map<std::pair<std::string, std::string>, std::string> values;
+    std::map<std::pair<std::string, std::string>, int> calls;
+};
+
+class BlockingSecretProvider final : public secrets::SecretProvider {
+  public:
+    secrets::SecretResult resolve(std::string_view,
+                                  std::string_view) override {
+        std::unique_lock<std::mutex> lock(mutex_);
+        entered_ = true;
+        cv_.notify_all();
+        cv_.wait(lock, [&] { return released_; });
+        return secrets::SecretResult::success("worker-secret");
+    }
+    std::vector<std::string> configured_providers() const override {
+        return {"vault"};
+    }
+    secrets::SecretProbeResult probe(std::string_view) override {
+        return secrets::SecretProbeResult::reachable_result();
+    }
+    bool wait_until_entered() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        return cv_.wait_for(lock, 2s, [&] { return entered_; });
+    }
+    void release() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        released_ = true;
+        cv_.notify_all();
+    }
+
+  private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    bool entered_ = false;
+    bool released_ = false;
+};
+
 // --- command: happy path ---
 
 TEST_F(CommandFixture, CommandParsesJsonlIntoReplaceEnvelope) {
@@ -184,6 +242,174 @@ TEST_F(CommandFixture, CommandReportsTruncationAndTimeout) {
     ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
     EXPECT_EQ(got->at(0).quality, SampleQuality::Error);
     EXPECT_EQ(got->at(0).metadata.at("outcome"), "timeout");
+}
+
+TEST_F(CommandFixture, SecretsResolveAtExecutionAndCannotCrossTheOutputBoundary) {
+    auto secrets = std::make_shared<MapSecretProvider>();
+    secrets->values[{"vault", "token"}] = "s3cr3t-token";
+    secrets->values[{"vault", "directory"}] = "private-dir";
+    secrets->values[{"vault", "reference-shaped"}] =
+        "{params.q}-${secret:other/path}";
+
+    CommandSpec spec = argv_spec(
+        {"/fake", "token=${secret:vault/token}", "{params.q}",
+         "${secret:vault/reference-shaped}"});
+    spec.cwd = "/tmp/${secret:vault/directory}";
+    spec.env["TOKEN"] = "${secret:vault/token}";
+    spec.parser = ParserSpec{"jsonl", nlohmann::json::object(), std::nullopt};
+    ExecSpec seen;
+    std::mutex seen_mutex;
+    ExecFn fn = [&](const ExecSpec& exec_spec,
+                    std::shared_ptr<ProcessCancellation>,
+                    const OutputChunkSink&) {
+        {
+            std::lock_guard<std::mutex> lock(seen_mutex);
+            seen = exec_spec;
+        }
+        return exited(
+            0,
+            "{\"echo\":\"s3cr3t-token\",\"s3cr3t-token\":\"ok\"}\n");
+    };
+    auto* provider = new CommandProvider(
+        base_config("secret-command"), std::move(spec), exec, fn, nullptr, {},
+        secrets);
+    provider->set_param("q", "two words");
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("secret-command");
+    manager.start("secret-command");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+
+    {
+        std::lock_guard<std::mutex> lock(seen_mutex);
+        ASSERT_EQ(seen.argv.size(), 4u);
+        EXPECT_EQ(seen.argv[1], "token=s3cr3t-token");
+        EXPECT_EQ(seen.argv[2], "two words");
+        // Neither a reference-shaped secret nor a parameter value is rescanned.
+        EXPECT_EQ(seen.argv[3],
+                  "{params.q}-${secret:other/path}");
+        EXPECT_EQ(seen.cwd, "/tmp/private-dir");
+        EXPECT_EQ(seen.env.at("TOKEN"), "s3cr3t-token");
+    }
+    EXPECT_EQ(secrets->calls[std::make_pair(std::string("vault"),
+                                             std::string("token"))],
+              1);
+    EXPECT_EQ(secrets->calls[std::make_pair(std::string("other"),
+                                             std::string("path"))],
+              0);
+    const std::string recorded = got->front().value.dump();
+    EXPECT_EQ(recorded.find("s3cr3t-token"), std::string::npos);
+    EXPECT_NE(recorded.find("***REDACTED***"), std::string::npos);
+}
+
+TEST_F(CommandFixture, SecretLookupNeverBlocksTheUiWriter) {
+    auto secrets = std::make_shared<BlockingSecretProvider>();
+    CommandSpec spec = argv_spec({"/fake", "${secret:vault/token}"});
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink&) { return exited(0); };
+    manager.add(std::make_unique<CommandProvider>(
+        base_config("blocking-secret"), std::move(spec), exec, fn, nullptr,
+        ShellWarningSink{}, secrets));
+    auto* got = watch("blocking-secret");
+    manager.start("blocking-secret");
+
+    std::atomic<bool> pump_returned{false};
+    std::thread ui([&] {
+        pump();
+        pump_returned = true;
+    });
+    const bool entered = secrets->wait_until_entered();
+    const auto deadline = std::chrono::steady_clock::now() + 500ms;
+    while (!pump_returned.load() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    const bool non_blocking = pump_returned.load();
+    secrets->release();
+    ui.join();
+    ASSERT_TRUE(entered);
+    EXPECT_TRUE(non_blocking);
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+}
+
+TEST_F(CommandFixture, MissingSecretIntegrationFailsWithoutExecuting) {
+    CommandSpec spec = argv_spec({"/fake", "${secret:vault/token}"});
+    bool executed = false;
+    ExecFn fn = [&](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                    const OutputChunkSink&) {
+        executed = true;
+        return exited(0);
+    };
+    manager.add(std::make_unique<CommandProvider>(
+        base_config("missing-secret"), std::move(spec), exec, fn));
+    auto* got = watch("missing-secret");
+    manager.start("missing-secret");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_FALSE(executed);
+    EXPECT_EQ(got->front().quality, SampleQuality::Error);
+    EXPECT_EQ(got->front().metadata.at("secret_error"),
+              "provider-unavailable");
+    EXPECT_EQ(got->front().metadata.at("error"),
+              "secret reference resolution failed: provider-unavailable");
+}
+
+TEST_F(CommandFixture, ShellSecretsAndParamsAreQuotedExactlyOnce) {
+    auto secrets = std::make_shared<MapSecretProvider>();
+    secrets->values[{"vault", "token"}] = "a'b; echo unsafe";
+    CommandSpec spec;
+    spec.shell = true;
+    spec.shell_command =
+        "tool --token ${secret:vault/token} --query {params.q}";
+    ExecSpec seen;
+    ExecFn fn = [&](const ExecSpec& exec_spec,
+                    std::shared_ptr<ProcessCancellation>,
+                    const OutputChunkSink&) {
+        seen = exec_spec;
+        return exited(0);
+    };
+    auto* provider = new CommandProvider(
+        base_config("secret-shell"), std::move(spec), exec, fn, nullptr, {},
+        secrets);
+    provider->set_param("q", "x y");
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("secret-shell");
+    manager.start("secret-shell");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_EQ(seen.shell_command,
+              "tool --token " + shlex_quote("a'b; echo unsafe") +
+                  " --query " + shlex_quote("x y"));
+    EXPECT_TRUE(seen.shell_quoted);
+}
+
+TEST_F(CommandFixture, SandboxFailuresCannotEchoResolvedSecrets) {
+    auto secrets = std::make_shared<MapSecretProvider>();
+    secrets->values[{"vault", "token"}] = "sandbox-secret";
+    SandboxHookRegistry hooks;
+    hooks.register_hook("deny", [](ExecSpec& exec_spec, std::string& error) {
+        error = "rejected " + exec_spec.argv.at(1);
+        return false;
+    });
+    CommandSpec spec = argv_spec({"/fake", "${secret:vault/token}"});
+    spec.sandbox_hook = "deny";
+    bool executed = false;
+    ExecFn fn = [&](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                    const OutputChunkSink&) {
+        executed = true;
+        return exited(0);
+    };
+    manager.add(std::make_unique<CommandProvider>(
+        base_config("secret-sandbox"), std::move(spec), exec, fn, &hooks,
+        ShellWarningSink{}, secrets));
+    auto* got = watch("secret-sandbox");
+    manager.start("secret-sandbox");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_FALSE(executed);
+    EXPECT_EQ(got->front().metadata.at("sandbox_hook"), "deny");
+    const std::string recorded = got->front().metadata.dump();
+    EXPECT_EQ(recorded.find("sandbox-secret"), std::string::npos);
+    EXPECT_NE(recorded.find("***REDACTED***"), std::string::npos);
 }
 
 // --- overlap policies (Table 7.10) ---
@@ -482,6 +708,60 @@ TEST_F(CommandFixture, CommandStreamFailureIsCountedAndRetried) {
     EXPECT_EQ(manager.lookup("cf")->state(), ProviderState::DEGRADED);
     advance_to(100); // backoff fires the restart
     ASSERT_TRUE(wait_until([&] { return attempts->load() >= 2; }));
+}
+
+TEST_F(CommandFixture, CommandStreamRedactsSecretsSplitAcrossChunks) {
+    auto secrets = std::make_shared<MapSecretProvider>();
+    secrets->values[{"vault", "token"}] = "s3cr3t-token";
+    CommandSpec spec = argv_spec({"/fake", "${secret:vault/token}"});
+    spec.env["TOKEN"] = "prefix-${secret:vault/token}";
+    spec.parser = ParserSpec{"jsonl", nlohmann::json::object(), std::nullopt};
+    ExecSpec seen;
+    ExecFn fn = [&](const ExecSpec& exec_spec,
+                    std::shared_ptr<ProcessCancellation>,
+                    const OutputChunkSink& sink) {
+        seen = exec_spec;
+        sink("{\"value\":\"s3");
+        sink("cr3t-token\"}\n");
+        ExecResult result = exited(2, {}, "token=s3cr3t-token");
+        result.error = "backend repeated s3cr3t-token";
+        return result;
+    };
+    manager.add(std::make_unique<CommandStreamProvider>(
+        base_config("secret-stream"), std::move(spec), exec, fn, 16,
+        EvictionPolicy::DropOldest, nullptr, ShellWarningSink{}, secrets));
+    auto* got = watch("secret-stream");
+    manager.start("secret-stream");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return got->size() >= 2u; }));
+    EXPECT_EQ(seen.argv.at(1), "s3cr3t-token");
+    EXPECT_EQ(seen.env.at("TOKEN"), "prefix-s3cr3t-token");
+    std::string recorded;
+    for (const Sample& sample : *got) {
+        recorded += sample.value.dump();
+        recorded += sample.metadata.dump();
+    }
+    EXPECT_EQ(recorded.find("s3cr3t-token"), std::string::npos);
+    EXPECT_NE(recorded.find("***REDACTED***"), std::string::npos);
+}
+
+TEST_F(CommandFixture, CommandStreamMissingSecretNeverExecutes) {
+    CommandSpec spec = argv_spec({"/fake", "${secret:vault/token}"});
+    bool executed = false;
+    ExecFn fn = [&](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                    const OutputChunkSink&) {
+        executed = true;
+        return exited(0);
+    };
+    manager.add(std::make_unique<CommandStreamProvider>(
+        base_config("missing-stream-secret"), std::move(spec), exec, fn));
+    auto* got = watch("missing-stream-secret");
+    manager.start("missing-stream-secret");
+    pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_FALSE(executed);
+    EXPECT_EQ(got->front().metadata.at("secret_error"),
+              "provider-unavailable");
 }
 
 // --- system (minimal /proc surface) ---

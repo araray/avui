@@ -26,6 +26,12 @@
 // Shell quoting is applied ONLY under an explicit `shell: true` declaration
 // and flagged in diagnostics (§7.3.3 rule 2).
 //
+// ${secret:provider/path} references in argv/shell/cwd/env remain opaque in
+// CommandSpec and resolve once per run through the injected SecretProvider on
+// the bounded worker. Resolved values are added to that run's exact-value
+// redaction set before stdout/stderr/parser data can cross back to lane 2
+// (AVUI-CFG-019/020).
+//
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
@@ -44,6 +50,7 @@
 #include <avui/data/provider.hpp>
 #include <avui/data/redaction.hpp>
 #include <avui/runtime/executor.hpp>
+#include <avui/secrets/provider.hpp>
 
 namespace avui::data {
 
@@ -107,7 +114,8 @@ class CommandProvider final : public Provider {
                     std::shared_ptr<ThreadExecutor> executor = nullptr,
                     ExecFn fn = {},
                     SandboxHookRegistry* sandbox_hooks = nullptr,
-                    ShellWarningSink shell_warning = {});
+                    ShellWarningSink shell_warning = {},
+                    std::shared_ptr<secrets::SecretProvider> secrets = nullptr);
 
     const CommandSpec& command_spec() const { return spec_; }
     const OverlapCounters& overlap_counters() const { return overlap_; }
@@ -140,15 +148,11 @@ class CommandProvider final : public Provider {
     void arm_periodic_from_start();
     void on_run_complete(std::uint64_t run_id, PollResult result,
                          bool cancelled);
-    // Resolve {params.name} slots into the ExecSpec; false + `error` when a
-    // declared slot has no value (AVUI-DAT-016: never an implicit
-    // empty-string substitution).
-    bool build_exec_spec(ExecSpec& out, std::string& error) const;
-
     CommandSpec spec_;
     std::shared_ptr<ThreadExecutor> executor_;
     ExecFn fn_;
     SandboxHookRegistry* sandbox_hooks_; // non-owning
+    std::shared_ptr<secrets::SecretProvider> secrets_;
     std::map<std::string, std::string> params_;
 
     OverlapCounters overlap_;
@@ -156,7 +160,6 @@ class CommandProvider final : public Provider {
     bool queued_run_ = false;
     std::uint64_t next_run_id_ = 1;
     std::map<std::uint64_t, RunState> runs_;
-    Redactor redactor_;
 };
 
 // --- command-stream (push) ---
@@ -187,7 +190,9 @@ class CommandStreamProvider final : public Provider {
                               RecordBuffer::kDefaultCapacity,
                           EvictionPolicy eviction = EvictionPolicy::DropOldest,
                           SandboxHookRegistry* sandbox_hooks = nullptr,
-                          ShellWarningSink shell_warning = {});
+                          ShellWarningSink shell_warning = {},
+                          std::shared_ptr<secrets::SecretProvider> secrets =
+                              nullptr);
 
     const CommandSpec& command_spec() const { return spec_; }
     const RecordBuffer& buffer() const { return stream_->buffer; }
@@ -210,6 +215,7 @@ class CommandStreamProvider final : public Provider {
     std::shared_ptr<ThreadExecutor> executor_;
     ExecFn fn_;
     SandboxHookRegistry* sandbox_hooks_; // non-owning
+    std::shared_ptr<secrets::SecretProvider> secrets_;
     std::shared_ptr<StreamShared> stream_;
     Redactor redactor_;
 };

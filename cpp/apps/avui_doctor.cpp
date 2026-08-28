@@ -17,6 +17,7 @@
 #endif
 
 #include <avui/backend/ansi_vt.hpp>
+#include <avui/text/utf8.hpp>
 
 namespace avui::cli {
 namespace {
@@ -348,16 +349,95 @@ plugins_check(const std::vector<std::filesystem::path> &plugin_paths) {
                {{"paths", std::move(paths)}}, std::move(remediations));
 }
 
-nlohmann::json secrets_check() {
-  return check(
-      "secrets.reachability", "not-configured",
-      "no process-wide secret provider is configured for the standalone CLI",
-      {{"configured", false},
-       {"reachable", false},
-       {"providers", nlohmann::json::array()},
-       {"probe_performed", false}},
-      {"inject and configure a secret provider before running documents "
-       "that contain ${secret:provider/path} references"});
+nlohmann::json
+secrets_check(const std::shared_ptr<secrets::SecretProvider> &provider) {
+  if (!provider) {
+    return check(
+        "secrets.reachability", "not-configured",
+        "no process-wide secret provider is configured for the standalone CLI",
+        {{"configured", false},
+         {"reachable", false},
+         {"providers", nlohmann::json::array()},
+         {"probe_performed", false}},
+        {"inject and configure a secret provider before running documents "
+         "that contain ${secret:provider/path} references"});
+  }
+
+  constexpr std::size_t kMaxProviders = 64;
+  std::vector<std::string> names;
+  try {
+    names = provider->configured_providers();
+  } catch (...) {
+    return check(
+        "secrets.reachability", "warning",
+        "the configured secret integration could not enumerate providers",
+        {{"configured", true},
+         {"reachable", false},
+         {"providers", nlohmann::json::array()},
+         {"probe_performed", false},
+         {"error", "internal"}},
+        {"check the injected secret-provider integration"});
+  }
+  std::sort(names.begin(), names.end());
+  names.erase(std::unique(names.begin(), names.end()), names.end());
+  const bool truncated = names.size() > kMaxProviders;
+  if (truncated) {
+    names.resize(kMaxProviders);
+  }
+  if (names.empty()) {
+    return check(
+        "secrets.reachability", "not-configured",
+        "the injected secret integration has no configured providers",
+        {{"configured", false},
+         {"reachable", false},
+         {"providers", nlohmann::json::array()},
+         {"probe_performed", false}},
+        {"configure at least one provider in the injected secret integration"});
+  }
+
+  nlohmann::json probes = nlohmann::json::array();
+  bool all_reachable = !truncated;
+  for (const std::string &name : names) {
+    secrets::SecretProbeResult result =
+        secrets::SecretProbeResult::failure(secrets::SecretError::Internal);
+    bool valid_name = name.size() <= 128 &&
+                      name.find('\0') == std::string::npos &&
+                      text::is_valid_utf8(name);
+    if (valid_name) {
+      try {
+        result = provider->probe(name);
+      } catch (...) {
+        result =
+            secrets::SecretProbeResult::failure(secrets::SecretError::Internal);
+      }
+    } else {
+      result = secrets::SecretProbeResult::failure(
+          secrets::SecretError::InvalidReference);
+    }
+    all_reachable = all_reachable && result.reachable();
+    probes.push_back({{"name", valid_name ? nlohmann::json(name)
+                                          : nlohmann::json("<invalid>")},
+                      {"reachable", result.reachable()},
+                      {"error", secrets::to_string(result.error)}});
+  }
+  nlohmann::json details{{"configured", true},
+                         {"reachable", all_reachable},
+                         {"providers", std::move(probes)},
+                         {"probe_performed", true}};
+  if (truncated) {
+    details["truncated"] = true;
+  }
+  std::vector<std::string> remediations;
+  if (!all_reachable) {
+    remediations.push_back(
+        "restore access to every configured secret provider before running "
+        "documents that reference secrets");
+  }
+  return check("secrets.reachability", all_reachable ? "ok" : "warning",
+               all_reachable
+                   ? "all configured secret providers are reachable"
+                   : "one or more configured secret providers are unreachable",
+               std::move(details), std::move(remediations));
 }
 
 std::string overall_status(const nlohmann::json &checks) {
@@ -377,7 +457,8 @@ std::string overall_status(const nlohmann::json &checks) {
 } // namespace
 
 nlohmann::json
-build_doctor_report(const std::vector<std::filesystem::path> &plugin_paths) {
+build_doctor_report(const std::vector<std::filesystem::path> &plugin_paths,
+                    std::shared_ptr<secrets::SecretProvider> secret_provider) {
   const NativeTerminalInspection inspection =
       backend::ansi_vt::inspect_native_terminal_environment();
   nlohmann::json checks = nlohmann::json::array();
@@ -385,7 +466,7 @@ build_doctor_report(const std::vector<std::filesystem::path> &plugin_paths) {
   checks.push_back(backend_check(inspection));
   checks.push_back(paths_check());
   checks.push_back(plugins_check(plugin_paths));
-  checks.push_back(secrets_check());
+  checks.push_back(secrets_check(secret_provider));
   const std::string status = overall_status(checks);
   return {{"schema", "avui.doctor/v1"},
           {"status", status},

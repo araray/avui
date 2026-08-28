@@ -21,6 +21,7 @@
 #include <avui/data/manager.hpp>
 #include <avui/data/provider.hpp>
 #include <avui/events/channels.hpp>
+#include <avui/secrets/provider.hpp>
 
 namespace avui::data {
 
@@ -74,6 +75,9 @@ class TimerProvider final : public Provider {
 // scheduler, emits appended bytes as append samples; size shrink means
 // truncation/rotation and the offset resets to 0 (the declared rotation
 // policy field is accepted; the M3b behavior is restart-from-zero).
+// A ${secret:provider/path} path template resolves only for each read/tail
+// sweep; diagnostics and metadata retain the reference spelling, never the
+// resolved path (AVUI-CFG-020).
 // Parsers/sanitization of the content are M3c (§7.4.1 pipeline).
 class FileProvider final : public Provider {
   public:
@@ -82,7 +86,8 @@ class FileProvider final : public Provider {
     // Read mode: pull; interval optional (absent = one-shot read).
     // Tail mode: push; interval_ms is the mtime/size poll period.
     FileProvider(ProviderConfig config, std::string path, Mode mode,
-                 std::uint64_t max_bytes = kDefaultMaxBytes);
+                 std::uint64_t max_bytes = kDefaultMaxBytes,
+                 std::shared_ptr<secrets::SecretProvider> secrets = nullptr);
 
     static constexpr std::uint64_t kDefaultMaxBytes = 8u * 1024u * 1024u;
 
@@ -101,7 +106,11 @@ class FileProvider final : public Provider {
     std::string path_;
     Mode file_mode_;
     std::uint64_t max_bytes_;
+    std::shared_ptr<secrets::SecretProvider> secrets_;
     std::uint64_t tail_offset_ = 0;
+    std::uint64_t tail_device_ = 0;
+    std::uint64_t tail_inode_ = 0;
+    bool tail_identity_known_ = false;
     Scheduler::TimerId tail_timer_ = 0;
 };
 

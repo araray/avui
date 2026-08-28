@@ -161,13 +161,33 @@ views: {}
     VirtualClock clock;
     Application application("callable", clock);
     RuntimeProviderServices services;
-    services.callable = [](std::string_view id, const nlohmann::json&) {
+    class CallableSecrets final : public secrets::SecretProvider {
+      public:
+        secrets::SecretResult resolve(std::string_view,
+                                      std::string_view) override {
+            return secrets::SecretResult::failure(
+                secrets::SecretError::NotFound);
+        }
+        std::vector<std::string> configured_providers() const override {
+            return {"vault"};
+        }
+        secrets::SecretProbeResult probe(std::string_view) override {
+            return secrets::SecretProbeResult::reachable_result();
+        }
+    };
+    auto secret_provider = std::make_shared<CallableSecrets>();
+    services.secrets = secret_provider;
+    bool received_secret_service = false;
+    services.callable = [&](std::string_view id, const nlohmann::json&,
+                            std::shared_ptr<secrets::SecretProvider> injected) {
+        received_secret_service = injected == secret_provider;
         return id == "computed"
                    ? data::CallableProvider::Fn(
                          [] { return data::PollResult::good(42); })
                    : data::CallableProvider::Fn{};
     };
     auto graph = instantiate_provider_graph(plan, application, services);
+    EXPECT_TRUE(received_secret_service);
     std::vector<data::Sample> samples;
     graph->manager().subscribe(
         "computed", [&](const data::Sample& sample) {
@@ -177,6 +197,57 @@ views: {}
     application.drain(4096);
     ASSERT_EQ(samples.size(), 1u);
     EXPECT_EQ(samples[0].value, 42);
+}
+
+TEST(ConfigProviderRuntime, PluginFactoriesReceiveTheInjectedSecretService) {
+    ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers: {fixed: {type: static, value: "${secret:vault/key}"}}
+views: {}
+)");
+    plan.value["declarations"]["providers"]["fixed"]["type"] =
+        "secret-aware";
+
+    class PluginSecrets final : public secrets::SecretProvider {
+      public:
+        secrets::SecretResult resolve(std::string_view,
+                                      std::string_view) override {
+            return secrets::SecretResult::failure(
+                secrets::SecretError::NotFound);
+        }
+        std::vector<std::string> configured_providers() const override {
+            return {"vault"};
+        }
+        secrets::SecretProbeResult probe(std::string_view) override {
+            return secrets::SecretProbeResult::reachable_result();
+        }
+    };
+    auto secret_provider = std::make_shared<PluginSecrets>();
+    std::shared_ptr<secrets::SecretProvider> observed;
+    std::string observed_reference;
+    data::ProviderRegistration registration;
+    registration.name = "secret-aware";
+    registration.origin = "plugin:test";
+    registration.factory =
+        [&](data::ProviderConfig config, const nlohmann::json& declaration,
+            data::ProviderFactoryServices services) {
+            observed = std::move(services.secrets);
+            observed_reference = declaration.at("value").get<std::string>();
+            return std::make_unique<data::StaticProvider>(
+                std::move(config), declaration.at("value"));
+        };
+    data::ProviderRegistry registry;
+    ASSERT_TRUE(registry.add(std::move(registration)).ok);
+    RuntimeProviderServices services;
+    services.registry = &registry;
+    services.secrets = secret_provider;
+    VirtualClock clock;
+    Application application("plugin-secrets", clock);
+    auto graph = instantiate_provider_graph(plan, application, services);
+    EXPECT_EQ(observed, secret_provider);
+    EXPECT_EQ(observed_reference, "${secret:vault/key}");
+    ASSERT_NE(graph->find("fixed"), nullptr);
 }
 
 TEST(ConfigProviderRuntime, PullCombinedPollsLatestMemberSnapshot) {

@@ -34,36 +34,104 @@ std::shared_ptr<ThreadExecutor> default_process_executor() {
     return shared;
 }
 
-// Find {params.name} slots in one argv element; returns the substituted
-// element. False + error when a slot has no bound value (§7.3.3 rule 3:
-// the runtime never guesses an empty-string substitution).
-bool substitute_slots(const std::string& element,
-                      const std::map<std::string, std::string>& params,
-                      std::string& out, std::string& error) {
+bool append_bounded(std::string_view value, std::size_t limit,
+                    std::string& output) {
+    if (value.size() > limit || output.size() > limit - value.size()) {
+        return false;
+    }
+    output.append(value.data(), value.size());
+    return true;
+}
+
+// Resolve only expressions present in the original declaration. Parameter
+// and secret values are appended, never rescanned, so interpolation remains
+// non-recursive (AVUI-CFG-019). Shell quoting is used only by the explicit
+// shell escape hatch.
+bool resolve_template_text(
+    std::string_view element,
+    const std::map<std::string, std::string>& params, bool shell_quote,
+    secrets::SecretResolver& secret_resolver, std::string& out,
+    std::string& error, secrets::SecretError& secret_error,
+    bool& param_error, bool& quoted_substitution) {
     out.clear();
+    secret_error = secrets::SecretError::None;
+    param_error = false;
     std::size_t pos = 0;
     for (;;) {
-        const std::size_t open = element.find("{params.", pos);
-        if (open == std::string::npos) {
-            out += element.substr(pos);
+        const std::size_t param_open = element.find("{params.", pos);
+        const std::size_t secret_open = element.find("${secret:", pos);
+        const bool has_param = param_open != std::string_view::npos;
+        const bool has_secret = secret_open != std::string_view::npos;
+        if (!has_param && !has_secret) {
+            if (!append_bounded(element.substr(pos),
+                                secret_resolver.limits().max_output_bytes,
+                                out)) {
+                error = "resolved command string exceeds the runtime bound";
+                return false;
+            }
             return true;
+        }
+        const bool next_is_param =
+            has_param && (!has_secret || param_open < secret_open);
+        const std::size_t open = next_is_param ? param_open : secret_open;
+        if (!append_bounded(element.substr(pos, open - pos),
+                            secret_resolver.limits().max_output_bytes, out)) {
+            error = "resolved command string exceeds the runtime bound";
+            return false;
         }
         const std::size_t close = element.find('}', open);
         if (close == std::string::npos) {
-            error = "unterminated '{params.' slot in argv element";
+            error = next_is_param
+                        ? "unterminated '{params.' slot in command string"
+                        : "unterminated secret reference in command string";
+            if (!next_is_param) {
+                secret_error = secrets::SecretError::InvalidReference;
+            } else {
+                param_error = true;
+            }
             return false;
         }
-        const std::string name =
-            element.substr(open + 8, close - open - 8);
-        const auto it = params.find(name);
-        if (it == params.end()) {
-            error = "missing value for parameter '" + name +
-                    "' (no implicit empty-string substitution, "
-                    "AVUI-DAT-016)";
+        std::string value;
+        if (next_is_param) {
+            const std::string name(element.substr(open + 8,
+                                                  close - open - 8));
+            const auto it = params.find(name);
+            if (it == params.end()) {
+                param_error = true;
+                error = "missing value for parameter '" + name +
+                        "' (no implicit empty-string substitution, "
+                        "AVUI-DAT-016)";
+                return false;
+            }
+            value = it->second;
+        } else {
+            const std::string_view payload =
+                element.substr(open + 9, close - open - 9);
+            const std::size_t slash = payload.find('/');
+            secrets::SecretResolutionError resolution_error;
+            if (slash == std::string_view::npos || slash == 0 ||
+                slash + 1 >= payload.size() ||
+                !secret_resolver.resolve_reference(
+                    payload.substr(0, slash), payload.substr(slash + 1),
+                    value, resolution_error)) {
+                if (resolution_error.kind == secrets::SecretError::None) {
+                    resolution_error.kind =
+                        secrets::SecretError::InvalidReference;
+                }
+                error = secrets::resolution_error_message(resolution_error);
+                secret_error = resolution_error.kind;
+                return false;
+            }
+        }
+        if (shell_quote) {
+            value = shlex_quote(value);
+            quoted_substitution = true;
+        }
+        if (!append_bounded(value, secret_resolver.limits().max_output_bytes,
+                            out)) {
+            error = "resolved command string exceeds the runtime bound";
             return false;
         }
-        out += element.substr(pos, open - pos);
-        out += it->second; // exactly one argv element; never re-tokenized
         pos = close + 1;
     }
 }
@@ -73,12 +141,18 @@ bool substitute_slots(const std::string& element,
 // implicit empty-string substitution).
 bool resolve_exec_spec(const CommandSpec& spec,
                        const std::map<std::string, std::string>& params,
-                       std::int64_t timeout_ms, ExecSpec& out,
-                       std::string& error) {
+                       std::int64_t timeout_ms,
+                       const std::shared_ptr<secrets::SecretProvider>&
+                           secret_provider,
+                       ExecSpec& out, RedactionPolicy& redaction,
+                       std::string& error,
+                       secrets::SecretError& secret_error,
+                       bool& param_error) {
     out = ExecSpec{};
+    redaction = spec.redaction;
+    secret_error = secrets::SecretError::None;
+    param_error = false;
     out.shell = spec.shell;
-    out.cwd = spec.cwd;
-    out.env = spec.env;
     out.env_clear = spec.env_clear;
     out.max_output = spec.max_output;
     out.stderr_mode = spec.stderr_mode;
@@ -87,30 +161,67 @@ bool resolve_exec_spec(const CommandSpec& spec,
     out.kill_signal = spec.kill_signal;
     out.kill_grace_ms = spec.kill_grace_ms;
 
+    secrets::SecretResolver resolver(secret_provider);
+    bool quoted_substitution = false;
+    static const std::map<std::string, std::string> kNoParams;
+    if (!resolve_template_text(spec.cwd, kNoParams, false, resolver, out.cwd,
+                               error, secret_error, param_error,
+                               quoted_substitution)) {
+        redaction.secret_values.insert(redaction.secret_values.end(),
+                                        resolver.resolved_values().begin(),
+                                        resolver.resolved_values().end());
+        return false;
+    }
+    for (const auto& [name, value] : spec.env) {
+        std::string resolved;
+        if (!resolve_template_text(value, kNoParams, false, resolver, resolved,
+                                   error, secret_error,
+                                   param_error, quoted_substitution)) {
+            redaction.secret_values.insert(
+                redaction.secret_values.end(),
+                resolver.resolved_values().begin(),
+                resolver.resolved_values().end());
+            return false;
+        }
+        out.env.emplace(name, std::move(resolved));
+    }
+
     if (spec.shell) {
         // The trusted escape hatch: bound values are shlex-quoted into the
         // command line and the result is flagged in diagnostics (§7.3.3
         // rule 2).
-        std::string resolved;
-        std::map<std::string, std::string> quoted;
-        for (const auto& [name, value] : params) {
-            quoted[name] = shlex_quote(value);
-        }
-        if (!substitute_slots(spec.shell_command, quoted, resolved, error)) {
+        if (!resolve_template_text(spec.shell_command, params, true, resolver,
+                                   out.shell_command, error, secret_error,
+                                   param_error, quoted_substitution)) {
+            redaction.secret_values.insert(
+                redaction.secret_values.end(),
+                resolver.resolved_values().begin(),
+                resolver.resolved_values().end());
             return false;
         }
-        out.shell_command = std::move(resolved);
-        out.shell_quoted = !params.empty();
+        out.shell_quoted = quoted_substitution;
+        redaction.secret_values.insert(redaction.secret_values.end(),
+                                        resolver.resolved_values().begin(),
+                                        resolver.resolved_values().end());
         return true;
     }
     out.argv.reserve(spec.argv.size());
     for (const std::string& element : spec.argv) {
         std::string resolved;
-        if (!substitute_slots(element, params, resolved, error)) {
+        if (!resolve_template_text(element, params, false, resolver, resolved,
+                                   error, secret_error,
+                                   param_error, quoted_substitution)) {
+            redaction.secret_values.insert(
+                redaction.secret_values.end(),
+                resolver.resolved_values().begin(),
+                resolver.resolved_values().end());
             return false;
         }
         out.argv.push_back(std::move(resolved));
     }
+    redaction.secret_values.insert(redaction.secret_values.end(),
+                                    resolver.resolved_values().begin(),
+                                    resolver.resolved_values().end());
     return true;
 }
 
@@ -122,13 +233,15 @@ CommandProvider::CommandProvider(ProviderConfig config, CommandSpec spec,
                                  std::shared_ptr<ThreadExecutor> executor,
                                  ExecFn fn,
                                  SandboxHookRegistry* sandbox_hooks,
-                                 ShellWarningSink shell_warning)
+                                 ShellWarningSink shell_warning,
+                                 std::shared_ptr<secrets::SecretProvider>
+                                     secrets)
     : Provider(std::move(config)),
       spec_(std::move(spec)),
       executor_(std::move(executor)),
       fn_(std::move(fn)),
       sandbox_hooks_(sandbox_hooks),
-      redactor_(spec_.redaction) {
+      secrets_(std::move(secrets)) {
     const auto reject = [this](const std::string& what) {
         throw ProviderError("CREATED", "configure (" + what + ")", id());
     };
@@ -275,39 +388,7 @@ void CommandProvider::run_due() {
     start_run();
 }
 
-bool CommandProvider::build_exec_spec(ExecSpec& out, std::string& error) const {
-    return resolve_exec_spec(spec_, params_, config().timeout_ms, out, error);
-}
-
 void CommandProvider::start_run() {
-    ExecSpec exec;
-    std::string error;
-    const std::string id_copy = id();
-    if (!build_exec_spec(exec, error)) {
-        // A missing/type-invalid parameter is a binding-level run error
-        // (§7.3.3 rule 3 / §7.6.4), surfaced as a run failure.
-        PollResult failure = PollResult::failure(redactor_.redact_text(error));
-        failure.metadata["param_error"] = true;
-        deliver(std::move(failure));
-        schedule_after_run(false);
-        return;
-    }
-    if (!spec_.sandbox_hook.empty() && sandbox_hooks_ != nullptr) {
-        // §7.3.6 (AVUI-DAT-020): the hook receives the resolved argv/env/
-        // cwd and produces the actual command line; hook failure classifies
-        // as a spawn failure. Recorded in diagnostics via metadata.
-        std::string hook_error;
-        if (!sandbox_hooks_->apply(spec_.sandbox_hook, exec, hook_error)) {
-            PollResult failure = PollResult::failure(
-                "spawn-failed (sandbox hook '" + spec_.sandbox_hook +
-                "'): " + redactor_.redact_text(hook_error));
-            failure.metadata["sandbox_hook"] = spec_.sandbox_hook;
-            deliver(std::move(failure));
-            schedule_after_run(false);
-            return;
-        }
-    }
-
     const std::uint64_t run_id = next_run_id_++;
     RunState run{std::make_shared<ProcessCancellation>()};
     auto cancel = run.cancel;
@@ -315,28 +396,101 @@ void CommandProvider::start_run() {
     ++in_flight_;
     overlap_.parallel_active = in_flight_;
 
-    // Parse + redact on the WORKER (CPU off the UI-writer context,
-    // AVUI-DAT-036 spirit); only the envelope crosses to lane 2.
-    const ParserSpec parser_spec = spec_.parser;
-    const RedactionPolicy redaction = spec_.redaction;
-    const bool shell = exec.shell;
-    const bool shell_quoted = exec.shell_quoted;
+    // Secret lookup, sandbox wrapping, process supervision, parsing, and
+    // redaction all run on the bounded worker. No provider integration can
+    // block the UI-writer context (AVUI-RUN-040).
+    const CommandSpec declaration = spec_;
+    const auto params = params_;
+    const std::int64_t timeout_ms = config().timeout_ms;
+    const auto secret_provider = secrets_;
     const std::string sandbox_hook = spec_.sandbox_hook;
-    std::vector<int> ok_codes = exec.ok_exit_codes;
+    SandboxHookRegistry::WrapFn sandbox;
+    if (!sandbox_hook.empty() && sandbox_hooks_ != nullptr) {
+        sandbox = sandbox_hooks_->lookup(sandbox_hook);
+    }
     std::weak_ptr<bool> alive = alive_token();
     Queue* queue = ctx()->queue;
     ExecFn fn = fn_;
 
     const bool submitted = executor_->try_submit(
-        [exec = std::move(exec), cancel, fn = std::move(fn), parser_spec,
-         redaction, shell, shell_quoted, sandbox_hook, queue,
-         ok_codes = std::move(ok_codes), alive = std::move(alive), this,
-         run_id]() mutable {
-            ExecResult result = fn(exec, cancel, {});
+        [declaration, params, timeout_ms, secret_provider, sandbox,
+         sandbox_hook, cancel, fn = std::move(fn), queue,
+         alive = std::move(alive), this, run_id]() mutable {
+            auto complete = [queue, alive, this, run_id](PollResult out,
+                                                         bool cancelled) {
+                queue->post(Message{
+                    [alive, this, run_id, out = std::move(out),
+                     cancelled]() mutable {
+                        auto keep = alive.lock();
+                        if (!keep || !*keep) {
+                            return;
+                        }
+                        on_run_complete(run_id, std::move(out), cancelled);
+                    },
+                    Lane::Provider, "", false, 0});
+            };
+            if (cancel->requested()) {
+                complete({}, true);
+                return;
+            }
+
+            ExecSpec exec;
+            RedactionPolicy redaction;
+            std::string error;
+            secrets::SecretError secret_error = secrets::SecretError::None;
+            bool param_error = false;
+            if (!resolve_exec_spec(declaration, params, timeout_ms,
+                                   secret_provider, exec, redaction, error,
+                                   secret_error, param_error)) {
+                const Redactor redactor(redaction);
+                PollResult failure =
+                    PollResult::failure(redactor.redact_text(error));
+                if (secret_error != secrets::SecretError::None) {
+                    failure.metadata["secret_error"] =
+                        secrets::to_string(secret_error);
+                } else if (param_error) {
+                    failure.metadata["param_error"] = true;
+                } else {
+                    failure.metadata["template_error"] = true;
+                }
+                complete(std::move(failure), false);
+                return;
+            }
+            Redactor redactor(redaction);
+            if (cancel->requested()) {
+                complete({}, true);
+                return;
+            }
+            if (sandbox) {
+                std::string hook_error;
+                bool wrapped = false;
+                try {
+                    wrapped = sandbox(exec, hook_error);
+                } catch (...) {
+                    hook_error = "sandbox hook failed: internal";
+                }
+                if (!wrapped) {
+                    PollResult failure = PollResult::failure(
+                        "spawn-failed (sandbox hook '" + sandbox_hook +
+                        "'): " + redactor.redact_text(hook_error));
+                    failure.metadata["sandbox_hook"] = sandbox_hook;
+                    complete(std::move(failure), false);
+                    return;
+                }
+            }
+
+            ExecResult result;
+            try {
+                result = fn(exec, cancel, {});
+            } catch (...) {
+                result.outcome = ExecOutcome::SpawnFailed;
+                result.error = "process execution callback failed: internal";
+            }
             // §7.4.1: sanitize → parse (AVUI-DAT-021/023).
-            std::string sanitized = sanitize_for_parsing(result.stdout_bytes);
+            std::string sanitized = sanitize_for_parsing(
+                redactor.redact_explicit_values(result.stdout_bytes));
             result.stdout_bytes.clear();
-            auto parser = RecordParser::create(parser_spec);
+            auto parser = RecordParser::create(declaration.parser);
             parser->feed(sanitized);
             ParseOutcome parsed = parser->finish();
 
@@ -347,9 +501,9 @@ void CommandProvider::start_run() {
             if (parsed.skipped > 0) {
                 out.metadata["skipped"] = parsed.skipped;
             }
-            if (shell) {
+            if (exec.shell) {
                 out.metadata["shell"] = true; // the escape hatch is flagged
-                if (shell_quoted) {
+                if (exec.shell_quoted) {
                     out.metadata["shell_quoted"] = true; // §7.3.3 rule 2
                 }
             }
@@ -359,13 +513,15 @@ void CommandProvider::start_run() {
             if (result.outcome == ExecOutcome::Exited) {
                 out.exit_code = result.exit_code;
             }
-            Redactor redactor(redaction);
             const bool exited_ok =
                 result.outcome == ExecOutcome::Exited &&
-                std::find(ok_codes.begin(), ok_codes.end(),
-                          result.exit_code) != ok_codes.end();
+                std::find(exec.ok_exit_codes.begin(), exec.ok_exit_codes.end(),
+                          result.exit_code) != exec.ok_exit_codes.end();
             if (exited_ok && !parsed.run_error) {
                 out.ok = true;
+                for (auto& record : parsed.records) {
+                    redactor.redact_explicit_values(record);
+                }
                 out.value = std::move(parsed.records);
             } else {
                 // Structured error record (DS:DATA-016): exit code/signal,
@@ -392,17 +548,8 @@ void CommandProvider::start_run() {
                                                 std::to_string(result.exit_code)
                                           : result.error);
             }
-            queue->post(Message{
-                [alive = std::move(alive), this, run_id, out = std::move(out),
-                 cancelled =
-                     result.outcome == ExecOutcome::Cancelled]() mutable {
-                    auto keep = alive.lock();
-                    if (!keep || !*keep) {
-                        return;
-                    }
-                    on_run_complete(run_id, std::move(out), cancelled);
-                },
-                Lane::Provider, "", false, 0});
+            complete(std::move(out),
+                     result.outcome == ExecOutcome::Cancelled);
         });
     if (!submitted) {
         // Bounded-executor overflow (AVUI-RUN-040): skip + count, surface
@@ -522,12 +669,14 @@ CommandStreamProvider::CommandStreamProvider(
     ProviderConfig config, CommandSpec spec,
     std::shared_ptr<ThreadExecutor> executor, ExecFn fn,
     std::size_t buffer_capacity, EvictionPolicy eviction,
-    SandboxHookRegistry* sandbox_hooks, ShellWarningSink shell_warning)
+    SandboxHookRegistry* sandbox_hooks, ShellWarningSink shell_warning,
+    std::shared_ptr<secrets::SecretProvider> secrets)
     : Provider(std::move(config)),
       spec_(std::move(spec)),
       executor_(std::move(executor)),
       fn_(std::move(fn)),
       sandbox_hooks_(sandbox_hooks),
+      secrets_(std::move(secrets)),
       stream_(std::make_shared<StreamShared>(buffer_capacity, eviction)),
       redactor_(spec_.redaction) {
     const auto reject = [this](const std::string& what) {
@@ -579,40 +728,108 @@ void CommandStreamProvider::on_stop() {
 }
 
 void CommandStreamProvider::spawn() {
-    ExecSpec exec;
-    std::string error;
-    static const std::map<std::string, std::string> kNoParams;
-    if (!resolve_exec_spec(spec_, kNoParams, config().timeout_ms, exec,
-                           error)) {
-        deliver(PollResult::failure(redactor_.redact_text(error)));
-        schedule_restart();
-        return;
-    }
-    if (!spec_.sandbox_hook.empty()) {
-        std::string hook_error;
-        if (!sandbox_hooks_->apply(spec_.sandbox_hook, exec, hook_error)) {
-            PollResult failure = PollResult::failure(
-                "spawn-failed (sandbox hook '" + spec_.sandbox_hook +
-                "'): " + redactor_.redact_text(hook_error));
-            failure.metadata["sandbox_hook"] = spec_.sandbox_hook;
-            deliver(std::move(failure));
-            schedule_restart();
-            return;
-        }
-    }
     stream_->cancel = std::make_shared<ProcessCancellation>();
     stream_->streaming = true;
 
-    const ParserSpec parser_spec = spec_.parser;
+    const CommandSpec declaration = spec_;
+    const std::int64_t timeout_ms = config().timeout_ms;
+    const auto secret_provider = secrets_;
+    const std::string sandbox_hook = spec_.sandbox_hook;
+    SandboxHookRegistry::WrapFn sandbox;
+    if (!sandbox_hook.empty() && sandbox_hooks_ != nullptr) {
+        sandbox = sandbox_hooks_->lookup(sandbox_hook);
+    }
     const std::shared_ptr<StreamShared> shared = stream_;
     std::weak_ptr<bool> alive = alive_token();
     Queue* queue = ctx()->queue;
     ExecFn fn = fn_;
 
     const bool submitted = executor_->try_submit(
-        [exec = std::move(exec), shared, queue, alive = std::move(alive),
-         this, parser_spec, fn = std::move(fn)]() mutable {
-            auto parser = RecordParser::create(parser_spec);
+        [declaration, timeout_ms, secret_provider, sandbox, sandbox_hook,
+         shared, queue, alive = std::move(alive), this,
+         fn = std::move(fn)]() mutable {
+            auto post_failure = [queue, alive, this, shared](
+                                    PollResult failure) {
+                queue->post(Message{
+                    [alive, this, shared,
+                     failure = std::move(failure)]() mutable {
+                        auto keep = alive.lock();
+                        if (!keep || !*keep) {
+                            return;
+                        }
+                        shared->streaming = false;
+                        deliver(std::move(failure));
+                        schedule_restart();
+                    },
+                    Lane::Provider, "", false, 0});
+            };
+            auto post_end = [queue, alive, this](ExecResult result) {
+                queue->post(Message{
+                    [alive, this, result = std::move(result)]() mutable {
+                        auto keep = alive.lock();
+                        if (!keep || !*keep) {
+                            return;
+                        }
+                        on_stream_end(std::move(result));
+                    },
+                    Lane::Provider, "", false, 0});
+            };
+            if (shared->cancel->requested()) {
+                ExecResult cancelled;
+                cancelled.outcome = ExecOutcome::Cancelled;
+                post_end(std::move(cancelled));
+                return;
+            }
+
+            static const std::map<std::string, std::string> kNoParams;
+            ExecSpec exec;
+            RedactionPolicy redaction;
+            std::string error;
+            secrets::SecretError secret_error = secrets::SecretError::None;
+            bool param_error = false;
+            if (!resolve_exec_spec(declaration, kNoParams, timeout_ms,
+                                   secret_provider, exec, redaction, error,
+                                   secret_error, param_error)) {
+                const Redactor redactor(redaction);
+                PollResult failure =
+                    PollResult::failure(redactor.redact_text(error));
+                if (secret_error != secrets::SecretError::None) {
+                    failure.metadata["secret_error"] =
+                        secrets::to_string(secret_error);
+                } else if (param_error) {
+                    failure.metadata["param_error"] = true;
+                } else {
+                    failure.metadata["template_error"] = true;
+                }
+                post_failure(std::move(failure));
+                return;
+            }
+            Redactor redactor(redaction);
+            ExplicitValueStreamRedactor stream_redactor(redaction);
+            if (shared->cancel->requested()) {
+                ExecResult cancelled;
+                cancelled.outcome = ExecOutcome::Cancelled;
+                post_end(std::move(cancelled));
+                return;
+            }
+            if (sandbox) {
+                std::string hook_error;
+                bool wrapped = false;
+                try {
+                    wrapped = sandbox(exec, hook_error);
+                } catch (...) {
+                    hook_error = "sandbox hook failed: internal";
+                }
+                if (!wrapped) {
+                    PollResult failure = PollResult::failure(
+                        "spawn-failed (sandbox hook '" + sandbox_hook +
+                        "'): " + redactor.redact_text(hook_error));
+                    failure.metadata["sandbox_hook"] = sandbox_hook;
+                    post_failure(std::move(failure));
+                    return;
+                }
+            }
+            auto parser = RecordParser::create(declaration.parser);
             // Stage-1 batching state (Table 7.16: 512 lines / 50 ms).
             std::uint64_t batch_lines = 0;
             std::int64_t batch_start = steady_ms();
@@ -652,10 +869,12 @@ void CommandStreamProvider::spawn() {
             OutputChunkSink sink =
                 [&](std::string_view chunk) {
                     // §7.4.1 sanitize → parse, worker-side (AVUI-DAT-023).
-                    parser->feed(sanitize_for_parsing(chunk));
+                    const std::string safe = stream_redactor.push(chunk);
+                    parser->feed(sanitize_for_parsing(safe));
                     std::vector<nlohmann::json> recs = parser->take_records();
                     batch_lines += recs.size();
                     for (auto& rec : recs) {
+                        redactor.redact_explicit_values(rec);
                         ingest(rec);
                     }
                     // Malformed counts are first-class (AVUI-DAT-022).
@@ -671,12 +890,21 @@ void CommandStreamProvider::spawn() {
                     }
                 };
 
-            ExecResult result = fn(exec, shared->cancel, sink);
+            ExecResult result;
+            try {
+                result = fn(exec, shared->cancel, sink);
+            } catch (...) {
+                result.outcome = ExecOutcome::SpawnFailed;
+                result.error = "process execution callback failed: internal";
+            }
             {
+                parser->feed(
+                    sanitize_for_parsing(stream_redactor.finish()));
                 // Final flush of the parser tail.
                 ParseOutcome tail = parser->finish();
                 shared->malformed_pending += tail.malformed - counted_malformed;
                 for (auto& rec : tail.records) {
+                    redactor.redact_explicit_values(rec);
                     ingest(rec);
                 }
                 if (tail.run_error) {
@@ -686,17 +914,12 @@ void CommandStreamProvider::spawn() {
                     result.error = tail.error;
                 }
             }
+            result.stdout_bytes.clear();
+            result.stderr_head = redactor.redact_text(result.stderr_head);
+            result.error = redactor.redact_text(result.error);
             ++shared->batches;
             post_flush();
-            queue->post(Message{[alive = std::move(alive), this,
-                                 result = std::move(result)]() mutable {
-                                    auto keep = alive.lock();
-                                    if (!keep || !*keep) {
-                                        return;
-                                    }
-                                    on_stream_end(std::move(result));
-                                },
-                                Lane::Provider, "", false, 0});
+            post_end(std::move(result));
         });
     if (!submitted) {
         stream_->streaming = false;

@@ -68,7 +68,10 @@ for `TERM=dumb`, completing AVUI-BCK-010; M4j-2 exposes the settled layout
 derivation through non-executing, provenance-rich text/JSON `explain-layout`
 output with bounded selector filtering; M4j-3 adds the read-only, stable
 text/JSON `doctor` report across terminal, backend, path, plugin, and secret-
-provider readiness, completing AVUI-CLI-011 (**M4 ACTIVE**).
+provider readiness, completing AVUI-CLI-011; M4j-4 adds an injected, bounded
+secret-provider contract, point-of-use resolution for native runtime
+consumers, exact-value output redaction, and real read-only doctor probes,
+completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -3394,6 +3397,64 @@ M3e-6 implementation decisions:
   a provider is configured. Keep the file-14 permission/redaction policy as an
   injected boundary rather than guessing its still-undrafted matrix.
 
+### M4j-4 — Injected point-of-use secret providers (COMPLETE, 986 C++ / 172 Python tests green; M4 ACTIVE)
+
+- Added the backend-neutral `secrets::SecretProvider` integration boundary
+  with closed error spellings and value-free diagnostics. Its short-lived
+  `SecretResolver` enforces 32-reference, 128-byte provider, 1 KiB path,
+  64 KiB value, and 1 MiB expanded-string ceilings; validates UTF-8/NUL
+  safety; caches one reference only within the current operation; never
+  recursively scans a resolved value; contains provider exceptions; and wipes
+  result, cache, resolved-value, and partial-output storage when released
+  (AVUI-CFG-019/020).
+- Runtime provider services now share ownership of the injected integration.
+  Core command, command-stream, and file consumers receive it directly;
+  trusted callable resolvers and plugin factories receive the same service
+  alongside the original opaque declaration. Core no longer applies its own
+  field-consumption adapter to plugin-owned declarations, and no construction,
+  normalization, inspection, or tooling path expands a secret reference.
+- Command resolution occurs on the bounded process worker at each run/spawn,
+  across argv or explicit shell text, cwd, and environment values. One scanner
+  handles original `{params.name}` and `${secret:provider/path}` expressions
+  in source order without rescanning substitutions; explicit-shell values are
+  quoted exactly once. Missing integrations, malformed references, backend
+  failures, sandbox exceptions, and execution callback exceptions become
+  stable failures without invoking or exposing backend text. Cancellation is
+  checked around resolution, sandbox wrappers are copied before asynchronous
+  use, and a blocking secret backend cannot block the UI writer.
+- Every value resolved for a command operation is added to an exact-value
+  redaction policy before stdout/stderr, parser errors, or sandbox diagnostics
+  can cross back to lane 2. The JSON pass covers string values, object keys,
+  and non-string primitive spellings; command streams retain at most the
+  longest-secret-minus-one raw bytes so values split across arbitrary chunks
+  are masked before parsing. Parsed records are scrubbed again before they can
+  enter a model or snapshot boundary. Generated masks are not recursively
+  rescanned.
+- File paths resolve afresh for each read/tail sweep, while all metadata and
+  diagnostics retain only the declarative reference spelling. File contents
+  are exact-value scrubbed before delivery, and tail rotation uses device/inode
+  identity rather than persisting the resolved path. The last identity remains
+  intact across a transient resolution/path failure, so recovery against a new
+  file restarts at offset zero.
+- Doctor retains its exact standalone `not-configured` behavior, but an
+  embedding can now inject a provider for deterministic, deduplicated,
+  64-provider-bounded read-only reachability probes. Enumeration/probe
+  exceptions and invalid names map to closed statuses, and doctor never calls
+  `resolve` or handles a secret value (AVUI-CLI-011).
+- Failure-injection and acceptance coverage pins per-operation caching,
+  non-recursion, malformed/oversize inputs, partial-output wiping, missing
+  integration without execution/filesystem access, real argv/env/cwd and
+  shell behavior, UI nonblocking, sandbox redaction, stream chunk boundaries,
+  plugin/callable propagation, file-tail recovery, and doctor probe isolation.
+  Verification is warning-clean: 986/986 C++ and 172/172 Python tests pass;
+  Ruff and strict package mypy pass; all eight changed production translation
+  units compile as C++17 under MinGW-w64; and the changed-core terminal-
+  dependency and diff scans are clean.
+- Next: audit the remaining ungated core-1.0 requirements and take the next
+  smallest complete slice. Theme/style-only hot reload (AVUI-CFG-022) is the
+  leading known gap; broader reload, record/replay, persistence, and the
+  security matrix must remain behind their missing file-10/13/14 contracts.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -3449,10 +3510,13 @@ M3e-6 implementation decisions:
   children; M4j-1 completes the `TERM=dumb` and explicit render-once/plain-text
   runner path; M4j-2 exposes the final settled layout derivation through
   non-executing, equivalent text/JSON `explain-layout` output; M4j-3 completes
-  the read-only `doctor` report and its five required environment checks. Next:
-  implement point-of-use secret-provider injection/resolution (AVUI-CFG-020);
-  the file-10/13-owned record/replay, migrate, and reload surfaces remain open
-  (Python curses remains required for the Python core path).
+  the read-only `doctor` report and its five required environment checks;
+  M4j-4 completes point-of-use secret-provider injection/resolution and lets
+  an embedding supply real value-free doctor reachability probes. Next: audit
+  the remaining ungated core-1.0 requirements, beginning with theme/style-only
+  hot reload (AVUI-CFG-022). The file-10/13/14-owned record/replay, broader
+  reload/persistence, and security-matrix surfaces remain open; Python curses
+  remains required for the Python core path.
 - **M5**: staged-1.0 widgets/containers, selection sets + group ops, config
   packages/lockfile, Python VT/Windows backends.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

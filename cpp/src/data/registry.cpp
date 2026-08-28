@@ -58,7 +58,8 @@ ProviderRegistry::lookup(std::string_view name) const {
 
 std::unique_ptr<Provider>
 ProviderRegistry::create(std::string_view name, ProviderConfig config,
-                         const nlohmann::json& type_config) const {
+                         const nlohmann::json& type_config,
+                         ProviderFactoryServices services) const {
     const ProviderRegistration* reg = lookup(name);
     if (reg == nullptr) {
         // Unregistered name = validation error (AVUI-WID-002 analogue);
@@ -74,7 +75,7 @@ ProviderRegistry::create(std::string_view name, ProviderConfig config,
                 ")",
             std::string(name));
     }
-    return reg->factory(std::move(config), type_config);
+    return reg->factory(std::move(config), type_config, std::move(services));
 }
 
 std::vector<std::string> ProviderRegistry::names() const {
@@ -273,7 +274,8 @@ ProviderRegistry make_core_provider_registry() {
     add(ProviderRegistration{
         "static", ProviderMode::Pull, false, "replace", false, "core",
         "implemented",
-        [](ProviderConfig config, const nlohmann::json& tc) {
+        [](ProviderConfig config, const nlohmann::json& tc,
+           ProviderFactoryServices) {
             if (!tc.contains("value")) {
                 throw ProviderError(
                     "-", "configure (static requires a 'value' key)",
@@ -291,14 +293,16 @@ ProviderRegistry make_core_provider_registry() {
     add(ProviderRegistration{
         "timer", ProviderMode::Push, false, "replace", false, "core",
         "implemented",
-        [](ProviderConfig config, const nlohmann::json&) {
+        [](ProviderConfig config, const nlohmann::json&,
+           ProviderFactoryServices) {
             return std::make_unique<TimerProvider>(std::move(config));
         }});
 
     add(ProviderRegistration{
         "file", ProviderMode::Pull, true, "replace", false, "core",
         "implemented",
-        [](ProviderConfig config, const nlohmann::json& tc) {
+        [](ProviderConfig config, const nlohmann::json& tc,
+           ProviderFactoryServices services) {
             const std::string path =
                 require_config_string(tc, "path", "file");
             const std::string mode =
@@ -313,12 +317,12 @@ ProviderRegistry make_core_provider_registry() {
             if (mode == "read") {
                 return std::make_unique<FileProvider>(
                     std::move(config), path, FileProvider::Mode::Read,
-                    max_bytes);
+                    max_bytes, std::move(services.secrets));
             }
             if (mode == "tail") {
                 return std::make_unique<FileProvider>(
                     std::move(config), path, FileProvider::Mode::Tail,
-                    max_bytes);
+                    max_bytes, std::move(services.secrets));
             }
             throw ProviderError(
                 "-", "configure (file mode must be 'read' or 'tail')",
@@ -328,17 +332,22 @@ ProviderRegistry make_core_provider_registry() {
     add(ProviderRegistration{
         "command", ProviderMode::Pull, false, "replace", false, "core",
         "implemented",
-        [](ProviderConfig config, const nlohmann::json& tc) {
+        [](ProviderConfig config, const nlohmann::json& tc,
+           ProviderFactoryServices services) {
             CommandSpec spec =
                 command_spec_from_provider_config(tc, config, "command");
             return std::make_unique<CommandProvider>(std::move(config),
-                                                     std::move(spec));
+                                                     std::move(spec), nullptr,
+                                                     ExecFn{}, nullptr,
+                                                     ShellWarningSink{},
+                                                     std::move(services.secrets));
         }});
 
     add(ProviderRegistration{
         "command-stream", ProviderMode::Push, false, "append", false, "core",
         "implemented",
-        [](ProviderConfig config, const nlohmann::json& tc) {
+        [](ProviderConfig config, const nlohmann::json& tc,
+           ProviderFactoryServices services) {
             CommandSpec spec =
                 command_spec_from_provider_config(tc, config,
                                                   "command-stream");
@@ -365,14 +374,16 @@ ProviderRegistry make_core_provider_registry() {
             }
             return std::make_unique<CommandStreamProvider>(
                 std::move(config), std::move(spec), nullptr, ExecFn{},
-                capacity, eviction);
+                capacity, eviction, nullptr, ShellWarningSink{},
+                std::move(services.secrets));
         }});
 
     add(ProviderRegistration{
         "system", ProviderMode::Pull, false, "replace", false, "core",
         "implemented (minimal Linux /proc surface: loadavg, meminfo; the "
         "full platform counter surface is pending — recorded deviation)",
-        [](ProviderConfig config, const nlohmann::json& tc) {
+        [](ProviderConfig config, const nlohmann::json& tc,
+           ProviderFactoryServices) {
             const std::string metric =
                 tc.contains("metric")
                     ? require_config_string(tc, "metric", "system")
@@ -387,7 +398,8 @@ ProviderRegistry make_core_provider_registry() {
                              true, "core",
                              "stub: optional-capability provider not "
                              "implemented (TODO spec files 10/14)",
-                             [](ProviderConfig, const nlohmann::json&)
+                             [](ProviderConfig, const nlohmann::json&,
+                                ProviderFactoryServices)
                                  -> std::unique_ptr<Provider> {
                                  stub("http",
                                       "optional-capability, not implemented");
@@ -396,7 +408,8 @@ ProviderRegistry make_core_provider_registry() {
                              "append", true, "core",
                              "stub: optional-capability provider not "
                              "implemented (TODO spec files 10/14)",
-                             [](ProviderConfig, const nlohmann::json&)
+                             [](ProviderConfig, const nlohmann::json&,
+                                ProviderFactoryServices)
                                  -> std::unique_ptr<Provider> {
                                  stub("stream-socket",
                                       "optional-capability, not implemented");
@@ -415,7 +428,8 @@ ProviderRegistry make_core_provider_registry() {
     add(ProviderRegistration{
         "test", ProviderMode::Push, true, "declared", false, "core",
         "implemented",
-        [](ProviderConfig config, const nlohmann::json& tc) {
+        [](ProviderConfig config, const nlohmann::json& tc,
+           ProviderFactoryServices) {
             std::vector<TestStep> steps;
             const auto it = tc.find("steps");
             if (it != tc.end()) {

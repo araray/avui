@@ -10,17 +10,25 @@
 #include <sys/stat.h>
 #include <utility>
 
+#include <avui/data/redaction.hpp>
 #include <avui/text/utf8.hpp>
 
 namespace avui::data {
 
 namespace {
 
-PollResult file_open_failure(const std::string& path, int err) {
-    PollResult r = PollResult::failure("cannot open '" + path +
+PollResult file_open_failure(const std::string& display_path, int err) {
+    PollResult r = PollResult::failure("cannot open '" + display_path +
                                        "': " + std::strerror(err));
-    r.metadata["path"] = path;
+    r.metadata["path"] = display_path;
     return r;
+}
+
+Redactor operation_redactor(
+    const std::vector<std::string>& resolved_values) {
+    RedactionPolicy policy;
+    policy.secret_values = resolved_values;
+    return Redactor(std::move(policy));
 }
 
 } // namespace
@@ -94,9 +102,10 @@ void TimerProvider::on_stop() {
 // --- file ---
 
 FileProvider::FileProvider(ProviderConfig config, std::string path, Mode mode,
-                           std::uint64_t max_bytes)
+                           std::uint64_t max_bytes,
+                           std::shared_ptr<secrets::SecretProvider> secrets)
     : Provider(std::move(config)), path_(std::move(path)), file_mode_(mode),
-      max_bytes_(max_bytes) {
+      max_bytes_(max_bytes), secrets_(std::move(secrets)) {
     if (path_.empty()) {
         throw ProviderError("CREATED", "configure (empty file path)",
                             mutable_config().id);
@@ -143,8 +152,20 @@ void FileProvider::on_stop() {
 }
 
 PollResult FileProvider::poll() {
+    secrets::SecretResolver resolver(secrets_);
+    secrets::SecretResolutionError resolution_error;
+    std::string resolved_path;
+    if (!resolver.resolve_text(path_, resolved_path, resolution_error)) {
+        PollResult result = PollResult::failure(
+            secrets::resolution_error_message(resolution_error));
+        result.metadata["secret_error"] =
+            secrets::to_string(resolution_error.kind);
+        result.metadata["path"] = path_;
+        return result;
+    }
+    const Redactor redactor = operation_redactor(resolver.resolved_values());
     struct stat st {};
-    if (::stat(path_.c_str(), &st) != 0) {
+    if (::stat(resolved_path.c_str(), &st) != 0) {
         return file_open_failure(path_, errno);
     }
     const auto size = static_cast<std::uint64_t>(st.st_size);
@@ -162,7 +183,7 @@ PollResult FileProvider::poll() {
             r.metadata["bytes"] = size;
             return r;
         }
-        std::ifstream in(path_, std::ios::binary);
+        std::ifstream in(resolved_path, std::ios::binary);
         if (!in.good()) {
             return file_open_failure(path_, errno);
         }
@@ -175,6 +196,7 @@ PollResult FileProvider::poll() {
             return PollResult::failure("file '" + path_ +
                                        "' is not valid UTF-8");
         }
+        content = redactor.redact_explicit_values(content);
         PollResult r = PollResult::good(std::move(content));
         r.metadata["path"] = path_;
         r.metadata["bytes"] = size;
@@ -183,6 +205,16 @@ PollResult FileProvider::poll() {
 
     // Tail sweep: read appended bytes from the remembered offset.
     bool rotated = false;
+    const std::uint64_t device = static_cast<std::uint64_t>(st.st_dev);
+    const std::uint64_t inode = static_cast<std::uint64_t>(st.st_ino);
+    if (tail_identity_known_ &&
+        (tail_device_ != device || tail_inode_ != inode)) {
+        tail_offset_ = 0;
+        rotated = true;
+    }
+    tail_device_ = device;
+    tail_inode_ = inode;
+    tail_identity_known_ = true;
     if (size < tail_offset_) {
         // Truncate/replace detection via size shrink (mtime/size polling,
         // Table 7.7); the rotation policy resets to the start.
@@ -198,7 +230,7 @@ PollResult FileProvider::poll() {
     const std::uint64_t wanted = size - tail_offset_;
     const std::uint64_t grant =
         wanted > max_bytes_ ? max_bytes_ : wanted; // bounded reads
-    std::ifstream in(path_, std::ios::binary);
+    std::ifstream in(resolved_path, std::ios::binary);
     if (!in.good()) {
         return file_open_failure(path_, errno);
     }
@@ -208,14 +240,16 @@ PollResult FileProvider::poll() {
     content.resize(static_cast<std::size_t>(in.gcount()));
     const std::uint64_t offset_before = tail_offset_;
     tail_offset_ += content.size();
+    const std::size_t read_bytes = content.size();
     if (!text::is_valid_utf8(content)) {
         return PollResult::failure("appended bytes of '" + path_ +
                                    "' are not valid UTF-8");
     }
+    content = redactor.redact_explicit_values(content);
     PollResult r = PollResult::good(std::move(content), /*replace=*/false);
     r.metadata["path"] = path_;
     r.metadata["offset_before"] = offset_before;
-    r.metadata["bytes"] = content.size();
+    r.metadata["bytes"] = read_bytes;
     r.metadata["rotated"] = rotated;
     r.metadata["truncated"] = wanted > grant;
     return r;

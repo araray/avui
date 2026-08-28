@@ -188,6 +188,10 @@ class SandboxHookRegistry {
 
     void register_hook(std::string name, WrapFn fn);
     bool has(std::string_view name) const;
+    // Returns an owned wrapper suitable for asynchronous execution. Empty
+    // means unregistered; copying avoids retaining the registry by pointer on
+    // a worker that may outlive its embedding scope.
+    WrapFn lookup(std::string_view name) const;
     // Applies the named hook; false = spawn failure classification.
     bool apply(std::string_view name, ExecSpec& spec, std::string& error) const;
     std::vector<std::string> names() const; // sorted (deterministic)

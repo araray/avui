@@ -14,6 +14,7 @@
 #include <avui/data/manager.hpp>
 #include <avui/data/providers.hpp>
 #include <avui/data/registry.hpp>
+#include <avui/secrets/provider.hpp>
 
 namespace avui::events {
 class ChannelHub;
@@ -47,10 +48,15 @@ struct RuntimeProviderServices {
     std::shared_ptr<ThreadExecutor> command_executor;
     data::ExecFn command_exec;
     data::ShellWarningSink shell_warning;
+    // Shared ownership keeps the injected integration alive for asynchronous
+    // provider work. Null is allowed until a declaration reaches a secret
+    // reference, where it becomes a value-free runtime failure.
+    std::shared_ptr<secrets::SecretProvider> secrets;
     // Declarative callable providers resolve by provider declaration ID.
     // An empty function result means no trusted callable was registered.
     std::function<data::CallableProvider::Fn(
-        std::string_view, const nlohmann::json&)>
+        std::string_view, const nlohmann::json&,
+        std::shared_ptr<secrets::SecretProvider>)>
         callable;
 };
 

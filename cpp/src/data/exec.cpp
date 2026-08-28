@@ -229,6 +229,12 @@ bool SandboxHookRegistry::has(std::string_view name) const {
     return hooks_.find(std::string(name)) != hooks_.end();
 }
 
+SandboxHookRegistry::WrapFn
+SandboxHookRegistry::lookup(std::string_view name) const {
+    const auto it = hooks_.find(std::string(name));
+    return it == hooks_.end() ? WrapFn{} : it->second;
+}
+
 bool SandboxHookRegistry::apply(std::string_view name, ExecSpec& spec,
                                 std::string& error) const {
     const auto it = hooks_.find(std::string(name));

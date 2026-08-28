@@ -38,6 +38,7 @@ add_executable(avui_tests
     text/test_text_sanitize.cpp
     text/test_text_styled_sanitize.cpp
     text/test_text_positions.cpp
+    secrets/test_secret_provider.cpp
     tags/test_tag_model.cpp
     tags/test_predicate.cpp
     tags/test_index.cpp
@@ -138,7 +139,9 @@ gtest_discover_tests(avui_tests)
 
 if(TARGET avui_backend_ansi_vt)
     set(AVUI_ANSI_VT_TEST_SOURCES
+        ../apps/avui_doctor.cpp
         backend/test_ansi_vt.cpp
+        backend/test_doctor.cpp
         backend/test_windows_conpty.cpp
         backend/test_windows_input.cpp
         backend/test_windows_legacy.cpp)
@@ -149,6 +152,7 @@ if(TARGET avui_backend_ansi_vt)
     add_executable(avui_ansi_vt_tests ${AVUI_ANSI_VT_TEST_SOURCES})
     add_dependencies(avui_ansi_vt_tests avui_exec_test_helper)
     target_include_directories(avui_ansi_vt_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../apps
         ${CMAKE_CURRENT_SOURCE_DIR}/../backends/ansi_vt/src)
     target_link_libraries(avui_ansi_vt_tests PRIVATE
         avui_backend_ansi_vt GTest::gtest_main)

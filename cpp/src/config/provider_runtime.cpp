@@ -275,15 +275,18 @@ std::unique_ptr<data::Provider> construct_provider(
     const data::ProviderRegistry& registry, RuntimeProviderGraph& graph,
     const RuntimeProviderServices& services) {
     const std::string type = declaration.at("type").get<std::string>();
-    reject_unconsumed(declaration, type, id, object_path);
 
-    // Plugin overrides retain control of their own construction contract.
+    // Plugin registrations retain control of their own validated construction
+    // contract; core's closed field adapter applies only to core types.
     if (registration.origin != "core" && registration.factory) {
-        return registry.create(type, std::move(config), declaration);
+        return registry.create(type, std::move(config), declaration,
+                               {services.secrets});
     }
+    reject_unconsumed(declaration, type, id, object_path);
     if (type == "callable") {
         data::CallableProvider::Fn fn =
-            services.callable ? services.callable(id, declaration)
+            services.callable
+                ? services.callable(id, declaration, services.secrets)
                               : data::CallableProvider::Fn{};
         if (!fn) {
             fail(id, object_path,
@@ -344,16 +347,19 @@ std::unique_ptr<data::Provider> construct_provider(
             return std::make_unique<data::CommandProvider>(
                 std::move(config), std::move(command),
                 services.command_executor, services.command_exec,
-                services.sandbox_hooks, services.shell_warning);
+                services.sandbox_hooks, services.shell_warning,
+                services.secrets);
         }
         const auto [capacity, eviction] =
             stream_buffer(declaration, id, object_path);
         return std::make_unique<data::CommandStreamProvider>(
             std::move(config), std::move(command), services.command_executor,
             services.command_exec, capacity, eviction,
-            services.sandbox_hooks, services.shell_warning);
+            services.sandbox_hooks, services.shell_warning,
+            services.secrets);
     }
-    return registry.create(type, std::move(config), declaration);
+    return registry.create(type, std::move(config), declaration,
+                           {services.secrets});
 }
 
 } // namespace

@@ -68,5 +68,42 @@ TEST(Redaction, ExtraKeysExtendTheBuiltinSet) {
     EXPECT_EQ(payload.at("password"), "***REDACTED***");
 }
 
+TEST(Redaction, ExplicitOnlyPassCoversKeysAndPrimitiveSpellings) {
+    Redactor r(RedactionPolicy{{}, {"vault-key", "42", "true"}});
+    nlohmann::json payload = {
+        {"vault-key", "ordinary"},
+        {"password", "not-the-resolved-value"},
+        {"values", nlohmann::json::array({42, true, "x-vault-key-y"})},
+    };
+    r.redact_explicit_values(payload);
+    EXPECT_EQ(payload.at("***REDACTED***"), "ordinary");
+    // Live data is not masked merely because its key looks sensitive.
+    EXPECT_EQ(payload.at("password"), "not-the-resolved-value");
+    EXPECT_EQ(payload.at("values")[0], "***REDACTED***");
+    EXPECT_EQ(payload.at("values")[1], "***REDACTED***");
+    EXPECT_EQ(payload.at("values")[2], "x-***REDACTED***-y");
+}
+
+TEST(Redaction, StreamingPassMasksValuesAcrossChunkBoundaries) {
+    RedactionPolicy policy{{}, {"s3cr3t", "s3cr3t-token"}};
+    ExplicitValueStreamRedactor redactor(policy);
+    std::string output;
+    output += redactor.push("before s3");
+    EXPECT_LE(redactor.pending_bytes(), std::string("s3cr3t-token").size() - 1);
+    output += redactor.push("cr3t-token and s3cr");
+    output += redactor.push("3t after");
+    output += redactor.finish();
+    EXPECT_EQ(output,
+              "before ***REDACTED*** and ***REDACTED*** after");
+    EXPECT_EQ(output.find("s3cr3t"), std::string::npos);
+    EXPECT_EQ(redactor.pending_bytes(), 0u);
+}
+
+TEST(Redaction, GeneratedMasksAreNeverRescannedAsInput) {
+    Redactor redactor(RedactionPolicy{{}, {"*", "R"}});
+    EXPECT_EQ(redactor.redact_explicit_values("*R"),
+              "***REDACTED******REDACTED***");
+}
+
 } // namespace
 } // namespace avui::data::test

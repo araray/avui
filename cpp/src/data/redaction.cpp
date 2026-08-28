@@ -34,6 +34,18 @@ Redactor::Redactor(RedactionPolicy policy) : policy_(std::move(policy)) {
     for (const std::string& k : policy_.extra_keys) {
         keys_.push_back(lower(k));
     }
+    for (const std::string& value : policy_.secret_values) {
+        if (!value.empty()) {
+            secret_values_.push_back(value);
+        }
+    }
+    std::sort(secret_values_.begin(), secret_values_.end(),
+              [](const std::string& a, const std::string& b) {
+                  return a.size() > b.size();
+              });
+    secret_values_.erase(
+        std::unique(secret_values_.begin(), secret_values_.end()),
+        secret_values_.end());
 }
 
 bool Redactor::key_is_sensitive(std::string_view key) const {
@@ -48,15 +60,19 @@ bool Redactor::key_is_sensitive(std::string_view key) const {
 
 void Redactor::redact(nlohmann::json& payload) const {
     if (payload.is_object()) {
+        nlohmann::json rebuilt = nlohmann::json::object();
         for (auto& [key, value] : payload.items()) {
             if (key_is_sensitive(key)) {
                 // The whole subtree is replaced — nested secrets under a
                 // sensitive key never leak (AVUI-DAT-040).
                 value = policy_.mask;
-                continue;
+            } else {
+                redact(value);
             }
-            redact(value);
+            std::string output_key = redact_explicit_values(key);
+            rebuilt[std::move(output_key)] = std::move(value);
         }
+        payload = std::move(rebuilt);
         return;
     }
     if (payload.is_array()) {
@@ -67,28 +83,72 @@ void Redactor::redact(nlohmann::json& payload) const {
     }
     if (payload.is_string()) {
         payload = redact_text(payload.get_ref<const std::string&>());
+        return;
+    }
+    if (!secret_values_.empty()) {
+        const std::string spelling = payload.dump();
+        if (std::find(secret_values_.begin(), secret_values_.end(), spelling) !=
+            secret_values_.end()) {
+            payload = policy_.mask;
+        }
     }
 }
 
-std::string Redactor::redact_text(std::string_view text) const {
-    std::string out(text);
-    // Explicit secret values first (longest first so overlapping markers
-    // redact deterministically).
-    std::vector<std::string> secrets = policy_.secret_values;
-    std::sort(secrets.begin(), secrets.end(),
-              [](const std::string& a, const std::string& b) {
-                  return a.size() > b.size();
-              });
-    for (const std::string& secret : secrets) {
-        if (secret.empty()) {
-            continue;
+void Redactor::redact_explicit_values(nlohmann::json& payload) const {
+    if (payload.is_object()) {
+        nlohmann::json rebuilt = nlohmann::json::object();
+        for (auto& [key, value] : payload.items()) {
+            redact_explicit_values(value);
+            std::string output_key = redact_explicit_values(key);
+            rebuilt[std::move(output_key)] = std::move(value);
         }
-        std::size_t pos = 0;
-        while ((pos = out.find(secret, pos)) != std::string::npos) {
-            out.replace(pos, secret.size(), policy_.mask);
-            pos += policy_.mask.size();
+        payload = std::move(rebuilt);
+        return;
+    }
+    if (payload.is_array()) {
+        for (auto& element : payload) {
+            redact_explicit_values(element);
+        }
+        return;
+    }
+    if (payload.is_string()) {
+        payload = redact_explicit_values(payload.get_ref<const std::string&>());
+        return;
+    }
+    if (!secret_values_.empty()) {
+        const std::string spelling = payload.dump();
+        if (std::find(secret_values_.begin(), secret_values_.end(), spelling) !=
+            secret_values_.end()) {
+            payload = policy_.mask;
         }
     }
+}
+
+std::string Redactor::redact_explicit_values(std::string_view text) const {
+    std::string out;
+    out.reserve(text.size());
+    std::size_t cursor = 0;
+    while (cursor < text.size()) {
+        const std::string* matched = nullptr;
+        for (const std::string& secret : secret_values_) {
+            if (secret.size() <= text.size() - cursor &&
+                text.compare(cursor, secret.size(), secret) == 0) {
+                matched = &secret;
+                break;
+            }
+        }
+        if (matched != nullptr) {
+            out += policy_.mask;
+            cursor += matched->size();
+        } else {
+            out.push_back(text[cursor++]);
+        }
+    }
+    return out;
+}
+
+std::string Redactor::redact_text(std::string_view text) const {
+    std::string out = redact_explicit_values(text);
     // Sensitive `key=value` / `key: value` spans (stderr heads, digests).
     std::size_t pos = 0;
     const std::string& mask = policy_.mask;
@@ -126,6 +186,63 @@ std::string Redactor::redact_text(std::string_view text) const {
         pos = end > pos ? end : pos + 1;
     }
     return out;
+}
+
+ExplicitValueStreamRedactor::ExplicitValueStreamRedactor(
+    RedactionPolicy policy)
+    : mask_(std::move(policy.mask)) {
+    for (std::string& value : policy.secret_values) {
+        if (!value.empty()) {
+            max_secret_bytes_ = std::max(max_secret_bytes_, value.size());
+            secret_values_.push_back(std::move(value));
+        }
+    }
+    std::sort(secret_values_.begin(), secret_values_.end(),
+              [](const std::string& a, const std::string& b) {
+                  return a.size() > b.size();
+              });
+    secret_values_.erase(
+        std::unique(secret_values_.begin(), secret_values_.end()),
+        secret_values_.end());
+}
+
+std::string ExplicitValueStreamRedactor::redact_prefix(std::size_t raw_bytes) {
+    std::string output;
+    output.reserve(raw_bytes);
+    std::size_t cursor = 0;
+    while (cursor < raw_bytes) {
+        const std::string* matched = nullptr;
+        for (const std::string& secret : secret_values_) {
+            if (secret.size() <= pending_.size() - cursor &&
+                pending_.compare(cursor, secret.size(), secret) == 0) {
+                matched = &secret;
+                break;
+            }
+        }
+        if (matched != nullptr) {
+            output += mask_;
+            cursor += matched->size();
+        } else {
+            output.push_back(pending_[cursor++]);
+        }
+    }
+    pending_.erase(0, cursor);
+    return output;
+}
+
+std::string ExplicitValueStreamRedactor::push(std::string_view chunk) {
+    pending_.append(chunk.data(), chunk.size());
+    if (secret_values_.empty()) {
+        return redact_prefix(pending_.size());
+    }
+    if (pending_.size() < max_secret_bytes_) {
+        return {};
+    }
+    return redact_prefix(pending_.size() - max_secret_bytes_ + 1);
+}
+
+std::string ExplicitValueStreamRedactor::finish() {
+    return redact_prefix(pending_.size());
 }
 
 } // namespace avui::data

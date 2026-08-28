@@ -12,8 +12,9 @@
 // Registry term, AVUI-DOM-001). Factories take the generic ProviderConfig
 // plus a type-specific JSON document whose schema is PROVISIONAL pending
 // the M4 declarative loader (file 07 owns `avui.provider/<type>.config/v1`
-// documents); code-side construction through the concrete provider classes
-// is the primary M3b path.
+// documents). Factories also receive the narrow runtime service bundle so
+// extension providers can resolve opaque secret references at their own use
+// sites without expanding the declarative document.
 //
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
@@ -30,8 +31,15 @@
 
 #include <avui/data/provider.hpp>
 #include <avui/data/command.hpp>
+#include <avui/secrets/provider.hpp>
 
 namespace avui::data {
+
+struct ProviderFactoryServices {
+    // Plugins receive the opaque declarative references unchanged and this
+    // injected service so they can resolve only at their own point of use.
+    std::shared_ptr<secrets::SecretProvider> secrets;
+};
 
 // Registration metadata (Table 7.7 columns).
 struct ProviderRegistration {
@@ -55,7 +63,8 @@ struct ProviderRegistration {
     // application-owned services supplied by config::RuntimeProviderGraph
     // (callable, channel, combined).
     std::function<std::unique_ptr<Provider>(ProviderConfig,
-                                            const nlohmann::json&)>
+                                            const nlohmann::json&,
+                                            ProviderFactoryServices)>
         factory;
     bool override_existing = false;
 };
@@ -84,7 +93,8 @@ class ProviderRegistry {
     // owning milestone).
     std::unique_ptr<Provider> create(std::string_view name,
                                      ProviderConfig config,
-                                     const nlohmann::json& type_config) const;
+                                     const nlohmann::json& type_config,
+                                     ProviderFactoryServices services = {}) const;
     // Deterministic enumeration (sorted names).
     std::vector<std::string> names() const;
     std::size_t size() const noexcept { return by_name_.size(); }

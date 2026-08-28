@@ -168,6 +168,33 @@ class TempFile {
     std::string path_;
 };
 
+class FileSecretProvider final : public secrets::SecretProvider {
+  public:
+    explicit FileSecretProvider(std::string value) : value_(std::move(value)) {}
+
+    secrets::SecretResult resolve(std::string_view provider,
+                                  std::string_view path) override {
+        ++calls;
+        if (provider != "vault" || path != "path") {
+            return secrets::SecretResult::failure(
+                secrets::SecretError::NotFound);
+        }
+        return secrets::SecretResult::success(value_);
+    }
+    std::vector<std::string> configured_providers() const override {
+        return {"vault"};
+    }
+    secrets::SecretProbeResult probe(std::string_view) override {
+        return secrets::SecretProbeResult::reachable_result();
+    }
+    void set_value(std::string value) { value_ = std::move(value); }
+
+    int calls = 0;
+
+  private:
+    std::string value_;
+};
+
 TEST_F(ProvidersFixture, FileReadOneShot) {
     TempFile file("line1\nline2\n");
     manager.add(std::make_unique<FileProvider>(
@@ -179,6 +206,66 @@ TEST_F(ProvidersFixture, FileReadOneShot) {
     EXPECT_EQ(got->at(0).value, "line1\nline2\n");
     EXPECT_EQ(got->at(0).metadata.at("bytes"), 12);
     EXPECT_EQ(got->at(0).metadata.at("path"), file.path());
+}
+
+TEST_F(ProvidersFixture, FilePathSecretResolvesOnlyForTheReadAndIsRedacted) {
+    TempFile file("resolved path is visible here: placeholder");
+    file.write("resolved path is visible here: " + file.path());
+    auto secrets = std::make_shared<FileSecretProvider>(file.path());
+    const std::string reference = "${secret:vault/path}";
+    auto* provider = new FileProvider(
+        base_config("secret-file"), reference, FileProvider::Mode::Read,
+        FileProvider::kDefaultMaxBytes, secrets);
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("secret-file");
+    manager.start("secret-file");
+    pump();
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(provider->path(), reference);
+    EXPECT_EQ(secrets->calls, 1);
+    EXPECT_EQ(got->front().metadata.at("path"), reference);
+    const std::string value = got->front().value;
+    EXPECT_EQ(value.find(file.path()), std::string::npos);
+    EXPECT_NE(value.find("***REDACTED***"), std::string::npos);
+}
+
+TEST_F(ProvidersFixture, FileSecretFailureNeverTouchesTheFilesystem) {
+    const std::string reference = "${secret:vault/path}";
+    manager.add(std::make_unique<FileProvider>(
+        base_config("missing-file-secret"), reference,
+        FileProvider::Mode::Read));
+    auto* got = watch("missing-file-secret");
+    manager.start("missing-file-secret");
+    pump();
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().metadata.at("secret_error"),
+              "provider-unavailable");
+    EXPECT_EQ(got->front().metadata.at("path"), reference);
+    EXPECT_EQ(got->front().metadata.at("error"),
+              "secret reference resolution failed: provider-unavailable");
+}
+
+TEST_F(ProvidersFixture, SecretBackedTailKeepsIdentityAcrossTransientFailure) {
+    TempFile first("a\n");
+    TempFile second("second\n");
+    auto secrets = std::make_shared<FileSecretProvider>(first.path());
+    FileProvider provider(base_config("secret-tail"),
+                          "${secret:vault/path}", FileProvider::Mode::Tail,
+                          FileProvider::kDefaultMaxBytes, secrets);
+
+    PollResult initial = provider.poll();
+    ASSERT_TRUE(initial.ok);
+    EXPECT_EQ(initial.value, "a\n");
+
+    secrets->set_value(first.path() + ".missing");
+    EXPECT_FALSE(provider.poll().ok);
+
+    secrets->set_value(second.path());
+    PollResult recovered = provider.poll();
+    ASSERT_TRUE(recovered.ok);
+    EXPECT_EQ(recovered.value, "second\n");
+    EXPECT_EQ(recovered.metadata.at("offset_before"), 0);
+    EXPECT_TRUE(recovered.metadata.at("rotated"));
 }
 
 TEST_F(ProvidersFixture, FileReadSizeBoundIsATruncationError) {

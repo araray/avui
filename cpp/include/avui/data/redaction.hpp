@@ -6,9 +6,11 @@
 // markers) and deterministic: the same input always produces the same
 // redacted output.
 //
-// The redactor runs at the recording boundary (error records, diagnostic
-// payloads), never on the live data path — parsed records keep their real
-// values for model/binding use.
+// The broad sensitive-key heuristic runs only at recording boundaries so
+// ordinary live records keep their data shape. Exact values obtained from an
+// injected secret provider are stricter: runtime consumers scrub those bytes
+// before parsing and again before a record can cross into a model/snapshot
+// boundary (AVUI-CFG-020).
 //
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
@@ -44,6 +46,15 @@ class Redactor {
     // for explicit secret values.
     void redact(nlohmann::json& payload) const;
 
+    // Redact only explicit secret values, including occurrences in object
+    // keys and JSON primitive spellings. Runtime consumers use this on live
+    // process/file data after injecting the values resolved for that single
+    // operation; the broader sensitive-key heuristic remains diagnostic-only.
+    void redact_explicit_values(nlohmann::json& payload) const;
+
+    // Exact-value-only text pass used before parsing untrusted process output.
+    std::string redact_explicit_values(std::string_view text) const;
+
     // Free-text redaction (stderr heads, error digests): explicit secret
     // values are masked, and `key=value` / `key: value` spans whose key is
     // sensitive are masked up to the next whitespace.
@@ -55,6 +66,27 @@ class Redactor {
   private:
     RedactionPolicy policy_;
     std::vector<std::string> keys_; // lowered built-ins + extras
+    std::vector<std::string> secret_values_; // non-empty, longest first
+};
+
+// Stateful exact-value redaction for streaming bytes. `push` retains at most
+// max(secret length)-1 raw bytes so a value split across arbitrary chunks is
+// still masked before it reaches a parser. `finish` flushes the bounded tail.
+class ExplicitValueStreamRedactor {
+  public:
+    explicit ExplicitValueStreamRedactor(RedactionPolicy policy = {});
+
+    std::string push(std::string_view chunk);
+    std::string finish();
+    std::size_t pending_bytes() const noexcept { return pending_.size(); }
+
+  private:
+    std::string redact_prefix(std::size_t raw_bytes);
+
+    std::vector<std::string> secret_values_;
+    std::string mask_;
+    std::string pending_;
+    std::size_t max_secret_bytes_ = 0;
 };
 
 } // namespace avui::data
