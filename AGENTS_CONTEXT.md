@@ -341,8 +341,10 @@ integration remain in the immediate M4k-42b follow-up (AVUI-WID-024/036;
 M4k-42b completes that staged integration with a separate atomic three-name
 factory/registration group, generated-schema metadata, live property-binding
 proof, and a real headless pipeline overlay golden. The twelve-name baseline
-registry remains unchanged; full repository gates are the only remaining
-milestone-close step (AVUI-WID-024/036; **M4/M5 ACTIVE**).
+registry remains unchanged. Warning-clean build, all 1127 CTest registrations,
+all 952 Python tests, repository Ruff, strict mypy over 132 package files,
+schema drift, focused formatting, boundary/unfinished-code scans, randomized
+focused runs, and diff checks are green (AVUI-WID-024/036; **M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6852,7 +6854,7 @@ M3e-6 implementation decisions:
   baseline, verify schema-backed configuration and live property binding, add
   real headless-pipeline coverage, then run all repository gates.
 
-### M4k-42b — AVUI/Python choice-surface staged integration (IMPLEMENTED, 14 focused Python tests green; final gates pending; M4/M5 ACTIVE)
+### M4k-42b — AVUI/Python choice-surface staged integration (COMPLETE, 1127 CTest / 952 Python tests green; M4/M5 ACTIVE)
 
 - Added `CHOICE_SURFACE_WIDGET_NAMES`, schema-backed registrations, and atomic
   `register_choice_surface_widgets()` for `command-palette`, `menu`, and
@@ -6867,9 +6869,13 @@ M3e-6 implementation decisions:
   composes exact overlay cells, closes, commits removal, unmounts, and disposes
   through the production `FramePipeline` with the headless backend. Package
   documentation and public exports include the completed staged set.
-- The focused file now has fourteen green cases and passes Ruff plus strict
-  mypy. The implementation is complete; next run randomized focused coverage
-  and every repository gate, then record final counts and close M4k-42.
+- The focused file has fourteen cases and passed 25 randomized-hash runs.
+  Final gates are green: warning-clean build; all 1127 CTest registrations and
+  952 Python tests; repository Ruff; strict mypy over 132 package files;
+  generated-schema drift, focused formatting, terminal-boundary,
+  unfinished-code, and diff checks. Next: port the staged native Python Dialog
+  and its default Button-confirmation service over the same owner-bound modal
+  overlay foundation.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7117,8 +7123,9 @@ M3e-6 implementation decisions:
   persistence metadata, and headless-pipeline coverage. Native `Select`,
   `Menu`, and `CommandPalette` are complete with shared runtime behavior,
   separate staged factories, schema-backed configuration, binding proof, and
-  headless-pipeline integration. Run their final repository gates next, then
-  continue the remaining published Python staged-widget gaps dependency-first.
+  headless-pipeline integration. Port native Python Dialog and the default
+  Button-confirmation service next, then continue the remaining published
+  Python staged-widget gaps dependency-first.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

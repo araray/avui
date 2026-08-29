@@ -79,9 +79,7 @@ class Harness:
     viewport: Size = Size(48, 14)
 
     def key(self, value: str, *, repeat: bool = False) -> Event:
-        return self.emitter.emit(
-            "input.key.pressed", {"key": value, "repeat": repeat}
-        )
+        return self.emitter.emit("input.key.pressed", {"key": value, "repeat": repeat})
 
     def text(self, value: str) -> Event:
         return self.emitter.emit("input.text", {"text": value})
@@ -123,8 +121,7 @@ class Harness:
             root.paint(painter)
         return tuple(
             "".join(
-                canvas.cell(Point(x, y)).grapheme
-                for x in range(self.viewport.width)
+                canvas.cell(Point(x, y)).grapheme for x in range(self.viewport.width)
             )
             for y in range(self.viewport.height)
         )
@@ -193,9 +190,7 @@ def keyed_model(identifier: str, records: list[dict[str, object]]) -> KeyedListM
 
 
 def test_select_filters_chooses_and_restores_invoker_focus() -> None:
-    model = keyed_model(
-        "choices", [item("alpha", "Alpha"), item("beta", "Beta")]
-    )
+    model = keyed_model("choices", [item("alpha", "Alpha"), item("beta", "Beta")])
     select = Select(WidgetConfig("choice"), model)
     select.set_placeholder("Pick one")
     harness = mounted(select)
@@ -286,9 +281,7 @@ def test_menu_predicate_disablement_skips_without_executing() -> None:
             blocked_enabled,
             blocked,
         )
-        commands.add_handler(
-            "app.ready", HandlerTier.VIEW_SCOPE, "main", None, ready
-        )
+        commands.add_handler("app.ready", HandlerTier.VIEW_SCOPE, "main", None, ready)
 
     blocked_item = item("blocked", "Blocked action", "app.blocked")
     blocked_item["disabled_reason"] = "needs a session"
@@ -324,9 +317,7 @@ def test_menu_predicate_disablement_skips_without_executing() -> None:
 
 
 def test_nested_menu_keyboard_hover_typeahead_and_outside_dismissal() -> None:
-    model = keyed_model(
-        "menus", [item("file", "File"), item("help", "Help")]
-    )
+    model = keyed_model("menus", [item("file", "File"), item("help", "Help")])
     menu = Menu(WidgetConfig("main-menu"), model)
     assert menu.set_submenus(
         [
@@ -370,9 +361,7 @@ def test_nested_menu_keyboard_hover_typeahead_and_outside_dismissal() -> None:
     )
     assert menu.submenu_depth == 1
 
-    harness.router.dispatch_input(
-        harness.mouse("input.mouse.pressed", 47, 13)
-    )
+    harness.router.dispatch_input(harness.mouse("input.mouse.pressed", 47, 13))
     assert not menu.popup_open
     assert harness.focus.trap_state is TrapState.UNTRAPPED
     harness.drain_and_arrange()
@@ -390,9 +379,7 @@ def test_palette_invokes_command_and_owner_bound_overlay_cannot_leak() -> None:
             calls += 1
             return CommandResult.completed()
 
-        commands.add_handler(
-            "app.run", HandlerTier.APPLICATION, "", None, run
-        )
+        commands.add_handler("app.run", HandlerTier.APPLICATION, "", None, run)
 
     palette = CommandPalette(
         WidgetConfig("palette"),
@@ -479,9 +466,7 @@ def test_model_changes_preserve_stable_cursor_and_filter_is_bounded() -> None:
     select = Select(WidgetConfig("changing-select"), model)
     assert select.move_cursor(1)
     assert select.cursor_key == "second"
-    model.replace_all(
-        [item("second", "Second renamed"), item("third", "Third")]
-    )
+    model.replace_all([item("second", "Second renamed"), item("third", "Third")])
     assert select.cursor_key == "second"
 
     select.set_filter("x" * 2000)

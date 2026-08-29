@@ -127,9 +127,7 @@ def _choice_config(config: WidgetConfig, kind: ChoiceSurfaceKind) -> WidgetConfi
     return replace(
         config,
         type_name=(
-            _TYPE_NAMES[kind]
-            if config.type_name == "Widget"
-            else config.type_name
+            _TYPE_NAMES[kind] if config.type_name == "Widget" else config.type_name
         ),
         style_role=config.style_role or _STYLE_ROLES[kind],
         focusable=True,
@@ -295,9 +293,7 @@ class _ChoicePopupPanel(Widget):
             ("input.mouse.moved", pointer_moved),
             ("input.mouse.pressed", pointer_pressed),
         ):
-            self._handlers.append(
-                self._router.add_handler(self, event_type, handler)
-            )
+            self._handlers.append(self._router.add_handler(self, event_type, handler))
 
     def _detach(self) -> None:
         if self._router is not None:
@@ -356,9 +352,7 @@ class ChoiceSurface(DataWidget):
         self._kind = kind
         self._owned_model = model is None
         self._model = (
-            model
-            if model is not None
-            else KeyedListModel(f"{config.id}.model", "id")
+            model if model is not None else KeyedListModel(f"{config.id}.model", "id")
         )
         self._items: list[_ChoiceItem] = []
         self._root_projection: list[int] = []
@@ -391,9 +385,7 @@ class ChoiceSurface(DataWidget):
             PropertyDeclaration(
                 str,
                 "",
-                normalize=lambda value: _safe_line(
-                    value, MAX_CHOICE_LABEL_BYTES
-                ),
+                normalize=lambda value: _safe_line(value, MAX_CHOICE_LABEL_BYTES),
                 invalidation=InvalidationClass.PAINT,
                 config_eligible=True,
             ),
@@ -404,9 +396,7 @@ class ChoiceSurface(DataWidget):
             PropertyDeclaration(
                 str,
                 "",
-                normalize=lambda value: _safe_line(
-                    value, MAX_CHOICE_FILTER_BYTES
-                ),
+                normalize=lambda value: _safe_line(value, MAX_CHOICE_FILTER_BYTES),
                 invalidation=InvalidationClass.MEASURE,
                 config_eligible=True,
             ),
@@ -555,9 +545,7 @@ class ChoiceSurface(DataWidget):
         if self._kind is not ChoiceSurfaceKind.MENU and self._submenu_defs:
             raise ValueError("submenus are supported only by menu")
 
-        definitions: dict[
-            tuple[str, StableKey], list[tuple[str, StableKey]]
-        ] = {}
+        definitions: dict[tuple[str, StableKey], list[tuple[str, StableKey]]] = {}
         submenu_count = 0
         for index, definition in enumerate(self._submenu_defs):
             if not isinstance(definition, Mapping) or set(definition) != {
@@ -600,8 +588,7 @@ class ChoiceSurface(DataWidget):
                 token = _key_token(item.key)
                 if token in all_items:
                     raise ValueError(
-                        "duplicate key across menu structure: "
-                        f"{_key_text(item.key)}"
+                        f"duplicate key across menu structure: {_key_text(item.key)}"
                     )
                 all_items[token] = item
                 child_tokens.append(token)
@@ -617,9 +604,7 @@ class ChoiceSurface(DataWidget):
             if children is None:
                 return item
             if depth + 1 >= MAX_MENU_DEPTH:
-                raise ValueError(
-                    f"submenu depth exceeds 8 at {_key_text(item.key)}"
-                )
+                raise ValueError(f"submenu depth exceeds 8 at {_key_text(item.key)}")
             if token in visiting:
                 raise ValueError(f"submenu cycle at {_key_text(item.key)}")
             visiting.add(token)
@@ -628,8 +613,7 @@ class ChoiceSurface(DataWidget):
                 child = all_items.get(child_token)
                 if child is None:
                     raise ValueError(
-                        "submenu references missing item "
-                        f"{_key_text(child_token[1])}"
+                        f"submenu references missing item {_key_text(child_token[1])}"
                     )
                 expanded.append(expand(deepcopy(child), depth + 1))
             visiting.remove(token)
@@ -653,9 +637,7 @@ class ChoiceSurface(DataWidget):
             self._structure_error = str(error)
             next_items = []
             if diagnose_failure:
-                self._diagnose(
-                    f"{self._kind.value} {self.identifier!r}: {error}"
-                )
+                self._diagnose(f"{self._kind.value} {self.identifier!r}: {error}")
         else:
             self._structure_error = ""
         self._items = next_items
@@ -677,9 +659,7 @@ class ChoiceSurface(DataWidget):
             level = found.children
         self._open_path = valid_path
         self._scroll_rows = self._scroll_rows[: len(valid_path) + 1]
-        self._scroll_rows.extend(
-            [0] * (len(valid_path) + 1 - len(self._scroll_rows))
-        )
+        self._scroll_rows.extend([0] * (len(valid_path) + 1 - len(self._scroll_rows)))
         self._rebuild_projection()
         self._reconcile_cursor(previous)
         self._keep_cursor_visible()
@@ -743,9 +723,7 @@ class ChoiceSurface(DataWidget):
         if level is None:
             return None
         token = _key_token(self._cursor_key)
-        return next(
-            (item for item in level if _key_token(item.key) == token), None
-        )
+        return next((item for item in level if _key_token(item.key) == token), None)
 
     def _current_projected_row(self) -> int | None:
         if self._cursor_key is None:
@@ -1060,9 +1038,7 @@ class ChoiceSurface(DataWidget):
             if surface is not None:
                 surface._outside_dismissed()
 
-        self._focus.set_outside_dismiss_handler(
-            self.popup_root_id, outside_dismissed
-        )
+        self._focus.set_outside_dismiss_handler(self.popup_root_id, outside_dismissed)
         self.mark_invalidated(InvalidationClass.FULL)
         return True
 
@@ -1266,9 +1242,7 @@ class ChoiceSurface(DataWidget):
             shown = self.filter or self.placeholder
             painter.write_text(
                 panel.origin,
-                ellipsize(
-                    f"/ {shown}", panel.size.width, EllipsisPlacement.END
-                ),
+                ellipsize(f"/ {shown}", panel.size.width, EllipsisPlacement.END),
                 self.resolved_part_style("match"),
             )
 
@@ -1328,14 +1302,10 @@ class ChoiceSurface(DataWidget):
                     match = self.resolved_part_style("match")
                     match = replace(match, attrs=match.attrs | Attr.BOLD)
                     style = style.merge(match)
-                painter.fill(
-                    Rect.from_xywh(x, top + row, column_width, 1), style
-                )
+                painter.fill(Rect.from_xywh(x, top + row, column_width, 1), style)
                 painter.write_text(
                     Point(x, top + row),
-                    ellipsize(
-                        text_value, column_width, EllipsisPlacement.END
-                    ),
+                    ellipsize(text_value, column_width, EllipsisPlacement.END),
                     style,
                 )
             x += column_width
@@ -1428,9 +1398,7 @@ class ChoiceSurface(DataWidget):
             return
         command_id = _OPEN_COMMANDS[self._kind]
         if not self._commands.is_registered(command_id):
-            self._commands.register_command(
-                command_id, f"Open {self._kind.value}"
-            )
+            self._commands.register_command(command_id, f"Open {self._kind.value}")
         selected = weakref.ref(self)
 
         def enabled(_context: CommandContext) -> bool:
@@ -1622,35 +1590,25 @@ class Menu(ChoiceSurface):
         return tuple(deepcopy(self._separator_keys))
 
     def set_separators(self, keys: Sequence[StableKey]) -> bool:
-        if isinstance(keys, (str, bytes, bytearray)) or not isinstance(
-            keys, Sequence
-        ):
+        if isinstance(keys, (str, bytes, bytearray)) or not isinstance(keys, Sequence):
             raise TypeError("menu separators must be a stable-key sequence")
         normalized: list[StableKey] = []
         unique: set[tuple[str, StableKey]] = set()
         for key in keys:
             if type(key) not in {bool, int, float, str}:
-                self._structure_error = (
-                    "separator keys must be unique scalar values"
-                )
+                self._structure_error = "separator keys must be unique scalar values"
                 return False
             if isinstance(key, float) and not (-float("inf") < key < float("inf")):
-                self._structure_error = (
-                    "separator keys must be unique scalar values"
-                )
+                self._structure_error = "separator keys must be unique scalar values"
                 return False
             stable_key = deepcopy(key)
             token = _key_token(stable_key)
             if token in unique:
-                self._structure_error = (
-                    "separator keys must be unique scalar values"
-                )
+                self._structure_error = "separator keys must be unique scalar values"
                 return False
             unique.add(token)
             normalized.append(stable_key)
-        valid, error = self._validate_structure_with(
-            normalized, self._submenu_defs
-        )
+        valid, error = self._validate_structure_with(normalized, self._submenu_defs)
         if not valid:
             self._structure_error = error
             return False
@@ -1668,14 +1626,10 @@ class Menu(ChoiceSurface):
             return False
         normalized = deepcopy(definitions)
         if not all(isinstance(item, dict) for item in normalized):
-            self._structure_error = (
-                "submenu definitions must be objects"
-            )
+            self._structure_error = "submenu definitions must be objects"
             return False
         typed = cast(list[dict[str, Any]], normalized)
-        valid, error = self._validate_structure_with(
-            self._separator_keys, typed
-        )
+        valid, error = self._validate_structure_with(self._separator_keys, typed)
         if not valid:
             self._structure_error = error
             return False
