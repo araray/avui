@@ -95,10 +95,11 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   schema-backed factories, followed by the total registered-name transform
   service and all built-ins plus the native ProgressBar with atomic range,
   formatting, presentation-state, accessibility, and scheduler-animation
-  behavior.
+  behavior, then the shared application EventEmitter, canonical normalized
+  key/chord identity, layered Keymap, and typed semantic CommandRegistry.
   Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
   selector, and style-consumer corpora, remain green. Baseline Python controls
-  continue next with the shared interaction services and Button. Python direct
+  continue next with central focus/event routing and Button. Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files
   10–16.)*

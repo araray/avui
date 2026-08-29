@@ -11,7 +11,8 @@ typed reactive-property system, common Widget dual interface, owned lifecycle
 tree, data presentation states, and stable-name widget registry are complete;
 the native Label/Text control and Stack/Dock/Overlay/ScrollView widget wrappers
 are complete. The registered-name transform service and native ProgressBar are
-also complete; shared input/command/focus/routing services and Button are next.
+also complete, followed by canonical key identity, the layered Keymap, and the
+semantic CommandRegistry; central focus/event routing and Button are next.
 """
 
 __version__ = "0.0.0"

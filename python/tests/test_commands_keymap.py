@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from avui.commands import (
+    KeyBinding,
+    KeyContext,
+    Keymap,
+    KeymapLayer,
+)
+from avui.input import parse_key_chord
+
+
+@dataclass
+class Node:
+    identifier: str
+    parent: Node | None = None
+
+
+def binding(
+    layer: KeymapLayer,
+    chord: str,
+    scope: str,
+    command: str,
+    provenance: str,
+) -> KeyBinding:
+    return KeyBinding(
+        layer,
+        parse_key_chord(chord),
+        scope=scope,
+        command=command,
+        provenance=provenance,
+    )
+
+
+def context() -> KeyContext:
+    root = Node("root")
+    panel = Node("panel", root)
+    return KeyContext("main", "main", Node("editor", panel))
+
+
+def test_keymap_layer_scope_and_predicate_resolution() -> None:
+    keymap = Keymap()
+    assert keymap.add_binding(
+        binding(KeymapLayer.FRAMEWORK, "Ctrl+S", "", "file.save", "framework")
+    )
+    assert keymap.add_binding(
+        binding(KeymapLayer.APPLICATION, "Ctrl+S", "", "app.save", "app")
+    )
+    assert keymap.add_binding(
+        binding(KeymapLayer.VIEW, "Ctrl+S", "main", "view.save", "view")
+    )
+    assert keymap.add_binding(
+        binding(KeymapLayer.WIDGET, "Ctrl+S", "panel", "panel.save", "code")
+    )
+    selected = keymap.effective(parse_key_chord("Ctrl+S"), context())
+    assert selected is not None and selected.command == "panel.save"
+
+    override = binding(
+        KeymapLayer.USER_OVERRIDE, "Ctrl+S", "", "user.save", "user"
+    )
+    override = KeyBinding(
+        override.layer,
+        override.chord,
+        command=override.command,
+        provenance=override.provenance,
+        when=lambda current: current.view_id == "other",
+    )
+    assert keymap.add_binding(override)
+    selected = keymap.effective(parse_key_chord("Ctrl+S"), context())
+    assert selected is not None and selected.command == "panel.save"
+    selected = keymap.effective(
+        parse_key_chord("Ctrl+S"), KeyContext("other", "other", context().focused)
+    )
+    assert selected is not None and selected.command == "user.save"
+
+
+def test_keymap_conflicts_exclusive_rows_tracking_and_emergencies() -> None:
+    keymap = Keymap()
+    first = binding(
+        KeymapLayer.APPLICATION, "Ctrl+E", "", "app.enabled", "enabled.yaml"
+    )
+    first = KeyBinding(
+        first.layer,
+        first.chord,
+        command=first.command,
+        provenance=first.provenance,
+        exclusive_dimension="enablement",
+        exclusive_value="enabled",
+    )
+    first_id = keymap.add_binding_tracked(first)
+    assert first_id is not None
+    second = KeyBinding(
+        first.layer,
+        first.chord,
+        command="app.disabled",
+        provenance="disabled.yaml",
+        exclusive_dimension="enablement",
+        exclusive_value="disabled",
+        when=lambda _context: False,
+    )
+    second_id = keymap.add_binding_tracked(second)
+    assert second_id is not None and not keymap.conflicts
+
+    conflict = binding(
+        KeymapLayer.APPLICATION, "Ctrl+E", "", "app.other", "other.yaml"
+    )
+    assert not keymap.add_binding(conflict)
+    assert len(keymap.conflicts) == 1
+    assert "AVUI-CMD-004" in keymap.conflicts[0].message
+    assert keymap.remove_binding(first_id)
+    assert keymap.remove_binding(second_id)
+    assert not keymap.remove_binding(second_id)
+
+    for chord, command in (
+        ("Ctrl+Q", "app.quit"),
+        ("F10", "app.quit"),
+        ("Ctrl+\\", "app.diagnostics_dump"),
+    ):
+        parsed = parse_key_chord(chord)
+        assert Keymap.is_emergency(parsed)
+        assert not keymap.add_binding(
+            binding(KeymapLayer.USER_OVERRIDE, chord, "", "user.remap", "user")
+        )
+        selected = keymap.effective(parsed, context())
+        assert selected is not None and selected.command == command

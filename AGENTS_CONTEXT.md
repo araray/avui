@@ -161,6 +161,12 @@ rendering and accessibility, presentation-state integration, and a
 queue-mediated reduced-motion-aware scheduler animation. The baseline registry
 now exposes six real widget types (registered-transform portion of
 AVUI-DAT-035; AVUI-WID-016; **M4 ACTIVE**).
+M4k-12a begins the dependency-complete Python interaction port with the shared
+application EventEmitter, canonical normalized key/chord identity, layered
+Keymap, and semantic CommandRegistry. Typed arguments, declarative aliases,
+enablement-only queries, handler precedence, redacted lifecycle records,
+observers, and correlated asynchronous completion/cancellation now match the
+C++ M2d contracts (AVUI-EVT-001/004/005/009; AVUI-CMD-001…004; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5255,6 +5261,56 @@ M3e-6 implementation decisions:
   substitutes. Continue dependency-first into TextInput/TextArea/TextView and
   the virtualized ListView/Table substrate afterward.
 
+### M4k-12a — AVUI/Python keymap and semantic command substrate (COMPLETE, 1124 CTest / 416 Python tests green; M4 ACTIVE)
+
+- Added the runtime-owned Python `EventEmitter`, which stamps immutable Event
+  records from one application sequence source and monotonic Clock, defensively
+  copies JSON payloads, preserves normalized modifier/phase validation, and
+  supports explicit trace propagation for command lifecycles
+  (AVUI-EVT-001/002).
+- Added the backend-neutral `avui.input` stable key identity layer. `KeyChord`
+  normalizes the closed modifier set and canonical modifier order, accepts the
+  exact letter/digit/printable-punctuation, named editing/navigation, and
+  F1…F24 base-key table, round-trips ambiguous `+` chords, and rejects unknown
+  or malformed spellings. This is the normalized key/chord contract consumed
+  by backends and routing; raw escape-byte decoding remains correctly owned by
+  backend-specific adapters (AVUI-EVT-004/005).
+- Added all six Table 5.10 Keymap layers and phase-one effective-binding
+  resolution. View, modal-scope, focused-widget ancestor, and scoped user
+  override matching are exact; false predicates neither fire nor shadow;
+  same-layer/scope conflicts retain both provenances unless state predicates
+  are explicitly mutually exclusive; tracked removal is precise. Ctrl+Q, F10,
+  and Ctrl+\\ emergency bindings are permanently present and unshadowable
+  (AVUI-CMD-003/004, AVUI-EVT-009).
+- Added the complete semantic `CommandRegistry`: closed namespaced metadata,
+  exact JSON typed argument schemas, required/unknown-field validation,
+  document-first declarative alias chains with bounded cycle detection,
+  fixed/invocation argument precedence and live target resolution, plus
+  application → view/scope → widget-local handler precedence. Enablement
+  queries execute predicates only, never handlers (AVUI-CMD-001/002).
+- Invocation contains handler exceptions and malformed results, inherits or
+  deterministically assigns a correlation ID, emits immutable direct-phase
+  `command.invoked/completed/failed/cancelled` records, redacts declared or
+  target-private text only in records, fans lifecycle events to detachable
+  observers, and owns correlated pending completion/cancellation without
+  exposing callable identities in data. All input, alias arguments, handler
+  results, metadata, and event projections cross defensive exact-JSON
+  boundaries.
+- Added nine focused truth tables for chord grammar and round trips, layer/
+  scope/predicate resolution, conflicts/exclusivity/tracking/emergencies,
+  command registration and typed validation, enablement isolation, handler
+  precedence, alias merge/target/cycle behavior, record-only redaction, async
+  observers/completion/cancellation, and exception containment.
+- Final verification is warning-clean: native build, all 1124 CTest
+  registrations, and 416/416 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict mypy over all 87 Python package files,
+  generated-schema drift, the Python terminal-API boundary scan, and
+  `git diff --check` are clean.
+- Next: port the central FocusManager and two-phase EventRouter over the Widget
+  node/tree contracts, wire those concrete services into WidgetTree while
+  retaining compatibility with existing embedding callbacks, then implement
+  Button on the shared command/focus/routing stack.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5338,9 +5394,11 @@ M3e-6 implementation decisions:
   clipped descendant painting, retained scroll requests, and schema-backed
   factories; M4k-11 adds the total registered-name transform service and all
   built-ins plus native ProgressBar range/format/render/presentation/animation
-  behavior, expanding the baseline catalog to six types. The next Python slice
-  is the shared normalized input, command/keymap, focus, and event-routing
-  substrate followed by Button; direct VT/Windows remains staged.
+  behavior, expanding the baseline catalog to six types; M4k-12a adds the
+  shared EventEmitter, canonical key/chord identity, all-layer Keymap, and
+  semantic CommandRegistry. The next Python slice is the central focus and
+  two-phase event-routing substrate followed by Button; direct VT/Windows
+  remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5401,11 +5459,11 @@ M3e-6 implementation decisions:
   properties, the Widget dual interface, owned lifecycle tree, data
   presentation states, typed registry, native Label, and the core
   Stack/Dock/Overlay/ScrollView widget wrappers, the registered-name transform
-  service and built-ins, and native ProgressBar. Continue dependency-first with
-  the shared normalized input, command/keymap, focus, and event-routing
-  services, then build Button on those contracts. Keep direct VT/Windows
-  staged behind AVUI-BCK-014 and do not invent missing-file persistence/control
-  formats.
+  service and built-ins, native ProgressBar, canonical key identity, layered
+  Keymap, and semantic CommandRegistry. Continue dependency-first with the
+  central FocusManager and two-phase EventRouter, then build Button on those
+  contracts. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not
+  invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

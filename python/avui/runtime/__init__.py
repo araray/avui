@@ -10,7 +10,7 @@ from .application import (
     LifecycleNotification,
 )
 from .clock import Clock, SystemClock, VirtualClock
-from .event import Event, EventPhase
+from .event import Event, EventEmitter, EventPhase
 from .queue import (
     DRAIN_CYCLE_BUDGET,
     LANE_COUNT,
@@ -52,6 +52,7 @@ __all__ = [
     "Debouncer",
     "EdgePolicy",
     "Event",
+    "EventEmitter",
     "EventPhase",
     "Lane",
     "LifecycleError",

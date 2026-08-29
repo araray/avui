@@ -1,0 +1,229 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from avui.commands import (
+    ArgField,
+    ArgKind,
+    CommandContext,
+    CommandRegistry,
+    CommandResult,
+    CommandStatus,
+    HandlerTier,
+)
+from avui.runtime import Event, EventEmitter, VirtualClock
+
+
+@dataclass
+class Target:
+    identifier: str
+    redacts_text_input: bool = False
+
+
+class Harness:
+    def __init__(self) -> None:
+        self.clock = VirtualClock()
+        self.seq = 0
+        self.events: list[Event] = []
+
+        def next_seq() -> int:
+            self.seq += 1
+            return self.seq
+
+        self.registry = CommandRegistry(
+            EventEmitter(next_seq, self.clock, "command-router")
+        )
+        self.registry.set_event_sink(self.events.append)
+        self.target = Target("ok")
+
+    def context(self) -> CommandContext:
+        return CommandContext(target=self.target, view_id="main", scope_id="main")
+
+
+def test_command_registration_argument_validation_and_precedence() -> None:
+    harness = Harness()
+    registry = harness.registry
+    assert registry.register_command(
+        "table.sort",
+        "Sort",
+        (
+            ArgField("column", ArgKind.STRING, required=True),
+            ArgField("ascending", ArgKind.BOOLEAN),
+        ),
+    )
+    assert not registry.register_command("table.sort", "Duplicate")
+    assert not registry.register_command("noNamespace", "Invalid")
+
+    fired: list[str] = []
+    registry.add_handler(
+        "table.sort",
+        HandlerTier.WIDGET_LOCAL,
+        "ok",
+        None,
+        lambda _context: fired.append("widget") or CommandResult.completed(),
+    )
+    registry.add_handler(
+        "table.sort",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda _context: fired.append("app") or CommandResult.completed(),
+    )
+    assert registry.invoke(
+        "table.sort", {"column": "name", "ascending": False}, harness.context()
+    ).status is CommandStatus.COMPLETED
+    assert fired == ["app"]
+    assert registry.invoke(
+        "table.sort", {"ascending": True}, harness.context()
+    ).status is CommandStatus.FAILED
+    assert harness.events[-1].type == "command.failed"
+    assert registry.invoke(
+        "table.sort", {"column": 3}, harness.context()
+    ).status is CommandStatus.FAILED
+    assert registry.invoke(
+        "table.sort", {"column": "x", "bogus": 1}, harness.context()
+    ).status is CommandStatus.FAILED
+
+
+def test_enablement_queries_do_not_execute_handlers() -> None:
+    harness = Harness()
+    registry = harness.registry
+    assert registry.register_command("view.next", "Next view")
+    predicate_calls = 0
+    handler_calls = 0
+
+    def enabled(_context: CommandContext) -> bool:
+        nonlocal predicate_calls
+        predicate_calls += 1
+        return False
+
+    def handler(_context: CommandContext) -> CommandResult:
+        nonlocal handler_calls
+        handler_calls += 1
+        return CommandResult.completed()
+
+    registry.add_handler(
+        "view.next", HandlerTier.APPLICATION, "", enabled, handler
+    )
+    assert not registry.is_enabled("view.next", harness.context())
+    assert predicate_calls == 1 and handler_calls == 0
+    assert registry.invoke("view.next", None, harness.context()).status is CommandStatus.DISABLED
+    assert handler_calls == 0 and not harness.events
+
+
+def test_aliases_merge_override_target_validate_and_detect_cycles() -> None:
+    harness = Harness()
+    registry = harness.registry
+    assert registry.register_command(
+        "app.capture",
+        "Capture",
+        (
+            ArgField("message", ArgKind.STRING, required=True),
+            ArgField("count", ArgKind.INTEGER),
+        ),
+    )
+    received: list[CommandContext] = []
+    registry.add_handler(
+        "app.capture",
+        HandlerTier.WIDGET_LOCAL,
+        "ok",
+        None,
+        lambda context: received.append(context) or CommandResult.completed(),
+    )
+    assert registry.register_alias(
+        "capture-now",
+        "app.capture",
+        {"message": "fixed"},
+        lambda: harness.target,
+    )
+    assert registry.validate_alias("capture-now") == (True, "")
+    assert registry.invoke(
+        "capture-now", {"count": 2}, CommandContext()
+    ).status is CommandStatus.COMPLETED
+    assert received[0].args == {"message": "fixed", "count": 2}
+    assert received[0].target is harness.target
+    assert [event.payload["command"] for event in harness.events] == [
+        "capture-now",
+        "capture-now",
+    ]
+
+    assert registry.register_alias("cycle-a", "cycle-b")
+    assert registry.register_alias("cycle-b", "cycle-a")
+    valid, error = registry.validate_alias("cycle-a")
+    assert not valid and "cycle" in error
+
+
+def test_command_records_redact_but_handlers_receive_original_values() -> None:
+    harness = Harness()
+    registry = harness.registry
+    assert registry.register_command(
+        "text.insert",
+        "Insert",
+        (
+            ArgField("text", ArgKind.STRING, required=True, sensitive=True),
+            ArgField("source", ArgKind.STRING),
+        ),
+    )
+    received: list[dict[str, object]] = []
+    registry.add_handler(
+        "text.insert",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda context: received.append(context.args) or CommandResult.completed(),
+    )
+    result = registry.invoke(
+        "text.insert",
+        {"text": "secret", "source": "keyboard"},
+        harness.context(),
+    )
+    assert result.status is CommandStatus.COMPLETED
+    assert received == [{"text": "secret", "source": "keyboard"}]
+    assert harness.events[0].payload["args"] == {
+        "text": "[REDACTED]",
+        "source": "keyboard",
+    }
+
+
+def test_async_lifecycle_observers_completion_cancellation_and_exceptions() -> None:
+    harness = Harness()
+    registry = harness.registry
+    assert registry.register_command("provider.refresh", "Refresh")
+    registry.add_handler(
+        "provider.refresh",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda _context: CommandResult.pending(),
+    )
+    observed: list[str] = []
+    observer = registry.add_observer(lambda event: observed.append(event.type))
+    pending = registry.invoke("provider.refresh", None, harness.context())
+    assert pending.status is CommandStatus.PENDING
+    assert registry.pending_count == 1
+    assert registry.complete(pending.correlation_id, CommandResult.completed({"rows": 3}))
+    assert harness.events[-1].payload["result"] == {"rows": 3}
+    second = registry.invoke("provider.refresh", None, harness.context())
+    assert registry.cancel(second.correlation_id, "user aborted")
+    assert harness.events[-1].type == "command.cancelled"
+    assert observed == [
+        "command.invoked",
+        "command.completed",
+        "command.invoked",
+        "command.cancelled",
+    ]
+    assert registry.remove_observer(observer)
+    assert not registry.remove_observer(observer)
+
+    assert registry.register_command("app.crash", "Crash")
+
+    def crash(_context: CommandContext) -> CommandResult:
+        raise RuntimeError("handler blew up")
+
+    registry.add_handler(
+        "app.crash", HandlerTier.APPLICATION, "", None, crash
+    )
+    failed = registry.invoke("app.crash", None, harness.context())
+    assert failed.status is CommandStatus.FAILED
+    assert failed.error == "handler blew up"
+    assert harness.events[-1].type == "command.failed"
