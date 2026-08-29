@@ -79,10 +79,11 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   Application lifecycle, and asyncio-native single-writer RuntimeSession,
   plus the Python-first POSIX stdlib-curses backend with safe tty restoration,
   transactional output, normalized input, resize settle, and event-loop-native
-  waits, plus the exact native Schema 3.1 `avui://` address codec with one-pass
-  UTF-8 percent encoding, canonical comparison, and the complete allowed
-  object-chain matrix, followed by the native normalized tag model, bounded
-  shared predicate
+  waits, plus the bounded backend-neutral raw VT normalizer for direct ANSI/VT
+  and Windows input, plus the exact native Schema 3.1 `avui://` address codec
+  with one-pass UTF-8 percent encoding, canonical comparison, and the complete
+  allowed object-chain matrix, followed by the native normalized tag model,
+  bounded shared predicate
   compiler, combined event selectors, and incremental document-order tag
   index, plus semantic style tokens, shared-core descendant selectors,
   canonical themes and glyph fallbacks, the fixed cached style cascade,

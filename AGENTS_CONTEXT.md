@@ -446,6 +446,11 @@ diagnostics and stable document order. The legacy mapping audit found no
 forbidden shim; migration fixtures and telemetry remain gated on missing files
 15 and 10/13 respectively (AVUI-TAG-024/025; AVUI-TAG-026 gated; **M4/M5
 ACTIVE**).
+M4k-60 begins the final staged Python backend gap with a backend-neutral,
+bounded raw VT input normalizer matching the native control/CSI/SS3/Kitty,
+ESC-disambiguation, bracketed-paste, SGR/X10 mouse, hostile-byte, and EOF
+contracts. Direct ANSI/VT transactions and native POSIX/Windows transports/
+tiering remain active under AVUI-BCK-014 (**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7545,8 +7550,36 @@ M3e-6 implementation decisions:
   green: warning-clean native build; all 1127 CTest registrations and 1058
   Python tests; owned Ruff; strict mypy over 138 package files; generated-
   schema drift, unfinished-code, terminal-boundary, legacy-API absence, and
-  diff checks. Next: re-audit the remaining ungated M4/M5 surface dependency-
-  first.
+  diff checks. Next: completed as M4k-60 below.
+
+### M4k-60 — AVUI/Python bounded raw VT input normalizer (COMPLETE foundation, AVUI-BCK-014 remains ACTIVE; 1127 CTest / 1097 Python tests green; M4 ACTIVE)
+
+- Added the backend-neutral `avui.input.InputNormalizer`, `NormalizerConfig`,
+  and immutable `NormalizeResult`. Raw bytes are decoded incrementally into
+  Schema 5.3 events with the same stable key names and application-owned
+  `EventEmitter` sequence/clock domain as the native implementation
+  (AVUI-EVT-004/005; prerequisite for AVUI-BCK-014).
+- The normalizer covers split UTF-8 and grapheme-safe text, named C0 controls,
+  CSI/SS3 keys and xterm modifiers, Kitty keyboard text/function/modifier/
+  repeat forms, late XTVERSION suppression, deterministic ESC-versus-Alt
+  timing, atomic bracketed paste, SGR 1006 and X10 mouse, motion coalescing,
+  and EOF-to-shutdown intent. Paste payloads and incomplete sequences are
+  independently bounded; invalid UTF-8, C1 controls, release-only Kitty
+  events, unknown sequences, and overlong hostile input are dropped without
+  leaking terminal bytes into public events.
+- The module imports no terminal API and performs no I/O, so both the direct
+  byte-stream backend and Windows VT tier can reuse it without weakening the
+  backend boundary. Its paste terminator remains correct even when split
+  across reads, a stricter incremental case than the original native unit
+  corpus.
+- All 39 normalizer cases pass under 25 hash seeds; 80 nearby keymap, curses,
+  event-router, and runtime-session tests pass. Final gates are green:
+  warning-clean native build; all 1127 CTest registrations and 1097 Python
+  tests; owned Ruff; strict mypy over 139 package files; generated-schema,
+  unfinished-code, terminal-boundary, and diff checks. Next: implement the
+  transport-independent direct ANSI/VT transaction backend over this
+  normalizer, then add the native POSIX/Windows transports and Windows tier
+  selection required to close AVUI-BCK-014.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7721,8 +7754,9 @@ M3e-6 implementation decisions:
   M4k-58 adds transitive local provider refresh with lifecycle-aware manager
   delegation, per-request deduplication, and deterministic result aggregation;
   M4k-59 closes shared selector-consumer and implementable legacy-mapping
-  parity with one cross-runtime corpus.
-  Direct VT/Windows remains staged.
+  parity with one cross-runtime corpus; M4k-60 adds the shared bounded raw VT
+  input normalizer required by the direct backend. Direct ANSI/VT transactions,
+  native transports, and Windows tier selection remain staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -7869,9 +7903,9 @@ M3e-6 implementation decisions:
   style/channel parity; no legacy scan, immediate-printing, or panel shim
   exists. Audit the remaining locally specified Python gaps
   dependency-first; do not infer surfaces owned by missing files.
-  Keep direct
-  VT/Windows staged behind
-  AVUI-BCK-014 and do
+  Continue direct VT/Windows dependency-first under AVUI-BCK-014: M4k-60 has
+  completed the shared raw-input normalizer, while direct transactions and
+  native POSIX/Windows transport/tiering remain. Do
   not invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
