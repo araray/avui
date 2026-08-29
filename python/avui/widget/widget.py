@@ -1,0 +1,846 @@
+"""The common AVUI widget contract (AVUI-WID-001...006)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from copy import deepcopy
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
+
+from avui.core import Availability, Enablement, Lifecycle, Rect, Size, Visibility
+from avui.layout import (
+    BoxModel,
+    CollapsePresentation,
+    LayoutContext,
+    LayoutNode,
+    MAX_CELLS_VALUE,
+    resolve_box,
+)
+from avui.render import Cursor, Paintable, Painter, Style, style_to_json
+from avui.runtime import Scope
+from avui.tags import Provenance, Tag, TagAssignment, validate_assignment
+
+from .property import InvalidationClass, JsonValue, PropertyCoordinator
+
+if TYPE_CHECKING:
+    from .tree import WidgetTree
+
+
+class WidgetError(RuntimeError):
+    """A widget identity, lifecycle, structure, or state-contract failure."""
+
+
+class DuplicateIdError(WidgetError):
+    """An application ID claimed by two widgets, retaining both authorities."""
+
+    def __init__(
+        self,
+        duplicate_id: str,
+        existing_provenance: Provenance,
+        incoming_provenance: Provenance,
+    ) -> None:
+        self.duplicate_id = duplicate_id
+        self.existing_provenance = existing_provenance
+        self.incoming_provenance = incoming_provenance
+        super().__init__(
+            f"widget.duplicate-id: id {duplicate_id!r} is already claimed "
+            f"(existing claimant provenance: {existing_provenance.value}, "
+            f"incoming claimant provenance: {incoming_provenance.value}) "
+            "(AVUI-DOM-006)"
+        )
+
+
+class Sensitivity(str, Enum):
+    NONE = "none"
+    SENSITIVE = "sensitive"
+
+
+_PERSISTENCE_TYPES = frozenset(
+    {"string", "integer", "number", "boolean", "object", "array", "null"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PersistenceField:
+    key: str
+    type: str
+    default: JsonValue
+    sensitivity: Sensitivity = Sensitivity.NONE
+    migration: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.key, str) or not self.key:
+            raise WidgetError(
+                "widget.persistence: field key must be non-empty (AVUI-WID-006)"
+            )
+        if self.type not in _PERSISTENCE_TYPES:
+            raise WidgetError(
+                f"widget.persistence: field {self.key!r} has unsupported type "
+                f"{self.type!r} (AVUI-WID-006)"
+            )
+        if not isinstance(self.sensitivity, Sensitivity):
+            raise TypeError("persistence sensitivity must be a Sensitivity")
+        if not isinstance(self.migration, str):
+            raise TypeError("persistence migration must be a string")
+        object.__setattr__(self, "default", deepcopy(self.default))
+
+
+@dataclass(frozen=True, slots=True)
+class WidgetConfig:
+    id: str
+    id_provenance: Provenance = Provenance.CODE
+    type_name: str = "Widget"
+    style_role: str = ""
+    tags: tuple[TagAssignment, ...] = field(default_factory=tuple)
+    focusable: bool = False
+    tab_index: int = 0
+    activation_command: str = ""
+    min_size: Size = Size()
+    max_size: Size = Size(MAX_CELLS_VALUE, MAX_CELLS_VALUE)
+    source_location: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.id, str) or not self.id:
+            raise WidgetError(
+                "widget.identity: widget id must be non-empty (AVUI-DOM-006)"
+            )
+        if not isinstance(self.id_provenance, Provenance):
+            raise TypeError("widget ID provenance must be a Provenance")
+        if not isinstance(self.type_name, str) or not self.type_name:
+            raise WidgetError(
+                "widget.identity: widget type name must be non-empty (AVUI-WID-002)"
+            )
+        if not isinstance(self.style_role, str):
+            raise TypeError("widget style role must be a string")
+        if not isinstance(self.tags, tuple) or any(
+            not isinstance(item, TagAssignment) for item in self.tags
+        ):
+            raise TypeError("widget tags must be a tuple of TagAssignment values")
+        if type(self.focusable) is not bool:
+            raise TypeError("widget focusable flag must be a boolean")
+        if type(self.tab_index) is not int or not -(2**31) <= self.tab_index < 2**31:
+            raise ValueError("widget tab index must be a signed 32-bit integer")
+        if not isinstance(self.activation_command, str):
+            raise TypeError("widget activation command must be a string")
+        if not isinstance(self.min_size, Size) or not isinstance(self.max_size, Size):
+            raise TypeError("widget layout constraints must be Size values")
+        if (
+            self.min_size.width > self.max_size.width
+            or self.min_size.height > self.max_size.height
+        ):
+            raise ValueError("widget minimum size must not exceed maximum size")
+        if not isinstance(self.source_location, str):
+            raise TypeError("widget source location must be a string")
+
+
+class _WidgetLayoutNode(LayoutNode):
+    """Language-specific dual-interface adapter for Python's non-overloads."""
+
+    def __init__(self, widget: Widget) -> None:
+        self._widget = widget
+
+    @property
+    def identifier(self) -> str:
+        return self._widget.identifier
+
+    @property
+    def visibility(self) -> Visibility:
+        return self._widget.visibility
+
+    def measure(self, context: LayoutContext, available: Size) -> Size:
+        return self._widget._measure_layout(context, available)
+
+    def arrange(self, context: LayoutContext, frame: Rect) -> None:
+        self._widget._arrange_layout(context, frame)
+
+    @property
+    def measured_size(self) -> Size:
+        return self._widget.measured_size
+
+    @property
+    def arranged_rect(self) -> Rect:
+        return self._widget.arranged_rect
+
+    @property
+    def children(self) -> Sequence[LayoutNode]:
+        return tuple(child._layout_adapter for child in self._widget._children)
+
+    @property
+    def box_model(self) -> BoxModel:
+        return self._widget.box_model
+
+    @property
+    def collapsed(self) -> bool:
+        return self._widget.collapsed
+
+    @property
+    def source_location(self) -> str:
+        return self._widget.source_location
+
+
+class Widget(Paintable):
+    """Stable widget identity, state, layout, paint, and lifecycle surface."""
+
+    def __init__(self, config: WidgetConfig) -> None:
+        if not isinstance(config, WidgetConfig):
+            raise TypeError("Widget requires a WidgetConfig")
+        self._identifier = config.id
+        self._id_provenance = config.id_provenance
+        self._type_name = config.type_name
+        self._style_role = config.style_role or config.type_name.lower()
+        role = Tag.parse(self._style_role, "widget.style-role")
+        self._tags: list[TagAssignment] = [TagAssignment(role, Provenance.CODE)]
+
+        self._lifecycle = Lifecycle.UNMOUNTED
+        self._created = False
+        self._creation_started = False
+        self._ready_fired = False
+        self._visibility = Visibility.VISIBLE
+        self._enablement = Enablement.ENABLED
+        self._availability = Availability.AVAILABLE
+        self._pointer_hovered = False
+        self._interactions: dict[str, tuple[tuple[str, ...], str]] = {}
+
+        self._parent: Widget | None = None
+        self._children: list[Widget] = []
+        self._tree: WidgetTree | None = None
+        self._scope: Scope | None = None
+
+        self._box = BoxModel()
+        self._min_size = config.min_size
+        self._max_size = config.max_size
+        self._measured = Size()
+        self._frame = Rect()
+        self._content = Rect()
+        self._collapsed = False
+        self._collapse_presentation = CollapsePresentation.NONE
+        self._source_location = config.source_location
+        self._layout_adapter = _WidgetLayoutNode(self)
+
+        self._focusable = config.focusable
+        self._tab_index = config.tab_index
+        self._activation_command = config.activation_command
+        self._instance_style: Style | None = None
+        self._stale = False
+
+        self._properties = PropertyCoordinator()
+        self._properties.set_invalidation_sink(
+            lambda invalidation, _property: self.mark_invalidated(invalidation)
+        )
+        self._persistence_fields: list[PersistenceField] = []
+        self._dropped_hooks = 0
+        self._dropped_events = 0
+
+        for assignment in config.tags:
+            self.assign_tag(assignment.tag, assignment.provenance)
+
+    @property
+    def identifier(self) -> str:
+        return self._identifier
+
+    @property
+    def id_provenance(self) -> Provenance:
+        return self._id_provenance
+
+    @property
+    def type_name(self) -> str:
+        return self._type_name
+
+    @property
+    def style_role(self) -> str:
+        return self._style_role
+
+    @property
+    def tag_assignments(self) -> Sequence[TagAssignment]:
+        return tuple(self._tags)
+
+    @property
+    def lifecycle(self) -> Lifecycle:
+        return self._lifecycle
+
+    @property
+    def visibility(self) -> Visibility:
+        return self._visibility
+
+    @property
+    def enablement(self) -> Enablement:
+        return self._enablement
+
+    @property
+    def availability(self) -> Availability:
+        return self._availability
+
+    @property
+    def parent(self) -> Widget | None:
+        return self._parent
+
+    @property
+    def children(self) -> Sequence[Widget]:
+        return tuple(self._children)
+
+    @property
+    def tree(self) -> WidgetTree | None:
+        return self._tree
+
+    @property
+    def widget_scope(self) -> Scope | None:
+        return self._scope
+
+    @property
+    def mounted(self) -> bool:
+        return self._lifecycle is Lifecycle.MOUNTED
+
+    @property
+    def focusable(self) -> bool:
+        return self._focusable
+
+    @property
+    def tab_index(self) -> int:
+        return self._tab_index
+
+    @property
+    def activation_command(self) -> str:
+        return self._activation_command
+
+    @property
+    def source_location(self) -> str:
+        return self._source_location
+
+    @property
+    def measured_size(self) -> Size:
+        return self._measured
+
+    @property
+    def arranged_rect(self) -> Rect:
+        return self._frame
+
+    @property
+    def content_rect(self) -> Rect:
+        return self._content
+
+    @property
+    def frame_rect(self) -> Rect:
+        return self._frame
+
+    @property
+    def box_model(self) -> BoxModel:
+        return self._box
+
+    @property
+    def collapsed(self) -> bool:
+        return self._collapsed
+
+    @property
+    def instance_style(self) -> Style | None:
+        return self._instance_style
+
+    @property
+    def stale(self) -> bool:
+        return self._stale
+
+    @property
+    def properties(self) -> PropertyCoordinator:
+        return self._properties
+
+    @property
+    def persistence_fields(self) -> Sequence[PersistenceField]:
+        return tuple(self._persistence_fields)
+
+    @property
+    def dropped_hooks(self) -> int:
+        return self._dropped_hooks
+
+    @property
+    def dropped_events(self) -> int:
+        return self._dropped_events
+
+    def assign_tag(self, tag: Tag | str, provenance: Provenance) -> bool:
+        parsed = Tag.parse(tag) if isinstance(tag, str) else tag
+        validate_assignment(parsed, provenance)
+        assignment = TagAssignment(parsed, provenance)
+        if assignment in self._tags:
+            return False
+        self._tags.append(assignment)
+        if self._tree is not None:
+            if self.mounted and self._tree.tag_index is not None:
+                self._tree.tag_index.notify_tag_added(self, parsed, provenance)
+            self._invalidate_style()
+        return True
+
+    def unassign_tag(self, tag: Tag | str, provenance: Provenance) -> bool:
+        parsed = Tag.parse(tag) if isinstance(tag, str) else tag
+        assignment = TagAssignment(parsed, provenance)
+        try:
+            self._tags.remove(assignment)
+        except ValueError:
+            return False
+        if self._tree is not None:
+            if self.mounted and self._tree.tag_index is not None:
+                self._tree.tag_index.notify_tag_removed(self, parsed, provenance)
+            self._invalidate_style()
+        return True
+
+    def set_visibility(self, visibility: Visibility) -> bool:
+        if not isinstance(visibility, Visibility):
+            raise TypeError("widget visibility must be a Visibility")
+        if visibility is self._visibility:
+            return False
+        previous = self._visibility
+        before = self._tree._effective_visibility(self) if self._tree else ()
+        self._visibility = visibility
+        structural = Visibility.COLLAPSED in {previous, visibility}
+        self.mark_invalidated(
+            InvalidationClass.ARRANGE if structural else InvalidationClass.PAINT
+        )
+        if self._tree is not None:
+            self._tree._post_visibility_edges(before)
+            self._tree.reevaluate_focus("visibility-changed")
+        return True
+
+    def set_enablement(self, enablement: Enablement) -> bool:
+        if not isinstance(enablement, Enablement):
+            raise TypeError("widget enablement must be an Enablement")
+        if enablement is self._enablement:
+            return False
+        self._enablement = enablement
+        self._invalidate_style()
+        if self._tree is not None:
+            self._tree.reevaluate_focus("enablement-changed")
+        return True
+
+    def set_availability(self, availability: Availability) -> bool:
+        if not isinstance(availability, Availability):
+            raise TypeError("widget availability must be an Availability")
+        if availability is self._availability:
+            return False
+        self._availability = availability
+        self._invalidate_style()
+        if self._tree is not None:
+            self._tree.reevaluate_focus("availability-changed")
+        return True
+
+    def set_focusable(self, focusable: bool) -> bool:
+        if type(focusable) is not bool:
+            raise TypeError("widget focusable flag must be a boolean")
+        if focusable == self._focusable:
+            return False
+        self._focusable = focusable
+        if self._tree is not None:
+            self._tree.reevaluate_focus("focusability-changed")
+        return True
+
+    def set_tab_index(self, tab_index: int) -> bool:
+        if type(tab_index) is not int or not -(2**31) <= tab_index < 2**31:
+            raise ValueError("widget tab index must be a signed 32-bit integer")
+        if tab_index == self._tab_index:
+            return False
+        self._tab_index = tab_index
+        if self._tree is not None:
+            self._tree.reevaluate_focus("tab-index-changed")
+        return True
+
+    def set_pointer_hovered(self, hovered: bool) -> bool:
+        if type(hovered) is not bool:
+            raise TypeError("widget hover projection must be a boolean")
+        if hovered == self._pointer_hovered:
+            return False
+        self._pointer_hovered = hovered
+        self._invalidate_style()
+        return True
+
+    def pseudo_state(self, name: str) -> bool:
+        if not isinstance(name, str):
+            raise TypeError("pseudo-state name must be a string")
+        if name == "disabled":
+            return self._enablement is Enablement.DISABLED
+        if name == "loading":
+            return self._availability is Availability.LOADING
+        if name == "unavailable":
+            return self._availability is Availability.UNAVAILABLE
+        if name == "error":
+            return self._availability is Availability.ERROR
+        if name in {"focus", "focus-within"}:
+            from avui.core import Focus
+
+            expected = Focus.FOCUSED if name == "focus" else Focus.FOCUS_WITHIN
+            return self._tree is not None and self._tree.focus_state(self) is expected
+        if name == "hover" and self._pointer_hovered:
+            return True
+        lowered = name.casefold()
+        return any(current.casefold() == lowered for _values, current in self._interactions.values())
+
+    def declare_interaction_dimension(
+        self, name: str, values: Sequence[str], initial: str
+    ) -> None:
+        if not isinstance(name, str) or not name:
+            raise WidgetError("widget.interaction: dimension name must be non-empty")
+        if isinstance(values, (str, bytes)) or any(
+            not isinstance(value, str) or not value for value in values
+        ):
+            raise WidgetError(
+                f"widget.interaction: dimension {name!r} has invalid values "
+                "(AVUI-WID-004)"
+            )
+        declared = tuple(values)
+        if not declared:
+            raise WidgetError(
+                f"widget.interaction: dimension {name!r} declares no values "
+                "(AVUI-WID-004)"
+            )
+        if len(set(declared)) != len(declared):
+            raise WidgetError(
+                f"widget.interaction: dimension {name!r} has duplicate values "
+                "(AVUI-WID-004)"
+            )
+        if initial not in declared:
+            raise WidgetError(
+                f"widget.interaction: initial value {initial!r} of dimension "
+                f"{name!r} is outside the declared set (AVUI-WID-004)"
+            )
+        if name in self._interactions:
+            raise WidgetError(
+                f"widget.interaction: dimension {name!r} already declared "
+                "(AVUI-WID-004)"
+            )
+        self._interactions[name] = (declared, initial)
+
+    def set_interaction(self, dimension: str, value: str) -> bool:
+        entry = self._interactions.get(dimension)
+        if entry is None:
+            raise WidgetError(
+                f"widget.interaction: undeclared dimension {dimension!r} "
+                "(AVUI-WID-004)"
+            )
+        values, current = entry
+        if value not in values:
+            raise WidgetError(
+                f"widget.interaction: value {value!r} outside the declared set "
+                f"of dimension {dimension!r} (AVUI-WID-004)"
+            )
+        if value == current:
+            return False
+        self._interactions[dimension] = (values, value)
+        self._invalidate_style()
+        return True
+
+    def interaction(self, dimension: str) -> str | None:
+        entry = self._interactions.get(dimension)
+        return None if entry is None else entry[1]
+
+    @property
+    def interaction_dimensions(self) -> dict[str, tuple[tuple[str, ...], str]]:
+        return dict(self._interactions)
+
+    def add_child(self, child: Widget) -> Widget:
+        if not isinstance(child, Widget):
+            raise TypeError("widget child must be a Widget")
+        if self._lifecycle is not Lifecycle.UNMOUNTED or child._lifecycle is not Lifecycle.UNMOUNTED:
+            raise WidgetError(
+                "widget.tree: add_child applies only to unmounted subtrees; "
+                "use WidgetTree.mount for mounted trees (AVUI-REN-009)"
+            )
+        if child._parent is not None:
+            raise WidgetError(
+                f"widget.tree: child {child.identifier!r} already has a parent "
+                "(exactly one parent, AVUI-WID-001)"
+            )
+        ancestor: Widget | None = self
+        while ancestor is not None:
+            if ancestor is child:
+                raise WidgetError(f"widget.tree: cycle through {child.identifier!r}")
+            ancestor = ancestor._parent
+        child._parent = self
+        self._children.append(child)
+        self.on_children_changed()
+        return child
+
+    def structural_path(self) -> str:
+        chain: list[Widget] = []
+        current: Widget | None = self
+        while current is not None:
+            chain.append(current)
+            current = current._parent
+        path = ""
+        for widget in reversed(chain):
+            if widget._parent is None:
+                path += widget.identifier
+            else:
+                path += f"/child[{widget._parent._children.index(widget)}]"
+        return path
+
+    @property
+    def address(self) -> str:
+        prefix = (
+            self._tree.address_prefix
+            if self._tree is not None
+            else "avui://app/avui/view/main/widget/"
+        )
+        return prefix + quote(self._identifier, safe="-._~")
+
+    def measure(self, available: Size) -> Size:
+        return self._measure_layout(LayoutContext(), available)
+
+    def arrange(self, final_rect: Rect) -> None:
+        self._arrange_layout(LayoutContext(), final_rect)
+
+    def layout_node(self) -> LayoutNode:
+        return self._layout_adapter
+
+    def _measure_layout(self, context: LayoutContext, available: Size) -> Size:
+        if not isinstance(context, LayoutContext) or not isinstance(available, Size):
+            raise TypeError("widget measure requires LayoutContext and Size")
+        intrinsic = self.on_measure(context, available)
+        if not isinstance(intrinsic, Size):
+            raise TypeError("Widget.on_measure must return a Size")
+        self._measured = Size(
+            min(max(intrinsic.width, self._min_size.width), self._max_size.width, available.width),
+            min(max(intrinsic.height, self._min_size.height), self._max_size.height, available.height),
+        )
+        return self._measured
+
+    def _arrange_layout(self, context: LayoutContext, frame: Rect) -> None:
+        if not isinstance(context, LayoutContext) or not isinstance(frame, Rect):
+            raise TypeError("widget arrange requires LayoutContext and Rect")
+        self._frame = frame
+        resolved = resolve_box(frame, self._box)
+        self._content = resolved.content
+        self._collapsed = resolved.collapsed
+        self._collapse_presentation = resolved.presentation
+        self.on_arrange(context, self._content)
+
+    def set_box_model(self, box: BoxModel) -> bool:
+        if not isinstance(box, BoxModel):
+            raise TypeError("widget box model must be a BoxModel")
+        if box == self._box:
+            return False
+        self._box = box
+        self.mark_invalidated(InvalidationClass.ARRANGE)
+        return True
+
+    def on_measure(self, context: LayoutContext, available: Size) -> Size:
+        return Size()
+
+    def on_arrange(self, context: LayoutContext, content: Rect) -> None:
+        return None
+
+    def paint(self, painter: Painter) -> None:
+        if not isinstance(painter, Painter):
+            raise TypeError("widget paint requires a Painter")
+        if self._visibility is not Visibility.VISIBLE:
+            return
+        if self._collapsed:
+            if self._collapse_presentation is CollapsePresentation.DOT:
+                painter.write_text(self._frame.origin, "·", Style())
+            return
+        self.on_paint(painter)
+        self.paint_children(painter)
+
+    def on_paint(self, painter: Painter) -> None:
+        return None
+
+    def paint_children(self, painter: Painter) -> None:
+        for child in self._children:
+            child.paint(painter)
+
+    def cursor_request(self) -> Cursor | None:
+        if self._tree is None:
+            return None
+        focused = self._tree.focused_widget
+        if focused is None or not focused._within_subtree(self):
+            return None
+        return focused.on_cursor_request()
+
+    def on_cursor_request(self) -> Cursor | None:
+        return None
+
+    def _within_subtree(self, root: Widget) -> bool:
+        current: Widget | None = self
+        while current is not None:
+            if current is root:
+                return True
+            current = current._parent
+        return False
+
+    @property
+    def style_parts(self) -> Sequence[str]:
+        return ()
+
+    def set_instance_style(self, style: Style) -> bool:
+        if not isinstance(style, Style):
+            raise TypeError("widget instance style must be a Style")
+        if style == self._instance_style:
+            return False
+        self._instance_style = style
+        self._invalidate_style()
+        return True
+
+    def clear_instance_style(self) -> bool:
+        if self._instance_style is None:
+            return False
+        self._instance_style = None
+        self._invalidate_style()
+        return True
+
+    def _set_stale_projection(self, stale: bool) -> bool:
+        if type(stale) is not bool:
+            raise TypeError("stale projection must be a boolean")
+        if stale == self._stale:
+            return False
+        self._stale = stale
+        self._invalidate_style()
+        return True
+
+    def resolved_style(self) -> Style:
+        if self._tree is None or self._tree.style_engine is None:
+            return Style()
+        return self._tree.style_engine.resolve(self)
+
+    def resolved_part_style(self, part: str) -> Style:
+        if not isinstance(part, str):
+            raise TypeError("style part must be a string")
+        if self._tree is None or self._tree.style_engine is None:
+            return self.resolved_style()
+        return self._tree.style_engine.resolve_part(self, part)
+
+    def _invalidate_style(self) -> None:
+        if self._tree is not None and self._tree.style_engine is not None:
+            self._tree.style_engine.invalidate_state(self)
+        self.mark_invalidated(InvalidationClass.STYLE)
+
+    def mark_invalidated(self, invalidation: InvalidationClass) -> None:
+        if not isinstance(invalidation, InvalidationClass):
+            raise TypeError("widget invalidation must be an InvalidationClass")
+        if self._tree is not None:
+            self._tree.mark_invalidated(self, invalidation)
+
+    def mark_content_paint_invalidated(self) -> None:
+        if self._tree is not None:
+            self._tree.mark_paint_invalidated(self, self._content)
+
+    def declare_persistence_field(self, field: PersistenceField) -> None:
+        if not isinstance(field, PersistenceField):
+            raise TypeError("persistence declaration must be a PersistenceField")
+        if any(existing.key == field.key for existing in self._persistence_fields):
+            raise WidgetError(
+                f"widget.persistence: duplicate field key {field.key!r} "
+                "(AVUI-WID-006)"
+            )
+        self._persistence_fields.append(field)
+
+    def inspect(self) -> dict[str, Any]:
+        return {
+            "id": self._identifier,
+            "type": self._type_name,
+            "id_provenance": self._id_provenance.value,
+            "tags": [
+                {"tag": assignment.tag.text, "provenance": assignment.provenance.value}
+                for assignment in self._tags
+            ],
+            "lifecycle": self._lifecycle.value,
+            "visibility": self._visibility.value,
+            "enablement": self._enablement.value,
+            "availability": self._availability.value,
+            "interaction": {
+                name: current for name, (_values, current) in self._interactions.items()
+            },
+            "focusable": self._focusable,
+            "tab_index": self._tab_index,
+            "mounted": self.mounted,
+            "stale": self._stale,
+            "frame": {
+                "x": self._frame.origin.x,
+                "y": self._frame.origin.y,
+                "width": self._frame.size.width,
+                "height": self._frame.size.height,
+            },
+            "measured": {
+                "width": self._measured.width,
+                "height": self._measured.height,
+            },
+            "style_role": self._style_role,
+            "style_parts": list(self.style_parts),
+            "resolved_style": style_to_json(self.resolved_style()),
+            "persistence_fields": [
+                {
+                    "key": item.key,
+                    "type": item.type,
+                    "default": deepcopy(item.default),
+                    "sensitivity": item.sensitivity.value,
+                    "migration": item.migration,
+                }
+                for item in self._persistence_fields
+            ],
+            "structural_path": self.structural_path(),
+            "address": self.address,
+        }
+
+    def emit_event(self, type: str, payload: JsonValue = None) -> bool:
+        if not isinstance(type, str) or not type:
+            raise ValueError("widget event type must be non-empty")
+        if self._tree is None or not self.mounted:
+            self._dropped_events += 1
+            return False
+        emitted = self._tree.emit_widget_event(self, type, deepcopy(payload))
+        if not emitted:
+            self._dropped_events += 1
+        return emitted
+
+    def _ensure_created(self) -> None:
+        if self._creation_started:
+            return
+        self._creation_started = True
+        self.on_create()
+        self._created = True
+
+    def _run_hook(self, kind: str) -> None:
+        if kind == "unmount":
+            if self._lifecycle is Lifecycle.DISPOSING:
+                self.on_unmount()
+                if self._scope is not None:
+                    self._scope.cancel()
+            else:
+                self._dropped_hooks += 1
+            return
+        if self._lifecycle is not Lifecycle.MOUNTED:
+            return
+        hooks = {
+            "mount": self.on_mount,
+            "ready": self.on_ready,
+            "show": self.on_show,
+            "hide": self.on_hide,
+            "suspend": self.on_suspend,
+            "resume": self.on_resume,
+        }
+        hooks[kind]()
+
+    def on_create(self) -> None:
+        return None
+
+    def on_mount(self) -> None:
+        return None
+
+    def on_ready(self) -> None:
+        return None
+
+    def on_show(self) -> None:
+        return None
+
+    def on_hide(self) -> None:
+        return None
+
+    def on_suspend(self) -> None:
+        return None
+
+    def on_resume(self) -> None:
+        return None
+
+    def on_unmount(self) -> None:
+        return None
+
+    def on_dispose(self) -> None:
+        return None
+
+    def on_children_changed(self) -> None:
+        return None

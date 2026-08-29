@@ -1,0 +1,554 @@
+"""Common widget, tree, and presentation truth tables (AVUI-WID-001...010)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+
+from avui.backend import HeadlessBackend, HeadlessConfig
+from avui.core import Availability, Lifecycle, Point, Rect, Size, Visibility
+from avui.layout import LayoutContext, LayoutEngine, LayoutEngineConfig, StackLayout
+from avui.render import Canvas, FramePipeline, Painter, RunOp
+from avui.runtime import Event, Lane, RuntimeQueue, VirtualClock
+from avui.tags import Provenance, Tag, TagIndex
+from avui.widget import (
+    DEGRADED_MARKER,
+    DENIED_MARKER,
+    EMPTY_PLACEHOLDER,
+    ERROR_MARKER,
+    LOADING_PLACEHOLDER,
+    STALE_MARKER,
+    UNAVAILABLE_MARKER,
+    DataWidget,
+    DuplicateIdError,
+    Freshness,
+    InvalidationClass,
+    PersistenceField,
+    PresentationState,
+    Sensitivity,
+    Widget,
+    WidgetConfig,
+    WidgetError,
+    WidgetTree,
+    WidgetTreeConfig,
+    presentation_for_freshness,
+)
+from avui.widget.property import JsonValue
+
+
+class RecordingWidget(Widget):
+    def __init__(
+        self,
+        identifier: str,
+        log: list[str],
+        type_name: str = "Label",
+        *,
+        focusable: bool = False,
+        provenance: Provenance = Provenance.CODE,
+        source_location: str = "",
+    ) -> None:
+        super().__init__(
+            WidgetConfig(
+                identifier,
+                id_provenance=provenance,
+                type_name=type_name,
+                focusable=focusable,
+                source_location=source_location,
+            )
+        )
+        self.log = log
+
+    def _record(self, name: str) -> None:
+        self.log.append(f"{name}:{self.identifier}")
+
+    def on_create(self) -> None:
+        self._record("create")
+
+    def on_mount(self) -> None:
+        self._record("mount")
+
+    def on_ready(self) -> None:
+        self._record("ready")
+
+    def on_show(self) -> None:
+        self._record("show")
+
+    def on_hide(self) -> None:
+        self._record("hide")
+
+    def on_suspend(self) -> None:
+        self._record("suspend")
+
+    def on_resume(self) -> None:
+        self._record("resume")
+
+    def on_unmount(self) -> None:
+        self._record("unmount")
+
+    def on_dispose(self) -> None:
+        self._record("dispose")
+
+
+class StackWidget(Widget):
+    def __init__(self, identifier: str) -> None:
+        super().__init__(WidgetConfig(identifier, type_name="View"))
+        self.policy = StackLayout()
+
+    def on_measure(self, context: LayoutContext, available: Size) -> Size:
+        return self.policy.measure(context, self.layout_node(), available)
+
+    def on_arrange(self, context: LayoutContext, content: Rect) -> None:
+        self.policy.arrange(context, self.layout_node(), self.arranged_rect)
+
+
+class TextWidget(RecordingWidget):
+    def __init__(self, identifier: str, text: str, log: list[str]) -> None:
+        super().__init__(identifier, log)
+        self.text = text
+
+    def on_measure(self, context: LayoutContext, available: Size) -> Size:
+        return Size(min(len(self.text), available.width), min(1, available.height))
+
+    def on_paint(self, painter: Painter) -> None:
+        painter.write_text(self.content_rect.origin, self.text, self.resolved_style())
+
+
+class TextDataWidget(DataWidget):
+    def __init__(self, identifier: str, text: str, *, focusable: bool = False) -> None:
+        super().__init__(
+            WidgetConfig(
+                identifier,
+                type_name="ListView",
+                style_role="list",
+                focusable=focusable,
+            )
+        )
+        self.text = text
+        self.entered: list[PresentationState] = []
+
+    def on_measure(self, context: LayoutContext, available: Size) -> Size:
+        return Size(min(len(self.text), available.width), min(1, available.height))
+
+    def paint_content(self, painter: Painter) -> None:
+        painter.write_text(self.content_rect.origin, self.text, self.resolved_style())
+
+    def on_enter_presentation_state(self, state: PresentationState) -> None:
+        self.entered.append(state)
+
+
+def tree(
+    queue: RuntimeQueue,
+    *,
+    tag_index: TagIndex | None = None,
+    address_prefix: str = "avui://app/avui/view/main/widget/",
+    event_factory: Callable[[str, JsonValue, str], Event] | None = None,
+    event_sink: Callable[[Event], None] | None = None,
+    focused_widget: Callable[[], Widget | None] | None = None,
+    focus_reevaluate: Callable[[str], None] | None = None,
+    router_roots_sink: Callable[[tuple[Widget, ...]], None] | None = None,
+) -> WidgetTree:
+    return WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            tag_index=tag_index,
+            address_prefix=address_prefix,
+            event_factory=event_factory,
+            event_sink=event_sink,
+            focused_widget=focused_widget,
+            focus_reevaluate=focus_reevaluate,
+            router_roots_sink=router_roots_sink,
+        )
+    )
+
+
+def paint_row0(widget: Widget, width: int = 40, height: int = 3) -> str:
+    widget.measure(Size(width, height))
+    widget.arrange(Rect.from_xywh(0, 0, width, height))
+    canvas = Canvas(Size(width, height))
+    widget.paint(Painter(canvas, canvas.bounds))
+    return "".join(canvas.cell(Point(x, 0)).grapheme for x in range(width)).rstrip()
+
+
+def test_lifecycle_runs_all_hooks_in_exact_queue_order() -> None:
+    queue = RuntimeQueue()
+    log: list[str] = []
+    owner = tree(queue)
+    widget = owner.mount_root(RecordingWidget("root", log, "View"))
+    assert widget.lifecycle is Lifecycle.MOUNTED
+    assert log == ["create:root"]
+
+    queue.drain()
+    assert log == ["create:root", "mount:root", "show:root"]
+    owner.note_frame_committed()
+    queue.drain()
+    owner.note_frame_committed()
+    queue.drain()
+    assert log.count("ready:root") == 1
+
+    widget.set_visibility(Visibility.HIDDEN)
+    queue.drain()
+    widget.set_visibility(Visibility.VISIBLE)
+    queue.drain()
+    owner.suspend_all()
+    queue.drain()
+    owner.resume_all()
+    queue.drain()
+
+    detached = owner.unmount("root")
+    assert detached is widget and widget.lifecycle.value == "DISPOSING"
+    assert widget.widget_scope is not None
+    queue.drain()
+    assert widget.widget_scope.cancel_requested
+    assert owner.dispose(widget)
+    assert widget.lifecycle.value == "DISPOSED"
+    assert widget.widget_scope is None
+    assert log == [
+        "create:root",
+        "mount:root",
+        "show:root",
+        "ready:root",
+        "hide:root",
+        "show:root",
+        "suspend:root",
+        "resume:root",
+        "unmount:root",
+        "dispose:root",
+    ]
+
+
+def test_subtree_hooks_are_preorder_and_large_batches_are_lossless() -> None:
+    queue = RuntimeQueue()
+    log: list[str] = []
+    owner = tree(queue)
+    root = StackWidget("root")
+    for index in range(600):
+        root.add_child(RecordingWidget(f"child-{index}", log))
+    owner.mount_root(root)
+    assert queue.depth(Lane.INTERNAL) <= 1
+    queue.drain(4096)
+    assert sum(item.startswith("mount:") for item in log) == 600
+    assert sum(item.startswith("show:") for item in log) == 600
+    assert all(widget.dropped_hooks == 0 for widget in owner.preorder())
+
+
+def test_mount_validation_duplicate_ids_and_construction_failure_are_atomic() -> None:
+    queue = RuntimeQueue()
+    log: list[str] = []
+    owner = tree(queue)
+    owner.mount_root(RecordingWidget("dup", log))
+    with pytest.raises(DuplicateIdError) as duplicate:
+        owner.mount_root(
+            RecordingWidget("dup", log, provenance=Provenance.CONFIG)
+        )
+    assert duplicate.value.duplicate_id == "dup"
+    assert duplicate.value.existing_provenance is Provenance.CODE
+    assert duplicate.value.incoming_provenance is Provenance.CONFIG
+    assert owner.mounted_count == 1
+
+    incoming = StackWidget("incoming")
+    incoming.add_child(RecordingWidget("same", log))
+    incoming.add_child(RecordingWidget("same", log))
+    with pytest.raises(DuplicateIdError):
+        owner.mount_root(incoming)
+    assert owner.find("incoming") is None
+    assert "create:same" not in log
+
+    class Failing(RecordingWidget):
+        def on_create(self) -> None:
+            raise RuntimeError("boom")
+
+    failed = Failing(
+        "bad", log, "Sparkline", source_location="app.yaml:12:5"
+    )
+    with pytest.raises(WidgetError, match="Sparkline.*boom.*app.yaml:12:5"):
+        owner.mount_root(failed)
+    assert failed.lifecycle is Lifecycle.DISPOSED
+    assert owner.find("bad") is None
+
+    partial = StackWidget("partial")
+    completed = partial.add_child(RecordingWidget("completed", log))
+    broken = partial.add_child(
+        Failing("broken", log, "Chart", source_location="view.yaml:8")
+    )
+    with pytest.raises(WidgetError, match="Chart.*boom.*view.yaml:8"):
+        owner.mount_root(partial)
+    assert all(
+        candidate.lifecycle is Lifecycle.DISPOSED
+        for candidate in (partial, completed, broken)
+    )
+    assert "dispose:completed" in log
+
+
+def test_unmount_remount_dispose_and_queued_hook_gates() -> None:
+    queue = RuntimeQueue()
+    log: list[str] = []
+    owner = tree(queue)
+    widget = owner.mount_root(RecordingWidget("root", log))
+    detached = owner.unmount("root")
+    assert detached is widget
+    with pytest.raises(WidgetError):
+        owner.mount_root(widget)
+    owner.dispose(widget)
+    queue.drain()
+    assert widget.dropped_hooks == 1
+    assert "unmount:root" not in log
+    assert log.count("dispose:root") == 1
+
+    loose = RecordingWidget("loose", log)
+    assert owner.dispose(loose)
+    assert loose.lifecycle is Lifecycle.DISPOSED
+    assert "dispose:loose" not in log
+    with pytest.raises(WidgetError):
+        owner.mount_root(loose)
+    assert "create:loose" not in log
+    assert not owner.dispose(loose)
+
+
+def test_subtree_disposal_is_child_first_and_releases_every_scope() -> None:
+    queue = RuntimeQueue()
+    log: list[str] = []
+    owner = tree(queue)
+    root = StackWidget("root")
+    first = root.add_child(RecordingWidget("first", log))
+    second = root.add_child(RecordingWidget("second", log))
+    owner.mount_root(root)
+    queue.drain()
+    assert owner.unmount("root") is root
+    queue.drain()
+    assert owner.dispose(root)
+    assert first.lifecycle is Lifecycle.DISPOSED
+    assert second.lifecycle is Lifecycle.DISPOSED
+    assert first.widget_scope is None and second.widget_scope is None
+    assert log[-2:] == ["dispose:second", "dispose:first"]
+
+
+def test_reparent_preserves_lifecycle_indexes_paths_visibility_and_order() -> None:
+    queue = RuntimeQueue()
+    tags = TagIndex()
+    log: list[str] = []
+    owner = tree(queue, tag_index=tags)
+    root = StackWidget("root")
+    root.add_child(RecordingWidget("a", log))
+    child = root.add_child(RecordingWidget("b", log))
+    owner.mount_root(root)
+    queue.drain()
+    assert child.structural_path() == "root/child[1]"
+    assert tags.find("b") is child
+
+    assert owner.reparent(child, None)
+    assert child.parent is None
+    assert child.lifecycle is Lifecycle.MOUNTED
+    assert child.structural_path() == "b"
+    assert owner.roots == (root, child)
+    assert tags.find("b") is child
+    assert owner.reparent(child, root)
+    assert tuple(widget.identifier for widget in owner.roots) == ("root",)
+    assert not owner.reparent(child, root)
+    with pytest.raises(WidgetError):
+        owner.reparent(root, child)
+
+    root.set_visibility(Visibility.HIDDEN)
+    queue.drain()
+    assert log[-2:] == ["hide:a", "hide:b"]
+    owner.reparent(child, None)
+    queue.drain()
+    assert log[-1] == "show:b"
+
+
+def test_tags_state_interactions_inspection_persistence_and_address() -> None:
+    queue = RuntimeQueue()
+    tags = TagIndex()
+    owner = tree(
+        queue,
+        tag_index=tags,
+        address_prefix="avui://app/myapp/view/main/widget/",
+    )
+    widget = owner.mount_root(
+        RecordingWidget("title space", [], "Label", focusable=True)
+    )
+    assert widget.assign_tag(Tag.parse("User.Item"), Provenance.CONFIG)
+    assert not widget.assign_tag(Tag.parse("user.item"), Provenance.CONFIG)
+    assert tags.tag_cardinality("user.item") == 1
+    assert widget.unassign_tag("user.item", Provenance.CONFIG)
+    assert tags.tag_cardinality("user.item") == 0
+
+    widget.declare_interaction_dimension("press", ("idle", "pressed"), "idle")
+    assert widget.set_interaction("press", "pressed")
+    assert widget.pseudo_state("pressed")
+    assert not widget.set_interaction("press", "pressed")
+    with pytest.raises(WidgetError):
+        widget.set_interaction("press", "exploded")
+    with pytest.raises(WidgetError):
+        widget.set_interaction("unknown", "x")
+
+    widget.declare_persistence_field(
+        PersistenceField(
+            "text", "string", "", Sensitivity.NONE, "v1: unchanged"
+        )
+    )
+    with pytest.raises(WidgetError):
+        widget.declare_persistence_field(PersistenceField("text", "string", ""))
+    inspected = widget.inspect()
+    assert inspected == widget.inspect()
+    assert inspected["id"] == "title space"
+    assert inspected["style_role"] == "label"
+    assert inspected["interaction"] == {"press": "pressed"}
+    assert inspected["persistence_fields"] == [
+        {
+            "key": "text",
+            "type": "string",
+            "default": "",
+            "sensitivity": "none",
+            "migration": "v1: unchanged",
+        }
+    ]
+    assert widget.address == "avui://app/myapp/view/main/widget/title%20space"
+
+
+def test_layout_adapter_measure_arrange_paint_and_collapse() -> None:
+    log: list[str] = []
+    root = StackWidget("root")
+    first = root.add_child(TextWidget("first", "abc", log))
+    second = root.add_child(TextWidget("second", "xy", log))
+    context = LayoutContext()
+    assert root.layout_node().measure(context, Size(10, 4)) == Size(10, 2)
+    root.layout_node().arrange(context, Rect.from_xywh(0, 0, 10, 4))
+    assert first.arranged_rect == Rect.from_xywh(0, 0, 10, 1)
+    assert second.arranged_rect == Rect.from_xywh(0, 1, 10, 1)
+    assert paint_row0(root, 10, 4) == "abc"
+
+    first.arrange(Rect.from_xywh(0, 0, 1, 1))
+    assert not first.collapsed
+
+
+def test_typed_widget_events_are_stamped_by_the_configured_factory() -> None:
+    queue = RuntimeQueue()
+    emitted: list[Event] = []
+
+    def factory(type: str, payload: JsonValue, address: str) -> Event:
+        return Event(type, seq=7, ts_ms=11, source="widget", target=address, payload=payload)
+
+    owner = tree(queue, event_factory=factory, event_sink=emitted.append)
+    widget = owner.mount_root(Widget(WidgetConfig("button", type_name="Button")))
+    assert widget.emit_event("widget.activated", {"source": "keyboard"})
+    assert emitted[0].seq == 7
+    assert emitted[0].target == widget.address
+    detached = owner.unmount("button")
+    assert detached is widget
+    assert not widget.emit_event("widget.activated")
+    assert widget.dropped_events == 1
+
+
+def test_presentation_markers_projections_freshness_and_focus_containment() -> None:
+    expected = {
+        PresentationState.EMPTY: EMPTY_PLACEHOLDER,
+        PresentationState.LOADING: LOADING_PLACEHOLDER,
+        PresentationState.STALE: STALE_MARKER,
+        PresentationState.DEGRADED: DEGRADED_MARKER,
+        PresentationState.ERROR: ERROR_MARKER,
+        PresentationState.UNAVAILABLE: UNAVAILABLE_MARKER,
+        PresentationState.PERMISSION_DENIED: DENIED_MARKER,
+    }
+    assert paint_row0(TextDataWidget("normal", "rows")) == "rows"
+    rendered: set[str] = set()
+    for state, marker in expected.items():
+        widget = TextDataWidget(state.value, "rows")
+        widget.set_presentation_state(state)
+        assert widget.presentation.placeholder_text() == marker
+        rendered.add(paint_row0(widget))
+    assert rendered == set(expected.values())
+
+    widget = TextDataWidget("data", "rows", focusable=True)
+    transitions: list[tuple[PresentationState, PresentationState]] = []
+    widget.presentation.on_transition = lambda old, new: transitions.append((old, new))
+    assert widget.set_presentation_state(PresentationState.LOADING)
+    assert widget.availability is Availability.LOADING
+    assert widget.pseudo_state("loading")
+    assert widget.set_presentation_state(PresentationState.STALE)
+    assert widget.availability.value == "AVAILABLE" and widget.stale
+    assert widget.set_presentation_state(PresentationState.ERROR, "timeout")
+    assert paint_row0(widget) == "(error) timeout"
+    assert widget.availability.value == "ERROR" and not widget.stale
+    assert not widget.set_presentation_state(PresentationState.ERROR, "timeout")
+    assert widget.focusable
+    assert widget.inspect()["presentation_state"] == "error"
+    assert widget.inspect()["presentation_message"] == "timeout"
+    assert len(transitions) == 3
+
+    assert presentation_for_freshness(Freshness.GOOD) is PresentationState.NORMAL
+    assert presentation_for_freshness(Freshness.STALE) is PresentationState.STALE
+    assert (
+        presentation_for_freshness(Freshness.DEGRADED)
+        is PresentationState.DEGRADED
+    )
+    assert presentation_for_freshness(Freshness.ERROR) is PresentationState.ERROR
+    assert widget.apply_freshness(Freshness.DEGRADED)
+    assert paint_row0(widget) == DEGRADED_MARKER
+
+
+def test_tree_focus_and_router_service_seams_track_state_and_overlay_order() -> None:
+    queue = RuntimeQueue()
+    focus_reasons: list[str] = []
+    router_roots: list[tuple[str, ...]] = []
+    focused: Widget | None = None
+
+    def focused_provider() -> Widget | None:
+        return focused
+
+    owner = tree(
+        queue,
+        focused_widget=focused_provider,
+        focus_reevaluate=focus_reasons.append,
+        router_roots_sink=lambda roots: router_roots.append(
+            tuple(widget.identifier for widget in roots)
+        ),
+    )
+    root = owner.mount_root(Widget(WidgetConfig("root", type_name="View")))
+    child = owner.mount(
+        root, Widget(WidgetConfig("child", type_name="Button", focusable=True))
+    )
+    focused = child
+    overlay = owner.mount_owned_overlay_root(
+        child, Widget(WidgetConfig("dialog", type_name="Dialog"))
+    )
+    assert router_roots[-1] == ("root", "dialog")
+    child.set_focusable(False)
+    assert focus_reasons[-1] == "focusability-changed"
+    assert owner.unmount("child") is child
+    assert owner.find(overlay.identifier) is None
+    assert focus_reasons[-1] == "widget-unmounted"
+
+
+def test_tree_drives_real_pipeline_layout_mount_damage_and_unmount() -> None:
+    backend = HeadlessBackend(HeadlessConfig(Size(12, 4)))
+    backend.initialize()
+    clock = VirtualClock()
+    pipeline = FramePipeline(backend, clock)
+    engine = LayoutEngine(LayoutEngineConfig(min_size=None))
+    queue = RuntimeQueue()
+    owner = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            pipeline=pipeline,
+            layout_engine=engine,
+        )
+    )
+    root = StackWidget("root")
+    child = root.add_child(TextWidget("label", "hello", []))
+    owner.mount_root(root)
+    metrics = pipeline.render_frame()
+    assert metrics is not None and metrics.commit_succeeded
+    assert metrics.layout_passes == 2
+    assert root.arranged_rect == Rect.from_xywh(0, 0, 12, 4)
+    assert child.arranged_rect == Rect.from_xywh(0, 0, 12, 1)
+    first_op = backend.recorded_frames[-1].ops[0]
+    assert isinstance(first_op, RunOp)
+    assert first_op.cells[0].grapheme == "h"
+
+    child.mark_invalidated(InvalidationClass.PAINT)
+    assert pipeline.damage_pending
+    assert owner.unmount("root") is root
+    clock.advance(34)
+    assert pipeline.render_frame() is not None
+    assert owner.mounted_count == 0

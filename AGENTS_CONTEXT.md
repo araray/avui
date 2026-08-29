@@ -140,6 +140,13 @@ observers with cycle/depth diagnostics and rollback, nested transaction
 batching, declarative/runtime erased assignment, defensive JSON inspection,
 and lifetime-safe coordinator registration (AVUI-STA-003/005/006; **M4
 ACTIVE**).
+M4k-9b completes the native Python common widget foundation: stable identity,
+tags and orthogonal/interaction state, the paintable/taggable plus dedicated
+layout-node dual interface, complete queued lifecycle and owned tree mutation,
+pipeline/style/tag/focus/event integration, inspection and persistence
+declarations, all seven data presentation states, and the typed stable-name
+registry/decorator with bounded metadata and inert unknown-name behavior
+(AVUI-WID-001…010/032/035; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5065,6 +5072,66 @@ M3e-6 implementation decisions:
   presentation state, tag/style/layout/paint/focus integration, inspection and
   persistence declarations, and the typed registry/factory contract.
 
+### M4k-9b — AVUI/Python widget/tree/presentation/registry foundation (COMPLETE, 1124 CTest / 385 Python tests green; M4 ACTIVE)
+
+- Added immutable validated `WidgetConfig` and the native `Widget` common
+  contract: stable ID/provenance/type/style role, authority-scoped live tags,
+  lifecycle/visibility/enablement/availability state, closed pseudo-state
+  projections, validated per-type interaction dimensions, focusability and tab
+  order, box/min/max geometry, pure extension hooks, bounded painting, cursor
+  delegation, semantic event emission, instance/part style resolution,
+  reactive-property hosting, declared JSON-only persistence fields, structural
+  diagnostic paths, percent-encoded addresses, and read-only complete
+  inspection (AVUI-WID-001/004…006, AVUI-DOM-006/007).
+- Resolved Python's lack of C++ overloads with one private, stable
+  `_WidgetLayoutNode` adapter: the public `Widget` remains the existing
+  `Paintable` and structural `TaggableNode`, while `layout_node()` exposes the
+  exact `LayoutNode` measure/arrange/child/box/inspection view. This preserves
+  both existing engine interfaces without varargs dispatch or changes to the
+  pipeline contracts.
+- Added the owned `WidgetTree` with whole-subtree create-before-insert and
+  duplicate-ID preflight, exact UNMOUNTED → MOUNTED → DISPOSING → DISPOSED
+  gates, bounded chained preorder lifecycle batches, once-per-mount ready,
+  effective visibility edges, scopes, root/child/overlay mount, dependent
+  overlay teardown, unmount ownership return, explicit mounted-state-preserving
+  reparent, cycle guards, deterministic preorder lookup, and synchronous
+  disposal. Tag/type indexes, style invalidation, frame damage/layout-root
+  attachment, overlay/router order, focus reevaluation, normalized event
+  factories/sinks, and diagnostics are explicit non-owning service seams
+  (AVUI-WID-003, AVUI-REN-009, AVUI-TAG-013).
+- Added the complete data-widget presentation machine: Normal plus Empty,
+  Loading, Stale, Degraded, Error, Unavailable, and PermissionDenied; fixed
+  distinct non-color placeholders, configured empty text, display-safe error
+  summary, transition observation, freshness mapping, availability/stale style
+  projection, paint invalidation, state-entry hooks, ordinary focusability, and
+  semantic inspection (AVUI-WID-007…010).
+- Added the deterministic typed `WidgetRegistry`: strict lowercase-hyphenated
+  external names and uppercase-leading type spellings, zero/config-aware
+  factories, bounded schema/origin/type/state/capability/slot metadata,
+  matching schema-document `$id`, required/preferred plus fallback validation,
+  immutable registration records, both-origin duplicate/override diagnostics,
+  sorted enumeration, runtime factory-result checks, inert unknown-name lookup,
+  class registration, a process-default instance, and the spec-shaped Python
+  `@register(...)` decorator (AVUI-WID-002/032/035).
+- Added 28 focused cases covering exact lifecycle order, large lossless hook
+  batches, construction/duplicate atomicity, scope cancellation, disposal and
+  stale-hook gates, reparent/index/visibility truth tables, tag/state/
+  interaction/persistence/inspection/address behavior, dual-interface layout
+  and real pipeline integration, event/focus/router service seams, all seven
+  golden presentation states and projections, registry grammar/metadata/
+  conflict/validation/config/decorator/factory behavior, and inert unknown
+  names.
+- Final verification: warning-clean native build, all 1124 CTest
+  registrations, and 385/385 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict mypy over all 74 Python package files,
+  generated-schema drift, terminal-API boundary, and `git diff --check` are
+  clean.
+- Next: port the eight baseline native Python controls dependency-first over
+  this complete foundation, beginning with Label and the container widget
+  wrappers, then Button/ProgressBar and the text/data controls. Interaction
+  routing/focus/commands should be ported as real shared services before a
+  control needs them; do not replace those contracts with local stubs.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5141,9 +5208,11 @@ M3e-6 implementation decisions:
   track distribution, box/overflow/inspection/oscillation contracts, all nine
   container policies, and frame-pipeline settle/fallback wiring; M4k-9a adds
   the typed reactive property/coordinator/transaction contract with bounded
-  observers and erased construction assignment. The next Python slice is the
-  remaining widget/tree/presentation/registry foundation; direct VT/Windows
-  remains staged.
+  observers and erased construction assignment; M4k-9b completes the common
+  Widget dual interface, owned lifecycle tree, seven-state data presentation
+  machine, and typed stable-name registry/factory/decorator. The next Python
+  slice is baseline controls, beginning dependency-first with Label and the
+  container wrappers; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5200,10 +5269,12 @@ M3e-6 implementation decisions:
   pipeline, runtime queue/scopes/scheduler, Application lifecycle, async
   RuntimeSession, POSIX curses, tag/predicate/index, and semantic style/theme
   resolution are complete, as are native layout, all nine container policies,
-  inspection, oscillation fallback, pipeline wiring, and typed reactive
-  properties. Continue dependency-first with widget/tree/presentation/registry
-  contracts, then baseline controls. Keep direct VT/Windows staged behind
-  AVUI-BCK-014 and do not invent missing-file persistence/control formats.
+  inspection, oscillation fallback, pipeline wiring, typed reactive
+  properties, the Widget dual interface, owned lifecycle tree, data
+  presentation states, and typed registry. Continue dependency-first with
+  baseline controls and port shared interaction services before controls that
+  consume them. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not
+  invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

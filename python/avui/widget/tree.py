@@ -1,0 +1,671 @@
+"""Owned widget-tree lifecycle and runtime integration (AVUI-WID-003)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+import weakref
+
+from avui.core import Focus, Lifecycle, Rect, Visibility
+from avui.layout import LayoutEngine
+from avui.render import FramePipeline, OverlayOptions
+from avui.runtime import Event, Lane, Message, PostResult, RuntimeQueue, Scope, ScopeKind
+from avui.tags import Provenance, TagIndex
+
+from .property import InvalidationClass, JsonValue
+from .widget import DuplicateIdError, Widget, WidgetError
+
+if TYPE_CHECKING:
+    from avui.style import StyleEngine
+
+
+WidgetEventFactory = Callable[[str, JsonValue, str], Event]
+WidgetEventSink = Callable[[Event], None]
+FocusStateProvider = Callable[[Widget], Focus]
+FocusedWidgetProvider = Callable[[], Widget | None]
+FocusReevaluator = Callable[[str], None]
+RouterRootsSink = Callable[[tuple[Widget, ...]], None]
+DiagnosticSink = Callable[[str], None]
+
+
+@dataclass(frozen=True, slots=True)
+class WidgetTreeConfig:
+    queue: RuntimeQueue
+    tag_index: TagIndex | None = None
+    style_engine: StyleEngine | None = None
+    pipeline: FramePipeline | None = None
+    layout_engine: LayoutEngine | None = None
+    parent_scope: Scope | None = None
+    address_prefix: str = "avui://app/avui/view/main/widget/"
+    event_factory: WidgetEventFactory | None = None
+    event_sink: WidgetEventSink | None = None
+    focus_state: FocusStateProvider | None = None
+    focused_widget: FocusedWidgetProvider | None = None
+    focus_reevaluate: FocusReevaluator | None = None
+    router_roots_sink: RouterRootsSink | None = None
+    diagnostic_sink: DiagnosticSink | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.queue, RuntimeQueue):
+            raise TypeError("widget tree requires a RuntimeQueue")
+        if self.tag_index is not None and not isinstance(self.tag_index, TagIndex):
+            raise TypeError("widget tree tag index must be a TagIndex or None")
+        if self.pipeline is not None and not isinstance(self.pipeline, FramePipeline):
+            raise TypeError("widget tree pipeline must be a FramePipeline or None")
+        if self.layout_engine is not None and not isinstance(
+            self.layout_engine, LayoutEngine
+        ):
+            raise TypeError("widget tree layout engine must be a LayoutEngine or None")
+        if self.layout_engine is not None and self.pipeline is None:
+            raise ValueError("widget tree layout engine requires a frame pipeline")
+        if self.parent_scope is not None and not isinstance(self.parent_scope, Scope):
+            raise TypeError("widget tree parent scope must be a Scope or None")
+        if (
+            not isinstance(self.address_prefix, str)
+            or not self.address_prefix.startswith("avui://")
+            or not self.address_prefix.endswith("/")
+        ):
+            raise ValueError(
+                "widget tree address prefix must be an avui:// address ending in '/'"
+            )
+        for name in (
+            "event_factory",
+            "event_sink",
+            "focus_state",
+            "focused_widget",
+            "focus_reevaluate",
+            "router_roots_sink",
+            "diagnostic_sink",
+        ):
+            callback = getattr(self, name)
+            if callback is not None and not callable(callback):
+                raise TypeError(f"widget tree {name} must be callable or None")
+
+
+class WidgetTree:
+    """Single-writer owner of mounted roots, IDs, hooks, and frame damage."""
+
+    _HOOK_BATCH_SIZE = 64
+
+    def __init__(self, config: WidgetTreeConfig) -> None:
+        if not isinstance(config, WidgetTreeConfig):
+            raise TypeError("WidgetTree requires a WidgetTreeConfig")
+        self._config = config
+        self._owned_view_scope = Scope(ScopeKind.VIEW, "widget-tree")
+        self._parent_scope = config.parent_scope or self._owned_view_scope
+        self._roots: list[Widget] = []
+        self._overlay_roots: set[str] = set()
+        self._overlay_owners: dict[str, str] = {}
+        self._id_index: dict[str, tuple[Widget, Provenance]] = {}
+        self._closed = False
+        if config.pipeline is not None and config.style_engine is not None:
+            config.pipeline.set_style_engine(config.style_engine)
+
+    @property
+    def queue(self) -> RuntimeQueue:
+        return self._config.queue
+
+    @property
+    def address_prefix(self) -> str:
+        return self._config.address_prefix
+
+    @property
+    def tag_index(self) -> TagIndex | None:
+        return self._config.tag_index
+
+    @property
+    def style_engine(self) -> StyleEngine | None:
+        return self._config.style_engine
+
+    @property
+    def pipeline(self) -> FramePipeline | None:
+        return self._config.pipeline
+
+    @property
+    def roots(self) -> Sequence[Widget]:
+        return tuple(self._roots)
+
+    @property
+    def mounted_count(self) -> int:
+        return len(self._id_index)
+
+    @property
+    def focused_widget(self) -> Widget | None:
+        provider = self._config.focused_widget
+        return None if provider is None else provider()
+
+    def diagnose(self, message: str) -> None:
+        if not isinstance(message, str):
+            raise TypeError("widget diagnostic must be a string")
+        if self._config.diagnostic_sink is not None:
+            self._config.diagnostic_sink(message)
+
+    def defer_internal(
+        self, callback: Callable[[], None], coalesce_key: str = ""
+    ) -> bool:
+        if not callable(callback):
+            raise TypeError("deferred widget mutation must be callable")
+        if not isinstance(coalesce_key, str):
+            raise TypeError("deferred widget coalesce key must be a string")
+        tree = weakref.ref(self)
+
+        def guarded() -> None:
+            owner = tree()
+            if owner is not None and not owner._closed:
+                callback()
+
+        return self.queue.post(
+            Message(Lane.INTERNAL, guarded, coalesce_key=coalesce_key)
+        ) is not PostResult.REJECTED
+
+    @staticmethod
+    def _collect_subtree(root: Widget) -> list[Widget]:
+        output = [root]
+        for child in root._children:
+            output.extend(WidgetTree._collect_subtree(child))
+        return output
+
+    def _attach_recursive(self, widget: Widget) -> None:
+        widget._tree = self
+        widget._scope = self._parent_scope.create_child(
+            ScopeKind.WIDGET, widget.identifier
+        )
+        for child in widget._children:
+            self._attach_recursive(child)
+
+    @staticmethod
+    def _detach_recursive(widget: Widget) -> None:
+        widget._tree = None
+        for child in widget._children:
+            WidgetTree._detach_recursive(child)
+
+    def _register_subtree(self, root: Widget) -> None:
+        subtree = self._collect_subtree(root)
+        for widget in subtree:
+            widget._lifecycle = Lifecycle.MOUNTED
+            self._id_index[widget.identifier] = (widget, widget.id_provenance)
+        if self.tag_index is not None:
+            for widget in subtree:
+                self.tag_index.types.register_type(widget.type_name)
+            self.tag_index.notify_mounted(root)
+        if self.style_engine is not None:
+            self.style_engine.invalidate_tree()
+
+    def _unregister_subtree(self, root: Widget) -> None:
+        subtree = self._collect_subtree(root)
+        for widget in subtree:
+            widget._lifecycle = Lifecycle.DISPOSING
+        self._post_hooks([(widget, "unmount") for widget in subtree])
+        for widget in subtree:
+            self._id_index.pop(widget.identifier, None)
+        if self.tag_index is not None:
+            self.tag_index.notify_unmounted(root)
+        if self.style_engine is not None:
+            self.style_engine.invalidate_tree()
+
+    def mount_root(self, widget: Widget) -> Widget:
+        return self._mount_at(None, widget, None)
+
+    def mount_overlay_root(
+        self, widget: Widget, options: OverlayOptions | None = None
+    ) -> Widget:
+        return self._mount_at(None, widget, options or OverlayOptions())
+
+    def mount_owned_overlay_root(
+        self,
+        owner: Widget,
+        widget: Widget,
+        options: OverlayOptions | None = None,
+    ) -> Widget:
+        if owner.tree is not self or not owner.mounted:
+            raise WidgetError(
+                f"widget.tree.mount-overlay: owner {owner.identifier!r} is not "
+                "mounted in this tree"
+            )
+        mounted = self._mount_at(None, widget, options or OverlayOptions())
+        self._overlay_owners[mounted.identifier] = owner.identifier
+        return mounted
+
+    def mount(self, parent: Widget, widget: Widget) -> Widget:
+        if parent.tree is not self or not parent.mounted:
+            raise WidgetError(
+                f"widget.tree.mount: parent {parent.identifier!r} is not mounted "
+                "in this tree (AVUI-WID-003)"
+            )
+        return self._mount_at(parent, widget, None)
+
+    def _mount_at(
+        self,
+        parent: Widget | None,
+        widget: Widget,
+        overlay: OverlayOptions | None,
+    ) -> Widget:
+        if self._closed:
+            raise WidgetError("widget.tree.mount: tree is closed")
+        if not isinstance(widget, Widget):
+            raise TypeError("widget.tree.mount requires a Widget")
+        incoming = self._collect_subtree(widget)
+        if (
+            widget.lifecycle is not Lifecycle.UNMOUNTED
+            or widget.tree is not None
+            or widget.parent is not None
+        ):
+            raise WidgetError(
+                f"widget.tree.mount: widget {widget.identifier!r} in lifecycle "
+                f"{widget.lifecycle.value} cannot be mounted (multi-mount "
+                "forbidden, AVUI-WID-003)"
+            )
+        ancestor = parent
+        while ancestor is not None:
+            if ancestor is widget:
+                raise WidgetError(
+                    f"widget.tree.mount: cycle through {widget.identifier!r}"
+                )
+            ancestor = ancestor.parent
+
+        incoming_claims: dict[str, Provenance] = {}
+        for candidate in incoming:
+            if candidate.lifecycle is not Lifecycle.UNMOUNTED or candidate.tree is not None:
+                raise WidgetError(
+                    f"widget.tree.mount: subtree widget {candidate.identifier!r} "
+                    f"in lifecycle {candidate.lifecycle.value} cannot be mounted "
+                    "(multi-mount forbidden, AVUI-WID-003)"
+                )
+            existing = self._id_index.get(candidate.identifier)
+            if existing is not None:
+                raise DuplicateIdError(
+                    candidate.identifier,
+                    existing[1],
+                    candidate.id_provenance,
+                )
+            previous = incoming_claims.get(candidate.identifier)
+            if previous is not None:
+                raise DuplicateIdError(
+                    candidate.identifier, previous, candidate.id_provenance
+                )
+            incoming_claims[candidate.identifier] = candidate.id_provenance
+
+        completed: list[Widget] = []
+        try:
+            for candidate in incoming:
+                was_created = candidate._created
+                candidate._ensure_created()
+                if not was_created and candidate._created:
+                    completed.append(candidate)
+        except Exception as error:
+            for failed_member in incoming:
+                failed_member._lifecycle = Lifecycle.DISPOSED
+            for created in reversed(completed):
+                try:
+                    created.on_dispose()
+                except Exception:
+                    self.diagnose(
+                        "widget.construction: cleanup failed for type "
+                        f"{created.type_name!r} after construction failure"
+                    )
+            source = candidate.source_location or "<code>"
+            raise WidgetError(
+                f"widget.construction: on_create of type {candidate.type_name!r} "
+                f"failed: {error} (source: {source})"
+            ) from error
+
+        self._attach_recursive(widget)
+        if parent is None:
+            self._roots.append(widget)
+            if overlay is not None:
+                self._overlay_roots.add(widget.identifier)
+        else:
+            widget._parent = parent
+            parent._children.append(widget)
+            parent.on_children_changed()
+        self._register_subtree(widget)
+
+        hooks: list[tuple[Widget, str]] = [
+            (candidate, "mount") for candidate in incoming
+        ]
+        hooks.extend(
+            (candidate, "show")
+            for candidate in incoming
+            if self._is_effectively_visible(candidate)
+        )
+        self._post_hooks(hooks)
+
+        if self.pipeline is not None:
+            if parent is None:
+                if overlay is not None:
+                    self.pipeline.mount_overlay_ref(widget.identifier, widget, overlay)
+                else:
+                    self.pipeline.mount_ref(widget.identifier, widget)
+            else:
+                self.pipeline.invalidate_all()
+        self._sync_layout_root()
+        if parent is None:
+            self._sync_router_roots()
+        return widget
+
+    def unmount(self, identifier: str) -> Widget | None:
+        if not isinstance(identifier, str):
+            raise TypeError("widget tree unmount identifier must be a string")
+        claim = self._id_index.get(identifier)
+        if claim is None:
+            return None
+        widget = claim[0]
+
+        dependents = [
+            overlay_id
+            for overlay_id, owner_id in self._overlay_owners.items()
+            if owner_id == identifier
+        ]
+        for overlay_id in dependents:
+            self.unmount(overlay_id)
+
+        focused = self.focused_widget
+        held_focus = focused is not None and focused._within_subtree(widget)
+        self._unregister_subtree(widget)
+
+        if widget._parent is not None:
+            parent = widget._parent
+            parent._children.remove(widget)
+            widget._parent = None
+            parent.on_children_changed()
+            if self.pipeline is not None:
+                self.pipeline.invalidate_all()
+        else:
+            self._roots.remove(widget)
+            if self.pipeline is not None:
+                self.pipeline.unmount(identifier)
+            self._overlay_roots.discard(identifier)
+            self._overlay_owners.pop(identifier, None)
+            self._sync_router_roots()
+        self._detach_recursive(widget)
+        self._sync_layout_root()
+        if held_focus:
+            self.reevaluate_focus("widget-unmounted")
+        return widget
+
+    def reparent(self, widget: Widget, new_parent: Widget | None) -> bool:
+        if widget.tree is not self or not widget.mounted:
+            raise WidgetError(
+                f"widget.tree.reparent: widget {widget.identifier!r} is not "
+                "mounted in this tree (AVUI-WID-003)"
+            )
+        if new_parent is not None and (
+            new_parent.tree is not self or not new_parent.mounted
+        ):
+            raise WidgetError(
+                "widget.tree.reparent: new parent is not mounted in this tree "
+                "(AVUI-WID-003)"
+            )
+        if new_parent is widget or (
+            new_parent is not None and new_parent._within_subtree(widget)
+        ):
+            raise WidgetError(
+                f"widget.tree.reparent: cycle through {widget.identifier!r}"
+            )
+        if widget.parent is new_parent:
+            return False
+
+        before = self._effective_visibility(widget)
+        was_root = widget.parent is None
+        becomes_root = new_parent is None
+        self._overlay_roots.discard(widget.identifier)
+        self._overlay_owners.pop(widget.identifier, None)
+        if self.tag_index is not None:
+            self.tag_index.notify_unmounted(widget)
+
+        old_parent = widget._parent
+        if old_parent is None:
+            self._roots.remove(widget)
+        else:
+            old_parent._children.remove(widget)
+            old_parent.on_children_changed()
+        widget._parent = new_parent
+        if new_parent is None:
+            self._roots.append(widget)
+        else:
+            new_parent._children.append(widget)
+            new_parent.on_children_changed()
+
+        if self.tag_index is not None:
+            self.tag_index.notify_mounted(widget)
+        if self.style_engine is not None:
+            self.style_engine.invalidate_tree()
+        if self.pipeline is not None:
+            if was_root and not becomes_root:
+                self.pipeline.unmount(widget.identifier)
+                self.pipeline.invalidate_all()
+            elif not was_root and becomes_root:
+                self.pipeline.mount_ref(widget.identifier, widget)
+            else:
+                self.pipeline.invalidate_all()
+        self._sync_layout_root()
+        self._sync_router_roots()
+        self._post_visibility_edges(before)
+        return True
+
+    def dispose(self, widget: Widget) -> bool:
+        if not isinstance(widget, Widget):
+            raise TypeError("widget tree dispose requires a Widget")
+        subtree = self._collect_subtree(widget)
+        mounted = next(
+            (candidate for candidate in subtree if candidate.lifecycle is Lifecycle.MOUNTED),
+            None,
+        )
+        if mounted is not None:
+            raise WidgetError(
+                f"widget.tree.dispose: widget {mounted.identifier!r} is mounted; "
+                "unmount first (AVUI-WID-003)"
+            )
+        disposable = [
+            candidate
+            for candidate in reversed(subtree)
+            if candidate.lifecycle is not Lifecycle.DISPOSED
+        ]
+        if not disposable:
+            return False
+        errors: list[BaseException] = []
+        for candidate in disposable:
+            try:
+                if candidate._created:
+                    candidate.on_dispose()
+            except BaseException as error:
+                errors.append(error)
+            scope, candidate._scope = candidate._scope, None
+            if scope is not None:
+                try:
+                    scope.cancel()
+                    scope.teardown()
+                except BaseException as error:
+                    errors.append(error)
+            candidate._lifecycle = Lifecycle.DISPOSED
+        if errors:
+            raise BaseExceptionGroup("widget subtree disposal failed", errors)
+        return True
+
+    def find(self, identifier: str) -> Widget | None:
+        if not isinstance(identifier, str):
+            raise TypeError("widget lookup identifier must be a string")
+        claim = self._id_index.get(identifier)
+        return None if claim is None else claim[0]
+
+    def preorder(self) -> tuple[Widget, ...]:
+        output: list[Widget] = []
+        for root in self._roots:
+            output.extend(self._collect_subtree(root))
+        return tuple(output)
+
+    def note_frame_committed(self) -> None:
+        hooks: list[tuple[Widget, str]] = []
+        for widget in self.preorder():
+            if widget.mounted and not widget._ready_fired:
+                widget._ready_fired = True
+                hooks.append((widget, "ready"))
+        self._post_hooks(hooks)
+
+    def suspend_all(self) -> None:
+        self._post_hooks([(widget, "suspend") for widget in self.preorder()])
+
+    def resume_all(self) -> None:
+        self._post_hooks([(widget, "resume") for widget in self.preorder()])
+
+    def _post_hooks(self, hooks: Sequence[tuple[Widget, str]]) -> None:
+        deliveries: list[tuple[weakref.ReferenceType[Widget], str]] = []
+        for widget, kind in hooks:
+            disposing = widget.lifecycle in {Lifecycle.DISPOSING, Lifecycle.DISPOSED}
+            if (disposing and kind != "unmount") or widget.tree is None:
+                widget._dropped_hooks += 1
+                continue
+            deliveries.append((weakref.ref(widget), kind))
+        if deliveries:
+            self._post_hook_batch(deliveries, 0)
+
+    def _post_hook_batch(
+        self,
+        deliveries: list[tuple[weakref.ReferenceType[Widget], str]],
+        start: int,
+    ) -> None:
+        tree = weakref.ref(self)
+
+        def deliver() -> None:
+            owner = tree()
+            if owner is None or owner._closed:
+                return
+            end = min(start + owner._HOOK_BATCH_SIZE, len(deliveries))
+            if end < len(deliveries):
+                owner._post_hook_batch(deliveries, end)
+            for reference, kind in deliveries[start:end]:
+                widget = reference()
+                if widget is not None:
+                    widget._run_hook(kind)
+
+        result = self.queue.post(Message(Lane.INTERNAL, deliver))
+        if result in {PostResult.ACCEPTED, PostResult.COALESCED}:
+            return
+        for reference, _kind in deliveries[start:]:
+            widget = reference()
+            if widget is not None:
+                widget._dropped_hooks += 1
+
+    @staticmethod
+    def _is_effectively_visible(widget: Widget) -> bool:
+        current: Widget | None = widget
+        while current is not None:
+            if not current.mounted or current.visibility is not Visibility.VISIBLE:
+                return False
+            current = current.parent
+        return True
+
+    def _effective_visibility(
+        self, root: Widget
+    ) -> tuple[tuple[Widget, bool], ...]:
+        return tuple(
+            (widget, self._is_effectively_visible(widget))
+            for widget in self._collect_subtree(root)
+        )
+
+    def _post_visibility_edges(
+        self, before: Sequence[tuple[Widget, bool]]
+    ) -> None:
+        hooks: list[tuple[Widget, str]] = []
+        for widget, was_visible in before:
+            now_visible = self._is_effectively_visible(widget)
+            if now_visible != was_visible:
+                hooks.append((widget, "show" if now_visible else "hide"))
+        self._post_hooks(hooks)
+
+    def focus_state(self, widget: Widget) -> Focus:
+        provider = self._config.focus_state
+        if provider is None:
+            return Focus.UNFOCUSED
+        state = provider(widget)
+        if not isinstance(state, Focus):
+            raise TypeError("widget focus-state provider must return Focus")
+        return state
+
+    def reevaluate_focus(self, reason: str) -> None:
+        if self._config.focus_reevaluate is not None:
+            self._config.focus_reevaluate(reason)
+
+    def mark_invalidated(
+        self, widget: Widget, invalidation: InvalidationClass
+    ) -> None:
+        if widget.tree is not self:
+            return
+        if invalidation is InvalidationClass.SEMANTICS:
+            return
+        if invalidation is InvalidationClass.STYLE:
+            if self.style_engine is not None:
+                self.style_engine.invalidate_state(widget)
+            if self.pipeline is not None:
+                self.pipeline.invalidate(widget.frame_rect)
+            return
+        if invalidation is InvalidationClass.PAINT:
+            if self.pipeline is not None:
+                self.pipeline.invalidate(widget.frame_rect)
+            return
+        if self.pipeline is not None:
+            self.pipeline.invalidate_all()
+
+    def mark_paint_invalidated(self, widget: Widget, rect: Rect) -> None:
+        if widget.tree is self and widget.mounted and self.pipeline is not None:
+            self.pipeline.invalidate(rect)
+
+    def emit_widget_event(
+        self, widget: Widget, type: str, payload: JsonValue
+    ) -> bool:
+        factory = self._config.event_factory
+        if factory is None:
+            return False
+        event = factory(type, deepcopy(payload), widget.address)
+        if not isinstance(event, Event):
+            raise TypeError("widget event factory must return an Event")
+        if self._config.event_sink is not None:
+            self._config.event_sink(event)
+        return True
+
+    def _sync_layout_root(self) -> None:
+        if self.pipeline is None or self._config.layout_engine is None:
+            return
+        base = next(
+            (
+                root
+                for root in self._roots
+                if root.identifier not in self._overlay_roots
+            ),
+            None,
+        )
+        if base is None:
+            self.pipeline.set_layout_root(None, None)
+        else:
+            self.pipeline.set_layout_root(
+                base.layout_node(), self._config.layout_engine
+            )
+
+    def _sync_router_roots(self) -> None:
+        sink = self._config.router_roots_sink
+        if sink is None:
+            return
+        base = [
+            root for root in self._roots if root.identifier not in self._overlay_roots
+        ]
+        overlays = [
+            root for root in self._roots if root.identifier in self._overlay_roots
+        ]
+        sink(tuple(base + overlays))
+
+    def close(self) -> tuple[Widget, ...]:
+        """Detach all roots and external observers without draining the queue."""
+
+        if self._closed:
+            return ()
+        if self._config.router_roots_sink is not None:
+            self._config.router_roots_sink(())
+        detached: list[Widget] = []
+        for root in tuple(self._roots):
+            owned = self.unmount(root.identifier)
+            if owned is not None:
+                detached.append(owned)
+        self._closed = True
+        return tuple(detached)
