@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from avui.core import Availability, Enablement, Lifecycle, Rect, Size, Visibility
+from avui.events.node import PointerPolicy
 from avui.layout import (
     BoxModel,
     CollapsePresentation,
@@ -201,6 +202,8 @@ class Widget(Paintable):
         self._enablement = Enablement.ENABLED
         self._availability = Availability.AVAILABLE
         self._pointer_hovered = False
+        self._pointer_policy = PointerPolicy.AUTO
+        self._clips_children = True
         self._interactions: dict[str, tuple[tuple[str, ...], str]] = {}
 
         self._parent: Widget | None = None
@@ -449,6 +452,38 @@ class Widget(Paintable):
         self._pointer_hovered = hovered
         self._invalidate_style()
         return True
+
+    @property
+    def pointer_hovered(self) -> bool:
+        return self._pointer_hovered
+
+    @property
+    def pointer_policy(self) -> PointerPolicy:
+        return self._pointer_policy
+
+    def set_pointer_policy(self, policy: PointerPolicy) -> bool:
+        if not isinstance(policy, PointerPolicy):
+            raise TypeError("widget pointer policy must be a PointerPolicy")
+        if policy is self._pointer_policy:
+            return False
+        self._pointer_policy = policy
+        return True
+
+    @property
+    def clips_children(self) -> bool:
+        return self._clips_children
+
+    def set_clips_children(self, clips: bool) -> bool:
+        if type(clips) is not bool:
+            raise TypeError("widget child-clipping flag must be a boolean")
+        if clips == self._clips_children:
+            return False
+        self._clips_children = clips
+        return True
+
+    @property
+    def redacts_text_input(self) -> bool:
+        return False
 
     def pseudo_state(self, name: str) -> bool:
         if not isinstance(name, str):

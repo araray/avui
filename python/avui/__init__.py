@@ -12,8 +12,8 @@ tree, data presentation states, and stable-name widget registry are complete;
 the native Label/Text control and Stack/Dock/Overlay/ScrollView widget wrappers
 are complete. The registered-name transform service and native ProgressBar are
 also complete, followed by canonical key identity, the layered Keymap, and the
-semantic CommandRegistry plus central FocusManager; event routing and Button
-are next.
+semantic CommandRegistry, central FocusManager, two-phase EventRouter, and
+concrete WidgetTree integration. Button is next.
 """
 
 __version__ = "0.0.0"

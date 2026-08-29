@@ -173,6 +173,12 @@ focus events, derived focus-within state, nested history scopes, modal trap
 FSM, spatial navigation, view-stack suspension, explicit widget-unmount
 cleanup, and bounded oscillation are complete (AVUI-FOC-001…008; **M4
 ACTIVE**).
+M4k-12c completes the native Python M2d interaction stack with shared
+EventNode hit testing and the two-phase EventRouter. Capture/target/bubble,
+keymap/default/unhandled resolution, emergency keys, command and keyboard/
+pointer activation convergence, pointer capture/hover, modal outside presses,
+privacy-aware journaling, exception/depth containment, and concrete WidgetTree
+service/lifecycle wiring are complete (AVUI-EVT-006…012; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5361,6 +5367,58 @@ M3e-6 implementation decisions:
   WidgetTree and its unmount lifecycle; then implement Button on that shared
   activation path.
 
+### M4k-12c — AVUI/Python event router and concrete WidgetTree interaction wiring (COMPLETE, 1124 CTest / 430 Python tests green; M4 ACTIVE)
+
+- Added the shared `EventNode` structural contract, pointer-policy enum, and
+  root-to-node/preorder/effective-visibility/subtree helpers. Composed-root hit
+  testing walks topmost roots and later children first, rejects zero-area and
+  hidden/unmounted nodes, honors parent clipping, and distinguishes transparent
+  subtrees from children-only targets (AVUI-EVT-010, AVUI-DOM-003).
+- Added the two-phase `EventRouter` with immutable-event/mutable-context
+  controls. Exact/trailing-glob/any handlers run capture root→leaf, target,
+  then bubble leaf→root; handled, default prevention, and propagation stopping
+  remain orthogonal. Handler/default-action exceptions are contained,
+  diagnosed with event identity, and surfaced as correlated direct
+  `widget.error` records while later handlers continue. Nested dispatch is
+  bounded and diagnosed once per cycle (AVUI-EVT-006…008).
+- Key routing consumes the phase-one Keymap effective set, semantic commands,
+  widget-type defaults, Enter/Space activation, repeat suppression, and final
+  `input.key.unhandled` delivery in the normative order. Ctrl+Q/F10/Ctrl+\\
+  emergency commands run before every widget handler and also work without a
+  focused widget. Command contexts inherit target, view/scope, and trace IDs
+  (AVUI-EVT-009/012, AVUI-CMD-001/003).
+- Added composed hit routing, physical hover projection independent of
+  capture, press-owned pointer capture, eligibility cancellation with a
+  synthetic release, exact press/release-target click pairing, focus-before-
+  activation, and modal outside-press reject/dismiss integration. Text/paste
+  handlers retain original input while password-capable targets redact only
+  the journal projection (AVUI-EVT-010…012).
+- Extended the common Widget node surface with pointer policy, clipping,
+  pointer-hover inspection, and privacy capability defaults. `WidgetTreeConfig`
+  now accepts concrete CommandRegistry/FocusManager/EventRouter services after
+  all prior fields, validates service identity, wires focus events and command
+  lifecycles through the router, synchronizes composed roots, derives focus
+  state/focused widget directly, routes widget-origin events, and purges focus,
+  capture, hover, and handler references before unmount. Existing embedding
+  callbacks remain compatible; reparenting now re-evaluates active-scope
+  eligibility.
+- Added seven focused truth tables covering route order/flags/stopping,
+  keymap/default/unhandled/activation/repeat/emergency paths, exception and
+  depth containment, complete hit-test policy, capture/hover/cancellation and
+  click convergence, modal/privacy/direct/unmount behavior, plus real Widget/
+  WidgetTree focus-veto, root-sync, unmount-relocation, command-lifecycle, and
+  widget-event integration.
+- Final verification is warning-clean: native build, all 1124 CTest
+  registrations, and 430/430 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict mypy over all 92 Python package files,
+  generated-schema drift, the Python terminal-API boundary scan, and
+  `git diff --check` are clean.
+- Next: implement native Python Button on this now-complete shared interaction
+  stack, including properties/mnemonics/rendering, command dispatch and async
+  busy correlation, optional modal confirmation, warning timers, lifecycle
+  cleanup, accessibility/inspection, schema-backed registration, and exact
+  keyboard/pointer convergence tests.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5447,8 +5505,9 @@ M3e-6 implementation decisions:
   behavior, expanding the baseline catalog to six types; M4k-12a adds the
   shared EventEmitter, canonical key/chord identity, all-layer Keymap, and
   semantic CommandRegistry; M4k-12b completes the central FocusManager. The
-  next Python slice is two-phase event routing plus concrete WidgetTree
-  service wiring followed by Button; direct VT/Windows remains staged.
+  M4k-12c two-phase EventRouter and concrete WidgetTree service/lifecycle
+  wiring complete the shared interaction substrate. The next Python slice is
+  Button; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5512,9 +5571,9 @@ M3e-6 implementation decisions:
   service and built-ins, native ProgressBar, canonical key identity, layered
   Keymap, semantic CommandRegistry, and the central FocusManager. Continue
   dependency-first with the two-phase EventRouter and concrete WidgetTree
-  service wiring, then build Button on those contracts. Keep direct VT/Windows
-  staged behind AVUI-BCK-014 and do not invent missing-file persistence/control
-  formats.
+  service/lifecycle wiring are also complete. Build Button on those contracts
+  next. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not invent
+  missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

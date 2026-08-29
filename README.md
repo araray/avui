@@ -97,10 +97,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   formatting, presentation-state, accessibility, and scheduler-animation
   behavior, then the shared application EventEmitter, canonical normalized
   key/chord identity, layered Keymap, typed semantic CommandRegistry, and the
-  application-central focus manager with scopes/modal trapping.
+  application-central focus manager with scopes/modal trapping, followed by
+  two-phase event routing, hit testing, pointer capture, activation
+  convergence, and concrete WidgetTree interaction-service wiring.
   Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
   selector, and style-consumer corpora, remain green. Baseline Python controls
-  continue next with two-phase event routing and Button. Python direct
+  continue next with Button. Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files
   10–16.)*

@@ -5,11 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 import weakref
 
+from avui.commands import CommandRegistry
 from avui.core import Focus, Lifecycle, Rect, Visibility
 from avui.data import TransformRegistry
+from avui.events import EventNode, EventRouter
+from avui.focus import FocusManager
 from avui.layout import LayoutEngine
 from avui.render import FramePipeline, OverlayOptions
 from avui.runtime import (
@@ -58,6 +61,9 @@ class WidgetTreeConfig:
     diagnostic_sink: DiagnosticSink | None = None
     scheduler: Scheduler | None = None
     transform_registry: TransformRegistry | None = None
+    command_registry: CommandRegistry | None = None
+    focus_manager: FocusManager | None = None
+    router: EventRouter | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
@@ -69,6 +75,37 @@ class WidgetTreeConfig:
         ):
             raise TypeError(
                 "widget tree transform registry must be a TransformRegistry or None"
+            )
+        if self.command_registry is not None and not isinstance(
+            self.command_registry, CommandRegistry
+        ):
+            raise TypeError(
+                "widget tree command registry must be a CommandRegistry or None"
+            )
+        if self.focus_manager is not None and not isinstance(
+            self.focus_manager, FocusManager
+        ):
+            raise TypeError(
+                "widget tree focus manager must be a FocusManager or None"
+            )
+        if self.router is not None and not isinstance(self.router, EventRouter):
+            raise TypeError("widget tree router must be an EventRouter or None")
+        if (
+            self.router is not None
+            and self.command_registry is not None
+            and self.router.commands is not self.command_registry
+        ):
+            raise ValueError(
+                "widget tree router and command registry must share one service"
+            )
+        if (
+            self.router is not None
+            and self.focus_manager is not None
+            and self.router.focus_manager is not None
+            and self.router.focus_manager is not self.focus_manager
+        ):
+            raise ValueError(
+                "widget tree router and focus manager must share one service"
             )
         if self.tag_index is not None and not isinstance(self.tag_index, TagIndex):
             raise TypeError("widget tree tag index must be a TagIndex or None")
@@ -122,6 +159,37 @@ class WidgetTree:
         self._closed = False
         if config.pipeline is not None and config.style_engine is not None:
             config.pipeline.set_style_engine(config.style_engine)
+        focus_manager = config.focus_manager or (
+            config.router.focus_manager if config.router is not None else None
+        )
+        command_registry = config.command_registry or (
+            config.router.commands if config.router is not None else None
+        )
+        if config.router is not None:
+            if focus_manager is not None:
+                config.router.set_focus_manager(focus_manager)
+            config.router.set_diagnostic_sink(self.diagnose)
+        if focus_manager is not None:
+            focus_manager.set_diagnostic_sink(self.diagnose)
+            if config.router is not None:
+                router = config.router
+
+                def deliver_focus(event: Event, node: object | None) -> bool:
+                    routed = (
+                        router.dispatch_direct(event)
+                        if node is None
+                        else router.dispatch(event, cast(EventNode, node))
+                    )
+                    return not routed.default_prevented
+
+                focus_manager.set_delivery(deliver_focus)
+        if command_registry is not None and config.router is not None:
+            router = config.router
+
+            def dispatch_command_event(event: Event) -> None:
+                router.dispatch_direct(event)
+
+            command_registry.set_event_sink(dispatch_command_event)
 
     @property
     def queue(self) -> RuntimeQueue:
@@ -134,6 +202,26 @@ class WidgetTree:
     @property
     def transform_registry(self) -> TransformRegistry | None:
         return self._config.transform_registry
+
+    @property
+    def command_registry(self) -> CommandRegistry | None:
+        if self._config.command_registry is not None:
+            return self._config.command_registry
+        return self._config.router.commands if self._config.router is not None else None
+
+    @property
+    def focus_manager(self) -> FocusManager | None:
+        if self._config.focus_manager is not None:
+            return self._config.focus_manager
+        return (
+            self._config.router.focus_manager
+            if self._config.router is not None
+            else None
+        )
+
+    @property
+    def router(self) -> EventRouter | None:
+        return self._config.router
 
     @property
     def address_prefix(self) -> str:
@@ -161,6 +249,9 @@ class WidgetTree:
 
     @property
     def focused_widget(self) -> Widget | None:
+        if self.focus_manager is not None:
+            focused = self.focus_manager.focused
+            return focused if isinstance(focused, Widget) else None
         provider = self._config.focused_widget
         return None if provider is None else provider()
 
@@ -391,6 +482,10 @@ class WidgetTree:
 
         focused = self.focused_widget
         held_focus = focused is not None and focused._within_subtree(widget)
+        if self._config.router is not None:
+            self._config.router.notify_unmounted(widget)
+        if self.focus_manager is not None:
+            self.focus_manager.notify_unmounted(widget)
         self._unregister_subtree(widget)
 
         if widget._parent is not None:
@@ -471,6 +566,7 @@ class WidgetTree:
         self._sync_layout_root()
         self._sync_router_roots()
         self._post_visibility_edges(before)
+        self.reevaluate_focus("widget-reparented")
         return True
 
     def dispose(self, widget: Widget) -> bool:
@@ -604,6 +700,8 @@ class WidgetTree:
         self._post_hooks(hooks)
 
     def focus_state(self, widget: Widget) -> Focus:
+        if self.focus_manager is not None:
+            return self.focus_manager.focus_state(widget)
         provider = self._config.focus_state
         if provider is None:
             return Focus.UNFOCUSED
@@ -613,7 +711,9 @@ class WidgetTree:
         return state
 
     def reevaluate_focus(self, reason: str) -> None:
-        if self._config.focus_reevaluate is not None:
+        if self.focus_manager is not None:
+            self.focus_manager.reevaluate(reason)
+        elif self._config.focus_reevaluate is not None:
             self._config.focus_reevaluate(reason)
 
     def mark_invalidated(
@@ -644,13 +744,20 @@ class WidgetTree:
         self, widget: Widget, type: str, payload: JsonValue
     ) -> bool:
         factory = self._config.event_factory
-        if factory is None:
+        router = self._config.router
+        if factory is None and router is None:
             return False
-        event = factory(type, deepcopy(payload), widget.address)
+        if factory is not None:
+            event = factory(type, deepcopy(payload), widget.address)
+        else:
+            assert router is not None
+            event = router.emitter.emit(type, deepcopy(payload), widget.address)
         if not isinstance(event, Event):
             raise TypeError("widget event factory must return an Event")
         if self._config.event_sink is not None:
             self._config.event_sink(event)
+        elif router is not None:
+            router.dispatch(event, widget)
         return True
 
     def _sync_layout_root(self) -> None:
@@ -672,22 +779,25 @@ class WidgetTree:
             )
 
     def _sync_router_roots(self) -> None:
-        sink = self._config.router_roots_sink
-        if sink is None:
-            return
         base = [
             root for root in self._roots if root.identifier not in self._overlay_roots
         ]
         overlays = [
             root for root in self._roots if root.identifier in self._overlay_roots
         ]
-        sink(tuple(base + overlays))
+        roots = tuple(base + overlays)
+        if self._config.router is not None:
+            self._config.router.set_roots(roots)
+        if self._config.router_roots_sink is not None:
+            self._config.router_roots_sink(roots)
 
     def close(self) -> tuple[Widget, ...]:
         """Detach all roots and external observers without draining the queue."""
 
         if self._closed:
             return ()
+        if self._config.router is not None:
+            self._config.router.set_roots(())
         if self._config.router_roots_sink is not None:
             self._config.router_roots_sink(())
         detached: list[Widget] = []

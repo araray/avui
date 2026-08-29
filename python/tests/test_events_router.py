@@ -1,0 +1,428 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from avui.commands import (
+    CommandRegistry,
+    CommandResult,
+    HandlerTier,
+    KeyBinding,
+    KeymapLayer,
+)
+from avui.core import Availability, Enablement, Rect, Visibility
+from avui.events import (
+    EventContext,
+    EventRouter,
+    PointerPolicy,
+    hit_test,
+)
+from avui.focus import FocusManager, ScopeConfig, TrapState
+from avui.input import parse_key_chord
+from avui.runtime import Event, EventEmitter, EventPhase, VirtualClock
+from avui.runtime import RuntimeQueue
+from avui.core import Point
+from avui.widget import Widget, WidgetConfig, WidgetTree, WidgetTreeConfig
+
+
+@dataclass
+class Node:
+    identifier: str
+    type_name: str = "Widget"
+    focusable: bool = False
+    tab_index: int = 0
+    parent: Node | None = field(default=None, repr=False)
+    children: list[Node] = field(default_factory=list, repr=False)
+    mounted: bool = True
+    visibility: Visibility = Visibility.VISIBLE
+    enablement: Enablement = Enablement.ENABLED
+    availability: Availability = Availability.AVAILABLE
+    frame_rect: Rect = Rect()
+    pointer_policy: PointerPolicy = PointerPolicy.AUTO
+    clips_children: bool = True
+    activation_command: str = ""
+    redacts_text_input: bool = False
+    pointer_hovered: bool = False
+
+    @property
+    def address(self) -> str:
+        return f"avui://app/test/view/main/widget/{self.identifier}"
+
+    def add(self, child: Node) -> Node:
+        child.parent = self
+        self.children.append(child)
+        return child
+
+    def set_pointer_hovered(self, hovered: bool) -> bool:
+        changed = self.pointer_hovered != hovered
+        self.pointer_hovered = hovered
+        return changed
+
+
+class Harness:
+    def __init__(self, *, max_depth: int = 16) -> None:
+        self.clock = VirtualClock()
+        self.seq = 0
+
+        def next_seq() -> int:
+            self.seq += 1
+            return self.seq
+
+        self.emitter = EventEmitter(next_seq, self.clock, "runtime")
+        self.commands = CommandRegistry(self.emitter)
+        self.focus = FocusManager(self.emitter)
+        self.router = EventRouter(self.emitter, self.commands, max_depth=max_depth)
+        self.journal: list[Event] = []
+        self.diagnostics: list[str] = []
+        self.commands.set_event_sink(self.journal.append)
+        self.router.set_journal(self.journal.append)
+        self.router.set_diagnostic_sink(self.diagnostics.append)
+        self.router.set_focus_manager(self.focus)
+        self.router.set_view_id_provider(lambda: "main")
+
+        self.root = Node("root", "View", frame_rect=Rect.from_xywh(0, 0, 40, 10))
+        self.panel = self.root.add(
+            Node("panel", "View", frame_rect=Rect.from_xywh(0, 0, 20, 10))
+        )
+        self.editor = self.panel.add(
+            Node(
+                "editor",
+                "TextInput",
+                focusable=True,
+                frame_rect=Rect.from_xywh(2, 2, 10, 3),
+            )
+        )
+        self.router.set_roots((self.root,))
+        self.focus.push_scope(ScopeConfig("main", self.root))
+        self.journal.clear()
+
+    def key(self, chord: str, *, repeat: bool = False) -> Event:
+        return self.emitter.emit(
+            "input.key.pressed",
+            {"key": chord, "text": None, "repeat": repeat},
+        )
+
+    def mouse(self, event_type: str, x: int, y: int) -> Event:
+        return self.emitter.emit(
+            event_type,
+            {
+                "x": x,
+                "y": y,
+                "button": "left",
+                "delta_x": 0,
+                "delta_y": 0,
+                "capture": False,
+            },
+        )
+
+
+def test_capture_target_bubble_stop_and_final_flags() -> None:
+    harness = Harness()
+    order: list[str] = []
+
+    def record(label: str):
+        def handler(context: EventContext) -> None:
+            order.append(f"{label}/{context.phase.value}")
+
+        return handler
+
+    harness.router.add_handler(harness.root, "user.ping", record("root"), capture=True)
+    harness.router.add_handler(
+        harness.panel, "user.ping", record("panel-cap"), capture=True
+    )
+    harness.router.add_handler(harness.panel, "user.ping", record("panel-bub"))
+    harness.router.add_handler(harness.editor, "user.ping", record("editor"))
+    final = harness.router.dispatch(harness.emitter.emit("user.ping"), harness.editor)
+    assert order == [
+        "root/capture",
+        "panel-cap/capture",
+        "editor/target",
+        "panel-bub/bubble",
+    ]
+    assert not final.handled and not final.default_prevented
+
+    harness.router.add_handler(
+        harness.editor,
+        "user.flags",
+        lambda context: (context.mark_handled(), context.prevent_default()),
+    )
+    final = harness.router.dispatch(harness.emitter.emit("user.flags"), harness.editor)
+    assert final.handled and final.default_prevented
+    assert harness.journal[-1] == final
+
+    stopped: list[str] = []
+
+    def stop(context: EventContext) -> None:
+        stopped.append("panel")
+        context.stop_propagation()
+
+    harness.router.add_handler(harness.panel, "user.stop", stop, capture=True)
+    harness.router.add_handler(
+        harness.editor, "user.stop", lambda _context: stopped.append("editor")
+    )
+    harness.router.dispatch(harness.emitter.emit("user.stop"), harness.editor)
+    assert stopped == ["panel"]
+
+
+def test_keymap_default_unhandled_activation_repeat_and_emergency_order() -> None:
+    harness = Harness()
+    assert harness.commands.register_command("view.next", "Next")
+    assert harness.commands.register_command("button.press", "Press")
+    assert harness.commands.register_command("app.quit", "Quit")
+    calls: list[str] = []
+    for command_id in ("view.next", "button.press", "app.quit"):
+        harness.commands.add_handler(
+            command_id,
+            HandlerTier.APPLICATION,
+            "",
+            None,
+            lambda _context, selected=command_id: calls.append(selected)
+            or CommandResult.completed(),
+        )
+    harness.router.keymap.add_binding(
+        KeyBinding(
+            KeymapLayer.APPLICATION,
+            parse_key_chord("Ctrl+N"),
+            command="view.next",
+            provenance="test",
+        )
+    )
+    harness.focus.request_focus(harness.editor, "test")
+    assert harness.router.dispatch_input(harness.key("Ctrl+N")).handled
+    assert calls == ["view.next"]
+
+    def default(context: EventContext) -> bool:
+        if context.event.payload["key"] == "Home":
+            context.mark_handled()
+            return True
+        return False
+
+    harness.router.set_default_key_handler("TextInput", default)
+    assert harness.router.dispatch_input(harness.key("Home")).handled
+    harness.journal.clear()
+    assert not harness.router.dispatch_input(harness.key("F9")).handled
+    assert any(event.type == "input.key.unhandled" for event in harness.journal)
+
+    harness.editor.activation_command = "button.press"
+    assert harness.router.dispatch_input(harness.key("Enter")).handled
+    assert harness.router.dispatch_input(harness.key("Space", repeat=True)).handled
+    assert calls.count("button.press") == 1
+
+    harness.router.add_handler(
+        harness.editor,
+        "*",
+        lambda _context: (_ for _ in ()).throw(RuntimeError("misbehaving")),
+    )
+    assert harness.router.dispatch_input(harness.key("Ctrl+Q")).handled
+    assert calls[-1] == "app.quit"
+    assert not any("misbehaving" in item for item in harness.diagnostics)
+
+
+def test_handler_exception_and_recursive_dispatch_are_contained() -> None:
+    harness = Harness(max_depth=4)
+    second: list[bool] = []
+    harness.router.add_handler(
+        harness.editor,
+        "user.boom",
+        lambda _context: (_ for _ in ()).throw(RuntimeError("kaboom")),
+    )
+    harness.router.add_handler(
+        harness.editor, "user.boom", lambda _context: second.append(True)
+    )
+    harness.router.dispatch(harness.emitter.emit("user.boom"), harness.editor)
+    assert second == [True]
+    assert any(event.type == "widget.error" for event in harness.journal)
+    assert any("kaboom" in item for item in harness.diagnostics)
+
+    def recurse(_context: EventContext) -> None:
+        harness.router.dispatch(harness.emitter.emit("user.spin"), harness.editor)
+
+    harness.router.add_handler(harness.editor, "user.spin", recurse)
+    harness.diagnostics.clear()
+    harness.router.dispatch(harness.emitter.emit("user.spin"), harness.editor)
+    assert harness.router.dispatch_depth == 0
+    assert len(harness.diagnostics) == 1
+    assert "4" in harness.diagnostics[0]
+
+
+def test_hit_testing_respects_order_clipping_visibility_and_pointer_policy() -> None:
+    harness = Harness()
+    result = hit_test((harness.root,), Point(3, 3))
+    assert result.target is harness.editor
+    assert [node.identifier for node in result.chain] == ["root", "panel", "editor"]
+    assert hit_test((harness.root,), Point(15, 8)).target is harness.panel
+
+    harness.editor.frame_rect = Rect.from_xywh(2, 2, 0, 0)
+    assert hit_test((harness.root,), Point(3, 3)).target is harness.panel
+    harness.editor.frame_rect = Rect.from_xywh(2, 2, 10, 3)
+    harness.panel.pointer_policy = PointerPolicy.NONE
+    assert hit_test((harness.root,), Point(3, 3)).target is harness.root
+    harness.panel.pointer_policy = PointerPolicy.CHILDREN_ONLY
+    assert hit_test((harness.root,), Point(3, 3)).target is harness.editor
+    assert hit_test((harness.root,), Point(15, 8)).target is harness.root
+    harness.panel.pointer_policy = PointerPolicy.AUTO
+    harness.panel.visibility = Visibility.HIDDEN
+    assert hit_test((harness.root,), Point(3, 3)).target is harness.root
+
+    overlay = Node("overlay", "Dialog", frame_rect=Rect.from_xywh(0, 0, 5, 5))
+    assert hit_test((harness.root, overlay), Point(3, 3)).target is overlay
+
+
+def test_pointer_capture_hover_cancel_and_click_activation_converge() -> None:
+    harness = Harness()
+    seen: list[str] = []
+    harness.router.add_handler(
+        harness.editor,
+        "input.mouse.*",
+        lambda context: seen.append(context.event.type),
+    )
+    harness.router.dispatch_input(harness.mouse("input.mouse.pressed", 3, 3))
+    assert harness.router.pointer_capture is harness.editor
+    harness.router.dispatch_input(harness.mouse("input.mouse.moved", 35, 9))
+    assert seen == ["input.mouse.pressed", "input.mouse.moved"]
+    assert not harness.editor.pointer_hovered and harness.root.pointer_hovered
+    harness.router.dispatch_input(harness.mouse("input.mouse.released", 35, 9))
+    assert harness.router.pointer_capture is None
+
+    cancelled: list[bool] = []
+    harness.router.add_handler(
+        harness.editor,
+        "input.mouse.released",
+        lambda context: cancelled.append(
+            bool(context.event.payload.get("capture_cancelled", False))
+        ),
+    )
+    harness.editor.visibility = Visibility.VISIBLE
+    harness.router.dispatch_input(harness.mouse("input.mouse.pressed", 3, 3))
+    harness.editor.visibility = Visibility.HIDDEN
+    harness.router.dispatch_input(harness.mouse("input.mouse.moved", 5, 5))
+    assert harness.router.pointer_capture is None and cancelled == [True]
+
+    harness.editor.visibility = Visibility.VISIBLE
+    assert harness.commands.register_command("button.press", "Press")
+    activations: list[str] = []
+    harness.commands.add_handler(
+        "button.press",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda context: activations.append(context.trace_id)
+        or CommandResult.completed(),
+    )
+    harness.editor.activation_command = "button.press"
+    harness.router.dispatch_input(harness.mouse("input.mouse.pressed", 3, 3))
+    harness.router.dispatch_input(harness.mouse("input.mouse.released", 3, 3))
+    assert len(activations) == 1 and harness.focus.focused is harness.editor
+    harness.router.dispatch_input(harness.mouse("input.mouse.pressed", 3, 3))
+    harness.router.dispatch_input(harness.mouse("input.mouse.released", 30, 9))
+    assert len(activations) == 1
+
+
+def test_modal_outside_press_redaction_direct_phase_and_unmount_cleanup() -> None:
+    harness = Harness()
+    dialog = Node("dialog", "Dialog", frame_rect=Rect.from_xywh(10, 2, 10, 5))
+    ok = dialog.add(
+        Node("ok", "Button", focusable=True, frame_rect=Rect.from_xywh(11, 3, 4, 1))
+    )
+    harness.focus.push_scope(ScopeConfig("dialog", dialog, modal=True))
+    assert harness.focus.trap_state is TrapState.TRAPPED
+    final = harness.router.dispatch_input(
+        harness.mouse("input.mouse.pressed", 3, 3)
+    )
+    assert final.handled and harness.focus.focused is ok
+    assert harness.focus.trap_violations == 1
+
+    harness.focus.pop_scope()
+    harness.focus.request_focus(harness.editor, "test")
+    harness.editor.redacts_text_input = True
+    original = harness.emitter.emit("input.text", {"text": "secret"})
+    routed = harness.router.dispatch_input(original)
+    assert routed.payload["text"] == "secret"
+    assert harness.journal[-1].payload["text"] == "[REDACTED]"
+    direct = harness.router.dispatch_direct(harness.emitter.emit("widget.error"))
+    assert direct.phase is EventPhase.DIRECT
+
+    registration = harness.router.add_handler(
+        harness.editor, "user.after", lambda _context: None
+    )
+    harness.router.dispatch_input(harness.mouse("input.mouse.pressed", 3, 3))
+    harness.router.notify_unmounted(harness.panel)
+    assert harness.router.pointer_capture is None
+    assert harness.router.pointer_hover is None
+    assert not harness.router.remove_handler(registration)
+
+
+def test_widget_tree_wires_concrete_focus_router_commands_and_unmount() -> None:
+    clock = VirtualClock()
+    sequence = 0
+
+    def next_seq() -> int:
+        nonlocal sequence
+        sequence += 1
+        return sequence
+
+    emitter = EventEmitter(next_seq, clock, "runtime")
+    commands = CommandRegistry(emitter)
+    focus = FocusManager(emitter)
+    router = EventRouter(emitter, commands)
+    router.set_focus_manager(focus)
+    journal: list[Event] = []
+    router.set_journal(journal.append)
+    diagnostics: list[str] = []
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            RuntimeQueue(),
+            router=router,
+            diagnostic_sink=diagnostics.append,
+        )
+    )
+    root = tree.mount_root(Widget(WidgetConfig("root", type_name="View")))
+    first = tree.mount(
+        root,
+        Widget(WidgetConfig("first", type_name="Button", focusable=True)),
+    )
+    second = tree.mount(
+        root,
+        Widget(WidgetConfig("second", type_name="Button", focusable=True)),
+    )
+    root.arrange(Rect.from_xywh(0, 0, 20, 2))
+    first.arrange(Rect.from_xywh(0, 0, 10, 1))
+    second.arrange(Rect.from_xywh(10, 0, 10, 1))
+    focus.push_scope(ScopeConfig("main", root))
+    assert tree.command_registry is commands
+    assert tree.focus_manager is focus
+    assert tree.focused_widget is first
+    assert first.pseudo_state("focus")
+
+    veto = router.add_handler(
+        second,
+        "focus.request",
+        lambda context: context.prevent_default(),
+    )
+    assert not focus.request_focus(second, "test-veto")
+    assert focus.focused is first
+    assert router.remove_handler(veto)
+
+    registration = router.add_handler(first, "user.after", lambda _context: None)
+    assert tree.unmount("first") is first
+    assert focus.focused is second
+    assert tree.focused_widget is second
+    assert not router.remove_handler(registration)
+
+    assert commands.register_command("app.ping", "Ping")
+    commands.add_handler(
+        "app.ping",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda _context: CommandResult.completed(),
+    )
+    commands.invoke("app.ping")
+    assert [event.type for event in journal[-2:]] == [
+        "command.invoked",
+        "command.completed",
+    ]
+    journal.clear()
+    assert second.emit_event("user.ping", {"source": "widget"})
+    assert journal[-1].type == "user.ping"
+    assert journal[-1].target == second.address
+    assert not diagnostics
