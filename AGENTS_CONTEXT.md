@@ -167,6 +167,12 @@ Keymap, and semantic CommandRegistry. Typed arguments, declarative aliases,
 enablement-only queries, handler precedence, redacted lifecycle records,
 observers, and correlated asynchronous completion/cancellation now match the
 C++ M2d contracts (AVUI-EVT-001/004/005/009; AVUI-CMD-001…004; **M4 ACTIVE**).
+M4k-12b adds the application-central Python FocusManager: the six-term
+eligibility tuple, deterministic traversal/relocation, ordered cancellable
+focus events, derived focus-within state, nested history scopes, modal trap
+FSM, spatial navigation, view-stack suspension, explicit widget-unmount
+cleanup, and bounded oscillation are complete (AVUI-FOC-001…008; **M4
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5311,6 +5317,50 @@ M3e-6 implementation decisions:
   retaining compatibility with existing embedding callbacks, then implement
   Button on the shared command/focus/routing stack.
 
+### M4k-12b — AVUI/Python central focus manager (COMPLETE, 1124 CTest / 423 Python tests green; M4 ACTIVE)
+
+- Added the application-central `FocusManager` and structural `FocusNode`
+  contract. Eligibility evaluates the exact mounted, effective-visibility,
+  enabled, available, active-scope, and widget-policy six-tuple. Traversal
+  orders positive `tab_index` values first and stably preserves declaration
+  order, wraps at scope boundaries, and derives `FOCUSED`/`FOCUS_WITHIN`/
+  `UNFOCUSED` solely from the manager (AVUI-FOC-001…003).
+- Focus changes deliver the normative cancellable `focus.request`, old-target
+  `focus.out`, leaving/entering ancestor `focus.within`, and new-target
+  `focus.in` sequence with exact address/reason payloads. Veto leaves state
+  unchanged. A shared depth bound contains pathological focus feedback and
+  reports one diagnostic with its request chain per delivery cycle
+  (AVUI-FOC-006, AVUI-EVT-008).
+- Eligibility loss relocates by the old document-order anchor: next eligible,
+  previous eligible, declared default, focusable root, then first traversal
+  candidate; exhaustion clears focus and diagnoses. Python's explicit
+  `notify_unmounted()` lifecycle hook clears every scope/root/default/focused
+  strong reference before widget detachment, providing the same no-dangling-
+  focus guarantee as C++ destruction observers (AVUI-FOC-004).
+- Added complete focus-scope history, atomic suspend/restore for view switches,
+  and stale-target/root sanitization. Modal scopes drive UNTRAPPED → TRAPPING
+  → TRAPPED → RESTORING transitions, select declared/first/root initial focus,
+  unwind empty traps, reject and count outside focus requests, restore nested
+  modal history in reverse order, and implement reject/dismiss outside-pointer
+  policy with post-restoration callbacks (AVUI-FOC-005/007).
+- Added opt-in geometric navigation with strict directionality and
+  deterministic primary-distance, perpendicular-distance, then traversal-rank
+  tie-breaking (AVUI-FOC-008).
+- Added seven focused truth tables covering every eligibility term, tab order
+  and wrap, derived state, precise event/within ordering and veto, relocation
+  exhaustion, scope/modal history and outside policies, empty-trap unwind,
+  spatial movement, suspension and unmount sanitization, and recursive
+  oscillation containment.
+- Final verification is warning-clean: native build, all 1124 CTest
+  registrations, and 423/423 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict mypy over all 89 Python package files,
+  generated-schema drift, the Python terminal-API boundary scan, and
+  `git diff --check` are clean.
+- Next: port the two-phase EventRouter over Widget nodes, Keymap,
+  CommandRegistry, and FocusManager; wire those concrete services into
+  WidgetTree and its unmount lifecycle; then implement Button on that shared
+  activation path.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5396,9 +5446,9 @@ M3e-6 implementation decisions:
   built-ins plus native ProgressBar range/format/render/presentation/animation
   behavior, expanding the baseline catalog to six types; M4k-12a adds the
   shared EventEmitter, canonical key/chord identity, all-layer Keymap, and
-  semantic CommandRegistry. The next Python slice is the central focus and
-  two-phase event-routing substrate followed by Button; direct VT/Windows
-  remains staged.
+  semantic CommandRegistry; M4k-12b completes the central FocusManager. The
+  next Python slice is two-phase event routing plus concrete WidgetTree
+  service wiring followed by Button; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5460,10 +5510,11 @@ M3e-6 implementation decisions:
   presentation states, typed registry, native Label, and the core
   Stack/Dock/Overlay/ScrollView widget wrappers, the registered-name transform
   service and built-ins, native ProgressBar, canonical key identity, layered
-  Keymap, and semantic CommandRegistry. Continue dependency-first with the
-  central FocusManager and two-phase EventRouter, then build Button on those
-  contracts. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not
-  invent missing-file persistence/control formats.
+  Keymap, semantic CommandRegistry, and the central FocusManager. Continue
+  dependency-first with the two-phase EventRouter and concrete WidgetTree
+  service wiring, then build Button on those contracts. Keep direct VT/Windows
+  staged behind AVUI-BCK-014 and do not invent missing-file persistence/control
+  formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.
