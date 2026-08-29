@@ -24,6 +24,15 @@ from .display_list import (
     style_from_json,
     style_to_json,
 )
+from .pipeline import (
+    TOO_SMALL_MESSAGE,
+    FrameMetrics,
+    FramePipeline,
+    OverlayOptions,
+    Paintable,
+    PipelineConfig,
+    StageTimings,
+)
 from .style import Attr, Color, ColorKind, Style
 
 __all__ = [
@@ -48,6 +57,13 @@ __all__ = [
     "PainterMode",
     "RunOp",
     "Style",
+    "TOO_SMALL_MESSAGE",
+    "FrameMetrics",
+    "FramePipeline",
+    "OverlayOptions",
+    "Paintable",
+    "PipelineConfig",
+    "StageTimings",
     "apply_transaction",
     "cell_to_json",
     "color_from_json",

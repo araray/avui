@@ -92,6 +92,13 @@ SGR styling, explicit byte/code-point/grapheme/cell position domains, and the
 bounded clip/count-or-strict Painter. Python consumes an exact-pinned UCD and
 passes all 1,187 shared Unicode grapheme-break vectors (AVUI-TXT-001…006,
 AVUI-REN-004; **M4 ACTIVE**).
+M4k-3 completes the native Python ten-stage frame pipeline over the bounded
+Painter and Backend contracts: idle/FPS gating, queued structural boundaries,
+resize epochs, damage, standalone measure/arrange, paint, transparent/modal
+overlay composition, cursor/title arbitration, diff, exactly one commit,
+recoverable retry, immutable metrics, and committed-frame observation. Its
+representative frame stream is byte-identical to the C++ golden
+(AVUI-REN-005/007…014, AVUI-LAY-007; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -4672,6 +4679,52 @@ M3e-6 implementation decisions:
   the Python-first POSIX curses Backend. Keep direct Python VT/Windows staged
   behind AVUI-BCK-014.
 
+### M4k-3 — AVUI/Python ten-stage frame pipeline (COMPLETE, 1080 C++ / 230 Python tests green; M4 ACTIVE)
+
+- Added `render.FramePipeline`, the standalone `Paintable` contract,
+  `PipelineConfig`, modal `OverlayOptions`, immutable per-stage timings, and
+  frame metrics. The pipeline runs invalidation, resolved-style boundary,
+  measure, arrange, bounded paint, overlay composition, cursor/title
+  resolution, diff, exactly one Backend transaction, and metrics publication
+  in the normative order (AVUI-REN-005/007/008).
+- Structural mounts/unmounts queue until the next frame boundary. Base-tree
+  changes promote full damage; overlay removal reuses only its last touched
+  footprint, while modal overlays retain full-viewport damage. Mount order is
+  deterministic z-order, untouched overlay cells remain transparent,
+  explicitly painted blanks are opaque, and composition preserves atomic wide
+  footprints (AVUI-REN-009/010/013).
+- Resize observation rebuilds the damage domain, bumps the geometry epoch,
+  drops the incompatible diff base, and forces one full frame. Optional
+  minimum-size gating suspends node measure/arrange/paint and presents the
+  centered `terminal too small` fallback until a full-frame recovery resize
+  (AVUI-BCK-011, AVUI-LAY-007).
+- Stage 7 selects the highest unobscured in-viewport overlay cursor, otherwise
+  the first unobscured base cursor, and suppresses cursor output when the
+  Backend lacks control or the fallback is active. The highest overlay title
+  wins over the base request; unsupported titles remain a Backend-counted
+  degradation (AVUI-REN-014).
+- Diffing is restricted to the collected DamageSet except after full damage.
+  The committed Canvas and frame observer advance only after successful
+  Backend commit; a recoverable failure restores the exact frame damage for an
+  immediate retry against the last successful diff base. Fatal Backend errors
+  propagate to the runtime owner (AVUI-REN-011/012, AVUI-BCK-013).
+- Tests cover idle zero-work, FPS/deadline boundaries, configuration, strict
+  and counted Painter faults, stage ordering, damage coalescing, differential
+  redraw equivalence, sequence/metrics/observer data, recoverable failure,
+  resize, queued replacement/cancellation, transparency, modal dimming, wide
+  overlays, footprint-limited close, capability-aware cursor/title precedence,
+  and too-small recovery. The two-frame `basic_mount_and_edit` stream is
+  byte-identical to the committed C++ golden.
+- Final verification: 1080/1080 core C++ GoogleTests, all 1124 CTest
+  registrations, and 230/230 Python tests pass. Repository-wide Ruff, strict
+  package mypy, generated-schema drift, warning-as-error Python tests, and
+  `git diff --check` are clean.
+- Next: implement the Python bounded priority runtime queue, timer scheduler,
+  Application lifecycle/ordered cleanup, and single-writer RuntimeSession that
+  acquires `Backend`, commits the first frame before RUNNING, normalizes and
+  coalesces input, drives `FramePipeline`, waits on computed deadlines, and
+  always restores the backend. Then add the Python-first POSIX curses Backend.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4735,8 +4788,9 @@ M3e-6 implementation decisions:
   M4k-1 starts the native Python core with geometry, render artifacts,
   damage/diff, canonical capability data, virtual time, and the deterministic
   transactional headless backend; M4k-2 adds exact-pinned Unicode 15.1 text,
-  sanitization/position domains, and bounded Painter parity. The next Python
-  slice is the frame pipeline/runtime, followed by curses.
+  sanitization/position domains, and bounded Painter parity; M4k-3 completes
+  the deterministic ten-stage frame pipeline. The next Python slice is the
+  runtime queue/application/session, followed by curses.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -4790,9 +4844,9 @@ M3e-6 implementation decisions:
   only what files 00–09 pin down (artifact names, schema IDs, config keys)
   and mark the rest `TODO(spec file 1N)`.
 - Python core porting is active under M4k. Unicode text + Painter are complete;
-  continue dependency-first with the frame pipeline/runtime, then POSIX
-  curses. Keep direct VT/Windows staged until the common Python runtime is
-  stable.
+  the frame pipeline is complete; continue dependency-first with the runtime
+  queue/application/session, then POSIX curses. Keep direct VT/Windows staged
+  until the common Python runtime is stable.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

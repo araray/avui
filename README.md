@@ -74,10 +74,10 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   Windows tiering. Python now also has native geometry, pinned Unicode 15.1
   segmentation/width/sanitization, Cell/Canvas/bounded Painter/DisplayList,
   damage/diff, capability-profile, virtual-clock, and transactional headless-
-  backend foundations with byte-identical C++ golden artifact parsing. The
-  Python frame pipeline, live runtime, and Python-first curses backend remain;
-  several persistence/control surfaces are gated on the undrafted spec files
-  10–16.)*
+  backend foundations plus the deterministic ten-stage frame pipeline, with
+  byte-identical C++ golden artifact and frame-stream parity. The Python live
+  runtime and Python-first curses backend remain; several persistence/control
+  surfaces are gated on the undrafted spec files 10–16.)*
 - **M5 — Staged-1.0**: selection sets and group operations are complete;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,

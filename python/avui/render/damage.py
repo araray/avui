@@ -90,3 +90,9 @@ class DamageSet:
     def reset(self) -> None:
         self._rects.clear()
         self._full = False
+
+    def copy(self) -> DamageSet:
+        copied = DamageSet(self._viewport)
+        copied._rects = self._rects.copy()
+        copied._full = self._full
+        return copied
