@@ -93,7 +93,7 @@ requirement applies to both.
 | AVUI-DAT-011…013 | Command execution, secrets, redaction, sandbox hooks, typed failures | Done | Done | Managed cross-platform execution and closed command configuration are covered. |
 | AVUI-DAT-014 | Process-tree ownership and cancellation | Done | Done | Both realizations use POSIX process groups and native Windows kill-on-close Job Objects, with suspended assignment before execution, bounded output, timeout/cancellation, and descendant termination coverage. |
 | AVUI-DAT-015…035 | Parsers, bounded buffers, command/stream/file/channel/combined providers, models, binding queues | Done | Done | Shared parser corpora and bounded provider/model/binding suites cover the complete current matrix. |
-| AVUI-DAT-036 | Pure transforms and placement of CPU-heavy work | Done | Partial | Bounded registered transforms exist in both; Python still needs a complete managed-worker placement surface for heavy transforms. |
+| AVUI-DAT-036 | Pure transforms and placement of CPU-heavy work | Done | Done | Both registries carry trusted inline/managed-worker placement metadata. Binding engines lazily own bounded non-blocking transform executors, preserve per-binding sample order with one managed chain member in flight, return completions through runtime lane 2, route saturation/transform failures through the declared binding error policy, and expose exact worker counters. |
 | AVUI-DAT-037…040 | Endpoint bindings, merge/update/failure policy, live integration | Done | Done | Typed endpoint resolution, delivery, accounting, and failure presentation are complete. |
 
 ## Declarative configuration and CLI
@@ -160,7 +160,7 @@ requirement applies to both.
 
 ## Current implementation queue
 
-1. Re-audit and implement remaining locally specified CLI/runtime gaps that do not require inventing missing formats.
+1. Implement the locally specified interrupt policy shared by AVUI-RUN-032 and AVUI-AGT-016…017, then continue the ungated agent-profile surface dependency-first.
 2. Add native-platform CI proof where practical, especially the conditional Windows backend/process lanes tracked by AVUI-PORT-001.
 3. Resume snapshots, control protocols, IPC/host, bindings, observability, and the agent profile when their owning specifications exist.
 

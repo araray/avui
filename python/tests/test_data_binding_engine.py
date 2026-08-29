@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
+import threading
+import time
+from typing import Any
+
 import pytest
 
 from avui.data import (
@@ -17,6 +22,9 @@ from avui.data import (
     ProviderManager,
     StaticProvider,
     TransformRegistry,
+    TransformPlacement,
+    TransformResult,
+    UpdateMode,
     WidgetBindingRegistry,
     make_property_adapter,
 )
@@ -128,6 +136,180 @@ def test_synchronize_runs_model_sources_in_stable_graph_order() -> None:
     selected = fixture.engine.lookup("a")
     assert selected is not None
     assert selected.counters.updates == 1
+
+
+def test_managed_transform_runs_off_writer_and_returns_through_lane_two() -> None:
+    fixture = Fixture()
+    writer = threading.get_ident()
+    worker: list[int] = []
+    inline_before: list[int] = []
+    inline_after: list[int] = []
+
+    fixture.transforms.add(
+        "inline-before",
+        lambda value, _args: (
+            inline_before.append(threading.get_ident())
+            or TransformResult.success(value)
+        ),
+    )
+
+    def heavy(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+        worker.append(threading.get_ident())
+        if float(value) < 0:
+            raise RuntimeError("heavy transform rejected value")
+        return TransformResult.success(float(value) * 2)
+
+    fixture.transforms.add(
+        "heavy-double",
+        heavy,
+        placement=TransformPlacement.MANAGED_WORKER,
+    )
+    fixture.transforms.add(
+        "inline-after",
+        lambda value, _args: (
+            inline_after.append(threading.get_ident()) or TransformResult.success(value)
+        ),
+    )
+    source = fixture.object("source", {"value": 0.0})
+    target = fixture.progress("target")
+    binding = fixture.engine.add(
+        BindingDeclaration(
+            "heavy",
+            "model:source.value",
+            "widget:target.value",
+            transform=("inline-before", "heavy-double", "inline-after"),
+        )
+    )
+    assert fixture.engine.transform_executor is not None
+
+    def drain_until(predicate: Callable[[], bool]) -> None:
+        deadline = time.monotonic() + 5
+        while not predicate() and time.monotonic() < deadline:
+            fixture.drain()
+            time.sleep(0.001)
+        fixture.drain()
+        assert predicate()
+
+    source.set_field("value", 21.0)
+    drain_until(lambda: binding.counters.updates == 1)
+    assert target.value == 42.0
+    assert worker and worker[-1] != writer
+    assert inline_before[-1] == writer
+    assert inline_after[-1] == writer
+    assert binding.counters.worker_submitted == 1
+    assert binding.counters.worker_completed == 1
+    assert binding.counters.worker_rejected == 0
+
+    source.set_field("value", -1.0)
+    drain_until(lambda: binding.counters.errors == 1)
+    assert target.value == 42.0
+    assert binding.errors[0].transform_name == "heavy-double"
+    assert "transform.failure" in binding.errors[0].message
+    assert binding.counters.worker_submitted == 2
+    assert binding.counters.worker_completed == 2
+    fixture.engine.close()
+
+
+def test_managed_transform_preserves_every_sample_order() -> None:
+    fixture = Fixture()
+    entered = threading.Event()
+    release = threading.Event()
+    calls: list[int] = []
+
+    def ordered(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+        selected = int(value)
+        calls.append(selected)
+        if selected == 1:
+            entered.set()
+            release.wait(5)
+        return TransformResult.success(selected)
+
+    fixture.transforms.add(
+        "ordered-heavy",
+        ordered,
+        placement=TransformPlacement.MANAGED_WORKER,
+    )
+    source = fixture.object("source", {"value": 0})
+    target = fixture.object("target", {"value": 0})
+    binding = fixture.engine.add(
+        BindingDeclaration(
+            "ordered",
+            "model:source.value",
+            "model:target.value",
+            type="int",
+            transform=("ordered-heavy",),
+            update_mode=UpdateMode.EVERY_SAMPLE,
+        )
+    )
+    try:
+        source.set_field("value", 1)
+        fixture.drain()
+        assert entered.wait(5)
+        source.set_field("value", 2)
+        fixture.drain()
+        source.set_field("value", 3)
+        fixture.drain()
+        assert binding.counters.worker_submitted == 1
+        assert target.value_at("value") == 0
+        release.set()
+
+        deadline = time.monotonic() + 5
+        while binding.counters.updates != 3 and time.monotonic() < deadline:
+            fixture.drain()
+            time.sleep(0.001)
+        fixture.drain()
+        assert binding.counters.updates == 3
+        assert binding.counters.worker_completed == 3
+        assert calls == [1, 2, 3]
+        assert target.value_at("value") == 3
+    finally:
+        release.set()
+        fixture.engine.close()
+
+
+def test_removing_binding_discards_in_flight_worker_completion() -> None:
+    fixture = Fixture()
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocked(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+        entered.set()
+        release.wait(5)
+        return TransformResult.success(value)
+
+    fixture.transforms.add(
+        "blocked-heavy",
+        blocked,
+        placement=TransformPlacement.MANAGED_WORKER,
+    )
+    source = fixture.object("source", {"value": 0})
+    target = fixture.object("target", {"value": 0})
+    fixture.engine.add(
+        BindingDeclaration(
+            "blocked",
+            "model:source.value",
+            "model:target.value",
+            type="int",
+            transform=("blocked-heavy",),
+        )
+    )
+    try:
+        source.set_field("value", 9)
+        fixture.drain()
+        assert entered.wait(5)
+        assert fixture.engine.remove("blocked")
+        release.set()
+        executor = fixture.engine.transform_executor
+        assert executor is not None
+        deadline = time.monotonic() + 5
+        while executor.active and time.monotonic() < deadline:
+            time.sleep(0.001)
+        fixture.drain()
+        assert executor.active == 0
+        assert target.value_at("value") == 0
+    finally:
+        release.set()
+        fixture.engine.close()
 
 
 def test_cross_binding_cycle_rejects_candidate_with_dependency_path() -> None:

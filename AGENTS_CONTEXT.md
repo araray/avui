@@ -483,7 +483,10 @@ M4k-68 completes Python Windows Job Object command execution. M4k-69 completes
 AVUI-RUN-006 in both realizations with reusable backend reacquisition,
 commit-or-clear managed suspension, queue/timer gating, sync/async external
 activity, capability/size rediscovery, widget/focus/theme restoration, forced
-full repair, and the declarative `app.suspend` / Ctrl+Z path (**M4 ACTIVE**).
+full repair, and the declarative `app.suspend` / Ctrl+Z path. M4k-70 closes
+AVUI-DAT-036 in both realizations with trusted transform placement, lazy
+bounded managed workers, ordered lane-2 completion, error-policy routing, and
+exact worker accounting (**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7984,6 +7987,48 @@ M3e-6 implementation decisions:
   next dependency-complete gap without inventing formats owned by missing
   specification files.
 
+### M4k-70 — cross-runtime managed transform placement (COMPLETE AVUI-DAT-036, 1148 CTest / 1197 Python tests green with 5 native-Windows skips; M4 ACTIVE)
+
+- Corrected a progress-matrix overstatement found by auditing the exact
+  AVUI-DAT-036 clause: both binding engines previously evaluated every
+  transform on the UI-writer context. Existing parse-node/evaluation/regex
+  budgets and unrelated worker pools did not prove that CPU-heavy transforms
+  were movable.
+- `TransformRegistry` now records a trusted `Inline`/`ManagedWorker` placement
+  for each registered transform in C++ and Python. Declarative bindings still
+  name only closed registered transforms or bounded expressions, so a document
+  cannot weaken placement selected by trusted registration code. Built-ins and
+  restricted expressions remain inline because their existing invocation
+  budgets bound them.
+- A binding runs inline registrations on the writer and pauses its chain only
+  when it reaches a managed-worker registration. Each binding permits exactly
+  one managed call in flight, leaving subsequent samples in its already-
+  bounded `BindingQueue` so `every-sample` order and configured coalescing/drop
+  policy remain exact. A successful lane-2 completion resumes at the following
+  chain member, including another managed member when declared. Type checking,
+  target
+  validation, model/widget assignment, presentation changes, and failure
+  policy execution remain on the writer context.
+- C++ lazily owns the existing bounded `ThreadExecutor` from the first heavy
+  binding and supports an injected executor for embeddings. Python adds the
+  public bounded, non-blocking `TransformExecutor` with submitted/rejected/
+  completed/exception counters and the same lazy/injected engine ownership.
+  Saturation never blocks or grows a queue: it becomes a
+  `transform.worker_busy` binding failure with exact transform name/index.
+  Binding counters separately expose submitted/rejected/completed work;
+  detach/generation guards discard stale completions safely.
+- Coverage proves off-writer execution, lane-2 assignment, worker-side failure
+  routing, keep-last-good behavior, saturation, executor lifecycle/failure
+  containment, stale-completion discard, and ordered three-sample delivery
+  while the first transform is blocked. Final gates are green: warning-clean
+  C++ build; all 1148 CTest
+  registrations; 1197 Python tests with only the existing 3 ConPTY and 2 Job
+  Object native-Windows skips; repository Ruff; strict mypy over 152 package
+  files; generated-schema and bytecode checks; unfinished-code and clean diff
+  checks. Next: implement the locally specified AVUI-RUN-032 /
+  AVUI-AGT-016…017 interrupt policy, then continue the ungated agent-profile
+  surface dependency-first.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -8323,8 +8368,12 @@ M3e-6 implementation decisions:
   AVUI-DAT-014; M4k-69 completes AVUI-RUN-006 with reusable backend
   reacquisition, sync/async managed activities, bounded queue/timer gating,
   focus/widget/theme restoration, and forced full repair. AVUI-BCK-009/014 and
-  AVUI-RUN-006 implementation are complete. Re-audit the remaining ungated
-  M4/M5 surface; do not invent missing-file persistence/control formats.
+  AVUI-RUN-006 implementation are complete. M4k-70 closes AVUI-DAT-036 with
+  trusted inline/managed-worker registration, lazy bounded execution,
+  per-binding ordered lane-2 completion, and error-policy/counter integration.
+  Implement AVUI-RUN-032 / AVUI-AGT-016…017 next, then continue the remaining
+  ungated agent-profile surface; do not invent missing-file persistence/control
+  formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

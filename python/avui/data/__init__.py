@@ -241,10 +241,12 @@ from .transforms import (
     MAX_TRANSFORM_PATH_SEGMENTS,
     TransformError,
     TransformFn,
+    TransformPlacement,
     TransformRegistry,
     TransformResult,
     json_display,
 )
+from .transform_executor import TransformExecutor, TransformExecutorCounters
 from .transform_expression import (
     TRANSFORM_FUNCTIONS,
     TransformCompileError,
@@ -452,6 +454,9 @@ __all__ = [
     "TransformCompileError",
     "TransformExpression",
     "TransformFn",
+    "TransformExecutor",
+    "TransformExecutorCounters",
+    "TransformPlacement",
     "TransformGrammarLimits",
     "TransformRegistry",
     "TransformResult",

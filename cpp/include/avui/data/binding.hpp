@@ -50,6 +50,7 @@
 #include <avui/data/sample.hpp>
 #include <avui/data/transforms.hpp>
 #include <avui/runtime/event.hpp>
+#include <avui/runtime/executor.hpp>
 #include <avui/runtime/scheduler.hpp>
 #include <avui/widget/property.hpp>
 
@@ -288,6 +289,9 @@ struct BindingServices {
     Queue* queue = nullptr;
     Scheduler* scheduler = nullptr;
     Clock* clock = nullptr;
+    // Required by trusted transforms registered for managed-worker
+    // placement. BindingEngine creates this executor lazily.
+    ThreadExecutor* transform_executor = nullptr;
     // Diagnostics sink for BindingErrorRecords (inspector seam, §7.6.4).
     std::function<void(const BindingErrorRecord&)> error_sink;
     // The application error boundary for fail-application (file 14 seam).
@@ -300,13 +304,29 @@ struct BindingServices {
 // restricted-grammar expression, §7.6.3).
 struct CompiledTransform {
     std::string spelling; // registry name or expression text
-    const TransformFn* fn = nullptr;    // registered
-    TransformExpression expression;     // grammar
-    bool is_expression = false;
+    TransformFn fn; // registered function copied out of the registry
+    std::shared_ptr<const TransformExpression> expression; // grammar
+    TransformPlacement placement = TransformPlacement::Inline;
 
     TransformResult apply(const nlohmann::json& input) const {
-        return is_expression ? expression.eval(input)
-                             : (*fn)(input, nlohmann::json::object());
+        try {
+            TransformResult result =
+                expression != nullptr
+                    ? expression->eval(input)
+                    : fn(input, nlohmann::json::object());
+            if (!result.ok && result.error.empty()) {
+                return TransformResult::failure(
+                    "transform.failure: '" + spelling +
+                    "' returned no diagnostic");
+            }
+            return result;
+        } catch (const std::exception& error) {
+            return TransformResult::failure("transform.failure: '" + spelling +
+                                            "' raised: " + error.what());
+        } catch (...) {
+            return TransformResult::failure("transform.failure: '" + spelling +
+                                            "' raised an unknown exception");
+        }
     }
 };
 
@@ -363,6 +383,9 @@ class Binding {
         std::uint64_t null_skips = 0;   // on_null: skip
         std::uint64_t error_samples = 0; // non-good envelopes (Table 7.20)
         std::uint64_t consecutive_failures = 0;
+        std::uint64_t worker_submitted = 0;
+        std::uint64_t worker_rejected = 0;
+        std::uint64_t worker_completed = 0;
     };
     const Counters& counters() const { return counters_; }
     const BindingQueue::Counters& queue_counters() const;
@@ -393,7 +416,25 @@ class Binding {
     // --- delivery ---
     void post_pump();
     void pump();
-    void deliver(const Sample& sample);
+    // Returns true when the sample continues asynchronously on the managed
+    // transform executor; the pump then preserves per-binding order by
+    // waiting for that completion before popping another sample.
+    bool deliver(const Sample& sample);
+    struct TransformOutcome {
+        bool ok = false;
+        nlohmann::json value;
+        std::string error;
+        std::string received_type;
+        std::optional<std::string> transform_name;
+        std::optional<std::size_t> transform_index;
+        std::uint64_t sequence = 0;
+    };
+    bool continue_transforms(nlohmann::json value, std::uint64_t sequence,
+                             std::size_t next_index);
+    bool submit_transform(nlohmann::json value, std::uint64_t sequence,
+                          std::size_t index);
+    void finish_worker_transform(TransformOutcome outcome);
+    void finish_delivery(nlohmann::json value, std::uint64_t sequence);
     void assign(nlohmann::json value, std::optional<std::uint64_t> seq);
     void apply_failure(std::string message, std::string received_type,
                        std::optional<std::uint64_t> seq,
@@ -416,6 +457,7 @@ class Binding {
 
     BindingQueue queue_;
     bool pump_posted_ = false;
+    bool worker_in_flight_ = false;
     bool applying_ = false; // echo guard (two-way / to-source flows)
     bool enabled_ = true;
 
@@ -445,7 +487,8 @@ class BindingEngine {
   public:
     BindingEngine(Application& app, BindingContext context,
                   std::shared_ptr<const TransformRegistry> transforms =
-                      TransformRegistry::with_builtins());
+                      TransformRegistry::with_builtins(),
+                  std::shared_ptr<ThreadExecutor> transform_executor = nullptr);
     ~BindingEngine(); // detach all + tear down binding scopes
 
     BindingEngine(const BindingEngine&) = delete;
@@ -490,6 +533,8 @@ class BindingEngine {
     Application& app_;
     BindingContext context_;
     std::shared_ptr<const TransformRegistry> transforms_;
+    std::shared_ptr<ThreadExecutor> transform_executor_;
+    bool owns_transform_executor_ = false;
     std::map<std::string, std::unique_ptr<Binding>> bindings_; // sorted
     std::vector<std::pair<std::string, Scope*>> scopes_; // per-binding scopes
     std::function<void(const BindingErrorRecord&)> error_sink_;

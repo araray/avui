@@ -8,7 +8,12 @@ from typing import Any
 
 import pytest
 
-from avui.data import TransformError, TransformRegistry, TransformResult
+from avui.data import (
+    TransformError,
+    TransformPlacement,
+    TransformRegistry,
+    TransformResult,
+)
 
 
 def test_registry_lookup_application_conflicts_and_total_failures() -> None:
@@ -16,6 +21,8 @@ def test_registry_lookup_application_conflicts_and_total_failures() -> None:
     assert registry.contains("clamp")
     assert registry.lookup("round") is not None
     assert registry.lookup("missing") is None
+    assert registry.placement("clamp") is TransformPlacement.INLINE
+    assert registry.placement("missing") is None
     unknown = registry.apply("missing", 1)
     assert not unknown.ok and "transform.unknown" in unknown.error
     with pytest.raises(TransformError, match="duplicate"):
@@ -35,12 +42,23 @@ def test_registry_lookup_application_conflicts_and_total_failures() -> None:
     )
     failed = registry.apply("raises", None)
     assert not failed.ok and "transform.failure" in failed.error
-    registry.add(
-        "non-json", lambda _value, _args: TransformResult.success(object())
-    )
+    registry.add("non-json", lambda _value, _args: TransformResult.success(object()))
     assert not registry.apply("non-json", None).ok
     assert not registry.apply("double_it", math.nan).ok
     assert registry.names == tuple(sorted(registry.names))
+
+    registry.add(
+        "heavy",
+        lambda value, _args: TransformResult.success(value),
+        placement=TransformPlacement.MANAGED_WORKER,
+    )
+    assert registry.placement("heavy") is TransformPlacement.MANAGED_WORKER
+    with pytest.raises(TypeError, match="placement"):
+        registry.add(
+            "bad-placement",
+            lambda value, _args: TransformResult.success(value),
+            placement="worker",  # type: ignore[arg-type]
+        )
 
 
 def test_builtin_numeric_format_path_projection_and_boolean_coverage() -> None:
@@ -55,7 +73,10 @@ def test_builtin_numeric_format_path_projection_and_boolean_coverage() -> None:
     assert registry.apply("percent", 25, {"total": 200}).value == "13%"
     assert registry.apply("format_bytes", 2048).value == "2.0 KiB"
     assert registry.apply("format_time", 3_661_000).value == "01:01:01"
-    assert registry.apply("path", {"a": {"rows": [4, 7]}}, {"path": "a.rows[1]"}).value == 7
+    assert (
+        registry.apply("path", {"a": {"rows": [4, 7]}}, {"path": "a.rows[1]"}).value
+        == 7
+    )
     assert registry.apply("path", {}, {"path": "missing"}).value is None
     assert registry.apply("coalesce", None, {"default": "n/a"}).value == "n/a"
     assert registry.apply("coalesce", "x").value == "x"
@@ -70,18 +91,14 @@ def test_builtin_numeric_format_path_projection_and_boolean_coverage() -> None:
 
 def test_map_and_filter_compose_only_registered_names() -> None:
     registry = TransformRegistry.with_builtins()
-    mapped = registry.apply(
-        "map", ["1", "2", "3"], {"transform": "to_number"}
-    )
+    mapped = registry.apply("map", ["1", "2", "3"], {"transform": "to_number"})
     assert mapped.ok and mapped.value == [1.0, 2.0, 3.0]
 
     def is_even(value: Any, _args: Mapping[str, Any]) -> TransformResult:
         return TransformResult.success(type(value) is int and value % 2 == 0)
 
     registry.add("is_even", is_even)
-    filtered = registry.apply(
-        "filter", [1, 2, 3, 4], {"predicate": "is_even"}
-    )
+    filtered = registry.apply("filter", [1, 2, 3, 4], {"predicate": "is_even"})
     assert filtered.ok and filtered.value == [2, 4]
     assert not registry.apply("map", [1], {"transform": "eval"}).ok
     assert not registry.apply("map", 5, {"transform": "to_number"}).ok
@@ -106,7 +123,5 @@ def test_transform_inputs_outputs_and_arguments_are_defensively_bounded() -> Non
     assert original == ["outside"]
     assert not registry.apply("mutate", [], {1: "bad"}).ok  # type: ignore[dict-item]
     too_deep = ".".join("a" for _ in range(129))
-    bounded = TransformRegistry.with_builtins().apply(
-        "path", {}, {"path": too_deep}
-    )
+    bounded = TransformRegistry.with_builtins().apply("path", {}, {"path": too_deep})
     assert not bounded.ok and "segment ceiling" in bounded.error

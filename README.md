@@ -212,13 +212,14 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   and explicit rejection of the draft's unbounded sequence-window spelling.
   The remaining Table 7.16 binding-queue stage is native too: fixed-depth
   latest/every-N/window delivery, coalesce/drop/pause overflow, immutable
-  envelope aggregation, and exact overload counters complete the backpressure
-  substrate ahead of live bindings. Full endpoint/failure-policy integration
-  is the next dependency-complete data slice; the broader cross-platform
-  system-counter shape remains unpinned by the draft specification.
-  Python direct
-  VT/Windows is staged;
-  several persistence/control surfaces are gated on the undrafted spec files
+  envelope aggregation, and exact overload counters feed the complete live
+  endpoint, transform, validation, assignment, failure-policy, and freshness
+  path. Trusted CPU-heavy transforms can be placed on lazy bounded managed
+  workers in both runtimes; chains remain ordered per binding and complete
+  through runtime lane 2 with saturation routed to the binding error policy.
+  The complete POSIX and Windows VT/legacy/hosted-ConPTY backend mechanism set
+  is implemented in both runtimes; native-platform CI proof remains ongoing.
+  Several persistence/control surfaces are gated on the undrafted spec files
   10–16.)*
 - **M5 — Staged-1.0**: C++ selection sets and group operations are complete;
   native Python now has the Application-scoped named live/frozen selection

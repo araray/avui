@@ -51,7 +51,8 @@ from .models import (
     json_type_name,
 )
 from .sample import Sample, SampleQuality
-from .transforms import TransformRegistry
+from .transform_executor import TransformExecutor
+from .transforms import TransformPlacement, TransformRegistry
 
 
 MAX_BINDING_ERRORS = 32
@@ -73,6 +74,7 @@ class BindingServices:
     clock: Clock
     scope: Scope | None = None
     scheduler: Scheduler | None = None
+    transform_executor: TransformExecutor | None = None
     error_sink: BindingErrorSink | None = None
     error_boundary: BindingErrorSink | None = None
 
@@ -91,6 +93,13 @@ class BindingServices:
                 raise BindingError("binding services scope is already torn down")
         if self.scheduler is not None and not isinstance(self.scheduler, Scheduler):
             raise TypeError("binding services scheduler must be a Scheduler or None")
+        if self.transform_executor is not None and not isinstance(
+            self.transform_executor, TransformExecutor
+        ):
+            raise TypeError(
+                "binding services transform executor must be a TransformExecutor "
+                "or None"
+            )
         for name in ("error_sink", "error_boundary"):
             callback = getattr(self, name)
             if callback is not None and not callable(callback):
@@ -104,6 +113,20 @@ class BindingCounters:
     null_skips: int = 0
     error_samples: int = 0
     consecutive_failures: int = 0
+    worker_submitted: int = 0
+    worker_rejected: int = 0
+    worker_completed: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class _TransformOutcome:
+    ok: bool
+    value: JsonValue
+    sequence: int
+    error: str = ""
+    received_type: str = ""
+    transform_name: str | None = None
+    transform_index: int | None = None
 
 
 def _path_value(value: JsonValue, path: tuple[str | int, ...]) -> JsonValue:
@@ -170,6 +193,15 @@ class Binding:
         self._context = context
         self._services = services
         self._resolved = resolved
+        self._requires_worker = any(
+            transform.placement is TransformPlacement.MANAGED_WORKER
+            for transform in resolved.chain
+        )
+        if self._requires_worker and services.transform_executor is None:
+            raise BindingError(
+                f"binding {declaration.id!r}: managed-worker transform requires "
+                "a bounded transform executor"
+            )
         self._address = ""
         self._queue = BindingQueue(
             BindingQueueConfig(
@@ -183,6 +215,7 @@ class Binding:
         self._enabled = True
         self._applying = False
         self._pump_posted = False
+        self._worker_in_flight = False
         self._generation = 0
         self._sample_subscription = 0
         self._state_subscription = 0
@@ -570,13 +603,16 @@ class Binding:
             self._pump_posted = False
 
     def _pump(self) -> None:
+        if self._worker_in_flight:
+            return
         while self._enabled:
             sample = self._queue.pop()
             if sample is None:
                 return
-            self._deliver(sample)
+            if self._deliver(sample):
+                return
 
-    def _deliver(self, sample: Sample) -> None:
+    def _deliver(self, sample: Sample) -> bool:
         value = sample.value
         if (
             self._resolved.source.kind is BindingRefKind.PROVIDER
@@ -586,33 +622,142 @@ class Binding:
         if value is None:
             if self._declaration.on_null is NullPolicy.SKIP:
                 self._bump("null_skips")
-                return
+                return False
             if self._declaration.on_null is NullPolicy.FALLBACK:
                 value = cast(JsonValue, deepcopy(self._declaration.fallback))
             else:
                 self._apply_failure(
                     "null or missing source value", "null", sample.sequence
                 )
-                return
-        for index, transform in enumerate(self._resolved.chain):
+                return False
+        return self._continue_transforms(value, sample.sequence, 0)
+
+    def _continue_transforms(
+        self, value: JsonValue, sequence: int, next_index: int
+    ) -> bool:
+        """Run inline members and pause only at a managed chain member."""
+
+        for index in range(next_index, len(self._resolved.chain)):
+            transform = self._resolved.chain[index]
+            if transform.placement is TransformPlacement.MANAGED_WORKER:
+                return self._submit_transform(value, sequence, index)
             transformed = transform.apply(value)
             if not transformed.ok:
                 self._apply_failure(
                     transformed.error,
                     json_type_name(value),
-                    sample.sequence,
+                    sequence,
                     transform.spelling,
                     index,
                 )
-                return
+                return False
             value = cast(JsonValue, transformed.value)
+        self._finish_delivery(value, sequence)
+        return False
+
+    def _submit_transform(self, value: JsonValue, sequence: int, index: int) -> bool:
+        executor = self._services.transform_executor
+        transform = self._resolved.chain[index]
+        if executor is None:
+            self._bump("worker_rejected")
+            self._apply_failure(
+                "transform.worker_unavailable: managed transform executor is "
+                "unavailable",
+                json_type_name(value),
+                sequence,
+                transform.spelling,
+                index,
+            )
+            return False
+        queue = self._services.queue
+        owner = weakref.ref(self)
+        generation = self._generation
+        input_type = json_type_name(value)
+
+        def run() -> None:
+            try:
+                transformed = transform.apply(value)
+                outcome = _TransformOutcome(
+                    transformed.ok,
+                    cast(JsonValue, transformed.value) if transformed.ok else None,
+                    sequence,
+                    "" if transformed.ok else transformed.error,
+                    json_type_name(value),
+                    transform.spelling,
+                    index,
+                )
+            except BaseException as error:
+                outcome = _TransformOutcome(
+                    False,
+                    None,
+                    sequence,
+                    "transform.failure: managed transform raised "
+                    f"{type(error).__name__}: {error}",
+                    json_type_name(value),
+                    transform.spelling,
+                    index,
+                )
+
+            def finish() -> None:
+                binding = owner()
+                if (
+                    binding is not None
+                    and binding._enabled
+                    and binding._generation == generation
+                ):
+                    binding._finish_worker_transform(outcome)
+
+            queue.post(Message(Lane.PROVIDER, finish))
+
+        if not executor.submit(run):
+            self._bump("worker_rejected")
+            self._apply_failure(
+                "transform.worker_busy: managed transform executor rejected "
+                "the binding update",
+                input_type,
+                sequence,
+                transform.spelling,
+                index,
+            )
+            return False
+        self._worker_in_flight = True
+        self._bump("worker_submitted")
+        return True
+
+    def _finish_worker_transform(self, outcome: _TransformOutcome) -> None:
+        self._worker_in_flight = False
+        self._bump("worker_completed")
+        continued_async = False
+        if outcome.ok:
+            next_index = (
+                len(self._resolved.chain)
+                if outcome.transform_index is None
+                else outcome.transform_index + 1
+            )
+            continued_async = self._continue_transforms(
+                outcome.value,
+                outcome.sequence,
+                next_index,
+            )
+        else:
+            self._apply_failure(
+                outcome.error,
+                outcome.received_type,
+                outcome.sequence,
+                outcome.transform_name,
+                outcome.transform_index,
+            )
+        if self._enabled and not continued_async:
+            self._pump()
+
+    def _finish_delivery(self, value: JsonValue, sequence: int) -> None:
         if not json_type_matches(value, self._resolved.effective_type):
             received = json_type_name(value)
             self._apply_failure(
                 f"type mismatch (expected {self._resolved.effective_type!r}, "
                 f"got {received})",
                 received,
-                sample.sequence,
+                sequence,
             )
             return
         validation_error = self._validation_error(value)
@@ -620,10 +765,10 @@ class Binding:
             self._apply_failure(
                 f"target-side validation failed: {validation_error}",
                 json_type_name(value),
-                sample.sequence,
+                sequence,
             )
             return
-        self._assign(value, sample.sequence)
+        self._assign(value, sequence)
 
     def _validation_error(self, value: JsonValue) -> str:
         rules = self._declaration.validate

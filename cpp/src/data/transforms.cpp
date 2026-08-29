@@ -14,7 +14,8 @@ namespace avui::data {
 // --- TransformRegistry ---
 
 void TransformRegistry::add(std::string name, TransformFn fn,
-                            std::string description, bool overwrite) {
+                            std::string description, bool overwrite,
+                            TransformPlacement placement) {
     if (name.empty() || fn == nullptr) {
         throw TransformError("transform registry: name and fn are required");
     }
@@ -22,12 +23,22 @@ void TransformRegistry::add(std::string name, TransformFn fn,
         throw TransformError("transform registry: duplicate transform '" +
                              name + "'");
     }
-    transforms_[std::move(name)] = Entry{std::move(fn), std::move(description)};
+    transforms_[std::move(name)] =
+        Entry{std::move(fn), std::move(description), placement};
 }
 
 const TransformFn* TransformRegistry::lookup(std::string_view name) const {
     const auto it = transforms_.find(std::string(name));
     return it != transforms_.end() ? &it->second.fn : nullptr;
+}
+
+std::optional<TransformPlacement>
+TransformRegistry::placement(std::string_view name) const {
+    const auto it = transforms_.find(std::string(name));
+    if (it == transforms_.end()) {
+        return std::nullopt;
+    }
+    return it->second.placement;
 }
 
 TransformResult TransformRegistry::apply(std::string_view name,
@@ -39,7 +50,23 @@ TransformResult TransformRegistry::apply(std::string_view name,
                                         "transform named '" +
                                         std::string(name) + "'");
     }
-    return (*fn)(input, args);
+    try {
+        TransformResult result = (*fn)(input, args);
+        if (!result.ok && result.error.empty()) {
+            return TransformResult::failure(
+                "transform.failure: '" + std::string(name) +
+                "' returned no diagnostic");
+        }
+        return result;
+    } catch (const std::exception& error) {
+        return TransformResult::failure("transform.failure: '" +
+                                        std::string(name) + "' raised: " +
+                                        error.what());
+    } catch (...) {
+        return TransformResult::failure(
+            "transform.failure: '" + std::string(name) +
+            "' raised an unknown exception");
+    }
 }
 
 std::vector<std::string> TransformRegistry::names() const {

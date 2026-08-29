@@ -75,6 +75,15 @@ struct TransformResult {
 using TransformFn = std::function<TransformResult(const nlohmann::json& input,
                                                   const nlohmann::json& args)>;
 
+// Trusted registrations declare whether they are cheap enough for the
+// single-writer context or must be moved to the binding engine's bounded
+// managed worker pool (AVUI-DAT-036). Declarative documents still name only
+// the transform; they cannot weaken this trusted placement decision.
+enum class TransformPlacement : std::uint8_t {
+    Inline,
+    ManagedWorker,
+};
+
 // The typed transform registry (file 13 registry pattern; §7.6.3 source 1).
 // Non-copyable and shared_ptr-managed: the higher-order built-ins
 // (map/filter) resolve their nested transform names through a weak
@@ -87,8 +96,11 @@ class TransformRegistry : public std::enable_shared_from_this<TransformRegistry>
 
     // Throws TransformError on a duplicate name unless `overwrite`.
     void add(std::string name, TransformFn fn, std::string description = "",
-             bool overwrite = false);
+             bool overwrite = false,
+             TransformPlacement placement = TransformPlacement::Inline);
     const TransformFn* lookup(std::string_view name) const;
+    std::optional<TransformPlacement>
+    placement(std::string_view name) const;
     bool contains(std::string_view name) const { return lookup(name) != nullptr; }
     // Unknown names yield an error value, never a throw (total function).
     TransformResult apply(std::string_view name, const nlohmann::json& input,
@@ -105,6 +117,7 @@ class TransformRegistry : public std::enable_shared_from_this<TransformRegistry>
     struct Entry {
         TransformFn fn;
         std::string description;
+        TransformPlacement placement = TransformPlacement::Inline;
     };
     std::map<std::string, Entry> transforms_; // sorted
 };

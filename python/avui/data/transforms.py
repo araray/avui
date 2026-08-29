@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+from enum import Enum
 import json
 import math
 import time
@@ -29,8 +30,7 @@ def _json_copy(value: Any, path: str = "$") -> Any:
         return value
     if isinstance(value, list):
         return [
-            _json_copy(item, f"{path}[{index}]")
-            for index, item in enumerate(value)
+            _json_copy(item, f"{path}[{index}]") for index, item in enumerate(value)
         ]
     if isinstance(value, Mapping):
         output: dict[str, Any] = {}
@@ -39,9 +39,7 @@ def _json_copy(value: Any, path: str = "$") -> Any:
                 raise TransformError(f"non-string JSON object key at {path}")
             output[key] = _json_copy(item, f"{path}.{key}")
         return output
-    raise TransformError(
-        f"unsupported JSON value {type(value).__name__!r} at {path}"
-    )
+    raise TransformError(f"unsupported JSON value {type(value).__name__!r} at {path}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,10 +62,18 @@ class TransformResult:
 TransformFn = Callable[[Any, Mapping[str, Any]], TransformResult]
 
 
+class TransformPlacement(str, Enum):
+    """Trusted execution placement for a registered transform."""
+
+    INLINE = "inline"
+    MANAGED_WORKER = "managed-worker"
+
+
 @dataclass(frozen=True, slots=True)
 class _Entry:
     function: TransformFn
     description: str
+    placement: TransformPlacement
 
 
 def _json_type(value: Any) -> str:
@@ -136,9 +142,7 @@ def _arg_string(args: Mapping[str, Any], key: str) -> str:
 
 def _path_segments(path: str) -> tuple[str | int, ...]:
     if len(path) > MAX_TRANSFORM_PATH:
-        raise TransformError(
-            f"model path exceeds {MAX_TRANSFORM_PATH} characters"
-        )
+        raise TransformError(f"model path exceeds {MAX_TRANSFORM_PATH} characters")
     output: list[str | int] = []
     index = 0
     while index < len(path):
@@ -209,6 +213,7 @@ class TransformRegistry:
         description: str = "",
         *,
         overwrite: bool = False,
+        placement: TransformPlacement = TransformPlacement.INLINE,
     ) -> None:
         if (
             not isinstance(name, str)
@@ -216,14 +221,18 @@ class TransformRegistry:
             or len(name) > MAX_TRANSFORM_NAME
             or not callable(function)
         ):
-            raise TransformError("transform registry: bounded name and function required")
+            raise TransformError(
+                "transform registry: bounded name and function required"
+            )
         if not isinstance(description, str):
             raise TypeError("transform description must be a string")
         if type(overwrite) is not bool:
             raise TypeError("transform overwrite flag must be a boolean")
+        if not isinstance(placement, TransformPlacement):
+            raise TypeError("transform placement must be typed")
         if name in self._entries and not overwrite:
             raise TransformError(f"transform registry: duplicate transform {name!r}")
-        self._entries[name] = _Entry(function, description)
+        self._entries[name] = _Entry(function, description, placement)
 
     def lookup(self, name: str) -> TransformFn | None:
         if not isinstance(name, str):
@@ -233,6 +242,12 @@ class TransformRegistry:
 
     def contains(self, name: str) -> bool:
         return self.lookup(name) is not None
+
+    def placement(self, name: str) -> TransformPlacement | None:
+        if not isinstance(name, str):
+            raise TypeError("transform placement name must be a string")
+        entry = self._entries.get(name)
+        return None if entry is None else entry.placement
 
     def apply(
         self,
@@ -471,7 +486,11 @@ class TransformRegistry:
                 result = owner.apply(name, item)
                 if not result.ok:
                     return result
-                keep = result.value if type(result.value) is bool else result.value is not None
+                keep = (
+                    result.value
+                    if type(result.value) is bool
+                    else result.value is not None
+                )
                 if keep:
                     output.append(item)
             return TransformResult.success(output)
@@ -528,6 +547,7 @@ __all__ = [
     "MAX_TRANSFORM_PATH_SEGMENTS",
     "TransformError",
     "TransformFn",
+    "TransformPlacement",
     "TransformRegistry",
     "TransformResult",
     "json_display",

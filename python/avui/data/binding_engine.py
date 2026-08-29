@@ -17,7 +17,8 @@ from .binding import (
 )
 from .binding_resolution import BindingContext, ResolvedBinding, resolve_binding
 from .binding_runtime import Binding, BindingErrorSink, BindingServices
-from .transforms import TransformRegistry
+from .transform_executor import TransformExecutor
+from .transforms import TransformPlacement, TransformRegistry
 
 
 def _encode_segment(value: str, *, context: str) -> str:
@@ -66,6 +67,7 @@ class BindingEngine:
         application: Application,
         context: BindingContext,
         transforms: TransformRegistry | None = None,
+        transform_executor: TransformExecutor | None = None,
     ) -> None:
         if not isinstance(application, Application):
             raise TypeError("binding engine requires an Application")
@@ -76,9 +78,17 @@ class BindingEngine:
         )
         if not isinstance(selected, TransformRegistry):
             raise TypeError("binding engine transforms must be a TransformRegistry")
+        if transform_executor is not None and not isinstance(
+            transform_executor, TransformExecutor
+        ):
+            raise TypeError(
+                "binding engine transform executor must be a TransformExecutor or None"
+            )
         self._application = application
         self._context = context
         self._transforms = selected
+        self._transform_executor = transform_executor
+        self._owns_transform_executor = False
         self._bindings: dict[str, Binding] = {}
         self._scopes: dict[str, Scope] = {}
         self._error_sink: BindingErrorSink | None = None
@@ -96,6 +106,10 @@ class BindingEngine:
     @property
     def binding_ids(self) -> tuple[str, ...]:
         return tuple(sorted(self._bindings))
+
+    @property
+    def transform_executor(self) -> TransformExecutor | None:
+        return self._transform_executor
 
     def __len__(self) -> int:
         return self.size
@@ -161,6 +175,12 @@ class BindingEngine:
         if cycle is not None:
             raise BindingError(cycle)
         address = self._candidate_address(declaration)
+        if self._transform_executor is None and any(
+            transform.placement is TransformPlacement.MANAGED_WORKER
+            for transform in resolved.chain
+        ):
+            self._transform_executor = TransformExecutor()
+            self._owns_transform_executor = True
         try:
             scope = self._application.root_scope.create_child(
                 ScopeKind.BINDING, f"binding:{declaration.id}"
@@ -178,6 +198,7 @@ class BindingEngine:
                     self._application.clock,
                     scope,
                     scheduler=self._application.scheduler,
+                    transform_executor=self._transform_executor,
                     error_sink=self._error_sink,
                     error_boundary=self._error_boundary,
                 ),
@@ -222,6 +243,8 @@ class BindingEngine:
             scope = self._scopes[identifier]
             if not root_torn_down and not scope.torn_down:
                 scope.teardown()
+        if self._owns_transform_executor and self._transform_executor is not None:
+            self._transform_executor.shutdown()
         self._bindings.clear()
         self._scopes.clear()
 

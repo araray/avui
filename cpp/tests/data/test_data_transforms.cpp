@@ -26,6 +26,8 @@ TEST(TransformRegistry, RegisterLookupApply) {
     EXPECT_TRUE(reg->contains("clamp"));
     EXPECT_NE(reg->lookup("round"), nullptr);
     EXPECT_EQ(reg->lookup("nonexistent"), nullptr);
+    EXPECT_EQ(reg->placement("clamp"), TransformPlacement::Inline);
+    EXPECT_FALSE(reg->placement("nonexistent").has_value());
     // Unknown names are error values, never throws (total function).
     const TransformResult unknown = reg->apply("nonexistent", json(1));
     EXPECT_FALSE(unknown.ok);
@@ -45,6 +47,13 @@ TEST(TransformRegistry, RegisterLookupApply) {
     // Deterministic enumeration.
     const auto names = reg->names();
     EXPECT_TRUE(std::is_sorted(names.begin(), names.end()));
+
+    reg->add(
+        "heavy", [](const json& in, const json&) {
+            return TransformResult::success(in);
+        },
+        "", false, TransformPlacement::ManagedWorker);
+    EXPECT_EQ(reg->placement("heavy"), TransformPlacement::ManagedWorker);
 }
 
 TEST(TransformRegistry, BuiltinCoverage) {

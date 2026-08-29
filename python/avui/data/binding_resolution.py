@@ -31,7 +31,7 @@ from .transform_expression import (
     TransformExpression,
     compile_transform_expression,
 )
-from .transforms import TransformRegistry, TransformResult
+from .transforms import TransformPlacement, TransformRegistry, TransformResult
 
 if TYPE_CHECKING:
     from avui.widget.presentation import DataWidget
@@ -61,6 +61,7 @@ class CompiledTransform:
     spelling: str
     registry: TransformRegistry | None = None
     expression: TransformExpression | None = None
+    placement: TransformPlacement = TransformPlacement.INLINE
 
     def __post_init__(self) -> None:
         if not isinstance(self.spelling, str) or not self.spelling:
@@ -77,6 +78,8 @@ class CompiledTransform:
             self.expression, TransformExpression
         ):
             raise TypeError("compiled transform expression must be typed")
+        if not isinstance(self.placement, TransformPlacement):
+            raise TypeError("compiled transform placement must be typed")
 
     @property
     def is_expression(self) -> bool:
@@ -310,7 +313,14 @@ def resolve_binding(
     chain: list[CompiledTransform] = []
     for spelling in declaration.transform:
         if transforms.contains(spelling):
-            chain.append(CompiledTransform(spelling, registry=transforms))
+            chain.append(
+                CompiledTransform(
+                    spelling,
+                    registry=transforms,
+                    placement=transforms.placement(spelling)
+                    or TransformPlacement.INLINE,
+                )
+            )
             continue
         try:
             expression = compile_transform_expression(spelling)

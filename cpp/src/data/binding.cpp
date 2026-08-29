@@ -699,18 +699,21 @@ ResolvedBinding resolve_binding(const BindingDeclaration& decl,
         CompiledTransform ct;
         ct.spelling = entry;
         if (const TransformFn* fn = transforms->lookup(entry)) {
-            ct.fn = fn;
+            ct.fn = *fn;
+            ct.placement = transforms->placement(entry).value_or(
+                TransformPlacement::Inline);
         } else {
             // Registered names are bare identifiers; anything else must be
             // a valid restricted-grammar expression (D-15).
             TransformCompileError error;
-            if (!compile_transform(entry, ct.expression, error)) {
+            auto expression = std::make_shared<TransformExpression>();
+            if (!compile_transform(entry, *expression, error)) {
                 throw BindingError("binding '" + decl.id + "': transform '" +
                                    entry +
                                    "' is neither a registered transform nor "
                                    "a valid expression: " + error.message);
             }
-            ct.is_expression = true;
+            ct.expression = std::move(expression);
         }
         r.chain.push_back(std::move(ct));
     }
@@ -751,6 +754,17 @@ Binding::Binding(BindingDeclaration declaration, BindingContext context,
               ? UpdateMode::EverySample
               : decl_.update_mode,
           decl_.sample_n, decl_.update_window}) {
+    const bool needs_worker =
+        std::any_of(resolved_.chain.begin(), resolved_.chain.end(),
+                    [](const CompiledTransform& transform) {
+                        return transform.placement ==
+                               TransformPlacement::ManagedWorker;
+                    });
+    if (needs_worker && services_.transform_executor == nullptr) {
+        throw BindingError("binding '" + decl_.id +
+                           "': managed-worker transform requires a bounded "
+                           "transform executor");
+    }
     if (decl_.type.empty()) {
         decl_.type = resolved_.effective_type;
     }
@@ -962,18 +976,23 @@ void Binding::post_pump() {
 }
 
 void Binding::pump() {
+    if (worker_in_flight_) {
+        return;
+    }
     Sample sample;
     while (queue_.pop(sample)) {
-        deliver(sample);
+        if (deliver(sample)) {
+            return; // preserve per-binding ordering until worker completion
+        }
         if (!enabled_) {
             return; // disable-binding fired mid-pump
         }
     }
 }
 
-void Binding::deliver(const Sample& sample) {
+bool Binding::deliver(const Sample& sample) {
     if (!enabled_) {
-        return;
+        return false;
     }
     // --- path extraction (Table 7.19 `source`) ---
     // Provider envelopes carry the raw sample; the path extracts here.
@@ -993,35 +1012,132 @@ void Binding::deliver(const Sample& sample) {
         switch (decl_.on_null) {
         case NullPolicy::Skip:
             ++counters_.null_skips;
-            return;
+            return false;
         case NullPolicy::Fallback:
             value = *decl_.fallback; // presence validated by from_json
             break;
         case NullPolicy::Error:
             apply_failure("null or missing source value", "null",
                           sample.sequence);
-            return;
+            return false;
         }
     }
 
-    // --- transform chain (§7.6.3); errors are values here, routed to the
-    // binding error policy (AVUI-DAT-036) ---
-    for (std::size_t i = 0; i < resolved_.chain.size(); ++i) {
-        const CompiledTransform& ct = resolved_.chain[i];
-        TransformResult r = ct.apply(value);
-        if (!r.ok) {
-            apply_failure(std::move(r.error), json_type_name(value),
-                          sample.sequence, ct.spelling, i);
-            return;
+    return continue_transforms(std::move(value), sample.sequence, 0);
+}
+
+bool Binding::continue_transforms(nlohmann::json value,
+                                  std::uint64_t sequence,
+                                  std::size_t next_index) {
+    // Honor placement per registration. Inline transforms stay on the
+    // writer; reaching a managed transform pauses this chain until its lane-2
+    // completion resumes at the following index (AVUI-DAT-036).
+    for (std::size_t i = next_index; i < resolved_.chain.size(); ++i) {
+        const CompiledTransform& transform = resolved_.chain[i];
+        if (transform.placement == TransformPlacement::ManagedWorker) {
+            return submit_transform(std::move(value), sequence, i);
         }
-        value = std::move(r.value);
+        TransformResult result = transform.apply(value);
+        if (!result.ok) {
+            apply_failure(std::move(result.error), json_type_name(value),
+                          sequence, transform.spelling, i);
+            return false;
+        }
+        value = std::move(result.value);
     }
 
+    finish_delivery(std::move(value), sequence);
+    return false;
+}
+
+bool Binding::submit_transform(nlohmann::json value,
+                               std::uint64_t sequence,
+                               std::size_t index) {
+    const CompiledTransform& selected = resolved_.chain[index];
+    const std::string input_type = json_type_name(value);
+    ThreadExecutor* executor = services_.transform_executor;
+    if (executor == nullptr || services_.queue == nullptr) {
+        apply_failure("transform.worker_unavailable: managed transform "
+                      "executor is unavailable",
+                      input_type, sequence, selected.spelling, index);
+        ++counters_.worker_rejected;
+        return false;
+    }
+
+    const CompiledTransform transform = selected;
+    Queue* completion_queue = services_.queue;
+    Binding* owner = this;
+    std::weak_ptr<bool> alive(alive_);
+    const bool accepted = executor->try_submit(
+        [transform, value = std::move(value), sequence, index,
+         completion_queue, owner, alive]() mutable {
+            TransformOutcome outcome;
+            outcome.sequence = sequence;
+            outcome.transform_name = transform.spelling;
+            outcome.transform_index = index;
+            outcome.received_type = json_type_name(value);
+            TransformResult result = transform.apply(value);
+            outcome.ok = result.ok;
+            if (result.ok) {
+                outcome.value = std::move(result.value);
+            } else {
+                outcome.error = std::move(result.error);
+            }
+
+            Message completion;
+            completion.lane = Lane::Provider;
+            completion.fn =
+                [owner, alive, outcome = std::move(outcome)]() mutable {
+                if (auto keep = alive.lock(); keep && *keep) {
+                    owner->finish_worker_transform(std::move(outcome));
+                }
+            };
+            (void)completion_queue->post(std::move(completion));
+        });
+    if (!accepted) {
+        ++counters_.worker_rejected;
+        apply_failure(
+            "transform.worker_busy: managed transform executor rejected the "
+            "binding update",
+            input_type, sequence, selected.spelling, index);
+        return false;
+    }
+    worker_in_flight_ = true;
+    ++counters_.worker_submitted;
+    return true;
+}
+
+void Binding::finish_worker_transform(TransformOutcome outcome) {
+    worker_in_flight_ = false;
+    ++counters_.worker_completed;
+    bool continued_async = false;
+    if (!outcome.ok) {
+        apply_failure(std::move(outcome.error),
+                      std::move(outcome.received_type), outcome.sequence,
+                      std::move(outcome.transform_name),
+                      outcome.transform_index);
+    } else {
+        const std::size_t next_index =
+            outcome.transform_index.value_or(resolved_.chain.size()) + 1;
+        continued_async = continue_transforms(std::move(outcome.value),
+                                              outcome.sequence, next_index);
+    }
+    if (enabled_ && !continued_async) {
+        pump();
+    }
+}
+
+/*
+ * Kept deliberately separate from transform execution: type/target
+ * validation and assignment always run on the UI-writer context.
+ */
+void Binding::finish_delivery(nlohmann::json value,
+                              std::uint64_t sequence) {
     // --- expected-type check (Table 7.19 `type`) ---
     if (!json_type_matches(value, decl_.type)) {
         apply_failure("type mismatch (expected '" + decl_.type + "', got " +
                           json_type_name(value) + ")",
-                      json_type_name(value), sample.sequence);
+                      json_type_name(value), sequence);
         return;
     }
 
@@ -1059,12 +1175,12 @@ void Binding::deliver(const Sample& sample) {
         if (!why.empty()) {
             // Validation failures route to on_error (Table 7.19 `validate`).
             apply_failure("target-side validation failed: " + why,
-                          json_type_name(value), sample.sequence);
+                          json_type_name(value), sequence);
             return;
         }
     }
 
-    assign(std::move(value), sample.sequence);
+    assign(std::move(value), sequence);
 }
 
 void Binding::assign(nlohmann::json value, std::optional<std::uint64_t> seq) {
@@ -1266,8 +1382,10 @@ void Binding::arm_stale_timer() {
 // --- BindingEngine ---
 
 BindingEngine::BindingEngine(Application& app, BindingContext context,
-                             std::shared_ptr<const TransformRegistry> transforms)
-    : app_(app), context_(context), transforms_(std::move(transforms)) {
+                             std::shared_ptr<const TransformRegistry> transforms,
+                             std::shared_ptr<ThreadExecutor> transform_executor)
+    : app_(app), context_(context), transforms_(std::move(transforms)),
+      transform_executor_(std::move(transform_executor)) {
     // Default fail-application boundary: escalate to the application
     // lifecycle (§7.6.4; the file-14 error boundary is the real owner).
     error_boundary_ = [this](const BindingErrorRecord& record) {
@@ -1292,6 +1410,11 @@ BindingEngine::~BindingEngine() {
             }
         }
     }
+    if (owns_transform_executor_ && transform_executor_ != nullptr) {
+        // Bindings are detached first, then accepted work is drained before
+        // their weak completion targets are destroyed.
+        transform_executor_->shutdown();
+    }
     scopes_.clear();
     bindings_.clear();
 }
@@ -1300,6 +1423,18 @@ Binding& BindingEngine::add(BindingDeclaration declaration) {
     validate(declaration);
     if (const auto cycle = detect_cycle(declaration); cycle.has_value()) {
         throw BindingError(*cycle);
+    }
+    const ResolvedBinding resolved =
+        resolve_binding(declaration, context_, transforms_.get());
+    const bool needs_worker =
+        std::any_of(resolved.chain.begin(), resolved.chain.end(),
+                    [](const CompiledTransform& transform) {
+                        return transform.placement ==
+                               TransformPlacement::ManagedWorker;
+                    });
+    if (needs_worker && transform_executor_ == nullptr) {
+        transform_executor_ = std::make_shared<ThreadExecutor>();
+        owns_transform_executor_ = true;
     }
     auto binding = std::make_unique<Binding>(declaration, context_, services(),
                                              transforms_.get());
@@ -1560,6 +1695,7 @@ BindingServices BindingEngine::services() {
     s.queue = &app_.queue();
     s.scheduler = &app_.scheduler();
     s.clock = &app_.clock();
+    s.transform_executor = transform_executor_.get();
     s.error_sink = error_sink_;
     s.error_boundary = error_boundary_;
     return s;

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+import threading
+from typing import Any
 
 import pytest
 
@@ -33,6 +35,9 @@ from avui.data import (
     TestStepKind as ProviderStepKind,
     TableModel,
     TransformRegistry,
+    TransformExecutor,
+    TransformPlacement,
+    TransformResult,
     UpdateMode,
     WidgetBindingRegistry,
     make_property_adapter,
@@ -427,6 +432,63 @@ def test_transform_and_validation_failures_capture_exact_context() -> None:
     assert transform.errors[0].sample_sequence == 1
     assert validation.counters.errors == 2
     assert validation.errors[-1].message.endswith("not in validate.enum")
+
+
+def test_saturated_managed_transform_executor_routes_to_error_policy() -> None:
+    fixture = Fixture()
+    source = ObjectModel("source", {"value": 1.0})
+    fixture.models.add(source)
+    fixture.progress("target")
+    entered = threading.Event()
+    release = threading.Event()
+    executor = TransformExecutor(max_workers=1, max_pending=1)
+
+    def occupy() -> None:
+        entered.set()
+        release.wait(5)
+
+    assert executor.submit(occupy)
+    assert entered.wait(5)
+
+    def heavy(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+        return TransformResult.success(value)
+
+    fixture.transforms.add(
+        "heavy",
+        heavy,
+        placement=TransformPlacement.MANAGED_WORKER,
+    )
+    services = fixture.services("busy")
+    services = BindingServices(
+        services.queue,
+        services.clock,
+        services.scope,
+        scheduler=services.scheduler,
+        transform_executor=executor,
+    )
+    binding = Binding(
+        BindingDeclaration(
+            "busy",
+            "model:source.value",
+            "widget:target.value",
+            transform=("heavy",),
+        ),
+        fixture.context,
+        services,
+        fixture.transforms,
+    )
+    try:
+        source.set_field("value", 2.0)
+        fixture.drain()
+        assert binding.counters.errors == 1
+        assert binding.counters.worker_rejected == 1
+        assert binding.counters.worker_submitted == 0
+        assert "transform.worker_busy" in binding.errors[0].message
+        assert binding.errors[0].transform_name == "heavy"
+    finally:
+        binding.detach()
+        release.set()
+        executor.shutdown()
 
 
 def test_error_history_retains_only_the_newest_thirty_two_records() -> None:

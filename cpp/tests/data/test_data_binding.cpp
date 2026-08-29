@@ -7,7 +7,10 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <condition_variable>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -466,6 +469,212 @@ TEST_F(BindingFixture, TransformChainRegisteredAndExpression) {
     m.set_field("v", 250.0);
     pump();
     EXPECT_DOUBLE_EQ(w.value().get(), 100.0);
+}
+
+TEST_F(BindingFixture, ManagedTransformRunsOffWriterAndReturnsThroughLaneTwo) {
+    const std::thread::id writer = std::this_thread::get_id();
+    std::thread::id worker;
+    std::thread::id inline_before;
+    std::thread::id inline_after;
+    transforms->add("inline-before",
+                    [&inline_before](const json& input, const json&) {
+                        inline_before = std::this_thread::get_id();
+                        return TransformResult::success(input);
+                    });
+    transforms->add(
+        "heavy-double",
+        [&worker](const json& input, const json&) {
+            worker = std::this_thread::get_id();
+            const double value = input.get<double>();
+            if (value < 0.0) {
+                throw std::runtime_error("heavy transform rejected value");
+            }
+            return TransformResult::success(json(value * 2.0));
+        },
+        "", false, TransformPlacement::ManagedWorker);
+    transforms->add("inline-after",
+                    [&inline_after](const json& input, const json&) {
+                        inline_after = std::this_thread::get_id();
+                        return TransformResult::success(input);
+                    });
+
+    ObjectModel& model = object("m", json{{"v", 0.0}});
+    BoundPanel& target = panel("w");
+    BindingDeclaration declaration =
+        decl("heavy", "model:m.v", "widget:w.value");
+    declaration.transform = {"inline-before", "heavy-double", "inline-after"};
+    Binding& binding = engine.add(std::move(declaration));
+
+    const auto wait_for = [this](const std::function<bool()>& ready) {
+        const auto deadline = std::chrono::steady_clock::now() + 5s;
+        while (!ready() && std::chrono::steady_clock::now() < deadline) {
+            pump();
+            std::this_thread::sleep_for(1ms);
+        }
+        pump();
+        return ready();
+    };
+
+    model.set_field("v", 21.0);
+    ASSERT_TRUE(wait_for([&binding] {
+        return binding.counters().updates == 1;
+    }));
+    EXPECT_DOUBLE_EQ(target.value().get(), 42.0);
+    EXPECT_NE(worker, writer);
+    EXPECT_EQ(inline_before, writer);
+    EXPECT_EQ(inline_after, writer);
+    EXPECT_EQ(binding.counters().worker_submitted, 1u);
+    EXPECT_EQ(binding.counters().worker_completed, 1u);
+    EXPECT_EQ(binding.counters().worker_rejected, 0u);
+
+    model.set_field("v", -1.0);
+    ASSERT_TRUE(wait_for([&binding] {
+        return binding.counters().errors == 1;
+    }));
+    EXPECT_DOUBLE_EQ(target.value().get(), 42.0); // keep-last-good
+    ASSERT_EQ(binding.errors().size(), 1u);
+    EXPECT_EQ(binding.errors()[0].transform_name, "heavy-double");
+    EXPECT_NE(binding.errors()[0].message.find("transform.failure"),
+              std::string::npos);
+    EXPECT_EQ(binding.counters().worker_submitted, 2u);
+    EXPECT_EQ(binding.counters().worker_completed, 2u);
+}
+
+TEST_F(BindingFixture, SaturatedManagedTransformExecutorUsesErrorPolicy) {
+    transforms->add(
+        "heavy", [](const json& input, const json&) {
+            return TransformResult::success(input);
+        },
+        "", false, TransformPlacement::ManagedWorker);
+    ObjectModel& model = object("m", json{{"v", 1.0}});
+    (void)model;
+    BoundPanel& target = panel("w");
+    (void)target;
+
+    ThreadExecutor executor(1, 1);
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool entered = false;
+    bool release = false;
+    EXPECT_TRUE(executor.try_submit([&] {
+        std::unique_lock<std::mutex> lock(mutex);
+        entered = true;
+        changed.notify_all();
+        changed.wait(lock, [&release] { return release; });
+    }));
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        if (!changed.wait_for(lock, 5s, [&entered] { return entered; })) {
+            release = true;
+            lock.unlock();
+            changed.notify_all();
+            executor.shutdown();
+            FAIL() << "blocking transform-executor task did not start";
+            return;
+        }
+    }
+    // One running task plus one queued task saturates the executor's pending
+    // queue, so the binding's non-blocking submission must be rejected.
+    EXPECT_TRUE(executor.try_submit([] {}));
+
+    BindingServices services;
+    services.queue = &app.queue();
+    services.scheduler = &app.scheduler();
+    services.clock = &clock;
+    services.transform_executor = &executor;
+    BindingDeclaration declaration =
+        decl("busy", "model:m.v", "widget:w.value");
+    declaration.transform = {"heavy"};
+    Binding binding(std::move(declaration),
+                    BindingContext{&manager, &models, &widgets}, services,
+                    transforms.get());
+    model.set_field("v", 2.0);
+    pump();
+    const auto counters = binding.counters();
+    const auto errors = binding.errors();
+    binding.detach();
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        release = true;
+    }
+    changed.notify_all();
+    executor.shutdown();
+
+    EXPECT_EQ(counters.worker_submitted, 0u);
+    EXPECT_EQ(counters.worker_rejected, 1u);
+    EXPECT_EQ(counters.errors, 1u);
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_NE(errors[0].message.find("transform.worker_busy"),
+              std::string::npos);
+    EXPECT_EQ(errors[0].transform_name, "heavy");
+}
+
+TEST_F(BindingFixture, ManagedTransformsPreserveEverySampleOrder) {
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool entered = false;
+    bool release = false;
+    std::vector<int> calls;
+    transforms->add(
+        "ordered-heavy",
+        [&](const json& input, const json&) {
+            const int value = input.get<int>();
+            {
+                std::unique_lock<std::mutex> lock(mutex);
+                calls.push_back(value);
+                if (value == 1) {
+                    entered = true;
+                    changed.notify_all();
+                    changed.wait(lock, [&release] { return release; });
+                }
+            }
+            return TransformResult::success(input);
+        },
+        "", false, TransformPlacement::ManagedWorker);
+    ObjectModel& source = object("source", json{{"v", 0}});
+    ObjectModel& target = object("target", json{{"v", 0}});
+    BindingDeclaration declaration =
+        decl("ordered", "model:source.v", "model:target.v");
+    declaration.type = "int";
+    declaration.transform = {"ordered-heavy"};
+    declaration.update_mode = UpdateMode::EverySample;
+    Binding& binding = engine.add(std::move(declaration));
+
+    source.set_field("v", 1);
+    pump();
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        if (!changed.wait_for(lock, 5s, [&entered] { return entered; })) {
+            release = true;
+            lock.unlock();
+            changed.notify_all();
+            FAIL() << "first managed transform did not start";
+            return;
+        }
+    }
+    source.set_field("v", 2);
+    pump();
+    source.set_field("v", 3);
+    pump();
+    EXPECT_EQ(binding.counters().worker_submitted, 1u);
+    EXPECT_EQ(target.value_at("v"), 0);
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        release = true;
+    }
+    changed.notify_all();
+
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (binding.counters().updates != 3 &&
+           std::chrono::steady_clock::now() < deadline) {
+        pump();
+        std::this_thread::sleep_for(1ms);
+    }
+    pump();
+    EXPECT_EQ(binding.counters().updates, 3u);
+    EXPECT_EQ(binding.counters().worker_completed, 3u);
+    EXPECT_EQ(calls, std::vector<int>({1, 2, 3}));
+    EXPECT_EQ(target.value_at("v"), 3);
 }
 
 TEST_F(BindingFixture, TargetSideValidationRoutesToErrorPolicy) {
