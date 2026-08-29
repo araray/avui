@@ -464,9 +464,10 @@ mode restoration, duplicate-terminal exclusion, signal-safe SIGWINCH self-
 pipe delivery, poll/asyncio-native wake, and real-PTY end-to-end conformance.
 M4k-63 adds the platform-neutral Python Windows Console input translator with
 the native key/function/modifier, UTF-16/AltGr, mouse/focus/resize, repeat,
-and bounded-drop semantics. The native Win32 acquisition/VT adapter,
-ConPTY/legacy tiers, and typed selector remain to close AVUI-BCK-014 (**M4
-ACTIVE**).
+and bounded-drop semantics. M4k-64 adds the native Win32 Console acquisition/
+preferred VT adapter and strict typed VT-to-legacy selector. The semantic
+legacy tier, production tiered factory, and hosted ConPTY surface remain to
+close AVUI-BCK-014 (**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7710,6 +7711,49 @@ M3e-6 implementation decisions:
   seam and preferred direct VT transport, then the typed tier selector,
   semantic legacy backend, and hosted ConPTY surface to close AVUI-BCK-014.
 
+### M4k-64 — AVUI/Python native Win32 preferred VT transport and strict tier selector (COMPLETE preferred tier, AVUI-BCK-014 remains ACTIVE; 1127 CTest / 1152 Python tests green; M4 ACTIVE)
+
+- Added an inert production Windows Console VT transport behind a closed,
+  injectable native API. Acquisition verifies standard Console handles,
+  reserves the process Console exclusively, saves output/input modes and code
+  pages, enables VT output with the documented newline-auto-return retry,
+  selects UTF-8, enables window/mouse/VT input while disabling processed,
+  line, echo, quick-edit, and insert modes, and rolls every partial failure
+  back in exact reverse ownership order (AVUI-BCK-001/002/004/009/014).
+- The transport reuses M4k-63 for bounded 64-record Console input batches,
+  window-relative mouse coordinates, sticky resize, focus/mode gating, and
+  Unicode/key translation. It caps individual writes at 64 KiB, completes
+  partial writes, maps only documented transient memory/busy errors to
+  recoverable would-block, bounds waits to the Win32 finite range, and moves
+  asynchronous waits off the UI-writer thread. Fixed platform evidence
+  advertises only the Console VT features actually owned: truecolor,
+  cursor/title/focus/SGR mouse/UTF-8, with no invented paste, Kitty, hyperlink,
+  or synchronized-output support.
+- Added the production ctypes adapter for `Get/SetConsoleMode`, input/output
+  code pages, `CONSOLE_SCREEN_BUFFER_INFO`, bounded `ReadConsoleInputW`,
+  `WaitForSingleObject`, and partial `WriteFile`. Native handles and constants
+  never cross the backend-internal protocol. Closed typed record conversion
+  covers VK navigation/F1-F24/functional keys, modifiers including AltGr,
+  buttons/wheels/motion, focus, and resize; the Windows test lane additionally
+  asserts the native 20-byte `INPUT_RECORD` ABI while platform-neutral tests
+  exercise every conversion map on the current host.
+- Added `TieredWindowsBackend`: it delegates the complete Python `Backend`
+  surface, selects VT on success, and invokes the legacy factory only for the
+  dedicated `WindowsVtUnavailableError`. Invalid handles, duplicate ownership,
+  unrelated acquisition faults, and output loss remain fatal and are never
+  disguised as capability fallback. The preferred VT factory is exposed from
+  `avui.backend` only on Windows; construction remains inert until initialize.
+- All 21 Windows input/VT/selector cases pass under 25 hash seeds. Final gates
+  are green: warning-clean native build; all 1127 CTest registrations and 1152
+  Python tests; repository Ruff; strict mypy over 147 package files; Python
+  bytecode compilation; generated-schema, unfinished-code, terminal-boundary,
+  and diff checks. The current host proves the injected Win32 contract and
+  native structure/mapping definitions but cannot execute kernel32 calls;
+  those remain covered by the Windows-specific branch of the same tests.
+  Next: implement the semantic legacy Console Backend and alternate-screen-
+  buffer native adapter, connect the production tiered factory, then complete
+  hosted ConPTY to close AVUI-BCK-014.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -8038,9 +8082,11 @@ M3e-6 implementation decisions:
   Continue direct VT/Windows dependency-first under AVUI-BCK-014: M4k-60 has
   completed the shared raw-input normalizer and M4k-61 the direct transaction
   engine; M4k-62 completes the native POSIX discovery/transport path; M4k-63
-  completes platform-neutral Windows Console input translation. Continue with
-  the native Python Win32 VT/ConPTY/legacy adapters and typed tier selector.
-  Do not invent missing-file persistence/control formats.
+  completes platform-neutral Windows Console input translation; M4k-64
+  completes the native preferred Win32 VT transport and strict typed selector.
+  Continue with the semantic/native Python legacy Console tier, production
+  tiered factory, and hosted ConPTY. Do not invent missing-file persistence/
+  control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

@@ -54,6 +54,11 @@ if _os.name == "posix":
         make_posix_terminal_backend as make_posix_terminal_backend,
         make_posix_terminal_transport as make_posix_terminal_transport,
     )
+elif _os.name == "nt":
+    from .windows_terminal import (
+        make_windows_vt_backend as make_windows_vt_backend,
+        make_windows_vt_transport as make_windows_vt_transport,
+    )
 
 __all__ = [
     "ActiveProbeResults",
@@ -105,5 +110,12 @@ if _os.name == "posix":
             "PosixTerminalConfig",
             "make_posix_terminal_backend",
             "make_posix_terminal_transport",
+        )
+    )
+elif _os.name == "nt":
+    __all__.extend(
+        (
+            "make_windows_vt_backend",
+            "make_windows_vt_transport",
         )
     )
