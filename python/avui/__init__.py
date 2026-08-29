@@ -29,7 +29,10 @@ typed TableModel substrate, including sampled widths, keyed two-dimensional
 interaction, bounded filter/sort paths, and viewport-only rendering.
 The staged native catalog additionally includes Checkbox, RadioGroup, Toggle,
 TreeView, Select, Menu, CommandPalette, Dialog, StatusBar, and
-NotificationCenter with separate schema-backed factory sets. Choice popups,
+NotificationCenter with separate schema-backed factory sets. Native
+CanvasWidget now adds typed stable-name renderer registration, runtime-only
+in-code callbacks, immutable render context, and local bounded Painter
+enforcement through its own staged factory set. Choice popups,
 Dialog, and notifications reuse the real overlay, focus, event, scheduler, and
 command infrastructure; Dialog also provides the concrete bounded FIFO service
 for Button confirmations. StatusBar uses the live binding/provider graph for

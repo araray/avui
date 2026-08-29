@@ -364,6 +364,15 @@ Dialog history surface. A separate two-name schema-backed factory set proves
 configuration, live binding, saturation rollback, and production headless-
 pipeline rendering without changing the twelve-name baseline (AVUI-WID-007/
 027; **M4/M5 ACTIVE**).
+M4k-45 completes native Python `CanvasWidget` and its typed renderer registry.
+Named declarative renderers resolve only from an injected stable-name service;
+in-code callbacks remain runtime-only. Both receive an immutable size/style/
+part-style context and a local bounded Painter, with strict faults, production
+drop accounting, origin/style/accessibility metadata, explicit missing-name
+diagnostics, presentation and inspection state, and lifecycle cleanup. A
+separate schema-backed factory/config/binding/headless-pipeline path leaves the
+twelve-name baseline unchanged (AVUI-REN-004, AVUI-WID-026/032/034/035;
+**M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6978,6 +6987,39 @@ M3e-6 implementation decisions:
   the native Python Canvas/registered-renderer surface, then continue the
   remaining published staged-widget gaps dependency-first.
 
+### M4k-45 — AVUI/Python Canvas and registered-renderer runtime (COMPLETE, 1127 CTest / 977 Python tests green; M4/M5 ACTIVE)
+
+- Added the typed `CanvasRendererRegistry`, registration/result records, and
+  immutable renderer metadata. Stable lowercase names, required paint
+  callbacks/origins, semantic roles, ordered unique style parts, UTF-8 bounded
+  accessibility text, duplicate origin diagnostics, explicit overrides,
+  sorted registry names, and inert unknown lookup mirror the C++ authority.
+- Added native `CanvasWidget` with its sole config-eligible/nonserializable
+  `renderer` property. Declarative names resolve at mount through the injected
+  tree service; missing registries stay unavailable, unknown names enter a
+  visible diagnosed error state, overrides remain live, and unmount releases
+  service/registration references. Focus and activation remain opt-in.
+- Named and in-code renderers share the same metadata validation. In-code
+  callbacks and measure functions remain runtime objects, never config or
+  persistence. Painting receives only a local-coordinate bounded `Painter`
+  plus an immutable size/base-style/declared-part-style context. Strict mode
+  raises `PaintError`; production clips and folds drops into frame metrics;
+  callback exceptions continue to the separately specified future error
+  boundary.
+- Inspection exposes renderer source/origin/error, measure presence, style
+  parts, presentation state, and accessible role/name/value. The separate
+  atomic `CANVAS_WIDGET_NAMES` factory group reuses the published Canvas
+  schema, proves config and ordinary live binding, leaves the twelve-name
+  baseline unchanged, and renders a factory-equivalent named renderer through
+  the real headless frame pipeline.
+- Nine focused groups passed all 25 randomized hash seeds. Final gates are
+  green: warning-clean build; all 1127 CTest registrations and 977 Python
+  tests; repository Ruff; strict mypy over 135 package files; generated-schema
+  drift, terminal-boundary/unfinished-code, and diff checks. Next: audit and
+  port the executable custom-widget registration/inert-catalog path from
+  M5b-7, then continue the remaining published Python staged-widget gaps
+  dependency-first.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -7122,7 +7164,10 @@ M3e-6 implementation decisions:
   service, and separate staged factory/config/binding/headless-pipeline parity;
   M4k-44 completes native StatusBar/NotificationCenter, typed provider-refresh
   services, bounded focus-neutral overlays, policy/history, staged factories,
-  binding, and real headless-pipeline parity.
+  binding, and real headless-pipeline parity; M4k-45 completes native Canvas,
+  typed registered/in-code renderer execution, immutable context, local
+  bounded Painter auditing, staged factory/config/binding, and headless frame-
+  metric parity.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7235,9 +7280,13 @@ M3e-6 implementation decisions:
   integration. Native `StatusBar` and `NotificationCenter` are complete with
   transitive provider refresh, bounded noninterfering timed overlays, policy/
   history/commands/accessibility, staged factory/config/binding proof, and
-  headless-pipeline integration. Port native Python Canvas and its registered-
-  renderer surface next, then
-  continue the remaining published Python staged-widget gaps dependency-first.
+  headless-pipeline integration. Native `CanvasWidget` and its typed renderer
+  registry are complete with runtime-only callbacks, immutable resolved-style
+  context, local bounded Painter enforcement, strict/production fault policy,
+  staged factory/config/binding proof, and headless-pipeline drop accounting.
+  Audit and port the executable custom-widget registration/inert-catalog path
+  next, then continue the remaining published Python staged-widget gaps
+  dependency-first.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

@@ -12,6 +12,7 @@ from avui.widget import (
 from avui.widget_schemas import builtin_widget_config_schemas
 
 from .button import Button
+from .canvas_widget import CanvasWidget
 from .choice_surfaces import CommandPalette, Menu, Select
 from .containers import Dock, Overlay, ScrollView, Stack
 from .dialog import Dialog
@@ -61,6 +62,8 @@ STATUS_SURFACE_WIDGET_NAMES = (
     "notification-center",
     "status-bar",
 )
+
+CANVAS_WIDGET_NAMES = ("canvas",)
 
 
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
@@ -114,6 +117,11 @@ def status_surface_widget_registrations() -> tuple[WidgetRegistration, ...]:
         ("notification-center", "NotificationCenter", NotificationCenter, False, False),
         ("status-bar", "StatusBar", StatusBar, False, False),
     )
+    return _registrations(definitions)
+
+
+def canvas_widget_registrations() -> tuple[WidgetRegistration, ...]:
+    definitions = (("canvas", "Canvas", CanvasWidget, False, False),)
     return _registrations(definitions)
 
 
@@ -234,18 +242,33 @@ def register_status_surface_widgets(
     )
 
 
+def register_canvas_widgets(
+    registry: WidgetRegistry | None = None,
+) -> RegistrationResult:
+    target = registry if registry is not None else default_widget_registry()
+    return _register_atomically(
+        target,
+        CANVAS_WIDGET_NAMES,
+        canvas_widget_registrations(),
+        "canvas",
+    )
+
+
 __all__ = [
     "BASELINE_WIDGET_NAMES",
+    "CANVAS_WIDGET_NAMES",
     "CHOICE_SURFACE_WIDGET_NAMES",
     "DIALOG_WIDGET_NAMES",
     "FORM_CONTROL_WIDGET_NAMES",
     "STATUS_SURFACE_WIDGET_NAMES",
     "TREE_WIDGET_NAMES",
     "baseline_widget_registrations",
+    "canvas_widget_registrations",
     "choice_surface_widget_registrations",
     "dialog_widget_registrations",
     "form_control_widget_registrations",
     "register_baseline_widgets",
+    "register_canvas_widgets",
     "register_choice_surface_widgets",
     "register_dialog_widgets",
     "register_form_control_widgets",

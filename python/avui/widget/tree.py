@@ -39,6 +39,7 @@ from .widget import DuplicateIdError, Widget, WidgetError
 if TYPE_CHECKING:
     from avui.data import BindingEngine, ProviderManager
     from avui.style import StyleEngine
+    from avui.widgets.canvas_widget import CanvasRendererRegistry
 
 
 WidgetEventFactory = Callable[[str, JsonValue, str], Event]
@@ -76,6 +77,7 @@ class WidgetTreeConfig:
     text_validator_registry: TextValidatorRegistry | None = None
     clipboard_service: ClipboardService | None = None
     item_renderer_registry: ItemRendererRegistry | None = None
+    canvas_renderer_registry: CanvasRendererRegistry | None = None
     binding_engine: BindingEngine | None = None
     provider_manager: ProviderManager | None = None
 
@@ -130,6 +132,14 @@ class WidgetTreeConfig:
             raise TypeError(
                 "widget tree item renderers must be an ItemRendererRegistry or None"
             )
+        if self.canvas_renderer_registry is not None:
+            from avui.widgets.canvas_widget import CanvasRendererRegistry
+
+            if not isinstance(self.canvas_renderer_registry, CanvasRendererRegistry):
+                raise TypeError(
+                    "widget tree canvas renderers must be a "
+                    "CanvasRendererRegistry or None"
+                )
         if self.binding_engine is not None:
             from avui.data import BindingEngine
 
@@ -296,6 +306,10 @@ class WidgetTree:
     @property
     def item_renderer_registry(self) -> ItemRendererRegistry | None:
         return self._config.item_renderer_registry
+
+    @property
+    def canvas_renderer_registry(self) -> CanvasRendererRegistry | None:
+        return self._config.canvas_renderer_registry
 
     @property
     def binding_engine(self) -> BindingEngine | None:
