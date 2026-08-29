@@ -2,12 +2,108 @@
 #include <avui/widget/registry.hpp>
 
 #include <cctype>
+#include <optional>
 
 namespace avui {
+namespace {
+
+constexpr std::size_t kMaxRegistrationText = 256;
+constexpr std::size_t kMaxCapabilityDeclarations = 64;
+
+bool valid_type_name(std::string_view name) noexcept {
+    if (name.empty() || name.size() > kMaxRegistrationText ||
+        name.front() < 'A' || name.front() > 'Z') {
+        return false;
+    }
+    for (const char ch : name) {
+        const bool alpha = (ch >= 'A' && ch <= 'Z') ||
+                           (ch >= 'a' && ch <= 'z');
+        if (!alpha && (ch < '0' || ch > '9') && ch != '-') {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool valid_capability_name(std::string_view name) noexcept {
+    if (name.empty() || name.size() > kMaxRegistrationText ||
+        name.front() < 'a' || name.front() > 'z') {
+        return false;
+    }
+    for (const char ch : name) {
+        const bool alpha = ch >= 'a' && ch <= 'z';
+        const bool digit = ch >= '0' && ch <= '9';
+        if (!alpha && !digit && ch != '.' && ch != '_' && ch != '-') {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool valid_slot_name(std::string_view name) noexcept {
+    if (name.empty() || name.size() > 128 ||
+        !((name.front() >= 'A' && name.front() <= 'Z') ||
+          (name.front() >= 'a' && name.front() <= 'z'))) {
+        return false;
+    }
+    for (const char ch : name) {
+        const bool alpha = (ch >= 'A' && ch <= 'Z') ||
+                           (ch >= 'a' && ch <= 'z');
+        const bool digit = ch >= '0' && ch <= '9';
+        if (!alpha && !digit && ch != '.' && ch != '_' && ch != '-' &&
+            ch != '/') {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::optional<std::string>
+invalid_capability_declaration(
+    const std::map<std::string, std::string>& capabilities) {
+    if (capabilities.size() > kMaxCapabilityDeclarations) {
+        return "declares more than " +
+               std::to_string(kMaxCapabilityDeclarations) +
+               " capability entries";
+    }
+    for (const auto& [name, requirement] : capabilities) {
+        if (!valid_capability_name(name)) {
+            return "has invalid capability name '" + name + "'";
+        }
+        constexpr std::string_view suffix = "_fallback";
+        const bool fallback =
+            name.size() > suffix.size() &&
+            name.compare(name.size() - suffix.size(), suffix.size(), suffix) ==
+                0;
+        if (!fallback) {
+            if (requirement != "required" && requirement != "preferred") {
+                return "capability '" + name +
+                       "' must be marked 'required' or 'preferred'";
+            }
+            continue;
+        }
+        const std::string primary = name.substr(0, name.size() - suffix.size());
+        const auto declaration = capabilities.find(primary);
+        if (declaration == capabilities.end() ||
+            declaration->second != "preferred") {
+            return "fallback '" + name +
+                   "' requires a matching preferred capability '" + primary +
+                   "'";
+        }
+        if (!valid_capability_name(requirement)) {
+            return "fallback '" + name +
+                   "' must name a stable degraded renderer";
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace
 
 bool valid_widget_name(std::string_view name) noexcept {
     // Lowercase ASCII, hyphen-separated segments, each starting alnum.
-    if (name.empty() || name.front() == '-' || name.back() == '-') {
+    if (name.empty() || name.size() > kMaxRegistrationText ||
+        name.front() == '-' || name.back() == '-') {
         return false;
     }
     bool last_was_hyphen = false;
@@ -51,6 +147,33 @@ RegistrationResult WidgetRegistry::add(WidgetRegistration registration) {
     }
     if (registration.type_name.empty()) {
         registration.type_name = registered_type_spelling(registration.name);
+    }
+    if (!valid_type_name(registration.type_name)) {
+        return {false, "widget.registry.type-name: '" + registration.name +
+                           "' has invalid registered type spelling '" +
+                           registration.type_name + "'"};
+    }
+    if (registration.config_schema.empty() ||
+        registration.config_schema.size() > kMaxRegistrationText) {
+        return {false, "widget.registry.config-schema: '" +
+                           registration.name +
+                           "' must declare a bounded config-schema id"};
+    }
+    if (registration.origin.empty() ||
+        registration.origin.size() > kMaxRegistrationText) {
+        return {false, "widget.registry.origin: '" + registration.name +
+                           "' must declare a bounded registration origin"};
+    }
+    if (const auto invalid =
+            invalid_capability_declaration(registration.capabilities)) {
+        return {false, "widget.registry.capabilities: '" +
+                           registration.name + "' " + *invalid};
+    }
+    for (const std::string& slot : registration.slots) {
+        if (!valid_slot_name(slot)) {
+            return {false, "widget.registry.slot: '" + registration.name +
+                               "' declares invalid slot name '" + slot + "'"};
+        }
     }
     if (!registration.config_schema_document.is_null()) {
         if (!registration.config_schema_document.is_object()) {

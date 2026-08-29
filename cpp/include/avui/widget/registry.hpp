@@ -15,6 +15,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -36,8 +37,8 @@ struct WidgetRegistration {
     // derived from `name` when empty ("text-input" → "Text-input",
     // interpretation decision recorded in AGENTS_CONTEXT.md).
     std::string type_name;
-    // Config-schema identifier placeholder ("avui.widget/<name>.config/v1");
-    // file 07 owns validation and file 05 requires the registered document.
+    // Required bounded config-schema identifier
+    // (normally "avui.widget/<name>.config/v1").
     std::string config_schema;
     // Self-contained JSON Schema fragment for the complete declarative widget
     // object. Null retains source compatibility for in-code-only registrations;
@@ -50,6 +51,12 @@ struct WidgetRegistration {
     // "preferred"; a preferred capability may name a fallback via a
     // "<name>_fallback" entry (e.g. {"unicode_fallback", "ascii"}).
     std::map<std::string, std::string> capabilities;
+    // Declarative tree metadata. These flags let an inert catalog snapshot
+    // validate a custom type exactly as it validates a built-in without
+    // invoking the factory (AVUI-WID-032/035).
+    bool child_container = false;
+    bool focusable = false;
+    std::set<std::string> slots;
     // Registering authority for duplicate diagnostics ("core", "plugin:<id>",
     // "app", …).
     std::string origin;

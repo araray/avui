@@ -10,6 +10,7 @@ from typing import Any, Iterable, Iterator, Mapping
 
 from avui.config_schema import app_schema, lint_catalog, profile_matrix
 from avui.registry import (
+    WidgetRegistration,
     builtin_command_registrations,
     builtin_transform_registrations,
     core_provider_registrations,
@@ -64,6 +65,7 @@ class DeclarativeCatalog:
     widget_slots: Mapping[str, frozenset[str]] = field(
         default_factory=lambda: MappingProxyType({})
     )
+    profile_independent_widget_types: frozenset[str] = frozenset()
     widget_config_schemas: Mapping[str, Mapping[str, Any]] = field(
         default_factory=lambda: MappingProxyType({})
     )
@@ -111,6 +113,42 @@ def core_declarative_catalog() -> DeclarativeCatalog:
         widget_slots=MappingProxyType(
             {item.name: item.slots for item in widgets if item.slots}
         ),
+        widget_config_schemas=MappingProxyType(
+            {
+                item.name: item.config_schema
+                for item in widgets
+                if item.config_schema is not None
+            }
+        ),
+    )
+
+
+def declarative_catalog(
+    registrations: Iterable[WidgetRegistration],
+) -> DeclarativeCatalog:
+    """Snapshot an exact widget registry without executing widget code."""
+
+    core = core_declarative_catalog()
+    widgets = tuple(registrations)
+    names = frozenset(item.name for item in widgets)
+    return DeclarativeCatalog(
+        widget_types=names,
+        provider_types=core.provider_types,
+        model_types=core.model_types,
+        parser_types=core.parser_types,
+        transform_types=core.transform_types,
+        command_names=core.command_names,
+        plugin_names=core.plugin_names,
+        child_container_types=frozenset(
+            item.name for item in widgets if item.child_container
+        ),
+        focusable_widget_types=frozenset(
+            item.name for item in widgets if item.focusable
+        ),
+        widget_slots=MappingProxyType(
+            {item.name: item.slots for item in widgets if item.slots}
+        ),
+        profile_independent_widget_types=names - core.widget_types,
         widget_config_schemas=MappingProxyType(
             {
                 item.name: item.config_schema
@@ -379,6 +417,7 @@ def validate_app_registry(
             profile is not None
             and isinstance(type_name, str)
             and type_name in settings.catalog.widget_types
+            and type_name not in settings.catalog.profile_independent_widget_types
             and type_name not in allowed_widgets
         ):
             sink.add(

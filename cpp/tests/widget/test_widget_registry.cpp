@@ -7,6 +7,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -146,6 +147,43 @@ TEST_F(RegistryFixture, RegistrationRequiresFactoryAndValidName) {
     EXPECT_FALSE(r2.ok);
 }
 
+TEST_F(RegistryFixture, RegistrationRequiresCompleteBoundedMetadata) {
+    const auto add = [this](WidgetRegistration registration) {
+        registration.factory = [] { return std::make_unique<Sparkline>(); };
+        return registry.add(std::move(registration));
+    };
+
+    WidgetRegistration missing_schema = make_registration("missing-schema");
+    missing_schema.config_schema.clear();
+    EXPECT_FALSE(add(std::move(missing_schema)).ok);
+
+    WidgetRegistration missing_origin = make_registration("missing-origin");
+    missing_origin.origin.clear();
+    EXPECT_FALSE(add(std::move(missing_origin)).ok);
+
+    WidgetRegistration bad_type = make_registration("bad-type");
+    bad_type.type_name = "not-a-registered-type";
+    EXPECT_FALSE(add(std::move(bad_type)).ok);
+
+    WidgetRegistration bad_requirement = make_registration("bad-requirement");
+    bad_requirement.capabilities = {{"unicode", "sometimes"}};
+    EXPECT_FALSE(add(std::move(bad_requirement)).ok);
+
+    WidgetRegistration orphan_fallback = make_registration("orphan-fallback");
+    orphan_fallback.capabilities = {{"unicode_fallback", "ascii"}};
+    EXPECT_FALSE(add(std::move(orphan_fallback)).ok);
+
+    WidgetRegistration required_fallback =
+        make_registration("required-fallback");
+    required_fallback.capabilities = {{"unicode", "required"},
+                                      {"unicode_fallback", "ascii"}};
+    EXPECT_FALSE(add(std::move(required_fallback)).ok);
+
+    WidgetRegistration bad_slot = make_registration("bad-slot");
+    bad_slot.slots = {"bad slot"};
+    EXPECT_FALSE(add(std::move(bad_slot)).ok);
+}
+
 TEST_F(RegistryFixture, RegisteredSchemaDocumentMustMatchItsIdentifier) {
     WidgetRegistration registration = make_registration("sparkline");
     registration.factory = [] { return std::make_unique<Sparkline>(); };
@@ -254,6 +292,16 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
                   "avui.widget/" + name + ".config/v1");
         EXPECT_EQ(registration->state_version, 1u);
         EXPECT_EQ(registration->origin, "core");
+        EXPECT_EQ(registration->child_container,
+                  name == "dock" || name == "overlay" ||
+                      name == "scroll-view" || name == "stack");
+        const std::set<std::string> focusable = {
+            "button",     "checkbox",    "command-palette", "list-view",
+            "menu",       "radio-group", "select",          "table",
+            "text-area",  "text-input",  "text-view",       "toggle",
+            "tree-view",
+        };
+        EXPECT_EQ(registration->focusable, focusable.count(name) != 0);
 
         WidgetConfig config;
         config.id = "builtin-" + name;

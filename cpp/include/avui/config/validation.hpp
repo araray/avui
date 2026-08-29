@@ -11,6 +11,10 @@
 
 #include <avui/config/schema.hpp>
 
+namespace avui {
+class WidgetRegistry;
+}
+
 namespace avui::config {
 
 // Immutable metadata snapshot used by non-executing validation. The core
@@ -30,12 +34,22 @@ struct DeclarativeCatalog {
     std::set<std::string> child_container_types;
     std::set<std::string> focusable_widget_types;
     std::map<std::string, std::set<std::string>> widget_slots;
+    // Generated profiles cannot enumerate custom types already registered by
+    // an embedding. Exact-registry snapshots place those trusted names here;
+    // ad-hoc catalog additions remain profile-gated by default.
+    std::set<std::string> profile_independent_widget_types;
     // Self-contained schema fragments from already-registered metadata.
     // Validation never invokes the associated factories.
     std::map<std::string, nlohmann::json> widget_config_schemas;
 };
 
 DeclarativeCatalog core_declarative_catalog();
+
+// Snapshot the exact supplied widget registry for inert stages 6-10 while
+// retaining AVUI's core provider/model/parser/transform/command metadata.
+// No factory is invoked. Custom names become declaratively usable immediately
+// after registration, as required by AVUI-WID-032.
+DeclarativeCatalog declarative_catalog(const WidgetRegistry& registry);
 
 struct RegistryValidationOptions {
     DeclarativeCatalog catalog = core_declarative_catalog();

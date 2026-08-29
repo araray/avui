@@ -731,6 +731,42 @@ DeclarativeCatalog core_declarative_catalog() {
     return catalog;
 }
 
+DeclarativeCatalog declarative_catalog(const WidgetRegistry& registry) {
+    DeclarativeCatalog catalog = core_declarative_catalog();
+    const std::set<std::string> core_widget_types = catalog.widget_types;
+    catalog.widget_types.clear();
+    catalog.child_container_types.clear();
+    catalog.focusable_widget_types.clear();
+    catalog.widget_slots.clear();
+    catalog.profile_independent_widget_types.clear();
+    catalog.widget_config_schemas.clear();
+
+    for (const std::string& name : registry.names()) {
+        const WidgetRegistration* registration = registry.lookup(name);
+        if (registration == nullptr) {
+            continue;
+        }
+        catalog.widget_types.insert(name);
+        if (registration->child_container) {
+            catalog.child_container_types.insert(name);
+        }
+        if (registration->focusable) {
+            catalog.focusable_widget_types.insert(name);
+        }
+        if (!registration->slots.empty()) {
+            catalog.widget_slots.emplace(name, registration->slots);
+        }
+        if (!contains(core_widget_types, name)) {
+            catalog.profile_independent_widget_types.insert(name);
+        }
+        if (!registration->config_schema_document.is_null()) {
+            catalog.widget_config_schemas.emplace(
+                name, registration->config_schema_document);
+        }
+    }
+    return catalog;
+}
+
 SourceResult validate_app_registry(SourceDocument document,
                                    RegistryValidationOptions options) {
     DiagnosticSink sink(document, options.max_diagnostics);
@@ -809,6 +845,8 @@ SourceResult validate_app_registry(SourceDocument document,
         const auto type = widget.find("type");
         if (profile != nullptr && type != widget.end() && type->is_string() &&
             contains(options.catalog.widget_types, type->get<std::string>()) &&
+            !contains(options.catalog.profile_independent_widget_types,
+                      type->get<std::string>()) &&
             !contains(allowed_widgets, type->get<std::string>())) {
             sink.add(kRegistryProfileDeniedCode,
                      "widget type '" + type->get<std::string>() +

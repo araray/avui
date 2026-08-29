@@ -2,6 +2,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <set>
 #include <string_view>
 
 #include <avui/config/runtime.hpp>
@@ -50,6 +52,40 @@ bool has_config_tag(const Widget& widget, std::string_view text) {
         });
 }
 
+class DeclarativeProbe final : public Widget {
+  public:
+    explicit DeclarativeProbe(WidgetConfig config)
+        : Widget(std::move(config)),
+          max_points_(&properties(), "max_points", [] {
+              PropertyDeclaration<std::int64_t> declaration;
+              declaration.initial = 2;
+              declaration.config_eligible = true;
+              return declaration;
+          }()) {}
+
+    std::int64_t max_points() const noexcept { return max_points_.get(); }
+
+  private:
+    Property<std::int64_t> max_points_;
+};
+
+nlohmann::json probe_schema() {
+    return {
+        {"$id", "avui.widget/sparkline.config/v1"},
+        {"type", "object"},
+        {"required", {"type", "id"}},
+        {"additionalProperties", false},
+        {"properties",
+         {{"type", {{"const", "sparkline"}}},
+          {"id", {{"type", "string"}}},
+          {"max_points",
+           {{"type", "integer"},
+            {"minimum", 2},
+            {"maximum", 1024},
+            {"default", 64}}}}},
+    };
+}
+
 TEST(ConfigRuntime, BuildsOwnedPreorderForestAndAppliesLiveProperties) {
     const ConstructionPlan plan = plan_from(R"(
 schema: avui.app/v1
@@ -95,6 +131,90 @@ views:
     EXPECT_TRUE(has_config_tag(*layout, "metrics"));
     EXPECT_EQ(layout->id_provenance(), tags::Provenance::Config);
     EXPECT_EQ(layout->source_location(), "runtime-test.yaml:7:9");
+}
+
+TEST(ConfigRuntime, RegisteredCustomWidgetValidatesPlansAndConstructs) {
+    WidgetRegistry registry;
+    std::size_t factory_calls = 0;
+    WidgetRegistration registration;
+    registration.name = "sparkline";
+    registration.type_name = "Sparkline";
+    registration.config_schema = "avui.widget/sparkline.config/v1";
+    registration.config_schema_document = probe_schema();
+    registration.state_version = 1;
+    registration.capabilities = {{"unicode", "preferred"},
+                                 {"unicode_fallback", "ascii"}};
+    registration.focusable = true;
+    registration.origin = "app:test";
+    registration.configured_factory = [&factory_calls](WidgetConfig config) {
+        ++factory_calls;
+        return std::make_unique<DeclarativeProbe>(std::move(config));
+    };
+    ASSERT_TRUE(registry.add(std::move(registration)).ok);
+
+    const DeclarativeCatalog catalog = declarative_catalog(registry);
+    EXPECT_EQ(catalog.widget_types, (std::set<std::string>{"sparkline"}));
+    EXPECT_TRUE(catalog.focusable_widget_types.count("sparkline"));
+    EXPECT_TRUE(catalog.profile_independent_widget_types.count("sparkline"));
+    EXPECT_EQ(factory_calls, 0u);
+
+    constexpr std::string_view source = R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    focus: chart
+    children: [{type: sparkline, id: chart}]
+)";
+    SourceResult parsed = parse_app_source(source, "custom-widget.yaml");
+    ASSERT_TRUE(parsed.document.has_value());
+    RegistryValidationOptions registry_options;
+    registry_options.catalog = catalog;
+    SourceResult validated = validate_app_registry(
+        std::move(*parsed.document), std::move(registry_options));
+    EXPECT_TRUE(validated.ok());
+    EXPECT_EQ(factory_calls, 0u);
+
+    parsed = parse_app_source(source, "custom-widget.yaml");
+    ASSERT_TRUE(parsed.document.has_value());
+    ConstructionPlanOptions plan_options;
+    plan_options.catalog = catalog;
+    ConstructionResult built = build_app_construction_plan(
+        std::move(*parsed.document), std::move(plan_options));
+    ASSERT_TRUE(built.ok());
+    ASSERT_TRUE(built.plan.has_value());
+    EXPECT_EQ(factory_calls, 0u);
+    ASSERT_EQ(built.plan->value.at("widgets").size(), 1u);
+    EXPECT_TRUE(built.plan->value.at("widgets")[0].at("focusable"));
+    EXPECT_EQ(built.plan->value.at("widgets")[0]
+                  .at("config")
+                  .at("max_points"),
+              64);
+
+    RuntimeWidgetForest forest =
+        instantiate_widget_forest(*built.plan, registry);
+    EXPECT_EQ(factory_calls, 1u);
+    auto* probe = dynamic_cast<DeclarativeProbe*>(forest.find("chart"));
+    ASSERT_NE(probe, nullptr);
+    EXPECT_EQ(probe->max_points(), 64);
+    EXPECT_TRUE(probe->focusable());
+
+    parsed = parse_app_source(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: sparkline, id: chart, max_points: 1}]}}
+)", "custom-widget-invalid.yaml");
+    ASSERT_TRUE(parsed.document.has_value());
+    plan_options.catalog = catalog;
+    built = build_app_construction_plan(std::move(*parsed.document),
+                                        std::move(plan_options));
+    EXPECT_EQ(std::count_if(
+                  built.source.diagnostics.begin(),
+                  built.source.diagnostics.end(), [](const Diagnostic& item) {
+                      return item.code == "AVC-STRUCTURE-RANGE";
+                  }),
+              1);
+    EXPECT_EQ(factory_calls, 1u);
 }
 
 TEST(ConfigRuntime, ProgressAssignmentHandlesValidDisjointRangeAtomically) {
@@ -336,6 +456,7 @@ TEST(ConfigRuntime, RequiresAConfigAwareFactoryAndPreorderParent) {
     WidgetRegistration legacy;
     legacy.name = "legacy";
     legacy.type_name = "Legacy";
+    legacy.config_schema = "avui.widget/legacy.config/v1";
     legacy.origin = "test";
     legacy.factory = [] {
         WidgetConfig config;

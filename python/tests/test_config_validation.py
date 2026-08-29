@@ -14,6 +14,7 @@ from avui.config import (
     SourceDocument,
     SourceResult,
     core_declarative_catalog,
+    declarative_catalog,
     load_resolved_app,
     parse_app_source,
     validate_app_references,
@@ -21,6 +22,7 @@ from avui.config import (
     validate_schema_fragment,
 )
 from avui.config.transform_syntax import validate_transform_syntax
+from avui.registry import WidgetRegistration
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -100,6 +102,52 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
+
+
+def test_exact_registered_custom_catalog_is_profile_independent_and_inert() -> None:
+    schema = {
+        "$id": "avui.widget/sparkline.config/v1",
+        "type": "object",
+        "required": ["type", "id"],
+        "additionalProperties": False,
+        "properties": {
+            "type": {"const": "sparkline"},
+            "id": {"type": "string"},
+            "max_points": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 1024,
+                "default": 64,
+            },
+        },
+    }
+    catalog = declarative_catalog(
+        [WidgetRegistration("sparkline", focusable=True, config_schema=schema)]
+    )
+    assert catalog.widget_types == {"sparkline"}
+    assert catalog.focusable_widget_types == {"sparkline"}
+    assert catalog.profile_independent_widget_types == {"sparkline"}
+
+    custom = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: sparkline, id: chart}]}}
+""",
+        RegistryValidationOptions(catalog=catalog),
+    )
+    assert custom.ok
+    assert diagnostic_count(custom, "AVC-REGISTRY-PROFILE-DENIED") == 0
+
+    missing_builtin = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: label, id: title}]}}
+""",
+        RegistryValidationOptions(catalog=catalog),
+    )
+    assert diagnostic_count(missing_builtin, "AVC-REGISTRY-TYPE") == 1
 
 
 def test_selection_surfaces_have_agent_profile_and_closed_menu_shape() -> None:

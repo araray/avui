@@ -32,6 +32,17 @@ WidgetRegistration registration(std::string name, std::string type_name) {
         builtin_widget_config_schemas().at(value.name);
     value.state_version = 1;
     value.origin = "core";
+    value.child_container = value.name == "dock" || value.name == "overlay" ||
+                            value.name == "scroll-view" ||
+                            value.name == "stack";
+    value.focusable =
+        value.name == "button" || value.name == "checkbox" ||
+        value.name == "command-palette" || value.name == "list-view" ||
+        value.name == "menu" || value.name == "radio-group" ||
+        value.name == "select" || value.name == "table" ||
+        value.name == "text-area" || value.name == "text-input" ||
+        value.name == "text-view" || value.name == "toggle" ||
+        value.name == "tree-view";
     value.configured_factory =
         [name = value.name, type_name = value.type_name](WidgetConfig config) {
             if (config.id.empty()) {

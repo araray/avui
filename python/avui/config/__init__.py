@@ -40,6 +40,7 @@ from .validation import (
     RegistryValidationOptions,
     SemanticValidationOptions,
     core_declarative_catalog,
+    declarative_catalog,
     load_resolved_app,
     load_semantically_validated_app,
     validate_app_references,
@@ -87,4 +88,5 @@ __all__ = [
     "validate_app_security",
     "validate_schema_fragment",
     "core_declarative_catalog",
+    "declarative_catalog",
 ]

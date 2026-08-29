@@ -15,9 +15,11 @@ from avui.config import (
     TrustStance,
     build_app_construction_plan,
     core_declarative_catalog,
+    declarative_catalog,
     load_fully_validated_app,
     parse_app_source,
 )
+from avui.registry import WidgetRegistration
 
 
 def construct(
@@ -106,6 +108,55 @@ def test_widget_schemas_publish_binding_access_metadata() -> None:
     assert schemas["table"]["properties"]["columns"]["x-avui-binding"] == "write"
     assert schemas["stack"]["properties"]["axis"]["x-avui-binding"] == "write"
     assert "x-avui-binding" not in schemas["label"]["properties"]["id"]
+
+
+def test_registered_custom_widget_uses_shared_schema_defaults_and_focus() -> None:
+    schema = {
+        "$id": "avui.widget/sparkline.config/v1",
+        "type": "object",
+        "required": ["type", "id"],
+        "additionalProperties": False,
+        "properties": {
+            "type": {"const": "sparkline"},
+            "id": {"type": "string"},
+            "max_points": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 1024,
+                "default": 64,
+            },
+        },
+    }
+    catalog = declarative_catalog(
+        [WidgetRegistration("sparkline", focusable=True, config_schema=schema)]
+    )
+    result = construct(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    focus: chart
+    children: [{type: sparkline, id: chart}]
+""",
+        ConstructionPlanOptions(catalog=catalog),
+    )
+    assert result.ok
+    chart = planned_widget(result, "chart")
+    assert chart["focusable"] is True
+    chart_config = chart["config"]
+    assert isinstance(chart_config, dict)
+    assert chart_config["max_points"] == 64
+
+    invalid = construct(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: sparkline, id: chart, max_points: 1}]}}
+""",
+        ConstructionPlanOptions(catalog=catalog),
+    )
+    assert diagnostic_count(invalid, "AVC-STRUCTURE-RANGE") == 1
 
 
 def test_dialog_body_is_planned_as_a_recursive_named_relation() -> None:

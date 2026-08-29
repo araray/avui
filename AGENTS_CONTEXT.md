@@ -144,6 +144,11 @@ paint only through local bounded painters, production clips/counts, strict
 mode raises typed paint faults, renderer declarations carry style,
 accessibility, and origin metadata, and C++/Python catalog/profile metadata is
 in parity (AVUI-REN-004, AVUI-WID-026/032/034/035; **M5 ACTIVE**).
+M5b-7 closes the executable custom-widget registration path: complete bounded
+registration metadata is enforced, exact registry snapshots feed inert
+declarative stages 6–10 without factory execution, registered custom schemas,
+defaults, focus metadata, and live factories work end-to-end, and the inert
+Python catalog has matching behavior (AVUI-WID-032/035; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -4285,9 +4290,58 @@ M3e-6 implementation decisions:
   and changed-core terminal-dependency scans find no new violations. The
   isolated sanitizer and cross-compiler temporary directories were removed
   after verification.
-- Next: re-audit the remaining locally enforceable custom-widget registration
-  and capability-degradation clauses, then take the next smallest complete
-  ungated first-release slice. Preserve the explicit file 11/13–15 gates.
+- Follow-up: M5b-7 closes the remaining executable registration/declarative
+  seam. Capability selection and the explicit file 11/13–15 surfaces remain
+  gated as recorded below.
+
+### M5b-7 — executable custom-widget declarative registration (COMPLETE, AVUI-WID-032/035; 1044 C++ / 181 Python tests green; M5 ACTIVE)
+
+- `WidgetRegistry::add` now enforces the complete locally specified
+  registration envelope before mutation: stable bounded external and type
+  spellings, a bounded config-schema ID, a bounded nonempty origin, factory,
+  valid slots, and a bounded capability map. Primary capability values are
+  exactly `required` or `preferred`; a `<name>_fallback` must pair with the
+  matching preferred capability and name a stable degraded renderer. Empty
+  capability declarations remain valid. The 256-byte metadata and 64-entry
+  capability ceilings are the local bounded-everything interpretation of P-7.
+- Registration now carries inert declarative tree metadata for child-container,
+  focusable, and named-slot behavior. Every built-in registration publishes
+  the same metadata as the generated core catalog, so an exact registry
+  snapshot does not depend on constructing a widget to validate composition or
+  focus.
+- Added `config::declarative_catalog(const WidgetRegistry&)`. It snapshots the
+  exact supplied registry, including registered schema documents, while
+  retaining the core provider/model/parser/transform/command metadata; it
+  never invokes a factory. Custom names from this explicit snapshot are usable
+  under the selected declarative profile because generated profile artifacts
+  cannot enumerate embedding-owned types. Ad-hoc catalog edits are still
+  profile-gated, preserving the closed validation corpus and preventing an
+  ordinary metadata insertion from silently becoming trusted.
+- The same catalog seam is public in Python over typed `WidgetRegistration`
+  metadata. C++ and Python tests prove that a registered `sparkline` custom
+  type receives the shared schema range diagnostic, materializes schema
+  defaults, participates in focus planning, excludes absent built-ins from an
+  exact registry, and stays inert until C++ live forest construction invokes
+  its config-aware factory.
+- A null schema document remains intentionally valid only for an in-code-only
+  registration; stage 10 continues to reject any such type used declaratively.
+  Runtime evaluation of required/preferred terminal capabilities remains open:
+  file 05 supplies no canonical capability-name-to-profile-field mapping or
+  fallback-renderer dispatch API, so this slice validates declarations without
+  inventing those semantics. Snapshot migration (file 13), error boundaries
+  (file 14), worker qualified-name policy (file 11), and the formal custom
+  conformance harness (file 15) retain their existing gates.
+- Final verification is warning-clean: 1044/1044 C++ and 181/181 Python tests
+  pass, including all 1088 individual CTest registrations; Ruff and strict
+  package mypy pass; seven affected registry/config/conformance tests pass five
+  consecutive ASan + UBSan runs with leak detection; all three changed
+  production translation units compile warning-free as C++17 under the
+  MinGW-w64 POSIX-thread toolchain; generated-schema drift, diff, placeholder,
+  and changed-core terminal-dependency scans are clean. The isolated sanitizer
+  and cross-compiler temporary directories were removed after verification.
+- Next: audit the remaining ungated M4/M5 surface and take the smallest complete
+  first-release slice. Do not implement capability selection until a canonical
+  mapping/dispatch contract exists.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -4378,9 +4432,10 @@ M3e-6 implementation decisions:
   bounded noninterfering overlays, policy/history, and provider refresh
   (AVUI-WID-007/027); M5b-6 completes Canvas, registered renderer metadata,
   local bounded callback painting, strict/development Painter faults, and
-  production clip accounting (AVUI-REN-004, AVUI-WID-026/032/034/035).
-  Next: re-audit the remaining locally implementable custom registration and
-  capability-degradation clauses; export/snapshot,
+  production clip accounting (AVUI-REN-004, AVUI-WID-026/032/034/035); M5b-7
+  completes the executable custom-type registration/declarative path and inert
+  C++/Python catalog snapshots (AVUI-WID-032/035). Next: audit the remaining
+  ungated M4/M5 surface; export/snapshot,
   filtered-inspector control, migration fixtures, tag telemetry, config
   packages/lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
