@@ -494,6 +494,99 @@ TEST(LayoutContainers, ViewStackRejectsAnOutOfRangeSelection) {
                  std::invalid_argument);
 }
 
+// --- Split pane (staged-1.0, AVUI-LAY-011) ---
+
+TEST(LayoutContainers, SplitPaneDistributesWeightedRegionsAndDividers) {
+    MockContainer root("root", SplitPaneLayout{});
+    root.policy<SplitPaneLayout>().weights = {1, 2, 1};
+    root.policy<SplitPaneLayout>().minima = {2, 3, 1};
+    MockLeaf& first = root.add_leaf("first", Size{2, 1});
+    MockLeaf& second = root.add_leaf("second", Size{3, 2});
+    MockLeaf& third = root.add_leaf("third", Size{1, 1});
+    LayoutRecorder recorder;
+    LayoutContext ctx = fresh_ctx(&recorder);
+
+    EXPECT_EQ(root.measure(ctx, Size{18, 4}), (Size{8, 2}));
+    root.arrange(ctx, Rect{2, 3, 18, 4});
+
+    EXPECT_EQ(first.arranged_rect(), (Rect{2, 3, 4, 4}));
+    EXPECT_EQ(second.arranged_rect(), (Rect{7, 3, 8, 4}));
+    EXPECT_EQ(third.arranged_rect(), (Rect{16, 3, 4, 4}));
+    EXPECT_EQ(root.policy<SplitPaneLayout>().divider_rects(),
+              (std::vector<Rect>{Rect{6, 3, 1, 4}, Rect{15, 3, 1, 4}}));
+    ASSERT_EQ(recorder.records().size(), 3u);
+    EXPECT_EQ(recorder.records()[0].arranged_by, "split");
+    EXPECT_EQ(recorder.records()[1].constraint, (Size{8, 4}));
+}
+
+TEST(LayoutContainers, SplitPaneHonorsMinimaAndSupportsVerticalAxis) {
+    SplitPaneLayout policy;
+    policy.axis = Axis::Vertical;
+    policy.weights = {9, 1};
+    policy.minima = {2, 4};
+    MockContainer root("root", policy);
+    MockLeaf& top = root.add_leaf("top", Size{3, 2});
+    MockLeaf& bottom = root.add_leaf("bottom", Size{5, 4});
+    LayoutContext ctx = fresh_ctx();
+
+    root.measure(ctx, Size{7, 11});
+    root.arrange(ctx, Rect{0, 0, 7, 11});
+
+    EXPECT_EQ(top.arranged_rect(), (Rect{0, 0, 7, 6}));
+    EXPECT_EQ(bottom.arranged_rect(), (Rect{0, 7, 7, 4}));
+    ASSERT_EQ(root.policy<SplitPaneLayout>().divider_rects().size(), 1u);
+    EXPECT_EQ(root.policy<SplitPaneLayout>().divider_rects()[0],
+              (Rect{0, 6, 7, 1}));
+}
+
+TEST(LayoutContainers, SplitPaneDividerResizePersistsExactIntegerCells) {
+    MockContainer root("root", SplitPaneLayout{});
+    root.policy<SplitPaneLayout>().weights = {1, 1, 1};
+    root.policy<SplitPaneLayout>().minima = {2, 3, 2};
+    MockLeaf& first = root.add_leaf("first", Size{1, 1});
+    MockLeaf& second = root.add_leaf("second", Size{1, 1});
+    MockLeaf& third = root.add_leaf("third", Size{1, 1});
+    LayoutContext ctx = fresh_ctx();
+    root.measure(ctx, Size{20, 2});
+    root.arrange(ctx, Rect{0, 0, 20, 2});
+    ASSERT_EQ(first.arranged_rect().size.width, 6);
+    ASSERT_EQ(second.arranged_rect().size.width, 6);
+    ASSERT_EQ(third.arranged_rect().size.width, 6);
+
+    EXPECT_TRUE(root.policy<SplitPaneLayout>().resize_divider(0, 3));
+    root.measure(ctx, Size{20, 2});
+    root.arrange(ctx, Rect{0, 0, 20, 2});
+    EXPECT_EQ(first.arranged_rect().size.width, 9);
+    EXPECT_EQ(second.arranged_rect().size.width, 3);
+    EXPECT_EQ(third.arranged_rect().size.width, 6);
+
+    // The second region is at its minimum, so a farther rightward drag is a
+    // no-op and does not corrupt the persisted ratio.
+    EXPECT_FALSE(root.policy<SplitPaneLayout>().resize_divider(0, 20));
+    EXPECT_EQ(root.policy<SplitPaneLayout>().weights,
+              (std::vector<std::int32_t>{9, 3, 6}));
+}
+
+TEST(LayoutContainers, SplitPaneRejectsInvalidShapeAndBounds) {
+    LayoutContext ctx = fresh_ctx();
+    MockContainer empty("empty", SplitPaneLayout{});
+    EXPECT_THROW(empty.measure(ctx, Size{8, 2}), std::invalid_argument);
+    EXPECT_THROW(empty.arrange(ctx, Rect{0, 0, 8, 2}),
+                 std::invalid_argument);
+
+    MockContainer one("one", SplitPaneLayout{});
+    one.add_leaf("only", Size{1, 1});
+    EXPECT_THROW(one.measure(ctx, Size{8, 2}), std::invalid_argument);
+    EXPECT_THROW(one.arrange(ctx, Rect{0, 0, 8, 2}),
+                 std::invalid_argument);
+
+    MockContainer bad("bad", SplitPaneLayout{});
+    bad.policy<SplitPaneLayout>().weights = {0, 1};
+    bad.add_leaf("a", Size{1, 1});
+    bad.add_leaf("b", Size{1, 1});
+    EXPECT_THROW(bad.measure(ctx, Size{8, 2}), std::invalid_argument);
+}
+
 // --- Overflow policy decisions (§5.4.5, AVUI-LAY-008) ---
 
 TEST(LayoutOverflow, ClipIsDefaultAndRecorded) {

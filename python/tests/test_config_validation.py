@@ -98,11 +98,12 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "grid",
         "overlay",
         "scroll-view",
+        "split",
         "stack",
         "tabs",
     }
     assert "label" not in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 27
+    assert len(catalog.widget_config_schemas) == 28
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -268,6 +269,7 @@ views:
       - {type: grid, id: cells, children: [{type: label, id: b}]}
       - {type: frame, id: panel, title: Status, children: [{type: label, id: c}]}
       - {type: tabs, id: pages, active_index: 1, children: [{type: label, id: d}, {type: label, id: e}]}
+      - {type: split, id: panes, weights: [2, 1], minima: [1, 3], children: [{type: label, id: f}, {type: label, id: g}]}
 """
     )
     assert result.ok
@@ -299,6 +301,22 @@ views:
         dict(catalog.widget_config_schemas["grid"]),
     )
     assert {item.code for item in diagnostics} == {"AVC-STRUCTURE-RANGE"}
+
+    invalid_split = {
+        "type": "split",
+        "id": "panes",
+        "weights": [0, 1_000_001],
+        "children": [
+            {"type": "label", "id": "left"},
+            {"type": "label", "id": "right"},
+        ],
+    }
+    diagnostics = validate_schema_fragment(
+        SourceDocument(invalid_split),
+        invalid_split,
+        dict(catalog.widget_config_schemas["split"]),
+    )
+    assert [item.code for item in diagnostics].count("AVC-STRUCTURE-RANGE") == 2
 
     invalid_frame = {
         "type": "frame",

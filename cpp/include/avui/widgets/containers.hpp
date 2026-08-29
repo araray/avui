@@ -15,12 +15,17 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <avui/layout/containers.hpp>
 #include <avui/widget/widget.hpp>
+
+namespace avui::events {
+class Router;
+}
 
 namespace avui::widgets {
 
@@ -207,6 +212,56 @@ class Tabs final : public Widget {
     layout::ViewStackLayout policy_{};
     Property<std::int64_t> active_index_;
     std::map<std::string, std::string> focus_history_;
+};
+
+// ---------------------------------------------------------------------------
+// SplitPane (`split`, staged Table 5.6 / AVUI-LAY-011): two or more adjacent
+// regions separated by draggable one-cell dividers. The live weights are
+// retained by the widget and declared for snapshot persistence.
+inline constexpr std::size_t kMaxSplitChildren = 4096;
+
+class SplitPane final : public Widget {
+  public:
+    explicit SplitPane(WidgetConfig config,
+                       layout::Axis axis = layout::Axis::Horizontal);
+
+    layout::Axis axis() const noexcept { return policy_.axis; }
+    void set_axis(layout::Axis axis);
+    const std::vector<std::int32_t>& weights() const noexcept {
+        return policy_.weights;
+    }
+    void set_weights(std::vector<std::int32_t> weights);
+    const std::vector<std::int32_t>& minima() const noexcept {
+        return policy_.minima;
+    }
+    void set_minima(std::vector<std::int32_t> minima);
+    const std::vector<Rect>& divider_rects() const noexcept {
+        return policy_.divider_rects();
+    }
+    bool resize_divider(std::size_t divider_index, std::int32_t delta);
+
+    Size on_measure(layout::LayoutContext& ctx, Size available) override;
+    void on_arrange(layout::LayoutContext& ctx, Rect content) override;
+    void on_mount() override;
+    void on_unmount() override;
+    nlohmann::json inspect() const override;
+    std::vector<std::string> style_parts() const override {
+        return {"divider"};
+    }
+
+  protected:
+    void on_paint(Painter& painter) const override;
+    void paint_children(Painter& painter) const override;
+
+  private:
+    void register_input_handlers();
+    void detach_runtime_services();
+
+    layout::SplitPaneLayout policy_{};
+    events::Router* router_ = nullptr;
+    std::vector<std::uint64_t> router_handlers_;
+    std::optional<std::size_t> dragging_divider_;
+    std::int32_t drag_start_coordinate_ = 0;
 };
 
 // ---------------------------------------------------------------------------

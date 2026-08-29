@@ -324,6 +324,9 @@ models:
       frame_footer: Live footer
       frame_padding: 2
       tabs_active: 1
+      split_axis: vertical
+      split_weights: [3, 1]
+      split_minima: [2, 4]
       grid_rows: [cells(1), "*"]
       grid_columns: [cells(3), fill]
       grid_row_gap: 1
@@ -355,6 +358,9 @@ bindings:
   - {id: frame-footer, source: model:ui.frame_footer, target: widget:frame.footer}
   - {id: frame-padding, source: model:ui.frame_padding, target: widget:frame.padding}
   - {id: tabs-active, source: model:ui.tabs_active, target: widget:tabs.active_index}
+  - {id: split-axis, source: model:ui.split_axis, target: widget:split.axis}
+  - {id: split-weights, source: model:ui.split_weights, target: widget:split.weights}
+  - {id: split-minima, source: model:ui.split_minima, target: widget:split.minima}
   - {id: grid-rows, source: model:ui.grid_rows, target: widget:grid.rows}
   - {id: grid-columns, source: model:ui.grid_columns, target: widget:grid.columns}
   - {id: grid-row-gap, source: model:ui.grid_row_gap, target: widget:grid.row_gap}
@@ -400,6 +406,11 @@ views:
         children:
           - {type: label, id: tabs-a, text: A}
           - {type: label, id: tabs-b, text: B}
+      - type: split
+        id: split
+        children:
+          - {type: label, id: split-a, text: A}
+          - {type: label, id: split-b, text: B}
       - type: overlay
         id: overlay
         children:
@@ -416,6 +427,8 @@ views:
     auto* grid = dynamic_cast<widgets::Grid*>(live.forest.find("grid"));
     auto* frame = dynamic_cast<widgets::Frame*>(live.forest.find("frame"));
     auto* tabs = dynamic_cast<widgets::Tabs*>(live.forest.find("tabs"));
+    auto* split =
+        dynamic_cast<widgets::SplitPane*>(live.forest.find("split"));
     auto* overlay =
         dynamic_cast<widgets::Overlay*>(live.forest.find("overlay"));
     auto* scroll =
@@ -428,6 +441,7 @@ views:
     ASSERT_NE(grid, nullptr);
     ASSERT_NE(frame, nullptr);
     ASSERT_NE(tabs, nullptr);
+    ASSERT_NE(split, nullptr);
     ASSERT_NE(overlay, nullptr);
     ASSERT_NE(scroll, nullptr);
     ASSERT_NE(table, nullptr);
@@ -462,6 +476,9 @@ views:
     EXPECT_EQ(frame->footer(), "Live footer");
     EXPECT_EQ(frame->padding(), 2);
     EXPECT_EQ(tabs->active_index(), 1u);
+    EXPECT_EQ(split->axis(), layout::Axis::Vertical);
+    EXPECT_EQ(split->weights(), (std::vector<std::int32_t>{3, 1}));
+    EXPECT_EQ(split->minima(), (std::vector<std::int32_t>{2, 4}));
     ASSERT_EQ(dock->edges().size(), 2u);
     EXPECT_EQ(dock->edges()[0], layout::DockEdge::Left);
     EXPECT_EQ(dock->edges()[1], layout::DockEdge::Fill);
@@ -488,11 +505,13 @@ views:
     EXPECT_TRUE(ui->set_field("edges", nlohmann::json::array()));
     EXPECT_TRUE(ui->set_field("flex_items", nlohmann::json::array()));
     EXPECT_TRUE(ui->set_field("grid_placements", nlohmann::json::array()));
+    EXPECT_TRUE(ui->set_field("split_weights", nlohmann::json::array()));
     live.pump();
     EXPECT_TRUE(stack->tracks().empty());
     EXPECT_TRUE(dock->edges().empty());
     EXPECT_TRUE(flex->items().empty());
     EXPECT_TRUE(grid->placements().empty());
+    EXPECT_TRUE(split->weights().empty());
 
     // The union-shaped Table filter observes column-filter edits and writes
     // them back through the same two-way declaration.
@@ -522,6 +541,12 @@ views:
     EXPECT_EQ(tabs->active_index(), 1u);
     EXPECT_EQ(live.bindings->engine().lookup("tabs-active")->counters().errors,
               1u);
+    EXPECT_TRUE(ui->set_field("split_minima", nlohmann::json({0, 2})));
+    live.pump();
+    EXPECT_EQ(split->minima(), (std::vector<std::int32_t>{2, 4}));
+    EXPECT_EQ(
+        live.bindings->engine().lookup("split-minima")->counters().errors,
+        1u);
 }
 
 TEST(ConfigBindingRuntime, ProviderGraphStartsOnlyAfterBindingsSubscribe) {

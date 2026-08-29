@@ -117,6 +117,7 @@ def test_widget_schemas_publish_binding_access_metadata() -> None:
         == "read-write"
     )
     assert schemas["grid"]["properties"]["placements"]["x-avui-binding"] == "write"
+    assert schemas["split"]["properties"]["weights"]["x-avui-binding"] == "write"
     assert "x-avui-binding" not in schemas["label"]["properties"]["id"]
 
 
@@ -145,6 +146,12 @@ views:
         children:
           - {type: label, id: tab-first}
           - {type: label, id: tab-second}
+      - type: split
+        id: panes
+        minima: [3, 4]
+        children:
+          - {type: label, id: split-first}
+          - {type: label, id: split-second}
 """
     )
     assert result.ok
@@ -152,6 +159,7 @@ views:
     grid = planned_widget(result, "cells")["config"]
     frame = planned_widget(result, "panel")["config"]
     tabs = planned_widget(result, "pages")["config"]
+    split = planned_widget(result, "panes")["config"]
     assert flex["axis"] == "horizontal"
     assert flex["justify"] == "start"
     assert flex["align_items"] == "stretch"
@@ -165,6 +173,9 @@ views:
     assert frame["footer"] == ""
     assert frame["padding"] == 0
     assert tabs["active_index"] == 0
+    assert split["axis"] == "horizontal"
+    assert split["weights"] == []
+    assert split["minima"] == [3, 4]
 
 
 def test_tabs_active_index_must_select_a_child() -> None:
@@ -183,6 +194,30 @@ views:
           - {type: label, id: second}
 """
     )
+    assert diagnostic_count(result, "AVC-PLAN-WIDGET-CONFIG") == 1
+
+
+def test_split_requires_two_children_and_bounded_per_child_vectors() -> None:
+    result = construct(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - type: split
+        id: one
+        children: [{type: label, id: only}]
+      - type: split
+        id: vectors
+        weights: [1, 2, 3]
+        minima: [1, 1]
+        children:
+          - {type: label, id: left}
+          - {type: label, id: right}
+"""
+    )
+    assert diagnostic_count(result, "AVC-STRUCTURE-RANGE") == 1
     assert diagnostic_count(result, "AVC-PLAN-WIDGET-CONFIG") == 1
 
 

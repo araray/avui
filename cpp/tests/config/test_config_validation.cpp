@@ -126,6 +126,7 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.command_names.count("status.refresh"));
     EXPECT_TRUE(catalog.child_container_types.count("stack"));
     EXPECT_TRUE(catalog.child_container_types.count("tabs"));
+    EXPECT_TRUE(catalog.child_container_types.count("split"));
     EXPECT_FALSE(catalog.child_container_types.count("label"));
     ASSERT_TRUE(catalog.widget_config_schemas.count("label"));
     EXPECT_EQ(catalog.widget_config_schemas.at("label").at("$id"),

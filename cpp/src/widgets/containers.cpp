@@ -10,6 +10,7 @@
 #include <utility>
 
 #include <avui/events/node.hpp>
+#include <avui/events/router.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/style/theme.hpp>
 #include <avui/text/width.hpp>
@@ -579,6 +580,188 @@ void Tabs::on_arrange(layout::LayoutContext& ctx, Rect) {
 
 void Tabs::paint_children(Painter& painter) const {
     detail::paint_children_clipped(*this, painter, content_rect());
+}
+
+// ---------------------------------------------------------------------------
+// Split pane
+// ---------------------------------------------------------------------------
+
+SplitPane::SplitPane(WidgetConfig config, layout::Axis axis)
+    : Widget(detail::container_config(std::move(config), "SplitPane")) {
+    policy_.axis = axis;
+    declare_persistence_field(PersistenceField{"weights",
+                                               "array",
+                                               nlohmann::json::array(),
+                                               Sensitivity::None,
+                                               {}});
+}
+
+void SplitPane::set_axis(layout::Axis axis) {
+    if (policy_.axis != axis) {
+        policy_.axis = axis;
+        dragging_divider_.reset();
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void SplitPane::set_weights(std::vector<std::int32_t> weights) {
+    if (weights.size() > kMaxSplitChildren) {
+        throw std::invalid_argument(
+            "avui::widgets::SplitPane: at most 4096 weights are allowed");
+    }
+    for (const std::int32_t weight : weights) {
+        if (weight < 1 || weight > layout::kMaxSplitWeight) {
+            throw std::invalid_argument(
+                "avui::widgets::SplitPane: weight must be in [1, 1000000]");
+        }
+    }
+    if (policy_.weights != weights) {
+        policy_.weights = std::move(weights);
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void SplitPane::set_minima(std::vector<std::int32_t> minima) {
+    if (minima.size() > kMaxSplitChildren) {
+        throw std::invalid_argument(
+            "avui::widgets::SplitPane: at most 4096 minima are allowed");
+    }
+    for (const std::int32_t minimum : minima) {
+        if (minimum < 1 || minimum > layout::kMaxSplitMinimum) {
+            throw std::invalid_argument(
+                "avui::widgets::SplitPane: minimum must be in [1, 1000000]");
+        }
+    }
+    if (policy_.minima != minima) {
+        policy_.minima = std::move(minima);
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+bool SplitPane::resize_divider(std::size_t divider_index,
+                               std::int32_t delta) {
+    if (!policy_.resize_divider(divider_index, delta)) {
+        return false;
+    }
+    mark_invalidated(InvalidationClass::Measure);
+    return true;
+}
+
+Size SplitPane::on_measure(layout::LayoutContext& ctx, Size available) {
+    return policy_.measure(ctx, *this, available);
+}
+
+void SplitPane::on_arrange(layout::LayoutContext& ctx, Rect) {
+    policy_.arrange(ctx, *this, arranged_rect());
+}
+
+void SplitPane::on_paint(Painter& painter) const {
+    const style::GlyphSet ascii = style::GlyphSet::ascii();
+    const style::GlyphSet* glyphs = &ascii;
+    if (tree() != nullptr && tree()->style_engine() != nullptr) {
+        glyphs = &tree()->style_engine()->glyphs();
+    }
+    const Style& divider_style = resolved_part_style("divider");
+    for (const Rect& divider : policy_.divider_rects()) {
+        if (policy_.axis == layout::Axis::Horizontal) {
+            for (std::int32_t y = divider.top(); y < divider.bottom(); ++y) {
+                painter.write_text(Point{divider.left(), y}, glyphs->vertical,
+                                   divider_style);
+            }
+        } else {
+            for (std::int32_t x = divider.left(); x < divider.right(); ++x) {
+                painter.write_text(Point{x, divider.top()}, glyphs->horizontal,
+                                   divider_style);
+            }
+        }
+    }
+}
+
+void SplitPane::paint_children(Painter& painter) const {
+    detail::paint_children_clipped(*this, painter, content_rect());
+}
+
+void SplitPane::register_input_handlers() {
+    if (router_ == nullptr) {
+        return;
+    }
+    router_handlers_.push_back(router_->add_handler(
+        *this, "input.mouse.pressed", [this](events::EventContext& context) {
+            const Point point{context.event().payload.value("x", 0),
+                              context.event().payload.value("y", 0)};
+            const auto& dividers = policy_.divider_rects();
+            for (std::size_t index = 0; index < dividers.size(); ++index) {
+                if (!dividers[index].contains(point)) {
+                    continue;
+                }
+                dragging_divider_ = index;
+                drag_start_coordinate_ =
+                    policy_.axis == layout::Axis::Horizontal ? point.x
+                                                             : point.y;
+                context.mark_handled();
+                return;
+            }
+        }));
+    router_handlers_.push_back(router_->add_handler(
+        *this, "input.mouse.moved", [this](events::EventContext& context) {
+            if (!dragging_divider_.has_value()) {
+                return;
+            }
+            const std::int32_t coordinate =
+                policy_.axis == layout::Axis::Horizontal
+                    ? context.event().payload.value("x", drag_start_coordinate_)
+                    : context.event().payload.value("y", drag_start_coordinate_);
+            resize_divider(*dragging_divider_,
+                           coordinate - drag_start_coordinate_);
+            context.mark_handled();
+        }));
+    router_handlers_.push_back(router_->add_handler(
+        *this, "input.mouse.released", [this](events::EventContext& context) {
+            if (dragging_divider_.has_value()) {
+                dragging_divider_.reset();
+                context.mark_handled();
+            }
+        }));
+}
+
+void SplitPane::on_mount() {
+    router_ = tree() != nullptr ? tree()->router() : nullptr;
+    register_input_handlers();
+}
+
+void SplitPane::on_unmount() { detach_runtime_services(); }
+
+void SplitPane::detach_runtime_services() {
+    if (router_ != nullptr) {
+        if (router_->pointer_capture() == this) {
+            router_->release_pointer_capture();
+        }
+        for (const std::uint64_t id : router_handlers_) {
+            router_->remove_handler(id);
+        }
+    }
+    router_handlers_.clear();
+    router_ = nullptr;
+    dragging_divider_.reset();
+}
+
+nlohmann::json SplitPane::inspect() const {
+    nlohmann::json out = Widget::inspect();
+    out["split"] = {{"axis", policy_.axis == layout::Axis::Horizontal
+                                  ? "horizontal"
+                                  : "vertical"},
+                    {"weights", policy_.weights},
+                    {"minima", policy_.minima},
+                    {"extents", policy_.arranged_extents()}};
+    nlohmann::json dividers = nlohmann::json::array();
+    for (const Rect& divider : policy_.divider_rects()) {
+        dividers.push_back({{"x", divider.origin.x},
+                            {"y", divider.origin.y},
+                            {"width", divider.size.width},
+                            {"height", divider.size.height}});
+    }
+    out["split"]["dividers"] = std::move(dividers);
+    return out;
 }
 
 // ---------------------------------------------------------------------------

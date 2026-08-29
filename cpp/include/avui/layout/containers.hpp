@@ -1,9 +1,9 @@
 // AVUI container layout policies (§5.4.2 Table 5.6, AVUI-LAY-002/011): the
 // core-1.0 and staged-1.0 arrangement algorithms over abstract LayoutNode
 // children — vertical/horizontal stack, dock, overlay/absolute, scroll view,
-// flex, and grid. The actual Widget classes delegate to these policies; the
-// policies own the arrangement math and emit the AVUI-LAY-010 inspection
-// records for each arranged child.
+// flex, grid, frame, view stack, and split pane. The actual Widget classes
+// delegate to these policies; the policies own the arrangement math and emit
+// the AVUI-LAY-010 inspection records for each arranged child.
 #pragma once
 
 #include <cstddef>
@@ -227,6 +227,51 @@ struct ViewStackLayout {
 
   private:
     Size last_constraint_{};
+};
+
+// Split pane (Table 5.6, AVUI-LAY-011): two or more adjacent regions with a
+// one-cell divider between neighbors. Positive weights divide the available
+// main-axis cells and declared per-region minima are honored whenever they
+// fit. A divider resize rewrites the persistent weights from the exact current
+// integer extents, so another frame at the same size reproduces the drag.
+inline constexpr std::int32_t kMaxSplitWeight = kMaxCellsValue;
+inline constexpr std::int32_t kMaxSplitMinimum = kMaxCellsValue;
+inline constexpr std::int32_t kSplitDividerExtent = 1;
+
+struct SplitPaneLayout {
+    Axis axis = Axis::Horizontal;
+    // Per absolute child index. Missing weights default to 1 and missing
+    // minima default to one cell. Collapsed children consume neither a track
+    // nor a divider.
+    std::vector<std::int32_t> weights;
+    std::vector<std::int32_t> minima;
+
+    std::int32_t weight_for(std::size_t child_index) const;
+    std::int32_t minimum_for(std::size_t child_index) const;
+    Size measure(LayoutContext& ctx, LayoutNode& self, Size available);
+    void arrange(LayoutContext& ctx, LayoutNode& self, Rect frame);
+
+    // Geometry from the latest arrange, in visible-child order. Divider i is
+    // between arranged_children()[i] and arranged_children()[i + 1].
+    const std::vector<std::size_t>& arranged_children() const noexcept {
+        return arranged_children_;
+    }
+    const std::vector<std::int32_t>& arranged_extents() const noexcept {
+        return arranged_extents_;
+    }
+    const std::vector<Rect>& divider_rects() const noexcept {
+        return divider_rects_;
+    }
+
+    // `delta` is measured from the drag-start divider coordinate. Only the
+    // two neighboring regions change; returns false for a no-op/invalid drag.
+    bool resize_divider(std::size_t divider_index, std::int32_t delta);
+
+  private:
+    std::vector<Size> last_constraints_;
+    std::vector<std::size_t> arranged_children_;
+    std::vector<std::int32_t> arranged_extents_;
+    std::vector<Rect> divider_rects_;
 };
 
 } // namespace avui::layout

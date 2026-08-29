@@ -415,6 +415,31 @@ def _tabs_schema() -> dict[str, Any]:
     return schema
 
 
+def _split_schema() -> dict[str, Any]:
+    positive = {"type": "integer", "minimum": 1, "maximum": 1_000_000}
+    schema = _widget_schema(
+        "split",
+        {
+            "axis": _writable(_enum(["horizontal", "vertical"], "horizontal")),
+            "weights": _writable(
+                _defaulted(
+                    {"type": "array", "items": positive, "maxItems": 4096}, []
+                )
+            ),
+            "minima": _writable(
+                _defaulted(
+                    {"type": "array", "items": positive, "maxItems": 4096}, []
+                )
+            ),
+            "children": {"type": "array", "minItems": 2, "maxItems": 4096},
+            "slots": {"type": "object", "maxProperties": 0},
+        },
+        True,
+    )
+    schema["required"].append("children")
+    return schema
+
+
 def _grid_schema() -> dict[str, Any]:
     tracks = {**_length_array(), "maxItems": 4096}
     placement = {
@@ -492,6 +517,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
         "flex": _flex_schema(),
         "frame": _frame_schema(),
         "grid": _grid_schema(),
+        "split": _split_schema(),
         "tabs": _tabs_schema(),
         "text-input": _widget_schema(
             "text-input",

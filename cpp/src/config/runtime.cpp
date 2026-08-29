@@ -354,6 +354,38 @@ void apply_container_config(Widget& widget, const json& config,
         consumed.insert({"axis", "gap", "justify", "align_items", "items"});
         return;
     }
+    if (auto* split = dynamic_cast<widgets::SplitPane*>(&widget)) {
+        const std::string axis = required_string(config, "axis", widget_id,
+                                                 object_path);
+        if (axis != "horizontal" && axis != "vertical") {
+            fail(widget_id, child_path(object_path, "axis"),
+                 "expected 'horizontal' or 'vertical'");
+        }
+        split->set_axis(axis == "horizontal" ? layout::Axis::Horizontal
+                                               : layout::Axis::Vertical);
+        const auto parse_values = [&](std::string_view member) {
+            const json& values = config.at(std::string(member));
+            std::vector<std::int32_t> parsed;
+            parsed.reserve(values.size());
+            for (std::size_t index = 0; index < values.size(); ++index) {
+                const std::string path = child_path(object_path, member) +
+                                         "/" + std::to_string(index);
+                if (!values[index].is_number_integer()) {
+                    fail(widget_id, path, "expected an integer");
+                }
+                try {
+                    parsed.push_back(values[index].get<std::int32_t>());
+                } catch (const json::exception& error) {
+                    fail(widget_id, path, error.what());
+                }
+            }
+            return parsed;
+        };
+        split->set_weights(parse_values("weights"));
+        split->set_minima(parse_values("minima"));
+        consumed.insert({"axis", "weights", "minima"});
+        return;
+    }
     if (auto* grid = dynamic_cast<widgets::Grid*>(&widget)) {
         const auto parse_tracks = [&](std::string_view member) {
             const json& values = config.at(std::string(member));

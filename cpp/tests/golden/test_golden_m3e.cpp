@@ -363,5 +363,72 @@ TEST(GoldenM3e, TabsSwitchesTheHeadlessDisplayListAtomically) {
     harness.expect_golden("m5_tabs_view_stack");
 }
 
+TEST(GoldenM3e, SplitPaneDragPersistsInTheHeadlessDisplayList) {
+    Harness harness({17, 3});
+
+    WidgetRegistry registry;
+    const RegistrationResult registered =
+        widgets::register_builtin_widgets(registry);
+    ASSERT_TRUE(registered.ok) << registered.diagnostic;
+
+    auto root_owner = create_widget(registry, "split", "panes");
+    auto* root = dynamic_cast<widgets::SplitPane*>(root_owner.get());
+    ASSERT_NE(root, nullptr);
+    root->set_minima({2, 2});
+    auto left_owner = create_widget(registry, "label", "left-pane");
+    auto* left = dynamic_cast<widgets::Label*>(left_owner.get());
+    ASSERT_NE(left, nullptr);
+    left->set_text("LEFT");
+    root->add_child(std::move(left_owner));
+    auto right_owner = create_widget(registry, "label", "right-pane");
+    auto* right = dynamic_cast<widgets::Label*>(right_owner.get());
+    ASSERT_NE(right, nullptr);
+    right->set_text("RIGHT");
+    root->add_child(std::move(right_owner));
+
+    tags::TagIndex tag_index;
+    style::Theme theme;
+    theme.name = "m5-split-golden";
+    theme.version = "1.0.0";
+    theme.glyph_sets.push_back(style::GlyphSet::light());
+    theme.defaults.fg =
+        style::ColorRef{Color::rgb(210, 220, 230), std::nullopt};
+    tags::TypeRegistry types;
+    types.register_type("View");
+    for (const std::string& name : widgets::builtin_widget_names()) {
+        types.register_type(registry.lookup(name)->type_name);
+    }
+    style::ThemeCompileResult compiled = style::compile_theme(theme, &types);
+    ASSERT_TRUE(compiled.ok());
+    style::StyleEngine styles(std::move(*compiled.theme), m3e_caps());
+    layout::LayoutEngine layout{layout::LayoutEngine::Config{4, std::nullopt}};
+
+    WidgetTree::Config tree_config;
+    std::shared_ptr<data::TransformRegistry> transforms =
+        data::TransformRegistry::with_builtins();
+    tree_config.queue = &harness.app().queue();
+    tree_config.tag_index = &tag_index;
+    tree_config.style_engine = &styles;
+    tree_config.pipeline = &harness.pipeline();
+    tree_config.emitter = &harness.emitter();
+    tree_config.transforms = transforms.get();
+    tree_config.address_prefix = "avui://app/golden/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    Widget& root_ref = tree.mount_root(std::move(root_owner));
+    harness.pipeline().set_style_engine(&styles);
+    harness.pipeline().set_layout_root(&root_ref, &layout);
+    harness.app().drain(128);
+
+    ASSERT_TRUE(harness.render());
+    ASSERT_TRUE(root->resize_divider(0, 3));
+    harness.advance_ms(34);
+    ASSERT_TRUE(harness.render());
+    EXPECT_EQ(root->weights(), (std::vector<std::int32_t>{11, 5}));
+    tree.note_frame_committed();
+    harness.app().drain(128);
+    harness.expect_golden("m5_split_pane");
+}
+
 } // namespace
 } // namespace avui::golden

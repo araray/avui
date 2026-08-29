@@ -186,6 +186,7 @@ TEST(ConfigConstruction, WidgetSchemasPublishBindingAccessMetadata) {
     EXPECT_EQ(property("frame", "title").at("x-avui-binding"),
               "read-write");
     EXPECT_EQ(property("grid", "placements").at("x-avui-binding"), "write");
+    EXPECT_EQ(property("split", "weights").at("x-avui-binding"), "write");
     EXPECT_EQ(property("tabs", "active_index").at("x-avui-binding"),
               "read-write");
     EXPECT_FALSE(property("label", "id").contains("x-avui-binding"));
@@ -215,16 +216,24 @@ views:
         children:
           - {type: label, id: tab-first}
           - {type: label, id: tab-second}
+      - type: split
+        id: panes
+        minima: [3, 4]
+        children:
+          - {type: label, id: split-first}
+          - {type: label, id: split-second}
 )");
     ASSERT_TRUE(result.ok());
     const nlohmann::json* flex = planned_widget(result, "row");
     const nlohmann::json* grid = planned_widget(result, "cells");
     const nlohmann::json* frame = planned_widget(result, "panel");
     const nlohmann::json* tabs = planned_widget(result, "pages");
+    const nlohmann::json* split = planned_widget(result, "panes");
     ASSERT_NE(flex, nullptr);
     ASSERT_NE(grid, nullptr);
     ASSERT_NE(frame, nullptr);
     ASSERT_NE(tabs, nullptr);
+    ASSERT_NE(split, nullptr);
     const nlohmann::json& flex_config = flex->at("config");
     EXPECT_EQ(flex_config.at("axis"), "horizontal");
     EXPECT_EQ(flex_config.at("justify"), "start");
@@ -245,6 +254,9 @@ views:
     EXPECT_EQ(frame->at("config").at("footer"), "");
     EXPECT_EQ(frame->at("config").at("padding"), 0);
     EXPECT_EQ(tabs->at("config").at("active_index"), 0);
+    EXPECT_EQ(split->at("config").at("axis"), "horizontal");
+    EXPECT_TRUE(split->at("config").at("weights").empty());
+    EXPECT_EQ(split->at("config").at("minima"), nlohmann::json({3, 4}));
 }
 
 TEST(ConfigConstruction, TabsActiveIndexMustSelectAChild) {
@@ -280,6 +292,28 @@ views:
 )");
     EXPECT_EQ(diagnostic_count(result, "AVC-STRUCTURE-REQUIRED"), 1u);
     EXPECT_EQ(diagnostic_count(result, "AVC-STRUCTURE-RANGE"), 1u);
+}
+
+TEST(ConfigConstruction, SplitRequiresTwoChildrenAndBoundedPerChildVectors) {
+    const ConstructionResult result = construct(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - type: split
+        id: one
+        children: [{type: label, id: only}]
+      - type: split
+        id: vectors
+        weights: [1, 2, 3]
+        minima: [1, 1]
+        children:
+          - {type: label, id: left}
+          - {type: label, id: right}
+)");
+    EXPECT_EQ(diagnostic_count(result, "AVC-STRUCTURE-RANGE"), 1u);
+    EXPECT_EQ(diagnostic_count(result, "AVC-PLAN-WIDGET-CONFIG"), 1u);
 }
 
 TEST(ConfigConstruction, WidgetSchemasRejectTyposEnumsAndRanges) {

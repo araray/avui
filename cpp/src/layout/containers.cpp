@@ -1247,4 +1247,267 @@ void ViewStackLayout::arrange(LayoutContext& ctx, LayoutNode& self,
     }
 }
 
+// ---------------------------------------------------------------------------
+// Split pane
+// ---------------------------------------------------------------------------
+
+namespace {
+
+struct SplitAllocation {
+    std::vector<std::int32_t> extents;
+};
+
+SplitAllocation allocate_split(const std::vector<std::int32_t>& weights,
+                               const std::vector<std::int32_t>& minima,
+                               std::int32_t available) {
+    SplitAllocation result;
+    result.extents.assign(weights.size(), 0);
+    if (weights.empty()) {
+        return result;
+    }
+    available = std::max(available, 0);
+    const std::int64_t minimum_total =
+        std::accumulate(minima.begin(), minima.end(), std::int64_t{0});
+    if (minimum_total > available) {
+        // The declared minima are hard bounds. As with distribute(), retain
+        // them and let the ordinary content clip/too-small path contain the
+        // overflow rather than silently violating the declaration.
+        result.extents = minima;
+        return result;
+    }
+
+    std::vector<std::size_t> active(weights.size());
+    std::iota(active.begin(), active.end(), std::size_t{0});
+    std::int32_t remaining = available;
+    while (!active.empty()) {
+        std::vector<std::int32_t> active_weights;
+        active_weights.reserve(active.size());
+        for (const std::size_t index : active) {
+            active_weights.push_back(weights[index]);
+        }
+        std::vector<std::int32_t> candidate(active.size(), 0);
+        add_weighted(candidate, active_weights, remaining);
+
+        std::vector<std::size_t> next;
+        next.reserve(active.size());
+        bool fixed_any = false;
+        for (std::size_t ordinal = 0; ordinal < active.size(); ++ordinal) {
+            const std::size_t index = active[ordinal];
+            if (candidate[ordinal] < minima[index]) {
+                result.extents[index] = minima[index];
+                remaining -= minima[index];
+                fixed_any = true;
+            } else {
+                next.push_back(index);
+            }
+        }
+        if (!fixed_any) {
+            for (std::size_t ordinal = 0; ordinal < active.size(); ++ordinal) {
+                result.extents[active[ordinal]] = candidate[ordinal];
+            }
+            break;
+        }
+        active = std::move(next);
+    }
+    return result;
+}
+
+void validate_split_vectors(const SplitPaneLayout& policy) {
+    for (const std::int32_t weight : policy.weights) {
+        if (weight < 1 || weight > kMaxSplitWeight) {
+            throw std::invalid_argument(
+                "avui::layout: split weight must be in [1, 1000000]");
+        }
+    }
+    for (const std::int32_t minimum : policy.minima) {
+        if (minimum < 1 || minimum > kMaxSplitMinimum) {
+            throw std::invalid_argument(
+                "avui::layout: split minimum must be in [1, 1000000]");
+        }
+    }
+}
+
+void validate_split_child_count(const LayoutNode& self) {
+    if (self.child_count() < 2) {
+        throw std::invalid_argument(
+            "avui::layout: split requires at least two region children");
+    }
+}
+
+} // namespace
+
+std::int32_t SplitPaneLayout::weight_for(std::size_t child_index) const {
+    return child_index < weights.size() ? weights[child_index] : 1;
+}
+
+std::int32_t SplitPaneLayout::minimum_for(std::size_t child_index) const {
+    return child_index < minima.size() ? minima[child_index] : 1;
+}
+
+Size SplitPaneLayout::measure(LayoutContext& ctx, LayoutNode& self,
+                              Size available) {
+    validate_split_child_count(self);
+    validate_split_vectors(*this);
+    last_constraints_.clear();
+    const Size content_avail = content_available(available, self.box_model());
+    const std::vector<std::size_t> visible = layout_children(self);
+    const Axis cross = cross_axis(axis);
+    std::int64_t intrinsic_main =
+        visible.empty()
+            ? 0
+            : static_cast<std::int64_t>(kSplitDividerExtent) *
+                  (visible.size() - 1);
+    std::int32_t intrinsic_cross = 0;
+    std::vector<std::int32_t> visible_weights;
+    std::vector<std::int32_t> visible_minima;
+    visible_weights.reserve(visible.size());
+    visible_minima.reserve(visible.size());
+    for (const std::size_t index : visible) {
+        LayoutNode* child = self.child(index);
+        const Size measured = child->measure(ctx, content_avail);
+        intrinsic_main += extent_on(measured, axis);
+        intrinsic_cross = std::max(intrinsic_cross, extent_on(measured, cross));
+        visible_weights.push_back(weight_for(index));
+        visible_minima.push_back(minimum_for(index));
+    }
+
+    const std::int64_t divider_total =
+        visible.empty()
+            ? 0
+            : static_cast<std::int64_t>(kSplitDividerExtent) *
+                  (visible.size() - 1);
+    const std::int32_t track_space = saturating_int32(
+        static_cast<std::int64_t>(extent_on(content_avail, axis)) -
+        divider_total);
+    const SplitAllocation allocation =
+        allocate_split(visible_weights, visible_minima, track_space);
+    for (std::size_t ordinal = 0; ordinal < visible.size(); ++ordinal) {
+        Size constraint = content_avail;
+        if (axis == Axis::Horizontal) {
+            constraint.width = allocation.extents[ordinal];
+        } else {
+            constraint.height = allocation.extents[ordinal];
+        }
+        last_constraints_.push_back(constraint);
+        self.child(visible[ordinal])->measure(ctx, constraint);
+    }
+
+    const std::int32_t measured_main = static_cast<std::int32_t>(
+        std::min<std::int64_t>(intrinsic_main,
+                               extent_on(content_avail, axis)));
+    const std::int32_t measured_cross =
+        std::min(intrinsic_cross, extent_on(content_avail, cross));
+    const Size content_measured = axis == Axis::Horizontal
+                                      ? Size{measured_main, measured_cross}
+                                      : Size{measured_cross, measured_main};
+    return add_box(content_measured, self.box_model(), available);
+}
+
+void SplitPaneLayout::arrange(LayoutContext& ctx, LayoutNode& self,
+                              Rect frame) {
+    validate_split_child_count(self);
+    validate_split_vectors(*this);
+    const BoxRects box = resolve_box(frame, self.box_model());
+    zero_arrange_collapsed(ctx, self);
+    arranged_children_ = layout_children(self);
+    arranged_extents_.clear();
+    divider_rects_.clear();
+    if (arranged_children_.empty()) {
+        return;
+    }
+
+    std::vector<std::int32_t> visible_weights;
+    std::vector<std::int32_t> visible_minima;
+    visible_weights.reserve(arranged_children_.size());
+    visible_minima.reserve(arranged_children_.size());
+    for (const std::size_t index : arranged_children_) {
+        visible_weights.push_back(weight_for(index));
+        visible_minima.push_back(minimum_for(index));
+    }
+    const std::int64_t divider_total =
+        static_cast<std::int64_t>(kSplitDividerExtent) *
+        (arranged_children_.size() - 1);
+    const std::int32_t track_space = saturating_int32(
+        static_cast<std::int64_t>(extent_on(box.content.size, axis)) -
+        divider_total);
+    arranged_extents_ =
+        allocate_split(visible_weights, visible_minima, track_space).extents;
+
+    std::int32_t cursor = pos_on(box.content.origin, axis);
+    for (std::size_t ordinal = 0; ordinal < arranged_children_.size();
+         ++ordinal) {
+        LayoutNode* child = self.child(arranged_children_[ordinal]);
+        const Rect child_frame =
+            axis == Axis::Horizontal
+                ? Rect{cursor, box.content.origin.y, arranged_extents_[ordinal],
+                       box.content.size.height}
+                : Rect{box.content.origin.x, cursor, box.content.size.width,
+                       arranged_extents_[ordinal]};
+        const Size constraint = ordinal < last_constraints_.size()
+                                    ? last_constraints_[ordinal]
+                                    : child_frame.size;
+        record_child(ctx, *child, "split", nullptr, constraint, child_frame);
+        child->arrange(ctx, child_frame);
+        cursor += arranged_extents_[ordinal];
+        if (ordinal + 1 < arranged_children_.size()) {
+            const Rect divider =
+                axis == Axis::Horizontal
+                    ? Rect{cursor, box.content.origin.y, kSplitDividerExtent,
+                           box.content.size.height}
+                    : Rect{box.content.origin.x, cursor, box.content.size.width,
+                           kSplitDividerExtent};
+            divider_rects_.push_back(divider);
+            cursor += kSplitDividerExtent;
+        }
+    }
+}
+
+bool SplitPaneLayout::resize_divider(std::size_t divider_index,
+                                     std::int32_t delta) {
+    if (divider_index >= divider_rects_.size() ||
+        divider_index + 1 >= arranged_extents_.size()) {
+        return false;
+    }
+    const std::size_t first = divider_index;
+    const std::size_t second = divider_index + 1;
+    const std::int64_t combined =
+        static_cast<std::int64_t>(arranged_extents_[first]) +
+        arranged_extents_[second];
+    const std::int32_t first_min =
+        minimum_for(arranged_children_[first]);
+    const std::int32_t second_min =
+        minimum_for(arranged_children_[second]);
+    if (combined < static_cast<std::int64_t>(first_min) + second_min) {
+        return false;
+    }
+    const std::int64_t requested =
+        static_cast<std::int64_t>(arranged_extents_[first]) + delta;
+    const std::int32_t next_first = static_cast<std::int32_t>(std::min(
+        std::max<std::int64_t>(requested, first_min), combined - second_min));
+    const std::int32_t next_second =
+        static_cast<std::int32_t>(combined - next_first);
+    if (next_first == arranged_extents_[first] &&
+        next_second == arranged_extents_[second]) {
+        return false;
+    }
+
+    const std::size_t required =
+        *std::max_element(arranged_children_.begin(), arranged_children_.end()) +
+        1;
+    if (weights.size() < required) {
+        weights.resize(required, 1);
+    }
+    // Rebase every visible weight to the exact current allocation before
+    // changing the pair. This preserves all non-neighbor extents across the
+    // next same-size frame instead of mixing configured ratio scales.
+    for (std::size_t ordinal = 0; ordinal < arranged_children_.size();
+         ++ordinal) {
+        weights[arranged_children_[ordinal]] =
+            std::max(arranged_extents_[ordinal], 1);
+    }
+    weights[arranged_children_[first]] = std::max(next_first, 1);
+    weights[arranged_children_[second]] = std::max(next_second, 1);
+    return true;
+}
+
 } // namespace avui::layout

@@ -1,5 +1,6 @@
 // Registered declarative schemas for the core widget catalog.
 #include <avui/widgets/builtins.hpp>
+#include <avui/widgets/containers.hpp>
 #include <avui/widgets/form_controls.hpp>
 #include <avui/widgets/status_surfaces.hpp>
 
@@ -542,6 +543,32 @@ json tabs_schema() {
     return schema;
 }
 
+json split_schema() {
+    const json positive = {{"type", "integer"},
+                           {"minimum", 1},
+                           {"maximum", layout::kMaxSplitWeight}};
+    json schema = widget_schema(
+        "split",
+        {{"axis",
+          writable(enum_rule({"horizontal", "vertical"}, "horizontal"))},
+         {"weights",
+          writable(defaulted({{"type", "array"},
+                              {"items", positive},
+                              {"maxItems", kMaxSplitChildren}},
+                             json::array()))},
+         {"minima",
+          writable(defaulted({{"type", "array"},
+                              {"items", positive},
+                              {"maxItems", kMaxSplitChildren}},
+                             json::array()))},
+         {"children",
+          {{"type", "array"}, {"minItems", 2}, {"maxItems", 4096}}},
+         {"slots", {{"type", "object"}, {"maxProperties", 0}}}},
+        true);
+    schema["required"].push_back("children");
+    return schema;
+}
+
 json grid_schema() {
     json tracks = length_array();
     tracks["maxItems"] = 4096;
@@ -636,6 +663,7 @@ const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
         {"radio-group", radio_group_schema()},
         {"scroll-view", scroll_view_schema()},
         {"select", choice_surface_schema("select", true, false)},
+        {"split", split_schema()},
         {"stack", stack_schema()},
         {"status-bar", status_bar_schema()},
         {"table", table_schema()},

@@ -462,6 +462,14 @@ views:
         children:
           - {type: label, id: tab-first, text: First}
           - {type: label, id: tab-second, text: Second}
+      - type: split
+        id: panes
+        axis: vertical
+        weights: [2, 1]
+        minima: [3, 4]
+        children:
+          - {type: label, id: split-first, text: First}
+          - {type: label, id: split-second, text: Second}
 )");
     WidgetRegistry registry = builtins();
     RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
@@ -470,10 +478,12 @@ views:
     auto* grid = dynamic_cast<widgets::Grid*>(forest.find("matrix"));
     auto* frame = dynamic_cast<widgets::Frame*>(forest.find("panel"));
     auto* tabs = dynamic_cast<widgets::Tabs*>(forest.find("pages"));
+    auto* split = dynamic_cast<widgets::SplitPane*>(forest.find("panes"));
     ASSERT_NE(flex, nullptr);
     ASSERT_NE(grid, nullptr);
     ASSERT_NE(frame, nullptr);
     ASSERT_NE(tabs, nullptr);
+    ASSERT_NE(split, nullptr);
     EXPECT_EQ(flex->axis(), layout::Axis::Vertical);
     EXPECT_EQ(flex->gap(), 2);
     EXPECT_EQ(flex->justify(), layout::FlexJustify::SpaceBetween);
@@ -507,6 +517,10 @@ views:
     ASSERT_EQ(tabs->child_count(), 2u);
     EXPECT_EQ(tabs->child_widget(0)->visibility(), Visibility::HIDDEN);
     EXPECT_EQ(tabs->child_widget(1)->visibility(), Visibility::VISIBLE);
+    EXPECT_EQ(split->axis(), layout::Axis::Vertical);
+    EXPECT_EQ(split->weights(), (std::vector<std::int32_t>{2, 1}));
+    EXPECT_EQ(split->minima(), (std::vector<std::int32_t>{3, 4}));
+    EXPECT_EQ(split->child_count(), 2u);
 }
 
 TEST(ConfigRuntime, RejectsEveryConfigMemberWithoutALiveAdapter) {

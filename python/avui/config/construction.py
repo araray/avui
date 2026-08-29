@@ -601,7 +601,15 @@ def _validate_container_vectors(
 ) -> None:
     children = widget.config.get("children")
     child_count = len(children) if isinstance(children, list) else 0
-    for name in ("tracks", "items", "edges", "extents", "placements"):
+    for name in (
+        "tracks",
+        "items",
+        "edges",
+        "extents",
+        "placements",
+        "weights",
+        "minima",
+    ):
         values = widget.config.get(name)
         if isinstance(values, list) and len(values) > child_count:
             sink.add(

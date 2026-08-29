@@ -260,7 +260,8 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         "frame",           "grid",         "label",           "list-view",
         "menu",
         "notification-center", "overlay",  "progress-bar",    "radio-group",
-        "scroll-view",     "select",       "stack",           "status-bar",
+        "scroll-view",     "select",       "split",           "stack",
+        "status-bar",
         "table",           "tabs",         "text-area",       "text-input",
         "text-view",       "toggle",       "tree-view",
     };
@@ -278,7 +279,8 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         {"progress-bar", "ProgressBar"},
         {"radio-group", "RadioGroup"}, {"scroll-view", "ScrollView"},
         {"select", "Select"},
-        {"stack", "Stack"},            {"status-bar", "StatusBar"},
+        {"split", "SplitPane"},        {"stack", "Stack"},
+        {"status-bar", "StatusBar"},
         {"table", "Table"},            {"tabs", "Tabs"},
         {"text-area", "TextArea"},     {"text-input", "TextInput"},
         {"text-view", "TextView"},     {"toggle", "Toggle"},
@@ -298,8 +300,8 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         EXPECT_EQ(registration->child_container,
                   name == "dock" || name == "flex" || name == "frame" ||
                       name == "grid" || name == "overlay" ||
-                      name == "scroll-view" || name == "stack" ||
-                      name == "tabs");
+                      name == "scroll-view" || name == "split" ||
+                      name == "stack" || name == "tabs");
         const std::set<std::string> focusable = {
             "button",     "checkbox",    "command-palette", "list-view",
             "menu",       "radio-group", "select",          "table",

@@ -687,6 +687,64 @@ void expose_builtin_write_adapters(data::WidgetBindingRegistry& registry,
                     }
                     flex->set_items(std::move(items));
                 }));
+    } else if (auto* split = dynamic_cast<widgets::SplitPane*>(&widget)) {
+        registry.expose(
+            id, "axis",
+            write_adapter(
+                "string",
+                [split] {
+                    return split->axis() == layout::Axis::Horizontal
+                               ? json("horizontal")
+                               : json("vertical");
+                },
+                [split](const json& value) {
+                    const std::string axis =
+                        binding_string(value, "split.axis");
+                    if (axis != "horizontal" && axis != "vertical") {
+                        throw data::BindingError(
+                            "split.axis: expected horizontal or vertical");
+                    }
+                    split->set_axis(axis == "horizontal"
+                                        ? layout::Axis::Horizontal
+                                        : layout::Axis::Vertical);
+                }));
+        const auto parse_values = [](const json& value,
+                                     const std::string& property) {
+            if (!value.is_array()) {
+                throw data::BindingError(property + ": expected an array");
+            }
+            if (value.size() > widgets::kMaxSplitChildren) {
+                throw data::BindingError(
+                    property + ": at most 4096 entries are allowed");
+            }
+            std::vector<std::int32_t> result;
+            result.reserve(value.size());
+            for (std::size_t index = 0; index < value.size(); ++index) {
+                const std::int32_t item = binding_int32(
+                    value[index], property + "/" + std::to_string(index));
+                if (item < 1 || item > layout::kMaxSplitWeight) {
+                    throw data::BindingError(
+                        property + "/" + std::to_string(index) +
+                        ": expected an integer in [1, 1000000]");
+                }
+                result.push_back(item);
+            }
+            return result;
+        };
+        registry.expose(
+            id, "weights",
+            write_adapter(
+                "array", [split] { return json(split->weights()); },
+                [split, parse_values](const json& value) {
+                    split->set_weights(parse_values(value, "split.weights"));
+                }));
+        registry.expose(
+            id, "minima",
+            write_adapter(
+                "array", [split] { return json(split->minima()); },
+                [split, parse_values](const json& value) {
+                    split->set_minima(parse_values(value, "split.minima"));
+                }));
     } else if (auto* grid = dynamic_cast<widgets::Grid*>(&widget)) {
         registry.expose(
             id, "rows",

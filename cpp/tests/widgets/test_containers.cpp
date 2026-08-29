@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <avui/focus/focus_manager.hpp>
+#include <avui/events/router.hpp>
 #include <avui/render/canvas.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/widget/widget_tree.hpp>
@@ -338,6 +339,109 @@ TEST(WidgetContainers, TabsKeepsInactivePageScrollAndSelectionState) {
     EXPECT_TRUE(list->mounted());
     EXPECT_EQ(scroll->requested_offset_y(), 3);
     EXPECT_TRUE(list->selection().contains("chosen"));
+}
+
+TEST(WidgetContainers, SplitPanePaintsAndInspectsItsDividerGeometry) {
+    SplitPane split(config("split"));
+    split.set_weights({1, 1});
+    split.set_minima({2, 2});
+    Widget& first = split.add_child(
+        std::make_unique<Rows>("first", std::vector<std::string>{"A"}));
+    Widget& second = split.add_child(
+        std::make_unique<Rows>("second", std::vector<std::string>{"B"}));
+    layout::LayoutContext ctx;
+
+    EXPECT_EQ(split.measure(ctx, Size{13, 2}), (Size{3, 1}));
+    split.arrange(ctx, Rect{0, 0, 13, 2});
+    EXPECT_EQ(split.type_name(), "SplitPane");
+    EXPECT_EQ(split.style_role(), "splitpane");
+    EXPECT_EQ(first.arranged_rect(), (Rect{0, 0, 6, 2}));
+    EXPECT_EQ(second.arranged_rect(), (Rect{7, 0, 6, 2}));
+    ASSERT_EQ(split.divider_rects().size(), 1u);
+    EXPECT_EQ(split.divider_rects()[0], (Rect{6, 0, 1, 2}));
+
+    Canvas canvas(Size{13, 2});
+    Painter painter(canvas, Rect{0, 0, 13, 2});
+    split.paint(painter);
+    EXPECT_EQ(canvas_row(canvas, 0), "A     |B     ");
+    EXPECT_EQ(canvas_row(canvas, 1), "      |      ");
+
+    const nlohmann::json inspected = split.inspect();
+    EXPECT_EQ(inspected["split"]["axis"], "horizontal");
+    EXPECT_EQ(inspected["split"]["extents"],
+              (nlohmann::json::array({6, 6})));
+    ASSERT_EQ(inspected["persistence_fields"].size(), 1u);
+    EXPECT_EQ(inspected["persistence_fields"][0]["key"], "weights");
+}
+
+TEST(WidgetContainers, SplitPanePointerDragResizesNeighborsWithCapture) {
+    VirtualClock clock;
+    Application app{"split-drag", clock};
+    EventEmitter emitter{[&app] { return app.next_sequence(); }, clock,
+                         "split-drag"};
+    commands::CommandRegistry commands{emitter};
+    events::Router router{emitter, commands};
+    WidgetTree::Config tree_config;
+    tree_config.queue = &app.queue();
+    tree_config.commands = &commands;
+    tree_config.router = &router;
+    tree_config.emitter = &emitter;
+    tree_config.parent_scope = &app.root_scope();
+    tree_config.address_prefix =
+        "avui://app/split-drag/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    auto owner = std::make_unique<SplitPane>(config("split"));
+    owner->set_minima({2, 3});
+    owner->add_child(
+        std::make_unique<Rows>("first", std::vector<std::string>{"A"}));
+    owner->add_child(
+        std::make_unique<Rows>("second", std::vector<std::string>{"B"}));
+    SplitPane& split =
+        static_cast<SplitPane&>(tree.mount_root(std::move(owner)));
+    app.drain(64);
+    layout::LayoutContext ctx;
+    split.measure(ctx, Size{13, 2});
+    split.arrange(ctx, Rect{0, 0, 13, 2});
+    router.set_roots({&split});
+
+    const auto mouse = [&emitter](std::string type, int x, int y) {
+        return emitter.emit(std::move(type),
+                            {{"x", x},
+                             {"y", y},
+                             {"button", "left"},
+                             {"delta_x", 0},
+                             {"delta_y", 0},
+                             {"capture", false}});
+    };
+    router.dispatch_input(mouse("input.mouse.pressed", 6, 0));
+    EXPECT_EQ(router.pointer_capture(), &split);
+    router.dispatch_input(mouse("input.mouse.moved", 9, 8));
+    router.dispatch_input(mouse("input.mouse.released", 9, 8));
+    EXPECT_EQ(router.pointer_capture(), nullptr);
+
+    split.measure(ctx, Size{13, 2});
+    split.arrange(ctx, Rect{0, 0, 13, 2});
+    EXPECT_EQ(split.child_widget(0)->arranged_rect(), (Rect{0, 0, 9, 2}));
+    EXPECT_EQ(split.child_widget(1)->arranged_rect(), (Rect{10, 0, 3, 2}));
+    EXPECT_EQ(split.weights(), (std::vector<std::int32_t>{9, 3}));
+
+    router.dispatch_input(mouse("input.mouse.pressed", 9, 0));
+    ASSERT_EQ(router.pointer_capture(), &split);
+    std::unique_ptr<Widget> detached = tree.unmount("split");
+    app.drain(64);
+    EXPECT_EQ(router.pointer_capture(), nullptr);
+    ASSERT_NE(detached, nullptr);
+}
+
+TEST(WidgetContainers, SplitPaneRejectsInvalidBoundedConfiguration) {
+    SplitPane split(config("split"));
+    EXPECT_THROW(split.set_weights({0, 1}), std::invalid_argument);
+    EXPECT_THROW(split.set_weights({layout::kMaxSplitWeight + 1, 1}),
+                 std::invalid_argument);
+    EXPECT_THROW(split.set_minima({1, 0}), std::invalid_argument);
+    EXPECT_THROW(split.set_minima({layout::kMaxSplitMinimum + 1, 1}),
+                 std::invalid_argument);
 }
 
 TEST(WidgetContainers, ScrollViewClipsPaintToItsViewport) {

@@ -167,6 +167,13 @@ mounted but hidden, zero-arranged, unfocusable, unpainted, and unhittable;
 page-keyed focus history plus retained widget-local scroll/selection state,
 reactive switching, C++/Python declarative parity, and an atomic-switch
 headless golden cover the full contract (AVUI-LAY-011; **M5 ACTIVE**).
+M5c-4 completes SplitPane through the canonical `split` container: bounded
+positive weights and declared minima drive deterministic horizontal/vertical
+integer allocation, theme-selected one-cell dividers support pointer-captured
+neighbor resizing, exact dragged ratios persist across frames and are declared
+for snapshots, and C++/Python declarative/runtime/binding/profile parity plus a
+two-frame headless golden complete the staged Table 5.6 container set
+(AVUI-LAY-011; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -4516,6 +4523,55 @@ M3e-6 implementation decisions:
   config packages gated until their manifest, slot-binding, and lockfile wire
   formats are normative.
 
+### M5c-4 — SplitPane container (COMPLETE, AVUI-LAY-011; 1080 C++ / 185 Python tests green; M5 ACTIVE)
+
+- Added `layout::SplitPaneLayout` with horizontal/vertical axes, per-absolute-
+  child positive weights, one-cell default minima, collapsed-child exclusion,
+  and one-cell dividers between visible neighbors. Missing weights/minima
+  default to 1; explicit entries are bounded to 1…1,000,000 and vectors to
+  4096 items. Exact second-pass constraints feed each child and every arranged
+  region records `arranged_by=split` for layout inspection.
+- Allocation is integer-only and deterministic. Weighted shares fill the
+  main-axis track space exactly whenever declared minima fit; regions whose
+  share falls below their minimum are fixed first and the residue is
+  redistributed among the remaining regions. When minima cannot fit, they
+  remain hard bounds and the ordinary clipped too-small path contains the
+  overflow instead of silently violating the declaration.
+- Added the real registered `widgets::SplitPane` under the canonical external
+  spelling `split` (the domain glossary's container name), rather than
+  inventing a second `split-pane` alias. It paints theme-selected vertical or
+  horizontal divider glyphs through the `divider` style part and clips child
+  painting to its content rectangle.
+- Pointer presses on divider cells use the existing Router capture contract;
+  moves remain routed to SplitPane outside its frame until release/cancel.
+  Drags clamp the two neighboring regions to their declared minima and rebase
+  every visible weight from the exact current integer extents before changing
+  the pair. A same-size subsequent frame therefore reproduces the drag exactly
+  while non-neighbor regions remain unchanged. Live weights are also exposed
+  in inspection and declared as a snapshot persistence field without
+  inventing the missing file-13 snapshot wire format.
+- C++/Python schemas, typed catalogs, generated profiles, runtime construction,
+  write-only live binding adapters, and post-build per-child vector validation
+  are in parity. Declarative Split requires 2…4096 `children`, permits no named
+  slots, and exposes `axis`, `weights`, and `minima`; the built-in catalog now
+  has 28 types. Binding faults retain the last good arrays.
+- Tests cover weighted and minimum-constrained allocation, both axes,
+  inspection records, exact drag persistence, pointer capture beyond the
+  physical frame, bounds and child cardinality, painting/inspection/
+  persistence metadata, registry/profile/schema/default/runtime/binding
+  parity, and the full headless render path. `m5_split_pane.jsonl` pins the
+  divider and right-region movement across two committed frames.
+- Final verification is warning-clean: 1080/1080 core C++ GoogleTests and all
+  1124 CTest registrations pass, as do 185/185 Python tests, repository-wide
+  Ruff, strict package mypy, generated-schema drift, and diff checks. The 13
+  affected layout/widget/config/registry/golden tests pass five consecutive
+  ASan + UBSan runs with leak detection; all eight changed production
+  translation units compile warning-free as C++17 under the MinGW-w64
+  POSIX-thread toolchain. The generated profile copies are synchronized.
+- Next: re-audit the remaining ungated M4/M5 surface and take the smallest
+  fully specified slice. Keep config packages gated until their manifest,
+  slot-binding, and lockfile wire formats are normative.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4611,10 +4667,12 @@ M3e-6 implementation decisions:
   Grid policies, widgets, live declarative bindings, generated profile parity,
   and headless golden coverage; M5c-2 completes the themed Frame/panel box-
   model container and exact-one-child declarative path; M5c-3 completes the
-  mounted-state-preserving Tabs/ViewStack container and atomic switch path
-  (AVUI-LAY-011). Next: complete the remaining specified split-pane container. Export/
-  snapshot, filtered-inspector control, migration fixtures, tag telemetry, config
-  packages/lockfile, and Python VT/Windows backends remain.
+  mounted-state-preserving Tabs/ViewStack container and atomic switch path;
+  M5c-4 completes weighted, minimum-constrained SplitPane with captured divider
+  dragging and persistent exact ratios, completing the staged Table 5.6
+  container set (AVUI-LAY-011). Export/snapshot, filtered-inspector control,
+  migration fixtures, tag telemetry, config packages/lockfile, and Python
+  VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).
 

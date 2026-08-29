@@ -72,6 +72,9 @@ _WIDGETS = (
     WidgetRegistration(
         "select", focusable=True, config_schema=_SCHEMAS["select"]
     ),
+    WidgetRegistration(
+        "split", child_container=True, config_schema=_SCHEMAS["split"]
+    ),
     WidgetRegistration("stack", child_container=True, config_schema=_SCHEMAS["stack"]),
     WidgetRegistration("status-bar", config_schema=_SCHEMAS["status-bar"]),
     WidgetRegistration("table", focusable=True, config_schema=_SCHEMAS["table"]),

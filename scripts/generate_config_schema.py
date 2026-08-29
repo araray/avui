@@ -507,6 +507,7 @@ def generated_profiles() -> Json:
         "overlay",
         "progress-bar",
         "scroll-view",
+        "split",
         "stack",
         "table",
         "tabs",

@@ -36,7 +36,8 @@ WidgetRegistration registration(std::string name, std::string type_name) {
                             value.name == "frame" || value.name == "grid" ||
                             value.name == "overlay" ||
                             value.name == "scroll-view" ||
-                            value.name == "stack" || value.name == "tabs";
+                            value.name == "split" || value.name == "stack" ||
+                            value.name == "tabs";
     value.focusable =
         value.name == "button" || value.name == "checkbox" ||
         value.name == "command-palette" || value.name == "list-view" ||
@@ -67,7 +68,8 @@ const std::vector<std::string>& builtin_widget_names() {
         "frame",           "grid",         "label",           "list-view",
         "menu",
         "notification-center", "overlay",  "progress-bar",    "radio-group",
-        "scroll-view",     "select",       "stack",           "status-bar",
+        "scroll-view",     "select",       "split",           "stack",
+        "status-bar",
         "table",           "tabs",         "text-area",       "text-input",
         "text-view",       "toggle",       "tree-view",
     };
@@ -109,6 +111,7 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
     registrations.push_back(
         registration<ScrollView>("scroll-view", "ScrollView"));
     registrations.push_back(registration<Select>("select", "Select"));
+    registrations.push_back(registration<SplitPane>("split", "SplitPane"));
     registrations.push_back(registration<Stack>("stack", "Stack"));
     registrations.push_back(
         registration<StatusBar>("status-bar", "StatusBar"));
