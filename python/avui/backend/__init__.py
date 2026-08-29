@@ -53,6 +53,19 @@ from .windows_legacy import (
     LegacyWindowsConsoleBackend,
     LegacyWindowsConsoleConfig,
 )
+from .windows_conpty import (
+    DEFAULT_MAX_PENDING_INPUT_BYTES,
+    DEFAULT_MAX_PENDING_OUTPUT_BYTES,
+    MAX_CONSOLE_COORDINATE,
+    MAX_HOSTED_TERMINAL_BYTES,
+    MAX_HOSTED_TERMINAL_WAIT_MS,
+    HostedTerminalError,
+    HostedTerminalErrorKind,
+    HostedTerminalRead,
+    HostedTerminalReadStatus,
+    HostedTerminalSession,
+    HostedTerminalSpec,
+)
 from .windows_tiered import (
     TieredWindowsBackend,
     WindowsTerminalTier,
@@ -66,6 +79,9 @@ if _os.name == "posix":
         make_posix_terminal_transport as make_posix_terminal_transport,
     )
 elif _os.name == "nt":
+    from .windows_conpty import (
+        make_conpty_hosted_terminal as make_conpty_hosted_terminal,
+    )
     from .windows_legacy import (
         make_windows_legacy_backend as make_windows_legacy_backend,
         make_windows_legacy_transport as make_windows_legacy_transport,
@@ -93,10 +109,18 @@ __all__ = [
     "ColorLevel",
     "CursesBackend",
     "CursesConfig",
+    "DEFAULT_MAX_PENDING_INPUT_BYTES",
+    "DEFAULT_MAX_PENDING_OUTPUT_BYTES",
     "DiscoveryInfo",
     "DiscoveryOptions",
     "HeadlessBackend",
     "HeadlessConfig",
+    "HostedTerminalError",
+    "HostedTerminalErrorKind",
+    "HostedTerminalRead",
+    "HostedTerminalReadStatus",
+    "HostedTerminalSession",
+    "HostedTerminalSpec",
     "InputCapabilities",
     "INPUT_CHUNK_BYTES",
     "INPUT_EVENT_CAPACITY",
@@ -108,6 +132,9 @@ __all__ = [
     "LegacyWindowsConsoleConfig",
     "MouseMode",
     "MAX_HYPERLINK_BYTES",
+    "MAX_CONSOLE_COORDINATE",
+    "MAX_HOSTED_TERMINAL_BYTES",
+    "MAX_HOSTED_TERMINAL_WAIT_MS",
     "MAX_RECOVERABLE_COMMITS",
     "MAX_TITLE_BYTES",
     "OutputCapabilities",
@@ -138,6 +165,7 @@ if _os.name == "posix":
 elif _os.name == "nt":
     __all__.extend(
         (
+            "make_conpty_hosted_terminal",
             "make_windows_legacy_backend",
             "make_windows_legacy_transport",
             "make_windows_terminal_backend",

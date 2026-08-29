@@ -79,7 +79,10 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   `avui` CLI (`validate`, `inspect`, `run`, …), and real backends. *(active:
   the shared ten-stage C++/Python declarative pipeline and CLI are complete;
   C++ has the native declarative runtime plus POSIX ANSI/VT and complete
-  Windows tiering. Python now also has native geometry, pinned Unicode 15.1
+  Windows tiering. Python now matches the backend mechanism set with curses,
+  POSIX direct ANSI/VT, preferred Windows VT, semantic legacy Console fallback,
+  and scenario-scoped hosted-child ConPTY; native-Windows CI proof remains.
+  Python now also has native geometry, pinned Unicode 15.1
   segmentation/width/sanitization, Cell/Canvas/bounded Painter/DisplayList,
   damage/diff, capability-profile, virtual-clock, and transactional headless-
   backend foundations, the deterministic ten-stage frame pipeline, bounded

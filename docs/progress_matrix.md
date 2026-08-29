@@ -39,7 +39,7 @@ requirement applies to both.
 | AVUI-CPP-001 | C++17 core floor with newer language features gated | Done | N/A | CMake enforces C++17 and warning-clean builds. |
 | AVUI-PY-001 | Pure Python 3.11+ realization with no C++ runtime dependency | N/A | Done | Package and test suite run independently of the C++ library. |
 | AVUI-ABI-001 | Stable C ABI plus C, Rust, Go, C#, Swift bindings and optional `avui-host` | Not started | N/A | **Spec-gated** on file 11 and the M6 protocol/host work. |
-| AVUI-PORT-001 | Linux, macOS, and Windows as first-class platforms | Done | Partial | C++ Windows VT/legacy/ConPTY tiering is complete. Python POSIX plus the preferred VT and semantic legacy direct Windows tiers are complete; hosted ConPTY and platform CI proof remain. |
+| AVUI-PORT-001 | Linux, macOS, and Windows as first-class platforms | Done | Partial | C++ and Python now implement Windows VT/legacy/hosted-ConPTY tiering as well as POSIX paths. The remaining gap is platform CI proof, including native-Windows execution of the Python conditional lane. |
 | AVUI-PORT-002 | Contracted degraded behavior for dumb/remote terminals | Done | Done | Refusal/render-once and bounded capability discovery paths are implemented and tested. |
 | AVUI-API-001…002 | Stable IDs, typed public APIs, and no import-time terminal ownership | Done | Done | Core surfaces use stable names/types; construction and imports remain inert. |
 | AVUI-DOM-001…009 | Application/view/widget identity, ownership, geometry, selectors, and tree invariants | Done | Done | Implemented in the runtime, widget tree, layout, address, and selector layers. |
@@ -65,9 +65,9 @@ requirement applies to both.
 | AVUI-BCK-001…002 | Backend contract and capability profile | Done | Done | Typed backend interfaces and immutable `avui.caps/v1` profiles exist. |
 | AVUI-BCK-003 | Optional isolated backend boundary | Not started | Not started | Only required if isolation is selected. |
 | AVUI-BCK-004…008 | Terminal ownership boundary, discovery, degradation, and deterministic headless backend | Done | Done | Direct terminal dependencies stay outside core; headless/capability suites are shared in behavior. |
-| AVUI-BCK-009 | Windows preferred VT, semantic legacy fallback, and hosted ConPTY tiers | Done | Partial | C++ is complete. Python has Console input translation, native preferred VT and semantic legacy alternate-buffer transports, and the production tiered selector; hosted ConPTY remains. |
+| AVUI-BCK-009 | Windows preferred VT, semantic legacy fallback, and hosted ConPTY tiers | Done | Done | Both realizations provide preferred direct VT, semantic legacy fallback, and scenario-scoped hosted-child ConPTY with bounded I/O and owned tree teardown. |
 | AVUI-BCK-010…013 | Probe bounds, resize settle, async wake, and restoration guarantees | Done | Done | POSIX/direct and injected Windows transport tests cover these contracts. |
-| AVUI-BCK-014 | Native direct-backend realization profile | Done | **Active** | Python POSIX and both direct Windows tiers are complete. Immediate backend work is the hosted ConPTY surface. |
+| AVUI-BCK-014 | Native direct-backend realization profile | Done | Done | Python now matches the complete C++ POSIX/direct-Windows/hosted-ConPTY mechanism set; native-Windows CI proof is tracked under AVUI-PORT-001. |
 | AVUI-REN-001…014 | Cell/canvas/display-list model, clipping, damage, diff, transactions, pipeline, cursor/title | Done | Done | Byte-identical frame artifacts and full-pipeline goldens cover both realizations. |
 | AVUI-TXT-001…007 | UTF-8, graphemes, width, sanitization, tabs, bidi scope, safe styled text | Done | Done | Pinned Unicode 15.1 tables and shared adversarial corpora are implemented. |
 | AVUI-LAY-001…011 | Integer geometry, measurement/arrangement, overflow, inspection, core and staged containers | Done | Done | Stack, Dock, Overlay, Scroll, Flex, Grid, Frame, Tabs/ViewStack, and SplitPane paths are complete. |
@@ -154,16 +154,15 @@ requirement applies to both.
 | M1 — Headless rendering | **Done** | Backend abstraction, Unicode, canvas/display list, diff, frame pipeline, goldens. |
 | M2 — Layout and interaction | **Done** | Layouts, styling, input/events, focus, commands, tags. |
 | M3 — Widgets and data | **Done** | Baseline widgets, providers/parsers, models, bindings, transforms, virtualization. |
-| M4 — Declarative CLI and native backends | **Active** | Declarative pipeline/runner, POSIX backends, and both direct Python Windows tiers are complete; hosted ConPTY is the immediate remaining backend work. |
+| M4 — Declarative CLI and native backends | **Active** | Declarative pipeline/runner and the complete POSIX/Windows backend mechanism set are implemented. Python Windows Job Object execution and managed suspend/resume parity are the immediate remaining platform work. |
 | M5 — Staged catalog and group operations | **Partial** | Locally specified staged widgets/layouts/selections are implemented; snapshot/export/control/telemetry clauses remain gated. |
 | M6 — Isolation, ABI, host, and agent/control capabilities | **Not started / spec-gated** | Requires the missing implementation, protocol, persistence, security, and acceptance chapters. |
 
 ## Current implementation queue
 
-1. Implement the Python hosted ConPTY surface.
-2. Close Python Windows Job Object and managed suspend/resume parity.
-3. Implement remaining locally specified CLI/runtime gaps that do not require inventing missing formats.
-4. Resume snapshots, control protocols, IPC/host, bindings, observability, and the agent profile when their owning specifications exist.
+1. Close Python Windows Job Object execution and managed suspend/resume parity.
+2. Implement remaining locally specified CLI/runtime gaps that do not require inventing missing formats.
+3. Resume snapshots, control protocols, IPC/host, bindings, observability, and the agent profile when their owning specifications exist.
 
 The detailed milestone-by-milestone handoff and exact recent test evidence live
 in [`AGENTS_CONTEXT.md`](../AGENTS_CONTEXT.md).

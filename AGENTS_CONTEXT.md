@@ -466,8 +466,10 @@ M4k-63 adds the platform-neutral Python Windows Console input translator with
 the native key/function/modifier, UTF-16/AltGr, mouse/focus/resize, repeat,
 and bounded-drop semantics. M4k-64 adds the native Win32 Console acquisition/
 preferred VT adapter and strict typed VT-to-legacy selector. M4k-66 below adds
-the semantic legacy tier and connects the production tiered factory; hosted
-ConPTY remains to close AVUI-BCK-014 (**M4 ACTIVE**).
+the semantic legacy tier and connects the production tiered factory. M4k-67
+completes scenario-scoped hosted ConPTY and closes the implementation portion
+of AVUI-BCK-014; native-Windows CI proof remains under AVUI-PORT-001
+(**M4 ACTIVE**).
 M4k-65 adds the requirement-complete implementation progress matrix and a
 runnable consumer gallery: six trusted command-driven declarative dashboards
 cover six command sources and five staged layout policies, while four Python
@@ -476,7 +478,8 @@ tag, and embedded-declarative APIs. Native CTest and Python subprocess/schema
 tests keep the gallery current. A clean-process import exposed and fixed a
 Python `avui.commands`/input/runtime type-only circular dependency. The next
 implementation slice was the semantic Python legacy Windows Console tier.
-M4k-66 completes that direct-backend work; hosted ConPTY is next
+M4k-66 completes that direct-backend work and M4k-67 completes hosted ConPTY.
+General Windows process Job Object and managed suspend/resume parity are next
 (**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
@@ -7846,8 +7849,52 @@ M3e-6 implementation decisions:
   unfinished-code, terminal-boundary, and diff checks. The current non-Windows
   host proves the injected contract and structure/mapping definitions but
   cannot execute kernel32; the Windows-only branch checks native ABI sizes.
-  Next: implement the Python hosted ConPTY surface, then close Windows Job
-  Object and managed suspend/resume parity.
+  M4k-67 below completes the Python hosted ConPTY surface. Next after it:
+  close general Windows process Job Object and managed suspend/resume parity.
+
+### M4k-67 — AVUI/Python hosted-child ConPTY sessions (COMPLETE AVUI-BCK-009/014 implementation, 1135 CTest / 1176 Python tests green with 3 native-Windows skips; M4 ACTIVE)
+
+- Added the handle-free `HostedTerminalSpec`/`HostedTerminalSession` contract
+  with direct argv, optional cwd and explicit environment overlay/clear,
+  positive initial geometry, bounded raw VT input/output, synchronous and
+  asynchronous wake, resize, running/exit state, rejected-input accounting,
+  explicit tree termination, context management, idempotent close, and
+  finalizer ownership. It is scenario-scoped to a child AVUI explicitly hosts:
+  it is neither AVUI's own Backend nor a bundled terminal emulator
+  (AVUI-BCK-005/009/014; D-24).
+- Added the shared concurrency realization with atomic whole-write input
+  rejection and a saturating counter, drain-before-EOF input close, chunked
+  output reads, sticky EOF, and sticky fatal overflow/allocation/I/O states.
+  Dedicated input, output, and process-monitor workers keep synchronous pipes
+  off callers. Output overflow terminates the owned tree instead of dropping a
+  VT byte; diagnostics expose only bounded native context/code or exception
+  type, never child output or arbitrary exception detail.
+- Added the ctypes Win32 adapter with dynamically qualified Windows 10 ConPTY
+  entry points, exact `COORD`, startup/process, attribute-list, and Job Object
+  structures, two host/pseudoconsole pipe pairs, UTF-16 command-line quoting,
+  sorted case-insensitive Unicode environment blocks, suspended process attach,
+  kill-on-close Job Object assignment before resume, resize, exit observation,
+  and complete partial-start cleanup. All native handles and `HPCON` remain
+  behind the injected private protocol. Natural exit closes the pseudoconsole
+  while the output worker drains final bytes; explicit close converges through
+  tree termination, worker joins, and ordered handle release.
+- Added 10 platform-neutral cases for closed UTF-8 configuration, exact argv/
+  environment encoding, queue bounds, drain/EOF, async wake, input/output/
+  resize/exit flow, overflow and worker failure, concurrent/finalizer teardown,
+  typed startup failures, public exports, and native structure sizes. Three
+  Windows-only end-to-end cases additionally cover adversarial argv plus
+  environment and exit, interactive input/resize/output, and descendant kill.
+  The portable group passes under 25 hash seeds; 71 nearby backend/input/
+  runtime cases pass together on the current host.
+- Final gates are green: warning-clean native build; all 1135 CTest
+  registrations; 1176 Python tests pass with only the 3 explicitly native-
+  Windows ConPTY cases skipped on this non-Windows host; repository-owned Ruff;
+  strict mypy over 150 package files; Python/package/example bytecode
+  compilation; generated-schema, unfinished-code, terminal-boundary, and diff
+  checks. AVUI-BCK-009/014 implementation is complete in both realizations;
+  AVUI-PORT-001 remains partial until the Python native-Windows conditional
+  lane runs in platform CI. Next: add Job Object ownership to general Python
+  command execution, then complete managed backend suspend/resume parity.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -8180,8 +8227,10 @@ M3e-6 implementation decisions:
   completes platform-neutral Windows Console input translation; M4k-64
   completes the native preferred Win32 VT transport and strict typed selector;
   M4k-66 completes the semantic/native legacy Console tier and production
-  tiered direct-backend factory. Continue with hosted ConPTY. Do not invent
-  missing-file persistence/control formats.
+  tiered direct-backend factory; M4k-67 completes scenario-scoped hosted
+  ConPTY. AVUI-BCK-009/014 implementation is complete; continue with general
+  Python Windows Job Object execution and managed backend suspend/resume. Do
+  not invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.
