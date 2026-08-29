@@ -210,7 +210,8 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   core and exact `avui.selection/v1` output over the shared address/tag
   foundation, plus uniform query/selection group-result accounting and the
   total visibility/enablement operation rows and heterogeneous atomic
-  per-target property assignment, plus document-ordered focus-first-eligible;
+  per-target property assignment, document-ordered focus-first-eligible, and
+  provenance-safe apply/remove style-class operations;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,
   and draggable, minimum-constrained SplitPane. The underspecified config-

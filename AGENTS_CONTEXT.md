@@ -424,6 +424,11 @@ M4k-55 ports focus-first-eligible to Python with stable document-order choice,
 the central active-scope eligibility predicate, cancellable focus delivery,
 complete result accounting, focus preservation on failure/no match, and the
 required no-eligible diagnostic (AVUI-TAG-021; **M4/M5 ACTIVE**).
+M4k-56 adds Python apply/remove style-class group operations with whole-request
+normalized tag validation, `code` provenance, authority-scoped removal,
+idempotent exact accounting, transactional TagIndex changes, and immediate
+StyleEngine re-resolution (style-class portion of AVUI-TAG-023; **M4/M5
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7395,8 +7400,39 @@ M3e-6 implementation decisions:
   selection/widget/focus/router tests pass. Final gates are green:
   warning-clean native build; all 1127 CTest registrations and 1050 Python
   tests; owned Ruff; strict mypy over 138 package files; generated-schema
-  drift, unfinished-code, terminal-boundary, and diff checks. Next: port the
-  independently specified apply/remove style-class rows (AVUI-TAG-023).
+  drift, unfinished-code, terminal-boundary, and diff checks. Next: completed
+  as M4k-56 below.
+
+### M4k-56 — AVUI/Python provenance-safe group style-class operations (COMPLETE, 1127 CTest / 1052 Python tests green; M4/M5 ACTIVE)
+
+- Added `GroupOperations.apply_style_class` and `remove_style_class` for query
+  and named-selection targets. Both parse/normalize once with the `group style
+  class` source context and validate `code` assignment authority before target
+  resolution or mutation, so malformed and framework-reserved tags reject the
+  whole request without partial effects (style-class portion of
+  AVUI-TAG-019/023).
+- Application delegates to ordinary `Widget.assign_tag`, recording exactly
+  `Provenance.CODE`; removal delegates to `Widget.unassign_tag` for that same
+  authority, so theme/config/plugin assignments of the normalized tag survive.
+  Each real mutation updates the mounted TagIndex and bumps its generation in
+  the same call, clears the affected StyleEngine subtree cache, and marks STYLE
+  invalidation. Repeat apply/remove is deliberately counted as applied while
+  changing neither index generation nor style invalidation accounting.
+- The shared tag-assignment validator remains the single policy owner for
+  grammar, reserved namespaces, and any future registered derived names. The
+  optional AVUI-TAG-006 derived-tag capability is not exposed by either current
+  realization, so no derived name can presently be registered or accidentally
+  accepted through a separate group-only policy.
+- Two conformance tests cover whitespace/case normalization, query and frozen-
+  selection targets, coexisting theme/code provenance, exact index-generation
+  deltas, idempotence, cache invalidation, immediate live resolved-color
+  changes, authority-scoped removal, and whole-request invalid-tag rejection.
+  All 18 group-operation cases pass under 25 hash seeds; 69 nearby tag/
+  selection/widget/style tests pass. Final gates are green: warning-clean
+  native build; all 1127 CTest registrations and 1052 Python tests; owned Ruff;
+  strict mypy over 138 package files; generated-schema drift, unfinished-code,
+  terminal-boundary, and diff checks. Next: port local-application group
+  command invocation with per-target context and enablement (AVUI-TAG-022).
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7564,7 +7600,8 @@ M3e-6 implementation decisions:
   M4k-53 adds the shared structured group-result engine plus total visibility/
   enablement rows for query and selection targets; M4k-54 adds heterogeneous
   atomic per-target property assignment over the same engine; M4k-55 adds
-  central-eligibility focus-first behavior and no-match diagnostics.
+  central-eligibility focus-first behavior and no-match diagnostics; M4k-56
+  adds provenance-safe style-class application/removal and live restyling.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7586,7 +7623,8 @@ M3e-6 implementation decisions:
   implementable legacy-mapping audit (AVUI-TAG-024/025), while AVUI-TAG-026
   remains gated on files 10/13. M4k-52 gives Python full M5a-1 parity and
   M4k-53 gives it M5a-2 parity; M4k-54 gives it M5a-3 parity; M4k-55 gives it
-  M5a-4 parity. Python apply/remove style-class parity is next.
+  M5a-4 parity; M4k-56 gives it M5a-5 parity. Python local group-command
+  invocation is next.
   M5b-1 completes
   Checkbox/RadioGroup/Toggle and
   their declarative catalog/profile integration (AVUI-WID-023); M5b-2
@@ -7701,7 +7739,8 @@ M3e-6 implementation decisions:
   complete per-target accounting/failure isolation, and focus-safe total state
   operations plus heterogeneous atomic property assignment against each
   target's own declaration and document-ordered focus-first-eligible through
-  the central FocusManager. Audit the remaining locally specified Python gaps
+  the central FocusManager, plus provenance-safe style-class mutation through
+  the live index/style path. Audit the remaining locally specified Python gaps
   dependency-first; do not infer surfaces owned by missing files.
   Keep direct
   VT/Windows staged behind

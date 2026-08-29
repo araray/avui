@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from avui.core import Enablement, Lifecycle, Visibility, encode_segment
 
 from .index import TagIndex
+from .model import Provenance, Tag, validate_assignment
 from .predicate import DiagnosticSeverity, Matcher, compile_widget_targeting
 from .selection import SelectionSet
 
@@ -390,6 +391,43 @@ class GroupOperations:
         if not eligible_found:
             self._tree.diagnose("tag.group.no_eligible_focus")
         return result
+
+    def apply_style_class(
+        self,
+        target: GroupTarget,
+        tag: str,
+    ) -> GroupResult:
+        parsed = Tag.parse(tag, "group style class")
+        validate_assignment(parsed, Provenance.CODE)
+        return self._set_style_class(self._resolve(target), parsed, True)
+
+    def remove_style_class(
+        self,
+        target: GroupTarget,
+        tag: str,
+    ) -> GroupResult:
+        parsed = Tag.parse(tag, "group style class")
+        validate_assignment(parsed, Provenance.CODE)
+        return self._set_style_class(self._resolve(target), parsed, False)
+
+    def _set_style_class(
+        self,
+        targets: tuple[_Target, ...],
+        tag: Tag,
+        present: bool,
+    ) -> GroupResult:
+        action = "applied" if present else "removed"
+
+        def update(widget: Widget) -> bool:
+            if present:
+                return widget.assign_tag(tag, Provenance.CODE)
+            return widget.unassign_tag(tag, Provenance.CODE)
+
+        return self._apply(
+            targets,
+            f"style class {tag.text!r} {action}",
+            update,
+        )
 
 
 __all__ = [

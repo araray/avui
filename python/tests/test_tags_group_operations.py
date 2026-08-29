@@ -6,9 +6,19 @@ from collections.abc import Callable
 
 import pytest
 
+from avui.backend import CapabilityProfile, ColorCapabilities, ColorLevel
 from avui.core import Availability, Enablement, Visibility
 from avui.focus import FocusManager, ScopeConfig
+from avui.render import Color
 from avui.runtime import Application, EventEmitter, RuntimeQueue, VirtualClock
+from avui.style import (
+    ClassRule,
+    ColorRef,
+    StyleEngine,
+    StylePatch,
+    Theme,
+    compile_theme,
+)
 from avui.tags import (
     GroupOperationError,
     GroupOperations,
@@ -17,6 +27,8 @@ from avui.tags import (
     Provenance,
     SelectionAddressResolver,
     SelectionManager,
+    Tag,
+    TagError,
     TagIndex,
 )
 from avui.widget import (
@@ -52,6 +64,18 @@ def widget_address(node: object) -> str:
     if not isinstance(node, Widget):
         raise TypeError("group test resolver requires a Widget")
     return node.address
+
+
+def has_assignment(
+    widget: Widget,
+    tag: str,
+    provenance: Provenance,
+) -> bool:
+    parsed = Tag.parse(tag)
+    return any(
+        assignment.tag == parsed and assignment.provenance is provenance
+        for assignment in widget.tag_assignments
+    )
 
 
 class Harness:
@@ -539,6 +563,94 @@ def test_focus_first_eligible_requires_scope_and_honors_veto() -> None:
     assert result.records[1].code == "tag.group.focus_not_selected"
     assert focus.focused is existing
     assert diagnostics == []
+
+
+def test_style_classes_are_provenanced_idempotent_and_restyled() -> None:
+    clock = VirtualClock()
+    application = Application("fleet", clock)
+    index = TagIndex()
+    theme = Theme(
+        name="group-style",
+        version="1.0.0",
+        defaults=StylePatch(fg=ColorRef(color=Color.named(1))),
+        class_rules=[
+            ClassRule(
+                "attention",
+                StylePatch(fg=ColorRef(color=Color.named(2))),
+            )
+        ],
+    )
+    compiled = compile_theme(theme)
+    assert compiled.theme is not None, compiled.diagnostics
+    styles = StyleEngine(
+        compiled.theme,
+        CapabilityProfile(color=ColorCapabilities(level=ColorLevel.TRUECOLOR)),
+    )
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            application.queue,
+            tag_index=index,
+            style_engine=styles,
+            address_prefix="avui://app/fleet/view/main/widget/",
+        )
+    )
+    root = make_widget("root")
+    first = root.add_child(make_batch_widget("first"))
+    first.assign_tag("attention", Provenance.THEME)
+    second = root.add_child(make_batch_widget("second"))
+    tree.mount_root(root)
+    groups = GroupOperations(tree)
+
+    with SelectionManager(application, index, widget_address) as selections:
+        selection = selections.freeze("batch", "batch")
+        assert styles.resolve(first).fg == Color.named(2)
+        assert styles.resolve(second).fg == Color.named(1)
+        generation_before = index.generation
+        invalidations_before = styles.stats.subtree_invalidations
+
+        assert_all_applied(groups.apply_style_class("*@batch", " Attention "), 2)
+        assert has_assignment(first, "attention", Provenance.THEME)
+        assert has_assignment(first, "attention", Provenance.CODE)
+        assert has_assignment(second, "attention", Provenance.CODE)
+        assert index.generation == generation_before + 2
+        assert styles.stats.subtree_invalidations > invalidations_before
+        assert styles.resolve(first).fg == Color.named(2)
+        assert styles.resolve(second).fg == Color.named(2)
+
+        generation_after_apply = index.generation
+        invalidations_after_apply = styles.stats.subtree_invalidations
+        assert_all_applied(groups.apply_style_class(selection, "attention"), 2)
+        assert index.generation == generation_after_apply
+        assert styles.stats.subtree_invalidations == invalidations_after_apply
+
+        assert_all_applied(groups.remove_style_class("attention", "ATTENTION"), 2)
+        assert has_assignment(first, "attention", Provenance.THEME)
+        assert not has_assignment(first, "attention", Provenance.CODE)
+        assert not has_assignment(second, "attention", Provenance.CODE)
+        assert index.generation == generation_after_apply + 2
+        assert styles.resolve(first).fg == Color.named(2)
+        assert styles.resolve(second).fg == Color.named(1)
+
+        generation_after_remove = index.generation
+        invalidations_after_remove = styles.stats.subtree_invalidations
+        assert_all_applied(groups.remove_style_class(selection, "attention"), 2)
+        assert index.generation == generation_after_remove
+        assert styles.stats.subtree_invalidations == invalidations_after_remove
+
+
+def test_invalid_style_class_rejects_the_whole_request() -> None:
+    harness = Harness()
+    selection = harness.selections.freeze("production", "prod")
+    generation = harness.index.generation
+
+    with pytest.raises(TagError):
+        harness.groups.apply_style_class(selection, "sys:busy")
+    with pytest.raises(TagError):
+        harness.groups.remove_style_class("*@prod", "bad tag")
+
+    assert harness.index.generation == generation
+    assert not has_assignment(harness.first, "sys:busy", Provenance.CODE)
+    assert not has_assignment(harness.second, "sys:busy", Provenance.CODE)
 
 
 @pytest.mark.parametrize(
