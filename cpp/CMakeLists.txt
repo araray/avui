@@ -11,6 +11,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(warnings)
 
 option(AVUI_BUILD_TESTS "Build AVUI/C++ tests" ON)
+option(AVUI_BUILD_EXAMPLES "Build AVUI/C++ library examples" ON)
 option(AVUI_BUILD_ANSI_VT "Build the direct native ANSI/VT backend" ON)
 option(AVUI_ENABLE_CONFY "Wire confy-cpp for configuration management" ON)
 option(AVUI_ENABLE_MCP "Build the optional MCP adapter module (D-27: disabled by default, independently removable)" OFF)
@@ -217,6 +218,19 @@ else()
     target_link_libraries(avui_core PUBLIC nlohmann_json::nlohmann_json)
 endif()
 
+# --- Small, compiled consumer examples for the public C++ library API ---
+if(AVUI_BUILD_EXAMPLES)
+    add_executable(avui-example-headless
+        ../examples/cpp/headless_backend.cpp)
+    target_link_libraries(avui-example-headless PRIVATE avui_core)
+    avui_set_warnings(avui-example-headless)
+
+    add_executable(avui-example-declarative-host
+        ../examples/cpp/declarative_host.cpp)
+    target_link_libraries(avui-example-declarative-host PRIVATE avui_core)
+    avui_set_warnings(avui-example-declarative-host)
+endif()
+
 # --- cmcpd/libcmcp (optional MCP support, spec 2026-07-28) ---
 if(AVUI_ENABLE_MCP)
     # cmcpd is C11; enable C in this scope so its PUBLIC c_std_11 feature
@@ -248,4 +262,25 @@ if(AVUI_BUILD_TESTS)
     endif()
     enable_testing()
     add_subdirectory(tests)
+    if(AVUI_BUILD_EXAMPLES)
+        add_test(NAME example_cpp_headless COMMAND avui-example-headless)
+        add_test(NAME example_cpp_declarative_host
+                 COMMAND avui-example-declarative-host)
+        if(TARGET avui-run)
+            foreach(example_name IN ITEMS
+                    process_monitor
+                    disk_usage
+                    git_activity
+                    environment_browser
+                    user_accounts
+                    live_stream)
+                add_test(
+                    NAME example_declarative_${example_name}
+                    COMMAND avui-run
+                        "${CMAKE_CURRENT_SOURCE_DIR}/../examples/declarative/${example_name}.yaml"
+                        --explain-layout
+                        --format json)
+            endforeach()
+        endif()
+    endif()
 endif()

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-from avui.runtime.clock import Clock
-from avui.runtime.event import Event, EventEmitter
 from avui.text import graphemes
 
 from .keys import KeyChord, make_chord
+
+if TYPE_CHECKING:
+    from avui.runtime.clock import Clock
+    from avui.runtime.event import Event, EventEmitter
 
 
 PASTE_CAP_BYTES = 1024 * 1024

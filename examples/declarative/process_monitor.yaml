@@ -1,0 +1,79 @@
+schema: avui.app/v1
+application:
+  name: Process Monitor
+  id: com.example.avui-process-monitor
+  profile: dashboard
+
+providers:
+  processes:
+    type: command
+    argv: [ps, -eo, "pid=,pcpu=,pmem=,stat=,comm="]
+    parser:
+      kind: columns
+      names: [pid, cpu, memory, state, command]
+    interval: 2
+    jitter: 0
+    timeout: 2
+    stale_after: 5
+    max_output: 1048576
+
+models:
+  process-rows:
+    type: table
+    key: pid
+    columns:
+      - {key: pid, name: PID, type: string, width: "cells(8)"}
+      - {key: cpu, name: CPU %, type: string, width: "cells(8)"}
+      - {key: memory, name: MEM %, type: string, width: "cells(8)"}
+      - {key: state, name: State, type: string, width: "cells(7)"}
+      - {key: command, name: Command, type: string, width: "fr(1)"}
+    buffer: {capacity: 2048, eviction: drop-oldest}
+
+bindings:
+  - id: process-feed
+    source: provider:processes
+    target: model:process-rows
+    merge: replace
+
+commands:
+  quit: {command: command:app.quit}
+
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+views:
+  main:
+    focus: process-table
+    children:
+      - type: grid
+        id: root
+        rows: ["cells(1)", fill, "cells(1)"]
+        columns: [fill]
+        placements:
+          - {row: 0, column: 0}
+          - {row: 1, column: 0}
+          - {row: 2, column: 0}
+        children:
+          - type: label
+            id: title
+            text: "Process monitor — refreshes every 2 seconds"
+            align: center
+          - type: frame
+            id: process-frame
+            title: Running processes
+            padding: 1
+            children:
+              - type: table
+                id: process-table
+                model: model:process-rows
+                row_key: pid
+                header: true
+                zebra: true
+                selection: row
+                show_counts: true
+          - type: status-bar
+            id: status
+            fields:
+              - {id: source, text: "ps -eo", width: auto}
+              - {id: refresh, text: "2 s refresh", width: flex, align: center}
+              - {id: quit, text: "Ctrl+X quit", width: auto, align: right}

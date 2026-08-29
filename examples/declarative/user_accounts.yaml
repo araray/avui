@@ -1,0 +1,83 @@
+schema: avui.app/v1
+application:
+  name: User Accounts
+  id: com.example.avui-user-accounts
+  profile: dashboard
+
+providers:
+  accounts:
+    type: command
+    argv: [getent, passwd]
+    parser:
+      kind: columns
+      sep: ":"
+      names: [user, password, uid, gid, gecos, home, shell]
+    interval: 60
+    jitter: 0
+    timeout: 5
+    stale_after: 120
+
+models:
+  account-rows:
+    type: table
+    key: user
+    columns:
+      - {key: user, name: User, type: string, width: "cells(18)"}
+      - {key: uid, name: UID, type: string, width: "cells(8)"}
+      - {key: gid, name: GID, type: string, width: "cells(8)"}
+      - {key: gecos, name: Description, type: string, width: "fr(1)"}
+      - {key: home, name: Home, type: string, width: "fr(1)"}
+      - {key: shell, name: Shell, type: string, width: "cells(20)"}
+    buffer: {capacity: 4096, eviction: drop-oldest}
+
+bindings:
+  - id: account-feed
+    source: provider:accounts
+    target: model:account-rows
+    merge: replace
+
+commands:
+  quit: {command: command:app.quit}
+
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+views:
+  main:
+    focus: account-table
+    children:
+      - type: grid
+        id: root
+        rows: [fill]
+        columns: ["fr(1)", "fr(3)"]
+        column_gap: 1
+        placements:
+          - {row: 0, column: 0}
+          - {row: 0, column: 1}
+        children:
+          - type: frame
+            id: info-frame
+            title: Account source
+            padding: 1
+            children:
+              - type: stack
+                id: info
+                gap: 1
+                children:
+                  - {type: label, id: info-command, text: "getent passwd"}
+                  - {type: label, id: info-refresh, text: "Refreshes every minute"}
+                  - {type: label, id: info-fields, text: "UID/GID, home, and shell"}
+                  - {type: label, id: info-quit, text: "Ctrl+X quits"}
+          - type: frame
+            id: account-frame
+            title: Accounts
+            padding: 1
+            children:
+              - type: table
+                id: account-table
+                model: model:account-rows
+                row_key: user
+                header: true
+                grid: true
+                selection: row
+                show_counts: true

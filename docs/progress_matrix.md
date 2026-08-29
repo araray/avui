@@ -1,0 +1,170 @@
+# AVUI implementation progress matrix
+
+**Status date:** 2026-08-29
+**Scope:** every canonical requirement row currently checked into
+`docs/specs/00-governance.md` through `docs/specs/09-agent-repl-profile.md`.
+
+The checked-in specification contains **342 canonical requirements in 25
+areas**. This matrix accounts for all 342. Contiguous IDs are grouped only when
+they have the same implementation status and remaining work; no requirement is
+omitted. Files 10–16 are not present yet, so work owned exclusively by those
+chapters is listed separately as spec-gated rather than guessed.
+
+This is an engineering status document, not a claim that the draft
+specification has completed its review process. “Done” means implemented and
+covered by the current automated suite in both realizations when the
+requirement applies to both.
+
+## Legend
+
+| Status | Meaning |
+|---|---|
+| **Done** | Implemented and covered by automated tests. |
+| **Partial** | A real implementation exists, but one named clause, platform, or realization remains. |
+| **Active** | The next dependency-ordered implementation slice is in progress. |
+| **Not started** | No production implementation of this requirement exists yet. |
+| **Spec-gated** | The owning detail is in a missing normative chapter; implementation would require inventing a contract. |
+| **Deferred / optional** | Deliberately outside the current core release or only needed when that capability is selected. |
+| **N/A** | The row governs shared documentation or another non-language-specific artifact. |
+
+## Documentation, architecture, and public surface
+
+| Requirement IDs | Work item | C++ | Python | Current evidence / remaining work |
+|---|---|---:|---:|---|
+| AVUI-DOC-001…007, 009…011 | Normative-document rules, IDs, provenance, review metadata, naming, verification vocabulary | N/A | N/A | **Partial** — checked-in chapters follow the conventions, but the full-set lint, traceability matrix, and Stage 4 review cannot finish without files 10–16. |
+| AVUI-DOC-008 | Complete 17-file master set plus generated consolidated Markdown and DOCX | N/A | N/A | **Spec-gated** — only files 00–09 exist; consolidated deliverables are absent. |
+| AVUI-ARCH-001 | One language-neutral architecture, two implementation specifications, shared conformance artifacts | Partial | Partial | Both native realizations and shared corpora exist; implementation specs 11/12 and acceptance/traceability file 15 are missing. |
+| AVUI-ARCH-002…007 | Library + runner forms, four modes, policy-driven topology, v1 scope exclusions, bounded styling | Done | Done | Implemented across core, headless, declarative, direct-backend, and shared conformance paths. |
+| AVUI-ARCH-008 | Keep backend boundary compatible with a future terminal-in-a-pane component | Deferred | Deferred | Boundary is capability-based and does not preclude it; the component itself is explicitly deferred. |
+| AVUI-CPP-001 | C++17 core floor with newer language features gated | Done | N/A | CMake enforces C++17 and warning-clean builds. |
+| AVUI-PY-001 | Pure Python 3.11+ realization with no C++ runtime dependency | N/A | Done | Package and test suite run independently of the C++ library. |
+| AVUI-ABI-001 | Stable C ABI plus C, Rust, Go, C#, Swift bindings and optional `avui-host` | Not started | N/A | **Spec-gated** on file 11 and the M6 protocol/host work. |
+| AVUI-PORT-001 | Linux, macOS, and Windows as first-class platforms | Done | Partial | C++ Windows VT/legacy/ConPTY tiering is complete. Python POSIX and preferred Windows VT are complete; semantic legacy Console and hosted ConPTY remain. Platform CI proof is also pending. |
+| AVUI-PORT-002 | Contracted degraded behavior for dumb/remote terminals | Done | Done | Refusal/render-once and bounded capability discovery paths are implemented and tested. |
+| AVUI-API-001…002 | Stable IDs, typed public APIs, and no import-time terminal ownership | Done | Done | Core surfaces use stable names/types; construction and imports remain inert. |
+| AVUI-DOM-001…009 | Application/view/widget identity, ownership, geometry, selectors, and tree invariants | Done | Done | Implemented in the runtime, widget tree, layout, address, and selector layers. |
+| AVUI-STA-001…006 | Orthogonal state dimensions and legal state projection | Done | Done | Runtime, provider, presentation, focus, and visibility/enablement states are typed and covered. |
+| AVUI-CTL-001…002 | Optional MCP/AHP adapters, deny-by-default grants, consent, and audit | Spec-gated | Spec-gated | Only an optional removable `cmcp` integration boundary/link smoke test exists. The protocol-neutral control plane and security envelope belong to missing file 10. |
+| AVUI-CTL-003…007 | Stable `avui://` object addresses, codec, lifetime, identity-only grammar, allowed chains | Done | Done | Exact codec and allowed-chain corpora pass in both realizations. Snapshot-backed cross-run identity remains conditional on the future snapshot facility, as the requirement states. |
+
+## Runtime, backends, rendering, layout, and interaction
+
+| Requirement IDs | Work item | C++ | Python | Current evidence / remaining work |
+|---|---|---:|---:|---|
+| AVUI-RUN-001…005 | Four execution modes, deterministic inputs, inert construction, explicit lifecycle | Done | Done | Embedded, declarative, hybrid construction, and headless paths share the semantic core. |
+| AVUI-RUN-006 | Managed suspend/resume with terminal release and reacquisition | Done | Partial | C++ session suspension is implemented. Python still needs full release/reacquire/resume behavior across native backends. |
+| AVUI-RUN-007…016 | Single writer, bounded priority queue, scheduler, cancellation, async waits, context enforcement, isolation policy boundary | Done | Done | Native runtime and deterministic virtual-time suites cover these contracts; isolation remains optional. |
+| AVUI-RUN-017 | Optional isolated-worker supervision, heartbeat, parent death, restart, retained stale view | Not started | Not started | Deferred until process isolation is selected. |
+| AVUI-RUN-018…024 | Versioned framed IPC, handshake, schema payloads, flow bounds, transport, and host roles | Spec-gated | Spec-gated | M6 work; detailed wire/host ownership depends on missing files 11 and 13. |
+| AVUI-RUN-025…029 | Lifecycle state machine, termination reasons, error containment, ordered shutdown | Done | Done | Application/session lifecycle and fault projection are implemented and tested. |
+| AVUI-RUN-030…031 | Complete shutdown flushing and resource/child cleanup | Partial | Partial | Normal in-process cleanup is complete; persistence flush and isolated-child reap clauses await those facilities. |
+| AVUI-RUN-032 | Agent-REPL interrupt policy | Not started | Not started | Part of the staged agent profile. |
+| AVUI-RUN-033…040 | Backpressure, fairness, runtime budgets, deterministic time, queue observation | Done | Done | Bounded queues, provider/binding policies, counters, and virtual-clock coverage are in place. |
+| AVUI-RUN-041…042 | Schema-versioned diagnostics and observability surfaces | Partial | Partial | Structured diagnostics exist; the complete persistence/observability schema and all CLI projections depend on file 13. |
+| AVUI-RUN-043 | Secret-safe diagnostics and bounded error detail | Done | Done | Redaction and safe diagnostic projection are tested across configuration and data execution. |
+| AVUI-BCK-001…002 | Backend contract and capability profile | Done | Done | Typed backend interfaces and immutable `avui.caps/v1` profiles exist. |
+| AVUI-BCK-003 | Optional isolated backend boundary | Not started | Not started | Only required if isolation is selected. |
+| AVUI-BCK-004…008 | Terminal ownership boundary, discovery, degradation, and deterministic headless backend | Done | Done | Direct terminal dependencies stay outside core; headless/capability suites are shared in behavior. |
+| AVUI-BCK-009 | Windows preferred VT, semantic legacy fallback, and hosted ConPTY tiers | Done | Partial | C++ is complete. Python has Console input translation, native preferred VT transport, and strict fallback selection; legacy rendering and hosted ConPTY remain. |
+| AVUI-BCK-010…013 | Probe bounds, resize settle, async wake, and restoration guarantees | Done | Done | POSIX/direct and injected Windows transport tests cover these contracts. |
+| AVUI-BCK-014 | Native direct-backend realization profile | Done | **Active** | Immediate work: Python semantic legacy Console backend and alternate screen buffer, production tiered factory, then hosted ConPTY. |
+| AVUI-REN-001…014 | Cell/canvas/display-list model, clipping, damage, diff, transactions, pipeline, cursor/title | Done | Done | Byte-identical frame artifacts and full-pipeline goldens cover both realizations. |
+| AVUI-TXT-001…007 | UTF-8, graphemes, width, sanitization, tabs, bidi scope, safe styled text | Done | Done | Pinned Unicode 15.1 tables and shared adversarial corpora are implemented. |
+| AVUI-LAY-001…011 | Integer geometry, measurement/arrangement, overflow, inspection, core and staged containers | Done | Done | Stack, Dock, Overlay, Scroll, Flex, Grid, Frame, Tabs/ViewStack, and SplitPane paths are complete. |
+| AVUI-STY-001…007 | Semantic tokens, bounded selectors, themes, capability degradation, cache invalidation | Done | Done | Shared selector/style corpora and live theme invalidation are green. |
+| AVUI-EVT-001…013 | Typed events, normalization, routing, capture/bubble, hit testing, pointer capture, channels | Done | Done | Event router, widget-tree interaction services, and bounded channels are complete. |
+| AVUI-FOC-001…008 | Central focus ownership, traversal, scopes, modal traps, restoration | Done | Done | Focus manager and staged overlay/tab/dialog integrations are covered. |
+| AVUI-CMD-001…004 | Semantic command registry, typed arguments, layered handlers, keymaps | Done | Done | Registration, validation, invocation, correlation, and binding are implemented. |
+
+## Widgets and data
+
+| Requirement IDs | Work item | C++ | Python | Current evidence / remaining work |
+|---|---|---:|---:|---|
+| AVUI-WID-001…005 | Widget lifecycle, reactive properties, presentation, registry, construction | Done | Done | Both realizations have native widget bases, owned trees, typed factories, and inert construction. |
+| AVUI-WID-006 | Widget snapshot contract | Spec-gated | Spec-gated | Runtime state is structured, but snapshot schema/retention is owned by missing file 13. |
+| AVUI-WID-007…020 | Baseline widgets, text editing/viewing, list/tree/table virtualization and interaction | Done | Done | All baseline controls are native, registered, production-pipeline tested, and bounded. |
+| AVUI-WID-021 | Standardized widget export service | Partial | Partial | Individual list/table export behavior exists; the shared export envelope/service depends on file 13. |
+| AVUI-WID-022…032 | Staged choice surfaces, dialog, status/notifications, canvas, staged containers, custom registry | Done | Done | The full staged catalog and schemas/factories are implemented in both realizations. |
+| AVUI-WID-033 | Snapshot migration for widget state | Spec-gated | Spec-gated | No snapshot version/migration contract exists without file 13. |
+| AVUI-WID-034…035 | Custom painter/config/inspection and safe execution/delegation | Partial | Partial | Pure bounded painting, schema construction, and inspection exist; persistence migration and managed-worker delegation clauses remain. |
+| AVUI-WID-036 | Optional submenu surface | Done | Done | Implemented as part of the staged menu/choice surface. |
+| AVUI-DAT-001…009 | Sample envelope, provider lifecycle/manager, retries, freshness, registry | Done | Done | Static/callable/timer/test providers and lifecycle accounting are complete. |
+| AVUI-DAT-010 | Closed system-provider surface | Done | Done | Published load/memory provider names are implemented; the current native system realization is Linux `/proc`, and no broader counter shape is yet pinned. |
+| AVUI-DAT-011…013 | Command execution, secrets, redaction, sandbox hooks, typed failures | Done | Done | Managed POSIX execution and closed command configuration are covered. |
+| AVUI-DAT-014 | Process-tree ownership and cancellation | Done | Partial | C++ includes Windows Job Object ownership. Python has POSIX process groups; native Windows Job Object support remains. |
+| AVUI-DAT-015…035 | Parsers, bounded buffers, command/stream/file/channel/combined providers, models, binding queues | Done | Done | Shared parser corpora and bounded provider/model/binding suites cover the complete current matrix. |
+| AVUI-DAT-036 | Pure transforms and placement of CPU-heavy work | Done | Partial | Bounded registered transforms exist in both; Python still needs a complete managed-worker placement surface for heavy transforms. |
+| AVUI-DAT-037…040 | Endpoint bindings, merge/update/failure policy, live integration | Done | Done | Typed endpoint resolution, delivery, accounting, and failure presentation are complete. |
+
+## Declarative configuration and CLI
+
+| Requirement IDs | Work item | C++ | Python | Current evidence / remaining work |
+|---|---|---:|---:|---|
+| AVUI-CFG-001…011 | Ten-stage loader through validation, profiles, lint, security, construction | Done | Done | Shared schema/profile/lint artifacts and cross-runtime diagnostic corpora are green. |
+| AVUI-CFG-012 | Versioned configuration migrations | Spec-gated | Spec-gated | Schema v1 exists, but no valid source/target migration pair or normative migration chain has been published. |
+| AVUI-CFG-013 | Deprecated-key migration fixtures | Deferred | Deferred | No deprecated key exists yet; fixtures become actionable with the first real migration. |
+| AVUI-CFG-014…020 | Includes, interpolation, secret handling, deterministic normalization, safe inspection | Done | Done | Composition, resolution, redaction, trust, normalize, and inspect paths are complete. |
+| AVUI-CFG-021 | Config packages, SemVer resolution, and lockfile | Spec-gated | Spec-gated | Package/lock format is not present in the checked-in chapters. |
+| AVUI-CFG-022 | Declarative/provider/widget registry enablement and closed stable names | Done | Done | Profile-gated stable factories are implemented. |
+| AVUI-CFG-023 | Validated live reload with state preservation/control endpoint | Spec-gated | Spec-gated | General reload semantics and control envelope need files 10 and 13. |
+| AVUI-CFG-024…031 | Schema metadata, trust classification, overlays, extensions, source/diagnostic fidelity | Done | Done | Both CLIs consume the same generated artifacts and pipeline semantics. |
+| AVUI-CFG-032 | Keep config versions separate from snapshot versions | Partial | Partial | Config separation is enforced; the snapshot family itself awaits file 13. |
+| AVUI-CLI-001 | Complete command set | Partial | Partial | `validate`, `check`, `config normalize`, `inspect`, `explain-layout`, `doctor`, `version`, `schema`, and `run` exist. `migrate`, `reload`, `record`, and `replay` remain. |
+| AVUI-CLI-002 | All config-reading commands use the canonical pipeline | Partial | Partial | Every existing config-reading command does; completion follows the missing commands. |
+| AVUI-CLI-003…004 | Stable exit classes and machine-readable diagnostics | Done | Done | JSON/text output and exit mappings are covered by CLI tests. |
+| AVUI-CLI-005 | Migration CLI | Spec-gated | Spec-gated | Blocked with AVUI-CFG-012. |
+| AVUI-CLI-006 | Reload/control CLI | Spec-gated | Spec-gated | Blocked with AVUI-CFG-023 and file 10. |
+| AVUI-CLI-007…008 | Complete shared flags and output shapes | Partial | Partial | Existing commands are aligned; missing command-specific flags/shapes remain. |
+| AVUI-CLI-009 | `doctor` capability and environment diagnostics | Done | Done | Native capability/degradation reports are implemented. |
+| AVUI-CLI-010 | Record/replay CLI | Spec-gated | Spec-gated | Event/snapshot persistence format belongs to missing file 13. |
+| AVUI-CLI-011…012 | Version/schema discovery and no terminal side effects for tooling | Done | Done | Tooling is machine-readable and terminal-inert. |
+| AVUI-CLI-013 | Optional control adapter enablement posture | Done | Done | Disabled-by-default/removable build and validation posture exists; adapter operations remain under AVUI-CTL-001…002. |
+| AVUI-CLI-014 | Optional `avui new` scaffolding | Deferred / optional | Deferred / optional | Not selected for the current practical pet-project roadmap. |
+| AVUI-CLI-015 | Optional editor snippets, gallery generation, and codemods | Deferred / optional | Deferred / optional | Runnable hand-authored examples exist; generation/codemod tooling is not selected. |
+
+## Tags, selections, and agent profile
+
+| Requirement IDs | Work item | C++ | Python | Current evidence / remaining work |
+|---|---|---:|---:|---|
+| AVUI-TAG-001…021 | Canonical tags, selectors, index, selections, group results and state operations | Done | Done | Shared selector corpus plus live/frozen selection and group-operation suites are green. |
+| AVUI-TAG-022 | Group semantic-command invocation | Partial | Partial | Local invocation with per-member context/outcome isolation exists; externally initiated capability checks depend on file 10. |
+| AVUI-TAG-023 | Style/export/snapshot group operations | Partial | Partial | Style-class mutation is complete; shared export and snapshot portions depend on file 13. |
+| AVUI-TAG-024 | Transitive bound-provider refresh | Done | Done | Lifecycle-aware deduplicated refresh and exact result aggregation are implemented. |
+| AVUI-TAG-025 | Legacy tag/panel migration mapping | Partial | Partial | Runtime legacy shims are absent and mapping has been audited; formal migration fixtures belong to missing file 15. |
+| AVUI-TAG-026 | Selector/index telemetry | Spec-gated | Spec-gated | Observability schema belongs to missing file 13. |
+| AVUI-AGT-001…024 | Staged agent/REPL profile, transcript, tools, interrupt, context, safety, and persistence | Not started | Not started | Foundational commands, tags, selections, providers, and widgets exist, but the cohesive profile has not been implemented. Persistence/control clauses also require files 10 and 13. |
+
+## Missing normative chapters
+
+| File | Intended subject | Status and effect |
+|---|---|---|
+| 10 | Agent/control protocols | **Missing** — blocks the protocol-neutral operation envelope, grants, consent/audit, MCP/AHP adapters, and externally initiated clauses. |
+| 11 | C++ implementation and bindings | **Missing** — blocks stable C ABI, language bindings, and `avui-host` packaging details. |
+| 12 | Python implementation | **Missing** — Python proceeds from the language-neutral chapters, but normative packaging/realization detail is unavailable. |
+| 13 | Persistence, plugins, and observability | **Missing** — blocks snapshots/migrations, record/replay, shared export, plugin isolation details, and final diagnostics/telemetry schemas. |
+| 14 | Quality, security, and portability | **Missing** — blocks the normative threat model and final release/CI acceptance matrix. |
+| 15 | Acceptance, roadmap, migration, and traceability | **Missing** — blocks the master traceability matrix, migration fixtures, and release acceptance proof. |
+| 16 | Appendices | **Missing** — expected to add no new normative behavior, but remains part of AVUI-DOC-008's deliverable set. |
+
+## Milestone view
+
+| Milestone | Status | Summary |
+|---|---|---|
+| M0 — Core substrate | **Done** | Runtime queue, scheduler, lifecycle, state model, and addresses. |
+| M1 — Headless rendering | **Done** | Backend abstraction, Unicode, canvas/display list, diff, frame pipeline, goldens. |
+| M2 — Layout and interaction | **Done** | Layouts, styling, input/events, focus, commands, tags. |
+| M3 — Widgets and data | **Done** | Baseline widgets, providers/parsers, models, bindings, transforms, virtualization. |
+| M4 — Declarative CLI and native backends | **Active** | Declarative pipeline/runner and POSIX backends are complete; Python Windows legacy Console and ConPTY are the immediate remaining backend work. |
+| M5 — Staged catalog and group operations | **Partial** | Locally specified staged widgets/layouts/selections are implemented; snapshot/export/control/telemetry clauses remain gated. |
+| M6 — Isolation, ABI, host, and agent/control capabilities | **Not started / spec-gated** | Requires the missing implementation, protocol, persistence, security, and acceptance chapters. |
+
+## Current implementation queue
+
+1. Finish the Python semantic legacy Windows Console backend and native alternate-screen-buffer adapter.
+2. Wire the production Windows tiered factory, then implement hosted ConPTY.
+3. Close Python Windows Job Object and managed suspend/resume parity.
+4. Implement remaining locally specified CLI/runtime gaps that do not require inventing missing formats.
+5. Resume snapshots, control protocols, IPC/host, bindings, observability, and the agent profile when their owning specifications exist.
+
+The detailed milestone-by-milestone handoff and exact recent test evidence live
+in [`AGENTS_CONTEXT.md`](../AGENTS_CONTEXT.md).

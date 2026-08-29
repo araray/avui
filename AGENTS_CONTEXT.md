@@ -468,6 +468,15 @@ and bounded-drop semantics. M4k-64 adds the native Win32 Console acquisition/
 preferred VT adapter and strict typed VT-to-legacy selector. The semantic
 legacy tier, production tiered factory, and hosted ConPTY surface remain to
 close AVUI-BCK-014 (**M4 ACTIVE**).
+M4k-65 adds the requirement-complete implementation progress matrix and a
+runnable consumer gallery: six trusted command-driven declarative dashboards
+cover six command sources and five staged layout policies, while four Python
+and two compiled C++ programs exercise the public headless, provider, command,
+tag, and embedded-declarative APIs. Native CTest and Python subprocess/schema
+tests keep the gallery current. A clean-process import exposed and fixed a
+Python `avui.commands`/input/runtime type-only circular dependency. The next
+implementation slice remains the semantic Python legacy Windows Console tier
+(**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7753,6 +7762,52 @@ M3e-6 implementation decisions:
   Next: implement the semantic legacy Console Backend and alternate-screen-
   buffer native adapter, connect the production tiered factory, then complete
   hosted ConPTY to close AVUI-BCK-014.
+
+### M4k-65 — exhaustive progress matrix and runnable example gallery (COMPLETE documentation/example slice; 1135 CTest / 1156 Python tests green; M4 ACTIVE)
+
+- Added `docs/progress_matrix.md` as the current implementation ledger. It
+  accounts for all 342 canonical requirement rows in the checked-in files
+  00–09, grouping only contiguous requirements with the same work/status,
+  distinguishes C++ and Python parity where needed, lists the seven absent
+  normative chapters and their blocked surfaces, and ends with the concrete
+  dependency-ordered implementation queue. Do not convert the grouped status
+  judgments into a completion percentage; missing chapters 10–16 mean the
+  final denominator and several contracts are not yet available.
+- Added six trusted declarative dashboards under `examples/declarative/`:
+  process monitoring (`ps`, Grid), filesystem capacity (`df`, Dock), Git
+  activity (`git log`, Stack/Split), environment browsing (`env`, Flex), user
+  accounts (`getent passwd`, Grid/Stack), and a finite JSONL command stream
+  (`python3`, Split). Every provider uses argv form without a shell and has
+  explicit time/output/queue/freshness bounds. The dashboards deliberately
+  require `--trust trusted`; `--render-once` does not activate providers and
+  therefore paints their tables empty, while normal interactive `run` shows
+  live command output.
+- Added four standalone Python library consumers for transactional headless
+  rendering, deterministic provider fan-out with virtual time, typed semantic
+  command registration/invocation, and compiled tag queries. Added two
+  warning-clean C++ consumers for `avui_core` headless transactions and an
+  in-memory embedded `DeclarativeRuntimeHost`, built by the default-on
+  `AVUI_BUILD_EXAMPLES` option. Both executables and native explain-layout
+  validation of all six dashboards are registered with CTest.
+- Added Python example regression coverage that imports public subpackages in
+  a clean interpreter, executes every Python example as an external consumer,
+  asserts the command/layout breadth of the declarative gallery, and validates
+  every document through the Python ten-stage pipeline. This clean-process
+  proof found a real public API defect: `avui.input.normalizer` imported
+  runtime types eagerly, producing an `avui.commands` -> input -> runtime ->
+  backend -> input cycle. The clock/event imports are now type-checking-only;
+  postponed annotations preserve runtime behavior and `import avui.commands`
+  is clean.
+- Replaced the hello-only example guide with runnable trust, inspection,
+  dependency, Python, and C++ instructions; linked the gallery and progress
+  matrix from the root README. Final gates are green: warning-clean native
+  build; all 1135 CTest registrations and 1156 Python tests; repository Ruff;
+  strict mypy over 147 package files; Python/package/example bytecode
+  compilation; generated-schema drift, new-example unfinished-code,
+  terminal-boundary, and diff checks. Next remains the M4k-64 queue: implement
+  Python's semantic/native legacy Windows Console tier, production tiered
+  factory, and hosted ConPTY, then close Windows Job Object and suspend/resume
+  parity without inventing formats owned by missing files.
 
 ### Backlog (milestone order, from spec staging labels)
 

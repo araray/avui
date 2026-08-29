@@ -1,0 +1,91 @@
+schema: avui.app/v1
+application:
+  name: Live Command Stream
+  id: com.example.avui-live-stream
+  profile: dashboard
+
+providers:
+  events:
+    type: command-stream
+    argv:
+      - python3
+      - -u
+      - -c
+      - |
+        import json
+        import time
+
+        levels = ("info", "info", "warning", "success")
+        for tick in range(120):
+            level = levels[tick % len(levels)]
+            print(json.dumps({
+                "tick": tick,
+                "level": level,
+                "message": f"synthetic event {tick:03d}",
+            }), flush=True)
+            time.sleep(0.25)
+    parser: {kind: jsonl, strict: true}
+    timeout: 35
+    stale_after: 2
+    stderr: capture
+    buffer: {capacity: 256, eviction: drop-oldest}
+
+models:
+  event-rows:
+    type: table
+    key: tick
+    columns:
+      - {key: tick, name: Tick, type: int, width: "cells(8)"}
+      - {key: level, name: Level, type: string, width: "cells(12)"}
+      - {key: message, name: Message, type: string, width: "fr(1)"}
+    buffer: {capacity: 100, eviction: drop-oldest}
+
+bindings:
+  - id: event-feed
+    source: provider:events
+    target: model:event-rows
+    merge: append
+    update: {mode: every-sample}
+    queue: {depth: 16, overflow: drop-oldest}
+
+commands:
+  quit: {command: command:app.quit}
+
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+views:
+  main:
+    focus: event-table
+    children:
+      - type: split
+        id: root
+        axis: vertical
+        weights: [1, 6]
+        minima: [4, 8]
+        children:
+          - type: frame
+            id: stream-info-frame
+            title: Stream
+            padding: 1
+            children:
+              - type: stack
+                id: stream-info
+                children:
+                  - {type: label, id: stream-title, text: "Finite JSONL command stream"}
+                  - {type: label, id: stream-rate, text: "One event every 250 ms; newest 100 retained"}
+                  - {type: label, id: stream-quit, text: "Ctrl+X quits at any time"}
+          - type: frame
+            id: event-frame
+            title: Live events
+            footer: "Bounded append binding + bounded table model"
+            padding: 1
+            children:
+              - type: table
+                id: event-table
+                model: model:event-rows
+                row_key: tick
+                header: true
+                zebra: true
+                selection: row
+                show_counts: true

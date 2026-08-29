@@ -46,9 +46,17 @@ scripts/test.sh                 # ctest + pytest
 scripts/configure.sh -DAVUI_ENABLE_MCP=ON   # optional MCP module
 ```
 
-CMake options: `AVUI_BUILD_TESTS` (ON), `AVUI_ENABLE_CONFY` (ON),
-`AVUI_ENABLE_MCP` (OFF — per D-27 the control plane is built in but disabled by
-default and independently removable).
+CMake options: `AVUI_BUILD_TESTS` (ON), `AVUI_BUILD_EXAMPLES` (ON),
+`AVUI_ENABLE_CONFY` (ON), `AVUI_ENABLE_MCP` (OFF — per D-27 the control plane
+is built in but disabled by default and independently removable).
+
+## Examples and implementation status
+
+The [example gallery](examples/README.md) includes command-driven declarative
+dashboards and standalone C++/Python library consumers. The
+[progress matrix](docs/progress_matrix.md) tracks every canonical requirement
+currently present in the checked-in specification and calls out work blocked
+by the missing chapters.
 
 ## Milestone order
 

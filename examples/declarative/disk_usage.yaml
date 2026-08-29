@@ -1,0 +1,77 @@
+schema: avui.app/v1
+application:
+  name: Disk Usage
+  id: com.example.avui-disk-usage
+  profile: dashboard
+
+providers:
+  filesystems:
+    type: command
+    argv: [df, -Pk]
+    parser:
+      kind: columns
+      names: [filesystem, blocks, used, available, capacity, mount]
+      skip_rows: 1
+    interval: 10
+    jitter: 0
+    timeout: 3
+    stale_after: 20
+
+models:
+  filesystem-rows:
+    type: table
+    key: mount
+    columns:
+      - {key: filesystem, name: Filesystem, type: string, width: "fr(1)"}
+      - {key: blocks, name: 1K blocks, type: string, width: "cells(12)"}
+      - {key: used, name: Used, type: string, width: "cells(11)"}
+      - {key: available, name: Available, type: string, width: "cells(11)"}
+      - {key: capacity, name: Use %, type: string, width: "cells(7)"}
+      - {key: mount, name: Mounted on, type: string, width: "fr(1)"}
+    buffer: {capacity: 512, eviction: drop-oldest}
+
+bindings:
+  - id: filesystem-feed
+    source: provider:filesystems
+    target: model:filesystem-rows
+    merge: replace
+
+commands:
+  quit: {command: command:app.quit}
+
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+views:
+  main:
+    focus: filesystem-table
+    children:
+      - type: dock
+        id: root
+        edges: [top, fill, bottom]
+        extents: ["cells(1)", fill, "cells(1)"]
+        children:
+          - type: label
+            id: title
+            text: "Filesystem capacity"
+            align: center
+          - type: frame
+            id: filesystem-frame
+            title: "df -Pk"
+            footer: "Values refresh every 10 seconds"
+            padding: 1
+            children:
+              - type: table
+                id: filesystem-table
+                model: model:filesystem-rows
+                row_key: mount
+                header: true
+                grid: true
+                selection: row
+                pin_columns: 1
+                show_counts: true
+          - type: status-bar
+            id: status
+            fields:
+              - {id: hint, text: "Arrow keys navigate rows", width: flex}
+              - {id: quit, text: "Ctrl+X quit", width: auto, align: right}

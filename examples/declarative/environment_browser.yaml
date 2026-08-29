@@ -1,0 +1,80 @@
+schema: avui.app/v1
+application:
+  name: Environment Browser
+  id: com.example.avui-environment-browser
+  profile: dashboard
+
+providers:
+  environment:
+    type: command
+    argv: [env]
+    parser:
+      kind: columns
+      sep: "="
+      names: [name, value]
+    interval: 30
+    jitter: 0
+    timeout: 3
+    stale_after: 60
+
+models:
+  environment-rows:
+    type: table
+    key: name
+    columns:
+      - {key: name, name: Variable, type: string, width: "cells(28)"}
+      - {key: value, name: Value, type: string, width: "fr(1)"}
+    buffer: {capacity: 2048, eviction: drop-oldest}
+
+bindings:
+  - id: environment-feed
+    source: provider:environment
+    target: model:environment-rows
+    merge: replace
+
+commands:
+  quit: {command: command:app.quit}
+
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+views:
+  main:
+    focus: environment-table
+    children:
+      - type: flex
+        id: root
+        axis: vertical
+        gap: 1
+        justify: start
+        align_items: stretch
+        items:
+          - {grow: 0, shrink: 0}
+          - {grow: 1, shrink: 1}
+          - {grow: 0, shrink: 0}
+        children:
+          - type: label
+            id: title
+            text: "Current process environment"
+            align: center
+          - type: frame
+            id: environment-frame
+            title: Variables
+            footer: "Use the table filter command to narrow the list"
+            padding: 1
+            children:
+              - type: table
+                id: environment-table
+                model: model:environment-rows
+                row_key: name
+                header: true
+                zebra: true
+                selection: row
+                pin_columns: 1
+                show_counts: true
+          - type: status-bar
+            id: status
+            fields:
+              - {id: source, text: "env", width: auto}
+              - {id: refresh, text: "30 s refresh", width: flex, align: center}
+              - {id: quit, text: "Ctrl+X quit", width: auto, align: right}
