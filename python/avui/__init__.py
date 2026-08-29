@@ -48,6 +48,9 @@ Native SplitPane completes the staged container runtime with bounded live
 axis/weight/minimum configuration, persistent exact ratios, themed dividers,
 captured pointer resizing, teardown-safe router ownership, and a two-frame
 headless path.
+The native core also exposes the complete Schema 3.1 ``avui://`` address
+codec: exact one-pass UTF-8 segment encoding/decoding, canonical comparison,
+typed failures, and every Table 3.10 legal object chain.
 Choice popups,
 Dialog, and notifications reuse the real overlay, focus, event, scheduler, and
 command infrastructure; Dialog also provides the concrete bounded FIFO service

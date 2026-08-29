@@ -400,6 +400,11 @@ integer policy, resize ratios are persisted and observable, themed dividers
 own captured pointer dragging and teardown, and a separate staged factory/
 binding/two-frame headless path matches C++ behavior (AVUI-LAY-011; **M4/M5
 ACTIVE**).
+M4k-51 closes the Python control-object address foundation with the exact
+Schema 3.1 one-pass UTF-8 codec, canonical comparison form, typed failures,
+and every Table 3.10 chain. The shared C++ decoder now also rejects encoded
+spellings of decoded reserved IDs without inferring double encoding
+(AVUI-CTL-003/004/007; **M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7198,6 +7203,35 @@ M3e-6 implementation decisions:
   keep missing-file persistence/control formats and direct VT/Windows behind
   their existing gates.
 
+### M4k-51 — AVUI/Python control-object address codec parity (COMPLETE, 1127 CTest / 1024 Python tests green; M4/M5 ACTIVE)
+
+- Added the reusable native Python Schema 3.1 address value/codec surface:
+  typed failure reasons, exact-once UTF-8 segment encoding with uppercase
+  percent hex, exact-once decoding with lowercase acceptance, canonical
+  decode/re-encode comparison, parsed decoded identity, and nonthrowing
+  validation. The complete Table 3.10 class/chain matrix is enforced, including
+  the mandatory view/overlay parent for widgets and rejection of repeated,
+  unknown, dangling, or overlong class chains (AVUI-CTL-003/004/007).
+- The decoder preserves the normative no-double-encoding rule: a remaining
+  percent sequence after one decode is literal ID data. During parity work, an
+  existing C++ edge defect was found: `%2E` and `%2e%2E` decoded to the reserved
+  IDs `.` and `..` but were accepted because the check ran before decoding.
+  Both realizations now reject decoded reserved IDs while `%252E` still
+  correctly denotes the literal ID `%2E` (AVUI-CTL-004).
+- The codec is exported from `avui.core` as the shared dependency for named
+  selection sets and future addressable-object surfaces; selection code no
+  longer needs to invent a partial parser or trust resolver-produced strings.
+  Twenty-two Python checks and the thirteen native address registrations cover
+  adversarial Unicode/percent round trips, malformed and non-UTF-8 input,
+  reserved IDs, canonical equivalence, every valid/invalid chain row, parsed
+  identities, typed errors, and runtime type boundaries.
+- Final gates are green: warning-clean incremental native build; all 1127 CTest
+  registrations and 1024 Python tests; owned Python/script Ruff; strict mypy
+  over 136 package files; generated-schema drift, unfinished-code, and diff
+  checks. Next: port the Application-scoped named live/frozen selection-set
+  registry and exact `avui.selection/v1` output onto this codec and the existing
+  native tag index (AVUI-TAG-016…018).
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -7357,7 +7391,9 @@ M3e-6 implementation decisions:
   transition; M4k-50 completes native SplitPane with bounded live ratios and
   minima, themed pointer-captured dividers, persistent resize results, staged
   live integration, and a two-frame headless transition. The published staged
-  Python container runtime set is now complete.
+  Python container runtime set is now complete. M4k-51 adds the exact native
+  Schema 3.1 control-object address codec and closes a decoded-reserved-ID edge
+  in the shared C++ codec.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7483,8 +7519,10 @@ M3e-6 implementation decisions:
   history, bounded activation, and staged live/headless integration. Native
   SplitPane completes the published staged container set with live bounded
   weights/minima, persistent resize ratios, themed pointer-captured dividers,
-  and staged live/headless integration. Audit the remaining locally specified
-  Python gaps dependency-first; do not infer surfaces owned by missing files.
+  and staged live/headless integration. The exact Python Schema 3.1 address
+  codec now also closes the reusable control-object identity foundation. Audit
+  the remaining locally specified Python gaps dependency-first; do not infer
+  surfaces owned by missing files.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

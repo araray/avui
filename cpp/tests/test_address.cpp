@@ -58,6 +58,8 @@ TEST(Address, DecodeRejectsNonUtf8Octets) {
 TEST(Address, DecodeRejectsReservedSegments) {
     EXPECT_THROW(avui::decode_segment("."), AddressError);
     EXPECT_THROW(avui::decode_segment(".."), AddressError);
+    EXPECT_THROW(avui::decode_segment("%2E"), AddressError);
+    EXPECT_THROW(avui::decode_segment("%2e%2E"), AddressError);
 }
 
 TEST(Address, NoDoubleEncodingInference) {
@@ -65,6 +67,7 @@ TEST(Address, NoDoubleEncodingInference) {
     // remaining "%" sequences are literal (AVUI-CTL-004).
     EXPECT_EQ(avui::decode_segment("%252F"), "%2F");
     EXPECT_EQ(avui::decode_segment("%252F"), avui::decode_segment("%252F"));
+    EXPECT_EQ(avui::decode_segment("%252E"), "%2E");
 }
 
 TEST(Address, CanonicalComparisonForm) {

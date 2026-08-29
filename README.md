@@ -79,7 +79,10 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   Application lifecycle, and asyncio-native single-writer RuntimeSession,
   plus the Python-first POSIX stdlib-curses backend with safe tty restoration,
   transactional output, normalized input, resize settle, and event-loop-native
-  waits, followed by the native normalized tag model, bounded shared predicate
+  waits, plus the exact native Schema 3.1 `avui://` address codec with one-pass
+  UTF-8 percent encoding, canonical comparison, and the complete allowed
+  object-chain matrix, followed by the native normalized tag model, bounded
+  shared predicate
   compiler, combined event selectors, and incremental document-order tag
   index, plus semantic style tokens, shared-core descendant selectors,
   canonical themes and glyph fallbacks, the fixed cached style cascade,
@@ -202,7 +205,8 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files
   10–16.)*
-- **M5 — Staged-1.0**: selection sets and group operations are complete;
+- **M5 — Staged-1.0**: C++ selection sets and group operations are complete;
+  native Python parity is active over the shared address/tag foundation;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,
   and draggable, minimum-constrained SplitPane. The underspecified config-

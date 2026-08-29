@@ -167,9 +167,14 @@ std::string decode_segment(std::string_view encoded) {
         throw AddressError(AddressError::Reason::InvalidUtf8,
                            "avui address: segment octets are not valid UTF-8");
     }
-    // The reserved-segment check above is on the encoded form, which equals
-    // the decoded form for "." and ".." (all-unreserved); no double-encoding
-    // inference is ever performed (AVUI-CTL-004).
+    // Consumers decode exactly once before applying the reserved-ID rule.
+    // This also rejects unnecessarily encoded spellings such as "%2E" while
+    // still treating a remaining "%2E" after decoding "%252E" as a literal
+    // percent-bearing ID (AVUI-CTL-004).
+    if (out == "." || out == "..") {
+        throw AddressError(AddressError::Reason::ReservedSegment,
+                           "avui address: reserved segment '" + out + "'");
+    }
     return out;
 }
 
