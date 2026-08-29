@@ -7086,6 +7086,36 @@ M3e-6 implementation decisions:
   diff checks. Next: port the native Python themed Frame/panel widget and its
   exact-one-child declarative/factory/binding/headless integration (M5c-2).
 
+### M4k-48 — AVUI/Python themed Frame/panel runtime and staged integration (COMPLETE, 1127 CTest / 990 Python tests green; M4/M5 ACTIVE)
+
+- Added native `Frame` over the complete `FrameLayout` policy with the C++
+  `Frame` type/style identity, one-child runtime layout invariant, default
+  one-cell border, live uniform padding projection, and clipped content paint.
+  The published declarative schema still requires exactly one child while an
+  empty runtime Frame remains valid for border-only/collapse presentation.
+- Added config-eligible/nonserializable `title`, `footer`, and `padding`
+  properties with ordinary observers and measurement invalidation. Decoration
+  text is bounded by 4096 UTF-8 bytes, padding by `[0, 4096]`, captions use only
+  the first logical line, and grapheme/cell-safe end ellipsis preserves the
+  border footprint. Direct typed setters and property/binding writes converge.
+- Frame owns the required collapsed-paint override: a content-collapse keeps
+  the border shell, while a `1x1` bordered frame renders the documented middle
+  dot. Normal frames expose `border`, `title`, and `footer` semantic style
+  parts and select ASCII or themed Unicode glyphs through the mounted style
+  engine without introducing terminal dependencies.
+- Added the separate atomic `FRAME_WIDGET_NAMES` registration with the exact
+  schema, child-container/focus metadata, and factory/config/binding proof; the
+  twelve-name baseline remains unchanged. A factory-created Frame/Label tree
+  uses a compiled light-glyph theme and commits exact Unicode border/caption/
+  content output through the real headless frame pipeline.
+- Five focused groups passed all 25 randomized hash seeds. Final gates are
+  green: all 1127 CTest registrations and 990 Python tests; 85 nearby layout,
+  style, widget, and config regressions; repository Ruff; strict mypy over 135
+  package files; generated-schema drift, unfinished-code, and diff checks.
+  Next: port native Python Tabs/ViewStack with mounted inactive-page state,
+  focus history, atomic activation, staged integration, and a headless golden
+  (M5c-3).
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -7237,7 +7267,9 @@ M3e-6 implementation decisions:
   to inert declarative catalogs without factory execution and proves explicit
   config-aware materialization; M4k-47 adds native Flex/Grid wrappers with
   bounded live properties, staged factories, configuration/binding, clipped
-  child painting, and exact headless-pipeline integration.
+  child painting, and exact headless-pipeline integration; M4k-48 adds the
+  themed Frame/panel wrapper, collapsed shell/dot painting, exact-one-child
+  declarative shape, and staged live/headless integration.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7356,9 +7388,11 @@ M3e-6 implementation decisions:
   staged factory/config/binding proof, and headless-pipeline drop accounting.
   The executable custom-widget registration/inert-catalog bridge is complete.
   Native Flex/Grid widgets are complete over the existing layout policies with
-  staged schema/factory/config/binding/headless integration. Port the native
-  Python themed Frame/panel widget next, then continue the remaining published
-  Python staged-widget gaps dependency-first.
+  staged schema/factory/config/binding/headless integration. Native Frame/panel
+  is complete with themed decoration, live properties, collapsed presentation,
+  and exact-one-child declarative integration. Port native Python Tabs/
+  ViewStack next, then continue the remaining published Python staged-widget
+  gaps dependency-first.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

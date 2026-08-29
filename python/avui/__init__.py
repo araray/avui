@@ -37,7 +37,10 @@ in-code callbacks, immutable render context, and local bounded Painter
 enforcement through its own staged factory set. Native Flex and Grid widgets
 now wrap the complete layout policies with bounded schema-backed properties,
 ordinary live binding, clipped child painting, and a separate staged factory
-set. Choice popups,
+set. Native Frame/panel now adds the themed exact-one-child box-model wrapper,
+bounded title/footer/padding properties, capability-selected border glyphs,
+and border-only/dot collapse behavior through its own staged factory set.
+Choice popups,
 Dialog, and notifications reuse the real overlay, focus, event, scheduler, and
 command infrastructure; Dialog also provides the concrete bounded FIFO service
 for Button confirmations. StatusBar uses the live binding/provider graph for

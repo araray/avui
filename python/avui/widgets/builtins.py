@@ -14,7 +14,7 @@ from avui.widget_schemas import builtin_widget_config_schemas
 from .button import Button
 from .canvas_widget import CanvasWidget
 from .choice_surfaces import CommandPalette, Menu, Select
-from .containers import Dock, Flex, Grid, Overlay, ScrollView, Stack
+from .containers import Dock, Flex, Frame, Grid, Overlay, ScrollView, Stack
 from .dialog import Dialog
 from .form_controls import Checkbox, RadioGroup, Toggle
 from .label import Label
@@ -69,6 +69,8 @@ FLEX_GRID_WIDGET_NAMES = (
     "flex",
     "grid",
 )
+
+FRAME_WIDGET_NAMES = ("frame",)
 
 
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
@@ -135,6 +137,11 @@ def flex_grid_widget_registrations() -> tuple[WidgetRegistration, ...]:
         ("flex", "Flex", Flex, True, False),
         ("grid", "Grid", Grid, True, False),
     )
+    return _registrations(definitions)
+
+
+def frame_widget_registrations() -> tuple[WidgetRegistration, ...]:
+    definitions = (("frame", "Frame", Frame, True, False),)
     return _registrations(definitions)
 
 
@@ -279,6 +286,18 @@ def register_flex_grid_widgets(
     )
 
 
+def register_frame_widgets(
+    registry: WidgetRegistry | None = None,
+) -> RegistrationResult:
+    target = registry if registry is not None else default_widget_registry()
+    return _register_atomically(
+        target,
+        FRAME_WIDGET_NAMES,
+        frame_widget_registrations(),
+        "frame",
+    )
+
+
 __all__ = [
     "BASELINE_WIDGET_NAMES",
     "CANVAS_WIDGET_NAMES",
@@ -286,6 +305,7 @@ __all__ = [
     "DIALOG_WIDGET_NAMES",
     "FORM_CONTROL_WIDGET_NAMES",
     "FLEX_GRID_WIDGET_NAMES",
+    "FRAME_WIDGET_NAMES",
     "STATUS_SURFACE_WIDGET_NAMES",
     "TREE_WIDGET_NAMES",
     "baseline_widget_registrations",
@@ -294,12 +314,14 @@ __all__ = [
     "dialog_widget_registrations",
     "form_control_widget_registrations",
     "flex_grid_widget_registrations",
+    "frame_widget_registrations",
     "register_baseline_widgets",
     "register_canvas_widgets",
     "register_choice_surface_widgets",
     "register_dialog_widgets",
     "register_form_control_widgets",
     "register_flex_grid_widgets",
+    "register_frame_widgets",
     "register_status_surface_widgets",
     "register_tree_widgets",
     "tree_widget_registrations",

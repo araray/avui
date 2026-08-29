@@ -6,15 +6,20 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from avui.core import Point, Rect, Size
+from avui.core import Point, Rect, Size, Visibility
 from avui.layout import (
     Axis,
+    BoxModel,
+    CollapsePresentation,
     DockEdge,
     DockLayout,
+    EdgeSizes,
+    EllipsisPlacement,
     FlexAlign,
     FlexItem,
     FlexJustify,
     FlexLayout,
+    FrameLayout,
     GridLayout,
     GridPlacement,
     LayoutContext,
@@ -28,8 +33,10 @@ from avui.layout import (
     UnitError,
     length_from_json,
     length_to_json,
+    resolve_box,
 )
-from avui.render import Painter
+from avui.render import Painter, Style
+from avui.style import GlyphSet
 from avui.widget import (
     InvalidationClass,
     Property,
@@ -39,8 +46,12 @@ from avui.widget import (
     WidgetConfig,
 )
 
+from .text import display_width, ellipsize, first_line
+
 
 MAX_CONTAINER_ITEMS = 4096
+MAX_FRAME_DECORATION_BYTES = 4096
+MAX_FRAME_PADDING = 4096
 _MAX_INT32 = 2**31 - 1
 
 
@@ -68,6 +79,14 @@ def _bounded_child_index(value: int, kind: str) -> int:
 def _nonnegative_int32(value: int, path: str) -> int:
     if type(value) is not int or not 0 <= value <= _MAX_INT32:
         raise PropertyError(f"{path}: expected a non-negative signed 32-bit integer")
+    return value
+
+
+def _frame_decoration(value: str, path: str) -> str:
+    if len(value.encode("utf-8")) > MAX_FRAME_DECORATION_BYTES:
+        raise PropertyError(
+            f"{path}: exceeds the {MAX_FRAME_DECORATION_BYTES}-byte bound"
+        )
     return value
 
 
@@ -940,10 +959,211 @@ class Grid(_ClippedContainer):
         self._policy.arrange(context, self.layout_node(), self.arranged_rect)
 
 
+class Frame(_ClippedContainer):
+    """Themed border/panel container around exactly one content child."""
+
+    def __init__(self, config: WidgetConfig) -> None:
+        super().__init__(_container_config(config, "Frame"))
+        self._policy = FrameLayout()
+        host = self.properties
+        self._title = Property(
+            host,
+            "title",
+            PropertyDeclaration(
+                str,
+                "",
+                normalize=lambda value: _frame_decoration(value, "frame.title"),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._footer = Property(
+            host,
+            "footer",
+            PropertyDeclaration(
+                str,
+                "",
+                normalize=lambda value: _frame_decoration(value, "frame.footer"),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._padding = Property(
+            host,
+            "padding",
+            PropertyDeclaration(
+                int,
+                0,
+                normalize=self._normalize_padding,
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self.set_box_model(BoxModel(border=EdgeSizes.uniform(1)))
+        self._padding.add_observer(self._padding_changed)
+
+    @staticmethod
+    def _normalize_padding(value: int) -> int:
+        if not 0 <= value <= MAX_FRAME_PADDING:
+            raise PropertyError(
+                f"frame.padding: expected an integer in [0, {MAX_FRAME_PADDING}]"
+            )
+        return value
+
+    def _padding_changed(self, _old: int, value: int) -> None:
+        self.set_box_model(replace(self.box_model, padding=EdgeSizes.uniform(value)))
+
+    @property
+    def title_property(self) -> Property[str]:
+        return self._title
+
+    @property
+    def footer_property(self) -> Property[str]:
+        return self._footer
+
+    @property
+    def padding_property(self) -> Property[int]:
+        return self._padding
+
+    @property
+    def title(self) -> str:
+        return self._title.get()
+
+    @property
+    def footer(self) -> str:
+        return self._footer.get()
+
+    @property
+    def padding(self) -> int:
+        return self._padding.get()
+
+    def set_title(self, value: str) -> bool:
+        return self._title.set(value)
+
+    def set_footer(self, value: str) -> bool:
+        return self._footer.set(value)
+
+    def set_padding(self, value: int) -> bool:
+        return self._padding.set(value)
+
+    @property
+    def style_parts(self) -> tuple[str, ...]:
+        return ("border", "title", "footer")
+
+    def on_measure(self, context: LayoutContext, available: Size) -> Size:
+        measured = self._policy.measure(context, self.layout_node(), available)
+        decoration_width = 0
+        for value in (self.title, self.footer):
+            if value:
+                decoration_width = max(
+                    decoration_width,
+                    display_width(first_line(value)[0]) + 4,
+                )
+        requested = decoration_width + self.box_model.margin.horizontal
+        return Size(
+            max(measured.width, min(requested, available.width)),
+            measured.height,
+        )
+
+    def on_arrange(self, context: LayoutContext, content: Rect) -> None:
+        del content
+        self._policy.arrange(context, self.layout_node(), self.arranged_rect)
+
+    def paint(self, painter: Painter) -> None:
+        if not isinstance(painter, Painter):
+            raise TypeError("widget paint requires a Painter")
+        if self.visibility is not Visibility.VISIBLE:
+            return
+        box = resolve_box(self.arranged_rect, self.box_model)
+        if box.collapsed:
+            if box.presentation is CollapsePresentation.DOT:
+                painter.write_text(self.arranged_rect.origin, "·", Style())
+            else:
+                self._paint_decoration(painter)
+            return
+        self.on_paint(painter)
+        self.paint_children(painter)
+
+    def on_paint(self, painter: Painter) -> None:
+        self._paint_decoration(painter)
+
+    def _paint_decoration(self, painter: Painter) -> None:
+        border = resolve_box(self.arranged_rect, self.box_model).bordered
+        if border.empty:
+            return
+        glyphs = GlyphSet.ascii()
+        if self.tree is not None and self.tree.style_engine is not None:
+            glyphs = self.tree.style_engine.glyphs()
+        border_style = self.resolved_part_style("border")
+        left = border.left
+        right = border.right - 1
+        top = border.top
+        bottom = border.bottom - 1
+
+        for x in range(left, right + 1):
+            top_glyph = (
+                glyphs.top_left
+                if x == left
+                else glyphs.top_right
+                if x == right
+                else glyphs.horizontal
+            )
+            painter.write_text(Point(x, top), top_glyph, border_style)
+            if bottom != top:
+                bottom_glyph = (
+                    glyphs.bottom_left
+                    if x == left
+                    else glyphs.bottom_right
+                    if x == right
+                    else glyphs.horizontal
+                )
+                painter.write_text(Point(x, bottom), bottom_glyph, border_style)
+        for y in range(top + 1, bottom):
+            painter.write_text(Point(left, y), glyphs.vertical, border_style)
+            if right != left:
+                painter.write_text(Point(right, y), glyphs.vertical, border_style)
+
+        self._paint_caption(painter, self.title, left, top, border.size.width, "title")
+        if bottom != top:
+            self._paint_caption(
+                painter,
+                self.footer,
+                left,
+                bottom,
+                border.size.width,
+                "footer",
+            )
+
+    def _paint_caption(
+        self,
+        painter: Painter,
+        value: str,
+        left: int,
+        y: int,
+        border_width: int,
+        part: str,
+    ) -> None:
+        if not value or border_width < 4:
+            return
+        rendered = ellipsize(
+            first_line(value)[0],
+            border_width - 4,
+            EllipsisPlacement.END,
+        )
+        painter.write_text(
+            Point(left + 1, y),
+            f" {rendered} ",
+            self.resolved_part_style(part),
+        )
+
+
 __all__ = [
     "MAX_CONTAINER_ITEMS",
+    "MAX_FRAME_DECORATION_BYTES",
+    "MAX_FRAME_PADDING",
     "Dock",
     "Flex",
+    "Frame",
     "Grid",
     "Overlay",
     "ScrollView",
