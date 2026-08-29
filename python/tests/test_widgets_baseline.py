@@ -8,6 +8,8 @@ import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.core import Point, Rect, Size
+from avui.data import MergePolicy
+from avui.events import hit_test
 from avui.layout import (
     Axis,
     DockEdge,
@@ -17,19 +19,35 @@ from avui.layout import (
     LayoutEngineConfig,
     Length,
 )
-from avui.render import Canvas, FramePipeline, Painter, RunOp
+from avui.render import (
+    Attr,
+    Canvas,
+    Cursor,
+    CursorShape,
+    FramePipeline,
+    OverlayOptions,
+    Painter,
+    RunOp,
+)
 from avui.runtime import RuntimeQueue, Scheduler, VirtualClock
 from avui.widget import PropertyError, Widget, WidgetConfig, WidgetRegistry, WidgetTree
 from avui.widget import WidgetTreeConfig
 from avui.widgets import (
     BASELINE_WIDGET_NAMES,
+    Button,
     Dock,
     Label,
     LabelAlign,
+    ListView,
     MarqueeMode,
     Overlay,
+    ProgressBar,
     ScrollView,
     Stack,
+    Table,
+    TextArea,
+    TextInput,
+    TextView,
     baseline_widget_registrations,
     cell_window,
     ellipsize,
@@ -58,10 +76,27 @@ class Rows(Widget):
             )
 
 
+class CapabilityRows(Rows):
+    def __init__(
+        self,
+        identifier: str,
+        rows: list[str],
+        cursor: Cursor,
+        title: str,
+    ) -> None:
+        super().__init__(identifier, rows)
+        self._cursor_request = cursor
+        self._title_request = title
+
+    def cursor_request(self) -> Cursor | None:
+        return self._cursor_request
+
+    def title_request(self) -> str | None:
+        return self._title_request
+
+
 def canvas_row(canvas: Canvas, y: int) -> str:
-    return "".join(
-        canvas.cell(Point(x, y)).grapheme for x in range(canvas.size.width)
-    )
+    return "".join(canvas.cell(Point(x, y)).grapheme for x in range(canvas.size.width))
 
 
 def paint_label(label: Label, width: int) -> str:
@@ -314,9 +349,7 @@ def test_native_label_and_stack_reach_the_real_frame_pipeline() -> None:
     pipeline = FramePipeline(backend, clock)
     engine = LayoutEngine(LayoutEngineConfig(min_size=None))
     queue = RuntimeQueue()
-    tree = WidgetTree(
-        WidgetTreeConfig(queue, pipeline=pipeline, layout_engine=engine)
-    )
+    tree = WidgetTree(WidgetTreeConfig(queue, pipeline=pipeline, layout_engine=engine))
     root = Stack(WidgetConfig("root"))
     label = Label(WidgetConfig("message"))
     label.set_text("hello")
@@ -333,10 +366,192 @@ def test_native_label_and_stack_reach_the_real_frame_pipeline() -> None:
     assert "".join(cell.grapheme for cell in operation.cells[:5]) == "hello"
 
 
+def test_all_baseline_factories_reach_one_real_pipeline_golden() -> None:
+    registry = WidgetRegistry()
+    assert register_baseline_widgets(registry).ok
+    created = {
+        name: registry.create(name, WidgetConfig(f"catalog-{name}"))
+        for name in BASELINE_WIDGET_NAMES
+    }
+
+    root = created["stack"]
+    dock = created["dock"]
+    label = created["label"]
+    list_view = created["list-view"]
+    overlay = created["overlay"]
+    progress = created["progress-bar"]
+    scroll = created["scroll-view"]
+    table = created["table"]
+    text_area = created["text-area"]
+    text_input = created["text-input"]
+    text_view = created["text-view"]
+    button = created["button"]
+    assert isinstance(root, Stack)
+    assert isinstance(dock, Dock)
+    assert isinstance(label, Label)
+    assert isinstance(list_view, ListView)
+    assert isinstance(overlay, Overlay)
+    assert isinstance(progress, ProgressBar)
+    assert isinstance(scroll, ScrollView)
+    assert isinstance(table, Table)
+    assert isinstance(text_area, TextArea)
+    assert isinstance(text_input, TextInput)
+    assert isinstance(text_view, TextView)
+    assert isinstance(button, Button)
+
+    text_view.set_text("Log ready")
+    dock.add_child(text_view)
+    button.set_text("&Run")
+    overlay.add_child(button)
+    label.set_text("Scroll container")
+    scroll.add_child(label)
+    progress.set_label("Load")
+    progress.set_value(65)
+    assert list_view.model.upsert({"id": "alpha", "text": "Alpha item"})
+    table.header_property.set(False)
+    outcome = table.model.apply_merge([{"id": "row-1"}], MergePolicy.REPLACE)
+    assert outcome.applied == 1 and outcome.malformed == 0
+    text_area.set_text("Edit me")
+    text_input.set_value("query")
+
+    for child in (
+        dock,
+        overlay,
+        scroll,
+        progress,
+        list_view,
+        table,
+        text_area,
+        text_input,
+    ):
+        root.add_child(child)
+    for index in range(len(root.children)):
+        root.set_track(index, Length.cells(1))
+
+    size = Size(32, 8)
+    backend = HeadlessBackend(HeadlessConfig(size))
+    backend.initialize()
+    clock = VirtualClock()
+    pipeline = FramePipeline(backend, clock)
+    queue = RuntimeQueue()
+    diagnostics: list[str] = []
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            pipeline=pipeline,
+            layout_engine=LayoutEngine(LayoutEngineConfig(min_size=None)),
+            diagnostic_sink=diagnostics.append,
+        )
+    )
+    tree.mount_root(root)
+    queue.drain()
+
+    metrics = pipeline.render_frame()
+    assert metrics is not None and metrics.commit_succeeded
+    assert metrics.layout_passes == 2 and not metrics.layout_oscillated
+    assert metrics.painter_dropped == 0
+    assert tree.mounted_count == len(BASELINE_WIDGET_NAMES)
+    assert (
+        tuple(
+            sorted(
+                widget.identifier.removeprefix("catalog-") for widget in tree.preorder()
+            )
+        )
+        == BASELINE_WIDGET_NAMES
+    )
+    assert diagnostics == []
+    assert tuple(
+        canvas_row(backend.committed_canvas, y) for y in range(size.height)
+    ) == (
+        "Log ready                       ",
+        "[Run]                           ",
+        "Scroll container                ",
+        "############Load 65#------------",
+        "Alpha item                      ",
+        "row-1                           ",
+        "Edit me                         ",
+        "query                           ",
+    )
+    assert pipeline.render_frame() is None
+
+    tree.note_frame_committed()
+    queue.drain()
+    assert tree.close() == (root,)
+    queue.drain()
+    clock.advance(34)
+    cleanup = pipeline.render_frame()
+    assert cleanup is not None and cleanup.commit_succeeded
+    assert all(
+        canvas_row(backend.committed_canvas, y) == " " * size.width
+        for y in range(size.height)
+    )
+    assert tree.dispose(root)
+
+
+def test_widget_tree_overlay_integration_composes_routes_and_restores() -> None:
+    size = Size(12, 3)
+    backend = HeadlessBackend(HeadlessConfig(size))
+    backend.initialize()
+    clock = VirtualClock()
+    pipeline = FramePipeline(backend, clock)
+    queue = RuntimeQueue()
+    router_roots: list[tuple[Widget, ...]] = []
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            pipeline=pipeline,
+            layout_engine=LayoutEngine(LayoutEngineConfig(min_size=None)),
+            router_roots_sink=lambda roots: router_roots.append(tuple(roots)),
+        )
+    )
+    base_cursor = Cursor(Point(3, 0), CursorShape.BAR)
+    overlay_cursor = Cursor(Point(1, 0), CursorShape.UNDERLINE)
+    base = CapabilityRows("base", ["base"], base_cursor, "base-title")
+    overlay = CapabilityRows("dialog", ["OV"], overlay_cursor, "overlay-title")
+    tree.mount_root(base)
+    tree.mount_owned_overlay_root(base, overlay, OverlayOptions(modal=True))
+    queue.drain()
+
+    metrics = pipeline.render_frame()
+    assert metrics is not None and metrics.commit_succeeded
+    assert pipeline.overlay_count == 1
+    assert canvas_row(backend.committed_canvas, 0) == "OVse        "
+    assert not backend.committed_canvas.cell(Point(0, 0)).style.attrs & Attr.DIM
+    assert backend.committed_canvas.cell(Point(2, 0)).style.attrs & Attr.DIM
+    assert backend.recorded_frames[-1].cursor == overlay_cursor
+    assert backend.current_title == "overlay-title"
+    assert tuple(root.identifier for root in router_roots[-1]) == (
+        "base",
+        "dialog",
+    )
+    assert hit_test(router_roots[-1], Point(1, 0)).target is overlay
+
+    assert tree.unmount("dialog") is overlay
+    queue.drain()
+    clock.advance(34)
+    restored = pipeline.render_frame()
+    assert restored is not None and restored.commit_succeeded
+    assert restored.damage_rects == 1
+    assert restored.damaged_area == size.width * size.height
+    assert pipeline.overlay_count == 0
+    assert canvas_row(backend.committed_canvas, 0) == "base        "
+    assert backend.recorded_frames[-1].cursor == base_cursor
+    assert backend.current_title == "base-title"
+    assert tuple(root.identifier for root in router_roots[-1]) == ("base",)
+    assert hit_test(router_roots[-1], Point(1, 0)).target is base
+
+    assert tree.dispose(overlay)
+    assert tree.close() == (base,)
+    queue.drain()
+    assert tree.dispose(base)
+
+
 def test_baseline_registry_metadata_factories_and_atomic_preflight() -> None:
     registrations = baseline_widget_registrations()
     assert tuple(item.name for item in registrations) == BASELINE_WIDGET_NAMES
-    assert all(item.origin == "core" and item.state_version == 1 for item in registrations)
+    assert all(
+        item.origin == "core" and item.state_version == 1 for item in registrations
+    )
     assert all(item.config_schema_document is not None for item in registrations)
     by_name = {item.name: item for item in registrations}
     assert by_name["button"].focusable is True

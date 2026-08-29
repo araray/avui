@@ -122,10 +122,14 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   multi-sort, bounded global/per-column filters, pinned horizontal layout,
   keyed row/cell interaction, localized cell failures, accessibility, export,
   and deterministic lifecycle cleanup.
+  The baseline catalog now also has an all-factory production-pipeline golden:
+  every schema-backed factory constructs through the registry and converges in
+  one exact native headless frame, with cross-layer modal overlay composition,
+  hit-test order, cursor/title precedence, restoration, and teardown covered.
   Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
   selector, and style-consumer corpora, remain green. Baseline Python controls
-  are now all implemented and schema-backed; full-catalog pipeline integration
-  is the next audit slice.
+  are now all implemented, schema-backed, and production-pipeline integrated;
+  the native provider lifecycle/manager data-runtime slice is next.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

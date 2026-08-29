@@ -230,6 +230,12 @@ formatting failure, commands, accessibility, inspection, export, and lifecycle
 cleanup. The baseline registry now contains all twelve native widget/container
 types. C++ Table now also preserves logical cursor identity while filtering
 (AVUI-WID-018…021/028…031; **M4 ACTIVE**).
+M4k-22 closes the native Python baseline integration proof: all twelve
+registry factories now construct, mount, lay out, paint, commit, unmount, and
+dispose together through one exact headless golden, while a cross-layer
+WidgetTree overlay case proves modal composition, topmost hit testing,
+cursor/title precedence, restoration, and lifecycle cleanup (AVUI-WID-002,
+AVUI-REN-007…013, AVUI-EVT-010; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5918,9 +5924,38 @@ M3e-6 implementation decisions:
   all 1127 CTest registrations and 559 Python tests pass; repository Ruff,
   strict mypy, schema drift, terminal-boundary/placeholder scans, and diff
   checks are clean.
-- Next: add one full-catalog native Python headless-pipeline golden covering all
-  twelve factories, then audit overlay composition/cursor/title/hit-test parity
-  before selecting the next ungated Python runtime slice.
+- Next: completed as M4k-22 below.
+
+### M4k-22 — AVUI/Python full-catalog and overlay pipeline integration (COMPLETE, 1127 CTest / 561 Python tests green; M4 ACTIVE)
+
+- Added one exact native Python headless golden that creates every one of the
+  twelve baseline widget/container types through `WidgetRegistry`, composes
+  them through real Stack/Dock/Overlay/ScrollView ownership, mounts the whole
+  forest in `WidgetTree`, and drives the production `LayoutEngine`, ten-stage
+  `FramePipeline`, and transactional `HeadlessBackend`. The settled eight-row
+  frame, two-pass non-oscillating layout, zero dropped paint writes, complete
+  mounted factory set, empty diagnostics, idle convergence, blank unmount
+  repair, and deterministic disposal are all asserted.
+- Added the missing cross-layer overlay proof rather than duplicating the
+  existing unit coverage. An owner-bound modal overlay now runs from
+  `WidgetTree` into the pipeline's private transparent layer and the router's
+  ordered roots in one test; it verifies modal dimming, untouched/touched cell
+  composition, overlay cursor/title priority, topmost `hit_test`, overlay
+  removal damage, base cursor/title restoration, root-order restoration, and
+  complete teardown.
+- The audit confirmed that overlay composition, capability arbitration,
+  footprint damage, ordered root hit testing, and dependent-overlay ownership
+  were already implemented; no speculative runtime rewrite was needed. The
+  new integration cases close the former proof gap and would catch a broken
+  tree-to-pipeline or tree-to-router seam.
+- Final verification remains warning-clean: all 1127 CTest registrations and
+  561 Python tests pass; repository Ruff, strict mypy, generated-schema drift,
+  terminal-boundary/unfinished-code scans, and diff checks are clean.
+- Next: begin the next dependency-complete native Python data-runtime slice by
+  porting the specified provider envelope/lifecycle/registry/manager core from
+  M3b. Keep acquisition queue-mediated and bounded, cover one-instance/many-
+  consumer fan-out and freshness, and establish the provider seam before
+  adding parser/process execution or live bindings.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -6024,8 +6059,10 @@ M3e-6 implementation decisions:
   adds the complete keyed, virtualized ListView with bounded filtering/sorting,
   interaction, accessibility, export, and eleventh registration; M4k-20 adds
   bounded record retention/accounting and the typed observable TableModel;
-  M4k-21 completes native Table and the twelve-type baseline registry. Full-
-  catalog pipeline integration is next; direct VT/Windows remains staged.
+  M4k-21 completes native Table and the twelve-type baseline registry; M4k-22
+  closes full-catalog production-pipeline and cross-layer overlay integration.
+  Native provider lifecycle/manager parity is next; direct VT/Windows remains
+  staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6098,8 +6135,10 @@ M3e-6 implementation decisions:
   virtualization/selection primitives, and item-renderer service are complete.
   Native ListView and Table are complete with bounded filter/sort, keyed
   interaction, O(visible) paint, accessibility, export, and lifecycle cleanup;
-  the bounded record buffer and TableModel substrate are complete too. Continue
-  with full-catalog pipeline and overlay parity auditing. Keep direct
+  the bounded record buffer and TableModel substrate are complete too. The
+  all-factory production-pipeline golden and cross-layer overlay audit are now
+  complete. Continue with the native provider envelope/lifecycle/manager core,
+  then parser/process and binding integration. Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
   not invent missing-file persistence/control formats.
