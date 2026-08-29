@@ -48,6 +48,9 @@ stable registry factory.
 The closed Linux system-provider surface is native as well, with bounded,
 typed load-average snapshots and total-parser-backed memory records flowing
 through the ordinary pull-provider lifecycle and stable registry factory.
+Typed in-process channels are native too, with lifecycle-scoped shared-core
+selectors, strict keyboard isolation, bounded append buffering, observable
+loss accounting, lane-2 delivery, and a stable injected-service factory.
 """
 
 __version__ = "0.0.0"

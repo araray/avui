@@ -1,5 +1,6 @@
 """Widget-node hit testing and two-phase event routing."""
 
+from .channels import ChannelCallback, ChannelHub, ChannelSubscribeResult
 from .node import (
     EventNode,
     HitResult,
@@ -13,6 +14,9 @@ from .node import (
 from .router import EventContext, EventHandler, EventRouter
 
 __all__ = [
+    "ChannelCallback",
+    "ChannelHub",
+    "ChannelSubscribeResult",
     "EventContext",
     "EventHandler",
     "EventNode",

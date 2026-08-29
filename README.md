@@ -160,9 +160,13 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   `file` now has its complete stable-name factory. The closed native Linux
   system surface is present too: bounded `loadavg` and parser-backed `meminfo`
   snapshots use the ordinary retry/freshness lifecycle and a stable `system`
-  factory. Channel, combined, and full live binding integration are the next
-  dependency-complete data slices; the broader cross-platform system-counter
-  shape remains unpinned by the draft specification.
+  factory. Typed in-process channels are native as well: shared bounded
+  event/tag selectors, keyboard-broadcast exclusion, scope-owned subscriptions,
+  fixed-capacity append buffering, lane-2 batch delivery, loss accounting, and
+  the stable `channel` factory now form one complete path. Combined providers
+  and full live binding integration are the next dependency-complete data
+  slices; the broader cross-platform system-counter shape remains unpinned by
+  the draft specification.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

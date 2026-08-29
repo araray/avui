@@ -6,9 +6,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
+from avui.events import ChannelHub
 from avui.secrets import SecretProvider
+from avui.tags import TypeRegistry
 
 from .buffers import DEFAULT_RECORD_CAPACITY, EvictionPolicy
+from .channel import ChannelProvider
 from .command import CommandExecutor, CommandSpec
 from .command_provider import CommandProvider, ShellWarningSink
 from .command_stream import (
@@ -44,6 +47,8 @@ class ProviderFactoryServices:
     command_executor: CommandExecutor | None = None
     command_stream_executor: CommandStreamExecutor | None = None
     file_executor: FileExecutor | None = None
+    channel_hub: ChannelHub | None = None
+    tag_types: TypeRegistry | None = None
 
     def __post_init__(self) -> None:
         if self.secret_provider is not None and not isinstance(
@@ -72,6 +77,14 @@ class ProviderFactoryServices:
             self.file_executor, FileExecutor
         ):
             raise TypeError("provider factory file executor has the wrong type")
+        if self.channel_hub is not None and not isinstance(
+            self.channel_hub, ChannelHub
+        ):
+            raise TypeError("provider factory channel hub has the wrong type")
+        if self.tag_types is not None and not isinstance(
+            self.tag_types, TypeRegistry
+        ):
+            raise TypeError("provider factory tag types have the wrong type")
 
 
 ProviderFactory = Callable[
@@ -200,6 +213,7 @@ class ProviderRegistry:
 
 NATIVE_PROVIDER_NAMES = (
     "callable",
+    "channel",
     "command",
     "command-stream",
     "file",
@@ -534,6 +548,19 @@ def _system_factory(
     return SystemProvider(config, SystemSpec(metric))
 
 
+def _channel_factory(
+    config: ProviderConfig,
+    type_config: dict[str, Any],
+    services: ProviderFactoryServices,
+) -> Provider:
+    selector = type_config.get("channel")
+    if not isinstance(selector, str) or not selector:
+        raise _error("channel", "without non-empty 'channel'")
+    if services.channel_hub is None:
+        raise _error("channel", "without an application ChannelHub service")
+    return ChannelProvider(config, services.channel_hub, selector, services.tag_types)
+
+
 def native_provider_registrations() -> tuple[ProviderRegistration, ...]:
     return (
         ProviderRegistration(
@@ -541,6 +568,9 @@ def native_provider_registrations() -> tuple[ProviderRegistration, ...]:
             ProviderMode.PULL,
             "replace",
             status="code-only; serialized callables are forbidden",
+        ),
+        ProviderRegistration(
+            "channel", ProviderMode.PUSH, "append", _channel_factory
         ),
         ProviderRegistration(
             "command", ProviderMode.PULL, "replace", _command_factory

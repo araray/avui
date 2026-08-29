@@ -11,6 +11,11 @@ from .buffers import (
     is_summary_marker,
     make_summary_marker,
 )
+from .channel import (
+    ChannelBufferSnapshot,
+    ChannelProvider,
+    ChannelProviderCounters,
+)
 
 from .models import (
     ColumnMeta,
@@ -216,6 +221,9 @@ __all__ = [
     "BudgetRegex",
     "BufferedRecord",
     "CallableProvider",
+    "ChannelBufferSnapshot",
+    "ChannelProvider",
+    "ChannelProviderCounters",
     "CoalesceMode",
     "ColumnMeta",
     "CommandErrorKind",

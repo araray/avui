@@ -6347,6 +6347,41 @@ M3e-6 implementation decisions:
   public format. Revisit the broader surface when the draft pins it. Next:
   implement native channel, then combined and full live binding integration.
 
+### M4k-31 — AVUI/Python lifecycle-scoped channel provider (COMPLETE, 1127 CTest / 746 Python tests green; M4 ACTIVE)
+
+- Added the native typed `ChannelHub` over the shared bounded combined-selector
+  compiler. Event-pattern and live tag-query filtering share the existing
+  `compile_combined` semantics and diagnostics; subscription identities are
+  deterministic, dispatch snapshots tolerate callback-driven unsubscribe, and
+  application/view/widget/provider/command scopes remove their subscriptions
+  during teardown (AVUI-EVT-013/AVUI-TAG-012).
+- Kept focused keyboard routing exclusive: selectors capable of matching
+  `input.key.pressed` or `input.key.unhandled` are rejected with the stable
+  `channel.keyboard` diagnostic, and publishing either event is refused.
+  Keyboard input therefore remains solely on the central `EventRouter` chain.
+- Added the real push/append `ChannelProvider`. Selected events normalize to
+  `{type, payload, seq, ts_ms, source}` with `channel_seq` metadata and never
+  latest-value coalesce. A fixed 1024-record drop-oldest buffer accepts
+  publisher callbacks without mutating provider state off the writer, drains
+  at most 128 records per lane-2 turn, preserves source order, exposes its
+  immutable buffer snapshot/counters, and accounts every source eviction in
+  the ordinary provider drop counter. Generation fencing discards queued
+  records after stop and makes restart subscriptions fresh.
+- Extended `ProviderFactoryServices` with typed `ChannelHub`/`TypeRegistry`
+  injection and registered the stable `channel` factory. Declarative creation
+  requires the schema-pinned non-empty `channel` selector and an application
+  hub; construction never creates an accidental private bus.
+- Eight focused cases cover combined selectors, keyboard and compile rejection,
+  scope cleanup, unsubscribe-during-dispatch ordering, normalization/filtering,
+  stop/restart isolation, a capacity-plus-three burst with newest-N retention
+  and exact loss accounting, registry service validation, and failed provider
+  start. The suite passed 25 consecutive randomized-hash runs.
+- Final gates are green: warning-clean build; all 1127 CTest registrations and
+  746 Python tests; repository Ruff; strict mypy over 122 package files;
+  generated-schema drift, focused formatting, unfinished-code, and diff checks.
+  Next: implement the native combined provider, then full live binding
+  integration.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6464,7 +6499,8 @@ M3e-6 implementation decisions:
   bounded push/append CommandStreamProvider, exact 512-record/50-ms batching,
   source-pausing buffer backpressure, stream retry/rebind/generation ownership,
   and stable command/command-stream factories. M4k-29 completes native bounded
-  file read/tail, and M4k-30 adds the closed Linux system-provider surface.
+  file read/tail, M4k-30 adds the closed Linux system-provider surface, and
+  M4k-31 completes lifecycle-scoped typed channels plus their bounded provider.
   Channel, combined, and full live binding integration are next; direct VT/Windows
   remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
@@ -6549,9 +6585,10 @@ M3e-6 implementation decisions:
   execution, bounded worker ownership, stderr policy, typed failure records,
   sandbox hooks, and deterministic streaming redaction are complete too, as is
   the bounded point-of-use secret and resolved command/parameter/parser layer.
-  Command pull/stream lifecycle and rebinding, native file read/tail, and the
-  closed Linux system surface are complete. Continue with channel, combined,
-  and binding integration.
+  Command pull/stream lifecycle and rebinding, native file read/tail, the
+  closed Linux system surface, and lifecycle-scoped typed channels with their
+  bounded provider are complete. Continue with combined and binding
+  integration.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
