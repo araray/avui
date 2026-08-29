@@ -197,6 +197,8 @@ TEST_F(FsmFixture, StaleAfterCrossingAndRecovery) {
 
     advance_to(4999);
     EXPECT_EQ(manager.lookup("met")->state(), ProviderState::READY);
+    advance_to(5000); // equality is still within the freshness window
+    EXPECT_EQ(manager.lookup("met")->state(), ProviderState::READY);
     advance_to(5001); // last-good(0) + stale_after(5000) exceeded
     EXPECT_EQ(manager.lookup("met")->state(), ProviderState::STALE);
 

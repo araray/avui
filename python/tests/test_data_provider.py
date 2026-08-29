@@ -1,0 +1,576 @@
+"""Provider lifecycle, scheduling, fan-out, registry, and freshness tests."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import replace
+
+import pytest
+
+from avui.data import (
+    BackoffKind,
+    CoalesceMode,
+    FreshnessEvaluation,
+    PollResult,
+    Provider,
+    ProviderConfig,
+    ProviderError,
+    ProviderManager,
+    ProviderMode,
+    ProviderRefreshStatus,
+    ProviderRegistration,
+    ProviderRegistry,
+    ProviderState,
+    RetryConfig,
+    Sample,
+    SampleQuality,
+    StaticProvider,
+    TestProvider,
+    TestStep as ProviderTestStep,
+    TestStepKind as ProviderTestStepKind,
+    TimerProvider,
+    evaluate_freshness,
+    legal_provider_transition,
+    presentation_for_evaluation,
+    register_native_providers,
+)
+from avui.runtime import Application, Event, Lane, VirtualClock
+from avui.widget import PresentationState
+
+
+class ManualPush(Provider):
+    def __init__(self, config: ProviderConfig) -> None:
+        super().__init__(replace(config, mode=ProviderMode.PUSH))
+
+    def emit(self, result: PollResult) -> None:
+        self._deliver(result)
+
+
+class ScriptedPoll(Provider):
+    def __init__(self, config: ProviderConfig, script: Sequence[PollResult]) -> None:
+        super().__init__(config)
+        self._script = list(script)
+        self._next = 0
+
+    def poll(self) -> PollResult:
+        if self._next < len(self._script):
+            selected = self._script[self._next]
+            self._next += 1
+            return selected
+        return PollResult.good("steady")
+
+
+def settle(application: Application) -> int:
+    return application.drain(4096)
+
+
+def assert_state(provider: Provider, expected: ProviderState) -> None:
+    assert provider.state is expected
+
+
+def test_legal_transition_matrix_is_exactly_table_73() -> None:
+    legal = {
+        (ProviderState.CREATED, ProviderState.STARTING),
+        (ProviderState.STARTING, ProviderState.READY),
+        (ProviderState.STARTING, ProviderState.FAILED),
+        (ProviderState.READY, ProviderState.STALE),
+        (ProviderState.READY, ProviderState.DEGRADED),
+        (ProviderState.STALE, ProviderState.READY),
+        (ProviderState.STALE, ProviderState.DEGRADED),
+        (ProviderState.DEGRADED, ProviderState.READY),
+        (ProviderState.DEGRADED, ProviderState.FAILED),
+        (ProviderState.FAILED, ProviderState.DEGRADED),
+        (ProviderState.FAILED, ProviderState.READY),
+        (ProviderState.STOPPING, ProviderState.STOPPED),
+        (ProviderState.STOPPED, ProviderState.STARTING),
+        (ProviderState.CREATED, ProviderState.STOPPING),
+        (ProviderState.STARTING, ProviderState.STOPPING),
+        (ProviderState.READY, ProviderState.STOPPING),
+        (ProviderState.STALE, ProviderState.STOPPING),
+        (ProviderState.DEGRADED, ProviderState.STOPPING),
+        (ProviderState.FAILED, ProviderState.STOPPING),
+    }
+    for source in ProviderState:
+        for target in ProviderState:
+            assert legal_provider_transition(source, target) is (
+                (source, target) in legal
+            )
+
+
+def test_illegal_transition_reports_state_operation_and_identity() -> None:
+    provider = ManualPush(ProviderConfig("push"))
+    with pytest.raises(ProviderError) as caught:
+        provider.mark_ready()
+    assert caught.value.current_state == "CREATED"
+    assert caught.value.provider_id == "push"
+    assert "READY" in caught.value.operation
+
+
+def test_state_events_are_synchronous_sequenced_and_lane_bindable() -> None:
+    clock = VirtualClock()
+    application = Application("fsm", clock)
+    manager = ProviderManager(application)
+    observed: list[Event] = []
+    subscribed: list[Event] = []
+    manager.set_state_observer(observed.append)
+    manager.add(StaticProvider(ProviderConfig("fixed"), 7))
+    manager.subscribe_state("fixed", subscribed.append)
+
+    manager.start("fixed")
+    assert [event.payload["to"] for event in observed] == ["starting", "ready"]
+    assert subscribed == []
+    settle(application)
+    assert [event.payload["to"] for event in subscribed] == ["starting", "ready"]
+    assert all(event.type == "provider.state.changed" for event in observed)
+    assert all(event.target == manager.address_of("fixed") for event in observed)
+    assert observed[0].seq < observed[1].seq
+    assert observed[0].ts_ms == 0
+    assert observed[0].payload == {
+        "provider": "avui://app/fsm/provider/fixed",
+        "provider_id": "fixed",
+        "from": "created",
+        "to": "starting",
+        "reason": "start",
+        "error": None,
+        "restarts": 0,
+    }
+
+    clock.advance(1234)
+    manager.stop("fixed")
+    assert observed[-2].payload["reason"] == "stop-request"
+    assert observed[-1].payload["to"] == "stopped"
+    assert observed[-2].ts_ms == 1234
+
+
+def test_manager_fans_one_acquisition_to_isolated_identical_envelopes() -> None:
+    clock = VirtualClock(777)
+    application = Application("ops team", clock)
+    manager = ProviderManager(application, wall_now=lambda: 1787702400123)
+    provider = StaticProvider(ProviderConfig("container stats"), {"k": "v"})
+    manager.add(provider)
+    received: list[list[Sample]] = [[], [], []]
+
+    def mutating_subscriber(sample: Sample) -> None:
+        projected = sample.value
+        projected["k"] = "mutated"
+        received[0].append(sample)
+
+    manager.subscribe("container stats", mutating_subscriber)
+    manager.subscribe("container stats", received[1].append)
+    manager.subscribe("container stats", received[2].append)
+    manager.start("container stats")
+    settle(application)
+
+    assert provider.counters.polls == 1
+    assert [len(items) for items in received] == [1, 1, 1]
+    assert received[1][0].value == {"k": "v"}
+    assert received[0][0].serialize() == received[2][0].serialize()
+    assert received[1][0].timestamp_ms == 777
+    assert received[1][0].wall_timestamp_ms == 1787702400123
+    assert received[1][0].sequence == 1
+    assert received[1][0].source_id == (
+        "avui://app/ops%20team/provider/container%20stats"
+    )
+    assert received[1][0].quality is SampleQuality.GOOD
+
+
+def test_manager_contains_bad_optional_wall_clock_and_invalid_unicode_id() -> None:
+    application = Application("wall", VirtualClock())
+
+    def broken_wall_clock() -> int:
+        raise RuntimeError("display clock unavailable")
+
+    manager = ProviderManager(application, wall_now=broken_wall_clock)
+    provider = StaticProvider(ProviderConfig("valid"), 1)
+    manager.add(provider)
+    received: list[Sample] = []
+    manager.subscribe("valid", received.append)
+    manager.start("valid")
+    settle(application)
+    assert received[0].wall_timestamp_ms is None
+
+    invalid = StaticProvider(ProviderConfig("bad\ud800id"), 1)
+    with pytest.raises(ProviderError, match="valid Unicode"):
+        manager.add(invalid)
+
+
+def test_latest_value_coalesces_and_append_stream_delivers_every_sample() -> None:
+    application = Application("fanout", VirtualClock())
+    manager = ProviderManager(application)
+    latest = ManualPush(ProviderConfig("latest"))
+    stream = ManualPush(
+        ProviderConfig(
+            "stream",
+            coalesce=CoalesceMode.NONE,
+            default_merge="append",
+        )
+    )
+    manager.add(latest)
+    manager.add(stream)
+    latest_samples: list[Sample] = []
+    stream_samples: list[Sample] = []
+    manager.subscribe("latest", latest_samples.append)
+    manager.subscribe("stream", stream_samples.append)
+    manager.start_all()
+
+    latest.emit(PollResult.good("old"))
+    latest.emit(PollResult.good("new"))
+    stream.emit(PollResult.good("r1", replace=False))
+    stream.emit(PollResult.good("r2", replace=False))
+    settle(application)
+
+    assert [(sample.value, sample.sequence) for sample in latest_samples] == [
+        ("new", 2)
+    ]
+    assert [(sample.value, sample.sequence) for sample in stream_samples] == [
+        ("r1", 1),
+        ("r2", 2),
+    ]
+    assert application.queue.counters(Lane.PROVIDER).coalesced == 1
+
+
+def test_stop_discards_pending_and_late_samples_with_accounting() -> None:
+    application = Application("stop", VirtualClock())
+    manager = ProviderManager(application)
+    provider = ManualPush(ProviderConfig("stream", coalesce=CoalesceMode.NONE))
+    manager.add(provider)
+    received: list[Sample] = []
+    manager.subscribe("stream", received.append)
+    manager.start("stream")
+    provider.emit(PollResult.good("queued"))
+    manager.stop("stream")
+    provider.emit(PollResult.good("late"))
+    settle(application)
+    assert received == []
+    assert provider.counters.dropped == 2
+
+
+def test_invalid_mutated_result_is_contained_before_last_good_changes() -> None:
+    application = Application("contain", VirtualClock())
+    manager = ProviderManager(application)
+    provider = ManualPush(ProviderConfig("source"))
+    manager.add(provider)
+    received: list[Sample] = []
+    manager.subscribe("source", received.append)
+    manager.start("source")
+    provider.emit(PollResult.good({"safe": True}))
+    settle(application)
+    assert provider.last_good_value == {"safe": True}
+
+    invalid = PollResult.good({"later": True})
+    invalid.value = {"bad": float("nan")}
+    provider.emit(invalid)
+    settle(application)
+
+    assert_state(provider, ProviderState.DEGRADED)
+    assert provider.last_good_value == {"safe": True}
+    assert received[-1].quality is SampleQuality.ERROR
+    assert "non-finite" in received[-1].metadata["error"]
+
+
+def test_stale_after_crossing_and_good_sample_recovery_use_virtual_time() -> None:
+    clock = VirtualClock()
+    application = Application("stale", clock)
+    manager = ProviderManager(application)
+    provider = ScriptedPoll(
+        ProviderConfig(
+            "metrics",
+            interval_ms=10_000,
+            jitter=0.0,
+            stale_after_ms=5_000,
+        ),
+        [PollResult.good(1), PollResult.good(2)],
+    )
+    manager.add(provider)
+    manager.start("metrics")
+    settle(application)
+    assert_state(provider, ProviderState.READY)
+    clock.set(4_999)
+    settle(application)
+    assert_state(provider, ProviderState.READY)
+    clock.set(5_000)
+    settle(application)
+    assert_state(provider, ProviderState.READY)
+    clock.set(5_001)
+    settle(application)
+    assert_state(provider, ProviderState.STALE)
+    clock.set(10_000)
+    settle(application)
+    assert_state(provider, ProviderState.READY)
+    assert provider.last_good_value == 2
+
+
+def test_exponential_retry_failed_slow_probe_and_recovery() -> None:
+    clock = VirtualClock()
+    application = Application("retry", clock)
+    manager = ProviderManager(application)
+    events: list[Event] = []
+    manager.set_state_observer(events.append)
+    provider = ScriptedPoll(
+        ProviderConfig(
+            "flaky",
+            jitter=0.0,
+            retry=RetryConfig(
+                max_failures=3,
+                backoff=BackoffKind.EXPONENTIAL,
+                base_ms=1_000,
+                cap_ms=30_000,
+            ),
+        ),
+        [
+            PollResult.failure("boom-1"),
+            PollResult.failure("boom-2"),
+            PollResult.failure("boom-3"),
+            PollResult.good("recovered"),
+        ],
+    )
+    manager.add(provider)
+    manager.start("flaky")
+    settle(application)
+    assert_state(provider, ProviderState.DEGRADED)
+    clock.set(1_000)
+    settle(application)
+    assert_state(provider, ProviderState.DEGRADED)
+    clock.set(3_000)
+    settle(application)
+    assert_state(provider, ProviderState.FAILED)
+    assert provider.counters.failures == 3
+    clock.set(32_999)
+    settle(application)
+    assert_state(provider, ProviderState.FAILED)
+    clock.set(33_000)
+    settle(application)
+    assert_state(provider, ProviderState.READY)
+    assert provider.counters.probes == 1
+    assert provider.counters.consecutive_failures == 0
+    transitions = [
+        f"{event.payload['from']}->{event.payload['to']}:{event.payload['reason']}"
+        for event in events
+    ]
+    assert transitions[-4:] == [
+        "ready->degraded:recoverable-failure",
+        "degraded->failed:max-failures",
+        "failed->degraded:probe",
+        "degraded->ready:recovery",
+    ]
+
+
+def test_failed_provider_never_gives_up_before_explicit_stop() -> None:
+    clock = VirtualClock()
+    application = Application("probe", clock)
+    manager = ProviderManager(application)
+    provider = ScriptedPoll(
+        ProviderConfig(
+            "down",
+            jitter=0.0,
+            retry=RetryConfig(max_failures=1, base_ms=100, cap_ms=5_000),
+        ),
+        [
+            PollResult.failure("down"),
+            PollResult.failure("down"),
+            PollResult.failure("down"),
+            PollResult.good("back"),
+        ],
+    )
+    manager.add(provider)
+    manager.start("down")
+    settle(application)
+    assert_state(provider, ProviderState.FAILED)
+    for timestamp in (5_000, 10_000):
+        clock.set(timestamp)
+        settle(application)
+        assert_state(provider, ProviderState.FAILED)
+    clock.set(15_000)
+    settle(application)
+    assert_state(provider, ProviderState.READY)
+    assert provider.counters.probes == 3
+
+
+def test_manual_refresh_starts_and_restarts_one_shot_provider() -> None:
+    application = Application("manual", VirtualClock())
+    manager = ProviderManager(application)
+    provider = ScriptedPoll(
+        ProviderConfig(
+            "manual",
+            run_on_start=False,
+            initial_delay_ms=60_000,
+            jitter=0.0,
+        ),
+        [PollResult.good(1), PollResult.failure("manual failure")],
+    )
+    manager.add(provider)
+    first = manager.request_refresh("manual")
+    assert first.status is ProviderRefreshStatus.ACCEPTED
+    assert provider.counters.polls == 1
+    manager.stop("manual")
+    second = manager.request_refresh("manual")
+    assert second.status is ProviderRefreshStatus.FAILED
+    assert second.message == "manual failure"
+    assert_state(provider, ProviderState.DEGRADED)
+    assert provider.counters.restarts == 1
+
+    push = ManualPush(ProviderConfig("push"))
+    manager.add(push)
+    unsupported = manager.request_refresh("push")
+    assert unsupported.status is ProviderRefreshStatus.FAILED
+    assert_state(push, ProviderState.CREATED)
+
+
+def test_scope_teardown_stops_provider_as_cancellation_not_failure() -> None:
+    application = Application("scope", VirtualClock())
+    manager = ProviderManager(application)
+    events: list[Event] = []
+    manager.set_state_observer(events.append)
+    provider = StaticProvider(ProviderConfig("scoped"), 1)
+    manager.add(provider)
+    manager.start("scoped")
+    settle(application)
+    application.root_scope.teardown()
+    assert_state(provider, ProviderState.STOPPED)
+    assert [event.payload["reason"] for event in events[-2:]] == [
+        "scope-cancelled",
+        "teardown-complete",
+    ]
+    assert events[-2].payload["error"] is None
+    refresh = manager.request_refresh("scoped")
+    assert refresh.status is ProviderRefreshStatus.FAILED
+    with pytest.raises(ProviderError, match="scope teardown"):
+        manager.start("scoped")
+
+
+def test_timer_and_scripted_test_provider_share_production_delivery_path() -> None:
+    clock = VirtualClock()
+    application = Application("native", clock)
+    manager = ProviderManager(application)
+    timer = TimerProvider(ProviderConfig("ticks", interval_ms=100))
+    script = TestProvider(
+        ProviderConfig("script", default_merge="append"),
+        [
+            ProviderTestStep(kind=ProviderTestStepKind.EMIT_VALUE, value="first"),
+            ProviderTestStep(
+                delay_ms=10,
+                kind=ProviderTestStepKind.SEQUENCE_GAP,
+                count=2,
+            ),
+            ProviderTestStep(
+                kind=ProviderTestStepKind.EMIT_DEGRADED,
+                value="partial",
+                malformed=3,
+            ),
+            ProviderTestStep(
+                kind=ProviderTestStepKind.EMIT_ERROR,
+                error="exit 7",
+                exit_code=7,
+            ),
+            ProviderTestStep(kind=ProviderTestStepKind.EMIT_VALUE, value="recovered"),
+            ProviderTestStep(kind=ProviderTestStepKind.FLOOD, count=3),
+        ],
+    )
+    manager.add(timer)
+    manager.add(script)
+    ticks: list[Sample] = []
+    scripted: list[Sample] = []
+    manager.subscribe("ticks", ticks.append)
+    manager.subscribe("script", scripted.append)
+    manager.start_all()
+    settle(application)
+    assert [sample.value for sample in scripted] == ["first"]
+    clock.set(10)
+    settle(application)
+    assert [sample.sequence for sample in scripted[:4]] == [1, 4, 5, 6]
+    assert scripted[1].quality is SampleQuality.DEGRADED
+    assert scripted[1].metadata["malformed"] == 3
+    assert scripted[2].quality is SampleQuality.ERROR
+    assert scripted[2].metadata["exit_code"] == 7
+    assert_state(script, ProviderState.READY)
+    assert len(scripted) == 7
+    clock.set(100)
+    settle(application)
+    assert ticks[0].value == {"tick": 0, "timestamp_ms": 100}
+    assert ticks[0].metadata["tick"] == 0
+
+
+def test_registry_is_deterministic_atomic_and_constructs_only_real_types() -> None:
+    registry = ProviderRegistry()
+    result = register_native_providers(registry)
+    assert result.ok
+    assert registry.names == ("callable", "static", "test", "timer")
+
+    static = registry.create("static", ProviderConfig("s"), {"value": 4})
+    timer = registry.create("timer", ProviderConfig("t", interval_ms=10))
+    scripted = registry.create(
+        "test",
+        ProviderConfig("x"),
+        {"steps": [{"kind": "value", "value": 1}]},
+    )
+    assert isinstance(static, StaticProvider)
+    assert isinstance(timer, TimerProvider)
+    assert isinstance(scripted, TestProvider)
+    with pytest.raises(ProviderError, match="code-only"):
+        registry.create("callable", ProviderConfig("c"))
+    with pytest.raises(ProviderError, match="unregistered"):
+        registry.create("missing", ProviderConfig("m"))
+
+    occupied = ProviderRegistry()
+    assert occupied.add(ProviderRegistration("timer", ProviderMode.PUSH, "replace")).ok
+    rejected = register_native_providers(occupied)
+    assert not rejected.ok
+    assert occupied.names == ("timer",)
+
+
+def test_freshness_table_and_binding_override_projection() -> None:
+    for state in (ProviderState.CREATED, ProviderState.STARTING):
+        assert evaluate_freshness(state, False, 0, 10_000).no_sample
+    assert evaluate_freshness(
+        ProviderState.READY, False, 0, 10_000, provider_stale_after_ms=5_000
+    ).no_sample
+    assert (
+        evaluate_freshness(
+            ProviderState.READY, True, 8_000, 10_000, provider_stale_after_ms=5_000
+        ).freshness
+        is SampleQuality.GOOD
+    )
+    assert (
+        evaluate_freshness(
+            ProviderState.READY, True, 8_000, 13_001, provider_stale_after_ms=5_000
+        ).freshness
+        is SampleQuality.STALE
+    )
+    assert (
+        evaluate_freshness(ProviderState.STALE, True, 8_000, 10_000).freshness
+        is SampleQuality.STALE
+    )
+    assert (
+        evaluate_freshness(ProviderState.DEGRADED, True, 8_000, 10_000).freshness
+        is SampleQuality.DEGRADED
+    )
+    assert (
+        evaluate_freshness(ProviderState.FAILED, False, 0, 10_000).freshness
+        is SampleQuality.ERROR
+    )
+
+    binding_wins = evaluate_freshness(
+        ProviderState.READY,
+        True,
+        0,
+        5_000,
+        binding_stale_after_ms=1_000,
+        provider_stale_after_ms=10_000,
+    )
+    assert binding_wins.effective_stale_after_ms == 1_000
+    assert binding_wins.freshness is SampleQuality.STALE
+    assert presentation_for_evaluation(FreshnessEvaluation()) is (
+        PresentationState.LOADING
+    )
+    for quality, presentation in (
+        (SampleQuality.GOOD, PresentationState.NORMAL),
+        (SampleQuality.STALE, PresentationState.STALE),
+        (SampleQuality.DEGRADED, PresentationState.DEGRADED),
+        (SampleQuality.ERROR, PresentationState.ERROR),
+    ):
+        assert (
+            presentation_for_evaluation(
+                FreshnessEvaluation(no_sample=False, freshness=quality)
+            )
+            is presentation
+        )

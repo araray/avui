@@ -236,6 +236,12 @@ dispose together through one exact headless golden, while a cross-layer
 WidgetTree overlay case proves modal composition, topmost hit testing,
 cursor/title precedence, restoration, and lifecycle cleanup (AVUI-WID-002,
 AVUI-REN-007…013, AVUI-EVT-010; **M4 ACTIVE**).
+M4k-23 adds the native Python provider data-runtime foundation: exact immutable
+`avui.sample/v1` envelopes, the complete eight-state lifecycle, application-
+scoped manager/fan-out, monotonic pull/retry/slow-probe/staleness scheduling,
+pure freshness projection, and real static/callable/timer/test providers in a
+closed registry. C++ staleness now uses the same normative strict boundary
+(AVUI-DAT-001…011/017/038/039; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5957,6 +5963,57 @@ M3e-6 implementation decisions:
   consumer fan-out and freshness, and establish the provider seam before
   adding parser/process execution or live bindings.
 
+### M4k-23 — AVUI/Python provider envelope, lifecycle, manager, and native foundation (COMPLETE, 1127 CTest / 605 Python tests green; M4 ACTIVE)
+
+- Added the exact `avui.sample/v1` Python envelope with canonical provider
+  addresses, bounded int64/uint64 fields, finite JSON-only values, all four
+  quality states, optional display-only wall time, deterministic sorted JSON,
+  byte-exact shared-example coverage, and defensive copies on both input and
+  access so one subscriber cannot mutate another subscriber's envelope.
+- Added the complete Table 7.3 provider FSM and typed scheduling declaration:
+  all eight states and only the nineteen legal edges; application-sequenced
+  state events; provider-scope cancellation; last-good retention; manual
+  refresh/restart; monotonic initial/interval scheduling; deterministic jitter;
+  fixed/exponential retry; transition to `FAILED`; perpetual cap-interval slow
+  probes; recovery; exact staleness crossing; and counters for samples, drops,
+  malformed records, failures, restarts, probes, and polls. Throwing or invalid
+  mutable poll results are normalized into contained error outcomes before
+  they can change last-good state or reach a consumer.
+- Added the application-owned `ProviderManager`: canonical instance addresses,
+  deterministic enumeration, duplicate rejection, a fresh provider scope per
+  acquisition cycle, one acquisition fanned to any number of subscribers,
+  synchronous diagnostics plus bindable lane-2 state events, manager-normalized
+  envelopes, latest-value coalescing, lossless non-coalesced append delivery,
+  pending/late-post drop accounting, subscription lifecycle, and idempotent
+  shutdown. An optional failing or invalid wall clock is contained and omitted;
+  freshness remains exclusively monotonic.
+- Added real `StaticProvider`, trusted code-only synchronous
+  `CallableProvider`, scheduler-native `TimerProvider`, and deterministic
+  virtual-clock `TestProvider`. The test provider drives values, degraded and
+  non-OK outcomes, timeouts, mid-stream kills, output overflow, malformed
+  records, sustained floods, waits, and sequence gaps through the production
+  lifecycle/envelope/queue path. The closed stable-name registry exposes only
+  these implemented factories; serialized callables are explicitly refused
+  rather than represented by a stub.
+- Added pure Table 7.20 freshness evaluation with binding-window precedence and
+  the shared widget presentation mapping. Corrected native C++ parity at the
+  boundary too: a sample becomes stale only when monotonic time *exceeds*
+  `last_good + stale_after`; equality remains fresh in both realizations.
+- Forty-four focused tests cover schema and immutability failures, exact FSM
+  edges/events, fan-out and coalescing, queued/late drops, invalid-result
+  containment, staleness and recovery, retry/backoff/perpetual probes, manual
+  restart, scope teardown, timer/test-provider behavior, registry atomicity,
+  and every freshness row. Final verification is green: warning-clean build;
+  all 1127 CTest registrations and 605 Python tests; repository Ruff; strict
+  mypy over 110 package files; generated-schema drift, new-provider unfinished-
+  code/terminal-boundary, and diff checks. The documented repo-wide
+  `scripts/format-check.sh` limitation remains unchanged: no pinned project
+  `.clang-format` matches the existing C++ style.
+- Next: port the dependency-first native Python parser and managed execution
+  substrate, then implement the remaining core file/command/command-stream/
+  system/channel/combined providers and connect them to live bindings. Keep
+  every registry entry backed by real behavior; do not add placeholder types.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6060,9 +6117,11 @@ M3e-6 implementation decisions:
   interaction, accessibility, export, and eleventh registration; M4k-20 adds
   bounded record retention/accounting and the typed observable TableModel;
   M4k-21 completes native Table and the twelve-type baseline registry; M4k-22
-  closes full-catalog production-pipeline and cross-layer overlay integration.
-  Native provider lifecycle/manager parity is next; direct VT/Windows remains
-  staged.
+  closes full-catalog production-pipeline and cross-layer overlay integration;
+  M4k-23 completes the native sample envelope, exact provider FSM, manager,
+  retry/freshness scheduling, and real static/callable/timer/test foundation.
+  Parser/process execution, the remaining provider matrix, and live binding
+  integration are next; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6137,8 +6196,10 @@ M3e-6 implementation decisions:
   interaction, O(visible) paint, accessibility, export, and lifecycle cleanup;
   the bounded record buffer and TableModel substrate are complete too. The
   all-factory production-pipeline golden and cross-layer overlay audit are now
-  complete. Continue with the native provider envelope/lifecycle/manager core,
-  then parser/process and binding integration. Keep direct
+  complete. The immutable provider envelope, exact lifecycle/manager,
+  retry/freshness scheduler, and real static/callable/timer/test foundation are
+  complete too. Continue with parser/managed execution, the remaining core
+  provider types, and binding integration. Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
   not invent missing-file persistence/control formats.

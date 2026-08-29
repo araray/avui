@@ -128,8 +128,13 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   hit-test order, cursor/title precedence, restoration, and teardown covered.
   Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
   selector, and style-consumer corpora, remain green. Baseline Python controls
-  are now all implemented, schema-backed, and production-pipeline integrated;
-  the native provider lifecycle/manager data-runtime slice is next.
+  are now all implemented, schema-backed, and production-pipeline integrated.
+  The native Python data runtime now also includes the exact immutable sample
+  envelope, eight-state provider lifecycle, scheduler-driven retry/slow-probe/
+  freshness behavior, provider-scoped manager with lane-2 fan-out/coalescing,
+  pure freshness projection, and real static/callable/timer/test providers in
+  a closed registry. Parser/process execution and the remaining core provider
+  types are the next dependency-complete data slice.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

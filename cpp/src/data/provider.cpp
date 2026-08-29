@@ -2,6 +2,7 @@
 // (AVUI-DAT-002/003/005/006/007/008/017).
 #include <avui/data/provider.hpp>
 
+#include <limits>
 #include <utility>
 
 #include <avui/runtime/scope.hpp>
@@ -521,8 +522,13 @@ void Provider::arm_stale_timer() {
     }
     // READY → STALE when the monotonic clock exceeds last-good + stale_after
     // (Table 7.3; AVUI-DAT-039: monotonic time only).
+    if (last_good_->timestamp_ms >
+        std::numeric_limits<std::int64_t>::max() -
+            *config_.stale_after_ms - 1) {
+        return; // no representable monotonic instant exceeds the threshold
+    }
     const std::int64_t deadline =
-        last_good_->timestamp_ms + *config_.stale_after_ms;
+        last_good_->timestamp_ms + *config_.stale_after_ms + 1;
     std::weak_ptr<bool> alive(alive_);
     stale_timer_ = ctx_.scheduler->call_at(deadline, [this, alive] {
         auto keep = alive.lock();
@@ -531,7 +537,7 @@ void Provider::arm_stale_timer() {
         }
         stale_timer_ = 0;
         if (state_ == ProviderState::READY && last_good_.has_value() &&
-            now_ms() >=
+            now_ms() >
                 last_good_->timestamp_ms + *config_.stale_after_ms) {
             note_stale();
         }

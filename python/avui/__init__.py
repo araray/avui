@@ -27,6 +27,9 @@ model foundation, stable-key virtualization primitives, and registered item-
 renderer service. Native Table is complete over the bounded record-buffer and
 typed TableModel substrate, including sampled widths, keyed two-dimensional
 interaction, bounded filter/sort paths, and viewport-only rendering.
+The native data runtime now includes immutable sample envelopes, the complete
+provider lifecycle and manager, deterministic retry/freshness scheduling, and
+real static/callable/timer/test providers behind a closed registry.
 """
 
 __version__ = "0.0.0"
