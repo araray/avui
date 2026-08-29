@@ -167,9 +167,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   providers complete the core matrix with push/pull latest-all/latest-any
   snapshots, transactional member subscriptions, per-instance merge behavior,
   and explicit rejection of the draft's unbounded sequence-window spelling.
-  Full live binding integration is the next dependency-complete data slice;
-  the broader cross-platform system-counter shape remains unpinned by the
-  draft specification.
+  The remaining Table 7.16 binding-queue stage is native too: fixed-depth
+  latest/every-N/window delivery, coalesce/drop/pause overflow, immutable
+  envelope aggregation, and exact overload counters complete the backpressure
+  substrate ahead of live bindings. Full endpoint/failure-policy integration
+  is the next dependency-complete data slice; the broader cross-platform
+  system-counter shape remains unpinned by the draft specification.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

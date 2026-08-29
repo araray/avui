@@ -6413,6 +6413,30 @@ M3e-6 implementation decisions:
   The ten core Table 7.7 provider stable names are now native in Python. Next:
   connect the provider/model/widget path through full live binding integration.
 
+### M4k-33 — AVUI/Python per-binding bounded queue (COMPLETE, 1127 CTest / 761 Python tests green; M4 ACTIVE)
+
+- Added the missing Table 7.16 stage-4 `BindingQueue` substrate with the pinned
+  default depth 64, immutable typed configuration/counters, and the closed
+  `latest-value`, `every-sample`, `sample-every-N`, and `window` update modes.
+- Implemented all declared overflow results: scalar/latest replacement and
+  full-queue `coalesce-latest`, counted `drop-oldest`, and non-mutating counted
+  `pause-upstream` refusal. Every push is classified as queued, coalesced,
+  evicted, sampled-out, or pause-requested; every pop increments delivery.
+- Window delivery consumes at most the declared positive envelope count and
+  aggregates only values while preserving the first sample's sequence,
+  monotonic/wall timestamps, source address, quality, and metadata. Queue
+  configuration rejects zero/untagged bounds and untyped policies before use.
+- Seven focused cases cover the default, all overflow paths and update modes,
+  one-based sample cadence, window-envelope preservation, configuration/type
+  rejection, and a 100,000-envelope slow-consumer flood. The flood proves
+  exact `pushed == delivered + dropped + remaining` conservation at bounded
+  depth; the non-soak corpus passed 25 consecutive randomized-hash runs.
+- Final gates are green: warning-clean build; all 1127 CTest registrations and
+  761 Python tests; repository Ruff; strict mypy over 124 package files;
+  generated-schema drift, focused formatting, unfinished-code, and diff checks.
+  Next: build the live declaration/reference/endpoint layer over this queue,
+  then complete transforms, error policies, freshness, directions, and scopes.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6532,7 +6556,8 @@ M3e-6 implementation decisions:
   and stable command/command-stream factories. M4k-29 completes native bounded
   file read/tail, M4k-30 adds the closed Linux system-provider surface, and
   M4k-31 completes lifecycle-scoped typed channels plus their bounded provider;
-  M4k-32 completes the native core provider matrix with combined derivations.
+  M4k-32 completes the native core provider matrix with combined derivations;
+  M4k-33 adds the missing per-binding bounded-queue stage.
   Channel, combined, and full live binding integration are next; direct VT/Windows
   remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
@@ -6620,7 +6645,8 @@ M3e-6 implementation decisions:
   Command pull/stream lifecycle and rebinding, native file read/tail, the
   closed Linux system surface, and lifecycle-scoped typed channels with their
   bounded provider are complete. The combined provider now closes the ten core
-  stable names. Continue with full live binding integration.
+  stable names, and the per-binding bounded queue closes the backpressure
+  substrate. Continue with full live binding integration.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

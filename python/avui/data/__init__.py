@@ -1,5 +1,15 @@
 """Native Python data-plane services."""
 
+from .backpressure import (
+    DEFAULT_BINDING_QUEUE_DEPTH,
+    DEFAULT_BINDING_WINDOW,
+    BindingOverflow,
+    BindingPush,
+    BindingQueue,
+    BindingQueueConfig,
+    BindingQueueCounters,
+    UpdateMode,
+)
 from .buffers import (
     BufferedRecord,
     DEFAULT_RECORD_CAPACITY,
@@ -219,6 +229,11 @@ from .transforms import (
 
 __all__ = [
     "BackoffKind",
+    "BindingOverflow",
+    "BindingPush",
+    "BindingQueue",
+    "BindingQueueConfig",
+    "BindingQueueCounters",
     "BudgetRegex",
     "BufferedRecord",
     "CallableProvider",
@@ -242,6 +257,8 @@ __all__ = [
     "CommandStreamRunResult",
     "CommandStreamTask",
     "CommandTask",
+    "DEFAULT_BINDING_QUEUE_DEPTH",
+    "DEFAULT_BINDING_WINDOW",
     "DEFAULT_MAX_FILE_BYTES",
     "DEFAULT_MAX_OUTPUT",
     "DEFAULT_MAX_PARSE_BYTES",
@@ -373,6 +390,7 @@ __all__ = [
     "TransformFn",
     "TransformRegistry",
     "TransformResult",
+    "UpdateMode",
     "default_keep_raw",
     "default_command_executor",
     "default_command_stream_executor",

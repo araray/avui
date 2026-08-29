@@ -54,6 +54,9 @@ loss accounting, lane-2 delivery, and a stable injected-service factory.
 The native combined provider completes the core provider matrix with push or
 pull latest-all/latest-any snapshots, transactional member subscriptions,
 declared merge behavior, and bounded rejection of underspecified joins.
+The per-binding bounded queue is native as well, including every update mode,
+overflow policy, window aggregation, and exact overload accounting required by
+the end-to-end backpressure chain.
 """
 
 __version__ = "0.0.0"
