@@ -299,7 +299,10 @@ bounded diagnostics; M4k-37 completes monotonic provider freshness projection,
 binding-window precedence, exact stale timers, and recovery; M4k-38 adds the
 application-owned binding engine, canonical addresses, atomic scoped graph
 mutation, resolved dependency-cycle diagnostics, and transitive provider
-reverse lookup. Reverse directions remain the next Python binding slice
+reverse lookup; M4k-39 completes echo-safe one-way-to-source and two-way
+delivery across model and widget endpoints, including path-aware cycle and
+notification handling. The native Python binding runtime now implements all
+three declared directions
 (AVUI-EVT-013, AVUI-DAT-010/028/032…039;
 **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
@@ -6633,6 +6636,44 @@ M3e-6 implementation decisions:
   observation, write-back, and echo suppression for `one-way-to-source` and
   `two-way` bindings.
 
+### M4k-39 — AVUI/Python reverse/two-way bindings and path-aware echo suppression (COMPLETE, 1127 CTest / 893 Python tests green; M4 ACTIVE)
+
+- Live bindings now install only the observers implied by their declared
+  direction: `one-way` observes the source, `one-way-to-source` observes only
+  the target, and `two-way` observes both. Target widget properties and target
+  models write their current value directly back through writable widget/model
+  source adapters; write-back failures enter the same counted, bounded
+  diagnostic and error-policy pipeline with an absent provider sequence.
+- Forward target assignments, record merges, fallback assignments, and reverse
+  source writes run under one synchronous applying guard. Model notifications
+  can be queue-delayed and are object-wide, so each model endpoint also keeps
+  an isolated last-seen path value: self-generated notifications and unrelated
+  field changes are suppressed, while a newer external value coalesced behind
+  a self-write still propagates. This makes two-way bindings between distinct
+  paths on the same model deterministic without an echo delivery.
+- Reverse-only synchronization is intentionally inert; explicit synchronize
+  remains a forward graph operation. Detach now removes source widget/model,
+  target widget/model, provider, and timer subscriptions together, clears
+  endpoint snapshots, and remains retry-safe after partial construction.
+  Both explicit detach and binding-scope/application teardown are covered for
+  the reverse observers.
+- Cycle construction now models the flows that actually execute: reverse-only
+  declarations contribute no invented forward edge. The graph connects
+  overlapping parent/child endpoint paths, rejects one-way self/overlap loops,
+  and still permits exactly the inverse pair belonging to one non-overlapping
+  two-way binding. Diagnostics remain deterministic and name every involved
+  resolved endpoint and binding.
+- Ten focused direction/cycle cases join the previous 32 graph/runtime cases:
+  model↔widget, model↔model, widget↔widget, reverse-only behavior, asynchronous
+  self-notification suppression, distinct paths on one model, reverse failure
+  diagnostics, explicit/scope teardown, actual-direction cycle edges, legal
+  single two-way flow, and parent/child cycle rejection. The 42-case pair
+  passed 25 randomized-hash runs. Final gates are green: warning-clean build;
+  all 1127 CTest registrations and 893 Python tests; repository Ruff; strict
+  mypy over 129 package files; generated-schema drift, focused formatting,
+  unfinished-code, and diff checks. Next: audit the remaining staged Python
+  runtime against the published spec and take the next dependency-ready gap.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6762,8 +6803,9 @@ M3e-6 implementation decisions:
   freshness presentation, binding-window precedence, exact stale timers, and
   recovery; M4k-38 adds the application-owned graph, canonical addresses,
   atomic lifecycle scopes, resolved cycle diagnostics, and transitive provider
-  reverse lookup. Reverse directions are next; direct VT/Windows remains
-  staged.
+  reverse lookup; M4k-39 completes all three binding directions with target
+  observation, write-back, path snapshots, exact-direction/overlap cycle
+  checks, and teardown-safe echo suppression. Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6858,8 +6900,11 @@ M3e-6 implementation decisions:
   policies, newest-32 diagnostics, and provider freshness with monotonic scoped
   stale timers and recovery. The application-owned binding graph now adds
   canonical addresses, validation/cycle diagnostics, lifecycle scopes, stable
-  graph operations, and transitive provider reverse lookup. Continue with
-  atomic reverse directions and echo suppression.
+  graph operations, and transitive provider reverse lookup. All three binding
+  directions are now executable with target observation, write-back,
+  path-aware notification filtering, and synchronous/asynchronous echo
+  suppression. Audit the remaining published Python-runtime gaps before
+  choosing the next dependency-ready slice.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

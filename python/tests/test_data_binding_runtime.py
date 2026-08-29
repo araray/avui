@@ -26,6 +26,7 @@ from avui.data import (
     ProviderConfig,
     ProviderManager,
     RetryConfig,
+    ScalarModel,
     StaticProvider,
     TestProvider as ScriptedProvider,
     TestStep as ProviderStep,
@@ -611,16 +612,227 @@ def test_non_good_samples_count_without_overwriting_last_good() -> None:
     assert binding.counters.errors == 0
 
 
-def test_runtime_refuses_reverse_direction_until_echo_layer_is_atomic() -> None:
+def test_two_way_widget_edit_writes_model_and_model_edit_flows_without_echo() -> None:
     fixture = Fixture()
-    fixture.models.add(ObjectModel("source", {"value": 1.0}))
-    fixture.progress("gauge")
-    with pytest.raises(BindingError, match="reverse directions"):
-        fixture.bind(
-            BindingDeclaration(
-                "reverse",
-                "model:source.value",
-                "widget:gauge.value",
-                direction=BindingDirection.TWO_WAY,
-            )
+    source = ObjectModel("source", {"value": 1.0})
+    fixture.models.add(source)
+    gauge = fixture.progress("gauge")
+    binding = fixture.bind(
+        BindingDeclaration(
+            "two-way",
+            "model:source.value",
+            "widget:gauge.value",
+            direction=BindingDirection.TWO_WAY,
         )
+    )
+
+    assert gauge.value == 0.0
+    gauge.set_value(42.0)
+    fixture.drain()
+    assert source.value_at("value") == 42.0
+    assert gauge.value == 42.0
+    assert binding.counters.updates == 0
+    assert binding.queue_counters.pushed == 0
+
+    source.set_field("value", 7.0)
+    fixture.drain()
+    assert gauge.value == 7.0
+    assert binding.counters.updates == 1
+    assert binding.queue_counters.delivered == 1
+    assert fixture.drain() == 0
+
+
+def test_one_way_to_source_observes_only_the_target() -> None:
+    fixture = Fixture()
+    source = ObjectModel("source", {"value": 1.0})
+    fixture.models.add(source)
+    gauge = fixture.progress("gauge")
+    binding = fixture.bind(
+        BindingDeclaration(
+            "reverse",
+            "model:source.value",
+            "widget:gauge.value",
+            direction=BindingDirection.ONE_WAY_TO_SOURCE,
+        )
+    )
+
+    binding.synchronize()
+    fixture.drain()
+    assert gauge.value == 0.0
+
+    gauge.set_value(9.0)
+    fixture.drain()
+    assert source.value_at("value") == 9.0
+    assert binding.counters.updates == 0
+
+    source.set_field("value", 3.0)
+    fixture.drain()
+    assert gauge.value == 9.0
+    assert binding.queue_counters.pushed == 0
+
+
+def test_two_way_model_targets_suppress_asynchronous_self_notifications() -> None:
+    fixture = Fixture()
+    source = ObjectModel("source", {"value": 1})
+    target = ObjectModel("target", {"value": 2})
+    fixture.models.add(source)
+    fixture.models.add(target)
+    binding = fixture.bind(
+        BindingDeclaration(
+            "model-sync",
+            "model:source.value",
+            "model:target.value",
+            type="int",
+            direction=BindingDirection.TWO_WAY,
+        )
+    )
+
+    source.set_field("value", 4)
+    fixture.drain()
+    assert target.value_at("value") == 4
+    assert source.value_at("value") == 4
+    assert binding.counters.updates == 1
+    assert binding.queue_counters.pushed == 1
+
+    target.set_field("value", 8)
+    fixture.drain()
+    assert source.value_at("value") == 8
+    assert target.value_at("value") == 8
+    assert binding.counters.updates == 1
+    assert binding.queue_counters.pushed == 1
+    assert fixture.drain() == 0
+
+
+def test_two_way_paths_on_one_model_react_only_to_the_changed_endpoint() -> None:
+    fixture = Fixture()
+    state = ObjectModel("state", {"left": 1, "right": 2, "other": 0})
+    fixture.models.add(state)
+    binding = fixture.bind(
+        BindingDeclaration(
+            "same-model",
+            "model:state.left",
+            "model:state.right",
+            type="int",
+            direction=BindingDirection.TWO_WAY,
+        )
+    )
+
+    state.set_field("other", 1)
+    fixture.drain()
+    assert binding.queue_counters.pushed == 0
+
+    state.set_field("left", 11)
+    fixture.drain()
+    assert state.to_json() == {"left": 11, "right": 11, "other": 1}
+    assert binding.counters.updates == 1
+
+    state.set_field("right", 22)
+    fixture.drain()
+    assert state.to_json() == {"left": 22, "right": 22, "other": 1}
+    assert binding.counters.updates == 1
+    assert binding.queue_counters.pushed == 1
+    assert fixture.drain() == 0
+
+
+def test_two_way_widget_sources_use_the_same_echo_guard() -> None:
+    fixture = Fixture()
+    source = fixture.progress("source")
+    target = fixture.progress("target")
+    binding = fixture.bind(
+        BindingDeclaration(
+            "widget-sync",
+            "widget:source.value",
+            "widget:target.value",
+            direction=BindingDirection.TWO_WAY,
+        )
+    )
+
+    source.set_value(31.0)
+    fixture.drain()
+    assert target.value == 31.0
+    assert binding.counters.updates == 1
+
+    target.set_value(64.0)
+    fixture.drain()
+    assert source.value == 64.0
+    assert target.value == 64.0
+    assert binding.counters.updates == 1
+    assert binding.queue_counters.delivered == 1
+
+
+def test_reverse_write_failure_is_diagnosed_without_mutating_the_source() -> None:
+    fixture = Fixture()
+    source = ScalarModel("source", "float", 1.0)
+    target = ObjectModel("target", {"value": 2.0})
+    fixture.models.add(source)
+    fixture.models.add(target)
+    records: list[BindingErrorRecord] = []
+    binding = fixture.bind(
+        BindingDeclaration(
+            "invalid-reverse",
+            "model:source",
+            "model:target.value",
+            type="float",
+            direction=BindingDirection.ONE_WAY_TO_SOURCE,
+        ),
+        error_sink=records.append,
+    )
+
+    target.set_field("value", "not-a-number")
+    fixture.drain()
+
+    assert source.value == 1.0
+    assert binding.counters.errors == 1
+    assert binding.counters.consecutive_failures == 1
+    assert len(records) == 1
+    assert records[0].sample_sequence is None
+    assert records[0].received_type == "string"
+    assert records[0].expected_type == "float"
+    assert "write-back failed" in records[0].message
+
+
+def test_detach_removes_reverse_widget_observation() -> None:
+    fixture = Fixture()
+    source = ObjectModel("source", {"value": 1.0})
+    fixture.models.add(source)
+    gauge = fixture.progress("gauge")
+    observers_before = gauge.value_property.observer_count
+    binding = fixture.bind(
+        BindingDeclaration(
+            "reverse",
+            "model:source.value",
+            "widget:gauge.value",
+            direction=BindingDirection.ONE_WAY_TO_SOURCE,
+        )
+    )
+    assert gauge.value_property.observer_count == observers_before + 1
+
+    binding.detach()
+    assert gauge.value_property.observer_count == observers_before
+    gauge.set_value(77.0)
+    fixture.drain()
+    assert source.value_at("value") == 1.0
+
+
+def test_binding_scope_teardown_detaches_both_two_way_observers() -> None:
+    fixture = Fixture()
+    source = ObjectModel("source", {"value": 1.0})
+    fixture.models.add(source)
+    gauge = fixture.progress("gauge")
+    binding = fixture.bind(
+        BindingDeclaration(
+            "two-way",
+            "model:source.value",
+            "widget:gauge.value",
+            direction=BindingDirection.TWO_WAY,
+        )
+    )
+
+    fixture.application.root_scope.teardown()
+    assert not binding.enabled
+    gauge.set_value(77.0)
+    fixture.drain()
+    assert source.value_at("value") == 1.0
+    source.set_field("value", 3.0)
+    fixture.drain()
+    assert gauge.value == 77.0

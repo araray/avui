@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from urllib.parse import quote
 
 from avui.runtime import AppState, Application, Scope, ScopeKind
@@ -48,6 +49,13 @@ def _overlaps(left: BindingRef, right: BindingRef) -> bool:
         and left.id == right.id
         and (_path_prefix(left.path, right.path) or _path_prefix(right.path, left.path))
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _BindingFlow:
+    source: BindingRef
+    target: BindingRef
+    binding_id: str
 
 
 class BindingEngine:
@@ -252,62 +260,100 @@ class BindingEngine:
         candidate: BindingDeclaration,
         candidate_resolved: ResolvedBinding,
     ) -> str | None:
-        edges: dict[str, list[tuple[str, str]]] = {}
+        declarations = {
+            identifier: binding.declaration
+            for identifier, binding in self._bindings.items()
+        }
+        declarations[candidate.id] = candidate
+        flows: list[_BindingFlow] = []
 
-        def add_edges(
+        def add_flows(
             declaration: BindingDeclaration, resolved: ResolvedBinding
         ) -> None:
-            source = resolved.source.node()
-            target = resolved.target.node()
-            edges.setdefault(source, []).append((target, declaration.id))
+            if declaration.direction is not BindingDirection.ONE_WAY_TO_SOURCE:
+                flows.append(
+                    _BindingFlow(resolved.source, resolved.target, declaration.id)
+                )
             if declaration.direction is not BindingDirection.ONE_WAY:
-                edges.setdefault(target, []).append((source, declaration.id))
+                flows.append(
+                    _BindingFlow(resolved.target, resolved.source, declaration.id)
+                )
 
         for identifier in self.binding_ids:
             binding = self._bindings[identifier]
-            add_edges(binding.declaration, binding.resolved)
-        add_edges(candidate, candidate_resolved)
-        for outgoing in edges.values():
-            outgoing.sort(key=lambda edge: (edge[0], edge[1]))
+            add_flows(binding.declaration, binding.resolved)
+        add_flows(candidate, candidate_resolved)
+        flows.sort(
+            key=lambda flow: (
+                flow.binding_id,
+                flow.source.node(),
+                flow.target.node(),
+            )
+        )
+        adjacency = tuple(
+            tuple(
+                following
+                for following, downstream in enumerate(flows)
+                if _overlaps(flow.target, downstream.source)
+            )
+            for flow in flows
+        )
 
-        color: dict[str, int] = {}
-        stack: list[str] = []
-        incoming: list[str] = []
+        color = [0] * len(flows)
+        stack: list[int] = []
         cycle: str | None = None
 
-        def visit(node: str) -> None:
+        def legitimate_single_binding(indices: list[int]) -> bool:
+            binding_ids = {flows[index].binding_id for index in indices}
+            if len(binding_ids) != 1 or len(indices) != 2:
+                return False
+            declaration = declarations[next(iter(binding_ids))]
+            first = flows[indices[0]]
+            second = flows[indices[1]]
+            return (
+                declaration.direction is BindingDirection.TWO_WAY
+                and first.source == second.target
+                and first.target == second.source
+                and not _overlaps(first.source, first.target)
+            )
+
+        def visit(index: int) -> None:
             nonlocal cycle
             if cycle is not None:
                 return
-            color[node] = 1
-            stack.append(node)
-            for following, binding_id in edges.get(node, ()):
-                if color.get(following, 0) == 1:
+            color[index] = 1
+            stack.append(index)
+            for following in adjacency[index]:
+                if color[following] == 1:
                     start = stack.index(following)
-                    binding_ids = incoming[start:] + [binding_id]
-                    if len(set(binding_ids)) == 1:
+                    indices = stack[start:]
+                    if legitimate_single_binding(indices):
                         continue
-                    path = stack[start:] + [following]
+                    binding_ids = sorted(
+                        {flows[flow_index].binding_id for flow_index in indices}
+                    )
+                    path = " ~ ".join(
+                        f"{flows[flow_index].source.node()} -> "
+                        f"{flows[flow_index].target.node()}"
+                        for flow_index in indices
+                    )
                     cycle = (
-                        "binding.cycle: dependency cycle via binding "
-                        f"{binding_id!r}: {' -> '.join(path)} "
+                        "binding.cycle: dependency cycle via binding(s) "
+                        f"{', '.join(repr(identifier) for identifier in binding_ids)}: "
+                        f"{path} "
                         "(AVUI-DAT-033: cycles are rejected at graph build)"
                     )
                     return
-                if color.get(following, 0) == 0:
-                    incoming.append(binding_id)
+                if color[following] == 0:
                     visit(following)
-                    incoming.pop()
                     if cycle is not None:
                         return
             stack.pop()
-            color[node] = 2
+            color[index] = 2
 
-        nodes = set(edges)
-        nodes.update(target for outgoing in edges.values() for target, _ in outgoing)
-        for node in sorted(nodes):
-            if color.get(node, 0) == 0:
-                visit(node)
+        for index in range(len(flows)):
+            if color[index] == 0:
+                visit(index)
                 if cycle is not None:
                     break
         return cycle

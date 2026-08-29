@@ -7,6 +7,7 @@ import pytest
 from avui.data import (
     BindingContext,
     BindingDeclaration,
+    BindingDirection,
     BindingEngine,
     BindingError,
     ErrorPolicy,
@@ -182,6 +183,76 @@ def test_cycle_graph_uses_resolved_dotted_ids_not_raw_prefixes() -> None:
                 type="int",
             )
         )
+
+
+def test_reverse_only_edges_do_not_invent_a_forward_cycle() -> None:
+    fixture = Fixture()
+    fixture.object("left", {"value": 1})
+    fixture.object("right", {"value": 2})
+    fixture.engine.add(
+        BindingDeclaration(
+            "reverse",
+            "model:left.value",
+            "model:right.value",
+            type="int",
+            direction=BindingDirection.ONE_WAY_TO_SOURCE,
+        )
+    )
+    fixture.engine.add(
+        BindingDeclaration(
+            "parallel",
+            "model:right.value",
+            "model:left.value",
+            type="int",
+        )
+    )
+
+    assert fixture.engine.binding_ids == ("parallel", "reverse")
+
+
+def test_single_two_way_flow_is_legal_but_one_way_self_flow_is_not() -> None:
+    fixture = Fixture()
+    source = fixture.object("source", {"value": 1.0})
+    gauge = fixture.progress("gauge")
+    binding = fixture.engine.add(
+        BindingDeclaration(
+            "sync",
+            "model:source.value",
+            "widget:gauge.value",
+            direction=BindingDirection.TWO_WAY,
+        )
+    )
+
+    gauge.set_value(12.0)
+    fixture.drain()
+    assert source.value_at("value") == 12.0
+    assert binding.counters.errors == 0
+
+    with pytest.raises(BindingError, match="binding.cycle"):
+        fixture.engine.add(
+            BindingDeclaration(
+                "self",
+                "model:source.value",
+                "model:source.value",
+                type="float",
+            )
+        )
+
+
+def test_cycle_detection_treats_parent_and_child_paths_as_dependencies() -> None:
+    fixture = Fixture()
+    fixture.object("state", {"value": 1})
+
+    with pytest.raises(BindingError, match=r"model:state(?: | ->)"):
+        fixture.engine.add(
+            BindingDeclaration(
+                "overlap",
+                "model:state",
+                "model:state.snapshot",
+                type="object",
+            )
+        )
+    assert fixture.engine.size == 0
 
 
 def test_provider_reverse_lookup_is_transitive_sorted_and_ignores_disabled() -> None:

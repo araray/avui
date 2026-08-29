@@ -55,6 +55,7 @@ from .transforms import TransformRegistry
 
 
 MAX_BINDING_ERRORS = 32
+_UNSET = object()
 
 BindingErrorSink: TypeAlias = Callable[[BindingErrorRecord], None]
 
@@ -140,12 +141,7 @@ def _json_equal(left: object, right: object) -> bool:
 
 
 class Binding:
-    """One resolved, subscribed, bounded one-way binding.
-
-    Reverse and two-way flow is deliberately rejected until the graph/echo
-    layer installs it atomically. This prevents a direction declaration from
-    appearing active while only its forward half is running.
-    """
+    """One resolved, subscribed, bounded binding in any declared direction."""
 
     def __init__(
         self,
@@ -157,11 +153,6 @@ class Binding:
         if not isinstance(services, BindingServices):
             raise TypeError("binding runtime requires BindingServices")
         resolved = resolve_binding(declaration, context, transforms)
-        if declaration.direction is not BindingDirection.ONE_WAY:
-            raise BindingError(
-                f"binding {declaration.id!r}: live reverse directions are not "
-                "installed yet"
-            )
         if (
             declaration.stale_after is not None
             and resolved.provider is not None
@@ -190,12 +181,17 @@ class Binding:
             )
         )
         self._enabled = True
+        self._applying = False
         self._pump_posted = False
         self._generation = 0
         self._sample_subscription = 0
         self._state_subscription = 0
         self._model_subscription = 0
         self._source_widget_observer = 0
+        self._target_widget_observer = 0
+        self._target_model_subscription = 0
+        self._last_source_model_value: object = _UNSET
+        self._last_target_model_value: object = _UNSET
         self._stale_timer = 0
         self._last_error = ""
         self._counters = BindingCounters()
@@ -264,6 +260,7 @@ class Binding:
         )
 
     def _subscribe_source(self) -> None:
+        forward = self._declaration.direction is not BindingDirection.ONE_WAY_TO_SOURCE
         if self._resolved.source.kind is BindingRefKind.PROVIDER:
             providers = self._context.providers
             if providers is None:
@@ -279,23 +276,45 @@ class Binding:
             model = self._resolved.source_model
             if model is None:
                 raise RuntimeError("resolved model binding lost its source")
-            self._model_subscription = model.subscribe(
-                lambda _changed: self._on_model_change()
-            )
+            if forward:
+                self._last_source_model_value = model.value_at(
+                    self._resolved.source.path
+                )
+                self._model_subscription = model.subscribe(
+                    lambda _changed: self._on_model_change()
+                )
         else:
             adapter = self._resolved.source_adapter
-            if adapter is not None and adapter.observe is not None:
+            if forward and adapter is not None and adapter.observe is not None:
                 self._source_widget_observer = adapter.observe(
-                    lambda: self._push_value(adapter.current(), 0)
+                    lambda: self._on_source_widget_change()
                 )
+        if self._declaration.direction is BindingDirection.ONE_WAY:
+            return
+        if self._resolved.target.kind is BindingRefKind.WIDGET:
+            adapter = self._resolved.target_adapter
+            if adapter is None or adapter.observe is None:
+                raise RuntimeError("resolved reverse widget target is not observable")
+            self._target_widget_observer = adapter.observe(self._on_target_change)
+        else:
+            model = self._resolved.target_model
+            if model is None:
+                raise RuntimeError("resolved reverse model target is unavailable")
+            self._last_target_model_value = model.value_at(self._resolved.target.path)
+            self._target_model_subscription = model.subscribe(
+                lambda _changed: self._on_target_change()
+            )
 
     def synchronize(self) -> None:
         """Queue the current model/widget value after graph construction."""
 
-        if not self._enabled:
+        if (
+            not self._enabled
+            or self._declaration.direction is BindingDirection.ONE_WAY_TO_SOURCE
+        ):
             return
         if self._resolved.source.kind is BindingRefKind.MODEL:
-            self._on_model_change()
+            self._on_model_change(force=True)
         elif self._resolved.source.kind is BindingRefKind.WIDGET:
             adapter = self._resolved.source_adapter
             if adapter is not None:
@@ -304,7 +323,16 @@ class Binding:
     def detach(self) -> None:
         """Stop all future delivery and detach source observers, idempotently."""
 
-        if not self._enabled:
+        if (
+            not self._enabled
+            and not self._sample_subscription
+            and not self._state_subscription
+            and not self._model_subscription
+            and not self._source_widget_observer
+            and not self._target_widget_observer
+            and not self._target_model_subscription
+            and not self._stale_timer
+        ):
             return
         self._enabled = False
         self._generation += 1
@@ -322,6 +350,10 @@ class Binding:
         if self._model_subscription and model is not None:
             model.unsubscribe(self._model_subscription)
             self._model_subscription = 0
+        target_model = self._resolved.target_model
+        if self._target_model_subscription and target_model is not None:
+            target_model.unsubscribe(self._target_model_subscription)
+            self._target_model_subscription = 0
         adapter = self._resolved.source_adapter
         if (
             self._source_widget_observer
@@ -330,6 +362,16 @@ class Binding:
         ):
             adapter.unobserve(self._source_widget_observer)
             self._source_widget_observer = 0
+        target_adapter = self._resolved.target_adapter
+        if (
+            self._target_widget_observer
+            and target_adapter is not None
+            and target_adapter.unobserve is not None
+        ):
+            target_adapter.unobserve(self._target_widget_observer)
+            self._target_widget_observer = 0
+        self._last_source_model_value = _UNSET
+        self._last_target_model_value = _UNSET
 
     def _on_sample(self, sample: Sample) -> None:
         if not self._enabled:
@@ -417,13 +459,83 @@ class Binding:
             self._services.scope,
         )
 
-    def _on_model_change(self) -> None:
-        if not self._enabled:
+    def _on_model_change(self, *, force: bool = False) -> None:
+        if (
+            not self._enabled
+            or self._applying
+            or self._declaration.direction is BindingDirection.ONE_WAY_TO_SOURCE
+        ):
             return
         model = self._resolved.source_model
         if model is None:
             return
-        self._push_value(model.value_at(self._resolved.source.path), model.version)
+        try:
+            value = model.value_at(self._resolved.source.path)
+        except (BindingError, ModelError, ValueError, TypeError) as error:
+            self._apply_failure(
+                f"source read failed: {error}", "unavailable", model.version
+            )
+            return
+        if (
+            not force
+            and self._last_source_model_value is not _UNSET
+            and _json_equal(value, self._last_source_model_value)
+        ):
+            return
+        self._last_source_model_value = deepcopy(value)
+        self._push_value(value, model.version)
+
+    def _on_source_widget_change(self) -> None:
+        if (
+            not self._enabled
+            or self._applying
+            or self._declaration.direction is BindingDirection.ONE_WAY_TO_SOURCE
+        ):
+            return
+        adapter = self._resolved.source_adapter
+        if adapter is not None:
+            try:
+                value = adapter.current()
+            except (BindingError, ModelError, ValueError, TypeError) as error:
+                self._apply_failure(f"source read failed: {error}", "unavailable", None)
+                return
+            self._push_value(value, 0)
+
+    def _on_target_change(self) -> None:
+        if (
+            not self._enabled
+            or self._applying
+            or self._declaration.direction is BindingDirection.ONE_WAY
+        ):
+            return
+        if self._resolved.target.kind is BindingRefKind.WIDGET:
+            adapter = self._resolved.target_adapter
+            if adapter is None:
+                return
+            try:
+                value = adapter.current()
+            except (BindingError, ModelError, ValueError, TypeError) as error:
+                self._apply_failure(
+                    f"write-back read failed: {error}", "unavailable", None
+                )
+                return
+        else:
+            model = self._resolved.target_model
+            if model is None:
+                return
+            try:
+                value = model.value_at(self._resolved.target.path)
+            except (BindingError, ModelError, ValueError, TypeError) as error:
+                self._apply_failure(
+                    f"write-back read failed: {error}", "unavailable", None
+                )
+                return
+            if self._last_target_model_value is not _UNSET and _json_equal(
+                value, self._last_target_model_value
+            ):
+                return
+            self._last_target_model_value = deepcopy(value)
+        self._write_back(value)
 
     def _push_value(self, value: JsonValue, sequence: int) -> None:
         sample = Sample(
@@ -547,13 +659,19 @@ class Binding:
         records = self._resolved.target_records
         merge = self._declaration.merge
         if records is not None and merge is not None:
-            outcome = records.apply_merge(value, merge)
+            self._applying = True
+            try:
+                outcome = records.apply_merge(value, merge)
+            finally:
+                self._applying = False
             if not outcome.ok:
                 self._apply_failure(outcome.error, json_type_name(value), sequence)
                 return
+            self._last_target_model_value = records.value_at(self._resolved.target.path)
             self._assignment_succeeded()
             return
         try:
+            self._applying = True
             if self._resolved.target.kind is BindingRefKind.WIDGET:
                 adapter = self._resolved.target_adapter
                 if adapter is None:
@@ -568,10 +686,47 @@ class Binding:
                 if model is None:
                     raise BindingError("resolved model target is unavailable")
                 model.set_value_at(self._resolved.target.path, value)
+                self._last_target_model_value = model.value_at(
+                    self._resolved.target.path
+                )
         except (BindingError, ModelError, ValueError, TypeError) as error:
             self._apply_failure(str(error), json_type_name(value), sequence)
             return
+        finally:
+            self._applying = False
         self._assignment_succeeded()
+
+    def _write_back(self, value: JsonValue) -> None:
+        try:
+            self._applying = True
+            if self._resolved.source.kind is BindingRefKind.MODEL:
+                model = self._resolved.source_model
+                if model is None:
+                    raise BindingError("resolved reverse model source is unavailable")
+                model.set_value_at(self._resolved.source.path, value)
+                self._last_source_model_value = model.value_at(
+                    self._resolved.source.path
+                )
+            elif self._resolved.source.kind is BindingRefKind.WIDGET:
+                adapter = self._resolved.source_adapter
+                if adapter is None:
+                    raise BindingError("resolved reverse widget source is unavailable")
+                status = adapter.assign(value)
+                if status is PropertyAssignStatus.REJECTED:
+                    raise BindingError("source property rejected the write-back")
+                if not isinstance(status, PropertyAssignStatus):
+                    raise BindingError("source property returned an invalid status")
+            else:
+                raise BindingError("providers do not accept binding write-back")
+        except (BindingError, ModelError, ValueError, TypeError) as error:
+            self._apply_failure(
+                f"write-back failed: {error}",
+                json_type_name(value),
+                None,
+            )
+            return
+        finally:
+            self._applying = False
 
     def _assignment_succeeded(self) -> None:
         self._counters = replace(
@@ -630,6 +785,7 @@ class Binding:
         if fallback is NO_FALLBACK:
             return
         try:
+            self._applying = True
             if self._resolved.target.kind is BindingRefKind.WIDGET:
                 adapter = self._resolved.target_adapter
                 if adapter is not None:
@@ -641,8 +797,13 @@ class Binding:
                         self._resolved.target.path,
                         deepcopy(fallback),
                     )
+                    self._last_target_model_value = model.value_at(
+                        self._resolved.target.path
+                    )
         except (BindingError, ModelError, ValueError, TypeError):
             pass
+        finally:
+            self._applying = False
 
 
 __all__ = [
