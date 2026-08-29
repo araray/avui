@@ -5647,6 +5647,59 @@ M3e-6 implementation decisions:
   Preserve editor-specific `EDITING`, decode-failure, mutation, and cursor
   contracts without duplicating the read-only view's navigation machinery.
 
+### M4k-17 — AVUI/Python TextArea (COMPLETE, 1124 CTest / 492 Python tests green; M4 ACTIVE)
+
+- Added native `TextArea` as the editable AVUI-WID-015 half. It is correctly a
+  plain `Widget`, not a `DataWidget`, and owns typed wrap/alignment/line-number/
+  selectable properties, `EDITING` and selection interaction projections, a
+  stable scroll-anchor persistence declaration, multiline `textbox`
+  accessibility, and a focused descendant bar-cursor request. The tenth native
+  baseline factory registration uses the existing closed `text-area` schema.
+- All mutation converges on `TextBuffer.replace`: text input, Enter, arbitrary
+  UTF-8 bytes, multiline paste, backward/forward deletion across line joins,
+  selected replacement, and cut. Cursor and selection positions use stable
+  line IDs plus grapheme indices, preserve unrelated line identities, never
+  split combining/emoji/wide clusters, inherit line and retention bounds, and
+  emit exact `text.changed` records with the resulting value, cursor, dropped-
+  line count, and truncation count.
+- Horizontal movement crosses logical line boundaries. Vertical and page
+  movement traverse cached visual rows while retaining the preferred display
+  cell; line/document boundaries, no-wrap horizontal keeping, wheel/document
+  viewport scrolling, pointer positioning, resize, and cursor visibility all
+  use the same on-demand stable-anchor traversal. Extreme deltas converge on a
+  document edge behind the one-million-step work bound.
+- Rendering covers none/character/word wrapping, all alignments, line-number
+  gutters, ordered later-wins highlight rules, bounded search/current-match
+  styles, selection reversal, horizontal clipping, and monochrome non-color
+  distinctions. TextArea always consumes the sanitized plain projection: OSC,
+  non-SGR controls, and retained SGR bytes never become editable/display text.
+- Search shares TextView's sanitized 1 KiB query, ASCII-fold/non-ASCII-exact
+  matching, 100,000-match cap, and per-line paint index, then selects the
+  current grapheme range so the result is immediately editable. Next/previous
+  wrap, `view.searched`, inspection, export, and accessibility counts are
+  complete.
+- Added the full semantic command and input surface: insert/delete, logical and
+  visual movement, page/boundary movement, select/copy/cut/paste, view scroll,
+  search, wrap cycle, and typed text export. Existing TextInput/TextView command
+  metadata remains mounting-order compatible. Clipboard faults, disabled and
+  unavailable edits, invalid arguments, and stale buffer points fail closed;
+  unmount removes handlers and disposal also detaches the weak buffer observer.
+- Thirteen focused tests cover multiline Unicode mutation and stable IDs,
+  routed input/events, preferred-cell movement, pointer cut/paste, exact
+  wrapping/gutters/alignment/selection/highlights, search/export/accessibility,
+  focused cursor placement, line-local cache invalidation and eviction,
+  disabled/unavailable/clipboard/lifecycle faults, hostile overlong input,
+  boundary/scroll commands, external retention clamps, validation, registry
+  metadata, and non-color styles.
+- Final verification is warning-clean: native build, all 1124 CTest
+  registrations, and 492/492 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict mypy over all 98 Python package files,
+  generated-schema drift, the Python terminal-API boundary scan, and
+  `git diff --check` are clean.
+- Next: port native Python `ListView` over the already-complete keyed list
+  model, stable-key virtualization, selection, style, focus, command, router,
+  and DataWidget presentation seams; follow with Table.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5741,8 +5794,11 @@ M3e-6 implementation decisions:
   M4k-15 adds the complete bounded multiline TextBuffer and revision-keyed wrap
   cache; M4k-16 adds the complete virtualized TextView with stable scrolling,
   follow, bounded search, highlights, selection/copy, SGR opt-in painting, and
-  ninth baseline registration. The next Python slice is TextArea over the
-  proven multiline substrate; direct VT/Windows remains staged.
+  ninth baseline registration; M4k-17 adds the complete multiline TextArea
+  editor with grapheme mutation, visual navigation, cursor/selection,
+  clipboard, search/highlights, and tenth registration. The next Python slice
+  is ListView over the keyed model substrate, followed by Table; direct
+  VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5808,9 +5864,11 @@ M3e-6 implementation decisions:
   concrete WidgetTree interaction wiring, native Button, native TextInput with
   validator/clipboard injection, and the bounded multiline TextBuffer/wrap-
   cache substrate are complete, as is native TextView with stable follow/
-  scrolling, bounded search, highlights, selection/copy, and safe SGR opt-in.
-  Continue dependency-first with TextArea. Keep direct VT/Windows staged behind
-  AVUI-BCK-014 and do not invent missing-file persistence/control formats.
+  scrolling, bounded search, highlights, selection/copy, and safe SGR opt-in,
+  plus native TextArea with grapheme-safe multiline editing, visual navigation,
+  cursor/selection, clipboard, and search. Continue dependency-first with
+  ListView, then Table. Keep direct VT/Windows staged behind AVUI-BCK-014 and do
+  not invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

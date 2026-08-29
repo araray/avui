@@ -25,6 +25,7 @@ from .text_buffer import (
     TextWrapCacheStats,
     WrappedTextRow,
 )
+from .text_area import TextArea
 from .text_input import TextInput, TextInputMode
 from .text_view import (
     MAX_TEXT_HIGHLIGHT_RULES,
@@ -57,6 +58,7 @@ __all__ = [
     "Stack",
     "TEXT_LINE_TRUNCATED",
     "TextAlign",
+    "TextArea",
     "TextBuffer",
     "TextBufferChange",
     "TextBufferChangeKind",

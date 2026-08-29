@@ -19,7 +19,10 @@ TextInput with validator, clipboard, cursor, and privacy integration. The
 bounded multiline TextBuffer and wrap-cache substrate are also complete;
 the native virtualized TextView now adds follow mode, bounded search,
 highlights, selection/copy, safe SGR opt-in rendering, semantic commands, and
-lifecycle integration. Native TextArea is next.
+lifecycle integration. The native TextArea editor is also complete with
+grapheme-safe multiline editing, visual-row navigation, cursor/selection,
+clipboard, search/highlight, and bounded-buffer integration. Native ListView
+is next.
 """
 
 __version__ = "0.0.0"
