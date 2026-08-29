@@ -333,5 +333,42 @@ application: {name: Demo, id: com.example.demo, profile: core}
     EXPECT_NE(diagnostic(result, "AVC-DIAGNOSTIC-LIMIT"), nullptr);
 }
 
+TEST(ConfigSchema, FragmentSizeBoundsMatchJsonSchemaSemantics) {
+    const nlohmann::json schema = {
+        {"type", "object"},
+        {"properties",
+         {{"text", {{"type", "string"}, {"minLength", 2}, {"maxLength", 1}}},
+          {"items", {{"type", "array"}, {"minItems", 1}, {"maxItems", 1}}},
+          {"object",
+           {{"type", "object"},
+            {"minProperties", 1},
+            {"maxProperties", 0}}}}},
+        {"additionalProperties", false}};
+    const auto count_ranges = [](const std::vector<Diagnostic>& values) {
+        return std::count_if(values.begin(), values.end(),
+                             [](const Diagnostic& value) {
+                                 return value.code == "AVC-STRUCTURE-RANGE";
+                             });
+    };
+
+    SourceDocument over;
+    over.value = {{"text", "\xc3\xa9\xc3\xa9"},
+                  {"items", {1, 2}},
+                  {"object", {{"key", true}}}};
+    // JSON Schema string lengths count Unicode scalar values, not UTF-8
+    // bytes: two `é` characters exceed maxLength:1 exactly once.
+    EXPECT_EQ(count_ranges(
+                  validate_schema_fragment(over, over.value, schema, "")),
+              3);
+
+    SourceDocument under;
+    under.value = {{"text", "\xc3\xa9"},
+                   {"items", nlohmann::json::array()},
+                   {"object", nlohmann::json::object()}};
+    EXPECT_EQ(
+        count_ranges(validate_schema_fragment(under, under.value, schema, "")),
+        3);
+}
+
 } // namespace
 } // namespace avui::config::test

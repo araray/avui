@@ -238,5 +238,65 @@ TEST(GoldenM3e, FlexAndGridReachHeadlessDisplayList) {
     harness.expect_golden("m5_flex_grid_containers");
 }
 
+TEST(GoldenM3e, FrameReachesHeadlessDisplayList) {
+    Harness harness({18, 5});
+
+    WidgetRegistry registry;
+    const RegistrationResult registered =
+        widgets::register_builtin_widgets(registry);
+    ASSERT_TRUE(registered.ok) << registered.diagnostic;
+
+    auto root_owner = create_widget(registry, "frame", "panel");
+    auto* root = dynamic_cast<widgets::Frame*>(root_owner.get());
+    ASSERT_NE(root, nullptr);
+    root->set_title("Status");
+    root->set_footer("ready");
+    root->set_padding(1);
+    auto label_owner = create_widget(registry, "label", "message");
+    auto* label = dynamic_cast<widgets::Label*>(label_owner.get());
+    ASSERT_NE(label, nullptr);
+    label->set_text("AVUI");
+    root->add_child(std::move(label_owner));
+
+    tags::TagIndex tag_index;
+    style::Theme theme;
+    theme.name = "m5-frame-golden";
+    theme.version = "1.0.0";
+    theme.glyph_sets.push_back(style::GlyphSet::light());
+    theme.defaults.fg =
+        style::ColorRef{Color::rgb(210, 220, 230), std::nullopt};
+    tags::TypeRegistry types;
+    types.register_type("View");
+    for (const std::string& name : widgets::builtin_widget_names()) {
+        types.register_type(registry.lookup(name)->type_name);
+    }
+    style::ThemeCompileResult compiled = style::compile_theme(theme, &types);
+    ASSERT_TRUE(compiled.ok());
+    style::StyleEngine styles(std::move(*compiled.theme), m3e_caps());
+    layout::LayoutEngine layout{layout::LayoutEngine::Config{4, std::nullopt}};
+
+    WidgetTree::Config tree_config;
+    std::shared_ptr<data::TransformRegistry> transforms =
+        data::TransformRegistry::with_builtins();
+    tree_config.queue = &harness.app().queue();
+    tree_config.tag_index = &tag_index;
+    tree_config.style_engine = &styles;
+    tree_config.pipeline = &harness.pipeline();
+    tree_config.emitter = &harness.emitter();
+    tree_config.transforms = transforms.get();
+    tree_config.address_prefix = "avui://app/golden/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    Widget& root_ref = tree.mount_root(std::move(root_owner));
+    harness.pipeline().set_style_engine(&styles);
+    harness.pipeline().set_layout_root(&root_ref, &layout);
+    harness.app().drain(128);
+
+    ASSERT_TRUE(harness.render());
+    tree.note_frame_committed();
+    harness.app().drain(128);
+    harness.expect_golden("m5_frame_container");
+}
+
 } // namespace
 } // namespace avui::golden

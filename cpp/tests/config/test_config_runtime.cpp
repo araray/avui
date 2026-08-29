@@ -422,7 +422,7 @@ views:
     EXPECT_FALSE(scroll->scroll_y());
 }
 
-TEST(ConfigRuntime, ConstructsDeclarativeFlexAndGridContainers) {
+TEST(ConfigRuntime, ConstructsDeclarativeStagedLayoutContainers) {
     const ConstructionPlan plan = plan_from(R"(
 schema: avui.app/v1
 application: {name: Demo, id: com.example.demo, profile: core}
@@ -449,14 +449,23 @@ views:
           - {row: 0, column: 0, column_span: 2}
         children:
           - {type: label, id: grid-child, text: Grid}
+      - type: frame
+        id: panel
+        title: Header
+        footer: Footer
+        padding: 2
+        children:
+          - {type: label, id: frame-child, text: Frame}
 )");
     WidgetRegistry registry = builtins();
     RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
 
     auto* flex = dynamic_cast<widgets::Flex*>(forest.find("toolbar"));
     auto* grid = dynamic_cast<widgets::Grid*>(forest.find("matrix"));
+    auto* frame = dynamic_cast<widgets::Frame*>(forest.find("panel"));
     ASSERT_NE(flex, nullptr);
     ASSERT_NE(grid, nullptr);
+    ASSERT_NE(frame, nullptr);
     EXPECT_EQ(flex->axis(), layout::Axis::Vertical);
     EXPECT_EQ(flex->gap(), 2);
     EXPECT_EQ(flex->justify(), layout::FlexJustify::SpaceBetween);
@@ -478,6 +487,13 @@ views:
     EXPECT_EQ(grid->placements()[0],
               (layout::GridPlacement{0, 0, 1, 2}));
     EXPECT_EQ(grid->child_count(), 1u);
+
+    EXPECT_EQ(frame->title(), "Header");
+    EXPECT_EQ(frame->footer(), "Footer");
+    EXPECT_EQ(frame->padding(), 2);
+    EXPECT_EQ(frame->box_model().border, layout::EdgeSizes::uniform(1));
+    EXPECT_EQ(frame->box_model().padding, layout::EdgeSizes::uniform(2));
+    EXPECT_EQ(frame->child_count(), 1u);
 }
 
 TEST(ConfigRuntime, RejectsEveryConfigMemberWithoutALiveAdapter) {

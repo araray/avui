@@ -500,6 +500,7 @@ def generated_profiles() -> Json:
         "button",
         "dock",
         "flex",
+        "frame",
         "grid",
         "label",
         "list-view",

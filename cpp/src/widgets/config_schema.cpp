@@ -504,6 +504,28 @@ json flex_schema() {
         true);
 }
 
+json frame_schema() {
+    json schema = widget_schema(
+        "frame",
+        {{"title",
+          bindable(defaulted(
+              {{"type", "string"}, {"maxLength", 4096}}, ""))},
+         {"footer",
+          bindable(defaulted(
+              {{"type", "string"}, {"maxLength", 4096}}, ""))},
+         {"padding",
+          bindable(defaulted({{"type", "integer"},
+                              {"minimum", 0},
+                              {"maximum", 4096}},
+                             0))},
+         {"children",
+          {{"type", "array"}, {"minItems", 1}, {"maxItems", 1}}},
+         {"slots", {{"type", "object"}, {"maxProperties", 0}}}},
+        true);
+    schema["required"].push_back("children");
+    return schema;
+}
+
 json grid_schema() {
     json tracks = length_array();
     tracks["maxItems"] = 4096;
@@ -587,6 +609,7 @@ const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
         {"dialog", dialog_schema()},
         {"dock", dock_schema()},
         {"flex", flex_schema()},
+        {"frame", frame_schema()},
         {"grid", grid_schema()},
         {"label", label_schema()},
         {"list-view", list_view_schema()},

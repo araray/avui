@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <avui/config/config_artifacts.generated.hpp>
+#include <avui/text/utf8.hpp>
 
 namespace avui::config {
 namespace {
@@ -71,6 +72,39 @@ std::string value_type(const nlohmann::json& value) {
         return "null";
     }
     return "unknown";
+}
+
+std::optional<std::size_t> size_constraint(const nlohmann::json& rule,
+                                           std::string_view name) {
+    const auto value = rule.find(std::string(name));
+    if (value == rule.end()) {
+        return std::nullopt;
+    }
+    if (value->is_number_unsigned()) {
+        const std::uint64_t number = value->get<std::uint64_t>();
+        if (number <= std::numeric_limits<std::size_t>::max()) {
+            return static_cast<std::size_t>(number);
+        }
+        return std::nullopt;
+    }
+    if (value->is_number_integer()) {
+        const std::int64_t number = value->get<std::int64_t>();
+        if (number >= 0 &&
+            static_cast<std::uint64_t>(number) <=
+                std::numeric_limits<std::size_t>::max()) {
+            return static_cast<std::size_t>(number);
+        }
+    }
+    return std::nullopt;
+}
+
+std::size_t unicode_length(std::string_view value) {
+    std::size_t count = 0;
+    for (std::size_t offset = 0; offset < value.size(); ++count) {
+        const text::DecodeResult decoded = text::decode_one(value, offset);
+        offset += std::max<std::size_t>(decoded.length, 1);
+    }
+    return count;
 }
 
 bool matches_type(const nlohmann::json& value, std::string_view type) {
@@ -276,6 +310,16 @@ class StructuralValidator {
 
     void validate_object(const nlohmann::json& value,
                          const nlohmann::json& rule, const std::string& path) {
+        if (const auto minimum = size_constraint(rule, "minProperties");
+            minimum.has_value() && value.size() < *minimum) {
+            add(std::string(kRangeCode), "object has too few properties",
+                path);
+        }
+        if (const auto maximum = size_constraint(rule, "maxProperties");
+            maximum.has_value() && value.size() > *maximum) {
+            add(std::string(kRangeCode), "object has too many properties",
+                path);
+        }
         const auto properties = rule.find("properties");
         const auto required = rule.find("required");
         if (required != rule.end() && required->is_array()) {
@@ -354,10 +398,13 @@ class StructuralValidator {
                 validate(value[index], *items, index_path(path, index));
             }
         }
-        if (const auto minimum = rule.find("minItems");
-            minimum != rule.end() && minimum->is_number_unsigned() &&
-            value.size() < minimum->get<std::size_t>()) {
+        if (const auto minimum = size_constraint(rule, "minItems");
+            minimum.has_value() && value.size() < *minimum) {
             add(std::string(kRangeCode), "array has too few items", path);
+        }
+        if (const auto maximum = size_constraint(rule, "maxItems");
+            maximum.has_value() && value.size() > *maximum) {
+            add(std::string(kRangeCode), "array has too many items", path);
         }
         if (const auto unique = rule.find("uniqueItems");
             unique != rule.end() && unique->is_boolean() &&
@@ -374,10 +421,15 @@ class StructuralValidator {
 
     void validate_string(const std::string& value, const nlohmann::json& rule,
                          const std::string& path) {
-        if (const auto minimum = rule.find("minLength");
-            minimum != rule.end() && minimum->is_number_unsigned() &&
-            value.size() < minimum->get<std::size_t>()) {
+        const std::size_t length = unicode_length(value);
+        if (const auto minimum = size_constraint(rule, "minLength");
+            minimum.has_value() && length < *minimum) {
             add(std::string(kRangeCode), "string is shorter than allowed",
+                path);
+        }
+        if (const auto maximum = size_constraint(rule, "maxLength");
+            maximum.has_value() && length > *maximum) {
+            add(std::string(kRangeCode), "string is longer than allowed",
                 path);
         }
         if (const auto pattern = rule.find("pattern");

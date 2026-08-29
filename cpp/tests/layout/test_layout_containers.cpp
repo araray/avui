@@ -429,6 +429,37 @@ TEST(LayoutContainers, GridRejectsZeroAndUnboundedSpans) {
     EXPECT_THROW(huge.measure(ctx, Size{10, 10}), std::invalid_argument);
 }
 
+// --- Frame / panel (staged-1.0, AVUI-LAY-011) ---
+
+TEST(LayoutContainers, FrameUsesBoxModelForItsSingleContentChild) {
+    MockContainer root("root", FrameLayout{});
+    root.box.border = EdgeSizes::uniform(1);
+    root.box.padding = EdgeSizes::symmetric(1, 2);
+    MockLeaf& child = root.add_leaf("content", Size{5, 2});
+    LayoutRecorder recorder;
+    LayoutContext ctx = fresh_ctx(&recorder);
+
+    EXPECT_EQ(root.measure(ctx, Size{20, 10}), (Size{11, 6}));
+    root.arrange(ctx, Rect{3, 4, 20, 10});
+
+    EXPECT_EQ(child.last_constraint, (Size{14, 6}));
+    EXPECT_EQ(child.arranged_rect(), (Rect{6, 6, 14, 6}));
+    ASSERT_EQ(recorder.records().size(), 1u);
+    EXPECT_EQ(recorder.records()[0].arranged_by, "frame");
+    EXPECT_EQ(recorder.records()[0].constraint, (Size{14, 6}));
+}
+
+TEST(LayoutContainers, FrameRejectsASecondContentChild) {
+    MockContainer root("root", FrameLayout{});
+    root.add_leaf("first", Size{1, 1});
+    root.add_leaf("second", Size{1, 1});
+    LayoutContext ctx = fresh_ctx();
+
+    EXPECT_THROW(root.measure(ctx, Size{10, 5}), std::invalid_argument);
+    EXPECT_THROW(root.arrange(ctx, Rect{0, 0, 10, 5}),
+                 std::invalid_argument);
+}
+
 // --- Overflow policy decisions (§5.4.5, AVUI-LAY-008) ---
 
 TEST(LayoutOverflow, ClipIsDefaultAndRecorded) {

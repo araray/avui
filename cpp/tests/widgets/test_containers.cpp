@@ -151,6 +151,55 @@ TEST(WidgetContainers, FlexAndGridRejectInvalidBoundedConfiguration) {
                  std::invalid_argument);
 }
 
+TEST(WidgetContainers, FrameDecoratesAndInsetsItsSingleContentChild) {
+    Frame frame(config("frame"));
+    frame.set_title("Title");
+    frame.set_footer("Foot");
+    frame.set_padding(1);
+    Widget& content = frame.add_child(
+        std::make_unique<Rows>("content", std::vector<std::string>{"X"}));
+
+    layout::LayoutContext ctx;
+    EXPECT_EQ(frame.measure(ctx, Size{12, 7}), (Size{9, 5}));
+    frame.arrange(ctx, Rect{0, 0, 12, 7});
+    EXPECT_EQ(frame.type_name(), "Frame");
+    EXPECT_EQ(frame.style_role(), "frame");
+    EXPECT_EQ(content.arranged_rect(), (Rect{2, 2, 8, 3}));
+    EXPECT_EQ(frame.style_parts(),
+              (std::vector<std::string>{"border", "title", "footer"}));
+
+    Canvas canvas(Size{12, 7});
+    Painter painter(canvas, Rect{0, 0, 12, 7});
+    frame.paint(painter);
+    EXPECT_EQ(canvas_row(canvas, 0), "+ Title ---+");
+    EXPECT_EQ(canvas_row(canvas, 2), "| X        |");
+    EXPECT_EQ(canvas_row(canvas, 6), "+ Foot ----+");
+    EXPECT_EQ(painter.dropped_writes(), 0u);
+}
+
+TEST(WidgetContainers, FramePreservesCollapsedDecorationAndBoundsProperties) {
+    layout::LayoutContext ctx;
+    Frame border(config("border"));
+    border.arrange(ctx, Rect{0, 0, 4, 2});
+    Canvas border_canvas(Size{4, 2});
+    Painter border_painter(border_canvas, Rect{0, 0, 4, 2});
+    border.paint(border_painter);
+    EXPECT_EQ(canvas_row(border_canvas, 0), "+--+");
+    EXPECT_EQ(canvas_row(border_canvas, 1), "+--+");
+
+    Frame dot(config("dot"));
+    dot.arrange(ctx, Rect{0, 0, 1, 1});
+    Canvas dot_canvas(Size{1, 1});
+    Painter dot_painter(dot_canvas, Rect{0, 0, 1, 1});
+    dot.paint(dot_painter);
+    EXPECT_EQ(canvas_row(dot_canvas, 0), "\xc2\xb7");
+
+    EXPECT_THROW(dot.set_padding(-1), PropertyError);
+    EXPECT_THROW(dot.set_padding(kMaxFramePadding + 1), PropertyError);
+    EXPECT_THROW(dot.set_title(std::string(kMaxFrameDecorationBytes + 1, 'x')),
+                 PropertyError);
+}
+
 TEST(WidgetContainers, ScrollViewClipsPaintToItsViewport) {
     ScrollView scroll(config("scroll"));
     scroll.set_scroll_axes(false, true);

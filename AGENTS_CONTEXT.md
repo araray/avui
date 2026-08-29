@@ -154,6 +154,13 @@ policies and real container widgets, including alignment, weighted growth and
 shrink, explicit/implicit grid tracks and spans, inspection, live bindings,
 declarative construction, C++/Python schema/catalog/profile parity, and a
 headless display-list golden (AVUI-LAY-011; **M5 ACTIVE**).
+M5c-2 completes the Frame container as the canonical frame/panel surface:
+box-model border/title/footer/padding decoration around exactly one
+declarative content child, with reactive properties, theme-selected glyphs,
+collapsed-frame presentation, runtime bindings, schema/catalog/profile
+parity, and headless display-list coverage. The shared C++ schema-fragment
+validator now also enforces JSON Schema string/array/object size limits with
+Unicode-scalar string lengths (AVUI-LAY-011; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -4398,8 +4405,56 @@ M3e-6 implementation decisions:
   staged-stub/TODO and changed-core terminal-dependency scans find no
   unfinished Flex/Grid paths or forbidden dependencies.
 - Next: implement the remaining explicitly described AVUI-LAY-011 container
-  surface (frame/panel, tabs/view-stack, and split-pane) in complete slices.
+  surface (tabs/view-stack and split-pane) in complete slices.
   Keep config packages gated until their missing wire formats are normative.
+
+### M5c-2 — Frame container (COMPLETE, AVUI-LAY-011; 1064 C++ / 183 Python tests green; M5 ACTIVE)
+
+- Added `layout::FrameLayout`: the owning widget's box model determines the
+  child constraint and final content rectangle, collapsed children receive
+  the shared zero arrange, inspection records `arranged_by=frame`, and a
+  second content child is rejected rather than silently stacked. A temporarily
+  empty imperative frame remains valid during tree assembly; the declarative
+  schema requires exactly one `children` item and permits no slots.
+- Added the real registered `widgets::Frame` (`frame`) with a one-cell default
+  border, uniform bounded padding, reactive config-eligible `title`, `footer`,
+  and `padding` properties, clipped child painting, and `border`/`title`/
+  `footer` style parts. It uses the active theme glyph set (ASCII only for an
+  unwired fallback), grapheme-safe caption ellipsis, border-aware intrinsic
+  width, and preserves the specified border-only or middle-dot presentation
+  when the box model collapses.
+- `Frame` is the sole type, rather than an invented `Panel` alias: Table 5.6
+  names the surface “Frame / panel,” while the legacy mapping explicitly pins
+  `Frame.title`. Border glyph choice remains theme-owned; no unsupported
+  border-style configuration vocabulary was introduced.
+- C++ and Python schemas/catalogs, the live factory/runtime, binding metadata,
+  all six generated profiles, construction defaults, and validation are in
+  parity. The built-in catalog now has 26 types. Declarative Frame properties
+  use the ordinary reactive property assignment/binding path, including
+  last-good preservation after an invalid live padding update.
+- Enforcing Frame's exact child cardinality exposed a generic C++ schema
+  parity gap. The fragment validator now honors `minItems`/`maxItems`,
+  `minProperties`/`maxProperties`, and `minLength`/`maxLength`; string lengths
+  count Unicode scalar values, matching JSON Schema and Python `jsonschema`
+  rather than counting UTF-8 bytes. A focused cross-shape regression test pins
+  both lower and upper bounds.
+- Layout, widget, schema/default, binding, construction, registry, and runtime
+  tests cover the complete path. `m5_frame_container.jsonl` pins a themed
+  Unicode Frame and content child after traversal through WidgetTree,
+  LayoutEngine, StyleEngine, FramePipeline, and the headless backend.
+- Final verification is warning-clean: 1064/1064 core C++ GoogleTests and all
+  1108 CTest registrations pass, as do 183/183 Python tests, repository-wide
+  Ruff, strict package mypy, generated-schema drift, and diff checks. The 12
+  affected Frame/layout/config/registry/golden tests pass five consecutive
+  ASan + UBSan runs with leak detection; all six changed production
+  translation units compile warning-free as C++17 under the MinGW-w64
+  POSIX-thread toolchain. Placeholder and changed-core terminal-dependency
+  scans are clean. The unrelated extraneous `f` prefix discovered by the
+  repository-wide Ruff pass was removed from `gen_unicode_tables.py` without
+  changing generated output.
+- Next: implement tabs/view-stack, then split-pane, as the remaining normative
+  AVUI-LAY-011 container slices. Keep config packages gated until their
+  manifest, slot-binding, and lockfile wire formats are published.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -4494,8 +4549,9 @@ M3e-6 implementation decisions:
   completes the executable custom-type registration/declarative path and inert
   C++/Python catalog snapshots (AVUI-WID-032/035); M5c-1 completes Flex and
   Grid policies, widgets, live declarative bindings, generated profile parity,
-  and headless golden coverage (AVUI-LAY-011). Next: complete the remaining
-  specified frame/panel, tabs/view-stack, and split-pane containers. Export/
+  and headless golden coverage; M5c-2 completes the themed Frame/panel box-
+  model container and exact-one-child declarative path (AVUI-LAY-011). Next:
+  complete the remaining specified tabs/view-stack and split-pane containers. Export/
   snapshot, filtered-inspector control, migration fixtures, tag telemetry, config
   packages/lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

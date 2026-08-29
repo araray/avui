@@ -94,13 +94,14 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert catalog.child_container_types == {
         "dock",
         "flex",
+        "frame",
         "grid",
         "overlay",
         "scroll-view",
         "stack",
     }
     assert "label" not in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 25
+    assert len(catalog.widget_config_schemas) == 26
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -254,7 +255,7 @@ def test_registered_widget_fragments_use_shared_structural_diagnostics() -> None
     }
 
 
-def test_flex_and_grid_are_core_profiled_closed_containers() -> None:
+def test_staged_layout_containers_are_core_profiled_and_closed() -> None:
     result = registry_validate(
         """
 schema: avui.app/v1
@@ -264,6 +265,7 @@ views:
     children:
       - {type: flex, id: row, children: [{type: label, id: a}]}
       - {type: grid, id: cells, children: [{type: label, id: b}]}
+      - {type: frame, id: panel, title: Status, children: [{type: label, id: c}]}
 """
     )
     assert result.ok
@@ -295,6 +297,30 @@ views:
         dict(catalog.widget_config_schemas["grid"]),
     )
     assert {item.code for item in diagnostics} == {"AVC-STRUCTURE-RANGE"}
+
+    invalid_frame = {
+        "type": "frame",
+        "id": "panel",
+        "padding": -1,
+        "children": [
+            {"type": "label", "id": "one"},
+            {"type": "label", "id": "two"},
+        ],
+    }
+    diagnostics = validate_schema_fragment(
+        SourceDocument(invalid_frame),
+        invalid_frame,
+        dict(catalog.widget_config_schemas["frame"]),
+    )
+    assert [item.code for item in diagnostics].count("AVC-STRUCTURE-RANGE") == 2
+
+    missing_content = {"type": "frame", "id": "empty"}
+    diagnostics = validate_schema_fragment(
+        SourceDocument(missing_content),
+        missing_content,
+        dict(catalog.widget_config_schemas["frame"]),
+    )
+    assert {item.code for item in diagnostics} == {"AVC-STRUCTURE-REQUIRED"}
 
 
 def test_staged_form_controls_require_full_catalog_profile() -> None:

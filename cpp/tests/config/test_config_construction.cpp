@@ -183,11 +183,13 @@ TEST(ConfigConstruction, WidgetSchemasPublishBindingAccessMetadata) {
     EXPECT_EQ(property("table", "columns").at("x-avui-binding"), "write");
     EXPECT_EQ(property("stack", "axis").at("x-avui-binding"), "write");
     EXPECT_EQ(property("flex", "items").at("x-avui-binding"), "write");
+    EXPECT_EQ(property("frame", "title").at("x-avui-binding"),
+              "read-write");
     EXPECT_EQ(property("grid", "placements").at("x-avui-binding"), "write");
     EXPECT_FALSE(property("label", "id").contains("x-avui-binding"));
 }
 
-TEST(ConfigConstruction, FlexAndGridMaterializeNestedDefaults) {
+TEST(ConfigConstruction, StagedLayoutContainersMaterializeDefaults) {
     const ConstructionResult result = construct(R"(
 schema: avui.app/v1
 application: {name: Demo, id: com.example.demo, profile: core}
@@ -202,12 +204,18 @@ views:
         id: cells
         placements: [{row: 0, column: 1}]
         children: [{type: label, id: grid-child}]
+      - type: frame
+        id: panel
+        title: Status
+        children: [{type: label, id: frame-child}]
 )");
     ASSERT_TRUE(result.ok());
     const nlohmann::json* flex = planned_widget(result, "row");
     const nlohmann::json* grid = planned_widget(result, "cells");
+    const nlohmann::json* frame = planned_widget(result, "panel");
     ASSERT_NE(flex, nullptr);
     ASSERT_NE(grid, nullptr);
+    ASSERT_NE(frame, nullptr);
     const nlohmann::json& flex_config = flex->at("config");
     EXPECT_EQ(flex_config.at("axis"), "horizontal");
     EXPECT_EQ(flex_config.at("justify"), "start");
@@ -224,6 +232,27 @@ views:
                               {"column", 1},
                               {"row_span", 1},
                               {"column_span", 1}}));
+    EXPECT_EQ(frame->at("config").at("title"), "Status");
+    EXPECT_EQ(frame->at("config").at("footer"), "");
+    EXPECT_EQ(frame->at("config").at("padding"), 0);
+}
+
+TEST(ConfigConstruction, FrameRequiresExactlyOneDeclarativeContentChild) {
+    const ConstructionResult result = construct(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - {type: frame, id: empty}
+      - type: frame
+        id: crowded
+        children:
+          - {type: label, id: first}
+          - {type: label, id: second}
+)");
+    EXPECT_EQ(diagnostic_count(result, "AVC-STRUCTURE-REQUIRED"), 1u);
+    EXPECT_EQ(diagnostic_count(result, "AVC-STRUCTURE-RANGE"), 1u);
 }
 
 TEST(ConfigConstruction, WidgetSchemasRejectTyposEnumsAndRanges) {

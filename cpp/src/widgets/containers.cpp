@@ -5,8 +5,14 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #include <avui/widgets/containers.hpp>
 
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
+
+#include <avui/style/theme.hpp>
+#include <avui/text/width.hpp>
+#include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/text_util.hpp>
 
 namespace avui::widgets {
 
@@ -264,6 +270,164 @@ void Grid::on_arrange(layout::LayoutContext& ctx, Rect) {
 }
 
 void Grid::paint_children(Painter& painter) const {
+    detail::paint_children_clipped(*this, painter, content_rect());
+}
+
+// ---------------------------------------------------------------------------
+// Frame
+// ---------------------------------------------------------------------------
+
+Frame::Frame(WidgetConfig config)
+    : Widget(detail::container_config(std::move(config), "Frame")),
+      title_(&properties(), "title", [] {
+          PropertyDeclaration<std::string> declaration;
+          declaration.normalize = [](const std::string& value) {
+              if (value.size() > kMaxFrameDecorationBytes) {
+                  throw PropertyError(
+                      "frame.title: exceeds the 4096-byte bound");
+              }
+              return value;
+          };
+          declaration.invalidation = InvalidationClass::Measure;
+          declaration.config_eligible = true;
+          return declaration;
+      }()),
+      footer_(&properties(), "footer", [] {
+          PropertyDeclaration<std::string> declaration;
+          declaration.normalize = [](const std::string& value) {
+              if (value.size() > kMaxFrameDecorationBytes) {
+                  throw PropertyError(
+                      "frame.footer: exceeds the 4096-byte bound");
+              }
+              return value;
+          };
+          declaration.invalidation = InvalidationClass::Measure;
+          declaration.config_eligible = true;
+          return declaration;
+      }()),
+      padding_(&properties(), "padding", [] {
+          PropertyDeclaration<std::int64_t> declaration;
+          declaration.normalize = [](std::int64_t value) {
+              if (value < 0 || value > kMaxFramePadding) {
+                  throw PropertyError(
+                      "frame.padding: expected an integer in [0, 4096]");
+              }
+              return value;
+          };
+          declaration.invalidation = InvalidationClass::Measure;
+          declaration.config_eligible = true;
+          return declaration;
+      }()) {
+    layout::BoxModel box;
+    box.border = layout::EdgeSizes::uniform(1);
+    set_box_model(box);
+    padding_.add_observer([this](std::int64_t, std::int64_t value) {
+        layout::BoxModel updated = box_model();
+        updated.padding =
+            layout::EdgeSizes::uniform(static_cast<std::int32_t>(value));
+        set_box_model(updated);
+    });
+}
+
+Size Frame::on_measure(layout::LayoutContext& ctx, Size available) {
+    Size measured = policy_.measure(ctx, *this, available);
+    std::uint32_t decoration_width = 0;
+    for (const std::string* value : {&title_.get(), &footer_.get()}) {
+        if (!value->empty()) {
+            decoration_width = std::max(
+                decoration_width, text::text_width(first_line(*value)) + 4U);
+        }
+    }
+    const std::int64_t requested =
+        static_cast<std::int64_t>(decoration_width) +
+        box_model().margin.horizontal();
+    measured.width = std::max(
+        measured.width,
+        static_cast<std::int32_t>(std::min<std::int64_t>(
+            requested, std::max<std::int32_t>(available.width, 0))));
+    return measured;
+}
+
+void Frame::on_arrange(layout::LayoutContext& ctx, Rect) {
+    policy_.arrange(ctx, *this, arranged_rect());
+}
+
+void Frame::paint(Painter& painter) const {
+    if (visibility() != Visibility::VISIBLE) {
+        return;
+    }
+    const layout::BoxRects box =
+        layout::resolve_box(arranged_rect(), box_model());
+    if (box.collapsed) {
+        if (box.presentation == layout::CollapsePresentation::Dot) {
+            painter.write_text(arranged_rect().origin, "\xc2\xb7", Style{});
+        } else {
+            paint_decoration(painter);
+        }
+        return;
+    }
+    on_paint(painter);
+    paint_children(painter);
+}
+
+void Frame::on_paint(Painter& painter) const { paint_decoration(painter); }
+
+void Frame::paint_decoration(Painter& painter) const {
+    const Rect border =
+        layout::resolve_box(arranged_rect(), box_model()).bordered;
+    if (border.empty()) {
+        return;
+    }
+    const style::GlyphSet ascii = style::GlyphSet::ascii();
+    const style::GlyphSet* glyphs = &ascii;
+    if (tree() != nullptr && tree()->style_engine() != nullptr) {
+        glyphs = &tree()->style_engine()->glyphs();
+    }
+    const Style& border_style = resolved_part_style("border");
+    const std::int32_t left = border.origin.x;
+    const std::int32_t right = border.right() - 1;
+    const std::int32_t top = border.origin.y;
+    const std::int32_t bottom = border.bottom() - 1;
+
+    for (std::int32_t x = left; x <= right; ++x) {
+        const std::string& top_glyph =
+            x == left ? glyphs->top_left
+                      : x == right ? glyphs->top_right : glyphs->horizontal;
+        painter.write_text(Point{x, top}, top_glyph, border_style);
+        if (bottom != top) {
+            const std::string& bottom_glyph =
+                x == left ? glyphs->bottom_left
+                          : x == right ? glyphs->bottom_right
+                                       : glyphs->horizontal;
+            painter.write_text(Point{x, bottom}, bottom_glyph, border_style);
+        }
+    }
+    for (std::int32_t y = top + 1; y < bottom; ++y) {
+        painter.write_text(Point{left, y}, glyphs->vertical, border_style);
+        if (right != left) {
+            painter.write_text(Point{right, y}, glyphs->vertical,
+                               border_style);
+        }
+    }
+
+    const auto paint_caption = [&](std::string_view value, std::int32_t y,
+                                   std::string_view part) {
+        if (value.empty() || border.size.width < 4) {
+            return;
+        }
+        const std::int32_t budget = border.size.width - 4;
+        const std::string rendered = ellipsize(
+            first_line(value), budget, layout::EllipsisPlacement::End);
+        painter.write_text(Point{left + 1, y}, " " + rendered + " ",
+                           resolved_part_style(part));
+    };
+    paint_caption(title_.get(), top, "title");
+    if (bottom != top) {
+        paint_caption(footer_.get(), bottom, "footer");
+    }
+}
+
+void Frame::paint_children(Painter& painter) const {
     detail::paint_children_clipped(*this, painter, content_rect());
 }
 

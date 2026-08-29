@@ -282,7 +282,7 @@ inline constexpr PropRange kGraphemeBreak[] = {{
     header += "\n\n"
     header += emit_bool_table("kIncbExtend", incb_extend,
                               "DerivedCoreProperties.txt: InCB=Extend plus ZWJ (GB9c ExtCccZwj)")
-    header += f"""
+    header += """
 inline constexpr std::size_t kGraphemeBreakCount =
     sizeof(kGraphemeBreak) / sizeof(kGraphemeBreak[0]);
 

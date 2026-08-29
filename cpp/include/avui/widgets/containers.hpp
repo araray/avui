@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <avui/layout/containers.hpp>
@@ -128,6 +129,46 @@ class Grid final : public Widget {
 
   private:
     layout::GridLayout policy_{};
+};
+
+// ---------------------------------------------------------------------------
+// Frame (`frame`, staged Table 5.6 / AVUI-LAY-011): themed box-model border
+// with title/footer decoration and uniform padding around at most one content
+// child. `Frame.title` is a real reactive property so the legacy window-title
+// mapping can use the ordinary batch-property path (file 08 Table 9.10).
+inline constexpr std::size_t kMaxFrameDecorationBytes = 4096;
+inline constexpr std::int64_t kMaxFramePadding = 4096;
+
+class Frame final : public Widget {
+  public:
+    explicit Frame(WidgetConfig config);
+
+    Property<std::string>& title_property() { return title_; }
+    const std::string& title() const { return title_.get(); }
+    void set_title(std::string value) { title_.set(std::move(value)); }
+    Property<std::string>& footer_property() { return footer_; }
+    const std::string& footer() const { return footer_.get(); }
+    void set_footer(std::string value) { footer_.set(std::move(value)); }
+    std::int64_t padding() const { return padding_.get(); }
+    void set_padding(std::int64_t value) { padding_.set(value); }
+
+    Size on_measure(layout::LayoutContext& ctx, Size available) override;
+    void on_arrange(layout::LayoutContext& ctx, Rect content) override;
+    void paint(Painter& painter) const override;
+    std::vector<std::string> style_parts() const override {
+        return {"border", "title", "footer"};
+    }
+
+  protected:
+    void on_paint(Painter& painter) const override;
+    void paint_children(Painter& painter) const override;
+
+  private:
+    void paint_decoration(Painter& painter) const;
+    layout::FrameLayout policy_{};
+    Property<std::string> title_;
+    Property<std::string> footer_;
+    Property<std::int64_t> padding_;
 };
 
 // ---------------------------------------------------------------------------

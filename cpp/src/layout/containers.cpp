@@ -1167,4 +1167,39 @@ void GridLayout::arrange(LayoutContext& ctx, LayoutNode& self, Rect frame) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Frame / panel
+// ---------------------------------------------------------------------------
+
+Size FrameLayout::measure(LayoutContext& ctx, LayoutNode& self,
+                          Size available) {
+    if (self.child_count() > 1) {
+        throw std::invalid_argument(
+            "avui::layout: frame accepts at most one content child");
+    }
+    last_constraint_ = content_available(available, self.box_model());
+    Size content_measured{};
+    if (self.child_count() == 1 &&
+        self.child(0)->visibility() != Visibility::COLLAPSED) {
+        content_measured = self.child(0)->measure(ctx, last_constraint_);
+    }
+    return add_box(content_measured, self.box_model(), available);
+}
+
+void FrameLayout::arrange(LayoutContext& ctx, LayoutNode& self, Rect frame) {
+    if (self.child_count() > 1) {
+        throw std::invalid_argument(
+            "avui::layout: frame accepts at most one content child");
+    }
+    zero_arrange_collapsed(ctx, self);
+    if (self.child_count() == 0 ||
+        self.child(0)->visibility() == Visibility::COLLAPSED) {
+        return;
+    }
+    LayoutNode* child = self.child(0);
+    const Rect content = resolve_box(frame, self.box_model()).content;
+    record_child(ctx, *child, "frame", nullptr, last_constraint_, content);
+    child->arrange(ctx, content);
+}
+
 } // namespace avui::layout

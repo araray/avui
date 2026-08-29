@@ -203,4 +203,16 @@ private:
     std::vector<Size> last_constraints_;
 };
 
+// Frame / panel (Table 5.6, AVUI-LAY-011): exactly one content child fills
+// the content rect derived from the owning widget's box model. An empty frame
+// is permitted while a tree is being assembled; a second child is always a
+// configuration error rather than an implicit stack/overlay.
+struct FrameLayout {
+    Size measure(LayoutContext& ctx, LayoutNode& self, Size available);
+    void arrange(LayoutContext& ctx, LayoutNode& self, Rect frame);
+
+private:
+    Size last_constraint_{};
+};
+
 } // namespace avui::layout

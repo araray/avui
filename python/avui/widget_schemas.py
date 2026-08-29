@@ -373,6 +373,30 @@ def _flex_schema() -> dict[str, Any]:
     )
 
 
+def _frame_schema() -> dict[str, Any]:
+    schema = _widget_schema(
+        "frame",
+        {
+            "title": _bindable(
+                _defaulted({"type": "string", "maxLength": 4096}, "")
+            ),
+            "footer": _bindable(
+                _defaulted({"type": "string", "maxLength": 4096}, "")
+            ),
+            "padding": _bindable(
+                _defaulted(
+                    {"type": "integer", "minimum": 0, "maximum": 4096}, 0
+                )
+            ),
+            "children": {"type": "array", "minItems": 1, "maxItems": 1},
+            "slots": {"type": "object", "maxProperties": 0},
+        },
+        True,
+    )
+    schema["required"].append("children")
+    return schema
+
+
 def _grid_schema() -> dict[str, Any]:
     tracks = {**_length_array(), "maxItems": 4096}
     placement = {
@@ -448,6 +472,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
         ),
         "dialog": _dialog_schema(),
         "flex": _flex_schema(),
+        "frame": _frame_schema(),
         "grid": _grid_schema(),
         "text-input": _widget_schema(
             "text-input",
