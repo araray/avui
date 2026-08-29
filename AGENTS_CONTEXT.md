@@ -185,6 +185,10 @@ JSON command dispatch, correlated asynchronous busy state and warning timer,
 optional queue-mediated modal confirmation, teardown, accessibility,
 inspection, and schema-backed focusable registration now match the C++
 baseline (AVUI-WID-013/014; **M4 ACTIVE**).
+M4k-14 is in progress: the runtime-only, registered-name text-validator and
+clipboard service contracts are now wired through WidgetTree, clearing the
+last shared dependency for the native Python TextInput implementation
+(AVUI-WID-015; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5473,6 +5477,27 @@ M3e-6 implementation decisions:
   validation/accessibility/inspection, schema registration, and lifecycle
   cleanup. Reuse the existing text, focus, router, command, and queue services;
   add only shared seams the control demonstrably requires.
+
+### M4k-14 — AVUI/Python TextInput (IN PROGRESS, 1124 CTest / 439 Python tests green; M4 ACTIVE)
+
+- Added the typed `TextValidatorRegistry`: only namespaced semantic names are
+  accepted, replacement is explicit, lookup is inert, and enumeration is
+  deterministic. Validators remain runtime callbacks and never enter config
+  or serialized state.
+- Added the runtime-checkable `ClipboardService` read/write contract. It is an
+  injected local capability only; no terminal or process API crosses into the
+  widget layer.
+- `WidgetTreeConfig` now appends optional validator-registry and clipboard
+  services after all existing fields, validates them, and exposes them to
+  mounted controls without weakening positional compatibility.
+- Three service tests cover deterministic registration/replacement, valid
+  service exposure, protocol matching, and malformed-service rejection. The
+  full 439-test Python suite, Ruff, strict package mypy, and diff checks pass.
+- Next: implement the complete `TextInput` consumer over these seams, including
+  grapheme-domain edit/selection, semantic commands and input routing,
+  controlled mode, validation telemetry, password non-disclosure, clipboard,
+  horizontal cursor/scroll/rendering, persistence constraints, accessibility,
+  registration, and lifecycle teardown.
 
 ### Backlog (milestone order, from spec staging labels)
 

@@ -8,6 +8,50 @@ from dataclasses import dataclass
 import json
 from typing import Any, Protocol, runtime_checkable
 
+from avui.commands import valid_command_id
+
+
+TextValidator = Callable[[str], str | None]
+
+
+class TextValidatorRegistry:
+    """Closed registered-name validation callbacks for editable text."""
+
+    def __init__(self) -> None:
+        self._validators: dict[str, TextValidator] = {}
+
+    def add(
+        self,
+        name: str,
+        validator: TextValidator,
+        *,
+        overwrite: bool = False,
+    ) -> bool:
+        if type(overwrite) is not bool:
+            raise TypeError("validator overwrite flag must be a boolean")
+        if not valid_command_id(name) or not callable(validator):
+            return False
+        if name in self._validators and not overwrite:
+            return False
+        self._validators[name] = validator
+        return True
+
+    def lookup(self, name: str) -> TextValidator | None:
+        if not isinstance(name, str):
+            raise TypeError("validator name must be a string")
+        return self._validators.get(name)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(sorted(self._validators))
+
+
+@runtime_checkable
+class ClipboardService(Protocol):
+    def write(self, text: str) -> bool: ...
+
+    def read(self) -> str | None: ...
+
 
 @dataclass(frozen=True, slots=True)
 class ConfirmationRequest:

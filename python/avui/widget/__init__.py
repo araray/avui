@@ -39,9 +39,12 @@ from .registry import (
     valid_widget_name,
 )
 from .services import (
+    ClipboardService,
     ConfirmationRequest,
     ConfirmationResolution,
     ModalConfirmationService,
+    TextValidator,
+    TextValidatorRegistry,
 )
 from .tree import WidgetTree, WidgetTreeConfig
 from .widget import (
@@ -54,6 +57,7 @@ from .widget import (
 )
 
 __all__ = [
+    "ClipboardService",
     "ConfirmationRequest",
     "ConfirmationResolution",
     "DEGRADED_MARKER",
@@ -67,6 +71,8 @@ __all__ = [
     "MAX_SLOT_NAME",
     "ModalConfirmationService",
     "STALE_MARKER",
+    "TextValidator",
+    "TextValidatorRegistry",
     "UNAVAILABLE_MARKER",
     "DataWidget",
     "DuplicateIdError",

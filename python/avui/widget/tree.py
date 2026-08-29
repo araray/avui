@@ -28,7 +28,11 @@ from avui.runtime import (
 from avui.tags import Provenance, TagIndex
 
 from .property import InvalidationClass, JsonValue
-from .services import ModalConfirmationService
+from .services import (
+    ClipboardService,
+    ModalConfirmationService,
+    TextValidatorRegistry,
+)
 from .widget import DuplicateIdError, Widget, WidgetError
 
 if TYPE_CHECKING:
@@ -67,6 +71,8 @@ class WidgetTreeConfig:
     router: EventRouter | None = None
     confirmation_service: ModalConfirmationService | None = None
     command_warning_ms: int = 5000
+    text_validator_registry: TextValidatorRegistry | None = None
+    clipboard_service: ClipboardService | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
@@ -101,6 +107,18 @@ class WidgetTreeConfig:
             )
         if type(self.command_warning_ms) is not int or self.command_warning_ms < 0:
             raise ValueError("widget tree command warning must be non-negative ms")
+        if self.text_validator_registry is not None and not isinstance(
+            self.text_validator_registry, TextValidatorRegistry
+        ):
+            raise TypeError(
+                "widget tree text validators must be a TextValidatorRegistry or None"
+            )
+        if self.clipboard_service is not None and not isinstance(
+            self.clipboard_service, ClipboardService
+        ):
+            raise TypeError(
+                "widget tree clipboard service must implement read/write"
+            )
         if (
             self.router is not None
             and self.command_registry is not None
@@ -241,6 +259,14 @@ class WidgetTree:
     @property
     def command_warning_ms(self) -> int:
         return self._config.command_warning_ms
+
+    @property
+    def text_validator_registry(self) -> TextValidatorRegistry | None:
+        return self._config.text_validator_registry
+
+    @property
+    def clipboard_service(self) -> ClipboardService | None:
+        return self._config.clipboard_service
 
     @property
     def address_prefix(self) -> str:
