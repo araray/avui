@@ -462,8 +462,11 @@ M4k-62 adds the production Python POSIX direct-terminal transport plus shared
 layered discovery, bounded active probes, secure per-TERM caching, exact raw-
 mode restoration, duplicate-terminal exclusion, signal-safe SIGWINCH self-
 pipe delivery, poll/asyncio-native wake, and real-PTY end-to-end conformance.
-Only the Python Windows VT/ConPTY/legacy tier selector remains to close
-AVUI-BCK-014 (**M4 ACTIVE**).
+M4k-63 adds the platform-neutral Python Windows Console input translator with
+the native key/function/modifier, UTF-16/AltGr, mouse/focus/resize, repeat,
+and bounded-drop semantics. The native Win32 acquisition/VT adapter,
+ConPTY/legacy tiers, and typed selector remain to close AVUI-BCK-014 (**M4
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7677,6 +7680,36 @@ M3e-6 implementation decisions:
   input translation/resize, hosted ConPTY surface, semantic legacy Console
   fallback, and typed tier selector to close AVUI-BCK-014.
 
+### M4k-63 — AVUI/Python platform-neutral Windows Console input translation (COMPLETE dependency, AVUI-BCK-014 remains ACTIVE; 1127 CTest / 1144 Python tests green; M4 ACTIVE)
+
+- Added the internal, platform-neutral `WindowsInputTranslator` and closed
+  typed facts for Console keys, modifiers, mouse buttons, and mouse record
+  kinds. Native Win32 constants/records can now stop at one backend-scoped
+  adapter while both the preferred VT and legacy tiers reuse the existing
+  `InputNormalizer` byte-stream boundary (AVUI-BCK-004/009/014;
+  AVUI-EVT-004/005).
+- Translation matches the completed C++ Windows tier: Unicode BMP input,
+  surrogate pairs and malformed UTF-16 replacement; Alt versus AltGr;
+  key-up/zero-repeat filtering; named navigation and F1-F24 sequences;
+  modified functional keys; Ctrl+Space; SGR mouse press/release/motion/wheel
+  with window-relative coordinates; mode-gated focus records; and sticky
+  resize notification. Input is capped at 64 KiB, sequences are retained or
+  dropped atomically, reads are bounded, and the saturating dropped-byte
+  counter exposes pressure without unbounded buffering.
+- The native and normative event audit confirmed that terminal focus reports
+  deliberately have no Schema 5.3 public input event: they are dropped at the
+  raw-normalization boundary and never confused with application
+  `FocusManager` events. The end-to-end translator/normalizer test proves
+  Unicode, modified keys, pointer facts, and that focus escape bytes do not
+  leak as text or key input.
+- All 13 translator cases pass under 25 hash seeds; 69 nearby input/direct-VT
+  tests pass. Final gates are green: warning-clean native build; all 1127
+  CTest registrations and 1144 Python tests; repository Ruff; strict mypy
+  over 144 package files; generated-schema, unfinished-code, terminal-
+  boundary, and diff checks. Next: add the native Win32 Console acquisition
+  seam and preferred direct VT transport, then the typed tier selector,
+  semantic legacy backend, and hosted ConPTY surface to close AVUI-BCK-014.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -8004,9 +8037,10 @@ M3e-6 implementation decisions:
   dependency-first; do not infer surfaces owned by missing files.
   Continue direct VT/Windows dependency-first under AVUI-BCK-014: M4k-60 has
   completed the shared raw-input normalizer and M4k-61 the direct transaction
-  engine; M4k-62 completes the native POSIX discovery/transport path. Continue
-  with the Python Windows VT/ConPTY/legacy adapters and typed tier selector. Do
-  not invent missing-file persistence/control formats.
+  engine; M4k-62 completes the native POSIX discovery/transport path; M4k-63
+  completes platform-neutral Windows Console input translation. Continue with
+  the native Python Win32 VT/ConPTY/legacy adapters and typed tier selector.
+  Do not invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.
