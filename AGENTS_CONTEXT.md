@@ -134,6 +134,12 @@ layout nodes and final-pass inspection, the bounded fixed-point/oscillation
 engine, all nine Stack/Dock/Overlay/Scroll/Flex/Grid/Frame/ViewStack/SplitPane
 policies, and frame-pipeline settle/fallback wiring. Python now covers the full
 AVUI-LAY-001…011 contract before widget construction begins (**M4 ACTIVE**).
+M4k-9a adds the native Python typed reactive-property layer: declaration-owned
+conversion/normalization/equality, exact invalidation classes, ordered bounded
+observers with cycle/depth diagnostics and rollback, nested transaction
+batching, declarative/runtime erased assignment, defensive JSON inspection,
+and lifetime-safe coordinator registration (AVUI-STA-003/005/006; **M4
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5018,6 +5024,47 @@ M3e-6 implementation decisions:
   registry—before porting baseline controls. Keep direct Python VT/Windows
   staged behind AVUI-BCK-014.
 
+### M4k-9a — AVUI/Python typed reactive properties (COMPLETE, 1124 CTest / 357 Python tests green; M4 ACTIVE)
+
+- Added all seven invalidation classes plus rich changed/unchanged/rejected
+  assignment status and the complete typed `PropertyDeclaration`: explicit
+  runtime type, initial value, normalization/validation, equality policy,
+  invalidation class, serialization/config eligibility, and optional custom
+  JSON decode/encode. Default erased assignment is strict (`bool` never passes
+  as `int`), numeric widening to float is explicit, normalize results are type-
+  checked, and failed conversion/validation retains the old value
+  (AVUI-STA-003/005).
+- Added `PropertyCoordinator` with identity-safe, lifetime-bound property
+  registration, duplicate rejection, sorted lookup/inspection, configurable-
+  only construction assignment, runtime erased assignment, exact invalidation
+  and diagnostic accounting, and sinks that only mark work—never draw or touch
+  a backend. Hostless properties remain fully validated and observable.
+- Added ordered typed and erased observers with monotonic IDs, snapshot-safe
+  add/remove during delivery, a process-wide single-writer notification stack,
+  the exact depth-16 bound, actionable property-chain cycle/depth diagnostics,
+  and target-local rollback on rejection or observer exception. Defensive
+  copies prevent callers or observers from mutating stored reactive state
+  outside assignment (AVUI-STA-006).
+- Added nested `PropertyTransaction` scopes: values apply immediately, the
+  outermost commit flushes each property once in first-change order, observers
+  see pre-transaction → committed values, set-then-revert is a true no-op, and
+  explicit/destructor/context-manager commit is idempotent. Property close is
+  idempotent, unregisters safely, removes deferred references, and allows a
+  later same-name declaration.
+- Added eight dense tests covering declaration flags and type errors,
+  validation/normalization/equality, invalidation routing, ordered/removable/
+  erased/snapshot observers, committed/nested/net-zero transactions, cycle and
+  depth rejection, typed config/runtime assignment and inspection, custom JSON
+  conversion, defensive mutable-value handling, exception rollback/stack
+  restoration, hostless operation, duplicates, close, and replacement.
+- Verification: 357/357 Python tests with RuntimeWarnings as errors,
+  repository-wide Ruff, strict mypy over all 70 package files, generated-schema
+  drift, and `git diff --check` are clean.
+- Next: complete the remaining native widget foundation over these properties:
+  `Widget` dual interfaces, owned `WidgetTree` lifecycle/reparent/invalidation,
+  presentation state, tag/style/layout/paint/focus integration, inspection and
+  persistence declarations, and the typed registry/factory contract.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5092,9 +5139,11 @@ M3e-6 implementation decisions:
   the fixed cached cascade, capability degradation, and atomic pipeline/backend
   theme invalidation; M4k-8 completes canonical bounded layout units, exact
   track distribution, box/overflow/inspection/oscillation contracts, all nine
-  container policies, and frame-pipeline settle/fallback wiring. The next
-  Python slice is the dependency-first widget/tree/property/registry
-  foundation; direct VT/Windows remains staged.
+  container policies, and frame-pipeline settle/fallback wiring; M4k-9a adds
+  the typed reactive property/coordinator/transaction contract with bounded
+  observers and erased construction assignment. The next Python slice is the
+  remaining widget/tree/presentation/registry foundation; direct VT/Windows
+  remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5151,10 +5200,10 @@ M3e-6 implementation decisions:
   pipeline, runtime queue/scopes/scheduler, Application lifecycle, async
   RuntimeSession, POSIX curses, tag/predicate/index, and semantic style/theme
   resolution are complete, as are native layout, all nine container policies,
-  inspection, oscillation fallback, and pipeline wiring. Continue dependency-
-  first with widget/tree/property/registry contracts, then baseline controls.
-  Keep direct VT/Windows staged behind AVUI-BCK-014 and do not invent missing-
-  file persistence/control formats.
+  inspection, oscillation fallback, pipeline wiring, and typed reactive
+  properties. Continue dependency-first with widget/tree/presentation/registry
+  contracts, then baseline controls. Keep direct VT/Windows staged behind
+  AVUI-BCK-014 and do not invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

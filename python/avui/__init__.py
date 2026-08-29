@@ -6,7 +6,8 @@ backend, POSIX stdlib-curses backend, shared tag/predicate/index core, and
 semantic style/theme engine are implemented. The integer-only layout engine,
 inspection/fallback contracts, and complete Stack/Dock/Overlay/Scroll/Flex/
 Grid/Frame/ViewStack/SplitPane policy set are also native. Remaining staged
-platform and framework surfaces are tracked in ``AGENTS_CONTEXT.md``.
+platform and framework surfaces are tracked in ``AGENTS_CONTEXT.md``; widget
+construction can build on the complete typed reactive-property foundation.
 """
 
 __version__ = "0.0.0"

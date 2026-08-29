@@ -86,11 +86,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   capability-aware color degradation, and atomic pipeline/curses theme
   invalidation, followed by the integer-only layout engine, complete box/
   overflow/inspection/oscillation contracts, all nine core and staged
-  container policies, and frame-pipeline settle/fallback wiring. Byte-identical
-  C++ golden artifact and frame-stream parity, plus shared tag, selector, and
-  style-consumer corpora, remain green. Python direct VT/Windows is staged;
-  several persistence/control surfaces are gated on the undrafted spec files
-  10–16.)*
+  container policies, and frame-pipeline settle/fallback wiring, then the typed
+  reactive-property/coordinator/transaction foundation for native widgets.
+  Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
+  selector, and style-consumer corpora, remain green. Python direct VT/Windows
+  is staged; several persistence/control surfaces are gated on the undrafted
+  spec files 10–16.)*
 - **M5 — Staged-1.0**: selection sets and group operations are complete;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,
