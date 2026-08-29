@@ -59,7 +59,8 @@ The uniform local group-operation engine now snapshots query or selection
 targets in document order, isolates and accounts for every target, and applies
 the total show/hide/collapse and enable/disable rows through normal WidgetTree
 state and focus behavior. It also assigns heterogeneous reactive properties
-against each target's own declaration with atomic rollback and exact results.
+against each target's own declaration with atomic rollback and exact results,
+and focuses the first fully eligible member in stable document order.
 Choice popups,
 Dialog, and notifications reuse the real overlay, focus, event, scheduler, and
 command infrastructure; Dialog also provides the concrete bounded FIFO service

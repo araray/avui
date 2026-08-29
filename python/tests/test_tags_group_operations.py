@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import pytest
 
-from avui.core import Enablement, Visibility
+from avui.core import Availability, Enablement, Visibility
 from avui.focus import FocusManager, ScopeConfig
 from avui.runtime import Application, EventEmitter, RuntimeQueue, VirtualClock
 from avui.tags import (
@@ -39,6 +39,12 @@ def make_widget(
     widget = Widget(WidgetConfig(identifier, type_name="Button", focusable=focusable))
     if production:
         widget.assign_tag("prod", Provenance.CODE)
+    return widget
+
+
+def make_batch_widget(identifier: str, *, focusable: bool = False) -> Widget:
+    widget = make_widget(identifier, focusable=focusable)
+    widget.assign_tag("batch", Provenance.CODE)
     return widget
 
 
@@ -385,6 +391,154 @@ def test_property_set_is_atomic_and_continues_after_target_faults() -> None:
         assert_all_applied(groups.set_property("#bounded", "setting", 3), 1)
         assert bounded.setting.get() == 3
         assert nested_results[0].records[0].code == "tag.group.property_rejected"
+
+
+def test_focus_first_eligible_uses_document_order_and_full_eligibility() -> None:
+    clock = VirtualClock()
+    application = Application("fleet", clock)
+    focus = FocusManager(EventEmitter(application.next_sequence, clock, "fleet"))
+    index = TagIndex()
+    diagnostics: list[str] = []
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            application.queue,
+            tag_index=index,
+            address_prefix="avui://app/fleet/view/main/widget/",
+            focus_manager=focus,
+            diagnostic_sink=diagnostics.append,
+        )
+    )
+    root = make_widget("root")
+    root.add_child(make_batch_widget("outside", focusable=True))
+    scope = root.add_child(make_widget("scope"))
+    existing = scope.add_child(make_widget("existing", focusable=True))
+
+    disabled = scope.add_child(make_batch_widget("disabled", focusable=True))
+    disabled.set_enablement(Enablement.DISABLED)
+    hidden_parent = scope.add_child(make_widget("hidden-parent"))
+    hidden_parent.set_visibility(Visibility.HIDDEN)
+    hidden_parent.add_child(make_batch_widget("hidden", focusable=True))
+    unavailable = scope.add_child(make_batch_widget("unavailable", focusable=True))
+    unavailable.set_availability(Availability.UNAVAILABLE)
+    scope.add_child(make_batch_widget("not-focusable"))
+    first = scope.add_child(make_batch_widget("first-eligible", focusable=True))
+    first.set_tab_index(8)
+    second = scope.add_child(make_batch_widget("second-eligible", focusable=True))
+    second.set_tab_index(1)
+    tree.mount_root(root)
+    focus.push_scope(ScopeConfig("main", scope))
+    assert focus.request_focus(existing, "test-baseline")
+
+    result = GroupOperations(tree).focus_first_eligible("*@batch")
+
+    assert (result.requested, result.applied, result.skipped, result.failed) == (
+        7,
+        1,
+        6,
+        0,
+    )
+    assert result.fully_accounted
+    assert all(
+        record.status is GroupTargetStatus.SKIPPED
+        and record.code == "tag.group.focus_ineligible"
+        for record in result.records[:5]
+    )
+    assert result.records[5].status is GroupTargetStatus.APPLIED
+    assert result.records[6].status is GroupTargetStatus.SKIPPED
+    assert result.records[6].code == "tag.group.focus_not_selected"
+    assert focus.focused is first
+    assert focus.focused is not second
+    assert diagnostics == []
+
+
+def test_focus_first_eligible_no_match_preserves_focus_and_diagnoses() -> None:
+    clock = VirtualClock()
+    application = Application("fleet", clock)
+    focus = FocusManager(EventEmitter(application.next_sequence, clock, "fleet"))
+    index = TagIndex()
+    diagnostics: list[str] = []
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            application.queue,
+            tag_index=index,
+            address_prefix="avui://app/fleet/view/main/widget/",
+            focus_manager=focus,
+            diagnostic_sink=diagnostics.append,
+        )
+    )
+    root = make_widget("root")
+    existing = root.add_child(make_widget("existing", focusable=True))
+    disabled = root.add_child(make_batch_widget("disabled", focusable=True))
+    disabled.set_enablement(Enablement.DISABLED)
+    mounted_root = tree.mount_root(root)
+    focus.push_scope(ScopeConfig("main", mounted_root))
+    assert focus.focused is existing
+
+    with SelectionManager(application, index, widget_address) as selections:
+        result = GroupOperations(tree).focus_first_eligible(
+            selections.freeze("batch", "batch")
+        )
+
+    assert (result.requested, result.applied, result.skipped, result.failed) == (
+        1,
+        0,
+        1,
+        0,
+    )
+    assert result.fully_accounted
+    assert result.records[0].code == "tag.group.focus_ineligible"
+    assert focus.focused is existing
+    assert diagnostics == ["tag.group.no_eligible_focus"]
+
+    empty = GroupOperations(tree).focus_first_eligible("#absent")
+    assert empty.requested == 0 and empty.fully_accounted
+    assert diagnostics == [
+        "tag.group.no_eligible_focus",
+        "tag.group.no_eligible_focus",
+    ]
+
+
+def test_focus_first_eligible_requires_scope_and_honors_veto() -> None:
+    clock = VirtualClock()
+    application = Application("fleet", clock)
+    focus = FocusManager(EventEmitter(application.next_sequence, clock, "fleet"))
+    index = TagIndex()
+    diagnostics: list[str] = []
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            application.queue,
+            tag_index=index,
+            address_prefix="avui://app/fleet/view/main/widget/",
+            focus_manager=focus,
+            diagnostic_sink=diagnostics.append,
+        )
+    )
+    root = make_widget("root")
+    existing = root.add_child(make_widget("existing", focusable=True))
+    root.add_child(make_batch_widget("first", focusable=True))
+    root.add_child(make_batch_widget("second", focusable=True))
+    mounted_root = tree.mount_root(root)
+    groups = GroupOperations(tree)
+
+    with pytest.raises(GroupOperationError, match="tag.group.focus_scope"):
+        groups.focus_first_eligible("batch")
+
+    focus.push_scope(ScopeConfig("main", mounted_root))
+    assert focus.request_focus(existing, "test-baseline")
+    focus.set_delivery(lambda event, _node: event.type != "focus.request")
+
+    result = groups.focus_first_eligible("batch")
+
+    assert (result.requested, result.applied, result.skipped, result.failed) == (
+        2,
+        0,
+        1,
+        1,
+    )
+    assert result.records[0].code == "tag.group.focus_rejected"
+    assert result.records[1].code == "tag.group.focus_not_selected"
+    assert focus.focused is existing
+    assert diagnostics == []
 
 
 @pytest.mark.parametrize(

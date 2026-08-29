@@ -420,6 +420,10 @@ engine: every target uses its own reactive declaration, missing declarations
 skip, typed/normalized/observer failures are atomic and isolated, unchanged
 values remain applied, and runtime assignment does not require declarative
 config eligibility (AVUI-TAG-020; **M4/M5 ACTIVE**).
+M4k-55 ports focus-first-eligible to Python with stable document-order choice,
+the central active-scope eligibility predicate, cancellable focus delivery,
+complete result accounting, focus preservation on failure/no match, and the
+required no-eligible diagnostic (AVUI-TAG-021; **M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7358,8 +7362,41 @@ M3e-6 implementation decisions:
   tag/selection/property/widget/focus tests pass. Final gates are green:
   warning-clean native build; all 1127 CTest registrations and 1047 Python
   tests; owned Ruff; strict mypy over 138 package files; generated-schema
-  drift, unfinished-code, terminal-boundary, and diff checks. Next: port
-  focus-first-eligible for query and selection targets (AVUI-TAG-021).
+  drift, unfinished-code, terminal-boundary, and diff checks. Next: completed
+  as M4k-55 below.
+
+### M4k-55 — AVUI/Python focus-first-eligible group operation (COMPLETE, 1127 CTest / 1050 Python tests green; M4/M5 ACTIVE)
+
+- Added `GroupOperations.focus_first_eligible` for both ephemeral query and
+  named `SelectionSet` targets. Resolution still snapshots all stable IDs,
+  addresses, ranks, and original document order before focus changes; the
+  first eligible member is chosen in that order rather than traversal/
+  `tab_index` order, exactly expressing Table 9.8's group intent
+  (AVUI-TAG-019/021).
+- The operation requires a FocusManager with an active rooted scope, then
+  delegates every candidate to the central `FocusManager.eligible` predicate:
+  mounted, effectively visible through ancestors, enabled, available, inside
+  the active scope, and focusable. Ineligible members skip as
+  `tag.group.focus_ineligible`; after the first eligible member is selected,
+  later live members skip as `tag.group.focus_not_selected`, while the shared
+  engine retains its dangling/address-mismatch accounting.
+- Focus delivery uses the ordinary cancellable `focus.request` path and the
+  stable reason `tag-group-focus-first-eligible`. A veto fails that selected
+  target as `tag.group.focus_rejected`, leaves prior focus intact, and does not
+  fall through to another member. When no eligible member exists—including an
+  empty query—the operation leaves focus unchanged and emits exactly
+  `tag.group.no_eligible_focus` through WidgetTree diagnostics. A veto is not a
+  no-eligible case and emits no such diagnostic (AVUI-FOC-001/002/006).
+- Three conformance tests cover outside-scope, ancestor-hidden, disabled,
+  unavailable, and nonfocusable members; document order overriding opposing
+  tab indices; exact per-target statuses/counts; frozen-selection no-match;
+  empty-query diagnosis; missing-scope preflight; and cancellable focus veto.
+  All 16 group-operation cases pass under 25 hash seeds; 66 nearby tag/
+  selection/widget/focus/router tests pass. Final gates are green:
+  warning-clean native build; all 1127 CTest registrations and 1050 Python
+  tests; owned Ruff; strict mypy over 138 package files; generated-schema
+  drift, unfinished-code, terminal-boundary, and diff checks. Next: port the
+  independently specified apply/remove style-class rows (AVUI-TAG-023).
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7526,7 +7563,8 @@ M3e-6 implementation decisions:
   `avui.selection/v1` inspection onto that codec and the native tag index;
   M4k-53 adds the shared structured group-result engine plus total visibility/
   enablement rows for query and selection targets; M4k-54 adds heterogeneous
-  atomic per-target property assignment over the same engine.
+  atomic per-target property assignment over the same engine; M4k-55 adds
+  central-eligibility focus-first behavior and no-match diagnostics.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7547,8 +7585,8 @@ M3e-6 implementation decisions:
   (AVUI-TAG-019); M5a-8 completes shared selector-consumer parity and the
   implementable legacy-mapping audit (AVUI-TAG-024/025), while AVUI-TAG-026
   remains gated on files 10/13. M4k-52 gives Python full M5a-1 parity and
-  M4k-53 gives it M5a-2 parity; M4k-54 gives it M5a-3 parity. Python
-  focus-first-eligible parity is next.
+  M4k-53 gives it M5a-2 parity; M4k-54 gives it M5a-3 parity; M4k-55 gives it
+  M5a-4 parity. Python apply/remove style-class parity is next.
   M5b-1 completes
   Checkbox/RadioGroup/Toggle and
   their declarative catalog/profile integration (AVUI-WID-023); M5b-2
@@ -7662,7 +7700,8 @@ M3e-6 implementation decisions:
   reason inspection over it. The uniform group engine now adds stable snapshots,
   complete per-target accounting/failure isolation, and focus-safe total state
   operations plus heterogeneous atomic property assignment against each
-  target's own declaration. Audit the remaining locally specified Python gaps
+  target's own declaration and document-ordered focus-first-eligible through
+  the central FocusManager. Audit the remaining locally specified Python gaps
   dependency-first; do not infer surfaces owned by missing files.
   Keep direct
   VT/Windows staged behind

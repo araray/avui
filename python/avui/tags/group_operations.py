@@ -2,8 +2,8 @@
 
 Each invocation snapshots stable widget IDs and addresses in document order,
 then validates, mutates, and accounts for every target independently. The
-state rows and heterogeneous property-assignment row of Table 9.8 share the
-same resolution and result engine (AVUI-TAG-019/020).
+state, heterogeneous property-assignment, and focus-first rows of Table 9.8
+share the same resolution and result engine (AVUI-TAG-019…021).
 """
 
 from __future__ import annotations
@@ -344,6 +344,52 @@ class GroupOperations:
             )
 
         return self._apply_checked(targets, assign)
+
+    def focus_first_eligible(self, target: GroupTarget) -> GroupResult:
+        targets = self._resolve(target)
+        manager = self._tree.focus_manager
+        active_scope = None if manager is None else manager.active_scope
+        if manager is None or active_scope is None or active_scope.root is None:
+            raise GroupOperationError(
+                "tag.group.focus_scope: an active focus scope is required"
+            )
+
+        attempted = False
+        eligible_found = False
+
+        def focus(widget: Widget, _target: _Target) -> _TargetOutcome:
+            nonlocal attempted, eligible_found
+            if attempted:
+                return _TargetOutcome(
+                    GroupTargetStatus.SKIPPED,
+                    "tag.group.focus_not_selected",
+                    "an earlier eligible target was selected",
+                )
+            if not manager.eligible(widget):
+                return _TargetOutcome(
+                    GroupTargetStatus.SKIPPED,
+                    "tag.group.focus_ineligible",
+                    "target is not focus eligible",
+                )
+
+            eligible_found = True
+            attempted = True
+            if not manager.request_focus(widget, "tag-group-focus-first-eligible"):
+                return _TargetOutcome(
+                    GroupTargetStatus.FAILED,
+                    "tag.group.focus_rejected",
+                    "the first eligible target rejected focus",
+                )
+            return _TargetOutcome(
+                GroupTargetStatus.APPLIED,
+                "tag.group.applied",
+                "focused the first eligible target",
+            )
+
+        result = self._apply_checked(targets, focus)
+        if not eligible_found:
+            self._tree.diagnose("tag.group.no_eligible_focus")
+        return result
 
 
 __all__ = [
