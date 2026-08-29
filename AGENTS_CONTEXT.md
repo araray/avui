@@ -338,6 +338,11 @@ queue-saturation recovery, paint, and accessibility are implemented and
 focused-tested. Separate staged registry/config/binding and real-pipeline
 integration remain in the immediate M4k-42b follow-up (AVUI-WID-024/036;
 **M4/M5 ACTIVE**).
+M4k-42b completes that staged integration with a separate atomic three-name
+factory/registration group, generated-schema metadata, live property-binding
+proof, and a real headless pipeline overlay golden. The twelve-name baseline
+registry remains unchanged; full repository gates are the only remaining
+milestone-close step (AVUI-WID-024/036; **M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6847,6 +6852,25 @@ M3e-6 implementation decisions:
   baseline, verify schema-backed configuration and live property binding, add
   real headless-pipeline coverage, then run all repository gates.
 
+### M4k-42b — AVUI/Python choice-surface staged integration (IMPLEMENTED, 14 focused Python tests green; final gates pending; M4/M5 ACTIVE)
+
+- Added `CHOICE_SURFACE_WIDGET_NAMES`, schema-backed registrations, and atomic
+  `register_choice_surface_widgets()` for `command-palette`, `menu`, and
+  `select`. All factories construct owned keyed-list models and focusable,
+  non-container widgets. Conflicts preflight before mutation, and the existing
+  twelve-name `BASELINE_WIDGET_NAMES` set is byte-for-byte unchanged.
+- `placeholder` and filter-capable `filter` are ordinary config-eligible typed
+  properties and pass through the live `WidgetBindingRegistry` adapter path.
+  Each registration publishes the already-generated exact widget config
+  schema, including the declared model-reference metadata and Menu structure.
+- A factory-created Select now mounts, lays out, opens a real owner-bound popup,
+  composes exact overlay cells, closes, commits removal, unmounts, and disposes
+  through the production `FramePipeline` with the headless backend. Package
+  documentation and public exports include the completed staged set.
+- The focused file now has fourteen green cases and passes Ruff plus strict
+  mypy. The implementation is complete; next run randomized focused coverage
+  and every repository gate, then record final counts and close M4k-42.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6985,8 +7009,9 @@ M3e-6 implementation decisions:
   atomic structural mutation and exact stable-key semantics; M4k-41b completes
   native `TreeView`, lazy branch isolation, staged registration, configuration,
   bindings, and headless-pipeline parity; M4k-42a adds the shared native choice-
-  surface runtime core, with staged registration/config/binding/pipeline work
-  retained for M4k-42b. Direct VT/Windows remains staged.
+  surface runtime core, and M4k-42b completes its separate staged registry,
+  schema/config/binding, and real headless-pipeline integration. Direct
+  VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -7090,10 +7115,10 @@ M3e-6 implementation decisions:
   Native `TreeModel` and `TreeView` are complete with staged factories,
   configuration, binding, interaction, lazy loading, accessibility,
   persistence metadata, and headless-pipeline coverage. Native `Select`,
-  `Menu`, and `CommandPalette` now have their complete shared runtime core;
-  finish their separate staged factories, configuration/binding proof, and
-  headless-pipeline integration next, then continue the remaining published
-  Python staged-widget gaps dependency-first.
+  `Menu`, and `CommandPalette` are complete with shared runtime behavior,
+  separate staged factories, schema-backed configuration, binding proof, and
+  headless-pipeline integration. Run their final repository gates next, then
+  continue the remaining published Python staged-widget gaps dependency-first.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

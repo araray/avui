@@ -12,6 +12,7 @@ from avui.widget import (
 from avui.widget_schemas import builtin_widget_config_schemas
 
 from .button import Button
+from .choice_surfaces import CommandPalette, Menu, Select
 from .containers import Dock, Overlay, ScrollView, Stack
 from .form_controls import Checkbox, RadioGroup, Toggle
 from .label import Label
@@ -46,6 +47,12 @@ FORM_CONTROL_WIDGET_NAMES = (
 
 TREE_WIDGET_NAMES = ("tree-view",)
 
+CHOICE_SURFACE_WIDGET_NAMES = (
+    "command-palette",
+    "menu",
+    "select",
+)
+
 
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
     definitions = (
@@ -76,6 +83,15 @@ def form_control_widget_registrations() -> tuple[WidgetRegistration, ...]:
 
 def tree_widget_registrations() -> tuple[WidgetRegistration, ...]:
     definitions = (("tree-view", "TreeView", TreeView, False, True),)
+    return _registrations(definitions)
+
+
+def choice_surface_widget_registrations() -> tuple[WidgetRegistration, ...]:
+    definitions = (
+        ("command-palette", "CommandPalette", CommandPalette, False, True),
+        ("menu", "Menu", Menu, False, True),
+        ("select", "Select", Select, False, True),
+    )
     return _registrations(definitions)
 
 
@@ -160,13 +176,28 @@ def register_tree_widgets(
     )
 
 
+def register_choice_surface_widgets(
+    registry: WidgetRegistry | None = None,
+) -> RegistrationResult:
+    target = registry if registry is not None else default_widget_registry()
+    return _register_atomically(
+        target,
+        CHOICE_SURFACE_WIDGET_NAMES,
+        choice_surface_widget_registrations(),
+        "choice-surface",
+    )
+
+
 __all__ = [
     "BASELINE_WIDGET_NAMES",
+    "CHOICE_SURFACE_WIDGET_NAMES",
     "FORM_CONTROL_WIDGET_NAMES",
     "TREE_WIDGET_NAMES",
     "baseline_widget_registrations",
+    "choice_surface_widget_registrations",
     "form_control_widget_registrations",
     "register_baseline_widgets",
+    "register_choice_surface_widgets",
     "register_form_control_widgets",
     "register_tree_widgets",
     "tree_widget_registrations",

@@ -110,7 +110,11 @@ def _ascii_fold(value: str) -> str:
 
 
 def _key_token(key: StableKey) -> tuple[str, StableKey]:
-    return (type(key).__name__, key)
+    if type(key) is bool:
+        return ("boolean", key)
+    if type(key) in {int, float}:
+        return ("number", key)
+    return ("string", key)
 
 
 def _key_text(key: StableKey) -> str:
@@ -503,11 +507,11 @@ class ChoiceSurface(DataWidget):
             raise ValueError(f"{where} must be an object")
         field = self._model.declared_key
         key = record.get(field)
-        if not isinstance(key, (bool, int, float, str)):
+        if type(key) not in {bool, int, float, str}:
             raise ValueError(f"{where} lacks usable key field {field!r}")
         if isinstance(key, float) and not (-float("inf") < key < float("inf")):
             raise ValueError(f"{where} lacks usable key field {field!r}")
-        stable_key = deepcopy(key)
+        stable_key = cast(StableKey, deepcopy(key))
         label_value = record.get("label", _key_text(stable_key))
         if not isinstance(label_value, str):
             raise ValueError(f"{where} label must be a string")
@@ -565,7 +569,7 @@ class ChoiceSurface(DataWidget):
                 )
             parent = definition.get("parent")
             children = definition.get("items")
-            if not isinstance(parent, (bool, int, float, str)) or not isinstance(
+            if type(parent) not in {bool, int, float, str} or not isinstance(
                 children, list
             ):
                 raise ValueError(
@@ -577,7 +581,7 @@ class ChoiceSurface(DataWidget):
                 raise ValueError(
                     f"submenu {index} must contain only scalar parent and array items"
                 )
-            parent_key = parent
+            parent_key = cast(StableKey, parent)
             parent_token = _key_token(parent_key)
             if parent_token in definitions:
                 raise ValueError(
@@ -1625,7 +1629,7 @@ class Menu(ChoiceSurface):
         normalized: list[StableKey] = []
         unique: set[tuple[str, StableKey]] = set()
         for key in keys:
-            if not isinstance(key, (bool, int, float, str)):
+            if type(key) not in {bool, int, float, str}:
                 self._structure_error = (
                     "separator keys must be unique scalar values"
                 )

@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import pytest
+
+from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.commands import (
     CommandContext,
     CommandRegistry,
@@ -13,10 +16,15 @@ from avui.commands import (
     HandlerTier,
 )
 from avui.core import Point, Rect, Size, Visibility
-from avui.data import KeyedListModel
+from avui.data import (
+    KeyedListModel,
+    WidgetBindingRegistry,
+    make_property_adapter,
+)
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig, TrapState
-from avui.render import Canvas, Painter
+from avui.layout import LayoutEngine, LayoutEngineConfig
+from avui.render import Canvas, FramePipeline, Painter
 from avui.runtime import (
     Event,
     EventEmitter,
@@ -29,12 +37,23 @@ from avui.runtime import (
     lane_capacity,
 )
 from avui.widget import (
+    PropertyAssignStatus,
     PresentationState,
     WidgetConfig,
+    WidgetRegistry,
     WidgetTree,
     WidgetTreeConfig,
 )
-from avui.widgets import CommandPalette, Menu, Select
+from avui.widgets import (
+    BASELINE_WIDGET_NAMES,
+    CHOICE_SURFACE_WIDGET_NAMES,
+    CommandPalette,
+    Menu,
+    Select,
+    choice_surface_widget_registrations,
+    register_baseline_widgets,
+    register_choice_surface_widgets,
+)
 
 
 def item(identifier: object, label: str, command: str = "") -> dict[str, object]:
@@ -448,6 +467,8 @@ def test_submenu_validation_is_atomic_bounded_and_type_exact() -> None:
     assert menu.separators == (True, 1)
     assert not menu.set_separators([True, True])
     assert menu.separators == (True, 1)
+    assert not menu.set_separators([1, 1.0])
+    assert menu.separators == (True, 1)
 
 
 def test_model_changes_preserve_stable_cursor_and_filter_is_bounded() -> None:
@@ -479,3 +500,139 @@ def test_empty_projection_and_empty_model_are_distinct_accessible_states() -> No
 
     model.clear()
     assert select.presentation_state.value == PresentationState.EMPTY.value
+
+
+def test_staged_factories_schemas_conflicts_and_baseline_are_independent() -> None:
+    assert CHOICE_SURFACE_WIDGET_NAMES == ("command-palette", "menu", "select")
+    registrations = choice_surface_widget_registrations()
+    assert tuple(item.name for item in registrations) == CHOICE_SURFACE_WIDGET_NAMES
+    assert all(
+        item.focusable
+        and not item.child_container
+        and item.origin == "core"
+        and item.state_version == 1
+        and item.config_schema_document is not None
+        and "items" in item.config_schema_document["properties"]
+        for item in registrations
+    )
+
+    registry = WidgetRegistry()
+    assert register_choice_surface_widgets(registry).ok
+    assert isinstance(
+        registry.create("command-palette", WidgetConfig("created-palette")),
+        CommandPalette,
+    )
+    assert isinstance(registry.create("menu", WidgetConfig("created-menu")), Menu)
+    created = registry.create("select", WidgetConfig("created-select"))
+    assert isinstance(created, Select) and created.owns_model
+    refused = register_choice_surface_widgets(registry)
+    assert not refused.ok and registry.names == CHOICE_SURFACE_WIDGET_NAMES
+
+    baseline = WidgetRegistry()
+    assert register_baseline_widgets(baseline).ok
+    assert baseline.names == BASELINE_WIDGET_NAMES
+    assert not set(CHOICE_SURFACE_WIDGET_NAMES).intersection(baseline.names)
+
+
+@pytest.mark.parametrize(
+    ("surface", "property_name", "assigned"),
+    [
+        (Select(WidgetConfig("bound-select")), "filter", "query"),
+        (Menu(WidgetConfig("bound-menu")), "placeholder", "Actions"),
+        (
+            CommandPalette(WidgetConfig("bound-palette")),
+            "filter",
+            "command",
+        ),
+    ],
+)
+def test_choice_properties_use_live_widget_binding_adapters(
+    surface: Select | Menu | CommandPalette,
+    property_name: str,
+    assigned: str,
+) -> None:
+    property = surface.properties.find(property_name)
+    assert property is not None and property.config_eligible
+    adapter = make_property_adapter(property)
+    widgets = WidgetBindingRegistry()
+    widgets.register_widget(surface.identifier, surface)
+    widgets.expose(surface.identifier, property_name, adapter)
+    resolved = widgets.property(surface.identifier, property_name)
+    assert resolved is not None and resolved.type == "string"
+    assert resolved.assign(assigned) is PropertyAssignStatus.CHANGED
+    assert resolved.current() == assigned
+
+
+def test_choice_factory_opens_real_overlay_in_headless_pipeline() -> None:
+    registry = WidgetRegistry()
+    assert register_choice_surface_widgets(registry).ok
+    created = registry.create("select", WidgetConfig("pipeline-select"))
+    assert isinstance(created, Select)
+    created.model.replace_all([item("alpha", "Alpha"), item("beta", "Beta")])
+    created.set_placeholder("Pick")
+
+    size = Size(20, 6)
+    backend = HeadlessBackend(HeadlessConfig(size))
+    backend.initialize()
+    clock = VirtualClock()
+    pipeline = FramePipeline(backend, clock)
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    sequence = 0
+
+    def next_sequence() -> int:
+        nonlocal sequence
+        sequence += 1
+        return sequence
+
+    emitter = EventEmitter(next_sequence, clock, "choice-pipeline")
+    commands = CommandRegistry(emitter)
+    focus = FocusManager(emitter)
+    router = EventRouter(emitter, commands)
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            pipeline=pipeline,
+            layout_engine=LayoutEngine(LayoutEngineConfig(min_size=None)),
+            scheduler=scheduler,
+            command_registry=commands,
+            focus_manager=focus,
+            router=router,
+        )
+    )
+    tree.mount_root(created)
+    queue.drain()
+    first = pipeline.render_frame()
+    assert first is not None and first.commit_succeeded
+    focus.push_scope(ScopeConfig("main", created))
+    assert focus.request_focus(created, "test") or focus.focused is created
+
+    assert created.open_popup()
+    queue.drain()
+    clock.advance(50)
+    composed = pipeline.render_frame()
+    assert composed is not None and composed.commit_succeeded
+    rows = tuple(
+        "".join(
+            backend.committed_canvas.cell(Point(x, y)).grapheme
+            for x in range(size.width)
+        )
+        for y in range(size.height)
+    )
+    assert rows == (
+        "/ Pick              ",
+        "> Alpha             ",
+        "  Beta              ",
+        "                    ",
+        "                    ",
+        "                    ",
+    )
+    assert pipeline.overlay_count == 1
+    assert created.dismiss_popup()
+    queue.drain()
+    clock.advance(50)
+    closed = pipeline.render_frame()
+    assert closed is not None and closed.commit_succeeded
+    assert pipeline.overlay_count == 0
+    assert tree.unmount(created.identifier) is created
+    assert tree.dispose(created)
