@@ -1,5 +1,7 @@
 """Deterministic rendering primitives for AVUI/Python."""
 
+from avui.layout.fallback import TOO_SMALL_MESSAGE
+
 from .canvas import Canvas, PaintError, Painter, PainterMode
 from .cell import Cell, JsonScalar, JsonValue
 from .damage import DamageSet
@@ -25,7 +27,6 @@ from .display_list import (
     style_to_json,
 )
 from .pipeline import (
-    TOO_SMALL_MESSAGE,
     FrameMetrics,
     FramePipeline,
     OverlayOptions,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,7 +14,16 @@ from avui.backend import (
     HeadlessConfig,
     OutputCapabilities,
 )
-from avui.core import Point, Rect, Size
+from avui.core import Point, Rect, Size, Visibility
+from avui.layout import (
+    Axis,
+    LayoutContext,
+    LayoutEngine,
+    LayoutEngineConfig,
+    LayoutNode,
+    Length,
+    StackLayout,
+)
 from avui.render import (
     Attr,
     Canvas,
@@ -77,6 +87,127 @@ class OutOfBoundsNode(Paintable):
         painter.put(Point(-1, 0), "x", 1)
 
 
+class LayoutText(LayoutNode):
+    def __init__(self, identifier: str, text: str) -> None:
+        self._identifier = identifier
+        self.text = text
+        self._measured = Size()
+        self._arranged = Rect()
+
+    @property
+    def identifier(self) -> str:
+        return self._identifier
+
+    @property
+    def visibility(self) -> Visibility:
+        return Visibility.VISIBLE
+
+    def measure(self, context: LayoutContext, available: Size) -> Size:
+        del context
+        self._measured = Size(
+            min(len(self.text), available.width), min(1, available.height)
+        )
+        return self._measured
+
+    def arrange(self, context: LayoutContext, frame: Rect) -> None:
+        del context
+        self._arranged = frame
+
+    @property
+    def measured_size(self) -> Size:
+        return self._measured
+
+    @property
+    def arranged_rect(self) -> Rect:
+        return self._arranged
+
+    @property
+    def children(self) -> Sequence[LayoutNode]:
+        return ()
+
+
+class LayoutStackNode(LayoutNode):
+    def __init__(
+        self,
+        identifier: str,
+        children: Sequence[LayoutText],
+        policy: StackLayout | None = None,
+    ) -> None:
+        self._identifier = identifier
+        self._children = tuple(children)
+        self._policy = policy or StackLayout()
+        self._measured = Size()
+        self._arranged = Rect()
+
+    @property
+    def identifier(self) -> str:
+        return self._identifier
+
+    @property
+    def visibility(self) -> Visibility:
+        return Visibility.VISIBLE
+
+    def measure(self, context: LayoutContext, available: Size) -> Size:
+        self._measured = self._policy.measure(context, self, available)
+        return self._measured
+
+    def arrange(self, context: LayoutContext, frame: Rect) -> None:
+        self._arranged = frame
+        self._policy.arrange(context, self, frame)
+
+    @property
+    def measured_size(self) -> Size:
+        return self._measured
+
+    @property
+    def arranged_rect(self) -> Rect:
+        return self._arranged
+
+    @property
+    def children(self) -> Sequence[LayoutNode]:
+        return self._children
+
+
+class LayoutTreePaintable(Paintable):
+    def __init__(self, root: LayoutStackNode, leaves: Sequence[LayoutText]) -> None:
+        self.root = root
+        self.leaves = tuple(leaves)
+        self.legacy_measure_calls = 0
+        self.legacy_arrange_calls = 0
+
+    def measure(self, available: Size) -> Size:
+        self.legacy_measure_calls += 1
+        return available
+
+    def arrange(self, final_rect: Rect) -> None:
+        del final_rect
+        self.legacy_arrange_calls += 1
+
+    def paint(self, painter: Painter) -> None:
+        for leaf in self.leaves:
+            painter.write_text(leaf.arranged_rect.origin, leaf.text)
+
+    def layout_node(self) -> LayoutNode:
+        return self.root
+
+
+class FeedbackLayoutText(LayoutText):
+    def __init__(self) -> None:
+        super().__init__("feedback", "x")
+        self.oscillate = False
+
+    def measure(self, context: LayoutContext, available: Size) -> Size:
+        if not self.oscillate:
+            self._measured = Size(7, 1)
+        else:
+            width = self.arranged_rect.size.width
+            self._measured = Size(
+                available.width - 1 if width == available.width else available.width,
+                1,
+            )
+        return self._measured
+
+
 def fixture(
     size: Size = Size(20, 5),
     config: PipelineConfig | None = None,
@@ -122,6 +253,67 @@ def test_invalidation_runs_measure_arrange_paint_and_one_commit() -> None:
     assert backend.commits_attempted == backend.commits_succeeded == 1
     assert pipeline.frames_committed == 1
     assert pipeline.render_frame() is None
+
+
+def test_layout_engine_wiring_replaces_legacy_root_path() -> None:
+    _clock, backend, pipeline = fixture(size=Size(20, 6))
+    top = LayoutText("top", "hello")
+    bottom = LayoutText("bottom", "world")
+    root = LayoutStackNode("root", (top, bottom))
+    paintable = LayoutTreePaintable(root, (top, bottom))
+    engine = LayoutEngine(LayoutEngineConfig(min_size=None))
+
+    with pytest.raises(ValueError):
+        pipeline.set_layout_root(root, None)
+    pipeline.set_layout_root(root, engine)
+    pipeline.mount("root", paintable)
+    extra = TextNode("extra", Point(10, 0))
+    pipeline.mount("extra", extra)
+
+    metrics = pipeline.render_frame()
+    assert metrics is not None and metrics.commit_succeeded
+    assert metrics.layout_passes == 2
+    assert not metrics.layout_oscillated
+    assert paintable.legacy_measure_calls == paintable.legacy_arrange_calls == 0
+    assert extra.log == ["measure", "arrange", "paint"]
+    assert top.arranged_rect == Rect.from_xywh(0, 0, 20, 1)
+    assert bottom.arranged_rect == Rect.from_xywh(0, 1, 20, 1)
+    assert [record.node_id for record in pipeline.layout_recorder.records] == [
+        "root",
+        "top",
+        "bottom",
+    ]
+    assert backend.committed_canvas.cell(Point(0, 0)).grapheme == "h"
+    assert backend.committed_canvas.cell(Point(0, 1)).grapheme == "w"
+
+    assert pipeline.unmount("root")
+    assert pipeline.layout_recorder.records == ()
+
+
+def test_layout_oscillation_presents_last_stable_geometry() -> None:
+    clock, _backend, pipeline = fixture(size=Size(20, 5))
+    feedback = FeedbackLayoutText()
+    root = LayoutStackNode(
+        "root",
+        (feedback,),
+        StackLayout(axis=Axis.HORIZONTAL, tracks=[Length.auto()]),
+    )
+    paintable = LayoutTreePaintable(root, (feedback,))
+    engine = LayoutEngine(LayoutEngineConfig(min_size=None))
+    pipeline.set_layout_root(root, engine)
+    pipeline.mount("root", paintable)
+
+    stable = pipeline.render_frame()
+    assert stable is not None and not stable.layout_oscillated
+    assert feedback.arranged_rect == Rect.from_xywh(0, 0, 7, 5)
+
+    feedback.oscillate = True
+    clock.advance(34)
+    pipeline.invalidate_all()
+    fallback = pipeline.render_frame()
+    assert fallback is not None and fallback.layout_oscillated
+    assert fallback.layout_passes == 4
+    assert feedback.arranged_rect == Rect.from_xywh(0, 0, 7, 5)
 
 
 def test_damage_accumulates_and_fps_deadline_is_exact() -> None:

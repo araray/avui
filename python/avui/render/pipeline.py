@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from avui.core import Point, Rect, Size
+from avui.layout.fallback import (
+    TOO_SMALL_MESSAGE,
+    below_min_size,
+    centered_message_rect,
+)
+from avui.layout.inspect import LayoutRecorder
+from avui.layout.node import InvalidationCause, LayoutContext, LayoutNode
 
 from .canvas import Canvas, Painter, PainterMode
 from .damage import DamageSet
@@ -17,10 +24,9 @@ from .style import Attr, Style
 
 if TYPE_CHECKING:
     from avui.backend.base import Backend
+    from avui.layout.engine import LayoutEngine
     from avui.runtime.clock import Clock
     from avui.style.engine import StyleEngine
-
-TOO_SMALL_MESSAGE = "terminal too small"
 
 
 class Paintable(ABC):
@@ -34,6 +40,11 @@ class Paintable(ABC):
 
     @abstractmethod
     def paint(self, painter: Painter) -> None: ...
+
+    def layout_node(self) -> LayoutNode | None:
+        """Return this paintable's layout dual, when it owns one."""
+
+        return None
 
     def cursor_request(self) -> Cursor | None:
         return None
@@ -162,16 +173,16 @@ def _composite_overlay(destination: Canvas, overlay: Canvas) -> None:
                 destination.set_cell(point, cell)
 
 
-def _centered_message_rect(viewport: Size, message_width: int) -> Rect:
-    if viewport.width < 1 or viewport.height < 1 or message_width < 1:
-        return Rect()
-    width = min(message_width, viewport.width)
-    return Rect.from_xywh(
-        (viewport.width - width) // 2,
-        (viewport.height - 1) // 2,
-        width,
-        1,
-    )
+def _apply_fallback_geometry(
+    node: LayoutNode,
+    context: LayoutContext,
+    geometry: Mapping[str, Rect],
+) -> None:
+    frame = geometry.get(node.identifier)
+    if frame is not None:
+        node.arrange(context, frame)
+    for child in node.children:
+        _apply_fallback_geometry(child, context, geometry)
 
 
 class FramePipeline:
@@ -201,6 +212,10 @@ class FramePipeline:
         self._frame_observer: Callable[[DisplayList], None] | None = None
         self._style_engine: StyleEngine | None = None
         self._backend_theme_epoch = -1
+        self._layout_root: LayoutNode | None = None
+        self._layout_engine: LayoutEngine | None = None
+        self._layout_recorder = LayoutRecorder()
+        self._layout_ran_once = False
 
     def _next_local_sequence(self) -> int:
         self._local_sequence += 1
@@ -230,6 +245,29 @@ class FramePipeline:
         self._backend_theme_epoch = -1
         if engine is not None:
             engine.invalidate_tree()
+        self._pending_damage.promote_full()
+
+    def set_layout_root(
+        self,
+        root: LayoutNode | None,
+        engine: LayoutEngine | None,
+    ) -> None:
+        """Attach the one base tree driven by the bounded settle engine."""
+
+        from avui.layout.engine import LayoutEngine
+
+        if (root is None) != (engine is None):
+            raise ValueError("layout root and engine must be attached together")
+        if root is not None and not isinstance(root, LayoutNode):
+            raise TypeError("layout root must be a LayoutNode or None")
+        if engine is not None and not isinstance(engine, LayoutEngine):
+            raise TypeError("layout engine must be a LayoutEngine or None")
+        if root is self._layout_root and engine is self._layout_engine:
+            return
+        self._layout_root = root
+        self._layout_engine = engine
+        self._layout_ran_once = False
+        self._layout_recorder.clear()
         self._pending_damage.promote_full()
 
     def mount(self, identifier: str, node: Paintable) -> None:
@@ -271,6 +309,11 @@ class FramePipeline:
         for entry in self._nodes:
             if entry.identifier != identifier:
                 continue
+            if entry.node.layout_node() is self._layout_root:
+                self._layout_root = None
+                self._layout_engine = None
+                self._layout_ran_once = False
+                self._layout_recorder.clear()
             self._pending_unmounts.append(
                 _PendingUnmount(
                     identifier,
@@ -282,6 +325,11 @@ class FramePipeline:
             return True
         for index, entry in enumerate(self._pending_mounts):
             if entry.identifier == identifier:
+                if entry.node.layout_node() is self._layout_root:
+                    self._layout_root = None
+                    self._layout_engine = None
+                    self._layout_ran_once = False
+                    self._layout_recorder.clear()
                 del self._pending_mounts[index]
                 return True
         return False
@@ -341,6 +389,12 @@ class FramePipeline:
     @property
     def viewport(self) -> Size:
         return self._viewport
+
+    @property
+    def layout_recorder(self) -> LayoutRecorder:
+        """Final settle-pass derivations from the most recent ordinary frame."""
+
+        return self._layout_recorder
 
     def render_frame(self) -> FrameMetrics | None:
         structural = bool(self._pending_mounts or self._pending_unmounts)
@@ -418,9 +472,8 @@ class FramePipeline:
         frame_damage = self._take_damage()
         timings.invalidation_ms = self._clock.now_ms - started
 
-        too_small = self._config.min_size is not None and (
-            self._viewport.width < self._config.min_size.width
-            or self._viewport.height < self._config.min_size.height
+        too_small = self._config.min_size is not None and below_min_size(
+            self._viewport, self._config.min_size
         )
 
         # Stage 2: resolve taggable nodes through the optional style engine.
@@ -435,20 +488,65 @@ class FramePipeline:
                     self._style_engine.resolve(entry.node)
         timings.style_ms = self._clock.now_ms - style_started
 
-        # Stages 3 and 4: standalone Paintables use the C++ legacy full-
-        # viewport measure/arrange path.
+        # Stages 3 and 4: one attached layout tree runs through the bounded
+        # settle engine. Standalone Paintables retain the legacy full-viewport
+        # path, including additional roots mounted alongside the layout tree.
+        layout_passes = 0
+        layout_oscillated = False
+        layout_too_small = False
         measure_started = self._clock.now_ms
-        if not too_small:
+        if (
+            not too_small
+            and self._layout_root is not None
+            and self._layout_engine is not None
+        ):
+            self._layout_recorder.clear()
+            cause = (
+                InvalidationCause.INITIAL
+                if not self._layout_ran_once
+                else InvalidationCause.RESIZE
+                if size_changed
+                else InvalidationCause.MOUNT
+                if structural
+                else InvalidationCause.CONTENT_CHANGE
+            )
+            layout_context = LayoutContext(
+                epoch=self._epoch,
+                cause=cause,
+                recorder=self._layout_recorder,
+            )
+            result = self._layout_engine.run(
+                layout_context, self._layout_root, self._viewport
+            )
+            self._layout_ran_once = True
+            layout_passes = result.passes
+            layout_oscillated = result.oscillated
+            layout_too_small = result.too_small
+            if result.oscillated:
+                layout_context.recorder = None
+                _apply_fallback_geometry(
+                    self._layout_root, layout_context, result.geometry
+                )
+            for entry in self._nodes:
+                if entry.node.layout_node() is self._layout_root:
+                    continue
+                entry.node.measure(self._viewport)
+                entry.node.arrange(Rect(Point(), self._viewport))
+        else:
+            self._layout_recorder.clear()
+        if not too_small and self._layout_engine is None:
             for entry in self._nodes:
                 entry.node.measure(self._viewport)
         timings.measure_ms = self._clock.now_ms - measure_started
 
         arrange_started = self._clock.now_ms
-        if not too_small:
+        if not too_small and self._layout_engine is None:
             viewport_rect = Rect(Point(), self._viewport)
             for entry in self._nodes:
                 entry.node.arrange(viewport_rect)
         timings.arrange_ms = self._clock.now_ms - arrange_started
+        if layout_too_small:
+            too_small = True
 
         # Stage 5: bounded painting into base and private overlay canvases.
         paint_started = self._clock.now_ms
@@ -462,7 +560,7 @@ class FramePipeline:
         )
         if too_small:
             painter = Painter(next_canvas, next_canvas.bounds, mode)
-            where = _centered_message_rect(self._viewport, len(TOO_SMALL_MESSAGE))
+            where = centered_message_rect(self._viewport, len(TOO_SMALL_MESSAGE))
             if not where.empty:
                 painter.write_text(where.origin, TOO_SMALL_MESSAGE[: where.size.width])
         else:
@@ -550,6 +648,8 @@ class FramePipeline:
             diff_moves=transaction.move_count,
             commit_succeeded=committed,
             too_small=too_small,
+            layout_passes=layout_passes,
+            layout_oscillated=layout_oscillated,
         )
         self._last_metrics = metrics
         return metrics

@@ -3,8 +3,10 @@
 The declarative pipeline, pinned Unicode text engine, backend-neutral rendering
 data plane, ten-stage frame pipeline, bounded asyncio-native runtime, headless
 backend, POSIX stdlib-curses backend, shared tag/predicate/index core, and
-semantic style/theme engine are implemented. Remaining staged platform and
-framework surfaces are tracked in ``AGENTS_CONTEXT.md``.
+semantic style/theme engine are implemented. The integer-only layout engine,
+inspection/fallback contracts, and complete Stack/Dock/Overlay/Scroll/Flex/
+Grid/Frame/ViewStack/SplitPane policy set are also native. Remaining staged
+platform and framework surfaces are tracked in ``AGENTS_CONTEXT.md``.
 """
 
 __version__ = "0.0.0"

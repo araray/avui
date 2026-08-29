@@ -128,6 +128,12 @@ fixed cascade, CIE76 color degradation, identity-safe resolution caching, and
 atomic theme-epoch invalidation through pipeline stage 2 and curses pair-cache
 reset. Python now consumes the shared selector-consumer corpus as well
 (AVUI-STY-001…007; **M4 ACTIVE**).
+M4k-8 completes the native Python integer-only layout layer: canonical bounded
+units, box/collapse and overflow decisions, exact deterministic distribution,
+layout nodes and final-pass inspection, the bounded fixed-point/oscillation
+engine, all nine Stack/Dock/Overlay/Scroll/Flex/Grid/Frame/ViewStack/SplitPane
+policies, and frame-pipeline settle/fallback wiring. Python now covers the full
+AVUI-LAY-001…011 contract before widget construction begins (**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -4961,6 +4967,57 @@ M3e-6 implementation decisions:
   starting widget contracts. Keep direct Python VT/Windows staged behind
   AVUI-BCK-014.
 
+### M4k-8 — AVUI/Python complete layout engine and container set (COMPLETE, 1124 CTest / 349 Python tests green; M4 ACTIVE)
+
+- Added the five orthogonal core state enums needed by native widgets and
+  layout participation, including the exact visible/hidden/collapsed
+  distinction. Added immutable, bounded `cells`/`percent`/`fr`/`*`/`auto`/
+  `fill`/`minmax` lengths with canonical spelling, strict parsing, JSON
+  round-trip, absolute/bound resolution, and closed range diagnostics
+  (AVUI-STA-001, AVUI-LAY-001).
+- Added sum-exact integer track distribution in fixed → percent → auto →
+  fractional/fill order, declaration-stable weighted residue, monotone growth,
+  minimum/cap enforcement, deterministic shrink, explicit trailing slack, and
+  over-constraint reporting. Added edge/box resolution, border-only/dot
+  collapse presentation, once-per-epoch collapse tracking, the six overflow
+  policies, reduced-motion marquee behavior, and the shared centered
+  application too-small fallback (AVUI-LAY-003/004/006…008).
+- Added the abstract `LayoutNode`/`LayoutContext` contract, complete derivation
+  records and canonical inspection JSON, root and nested constraint → measure
+  → arrangement chains, overflow/source/cause metadata, duplicate-ID
+  rejection, and the reusable bounded fixed-point `LayoutEngine`. Settlement
+  retains stable geometry; non-settlement emits deterministic per-pass
+  participant diagnostics and presents the previous stable snapshot or first
+  pass without unbounded iteration (AVUI-LAY-005/009/010).
+- Added production policies for all settled containers: vertical/horizontal
+  Stack, declaration-ordered Dock, clipped absolute Overlay, one-child Scroll,
+  weighted grow/shrink/aligned Flex, explicit/implicit/spanning Grid, one-child
+  box-model Frame, active-only ViewStack, and weighted minimum-constrained
+  SplitPane with persisted exact-cell divider resizing. Collapsed children,
+  box insets, measurement/arrangement agreement, inspection records, bounds,
+  and degenerate shapes are handled by every policy (AVUI-LAY-002/011).
+- Connected an optional layout root/engine pair to Python frame-pipeline stages
+  3–4. The pipeline owns final-settle inspection, chooses accurate initial/
+  resize/mount/content invalidation causes, applies fallback geometry before
+  paint on oscillation, preserves legacy measurement for independent mounted
+  roots, clears stale inspection on fallback frames, detaches safely on root
+  unmount, and shares the canonical too-small presentation. Layout pass and
+  oscillation results are published in immutable frame metrics.
+- Added 28 tests: unit/parser/distribution truth tables and randomized
+  properties; box/collapse/fallback/overflow decisions; reference geometry for
+  every policy; span, child-count, bound, and resize failures; deterministic
+  nested inspection; convergence, diagnostic, one-pass, last-stable, and
+  too-small engine behavior; and end-to-end pipeline settlement/fallback.
+- Final verification: warning-clean native build, all 1124 CTest registrations,
+  and 349/349 Python tests with RuntimeWarnings as errors. Repository-wide
+  Ruff, strict mypy over all 68 package files, generated-schema drift,
+  terminal-API boundary, and `git diff --check` are clean.
+- Next: implement the dependency-first native Python widget foundation from the
+  settled C++ M3a contract—owned tree/lifecycle, reactive properties,
+  invalidation, tag/style/layout/paint integration, focus hooks, and the typed
+  registry—before porting baseline controls. Keep direct Python VT/Windows
+  staged behind AVUI-BCK-014.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5033,9 +5090,11 @@ M3e-6 implementation decisions:
   and incremental query-planned tag index; M4k-7 completes semantic tokens,
   shared-core style selectors, canonical themes/glyphs/non-color guarantees,
   the fixed cached cascade, capability degradation, and atomic pipeline/backend
-  theme invalidation. The next Python slice is the dependency-first native
-  layout/container foundation, followed by widgets; direct VT/Windows remains
-  staged.
+  theme invalidation; M4k-8 completes canonical bounded layout units, exact
+  track distribution, box/overflow/inspection/oscillation contracts, all nine
+  container policies, and frame-pipeline settle/fallback wiring. The next
+  Python slice is the dependency-first widget/tree/property/registry
+  foundation; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5091,10 +5150,11 @@ M3e-6 implementation decisions:
 - Python core porting is active under M4k. Unicode text, Painter, frame
   pipeline, runtime queue/scopes/scheduler, Application lifecycle, async
   RuntimeSession, POSIX curses, tag/predicate/index, and semantic style/theme
-  resolution are complete. Continue dependency-first with native layout and
-  mandatory container policies, then widgets. Keep direct VT/Windows staged
-  behind AVUI-BCK-014 and do not invent missing-file persistence/control
-  formats.
+  resolution are complete, as are native layout, all nine container policies,
+  inspection, oscillation fallback, and pipeline wiring. Continue dependency-
+  first with widget/tree/property/registry contracts, then baseline controls.
+  Keep direct VT/Windows staged behind AVUI-BCK-014 and do not invent missing-
+  file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.
