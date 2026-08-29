@@ -179,6 +179,12 @@ keymap/default/unhandled resolution, emergency keys, command and keyboard/
 pointer activation convergence, pointer capture/hover, modal outside presses,
 privacy-aware journaling, exception/depth containment, and concrete WidgetTree
 service/lifecycle wiring are complete (AVUI-EVT-006…012; **M4 ACTIVE**).
+M4k-13 adds the native Python Button over that shared stack. Its seven typed
+properties, mnemonic/themed rendering, `widget.activate` convergence, exact
+JSON command dispatch, correlated asynchronous busy state and warning timer,
+optional queue-mediated modal confirmation, teardown, accessibility,
+inspection, and schema-backed focusable registration now match the C++
+baseline (AVUI-WID-013/014; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5419,6 +5425,55 @@ M3e-6 implementation decisions:
   cleanup, accessibility/inspection, schema-backed registration, and exact
   keyboard/pointer convergence tests.
 
+### M4k-13 — AVUI/Python Button and modal-confirmation contract (COMPLETE, 1124 CTest / 436 Python tests green; M4 ACTIVE)
+
+- Added the native `Button` with the complete seven-property surface: text,
+  normalized semantic command/alias, exact-JSON object arguments, closed
+  default/primary/danger variant, confirmation prompt, declarative disabled,
+  and runtime-only busy state. Variant tags and orthogonal pressed/busy
+  interactions project through the common Widget style/focus machinery.
+- Mnemonic parsing treats the first unescaped `&` as structural, preserves
+  `&&`, renders a themed underline only while its grapheme remains visible,
+  and shares the unmarked label with accessibility. Measurement and painting
+  reproduce the C++ bracket/state-glyph/ellipsis contract, including themed
+  unavailable, busy, and disabled fallbacks (AVUI-WID-013).
+- All keyboard, pointer, and programmatic activation converges through the
+  widget-local `widget.activate` semantic command. The Button dispatches its
+  bound command with copied typed JSON arguments and shared target/view/scope/
+  trace context, emits `widget.activated` only for accepted dispatches, and
+  prevents repeat or outside-release double activation through EventRouter.
+- Correlated pending commands own runtime busy/disabled state until an exact
+  completed/failed/cancelled lifecycle record arrives. A widget-scoped
+  Scheduler timer emits one diagnostic after the configurable warning
+  threshold and is cancelled on completion or teardown.
+- Added the runtime-only `ModalConfirmationService` protocol and immutable,
+  defensively copied `ConfirmationRequest`. Confirmation resolution is posted
+  back through the input lane, rejection/cancellation has no command side
+  effect, malformed service results fail closed, and unmount cancels pending
+  ownership before detaching service, command-observer, and router-handler
+  references (AVUI-WID-014).
+- `WidgetTreeConfig` now carries the optional confirmation service and bounded
+  command-warning interval after all older fields, preserving positional
+  compatibility. Button is exported publicly and registered as the seventh
+  real baseline Python widget with its existing closed schema and focusable
+  metadata.
+- Six focused tests cover exact mnemonic/accessibility painting, the complete
+  property/JSON/registry contract, keyboard/pointer/programmatic convergence,
+  async busy/warning/completion, accept/reject/missing-service/unmount
+  confirmation paths, and defensive confirmation data ownership.
+- Final verification is warning-clean: native build, all 1124 CTest
+  registrations, and 436/436 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict mypy over all 94 Python package files,
+  generated-schema drift, the Python terminal-API boundary scan, and
+  `git diff --check` are clean.
+- Next: port native Python `TextInput` dependency-first from the complete C++
+  baseline: bounded single-line editing and selection, grapheme/cell cursor
+  motion, default key actions and semantic edit commands, focused cursor
+  contribution, password privacy/redaction, clipboard injection boundary,
+  validation/accessibility/inspection, schema registration, and lifecycle
+  cleanup. Reuse the existing text, focus, router, command, and queue services;
+  add only shared seams the control demonstrably requires.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5506,8 +5561,10 @@ M3e-6 implementation decisions:
   shared EventEmitter, canonical key/chord identity, all-layer Keymap, and
   semantic CommandRegistry; M4k-12b completes the central FocusManager. The
   M4k-12c two-phase EventRouter and concrete WidgetTree service/lifecycle
-  wiring complete the shared interaction substrate. The next Python slice is
-  Button; direct VT/Windows remains staged.
+  wiring complete the shared interaction substrate; M4k-13 adds the complete
+  native Button, correlated async/confirmation lifecycle, and seventh baseline
+  registration. The next Python slice is TextInput; direct VT/Windows remains
+  staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5569,11 +5626,11 @@ M3e-6 implementation decisions:
   presentation states, typed registry, native Label, and the core
   Stack/Dock/Overlay/ScrollView widget wrappers, the registered-name transform
   service and built-ins, native ProgressBar, canonical key identity, layered
-  Keymap, semantic CommandRegistry, and the central FocusManager. Continue
-  dependency-first with the two-phase EventRouter and concrete WidgetTree
-  service/lifecycle wiring are also complete. Build Button on those contracts
-  next. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not invent
-  missing-file persistence/control formats.
+  Keymap, semantic CommandRegistry, central FocusManager, two-phase EventRouter,
+  concrete WidgetTree interaction wiring, and native Button are complete.
+  Continue dependency-first with TextInput and its bounded editing/cursor/
+  privacy seams. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not
+  invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

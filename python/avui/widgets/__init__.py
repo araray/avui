@@ -5,6 +5,7 @@ from .builtins import (
     baseline_widget_registrations,
     register_baseline_widgets,
 )
+from .button import Button, ButtonVariant
 from .containers import Dock, Overlay, ScrollView, Stack
 from .label import Label, LabelAlign, MarqueeMode
 from .progress_bar import ProgressBar, ProgressClampPolicy, ProgressOrientation
@@ -12,6 +13,8 @@ from .text import ELLIPSIS, cell_window, ellipsize, first_line, truncate_graphem
 
 __all__ = [
     "BASELINE_WIDGET_NAMES",
+    "Button",
+    "ButtonVariant",
     "ELLIPSIS",
     "Dock",
     "Label",

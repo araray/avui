@@ -10,11 +10,13 @@ from avui.widget import (
 )
 from avui.widget_schemas import builtin_widget_config_schemas
 
+from .button import Button
 from .containers import Dock, Overlay, ScrollView, Stack
 from .label import Label
 from .progress_bar import ProgressBar
 
 BASELINE_WIDGET_NAMES = (
+    "button",
     "dock",
     "label",
     "overlay",
@@ -27,12 +29,13 @@ BASELINE_WIDGET_NAMES = (
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
     schemas = builtin_widget_config_schemas()
     definitions = (
-        ("dock", "Dock", Dock, True),
-        ("label", "Label", Label, False),
-        ("overlay", "Overlay", Overlay, True),
-        ("progress-bar", "ProgressBar", ProgressBar, False),
-        ("scroll-view", "Scroll-view", ScrollView, True),
-        ("stack", "Stack", Stack, True),
+        ("button", "Button", Button, False, True),
+        ("dock", "Dock", Dock, True, False),
+        ("label", "Label", Label, False, False),
+        ("overlay", "Overlay", Overlay, True, False),
+        ("progress-bar", "ProgressBar", ProgressBar, False, False),
+        ("scroll-view", "Scroll-view", ScrollView, True, False),
+        ("stack", "Stack", Stack, True, False),
     )
     return tuple(
         WidgetRegistration(
@@ -43,9 +46,10 @@ def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
             state_version=1,
             origin="core",
             child_container=child_container,
+            focusable=focusable,
             configured_factory=widget_type,
         )
-        for name, type_name, widget_type, child_container in definitions
+        for name, type_name, widget_type, child_container, focusable in definitions
     )
 
 

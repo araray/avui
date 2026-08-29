@@ -338,8 +338,10 @@ def test_baseline_registry_metadata_factories_and_atomic_preflight() -> None:
     assert tuple(item.name for item in registrations) == BASELINE_WIDGET_NAMES
     assert all(item.origin == "core" and item.state_version == 1 for item in registrations)
     assert all(item.config_schema_document is not None for item in registrations)
-    assert registrations[1].focusable is False
-    assert registrations[0].child_container is True
+    by_name = {item.name: item for item in registrations}
+    assert by_name["button"].focusable is True
+    assert by_name["label"].focusable is False
+    assert by_name["dock"].child_container is True
 
     registry = WidgetRegistry()
     result = register_baseline_widgets(registry)
@@ -354,7 +356,7 @@ def test_baseline_registry_metadata_factories_and_atomic_preflight() -> None:
     assert len(registry) == len(BASELINE_WIDGET_NAMES)
 
     occupied = WidgetRegistry()
-    existing = registrations[1]
+    existing = by_name["label"]
     assert occupied.add(existing).ok
     refused = register_baseline_widgets(occupied)
     assert not refused.ok

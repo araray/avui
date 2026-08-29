@@ -38,6 +38,11 @@ from .registry import (
     registered_type_spelling,
     valid_widget_name,
 )
+from .services import (
+    ConfirmationRequest,
+    ConfirmationResolution,
+    ModalConfirmationService,
+)
 from .tree import WidgetTree, WidgetTreeConfig
 from .widget import (
     DuplicateIdError,
@@ -49,6 +54,8 @@ from .widget import (
 )
 
 __all__ = [
+    "ConfirmationRequest",
+    "ConfirmationResolution",
     "DEGRADED_MARKER",
     "DENIED_MARKER",
     "EMPTY_PLACEHOLDER",
@@ -58,6 +65,7 @@ __all__ = [
     "MAX_OBSERVER_CHAIN_DEPTH",
     "MAX_REGISTRATION_TEXT",
     "MAX_SLOT_NAME",
+    "ModalConfirmationService",
     "STALE_MARKER",
     "UNAVAILABLE_MARKER",
     "DataWidget",

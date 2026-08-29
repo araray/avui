@@ -28,6 +28,7 @@ from avui.runtime import (
 from avui.tags import Provenance, TagIndex
 
 from .property import InvalidationClass, JsonValue
+from .services import ModalConfirmationService
 from .widget import DuplicateIdError, Widget, WidgetError
 
 if TYPE_CHECKING:
@@ -64,6 +65,8 @@ class WidgetTreeConfig:
     command_registry: CommandRegistry | None = None
     focus_manager: FocusManager | None = None
     router: EventRouter | None = None
+    confirmation_service: ModalConfirmationService | None = None
+    command_warning_ms: int = 5000
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
@@ -90,6 +93,14 @@ class WidgetTreeConfig:
             )
         if self.router is not None and not isinstance(self.router, EventRouter):
             raise TypeError("widget tree router must be an EventRouter or None")
+        if self.confirmation_service is not None and not isinstance(
+            self.confirmation_service, ModalConfirmationService
+        ):
+            raise TypeError(
+                "widget tree confirmation service must implement request/cancel"
+            )
+        if type(self.command_warning_ms) is not int or self.command_warning_ms < 0:
+            raise ValueError("widget tree command warning must be non-negative ms")
         if (
             self.router is not None
             and self.command_registry is not None
@@ -222,6 +233,14 @@ class WidgetTree:
     @property
     def router(self) -> EventRouter | None:
         return self._config.router
+
+    @property
+    def confirmation_service(self) -> ModalConfirmationService | None:
+        return self._config.confirmation_service
+
+    @property
+    def command_warning_ms(self) -> int:
+        return self._config.command_warning_ms
 
     @property
     def address_prefix(self) -> str:
