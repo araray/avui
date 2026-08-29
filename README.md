@@ -143,9 +143,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   exact-value redaction all run off the writer context. The typed command layer
   now adds bounded point-of-use secret resolution, exact-one-element parameter
   insertion, explicit-shell quoting diagnostics, pre-parser redaction, total
-  parser/result projection, and its own bounded worker. Command-provider
-  lifecycle/rebinding and the remaining core provider types are the next
-  dependency-complete data slice.
+  parser/result projection, and its own bounded worker. The real pull
+  CommandProvider now adds manager-owned async lifecycle, monotonic scheduling/
+  retries, all bounded overlap policies and counters, exact rebind cancellation
+  and immediate rerun, plus generation-safe lane-2 completion delivery.
+  Command-stream and the remaining core provider types are the next dependency-
+  complete data slice.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

@@ -34,7 +34,9 @@ data parsers are native and total, with shared-corpus parity, deterministic
 step-bounded regex matching, and an incremental hostile-byte sanitization
 pipeline. Managed POSIX execution, point-of-use secret resolution, safe
 parameter substitution, pre-parser redaction, and the bounded command runner
-are native as well.
+are native as well. The managed pull CommandProvider now completes lifecycle,
+monotonic scheduling/retry, bounded overlap, rebind cancellation, and manager
+delivery over that command path.
 """
 
 __version__ = "0.0.0"

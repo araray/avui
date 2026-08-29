@@ -260,6 +260,11 @@ templates, exact-one-element parameter insertion, explicit-shell quoting,
 sandbox wrapping, pre-parser redaction, total `PollResult` projection, and a
 bounded worker owning the whole lookup→execution→parse path (AVUI-CFG-019/020,
 AVUI-DAT-012/015/016/020/021/040; **M4 ACTIVE**).
+M4k-27 completes the native pull `CommandProvider`: inert construction,
+manager-owned lifecycle, monotonic scheduling/retry/probes, every bounded
+overlap policy and counter, exact rebind cancellation/immediate rerun, lane-2
+completion delivery, generation-safe stop/restart, and real process/parser/
+secret/sandbox/log integration (AVUI-DAT-016/017/019/020; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6167,6 +6172,47 @@ M3e-6 implementation decisions:
   batching/backpressure next, then register them only after their full runtime
   behavior is present.
 
+### M4k-27 — AVUI/Python managed pull CommandProvider (COMPLETE, 1127 CTest / 703 Python tests green; M4 ACTIVE)
+
+- Added the real asynchronous pull `CommandProvider` over `CommandSpec` and
+  `CommandExecutor`. Construction is inert and validates its injected seams,
+  sandbox-hook declaration, and required parallel cap; explicit shell use is
+  surfaced through a warning sink. Starting through `ProviderManager` owns all
+  process work, while the shared default executor remains bounded and blocking
+  execution never runs on the single writer.
+- Implemented Table 7.9 behavior through the existing provider scheduler and
+  virtual monotonic clock: run-on-start/initial delay, interval-from-start or
+  completion, jitter, fixed/exponential retry, slow probes, manual refresh,
+  and inherited freshness projection. Executor admission failure is a typed,
+  delivered provider failure rather than an unbounded queue or lost run.
+- Implemented every Table 7.10 policy with exact immutable counters: default
+  `skip`, one-deep `queue` with collapse counting, explicitly capped
+  `parallel`, and `kill` through the command cancellation/grace path. Active
+  run accounting remains exact across coalesced completions. Provider
+  parameter rebinding now cancels every in-flight run and immediately starts
+  the resolved replacement, completing AVUI-DAT-016 without allowing a
+  superseded result to publish.
+- Worker completions enter lane 2 under one provider coalescing key; the writer
+  drains every completed future so coalescing cannot orphan bookkeeping.
+  Lifecycle generations discard late results across stop/restart, cancellation
+  is failure-neutral, queued work stays bounded, and stderr logging, parser,
+  point-of-use secrets, output redaction, and sandbox wrapping all use the
+  already proven command path.
+- Nine focused tests cover inert validation/warnings, a real child process and
+  parser through `ProviderManager`, parameter faults without execution,
+  initial delay and executor rejection, rebind cancellation, all four overlap
+  policies/counters, virtual-time retry/manual refresh, and stop/restart late-
+  result isolation. Cancellation timing cases passed 50 consecutive stress
+  runs. Final gates are green: warning-clean build; all 1127 CTest
+  registrations and 703 Python tests; repository Ruff; strict mypy over 117
+  package files; generated-schema drift.
+- Next: implement `CommandStreamProvider` as the long-lived push/append path
+  with incremental parsing, 512-record-or-50-ms batching, bounded buffers, and
+  end-to-end backpressure. Keep `command`/`command-stream` out of the native
+  provider registry until each registered factory constructs its complete
+  runtime behavior; then finish file/system/channel/combined and live binding
+  integration.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6278,9 +6324,11 @@ M3e-6 implementation decisions:
   POSIX process-tree execution, bounded worker ownership, typed failures,
   sandbox hooks, and exact streaming redaction; M4k-26 adds bounded point-of-
   use secrets plus non-recursive command parameter resolution, sandbox/parse/
-  result integration, and whole-operation worker ownership. Command-provider
-  lifecycle/rebinding, the remaining provider matrix, and live binding
-  integration are next; direct VT/Windows remains staged.
+  result integration, and whole-operation worker ownership; M4k-27 adds the
+  real managed pull CommandProvider with complete scheduling, overlap,
+  rebinding, lifecycle-isolation, and manager delivery. Command-stream, the
+  remaining provider matrix, and live binding integration are next; direct
+  VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.

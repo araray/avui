@@ -569,6 +569,12 @@ def run_command(
             duration_ms=raw_result.duration_ms,
             error=f"output exceeded max_output ({execution.max_output} bytes)",
         )
+    if token.requested and raw_result.outcome is not ExecOutcome.CANCELLED:
+        raw_result = ExecResult(
+            ExecOutcome.CANCELLED,
+            duration_ms=raw_result.duration_ms,
+            error="execution cancelled",
+        )
 
     try:
         stream_redactor = ExplicitValueStreamRedactor(

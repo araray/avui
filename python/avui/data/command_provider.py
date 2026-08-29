@@ -1,0 +1,448 @@
+"""Lifecycle-managed pull command provider (AVUI-DAT-016..020)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from concurrent.futures import CancelledError
+from dataclasses import dataclass, replace
+import threading
+from types import MappingProxyType
+
+from avui.runtime import Lane, Message
+from avui.secrets import SecretProvider, SecretResolutionLimits
+
+from .command import (
+    CommandExecFn,
+    CommandExecutor,
+    CommandRunResult,
+    CommandSpec,
+    CommandTask,
+)
+from .execution import (
+    ExecOutcome,
+    ProcessCancellation,
+    SandboxHookRegistry,
+    StderrLogSink,
+)
+from .provider import (
+    CoalesceMode,
+    OverlapPolicy,
+    PollResult,
+    Provider,
+    ProviderConfig,
+    ProviderError,
+    ProviderMode,
+    ProviderRefreshResult,
+    ProviderState,
+)
+
+
+ShellWarningSink = Callable[[str], None]
+
+
+@dataclass(frozen=True, slots=True)
+class OverlapCounters:
+    skipped: int = 0
+    queued: int = 0
+    collapsed: int = 0
+    killed_overlap: int = 0
+    rebinding_cancels: int = 0
+    parallel_active: int = 0
+    executor_rejected: int = 0
+
+    def __post_init__(self) -> None:
+        for name in (
+            "skipped",
+            "queued",
+            "collapsed",
+            "killed_overlap",
+            "rebinding_cancels",
+            "parallel_active",
+            "executor_rejected",
+        ):
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"command overlap {name} must be non-negative")
+
+    def to_json(self) -> dict[str, int]:
+        return {
+            "skipped": self.skipped,
+            "queued": self.queued,
+            "collapsed": self.collapsed,
+            "killed_overlap": self.killed_overlap,
+            "rebinding_cancels": self.rebinding_cancels,
+            "parallel_active": self.parallel_active,
+            "executor_rejected": self.executor_rejected,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class _RunState:
+    task: CommandTask
+    generation: int
+
+
+_DEFAULT_EXECUTOR_LOCK = threading.Lock()
+_DEFAULT_EXECUTOR: CommandExecutor | None = None
+
+
+def default_command_executor() -> CommandExecutor:
+    global _DEFAULT_EXECUTOR
+    with _DEFAULT_EXECUTOR_LOCK:
+        if _DEFAULT_EXECUTOR is None:
+            _DEFAULT_EXECUTOR = CommandExecutor()
+        return _DEFAULT_EXECUTOR
+
+
+class CommandProvider(Provider):
+    """Asynchronous scheduled command snapshots with exact overlap semantics."""
+
+    def __init__(
+        self,
+        config: ProviderConfig,
+        spec: CommandSpec,
+        *,
+        executor: CommandExecutor | None = None,
+        execute: CommandExecFn | None = None,
+        sandbox_hooks: SandboxHookRegistry | None = None,
+        shell_warning: ShellWarningSink | None = None,
+        secret_provider: SecretProvider | None = None,
+        secret_limits: SecretResolutionLimits = SecretResolutionLimits(),
+        stderr_log: StderrLogSink | None = None,
+    ) -> None:
+        if not isinstance(spec, CommandSpec):
+            raise TypeError("command provider requires a CommandSpec")
+        if executor is not None and not isinstance(executor, CommandExecutor):
+            raise TypeError("command provider executor has the wrong type")
+        if execute is not None and not callable(execute):
+            raise TypeError("command provider execution seam must be callable")
+        if sandbox_hooks is not None and not isinstance(
+            sandbox_hooks, SandboxHookRegistry
+        ):
+            raise TypeError("command provider sandbox registry has the wrong type")
+        if shell_warning is not None and not callable(shell_warning):
+            raise TypeError("command provider shell warning sink must be callable")
+        if secret_provider is not None and not isinstance(
+            secret_provider, SecretProvider
+        ):
+            raise TypeError("command provider secret service has the wrong type")
+        if not isinstance(secret_limits, SecretResolutionLimits):
+            raise TypeError("command provider secret limits have the wrong type")
+        if stderr_log is not None and not callable(stderr_log):
+            raise TypeError("command provider stderr log sink must be callable")
+        if spec.sandbox_hook and (
+            sandbox_hooks is None or not sandbox_hooks.has(spec.sandbox_hook)
+        ):
+            raise ProviderError(
+                ProviderState.CREATED,
+                f"configure unregistered sandbox hook {spec.sandbox_hook!r}",
+                config.id,
+            )
+        if config.overlap is OverlapPolicy.PARALLEL and spec.max_parallel is None:
+            raise ProviderError(
+                ProviderState.CREATED,
+                "configure parallel overlap without max_parallel",
+                config.id,
+            )
+        super().__init__(
+            replace(
+                config,
+                mode=ProviderMode.PULL,
+                coalesce=CoalesceMode.LATEST_VALUE,
+                default_merge="replace",
+            )
+        )
+        self._spec = spec
+        self._executor = executor or default_command_executor()
+        self._execute = execute
+        self._sandbox_hooks = sandbox_hooks
+        self._secret_provider = secret_provider
+        self._secret_limits = secret_limits
+        self._stderr_log = stderr_log
+        self._params: dict[str, str] = {}
+        self._overlap = OverlapCounters()
+        self._runs: dict[int, _RunState] = {}
+        self._next_run_id = 1
+        self._queued_run = False
+        self._generation = 0
+        self._completion_key = f"command-complete:{config.id}"
+        if spec.shell and shell_warning is not None:
+            shell_warning(config.id)
+
+    @property
+    def command_spec(self) -> CommandSpec:
+        return self._spec
+
+    @property
+    def params(self) -> Mapping[str, str]:
+        return MappingProxyType(dict(self._params))
+
+    @property
+    def overlap_counters(self) -> OverlapCounters:
+        return self._overlap
+
+    def supports_manual_refresh(self) -> bool:
+        return True
+
+    def self_scheduled(self) -> bool:
+        return True
+
+    def set_param(self, name: str, value: str) -> None:
+        if not isinstance(name, str) or not name or "\x00" in name:
+            raise ValueError("command parameter name must be non-empty NUL-free text")
+        if not isinstance(value, str) or "\x00" in value:
+            raise TypeError("command parameter value must be NUL-free text")
+        self._params[name] = value
+        if self._context is None:
+            return
+        current = self._current_runs()
+        if current:
+            self._bump("rebinding_cancels")
+            for run in current:
+                run.task.cancel()
+        self._queued_run = False
+        self._schedule_due(0, rebind=True)
+
+    def on_start(self) -> None:
+        self._generation += 1
+        self._queued_run = False
+        self._update_active_gauge()
+        delay = 0 if self.config.run_on_start else self.config.initial_delay_ms
+        self._schedule_due(delay)
+
+    def on_stop(self) -> None:
+        for run in self._current_runs():
+            run.task.cancel()
+        self._queued_run = False
+        self._generation += 1
+        self._update_active_gauge()
+
+    def request_refresh(self) -> ProviderRefreshResult:
+        if self.state not in {
+            ProviderState.READY,
+            ProviderState.STALE,
+            ProviderState.DEGRADED,
+            ProviderState.FAILED,
+        }:
+            return ProviderRefreshResult.failed(
+                f"provider {self.id!r} cannot refresh from state {self.state.value}"
+            )
+        self._cancel_poll_timer()
+        return self._run_due()
+
+    def _schedule_due(self, delay_ms: int, *, rebind: bool = False) -> None:
+        self._cancel_poll_timer()
+        generation = self._generation
+
+        def due() -> None:
+            self._poll_timer = 0
+            if generation != self._generation:
+                return
+            if rebind:
+                self._run_rebind()
+            else:
+                self._run_due()
+
+        self._poll_timer = self.provider_scheduler.call_later(
+            delay_ms, due, self.provider_scope
+        )
+
+    def _cancel_poll_timer(self) -> None:
+        if self._poll_timer and self._context is not None:
+            self.provider_scheduler.cancel(self._poll_timer)
+            self._poll_timer = 0
+
+    def _run_rebind(self) -> None:
+        if self.state is ProviderState.FAILED:
+            self.note_probe_entered()
+        if self.state not in {
+            ProviderState.READY,
+            ProviderState.STALE,
+            ProviderState.DEGRADED,
+        }:
+            return
+        self._increment_counter("polls")
+        self._start_run()
+
+    def _run_due(self) -> ProviderRefreshResult:
+        if self.state is ProviderState.FAILED:
+            self.note_probe_entered()
+        if self.state not in {
+            ProviderState.READY,
+            ProviderState.STALE,
+            ProviderState.DEGRADED,
+        }:
+            return ProviderRefreshResult.failed(
+                f"provider {self.id!r} is not in a refreshable state"
+            )
+        self._increment_counter("polls")
+        self._arm_periodic_from_start()
+        active = self._current_runs()
+        if active:
+            policy = self.config.overlap
+            if policy is OverlapPolicy.SKIP:
+                self._bump("skipped")
+                return ProviderRefreshResult.skipped(
+                    f"provider {self.id!r} refresh skipped by overlap policy"
+                )
+            if policy is OverlapPolicy.QUEUE:
+                if self._queued_run:
+                    self._bump("collapsed")
+                else:
+                    self._queued_run = True
+                    self._bump("queued")
+                return ProviderRefreshResult.accepted(
+                    f"provider {self.id!r} refresh queued by overlap policy"
+                )
+            if policy is OverlapPolicy.PARALLEL:
+                assert self._spec.max_parallel is not None
+                if len(active) >= self._spec.max_parallel:
+                    self._bump("skipped")
+                    return ProviderRefreshResult.skipped(
+                        f"provider {self.id!r} refresh skipped at parallel cap"
+                    )
+            elif policy is OverlapPolicy.KILL:
+                for run in active:
+                    run.task.cancel()
+                    self._bump("killed_overlap")
+        if self._start_run():
+            return ProviderRefreshResult.accepted(
+                f"provider {self.id!r} refresh accepted"
+            )
+        return ProviderRefreshResult.failed(
+            f"provider {self.id!r} refresh rejected by the bounded executor"
+        )
+
+    def _start_run(self) -> bool:
+        token = ProcessCancellation()
+        task = self._executor.submit(
+            self._spec,
+            dict(self._params),
+            timeout_ms=self.config.timeout_ms,
+            cancellation=token,
+            secret_provider=self._secret_provider,
+            secret_limits=self._secret_limits,
+            sandbox_hooks=self._sandbox_hooks,
+            stderr_log=self._stderr_log,
+            execute=self._execute,
+        )
+        if task is None:
+            self._bump("executor_rejected")
+            failure = PollResult.failure(
+                "executor submission queue full (AVUI-RUN-040 bounded skip)"
+            )
+            self._deliver(failure)
+            self._schedule_after_run(False)
+            return False
+        run_id = self._next_run_id
+        self._next_run_id += 1
+        self._runs[run_id] = _RunState(task, self._generation)
+        self._update_active_gauge()
+
+        def completed(_future: object) -> None:
+            context = self._context
+            if context is None:
+                return
+            context.queue.post(
+                Message(
+                    Lane.PROVIDER,
+                    self._drain_completed_runs,
+                    coalesce_key=self._completion_key,
+                    replace_on_coalesce=True,
+                )
+            )
+
+        task.future.add_done_callback(completed)
+        return True
+
+    def _drain_completed_runs(self) -> None:
+        ready = tuple(
+            run_id
+            for run_id, state in sorted(self._runs.items())
+            if state.task.future.done()
+        )
+        completed = tuple(self._runs.pop(run_id) for run_id in ready)
+        self._update_active_gauge()
+        for state in completed:
+            try:
+                result = state.task.future.result()
+            except CancelledError:
+                result = CommandRunResult(
+                    PollResult(no_sample=True),
+                    cancelled=True,
+                    outcome=ExecOutcome.CANCELLED,
+                )
+            except BaseException:
+                result = CommandRunResult(
+                    PollResult.failure("command worker failed: internal"),
+                    outcome=ExecOutcome.SPAWN_FAILED,
+                )
+            self._on_run_complete(state.generation, result)
+
+    def _on_run_complete(self, generation: int, result: CommandRunResult) -> None:
+        if generation != self._generation or self.state in {
+            ProviderState.STOPPING,
+            ProviderState.STOPPED,
+        }:
+            return
+        if result.cancelled:
+            return
+        ok = result.poll.ok
+        self._deliver(result.poll)
+        self._schedule_after_run(ok)
+
+    def _arm_periodic_from_start(self) -> None:
+        if not self.config.interval_from_start or self.config.interval_ms is None:
+            return
+        self._schedule_due(self._jittered_interval_ms())
+
+    def _schedule_after_run(self, ok: bool) -> None:
+        if self._context is None or self.state in {
+            ProviderState.STOPPING,
+            ProviderState.STOPPED,
+        }:
+            return
+        if self._queued_run:
+            self._queued_run = False
+            self._schedule_due(0)
+            return
+        if self.config.interval_ms is None and self.state not in {
+            ProviderState.FAILED,
+            ProviderState.DEGRADED,
+        }:
+            return
+        if self.state is ProviderState.FAILED:
+            delay = self.config.retry.cap_ms
+        elif not ok:
+            delay = self._backoff_delay_ms()
+        elif self.config.interval_from_start:
+            return
+        else:
+            delay = self._jittered_interval_ms()
+        self._schedule_due(delay)
+
+    def _current_runs(self) -> tuple[_RunState, ...]:
+        return tuple(
+            state
+            for state in self._runs.values()
+            if state.generation == self._generation
+        )
+
+    def _update_active_gauge(self) -> None:
+        self._overlap = replace(
+            self._overlap, parallel_active=len(self._current_runs())
+        )
+
+    def _bump(self, name: str, amount: int = 1) -> None:
+        self._overlap = replace(
+            self._overlap,
+            **{name: getattr(self._overlap, name) + amount},
+        )
+
+
+__all__ = [
+    "CommandProvider",
+    "OverlapCounters",
+    "ShellWarningSink",
+    "default_command_executor",
+]

@@ -139,6 +139,12 @@ from .command import (
     resolve_command,
     run_command,
 )
+from .command_provider import (
+    CommandProvider,
+    OverlapCounters,
+    ShellWarningSink,
+    default_command_executor,
+)
 from .redaction import (
     REDACTION_MASK,
     ExplicitValueStreamRedactor,
@@ -167,6 +173,7 @@ __all__ = [
     "CommandErrorKind",
     "CommandExecFn",
     "CommandExecutor",
+    "CommandProvider",
     "CommandResolutionError",
     "CommandRunResult",
     "CommandSpec",
@@ -206,6 +213,7 @@ __all__ = [
     "ModelRegistry",
     "NATIVE_PROVIDER_NAMES",
     "ObjectModel",
+    "OverlapCounters",
     "OutputChunkSink",
     "OverlapPolicy",
     "PARSER_KINDS",
@@ -251,6 +259,7 @@ __all__ = [
     "SandboxHook",
     "SandboxHookError",
     "SandboxHookRegistry",
+    "ShellWarningSink",
     "ScalarModel",
     "SelectionModel",
     "StableKey",
@@ -269,6 +278,7 @@ __all__ = [
     "TransformRegistry",
     "TransformResult",
     "default_keep_raw",
+    "default_command_executor",
     "evaluate_freshness",
     "evaluate_provider_freshness",
     "is_parser_kind",
