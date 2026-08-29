@@ -9,7 +9,8 @@ Grid/Frame/ViewStack/SplitPane policy set are also native. Remaining staged
 platform and framework surfaces are tracked in ``AGENTS_CONTEXT.md``. The
 typed reactive-property system, common Widget dual interface, owned lifecycle
 tree, data presentation states, and stable-name widget registry are complete;
-baseline controls are the next native slice.
+the native Label/Text control and Stack/Dock/Overlay/ScrollView widget wrappers
+are complete, with Button/ProgressBar next.
 """
 
 __version__ = "0.0.0"

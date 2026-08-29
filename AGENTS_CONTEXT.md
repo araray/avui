@@ -147,6 +147,13 @@ pipeline/style/tag/focus/event integration, inspection and persistence
 declarations, all seven data presentation states, and the typed stable-name
 registry/decorator with bounded metadata and inert unknown-name behavior
 (AVUI-WID-001…010/032/035; **M4 ACTIVE**).
+M4k-10 begins the native Python baseline catalog with the complete Label/Text
+control and real Stack, Dock, Overlay, and ScrollView widget wrappers. It adds
+grapheme/cell-safe fitting, queue-mediated bounded marquee with reduced-motion
+fallback, clipped child painting, retained/clamped scrolling, the WidgetTree
+scheduler seam, and exact schema-backed registration metadata for all five
+implemented types (AVUI-WID-012, AVUI-LAY-002/011, AVUI-REN-004; **M4
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5132,6 +5139,61 @@ M3e-6 implementation decisions:
   routing/focus/commands should be ported as real shared services before a
   control needs them; do not replace those contracts with local stubs.
 
+### M4k-10 — AVUI/Python Label and core container widgets (COMPLETE, 1124 CTest / 396 Python tests green; M4 ACTIVE)
+
+- Added the native `avui.widgets` package and a complete Label/Text control.
+  Its nine typed declarative properties cover text, alignment, ellipsis,
+  grapheme-count `max_length`, selectability/focusability, and marquee mode,
+  speed, and gap. Measurement and paint share first-line/newline-marker rules,
+  Unicode 15.1 grapheme segmentation, display-cell widths, start/end/middle or
+  marker-free fitting, wide-footprint-safe clipping, alignment, full-text
+  accessibility inspection, and closed property validation (AVUI-WID-012,
+  AVUI-TXT-005).
+- Added the real scheduler-backed marquee: `WidgetTreeConfig.scheduler` is an
+  optional non-owning runtime service without disturbing prior positional
+  config fields; Label arms only while mounted, active, enabled for marquee,
+  and not under reduced motion. Ticks run only through lane 3, use exactly
+  `ceil(speed)` invalidations per second, advance loop/bounce windows without
+  splitting wide graphemes, damage only the content rect when overflowing,
+  reset on mode/speed/enable changes, pause across suspend, and retain the
+  scheduler reference long enough for queued detach cleanup. Reduced motion
+  never arms a new timer and renders a static end ellipsis.
+- Added `Stack`, `Dock`, `Overlay`, and `ScrollView` as native Widget wrappers
+  over the already-complete policies. They preserve stable type/style-role
+  defaults, validate and expose their policy state, forward frame geometry to
+  measure/arrange, and paint descendants through a content-rect sub-painter
+  while folding dropped-write accounting back into the parent. Sparse
+  track/edge/extent/placement setters fill with the normative defaults and
+  invalidate the correct layout class (AVUI-LAY-002/011, AVUI-REN-004).
+- ScrollView retains the caller's raw request across pre-layout or changing
+  extents, exposes the freshly clamped effective offset/viewport/content
+  extent, measures the selected axes without viewport clamping, lays its first
+  visible child at full intrinsic extent, assigns any extra visible children
+  zero extent as the C++ policy does, and clips all descendant painting to the
+  viewport. Its inspection record carries the effective scroll geometry.
+- Added schema-backed, state-versioned `core` registration records and an
+  atomic preflight `register_baseline_widgets()` entry point for `dock`,
+  `label`, `overlay`, `scroll-view`, and `stack`. Factories are config-aware,
+  container metadata is exact, unknown names remain inert, and no partial
+  registration occurs when any target name is already owned.
+- Added 11 focused Python truth tables covering grapheme/wide-cell fitting,
+  all Label truncation/alignment/failure states, typed properties and
+  inspection, queue-mediated marquee lifecycle and reduced motion, exact
+  Stack/Dock/Overlay geometry, sparse setter validation, retained/clamped
+  ScrollView geometry and dropped-write accounting, extra-child behavior, and
+  registry metadata/factories/atomicity, and native Label/Stack integration
+  through the real layout/frame/headless-backend pipeline.
+- Final verification is warning-clean: native build, all 1124 CTest
+  registrations, and 396/396 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict mypy over all 79 Python package files,
+  generated-schema drift, the widget terminal-API boundary scan, and
+  `git diff --check` are clean.
+- Next: implement native Python Button and ProgressBar. Port the shared command,
+  focus, and normalized input-routing services before Button consumes them;
+  ProgressBar can proceed over the current property/render foundation. Then
+  continue dependency-first into the baseline text and virtualized data
+  controls.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5210,9 +5272,12 @@ M3e-6 implementation decisions:
   the typed reactive property/coordinator/transaction contract with bounded
   observers and erased construction assignment; M4k-9b completes the common
   Widget dual interface, owned lifecycle tree, seven-state data presentation
-  machine, and typed stable-name registry/factory/decorator. The next Python
-  slice is baseline controls, beginning dependency-first with Label and the
-  container wrappers; direct VT/Windows remains staged.
+  machine, and typed stable-name registry/factory/decorator; M4k-10 adds native
+  Label plus Stack/Dock/Overlay/ScrollView widgets, queue-mediated marquee,
+  clipped descendant painting, retained scroll requests, and schema-backed
+  factories. The next Python slice is Button/ProgressBar, with shared command,
+  focus, and input routing landing before Button depends on them; direct
+  VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5271,9 +5336,10 @@ M3e-6 implementation decisions:
   resolution are complete, as are native layout, all nine container policies,
   inspection, oscillation fallback, pipeline wiring, typed reactive
   properties, the Widget dual interface, owned lifecycle tree, data
-  presentation states, and typed registry. Continue dependency-first with
-  baseline controls and port shared interaction services before controls that
-  consume them. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not
+  presentation states, typed registry, native Label, and the core
+  Stack/Dock/Overlay/ScrollView widget wrappers. Continue dependency-first with
+  Button/ProgressBar and port shared command/focus/input services before Button
+  consumes them. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not
   invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal

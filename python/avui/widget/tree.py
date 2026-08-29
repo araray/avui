@@ -11,7 +11,16 @@ import weakref
 from avui.core import Focus, Lifecycle, Rect, Visibility
 from avui.layout import LayoutEngine
 from avui.render import FramePipeline, OverlayOptions
-from avui.runtime import Event, Lane, Message, PostResult, RuntimeQueue, Scope, ScopeKind
+from avui.runtime import (
+    Event,
+    Lane,
+    Message,
+    PostResult,
+    RuntimeQueue,
+    Scheduler,
+    Scope,
+    ScopeKind,
+)
 from avui.tags import Provenance, TagIndex
 
 from .property import InvalidationClass, JsonValue
@@ -46,10 +55,13 @@ class WidgetTreeConfig:
     focus_reevaluate: FocusReevaluator | None = None
     router_roots_sink: RouterRootsSink | None = None
     diagnostic_sink: DiagnosticSink | None = None
+    scheduler: Scheduler | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
             raise TypeError("widget tree requires a RuntimeQueue")
+        if self.scheduler is not None and not isinstance(self.scheduler, Scheduler):
+            raise TypeError("widget tree scheduler must be a Scheduler or None")
         if self.tag_index is not None and not isinstance(self.tag_index, TagIndex):
             raise TypeError("widget tree tag index must be a TagIndex or None")
         if self.pipeline is not None and not isinstance(self.pipeline, FramePipeline):
@@ -106,6 +118,10 @@ class WidgetTree:
     @property
     def queue(self) -> RuntimeQueue:
         return self._config.queue
+
+    @property
+    def scheduler(self) -> Scheduler | None:
+        return self._config.scheduler
 
     @property
     def address_prefix(self) -> str:

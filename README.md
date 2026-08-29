@@ -89,11 +89,15 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   container policies, and frame-pipeline settle/fallback wiring, then the typed
   reactive-property/coordinator/transaction foundation, followed by the native
   common Widget dual interface, owned lifecycle tree, seven-state data-widget
-  presentation machine, and typed stable-name registry/factory/decorator.
+  presentation machine, and typed stable-name registry/factory/decorator, then
+  the native Label/Text control and Stack/Dock/Overlay/ScrollView widgets with
+  queue-mediated marquee, clipped child painting, retained scrolling, and
+  schema-backed factories.
   Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
   selector, and style-consumer corpora, remain green. Baseline Python controls
-  are the next native slice. Python direct VT/Windows is staged; several
-  persistence/control surfaces are gated on the undrafted spec files 10–16.)*
+  continue next with Button/ProgressBar. Python direct VT/Windows is staged;
+  several persistence/control surfaces are gated on the undrafted spec files
+  10–16.)*
 - **M5 — Staged-1.0**: selection sets and group operations are complete;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,
