@@ -261,8 +261,8 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         "menu",
         "notification-center", "overlay",  "progress-bar",    "radio-group",
         "scroll-view",     "select",       "stack",           "status-bar",
-        "table",           "text-area",    "text-input",      "text-view",
-        "toggle",          "tree-view",
+        "table",           "tabs",         "text-area",       "text-input",
+        "text-view",       "toggle",       "tree-view",
     };
     const std::map<std::string, std::string> expected_types = {
         {"button", "Button"},          {"canvas", "Canvas"},
@@ -279,7 +279,7 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         {"radio-group", "RadioGroup"}, {"scroll-view", "ScrollView"},
         {"select", "Select"},
         {"stack", "Stack"},            {"status-bar", "StatusBar"},
-        {"table", "Table"},
+        {"table", "Table"},            {"tabs", "Tabs"},
         {"text-area", "TextArea"},     {"text-input", "TextInput"},
         {"text-view", "TextView"},     {"toggle", "Toggle"},
         {"tree-view", "TreeView"},
@@ -298,7 +298,8 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         EXPECT_EQ(registration->child_container,
                   name == "dock" || name == "flex" || name == "frame" ||
                       name == "grid" || name == "overlay" ||
-                      name == "scroll-view" || name == "stack");
+                      name == "scroll-view" || name == "stack" ||
+                      name == "tabs");
         const std::set<std::string> focusable = {
             "button",     "checkbox",    "command-palette", "list-view",
             "menu",       "radio-group", "select",          "table",

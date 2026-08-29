@@ -397,6 +397,24 @@ def _frame_schema() -> dict[str, Any]:
     return schema
 
 
+def _tabs_schema() -> dict[str, Any]:
+    schema = _widget_schema(
+        "tabs",
+        {
+            "active_index": _bindable(
+                _defaulted(
+                    {"type": "integer", "minimum": 0, "maximum": 4095}, 0
+                )
+            ),
+            "children": {"type": "array", "minItems": 1, "maxItems": 4096},
+            "slots": {"type": "object", "maxProperties": 0},
+        },
+        True,
+    )
+    schema["required"].append("children")
+    return schema
+
+
 def _grid_schema() -> dict[str, Any]:
     tracks = {**_length_array(), "maxItems": 4096}
     placement = {
@@ -474,6 +492,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
         "flex": _flex_schema(),
         "frame": _frame_schema(),
         "grid": _grid_schema(),
+        "tabs": _tabs_schema(),
         "text-input": _widget_schema(
             "text-input",
             {

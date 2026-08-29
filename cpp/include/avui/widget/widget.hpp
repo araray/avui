@@ -308,6 +308,13 @@ class Widget : public tags::TaggableNode,
     virtual void on_unmount() {}  // entering DISPOSING; cancels the scope
     virtual void on_dispose() {}  // entering DISPOSED; non-runtime release only
 
+    // Pre-mount subtree assembly notification. Containers whose semantics
+    // project child state (for example Tabs visibility) can synchronize when
+    // Widget::add_child changes their owned child list without doing that
+    // work as a normal measurement side effect. Implementations must not
+    // mutate child ownership from this callback.
+    virtual void on_children_changed() noexcept {}
+
     // Hooks queued after on_unmount are dropped and counted (Table 6.1).
     std::uint64_t dropped_hooks() const noexcept { return dropped_hooks_; }
 

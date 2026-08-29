@@ -215,4 +215,18 @@ private:
     Size last_constraint_{};
 };
 
+// Tabs / view stack (Table 5.6, AVUI-LAY-011): one selected child receives
+// the full content extent. The owning widget keeps all other children hidden;
+// the policy also zero-arranges them so inactive pages cannot participate in
+// hit geometry even when used directly outside Widget.
+struct ViewStackLayout {
+    std::size_t active_index = 0;
+
+    Size measure(LayoutContext& ctx, LayoutNode& self, Size available);
+    void arrange(LayoutContext& ctx, LayoutNode& self, Rect frame);
+
+  private:
+    Size last_constraint_{};
+};
+
 } // namespace avui::layout

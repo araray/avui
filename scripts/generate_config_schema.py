@@ -509,6 +509,7 @@ def generated_profiles() -> Json:
         "scroll-view",
         "stack",
         "table",
+        "tabs",
         "text-area",
         "text-input",
         "text-view",

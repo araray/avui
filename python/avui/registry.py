@@ -75,6 +75,7 @@ _WIDGETS = (
     WidgetRegistration("stack", child_container=True, config_schema=_SCHEMAS["stack"]),
     WidgetRegistration("status-bar", config_schema=_SCHEMAS["status-bar"]),
     WidgetRegistration("table", focusable=True, config_schema=_SCHEMAS["table"]),
+    WidgetRegistration("tabs", child_container=True, config_schema=_SCHEMAS["tabs"]),
     WidgetRegistration(
         "text-area", focusable=True, config_schema=_SCHEMAS["text-area"]
     ),

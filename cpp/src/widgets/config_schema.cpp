@@ -526,6 +526,22 @@ json frame_schema() {
     return schema;
 }
 
+json tabs_schema() {
+    json schema = widget_schema(
+        "tabs",
+        {{"active_index",
+          bindable(defaulted({{"type", "integer"},
+                              {"minimum", 0},
+                              {"maximum", 4095}},
+                             0))},
+         {"children",
+          {{"type", "array"}, {"minItems", 1}, {"maxItems", 4096}}},
+         {"slots", {{"type", "object"}, {"maxProperties", 0}}}},
+        true);
+    schema["required"].push_back("children");
+    return schema;
+}
+
 json grid_schema() {
     json tracks = length_array();
     tracks["maxItems"] = 4096;
@@ -623,6 +639,7 @@ const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
         {"stack", stack_schema()},
         {"status-bar", status_bar_schema()},
         {"table", table_schema()},
+        {"tabs", tabs_schema()},
         {"text-area", text_area_schema()},
         {"text-input", text_input_schema()},
         {"text-view", text_view_schema()},

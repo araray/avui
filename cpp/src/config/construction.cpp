@@ -2,6 +2,7 @@
 #include <avui/config/validation.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -720,6 +721,25 @@ void validate_container_vectors(DiagnosticSink& sink,
     }
 }
 
+void validate_tabs_config(DiagnosticSink& sink, const PlannedWidget& widget) {
+    if (widget.type != "tabs" || !widget.config.is_object()) {
+        return;
+    }
+    const auto children = widget.config.find("children");
+    const auto active = widget.config.find("active_index");
+    if (children == widget.config.end() || !children->is_array() ||
+        active == widget.config.end() || !active->is_number_integer()) {
+        return;
+    }
+    const std::int64_t selected = active->get<std::int64_t>();
+    if (selected >= 0 &&
+        static_cast<std::uint64_t>(selected) >= children->size()) {
+        sink.add(kWidgetConfigCode,
+                 "tabs active_index must select one of its children",
+                 child_path(widget.path, "active_index"));
+    }
+}
+
 } // namespace
 
 ConstructionResult
@@ -778,6 +798,7 @@ build_app_construction_plan(SourceDocument document,
             widgets_by_view[view].push_back(id);
             validate_progress_config(sink, planned);
             validate_container_vectors(sink, planned);
+            validate_tabs_config(sink, planned);
         }
         widget_plan.push_back(
             {{"id", id},

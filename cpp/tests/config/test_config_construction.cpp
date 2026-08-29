@@ -186,6 +186,8 @@ TEST(ConfigConstruction, WidgetSchemasPublishBindingAccessMetadata) {
     EXPECT_EQ(property("frame", "title").at("x-avui-binding"),
               "read-write");
     EXPECT_EQ(property("grid", "placements").at("x-avui-binding"), "write");
+    EXPECT_EQ(property("tabs", "active_index").at("x-avui-binding"),
+              "read-write");
     EXPECT_FALSE(property("label", "id").contains("x-avui-binding"));
 }
 
@@ -208,14 +210,21 @@ views:
         id: panel
         title: Status
         children: [{type: label, id: frame-child}]
+      - type: tabs
+        id: pages
+        children:
+          - {type: label, id: tab-first}
+          - {type: label, id: tab-second}
 )");
     ASSERT_TRUE(result.ok());
     const nlohmann::json* flex = planned_widget(result, "row");
     const nlohmann::json* grid = planned_widget(result, "cells");
     const nlohmann::json* frame = planned_widget(result, "panel");
+    const nlohmann::json* tabs = planned_widget(result, "pages");
     ASSERT_NE(flex, nullptr);
     ASSERT_NE(grid, nullptr);
     ASSERT_NE(frame, nullptr);
+    ASSERT_NE(tabs, nullptr);
     const nlohmann::json& flex_config = flex->at("config");
     EXPECT_EQ(flex_config.at("axis"), "horizontal");
     EXPECT_EQ(flex_config.at("justify"), "start");
@@ -235,6 +244,24 @@ views:
     EXPECT_EQ(frame->at("config").at("title"), "Status");
     EXPECT_EQ(frame->at("config").at("footer"), "");
     EXPECT_EQ(frame->at("config").at("padding"), 0);
+    EXPECT_EQ(tabs->at("config").at("active_index"), 0);
+}
+
+TEST(ConfigConstruction, TabsActiveIndexMustSelectAChild) {
+    const ConstructionResult result = construct(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - type: tabs
+        id: pages
+        active_index: 2
+        children:
+          - {type: label, id: first}
+          - {type: label, id: second}
+)");
+    EXPECT_EQ(diagnostic_count(result, "AVC-PLAN-WIDGET-CONFIG"), 1u);
 }
 
 TEST(ConfigConstruction, FrameRequiresExactlyOneDeclarativeContentChild) {

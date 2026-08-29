@@ -112,6 +112,10 @@ def test_widget_schemas_publish_binding_access_metadata() -> None:
         schemas["frame"]["properties"]["title"]["x-avui-binding"]
         == "read-write"
     )
+    assert (
+        schemas["tabs"]["properties"]["active_index"]["x-avui-binding"]
+        == "read-write"
+    )
     assert schemas["grid"]["properties"]["placements"]["x-avui-binding"] == "write"
     assert "x-avui-binding" not in schemas["label"]["properties"]["id"]
 
@@ -136,12 +140,18 @@ views:
         id: panel
         title: Status
         children: [{type: label, id: frame-child}]
+      - type: tabs
+        id: pages
+        children:
+          - {type: label, id: tab-first}
+          - {type: label, id: tab-second}
 """
     )
     assert result.ok
     flex = planned_widget(result, "row")["config"]
     grid = planned_widget(result, "cells")["config"]
     frame = planned_widget(result, "panel")["config"]
+    tabs = planned_widget(result, "pages")["config"]
     assert flex["axis"] == "horizontal"
     assert flex["justify"] == "start"
     assert flex["align_items"] == "stretch"
@@ -154,6 +164,26 @@ views:
     assert frame["title"] == "Status"
     assert frame["footer"] == ""
     assert frame["padding"] == 0
+    assert tabs["active_index"] == 0
+
+
+def test_tabs_active_index_must_select_a_child() -> None:
+    result = construct(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - type: tabs
+        id: pages
+        active_index: 2
+        children:
+          - {type: label, id: first}
+          - {type: label, id: second}
+"""
+    )
+    assert diagnostic_count(result, "AVC-PLAN-WIDGET-CONFIG") == 1
 
 
 def test_registered_custom_widget_uses_shared_schema_defaults_and_focus() -> None:

@@ -35,7 +35,8 @@ WidgetRegistration registration(std::string name, std::string type_name) {
     value.child_container = value.name == "dock" || value.name == "flex" ||
                             value.name == "frame" || value.name == "grid" ||
                             value.name == "overlay" ||
-                            value.name == "scroll-view" || value.name == "stack";
+                            value.name == "scroll-view" ||
+                            value.name == "stack" || value.name == "tabs";
     value.focusable =
         value.name == "button" || value.name == "checkbox" ||
         value.name == "command-palette" || value.name == "list-view" ||
@@ -67,8 +68,8 @@ const std::vector<std::string>& builtin_widget_names() {
         "menu",
         "notification-center", "overlay",  "progress-bar",    "radio-group",
         "scroll-view",     "select",       "stack",           "status-bar",
-        "table",           "text-area",    "text-input",      "text-view",
-        "toggle",          "tree-view",
+        "table",           "tabs",         "text-area",       "text-input",
+        "text-view",       "toggle",       "tree-view",
     };
     return names;
 }
@@ -112,6 +113,7 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
     registrations.push_back(
         registration<StatusBar>("status-bar", "StatusBar"));
     registrations.push_back(registration<Table>("table", "Table"));
+    registrations.push_back(registration<Tabs>("tabs", "Tabs"));
     registrations.push_back(registration<TextArea>("text-area", "TextArea"));
     registrations.push_back(registration<TextInput>("text-input", "TextInput"));
     registrations.push_back(registration<TextView>("text-view", "TextView"));

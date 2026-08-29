@@ -298,5 +298,70 @@ TEST(GoldenM3e, FrameReachesHeadlessDisplayList) {
     harness.expect_golden("m5_frame_container");
 }
 
+TEST(GoldenM3e, TabsSwitchesTheHeadlessDisplayListAtomically) {
+    Harness harness({12, 2});
+
+    WidgetRegistry registry;
+    const RegistrationResult registered =
+        widgets::register_builtin_widgets(registry);
+    ASSERT_TRUE(registered.ok) << registered.diagnostic;
+
+    auto root_owner = create_widget(registry, "tabs", "pages");
+    auto* root = dynamic_cast<widgets::Tabs*>(root_owner.get());
+    ASSERT_NE(root, nullptr);
+    auto first_owner = create_widget(registry, "label", "first-page");
+    auto* first = dynamic_cast<widgets::Label*>(first_owner.get());
+    ASSERT_NE(first, nullptr);
+    first->set_text("FIRST");
+    root->add_child(std::move(first_owner));
+    auto second_owner = create_widget(registry, "label", "second-page");
+    auto* second = dynamic_cast<widgets::Label*>(second_owner.get());
+    ASSERT_NE(second, nullptr);
+    second->set_text("SECOND");
+    root->add_child(std::move(second_owner));
+    root->set_active_index(1);
+
+    tags::TagIndex tag_index;
+    style::Theme theme;
+    theme.name = "m5-tabs-golden";
+    theme.version = "1.0.0";
+    theme.defaults.fg =
+        style::ColorRef{Color::rgb(210, 220, 230), std::nullopt};
+    tags::TypeRegistry types;
+    types.register_type("View");
+    for (const std::string& name : widgets::builtin_widget_names()) {
+        types.register_type(registry.lookup(name)->type_name);
+    }
+    style::ThemeCompileResult compiled = style::compile_theme(theme, &types);
+    ASSERT_TRUE(compiled.ok());
+    style::StyleEngine styles(std::move(*compiled.theme), m3e_caps());
+    layout::LayoutEngine layout{layout::LayoutEngine::Config{4, std::nullopt}};
+
+    WidgetTree::Config tree_config;
+    std::shared_ptr<data::TransformRegistry> transforms =
+        data::TransformRegistry::with_builtins();
+    tree_config.queue = &harness.app().queue();
+    tree_config.tag_index = &tag_index;
+    tree_config.style_engine = &styles;
+    tree_config.pipeline = &harness.pipeline();
+    tree_config.emitter = &harness.emitter();
+    tree_config.transforms = transforms.get();
+    tree_config.address_prefix = "avui://app/golden/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    Widget& root_ref = tree.mount_root(std::move(root_owner));
+    harness.pipeline().set_style_engine(&styles);
+    harness.pipeline().set_layout_root(&root_ref, &layout);
+    harness.app().drain(128);
+
+    ASSERT_TRUE(harness.render());
+    root->set_active_index(0);
+    harness.advance_ms(34);
+    ASSERT_TRUE(harness.render());
+    tree.note_frame_committed();
+    harness.app().drain(128);
+    harness.expect_golden("m5_tabs_view_stack");
+}
+
 } // namespace
 } // namespace avui::golden

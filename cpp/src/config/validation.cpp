@@ -722,7 +722,8 @@ DeclarativeCatalog core_declarative_catalog() {
                              "view.toggle_wrap",
                              "widget.activate"};
     catalog.child_container_types = {"dock", "flex", "frame", "grid",
-                                     "overlay", "scroll-view", "stack"};
+                                     "overlay", "scroll-view", "stack",
+                                     "tabs"};
     catalog.focusable_widget_types = {
         "button",          "checkbox",     "command-palette",
         "list-view",       "menu",         "radio-group",

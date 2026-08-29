@@ -50,6 +50,7 @@
           "stack",
           "status-bar",
           "table",
+          "tabs",
           "text-area",
           "text-input",
           "text-view",
@@ -100,6 +101,7 @@
           "scroll-view",
           "stack",
           "table",
+          "tabs",
           "text-area",
           "text-input",
           "text-view"
@@ -152,6 +154,7 @@
           "stack",
           "status-bar",
           "table",
+          "tabs",
           "text-area",
           "text-input",
           "text-view",
@@ -199,6 +202,7 @@
           "scroll-view",
           "stack",
           "table",
+          "tabs",
           "text-area",
           "text-input",
           "text-view"
@@ -246,6 +250,7 @@
           "scroll-view",
           "stack",
           "table",
+          "tabs",
           "text-area",
           "text-input",
           "text-view"
@@ -306,6 +311,7 @@
           "stack",
           "status-bar",
           "table",
+          "tabs",
           "text-area",
           "text-input",
           "text-view",

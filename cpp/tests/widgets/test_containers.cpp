@@ -8,8 +8,12 @@
 #include <utility>
 #include <vector>
 
+#include <avui/focus/focus_manager.hpp>
 #include <avui/render/canvas.hpp>
+#include <avui/runtime/application.hpp>
+#include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/containers.hpp>
+#include <avui/widgets/list_view.hpp>
 
 namespace avui::widgets::test {
 namespace {
@@ -20,10 +24,18 @@ WidgetConfig config(std::string id) {
     return c;
 }
 
+WidgetConfig rows_config(std::string id, bool focusable) {
+    WidgetConfig value = config(std::move(id));
+    value.focusable = focusable;
+    return value;
+}
+
 class Rows final : public Widget {
   public:
-    Rows(std::string id, std::vector<std::string> rows)
-        : Widget(config(std::move(id))), rows_(std::move(rows)) {}
+    Rows(std::string id, std::vector<std::string> rows,
+         bool focusable = false)
+        : Widget(rows_config(std::move(id), focusable)),
+          rows_(std::move(rows)) {}
 
     Size on_measure(layout::LayoutContext&, Size available) override {
         std::size_t width = 0;
@@ -198,6 +210,134 @@ TEST(WidgetContainers, FramePreservesCollapsedDecorationAndBoundsProperties) {
     EXPECT_THROW(dot.set_padding(kMaxFramePadding + 1), PropertyError);
     EXPECT_THROW(dot.set_title(std::string(kMaxFrameDecorationBytes + 1, 'x')),
                  PropertyError);
+}
+
+TEST(WidgetContainers, TabsShowsAndPaintsOnlyItsActivePage) {
+    Tabs tabs(config("tabs"));
+    Widget& first = tabs.add_child(
+        std::make_unique<Rows>("first", std::vector<std::string>{"AAAA"}));
+    Widget& second = tabs.add_child(
+        std::make_unique<Rows>("second", std::vector<std::string>{"BBBBBB"}));
+    layout::LayoutContext ctx;
+
+    EXPECT_EQ(tabs.measure(ctx, Size{8, 2}), (Size{4, 1}));
+    tabs.arrange(ctx, Rect{0, 0, 8, 2});
+    EXPECT_EQ(tabs.type_name(), "Tabs");
+    EXPECT_EQ(tabs.style_role(), "tabs");
+    EXPECT_EQ(first.visibility(), Visibility::VISIBLE);
+    EXPECT_EQ(second.visibility(), Visibility::HIDDEN);
+    EXPECT_EQ(first.arranged_rect(), (Rect{0, 0, 8, 2}));
+    EXPECT_EQ(second.arranged_rect(), (Rect{0, 0, 0, 0}));
+
+    Canvas first_canvas(Size{8, 2});
+    Painter first_painter(first_canvas, Rect{0, 0, 8, 2});
+    tabs.paint(first_painter);
+    EXPECT_EQ(canvas_row(first_canvas, 0), "AAAA    ");
+
+    tabs.set_active_index(1);
+    EXPECT_EQ(tabs.measure(ctx, Size{8, 2}), (Size{6, 1}));
+    tabs.arrange(ctx, Rect{0, 0, 8, 2});
+    EXPECT_EQ(first.visibility(), Visibility::HIDDEN);
+    EXPECT_EQ(second.visibility(), Visibility::VISIBLE);
+    EXPECT_EQ(first.arranged_rect(), (Rect{0, 0, 0, 0}));
+    EXPECT_EQ(second.arranged_rect(), (Rect{0, 0, 8, 2}));
+
+    Canvas second_canvas(Size{8, 2});
+    Painter second_painter(second_canvas, Rect{0, 0, 8, 2});
+    tabs.paint(second_painter);
+    EXPECT_EQ(canvas_row(second_canvas, 0), "BBBBBB  ");
+    EXPECT_TRUE(tabs.activate_previous());
+    EXPECT_EQ(tabs.active_index(), 0u);
+    EXPECT_THROW(tabs.set_active_index(2), PropertyError);
+}
+
+TEST(WidgetContainers, TabsRestoresFocusWhenReturningToAPage) {
+    VirtualClock clock;
+    Application app{"tabs-focus", clock};
+    EventEmitter emitter{[&app] { return app.next_sequence(); }, clock,
+                         "tabs-focus"};
+    focus::FocusManager focus{emitter};
+    WidgetTree::Config tree_config;
+    tree_config.queue = &app.queue();
+    tree_config.focus = &focus;
+    tree_config.emitter = &emitter;
+    tree_config.parent_scope = &app.root_scope();
+    tree_config.address_prefix =
+        "avui://app/tabs-focus/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    auto owner = std::make_unique<Tabs>(config("tabs"));
+    owner->add_child(std::make_unique<Rows>(
+        "page-one", std::vector<std::string>{"ONE"}, true));
+    owner->add_child(std::make_unique<Rows>(
+        "page-two", std::vector<std::string>{"TWO"}, true));
+    Tabs& tabs = static_cast<Tabs&>(tree.mount_root(std::move(owner)));
+    app.drain(64);
+    layout::LayoutContext layout_context;
+    tabs.measure(layout_context, Size{8, 2});
+    tabs.arrange(layout_context, Rect{0, 0, 8, 2});
+
+    focus.push_scope(focus::ScopeConfig{"main", &tabs});
+    ASSERT_NE(focus.focused(), nullptr);
+    EXPECT_EQ(focus.focused()->id(), "page-one");
+    ASSERT_NE(events::hit_test({&tabs}, Point{0, 0}).target, nullptr);
+    EXPECT_EQ(events::hit_test({&tabs}, Point{0, 0}).target->id(), "page-one");
+
+    tabs.set_active_index(1);
+    tabs.measure(layout_context, Size{8, 2});
+    tabs.arrange(layout_context, Rect{0, 0, 8, 2});
+    ASSERT_NE(focus.focused(), nullptr);
+    EXPECT_EQ(focus.focused()->id(), "page-two");
+    EXPECT_EQ(focus.traversal_order().size(), 1u);
+    ASSERT_NE(events::hit_test({&tabs}, Point{0, 0}).target, nullptr);
+    EXPECT_EQ(events::hit_test({&tabs}, Point{0, 0}).target->id(), "page-two");
+
+    tabs.set_active_index(0);
+    ASSERT_NE(focus.focused(), nullptr);
+    EXPECT_EQ(focus.focused()->id(), "page-one");
+    EXPECT_TRUE(tree.find("page-one")->mounted());
+    EXPECT_TRUE(tree.find("page-two")->mounted());
+}
+
+TEST(WidgetContainers, TabsKeepsInactivePageScrollAndSelectionState) {
+    VirtualClock clock;
+    Application app{"tabs-state", clock};
+    EventEmitter emitter{[&app] { return app.next_sequence(); }, clock,
+                         "tabs-state"};
+    WidgetTree::Config tree_config;
+    tree_config.queue = &app.queue();
+    tree_config.emitter = &emitter;
+    tree_config.parent_scope = &app.root_scope();
+    tree_config.address_prefix =
+        "avui://app/tabs-state/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    auto owner = std::make_unique<Tabs>(config("tabs"));
+    auto scroll_owner = std::make_unique<ScrollView>(config("scroll-page"));
+    ScrollView* scroll = scroll_owner.get();
+    scroll->set_scroll_axes(false, true);
+    scroll->scroll_to(0, 3);
+    scroll->add_child(std::make_unique<Rows>(
+        "scroll-content",
+        std::vector<std::string>{"0", "1", "2", "3", "4"}));
+    owner->add_child(std::move(scroll_owner));
+
+    auto list_owner = std::make_unique<ListView>(config("selection-page"));
+    ListView* list = list_owner.get();
+    ASSERT_TRUE(list->model().upsert({{"id", "chosen"}, {"text", "Chosen"}}));
+    ASSERT_TRUE(list->toggle_selection());
+    owner->add_child(std::move(list_owner));
+
+    Tabs& tabs = static_cast<Tabs&>(tree.mount_root(std::move(owner)));
+    app.drain(64);
+    tabs.set_active_index(1);
+    tabs.set_active_index(0);
+    app.drain(64);
+
+    EXPECT_TRUE(scroll->mounted());
+    EXPECT_TRUE(list->mounted());
+    EXPECT_EQ(scroll->requested_offset_y(), 3);
+    EXPECT_TRUE(list->selection().contains("chosen"));
 }
 
 TEST(WidgetContainers, ScrollViewClipsPaintToItsViewport) {

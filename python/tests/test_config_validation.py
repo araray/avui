@@ -99,9 +99,10 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "overlay",
         "scroll-view",
         "stack",
+        "tabs",
     }
     assert "label" not in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 26
+    assert len(catalog.widget_config_schemas) == 27
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -266,6 +267,7 @@ views:
       - {type: flex, id: row, children: [{type: label, id: a}]}
       - {type: grid, id: cells, children: [{type: label, id: b}]}
       - {type: frame, id: panel, title: Status, children: [{type: label, id: c}]}
+      - {type: tabs, id: pages, active_index: 1, children: [{type: label, id: d}, {type: label, id: e}]}
 """
     )
     assert result.ok
@@ -321,6 +323,19 @@ views:
         dict(catalog.widget_config_schemas["frame"]),
     )
     assert {item.code for item in diagnostics} == {"AVC-STRUCTURE-REQUIRED"}
+
+    invalid_tabs = {
+        "type": "tabs",
+        "id": "pages",
+        "active_index": -1,
+        "children": [{"type": "label", "id": "page"}],
+    }
+    diagnostics = validate_schema_fragment(
+        SourceDocument(invalid_tabs),
+        invalid_tabs,
+        dict(catalog.widget_config_schemas["tabs"]),
+    )
+    assert {item.code for item in diagnostics} == {"AVC-STRUCTURE-RANGE"}
 
 
 def test_staged_form_controls_require_full_catalog_profile() -> None:

@@ -612,6 +612,25 @@ def _validate_container_vectors(
             )
 
 
+def _validate_tabs_config(sink: _ConstructionSink, widget: _PlannedWidget) -> None:
+    if widget.type != "tabs":
+        return
+    children = widget.config.get("children")
+    active = widget.config.get("active_index")
+    if (
+        not isinstance(children, list)
+        or isinstance(active, bool)
+        or not isinstance(active, int)
+    ):
+        return
+    if active >= 0 and active >= len(children):
+        sink.add(
+            _WIDGET_CONFIG,
+            "tabs active_index must select one of its children",
+            child_path(widget.path, "active_index"),
+        )
+
+
 def build_app_construction_plan(
     document: SourceDocument,
     options: ConstructionPlanOptions | None = None,
@@ -679,6 +698,7 @@ def build_app_construction_plan(
             widgets_by_view.setdefault(view_name, []).append(widget_id)
             _validate_progress_config(sink, planned)
             _validate_container_vectors(sink, planned)
+            _validate_tabs_config(sink, planned)
         widget_plan.append(
             {
                 "id": widget_id,

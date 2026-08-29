@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include <avui/events/node.hpp>
+#include <avui/focus/focus_manager.hpp>
 #include <avui/style/theme.hpp>
 #include <avui/text/width.hpp>
 #include <avui/widget/widget_tree.hpp>
@@ -428,6 +430,154 @@ void Frame::paint_decoration(Painter& painter) const {
 }
 
 void Frame::paint_children(Painter& painter) const {
+    detail::paint_children_clipped(*this, painter, content_rect());
+}
+
+// ---------------------------------------------------------------------------
+// Tabs / view stack
+// ---------------------------------------------------------------------------
+
+Tabs::Tabs(WidgetConfig config)
+    : Widget(detail::container_config(std::move(config), "Tabs")),
+      active_index_(&properties(), "active_index", [this] {
+          PropertyDeclaration<std::int64_t> declaration;
+          declaration.normalize = [this](std::int64_t value) {
+              if (value < 0 ||
+                  value >= static_cast<std::int64_t>(kMaxTabChildren)) {
+                  throw PropertyError(
+                      "tabs.active_index: expected an integer in [0, 4095]");
+              }
+              if (child_count() != 0 &&
+                  static_cast<std::size_t>(value) >= child_count()) {
+                  throw PropertyError(
+                      "tabs.active_index: exceeds the current child count");
+              }
+              return value;
+          };
+          declaration.invalidation = InvalidationClass::Measure;
+          declaration.config_eligible = true;
+          return declaration;
+      }()) {
+    active_index_.add_observer(
+        [this](std::int64_t previous, std::int64_t next) {
+            switch_active(previous, next);
+        });
+}
+
+std::size_t
+Tabs::effective_active_index(std::int64_t requested) const noexcept {
+    if (child_count() == 0) {
+        return 0;
+    }
+    const std::size_t non_negative =
+        requested < 0 ? 0 : static_cast<std::size_t>(requested);
+    return std::min(non_negative, child_count() - 1);
+}
+
+void Tabs::synchronize_children() {
+    if (child_count() == 0) {
+        focus_history_.clear();
+        policy_.active_index = 0;
+        return;
+    }
+    policy_.active_index = effective_active_index(active_index_.get());
+    for (std::size_t index = 0; index < child_count(); ++index) {
+        child_widget(index)->set_visibility(
+            index == policy_.active_index ? Visibility::VISIBLE
+                                          : Visibility::HIDDEN);
+    }
+}
+
+void Tabs::switch_active(std::int64_t previous, std::int64_t next) {
+    if (child_count() == 0) {
+        policy_.active_index = 0;
+        return;
+    }
+    const std::size_t old_index = effective_active_index(previous);
+    const std::size_t new_index = effective_active_index(next);
+    policy_.active_index = new_index;
+    Widget* old_child = child_widget(old_index);
+    Widget* new_child = child_widget(new_index);
+
+    focus::FocusManager* manager =
+        tree() == nullptr ? nullptr : tree()->focus_manager();
+    const events::Node* focused = manager == nullptr ? nullptr
+                                                      : manager->focused();
+    const bool moving_focus =
+        focused != nullptr && old_child != nullptr &&
+        events::within_subtree(*focused, *old_child);
+    if (moving_focus) {
+        focus_history_[std::string(old_child->id())] =
+            std::string(focused->id());
+    }
+
+    // Reveal the target before moving focus so a switch never requests focus
+    // into an effectively hidden subtree.
+    new_child->set_visibility(Visibility::VISIBLE);
+    if (moving_focus && manager != nullptr) {
+        const events::Node* desired = nullptr;
+        const auto history = focus_history_.find(std::string(new_child->id()));
+        if (history != focus_history_.end() && tree() != nullptr) {
+            Widget* remembered = tree()->find(history->second);
+            if (remembered != nullptr &&
+                events::within_subtree(*remembered, *new_child) &&
+                manager->eligible_in(*remembered, *new_child)) {
+                desired = remembered;
+            }
+        }
+        if (desired == nullptr) {
+            for (const events::Node* candidate :
+                 events::preorder(*new_child)) {
+                if (manager->eligible_in(*candidate, *new_child)) {
+                    desired = candidate;
+                    break;
+                }
+            }
+        }
+        if (desired != nullptr) {
+            manager->request_focus(*desired, "tabs-switch");
+        }
+    }
+
+    for (std::size_t index = 0; index < child_count(); ++index) {
+        if (index != new_index) {
+            child_widget(index)->set_visibility(Visibility::HIDDEN);
+        }
+    }
+}
+
+bool Tabs::activate_next() {
+    if (child_count() < 2) {
+        return false;
+    }
+    set_active_index(static_cast<std::int64_t>(
+        (active_index() + 1) % child_count()));
+    return true;
+}
+
+bool Tabs::activate_previous() {
+    if (child_count() < 2) {
+        return false;
+    }
+    set_active_index(static_cast<std::int64_t>(
+        (active_index() + child_count() - 1) % child_count()));
+    return true;
+}
+
+void Tabs::on_create() { synchronize_children(); }
+
+void Tabs::on_children_changed() noexcept { synchronize_children(); }
+
+Size Tabs::on_measure(layout::LayoutContext& ctx, Size available) {
+    synchronize_children();
+    return policy_.measure(ctx, *this, available);
+}
+
+void Tabs::on_arrange(layout::LayoutContext& ctx, Rect) {
+    policy_.arrange(ctx, *this, arranged_rect());
+}
+
+void Tabs::paint_children(Painter& painter) const {
     detail::paint_children_clipped(*this, painter, content_rect());
 }
 

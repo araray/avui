@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-08-28 (M0 complete, M1a rendering primitives done,
+steps. Last updated: 2026-08-29 (M0 complete, M1a rendering primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
 M2c layout engine + core container policies done; M2d focus/input/events/
@@ -161,6 +161,12 @@ collapsed-frame presentation, runtime bindings, schema/catalog/profile
 parity, and headless display-list coverage. The shared C++ schema-fragment
 validator now also enforces JSON Schema string/array/object size limits with
 Unicode-scalar string lengths (AVUI-LAY-011; **M5 ACTIVE**).
+M5c-3 completes Tabs/ViewStack through the canonical `tabs` container: one
+bounded active page receives the full extent while inactive pages remain
+mounted but hidden, zero-arranged, unfocusable, unpainted, and unhittable;
+page-keyed focus history plus retained widget-local scroll/selection state,
+reactive switching, C++/Python declarative parity, and an atomic-switch
+headless golden cover the full contract (AVUI-LAY-011; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -4452,9 +4458,63 @@ M3e-6 implementation decisions:
   scans are clean. The unrelated extraneous `f` prefix discovered by the
   repository-wide Ruff pass was removed from `gen_unicode_tables.py` without
   changing generated output.
-- Next: implement tabs/view-stack, then split-pane, as the remaining normative
-  AVUI-LAY-011 container slices. Keep config packages gated until their
+- Next: implement split-pane as the remaining normative AVUI-LAY-011
+  container slice. Keep config packages gated until their
   manifest, slot-binding, and lockfile wire formats are published.
+
+### M5c-3 — Tabs / ViewStack container (COMPLETE, AVUI-LAY-011; 1071 C++ / 184 Python tests green; M5 ACTIVE)
+
+- Added `layout::ViewStackLayout`: the selected page alone is measured under
+  the owning box model and receives the full content rectangle; every
+  inactive page is zero-arranged and recorded as `view-stack-inactive`, while
+  the selected record is `view-stack`. Empty imperative instances are valid
+  during assembly, and an out-of-range selection is a typed layout error.
+- Added the real `widgets::Tabs` and canonical built-in spelling `tabs`. Table
+  5.6 specifies “Tabs / view stack” as one arrangement family, and the domain
+  glossary uses `tabs`; the published files provide no separate ViewStack
+  behavior, tab-label model, or tab-strip rendering/config contract. Therefore
+  no incompatible alias or invented chrome vocabulary was added. The complete
+  specified surface is the view-stack behavior plus a bounded zero-based,
+  reactive, config-eligible `active_index` and wrapping imperative next/
+  previous activation helpers.
+- Inactive pages remain mounted so their scroll offsets, selection/filter
+  state, and other widget-local state survive switching. They are projected
+  to `HIDDEN` and zero geometry, excluding them from painting, traversal,
+  cursor ownership, and pointer hit testing. Focus history is keyed by stable
+  page ID; switching reveals the target first, restores its remembered
+  eligible descendant (or its first eligible target), then hides the prior
+  page, avoiding focus requests into a hidden subtree.
+- `Widget::add_child` now has a no-throw, ownership-preserving
+  `on_children_changed` notification. Tabs uses it during pre-mount assembly
+  to project page visibility before lifecycle hooks and ordinary layout, so
+  measurement remains idempotent rather than being the normal source of a
+  visibility mutation. A defensive synchronization remains for supported
+  frame-boundary structural additions.
+- C++ and Python schemas/catalogs, runtime construction, binding metadata,
+  post-build cross-field validation, and all six generated profiles are in
+  parity. Declarative tabs require 1…4096 children, permit no named slots, and
+  require `active_index` to select an actual child; live bindings preserve the
+  last good page after an invalid dynamic index. The built-in catalog now has
+  27 types.
+- Tests cover selected-only measurement/arrangement, invalid selection,
+  selected-only paint, visibility, zero geometry, focus restoration,
+  traversal and pointer exclusion, mounted scroll/selection retention,
+  schema defaults/ranges/cross-field validation, live binding failure,
+  runtime construction, registry/profile parity, and the full render path.
+  `m5_tabs_view_stack.jsonl` pins the atomic display-list transition from the
+  second page to the first without inactive-page content leaking into either
+  frame.
+- Final verification is warning-clean: 1071/1071 core C++ GoogleTests and all
+  1115 CTest registrations pass, as do 184/184 Python tests, repository-wide
+  Ruff, strict package mypy, generated-schema drift, profile presence, and
+  diff checks. The 13 affected layout/widget/focus/config/registry/golden
+  tests pass five consecutive ASan + UBSan runs with leak detection; all
+  seven changed production translation units compile warning-free as C++17
+  under the MinGW-w64 POSIX-thread toolchain. Placeholder and changed-core
+  terminal-dependency scans are clean.
+- Next: implement split-pane as the last staged Table 5.6 container. Keep
+  config packages gated until their manifest, slot-binding, and lockfile wire
+  formats are normative.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -4550,8 +4610,9 @@ M3e-6 implementation decisions:
   C++/Python catalog snapshots (AVUI-WID-032/035); M5c-1 completes Flex and
   Grid policies, widgets, live declarative bindings, generated profile parity,
   and headless golden coverage; M5c-2 completes the themed Frame/panel box-
-  model container and exact-one-child declarative path (AVUI-LAY-011). Next:
-  complete the remaining specified tabs/view-stack and split-pane containers. Export/
+  model container and exact-one-child declarative path; M5c-3 completes the
+  mounted-state-preserving Tabs/ViewStack container and atomic switch path
+  (AVUI-LAY-011). Next: complete the remaining specified split-pane container. Export/
   snapshot, filtered-inspector control, migration fixtures, tag telemetry, config
   packages/lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

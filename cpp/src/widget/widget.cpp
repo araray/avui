@@ -346,6 +346,7 @@ Widget& Widget::add_child(std::unique_ptr<Widget> child) {
     }
     child->parent_ = this;
     children_.push_back(std::move(child));
+    on_children_changed();
     return *children_.back();
 }
 

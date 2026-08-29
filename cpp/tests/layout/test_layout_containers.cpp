@@ -460,6 +460,40 @@ TEST(LayoutContainers, FrameRejectsASecondContentChild) {
                  std::invalid_argument);
 }
 
+// --- Tabs / view stack (staged-1.0, AVUI-LAY-011) ---
+
+TEST(LayoutContainers, ViewStackMeasuresAndArrangesOnlyItsActiveChild) {
+    MockContainer root("root", ViewStackLayout{});
+    root.box.padding = EdgeSizes::uniform(1);
+    MockLeaf& first = root.add_leaf("first", Size{3, 2});
+    MockLeaf& second = root.add_leaf("second", Size{7, 4});
+    root.policy<ViewStackLayout>().active_index = 1;
+    LayoutRecorder recorder;
+    LayoutContext ctx = fresh_ctx(&recorder);
+
+    EXPECT_EQ(root.measure(ctx, Size{12, 8}), (Size{9, 6}));
+    EXPECT_EQ(first.last_constraint, Size{});
+    EXPECT_EQ(second.last_constraint, (Size{10, 6}));
+    root.arrange(ctx, Rect{2, 3, 12, 8});
+
+    EXPECT_EQ(first.arranged_rect(), (Rect{3, 4, 0, 0}));
+    EXPECT_EQ(second.arranged_rect(), (Rect{3, 4, 10, 6}));
+    ASSERT_EQ(recorder.records().size(), 2u);
+    EXPECT_EQ(recorder.records()[0].arranged_by, "view-stack-inactive");
+    EXPECT_EQ(recorder.records()[1].arranged_by, "view-stack");
+}
+
+TEST(LayoutContainers, ViewStackRejectsAnOutOfRangeSelection) {
+    MockContainer root("root", ViewStackLayout{});
+    root.add_leaf("only", Size{1, 1});
+    root.policy<ViewStackLayout>().active_index = 1;
+    LayoutContext ctx = fresh_ctx();
+
+    EXPECT_THROW(root.measure(ctx, Size{5, 3}), std::invalid_argument);
+    EXPECT_THROW(root.arrange(ctx, Rect{0, 0, 5, 3}),
+                 std::invalid_argument);
+}
+
 // --- Overflow policy decisions (§5.4.5, AVUI-LAY-008) ---
 
 TEST(LayoutOverflow, ClipIsDefaultAndRecorded) {

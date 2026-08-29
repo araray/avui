@@ -456,6 +456,12 @@ views:
         padding: 2
         children:
           - {type: label, id: frame-child, text: Frame}
+      - type: tabs
+        id: pages
+        active_index: 1
+        children:
+          - {type: label, id: tab-first, text: First}
+          - {type: label, id: tab-second, text: Second}
 )");
     WidgetRegistry registry = builtins();
     RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
@@ -463,9 +469,11 @@ views:
     auto* flex = dynamic_cast<widgets::Flex*>(forest.find("toolbar"));
     auto* grid = dynamic_cast<widgets::Grid*>(forest.find("matrix"));
     auto* frame = dynamic_cast<widgets::Frame*>(forest.find("panel"));
+    auto* tabs = dynamic_cast<widgets::Tabs*>(forest.find("pages"));
     ASSERT_NE(flex, nullptr);
     ASSERT_NE(grid, nullptr);
     ASSERT_NE(frame, nullptr);
+    ASSERT_NE(tabs, nullptr);
     EXPECT_EQ(flex->axis(), layout::Axis::Vertical);
     EXPECT_EQ(flex->gap(), 2);
     EXPECT_EQ(flex->justify(), layout::FlexJustify::SpaceBetween);
@@ -494,6 +502,11 @@ views:
     EXPECT_EQ(frame->box_model().border, layout::EdgeSizes::uniform(1));
     EXPECT_EQ(frame->box_model().padding, layout::EdgeSizes::uniform(2));
     EXPECT_EQ(frame->child_count(), 1u);
+
+    EXPECT_EQ(tabs->active_index(), 1u);
+    ASSERT_EQ(tabs->child_count(), 2u);
+    EXPECT_EQ(tabs->child_widget(0)->visibility(), Visibility::HIDDEN);
+    EXPECT_EQ(tabs->child_widget(1)->visibility(), Visibility::VISIBLE);
 }
 
 TEST(ConfigRuntime, RejectsEveryConfigMemberWithoutALiveAdapter) {

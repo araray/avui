@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -169,6 +170,43 @@ class Frame final : public Widget {
     Property<std::string> title_;
     Property<std::string> footer_;
     Property<std::int64_t> padding_;
+};
+
+// ---------------------------------------------------------------------------
+// Tabs (`tabs`, staged Table 5.6 / AVUI-LAY-011): a view-stack container with
+// one active child. Inactive pages stay mounted, preserving their widget-local
+// scroll/selection state, but are HIDDEN and zero-arranged. Focus history is
+// remembered per child and restored on a later activation.
+inline constexpr std::size_t kMaxTabChildren = 4096;
+
+class Tabs final : public Widget {
+  public:
+    explicit Tabs(WidgetConfig config);
+
+    std::size_t active_index() const noexcept {
+        return effective_active_index(active_index_.get());
+    }
+    Property<std::int64_t>& active_index_property() { return active_index_; }
+    void set_active_index(std::int64_t value) { active_index_.set(value); }
+    bool activate_next();
+    bool activate_previous();
+
+    Size on_measure(layout::LayoutContext& ctx, Size available) override;
+    void on_arrange(layout::LayoutContext& ctx, Rect content) override;
+    void on_create() override;
+    void on_children_changed() noexcept override;
+
+  protected:
+    void paint_children(Painter& painter) const override;
+
+  private:
+    std::size_t effective_active_index(std::int64_t requested) const noexcept;
+    void synchronize_children();
+    void switch_active(std::int64_t previous, std::int64_t next);
+
+    layout::ViewStackLayout policy_{};
+    Property<std::int64_t> active_index_;
+    std::map<std::string, std::string> focus_history_;
 };
 
 // ---------------------------------------------------------------------------

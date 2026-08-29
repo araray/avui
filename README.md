@@ -87,7 +87,7 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   commands, Python curses, and Windows backend tiering remain.)*
 - **M5 — Staged-1.0**: selection sets and group operations are complete;
   staged controls, surfaces, Canvas, and Flex/Grid containers are integrated.
-  The themed Frame/panel container is integrated. Tabs/ViewStack/Split
-  containers and the underspecified config-package surface remain.
+  The themed Frame/panel and state-preserving Tabs/ViewStack containers are
+  integrated. Split and the underspecified config-package surface remain.
 - **M6 — Optional/deferred**: process isolation, MCP/AHP control plane,
   agent-repl profile.

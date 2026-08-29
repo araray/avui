@@ -1202,4 +1202,49 @@ void FrameLayout::arrange(LayoutContext& ctx, LayoutNode& self, Rect frame) {
     child->arrange(ctx, content);
 }
 
+// ---------------------------------------------------------------------------
+// Tabs / view stack
+// ---------------------------------------------------------------------------
+
+Size ViewStackLayout::measure(LayoutContext& ctx, LayoutNode& self,
+                              Size available) {
+    last_constraint_ = content_available(available, self.box_model());
+    if (self.child_count() == 0) {
+        return add_box(Size{}, self.box_model(), available);
+    }
+    if (active_index >= self.child_count()) {
+        throw std::invalid_argument(
+            "avui::layout: tabs active_index exceeds its child count");
+    }
+    LayoutNode* active = self.child(active_index);
+    const Size content_measured =
+        active->visibility() == Visibility::COLLAPSED
+            ? Size{}
+            : active->measure(ctx, last_constraint_);
+    return add_box(content_measured, self.box_model(), available);
+}
+
+void ViewStackLayout::arrange(LayoutContext& ctx, LayoutNode& self,
+                              Rect frame) {
+    if (self.child_count() == 0) {
+        return;
+    }
+    if (active_index >= self.child_count()) {
+        throw std::invalid_argument(
+            "avui::layout: tabs active_index exceeds its child count");
+    }
+    const Rect content = resolve_box(frame, self.box_model()).content;
+    const Rect inactive{content.origin, Size{}};
+    for (std::size_t index = 0; index < self.child_count(); ++index) {
+        LayoutNode* child = self.child(index);
+        const bool selected = index == active_index &&
+                              child->visibility() != Visibility::COLLAPSED;
+        const Rect arranged = selected ? content : inactive;
+        record_child(ctx, *child,
+                     selected ? "view-stack" : "view-stack-inactive",
+                     nullptr, selected ? last_constraint_ : Size{}, arranged);
+        child->arrange(ctx, arranged);
+    }
+}
+
 } // namespace avui::layout
