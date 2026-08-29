@@ -121,6 +121,13 @@ event surfaces, immutable matchers and combined event selectors, plus the
 incremental generation-bound exact/namespace/ID/type index with deterministic
 mounted-forest order and costed query plans. Python consumes the same tag and
 selector corpora as C++ (AVUI-TAG-001…015, AVUI-DOM-008; **M4 ACTIVE**).
+M4k-7 completes the native Python semantic style/theme layer over that shared
+predicate core: tokens and patches, bounded descendant selectors, canonical
+compiled themes, non-color indicators and capability-selected glyphs, the
+fixed cascade, CIE76 color degradation, identity-safe resolution caching, and
+atomic theme-epoch invalidation through pipeline stage 2 and curses pair-cache
+reset. Python now consumes the shared selector-consumer corpus as well
+(AVUI-STY-001…007; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -4904,6 +4911,56 @@ M3e-6 implementation decisions:
   then the fixed node/part/state resolution chain. Continue into layout/widget
   foundations after style is connected to the frame pipeline.
 
+### M4k-7 — AVUI/Python semantic style/theme engine (COMPLETE, 1080 C++ / 321 Python tests green; M4 ACTIVE)
+
+- Added semantic token names and tables, typed color references and immutable
+  style patches, field-wise patch resolution, and closed diagnostics for bad or
+  missing token references. The existing frozen `Style` record now has the
+  complete capability degradation ladder: truecolor, CIE76-nearest xterm-256,
+  16/8 system colors, and attribute-only mono (AVUI-STY-001/004).
+- Added the restricted style selector surface for Type, `.class`, `#id`,
+  pseudo-state, compound, and whitespace-descendant matching. It compiles each
+  compound through the M4k-6 predicate core, preserves diagnostic positions,
+  rejects syntax outside the style surface, and enforces the shared
+  512-character and eight-descendant bounds. All 12 shared selector-consumer
+  records now run directly against Python (AVUI-STY-002, AVUI-TAG-011/024).
+- Added mutable authoring `Theme` values and immutable `CompiledTheme` output:
+  versioned `avui.theme/v1` canonical JSON round-trip, closed attribute/glyph/
+  border names, class and class-part rules, declaration-ordered tag rules,
+  fixed state overlays, and validation that every color-distinguished state
+  has an attribute, glyph, or border indicator and that ASCII glyphs always
+  exist. Light/heavy/double/rounded/dashed Unicode sets degrade deterministically
+  to ASCII when UTF-8 is unavailable or explicitly disabled
+  (AVUI-STY-003/005/006).
+- Added the fixed defaults → class → tag → instance → disabled → stale → error
+  → selected → focus resolution chain plus class-part resolution, with
+  field-wise later-wins merge matching the native C++ truth tables. `StyleEngine`
+  provides identity-safe node/part caching, cache statistics, subtree/tree and
+  capability invalidation, resolved-state indicators, and glyph access
+  (AVUI-STY-003/004).
+- Connected `StyleEngine` to frame-pipeline stage 2. Structural changes clear
+  style resolution state; queue-bound theme swaps atomically replace the
+  compiled theme, bump a monotonic theme epoch, clear cached styles, promote
+  damage to full, and repaint on the next frame. The backend-neutral epoch seam
+  lets curses clear and restart its indexed color-pair cache exactly once per
+  change before that same frame consumes the full-repaint request
+  (AVUI-STY-007, AVUI-REN-007).
+- Added 16 focused regression tests for CIE76 reference colors and degradation
+  ladders, token diagnostics, selector surface/truth/corpus parity, theme
+  validation and canonical serialization, non-color and ASCII behavior, fixed
+  base/part/state resolution, cache invalidation, queue-bound theme changes,
+  pipeline stage 2, and curses pair-cache reset/idempotence.
+- Final verification: warning-clean build, 1080/1080 core C++ GoogleTests, all
+  1124 CTest registrations, and 321/321 Python tests with RuntimeWarnings as
+  errors. Repository-wide Ruff, strict mypy over all 57 package files,
+  generated-schema drift, terminal-API boundary, and `git diff --check` are
+  clean.
+- Next: implement the dependency-first native Python layout foundation—units,
+  box model, deterministic distribution, layout nodes/inspection, overflow,
+  and the mandatory stack/dock/overlay/scroll container policies—before
+  starting widget contracts. Keep direct Python VT/Windows staged behind
+  AVUI-BCK-014.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4973,9 +5030,11 @@ M3e-6 implementation decisions:
   writer RuntimeSession; M4k-5 completes the Python-first POSIX stdlib-curses
   Backend, including real PTY output/resize/restoration; M4k-6 completes the
   normalized tag model, shared bounded predicate compiler/combined selectors,
-  and incremental query-planned tag index. The next Python slice is the native
-  semantic style/theme/selector resolution layer over that predicate core,
-  followed dependency-first by layout/widgets; direct VT/Windows remains
+  and incremental query-planned tag index; M4k-7 completes semantic tokens,
+  shared-core style selectors, canonical themes/glyphs/non-color guarantees,
+  the fixed cached cascade, capability degradation, and atomic pipeline/backend
+  theme invalidation. The next Python slice is the dependency-first native
+  layout/container foundation, followed by widgets; direct VT/Windows remains
   staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -5031,10 +5090,11 @@ M3e-6 implementation decisions:
   and mark the rest `TODO(spec file 1N)`.
 - Python core porting is active under M4k. Unicode text, Painter, frame
   pipeline, runtime queue/scopes/scheduler, Application lifecycle, async
-  RuntimeSession, POSIX curses, and the tag/predicate/index core are complete.
-  Continue dependency-first with native semantic style/theme resolution, then
-  layout/widgets. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not
-  invent missing-file persistence/control formats.
+  RuntimeSession, POSIX curses, tag/predicate/index, and semantic style/theme
+  resolution are complete. Continue dependency-first with native layout and
+  mandatory container policies, then widgets. Keep direct VT/Windows staged
+  behind AVUI-BCK-014 and do not invent missing-file persistence/control
+  formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

@@ -25,9 +25,7 @@ class BackendErrorKind(str, Enum):
 class BackendError(RuntimeError):
     """Typed backend failure with safe operation context."""
 
-    def __init__(
-        self, kind: BackendErrorKind, operation: str, detail: str
-    ) -> None:
+    def __init__(self, kind: BackendErrorKind, operation: str, detail: str) -> None:
         super().__init__(f"{operation}: {detail}")
         self.kind = kind
         self.operation = operation
@@ -91,6 +89,12 @@ class Backend(ABC):
 
         return False
 
+    def set_theme_epoch(self, epoch: int) -> None:
+        """Notify backend-local style caches about an atomic theme change."""
+
+        if type(epoch) is not int or epoch < 0:
+            raise ValueError("backend theme epoch must be non-negative")
+
     @abstractmethod
     def take_shutdown_request(self) -> bool: ...
 
@@ -98,9 +102,7 @@ class Backend(ABC):
     def begin_transaction(self) -> None: ...
 
     @abstractmethod
-    def write_run(
-        self, at: Point, style: Style, cells: Sequence[Cell]
-    ) -> None: ...
+    def write_run(self, at: Point, style: Style, cells: Sequence[Cell]) -> None: ...
 
     @abstractmethod
     def clear_region(self, rect: Rect, style: Style) -> None: ...

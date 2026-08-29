@@ -33,7 +33,17 @@ from .pipeline import (
     PipelineConfig,
     StageTimings,
 )
-from .style import Attr, Color, ColorKind, Style
+from .style import (
+    Attr,
+    Color,
+    ColorKind,
+    Style,
+    degrade_color,
+    degrade_style,
+    nearest_system_16,
+    nearest_xterm_256,
+    xterm_256_rgb,
+)
 
 __all__ = [
     "DIFF_GAP_TOLERANCE",
@@ -69,7 +79,12 @@ __all__ = [
     "color_from_json",
     "color_to_json",
     "diff_frames",
+    "degrade_color",
+    "degrade_style",
     "display_list_from_canvas",
     "style_from_json",
     "style_to_json",
+    "nearest_system_16",
+    "nearest_xterm_256",
+    "xterm_256_rgb",
 ]

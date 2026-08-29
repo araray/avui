@@ -18,6 +18,7 @@ from .style import Attr, Style
 if TYPE_CHECKING:
     from avui.backend.base import Backend
     from avui.runtime.clock import Clock
+    from avui.style.engine import StyleEngine
 
 TOO_SMALL_MESSAGE = "terminal too small"
 
@@ -198,6 +199,8 @@ class FramePipeline:
         self._local_sequence = 0
         self._sequence_source: Callable[[], int] = self._next_local_sequence
         self._frame_observer: Callable[[DisplayList], None] | None = None
+        self._style_engine: StyleEngine | None = None
+        self._backend_theme_epoch = -1
 
     def _next_local_sequence(self) -> int:
         self._local_sequence += 1
@@ -214,6 +217,20 @@ class FramePipeline:
         if observer is not None and not callable(observer):
             raise TypeError("frame observer must be callable or None")
         self._frame_observer = observer
+
+    def set_style_engine(self, engine: StyleEngine | None) -> None:
+        if engine is not None:
+            from avui.style.engine import StyleEngine
+
+            if not isinstance(engine, StyleEngine):
+                raise TypeError("style engine must be a StyleEngine or None")
+        if engine is self._style_engine:
+            return
+        self._style_engine = engine
+        self._backend_theme_epoch = -1
+        if engine is not None:
+            engine.invalidate_tree()
+        self._pending_damage.promote_full()
 
     def mount(self, identifier: str, node: Paintable) -> None:
         self._mount(identifier, node, False, OverlayOptions())
@@ -287,6 +304,10 @@ class FramePipeline:
             or bool(self._pending_unmounts)
             or self._backend.size != self._viewport
             or self._backend.full_damage_requested
+            or (
+                self._style_engine is not None
+                and self._style_engine.full_damage_requested
+            )
         )
 
     @property
@@ -328,6 +349,10 @@ class FramePipeline:
             and not structural
             and self._backend.size == self._viewport
             and not self._backend.full_damage_requested
+            and (
+                self._style_engine is None
+                or not self._style_engine.full_damage_requested
+            )
         ):
             return None
         if self._last_commit_ms >= 0:
@@ -365,9 +390,22 @@ class FramePipeline:
     def _run_pipeline(self) -> FrameMetrics:
         started = self._clock.now_ms
         timings = _MutableTimings()
+        structural = bool(self._pending_mounts or self._pending_unmounts)
 
         # Stage 1: invalidation collection and structural frame boundary.
+        if (
+            self._style_engine is not None
+            and self._style_engine.theme_epoch != self._backend_theme_epoch
+        ):
+            theme_epoch = self._style_engine.theme_epoch
+            self._backend.set_theme_epoch(theme_epoch)
+            self._backend_theme_epoch = theme_epoch
         if self._backend.take_full_damage_request():
+            self._pending_damage.promote_full()
+        if (
+            self._style_engine is not None
+            and self._style_engine.take_full_damage_request()
+        ):
             self._pending_damage.promote_full()
         self._apply_structural_changes()
         size_changed = self._backend.size != self._viewport
@@ -385,9 +423,16 @@ class FramePipeline:
             or self._viewport.height < self._config.min_size.height
         )
 
-        # Stage 2: the standalone Paintable path consumes already-resolved
-        # styles, matching the C++ pipeline when no StyleEngine is attached.
+        # Stage 2: resolve taggable nodes through the optional style engine.
         style_started = self._clock.now_ms
+        if self._style_engine is not None:
+            from avui.tags import TaggableNode
+
+            if structural:
+                self._style_engine.invalidate_tree()
+            for entry in self._nodes:
+                if isinstance(entry.node, TaggableNode):
+                    self._style_engine.resolve(entry.node)
         timings.style_ms = self._clock.now_ms - style_started
 
         # Stages 3 and 4: standalone Paintables use the C++ legacy full-

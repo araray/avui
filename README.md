@@ -81,10 +81,13 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   transactional output, normalized input, resize settle, and event-loop-native
   waits, followed by the native normalized tag model, bounded shared predicate
   compiler, combined event selectors, and incremental document-order tag
-  index. Byte-identical C++ golden artifact, frame-stream, tag-normalization,
-  and selector truth-table parity remain green. Python direct VT/Windows is
-  staged; several persistence/control surfaces are gated on the undrafted spec
-  files 10–16.)*
+  index, plus semantic style tokens, shared-core descendant selectors,
+  canonical themes and glyph fallbacks, the fixed cached style cascade,
+  capability-aware color degradation, and atomic pipeline/curses theme
+  invalidation. Byte-identical C++ golden artifact and frame-stream parity,
+  plus shared tag, selector, and style-consumer corpora, remain green. Python
+  direct VT/Windows is staged; several persistence/control surfaces are gated
+  on the undrafted spec files 10–16.)*
 - **M5 — Staged-1.0**: selection sets and group operations are complete;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,

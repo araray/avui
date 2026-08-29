@@ -303,6 +303,7 @@ class CursesBackend(Backend):
         self._titles_dropped = 0
         self._cleanup_errors = 0
         self._full_damage_requested = False
+        self._theme_epoch = -1
 
     def _resolve_api(self) -> _CursesApi:
         if self._api is not None:
@@ -1463,6 +1464,22 @@ class CursesBackend(Backend):
         requested = self._full_damage_requested
         self._full_damage_requested = False
         return requested
+
+    def set_theme_epoch(self, epoch: int) -> None:
+        super().set_theme_epoch(epoch)
+        if epoch == self._theme_epoch:
+            return
+        self._pair_cache.clear()
+        self._next_pair = 1
+        self._full_damage_requested = True
+        if self._screen is not None:
+            try:
+                self._screen.clearok(True)
+            except BaseException as error:
+                api = self._api
+                if api is None or not isinstance(error, api.error):
+                    raise
+        self._theme_epoch = epoch
 
     @property
     def capabilities(self) -> CapabilityProfile:

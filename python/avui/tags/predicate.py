@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 import unicodedata
 
 from avui.runtime.event import Event
@@ -34,6 +34,7 @@ PSEUDO_STATES = frozenset(
 _TRIM_WHITESPACE = " \t\r\n\v\f"
 
 
+@runtime_checkable
 class TaggableNode(Protocol):
     """Structural widget-tree view consumed by predicates and indexes."""
 

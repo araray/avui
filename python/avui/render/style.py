@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, IntFlag
+import math
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from avui.backend.capabilities import ColorLevel
 
 
 class ColorKind(str, Enum):
@@ -93,3 +98,150 @@ class Style:
             bg=overlay.bg if overlay.bg is not None else self.bg,
             attrs=self.attrs | overlay.attrs,
         )
+
+
+_SYSTEM_16 = (
+    (0, 0, 0),
+    (205, 0, 0),
+    (0, 205, 0),
+    (205, 205, 0),
+    (0, 0, 238),
+    (205, 0, 205),
+    (0, 205, 205),
+    (229, 229, 229),
+    (127, 127, 127),
+    (255, 0, 0),
+    (0, 255, 0),
+    (255, 255, 0),
+    (92, 92, 255),
+    (255, 0, 255),
+    (0, 255, 255),
+    (255, 255, 255),
+)
+_CUBE_LEVELS = (0, 95, 135, 175, 215, 255)
+
+
+def xterm_256_rgb(index: int) -> tuple[int, int, int]:
+    if type(index) is not int or not 0 <= index <= 255:
+        raise ValueError("xterm palette index must be in range 0..255")
+    if index < 16:
+        return _SYSTEM_16[index]
+    if index < 232:
+        offset = index - 16
+        return (
+            _CUBE_LEVELS[offset // 36],
+            _CUBE_LEVELS[(offset // 6) % 6],
+            _CUBE_LEVELS[offset % 6],
+        )
+    value = 8 + 10 * (index - 232)
+    return value, value, value
+
+
+def _rgb_to_lab(red: int, green: int, blue: int) -> tuple[float, float, float]:
+    def linear(channel: int) -> float:
+        value = channel / 255.0
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+    r, g, b = linear(red), linear(green), linear(blue)
+    x = (r * 0.4124 + g * 0.3576 + b * 0.1805) * 100.0
+    y = (r * 0.2126 + g * 0.7152 + b * 0.0722) * 100.0
+    z = (r * 0.0193 + g * 0.1192 + b * 0.9505) * 100.0
+
+    def transform(value: float) -> float:
+        return (
+            math.pow(value, 1.0 / 3.0)
+            if value > 0.008856
+            else 7.787 * value + 16.0 / 116.0
+        )
+
+    fx = transform(x / 95.047)
+    fy = transform(y / 100.0)
+    fz = transform(z / 108.883)
+    return 116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)
+
+
+def _cie76_squared(
+    first: tuple[float, float, float],
+    second: tuple[float, float, float],
+) -> float:
+    return sum((left - right) ** 2 for left, right in zip(first, second, strict=True))
+
+
+def _nearest_system(red: int, green: int, blue: int, count: int) -> int:
+    target = _rgb_to_lab(red, green, blue)
+    return min(
+        range(count),
+        key=lambda index: _cie76_squared(target, _rgb_to_lab(*_SYSTEM_16[index])),
+    )
+
+
+def nearest_xterm_256(red: int, green: int, blue: int) -> int:
+    Color.rgb(red, green, blue)  # shared channel validation
+    target = _rgb_to_lab(red, green, blue)
+    return min(
+        range(16, 256),
+        key=lambda index: _cie76_squared(target, _rgb_to_lab(*xterm_256_rgb(index))),
+    )
+
+
+def nearest_system_16(red: int, green: int, blue: int) -> int:
+    Color.rgb(red, green, blue)
+    return _nearest_system(red, green, blue, 16)
+
+
+def _color_level_spelling(level: ColorLevel) -> str:
+    spelling = getattr(level, "value", None)
+    if not isinstance(spelling, str) or spelling not in {
+        "mono",
+        "8",
+        "16",
+        "256",
+        "truecolor",
+    }:
+        raise TypeError("level must be a backend ColorLevel")
+    return spelling
+
+
+def degrade_color(color: Color, level: ColorLevel) -> Color:
+    """Degrade one color along the fixed AVUI capability ladder."""
+
+    if not isinstance(color, Color):
+        raise TypeError("degrade_color requires a Color")
+    spelling = _color_level_spelling(level)
+    if spelling == "truecolor":
+        return color
+    if spelling == "256":
+        return (
+            Color.indexed(nearest_xterm_256(color.red, color.green, color.blue))
+            if color.kind is ColorKind.RGB
+            else color
+        )
+    if spelling in {"16", "8"}:
+        count = 16 if spelling == "16" else 8
+        if color.kind is ColorKind.DEFAULT:
+            return color
+        if color.kind is ColorKind.NAMED:
+            return Color.named(color.index if color.index < count else color.index - 8)
+        if color.kind is ColorKind.INDEXED:
+            if color.index < count:
+                return Color.named(color.index)
+            red, green, blue = xterm_256_rgb(color.index)
+        else:
+            red, green, blue = color.red, color.green, color.blue
+        return Color.named(_nearest_system(red, green, blue, count))
+    if spelling == "mono":
+        return Color.default()
+    raise AssertionError("unreachable color capability level")
+
+
+def degrade_style(style: Style, level: ColorLevel) -> Style:
+    if not isinstance(style, Style):
+        raise TypeError("degrade_style requires a Style")
+    spelling = _color_level_spelling(level)
+    if spelling == "mono":
+        return Style(attrs=style.attrs)
+    return Style(
+        fg=degrade_color(style.fg, level) if style.fg is not None else None,
+        bg=degrade_color(style.bg, level) if style.bg is not None else None,
+        attrs=style.attrs,
+    )

@@ -382,6 +382,34 @@ def test_color_pair_eviction_requests_backend_neutral_full_damage() -> None:
         close(backend, read_fd, write_fd)
 
 
+def test_theme_epoch_drops_color_pairs_and_requests_full_damage() -> None:
+    backend, api, read_fd, write_fd = initialized()
+    try:
+        style = Style(fg=Color.named(2), bg=Color.named(4))
+        backend.begin_transaction()
+        backend.write_run(Point(), style, (Cell("x", style=style),))
+        assert backend.commit()
+        assert len([call for call in api.calls if call[0] == "init_pair"]) == 1
+
+        backend.set_theme_epoch(1)
+        assert backend.take_full_damage_request()
+        assert ("clearok", True) in api.window.calls
+        backend.set_theme_epoch(1)
+        assert not backend.take_full_damage_request()
+
+        backend.begin_transaction()
+        backend.write_run(Point(), style, (Cell("x", style=style),))
+        assert backend.commit()
+        pair_calls = [call for call in api.calls if call[0] == "init_pair"]
+        assert len(pair_calls) == 2
+        assert pair_calls[0][1] == pair_calls[1][1] == 1
+
+        with pytest.raises(ValueError, match="theme epoch"):
+            backend.set_theme_epoch(-1)
+    finally:
+        close(backend, read_fd, write_fd)
+
+
 def test_no_color_profile_never_allocates_pairs() -> None:
     read_fd, write_fd = os.pipe()
     api = FakeCurses()
