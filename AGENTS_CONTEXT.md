@@ -295,8 +295,10 @@ explicit bindable-widget property adapter registry; M4k-35 adds executable
 bounded restricted-expression transforms plus side-effect-free live provider/
 model/widget resolution and validation; M4k-36 installs the scoped one-way
 runtime, bounded lane-2 pump, complete null/error/validation pipeline, and
-bounded diagnostics. Freshness, graph ownership/cycles, and reverse directions
-remain the next Python binding slices (AVUI-EVT-013, AVUI-DAT-010/028/032…037;
+bounded diagnostics; M4k-37 completes monotonic provider freshness projection,
+binding-window precedence, exact stale timers, and recovery. Graph ownership/
+cycles and reverse directions remain the next Python binding slices
+(AVUI-EVT-013, AVUI-DAT-010/028/032…039;
 **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
@@ -6554,6 +6556,45 @@ M3e-6 implementation decisions:
   installed, the low-level runtime explicitly rejects reverse directions
   rather than activating only half a declaration.
 
+### M4k-37 — AVUI/Python live binding freshness and monotonic stale timers (COMPLETE, 1127 CTest / 871 Python tests green; M4 ACTIVE)
+
+- Provider-backed `DataWidget` bindings now subscribe to both sample and
+  lifecycle streams and immediately project the no-sample-yet row as loading.
+  Good samples clear display-safe provider errors and restore normal state;
+  degraded/error samples increment their dedicated counter, preserve the
+  last-good property value, and project the existing non-color
+  degraded/error presentation plus availability semantics. Recovery clears
+  both the marker and its message.
+- Freshness uses only the injected monotonic clock and shared Table 7.20
+  evaluator. A declared binding `stale_after` is converted to the millisecond
+  domain with bounded positive resolution and takes precedence over the
+  provider window; otherwise the provider window is used. The timer fires at
+  `last_good + window + 1`, so equality remains fresh and only the exact
+  exceeded crossing becomes stale (AVUI-DAT-038/039).
+- Each stale deadline is scheduler-owned under the binding scope, generation
+  guarded, cancelled/rearmed on lifecycle/sample changes, and explicitly
+  cancelled by detach. A new good sample after binding-level staleness restores
+  normal presentation and starts a new window even while the provider itself
+  remains `READY`. A declared override for a provider/DataWidget binding now
+  fails before subscription when an embedding omits the scheduler, preventing
+  a silently incomplete runtime.
+- Binding construction now registers its weak scope cleanup before source
+  subscription and unwinds that cleanup plus any partial subscriptions if an
+  observer installation fails. This keeps already-good late provider bindings
+  and their immediately armed timers teardown-safe without retaining the
+  binding object.
+- Seven focused freshness cases join the thirteen delivery cases: initial
+  loading/good projection, exact binding-over-provider and provider-default
+  crossings, scheduler precondition, stale recovery/rearm, degraded retention/
+  recovery, failed-provider message/availability, and detach-time cancellation.
+  The 20-case file passed 25 randomized-hash runs. Final gates are green:
+  warning-clean build; all 1127 CTest registrations and 871 Python tests;
+  repository Ruff; strict mypy over 128 package files; generated-schema drift,
+  focused formatting, unfinished-code, and diff checks. Next: add the
+  application-owned binding engine with canonical addresses, validation and
+  dependency-cycle diagnostics, then install echo-safe one-way-to-source and
+  two-way flow.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6679,8 +6720,10 @@ M3e-6 implementation decisions:
   M4k-35 adds live endpoint/transform resolution and executable bounded
   restricted expressions; M4k-36 adds scoped one-way subscriptions, bounded
   lane-2 delivery, target assignment/merge, and every declared null/error
-  policy with inspector-visible accounting. Provider freshness, graph cycles,
-  and reverse directions are next; direct VT/Windows remains staged.
+  policy with inspector-visible accounting; M4k-37 completes monotonic
+  freshness presentation, binding-window precedence, exact stale timers, and
+  recovery. Graph cycles/addressing and reverse directions are next; direct
+  VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6772,8 +6815,9 @@ M3e-6 implementation decisions:
   contract. Live endpoint resolution and both registered/restricted transform
   paths are complete too, as are scoped one-way subscriptions, bounded lane-2
   pumping, path/null/transform/type/validation/assignment stages, all error
-  policies, and newest-32 diagnostics. Continue with provider freshness, then
-  graph cycles/addressing and atomic reverse directions.
+  policies, newest-32 diagnostics, and provider freshness with monotonic scoped
+  stale timers and recovery. Continue with graph cycles/addressing and atomic
+  reverse directions.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

@@ -12,10 +12,12 @@ import weakref
 
 from avui.runtime import (
     Clock,
+    Event,
     Lane,
     Message,
     PostResult,
     RuntimeQueue,
+    Scheduler,
     Scope,
     ScopeKind,
 )
@@ -40,6 +42,7 @@ from .binding import (
     NullPolicy,
 )
 from .binding_resolution import BindingContext, ResolvedBinding, resolve_binding
+from .freshness import evaluate_provider_freshness, presentation_for_evaluation
 from .models import (
     JsonValue,
     MergePolicy,
@@ -68,6 +71,7 @@ class BindingServices:
     queue: RuntimeQueue
     clock: Clock
     scope: Scope | None = None
+    scheduler: Scheduler | None = None
     error_sink: BindingErrorSink | None = None
     error_boundary: BindingErrorSink | None = None
 
@@ -84,6 +88,8 @@ class BindingServices:
                 raise BindingError("binding services scope must have binding kind")
             if self.scope.torn_down:
                 raise BindingError("binding services scope is already torn down")
+        if self.scheduler is not None and not isinstance(self.scheduler, Scheduler):
+            raise TypeError("binding services scheduler must be a Scheduler or None")
         for name in ("error_sink", "error_boundary"):
             callback = getattr(self, name)
             if callback is not None and not callable(callback):
@@ -156,6 +162,16 @@ class Binding:
                 f"binding {declaration.id!r}: live reverse directions are not "
                 "installed yet"
             )
+        if (
+            declaration.stale_after is not None
+            and resolved.provider is not None
+            and resolved.target_data_widget is not None
+            and services.scheduler is None
+        ):
+            raise BindingError(
+                f"binding {declaration.id!r}: binding stale_after requires "
+                "a runtime scheduler"
+            )
         mode = declaration.update_mode
         if mode is UpdateMode.LATEST_VALUE and declaration.merge is MergePolicy.APPEND:
             mode = UpdateMode.EVERY_SAMPLE
@@ -176,11 +192,14 @@ class Binding:
         self._pump_posted = False
         self._generation = 0
         self._sample_subscription = 0
+        self._state_subscription = 0
         self._model_subscription = 0
         self._source_widget_observer = 0
+        self._stale_timer = 0
+        self._last_error = ""
         self._counters = BindingCounters()
         self._errors: deque[BindingErrorRecord] = deque(maxlen=MAX_BINDING_ERRORS)
-        self._subscribe_source()
+        scope_cleanup = 0
         if services.scope is not None:
             owner = weakref.ref(self)
 
@@ -189,7 +208,14 @@ class Binding:
                 if binding is not None:
                     binding.detach()
 
-            services.scope.on_cleanup(detach_owner)
+            scope_cleanup = services.scope.on_cleanup(detach_owner)
+        try:
+            self._subscribe_source()
+        except Exception:
+            self.detach()
+            if services.scope is not None:
+                services.scope.remove_cleanup(scope_cleanup)
+            raise
 
     @property
     def declaration(self) -> BindingDeclaration:
@@ -233,6 +259,10 @@ class Binding:
             self._sample_subscription = providers.subscribe(
                 self._resolved.source.id, self._on_sample
             )
+            self._state_subscription = providers.subscribe_state(
+                self._resolved.source.id, self._on_state_event
+            )
+            self.refresh_freshness()
         elif self._resolved.source.kind is BindingRefKind.MODEL:
             model = self._resolved.source_model
             if model is None:
@@ -270,6 +300,12 @@ class Binding:
         if self._sample_subscription and providers is not None:
             providers.unsubscribe(self._sample_subscription)
             self._sample_subscription = 0
+        if self._state_subscription and providers is not None:
+            providers.unsubscribe(self._state_subscription)
+            self._state_subscription = 0
+        if self._stale_timer and self._services.scheduler is not None:
+            self._services.scheduler.cancel(self._stale_timer)
+            self._stale_timer = 0
         model = self._resolved.source_model
         if self._model_subscription and model is not None:
             model.unsubscribe(self._model_subscription)
@@ -286,11 +322,88 @@ class Binding:
     def _on_sample(self, sample: Sample) -> None:
         if not self._enabled:
             return
+        error = sample.metadata.get("error")
+        if sample.quality is SampleQuality.ERROR and isinstance(error, str):
+            self._last_error = error
+        elif sample.quality is SampleQuality.GOOD:
+            self._last_error = ""
+        self.refresh_freshness()
         if sample.quality is not SampleQuality.GOOD:
             self._bump("error_samples")
             return
         if self._queue.push(sample) is not BindingPush.PAUSE_REQUESTED:
             self._post_pump()
+
+    def _on_state_event(self, event: Event) -> None:
+        if not self._enabled:
+            return
+        payload = event.payload
+        if isinstance(payload, dict):
+            error = payload.get("error")
+            if isinstance(error, str):
+                self._last_error = error
+        self.refresh_freshness()
+
+    def refresh_freshness(self) -> None:
+        """Project provider lifecycle and monotonic age onto a data target."""
+
+        provider = self._resolved.provider
+        data_widget = self._resolved.target_data_widget
+        if not self._enabled or provider is None or data_widget is None:
+            return
+        evaluation = evaluate_provider_freshness(
+            provider,
+            self._services.clock.now_ms,
+            self._binding_stale_after_ms(),
+        )
+        data_widget.set_presentation_state(
+            presentation_for_evaluation(evaluation), self._last_error
+        )
+        self._arm_stale_timer(evaluation.effective_stale_after_ms)
+
+    def _binding_stale_after_ms(self) -> int | None:
+        seconds = self._declaration.stale_after
+        if seconds is None:
+            return None
+        milliseconds = seconds * 1000.0
+        if not math.isfinite(milliseconds) or milliseconds >= 2**63 - 1:
+            return 2**63 - 1
+        return max(1, math.floor(milliseconds + 0.5))
+
+    def _arm_stale_timer(self, stale_after_ms: int | None) -> None:
+        scheduler = self._services.scheduler
+        if self._stale_timer and scheduler is not None:
+            scheduler.cancel(self._stale_timer)
+            self._stale_timer = 0
+        provider = self._resolved.provider
+        if (
+            scheduler is None
+            or provider is None
+            or not provider.has_good_sample
+            or stale_after_ms is None
+        ):
+            return
+        evaluation = evaluate_provider_freshness(
+            provider,
+            self._services.clock.now_ms,
+            self._binding_stale_after_ms(),
+        )
+        if evaluation.freshness is SampleQuality.STALE:
+            return
+        deadline = provider.last_good_timestamp_ms + stale_after_ms + 1
+        generation = self._generation
+
+        def stale_if_due() -> None:
+            if not self._enabled or generation != self._generation:
+                return
+            self._stale_timer = 0
+            self.refresh_freshness()
+
+        self._stale_timer = scheduler.call_at(
+            deadline,
+            stale_if_due,
+            self._services.scope,
+        )
 
     def _on_model_change(self) -> None:
         if not self._enabled:

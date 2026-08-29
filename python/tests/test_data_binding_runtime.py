@@ -15,14 +15,17 @@ from avui.data import (
     BindingErrorRecord,
     BindingOverflow,
     BindingServices,
+    CallableProvider,
     ColumnMeta,
     ErrorPolicy,
     MergePolicy,
     ModelRegistry,
     NullPolicy,
     ObjectModel,
+    PollResult,
     ProviderConfig,
     ProviderManager,
+    RetryConfig,
     StaticProvider,
     TestProvider as ScriptedProvider,
     TestStep as ProviderStep,
@@ -33,6 +36,7 @@ from avui.data import (
     WidgetBindingRegistry,
     make_property_adapter,
 )
+from avui.core import Availability
 from avui.runtime import Application, ScopeKind, VirtualClock
 from avui.widget import PresentationState, WidgetConfig
 from avui.widgets import ProgressBar
@@ -40,7 +44,7 @@ from avui.widgets import ProgressBar
 
 class Fixture:
     def __init__(self) -> None:
-        self.clock = VirtualClock(50)
+        self.clock = VirtualClock()
         self.application = Application("bindings", self.clock)
         self.providers = ProviderManager(self.application)
         self.models = ModelRegistry(self.application)
@@ -73,6 +77,7 @@ class Fixture:
             self.application.queue,
             self.clock,
             scope,
+            scheduler=self.application.scheduler,
             error_sink=error_sink,
             error_boundary=error_boundary,
         )
@@ -99,6 +104,10 @@ class Fixture:
         return self.application.drain(4096)
 
 
+def assert_presentation(widget: ProgressBar, expected: PresentationState) -> None:
+    assert widget.presentation_state is expected
+
+
 def test_provider_path_flows_through_lane_two_to_widget_property() -> None:
     fixture = Fixture()
     provider = StaticProvider(ProviderConfig("cpu"), {"load": {"percent": 63}})
@@ -111,6 +120,8 @@ def test_provider_path_flows_through_lane_two_to_widget_property() -> None:
             "widget:gauge.value",
         )
     )
+    assert_presentation(gauge, PresentationState.LOADING)
+    assert gauge.availability is Availability.LOADING
 
     fixture.providers.start("cpu")
     fixture.drain()
@@ -119,6 +130,203 @@ def test_provider_path_flows_through_lane_two_to_widget_property() -> None:
     assert binding.counters.updates == 1
     assert binding.queue_counters.pushed == 1
     assert binding.queue_counters.delivered == 1
+    assert_presentation(gauge, PresentationState.NORMAL)
+
+
+def test_binding_stale_window_overrides_provider_window_at_exact_crossing() -> None:
+    fixture = Fixture()
+    provider = StaticProvider(
+        ProviderConfig("metrics", stale_after_ms=10_000),
+        1,
+    )
+    fixture.providers.add(provider)
+    gauge = fixture.progress("gauge")
+    binding = fixture.bind(
+        BindingDeclaration(
+            "freshness",
+            "provider:metrics",
+            "widget:gauge.value",
+            stale_after=2.0,
+        )
+    )
+
+    fixture.providers.start("metrics")
+    fixture.drain()
+    assert_presentation(gauge, PresentationState.NORMAL)
+    assert binding.counters.updates == 1
+
+    fixture.clock.set(2_000)
+    fixture.drain()
+    assert_presentation(gauge, PresentationState.NORMAL)
+    fixture.clock.set(2_001)
+    fixture.drain()
+
+    assert provider.state.value == "READY"
+    assert_presentation(gauge, PresentationState.STALE)
+    assert gauge.stale
+
+
+def test_provider_stale_window_is_used_when_binding_has_no_override() -> None:
+    fixture = Fixture()
+    provider = StaticProvider(ProviderConfig("metrics", stale_after_ms=10), 1)
+    fixture.providers.add(provider)
+    gauge = fixture.progress("gauge")
+    fixture.bind(
+        BindingDeclaration("freshness", "provider:metrics", "widget:gauge.value")
+    )
+    fixture.providers.start("metrics")
+    fixture.drain()
+
+    fixture.clock.set(10)
+    fixture.drain()
+    assert_presentation(gauge, PresentationState.NORMAL)
+    fixture.clock.set(11)
+    fixture.drain()
+
+    assert_presentation(gauge, PresentationState.STALE)
+
+
+def test_binding_stale_override_requires_scheduler_before_subscription() -> None:
+    fixture = Fixture()
+    provider = StaticProvider(ProviderConfig("metrics"), 1)
+    fixture.providers.add(provider)
+    fixture.progress("gauge")
+    scope = fixture.application.root_scope.create_child(
+        ScopeKind.BINDING, "binding:freshness"
+    )
+
+    with pytest.raises(BindingError, match="requires a runtime scheduler"):
+        Binding(
+            BindingDeclaration(
+                "freshness",
+                "provider:metrics",
+                "widget:gauge.value",
+                stale_after=1.0,
+            ),
+            fixture.context,
+            BindingServices(fixture.application.queue, fixture.clock, scope),
+            fixture.transforms,
+        )
+
+    fixture.providers.start("metrics")
+    fixture.drain()
+    assert fixture.providers.lookup("metrics") is provider
+
+
+def test_new_good_sample_recovers_and_rearms_binding_freshness() -> None:
+    fixture = Fixture()
+    provider = StaticProvider(ProviderConfig("metrics", stale_after_ms=10_000), 5)
+    fixture.providers.add(provider)
+    gauge = fixture.progress("gauge")
+    fixture.bind(
+        BindingDeclaration(
+            "freshness",
+            "provider:metrics",
+            "widget:gauge.value",
+            stale_after=1.0,
+        )
+    )
+    fixture.providers.start("metrics")
+    fixture.drain()
+
+    fixture.clock.set(1_001)
+    fixture.drain()
+    assert_presentation(gauge, PresentationState.STALE)
+    fixture.providers.request_refresh("metrics")
+    fixture.drain()
+
+    assert_presentation(gauge, PresentationState.NORMAL)
+    assert gauge.value == 5.0
+    fixture.clock.set(2_001)
+    fixture.drain()
+    assert_presentation(gauge, PresentationState.NORMAL)
+    fixture.clock.set(2_002)
+    fixture.drain()
+    assert_presentation(gauge, PresentationState.STALE)
+
+
+def test_degraded_provider_retains_last_good_and_good_recovery_clears_marker() -> None:
+    fixture = Fixture()
+    outcomes = iter(
+        (
+            PollResult.good(5),
+            PollResult(ok=True, value=9, degraded=True, error="partial data"),
+            PollResult.good(7),
+        )
+    )
+    provider = CallableProvider(ProviderConfig("metrics"), lambda: next(outcomes))
+    fixture.providers.add(provider)
+    gauge = fixture.progress("gauge")
+    binding = fixture.bind(
+        BindingDeclaration("freshness", "provider:metrics", "widget:gauge.value")
+    )
+    fixture.providers.start("metrics")
+    fixture.drain()
+    assert gauge.value == 5.0
+
+    fixture.providers.request_refresh("metrics")
+    fixture.drain()
+    assert gauge.value == 5.0
+    assert_presentation(gauge, PresentationState.DEGRADED)
+    assert gauge.presentation.message == "partial data"
+    assert binding.counters.error_samples == 1
+
+    fixture.providers.request_refresh("metrics")
+    fixture.drain()
+    assert gauge.value == 7.0
+    assert_presentation(gauge, PresentationState.NORMAL)
+    assert gauge.presentation.message == ""
+
+
+def test_failed_provider_projects_error_message_without_assigning_sample() -> None:
+    fixture = Fixture()
+    provider = CallableProvider(
+        ProviderConfig(
+            "bad",
+            retry=RetryConfig(max_failures=1, base_ms=1_000, cap_ms=60_000),
+        ),
+        lambda: PollResult.failure("connection refused"),
+    )
+    fixture.providers.add(provider)
+    gauge = fixture.progress("gauge")
+    binding = fixture.bind(
+        BindingDeclaration("failure", "provider:bad", "widget:gauge.value")
+    )
+
+    fixture.providers.start("bad")
+    fixture.drain()
+
+    assert gauge.value == 0.0
+    assert_presentation(gauge, PresentationState.ERROR)
+    assert gauge.availability is Availability.ERROR
+    assert gauge.presentation.message == "connection refused"
+    assert binding.counters.updates == 0
+    assert binding.counters.error_samples == 1
+
+
+def test_detach_cancels_binding_stale_timer_and_future_projection() -> None:
+    fixture = Fixture()
+    provider = StaticProvider(ProviderConfig("metrics"), 1)
+    fixture.providers.add(provider)
+    gauge = fixture.progress("gauge")
+    binding = fixture.bind(
+        BindingDeclaration(
+            "freshness",
+            "provider:metrics",
+            "widget:gauge.value",
+            stale_after=0.01,
+        )
+    )
+    fixture.providers.start("metrics")
+    fixture.drain()
+    assert fixture.application.scheduler.pending_count == 1
+
+    binding.detach()
+    assert fixture.application.scheduler.pending_count == 0
+    fixture.clock.set(100)
+    fixture.drain()
+
+    assert_presentation(gauge, PresentationState.NORMAL)
 
 
 def test_model_synchronize_and_equal_target_write_are_successful_updates() -> None:
