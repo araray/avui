@@ -37,6 +37,7 @@ from .services import (
 from .widget import DuplicateIdError, Widget, WidgetError
 
 if TYPE_CHECKING:
+    from avui.data import BindingEngine, ProviderManager
     from avui.style import StyleEngine
 
 
@@ -75,6 +76,8 @@ class WidgetTreeConfig:
     text_validator_registry: TextValidatorRegistry | None = None
     clipboard_service: ClipboardService | None = None
     item_renderer_registry: ItemRendererRegistry | None = None
+    binding_engine: BindingEngine | None = None
+    provider_manager: ProviderManager | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
@@ -127,6 +130,20 @@ class WidgetTreeConfig:
             raise TypeError(
                 "widget tree item renderers must be an ItemRendererRegistry or None"
             )
+        if self.binding_engine is not None:
+            from avui.data import BindingEngine
+
+            if not isinstance(self.binding_engine, BindingEngine):
+                raise TypeError(
+                    "widget tree binding engine must be a BindingEngine or None"
+                )
+        if self.provider_manager is not None:
+            from avui.data import ProviderManager
+
+            if not isinstance(self.provider_manager, ProviderManager):
+                raise TypeError(
+                    "widget tree provider manager must be a ProviderManager or None"
+                )
         if (
             self.router is not None
             and self.command_registry is not None
@@ -279,6 +296,14 @@ class WidgetTree:
     @property
     def item_renderer_registry(self) -> ItemRendererRegistry | None:
         return self._config.item_renderer_registry
+
+    @property
+    def binding_engine(self) -> BindingEngine | None:
+        return self._config.binding_engine
+
+    @property
+    def provider_manager(self) -> ProviderManager | None:
+        return self._config.provider_manager
 
     @property
     def address_prefix(self) -> str:
