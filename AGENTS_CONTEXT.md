@@ -154,6 +154,13 @@ fallback, clipped child painting, retained/clamped scrolling, the WidgetTree
 scheduler seam, and exact schema-backed registration metadata for all five
 implemented types (AVUI-WID-012, AVUI-LAY-002/011, AVUI-REN-004; **M4
 ACTIVE**).
+M4k-11 adds the complete registered-name Python TransformRegistry and all 14
+built-ins, then uses it for the native ProgressBar. ProgressBar now has atomic
+finite range semantics, registered formatting, exact determinate/indeterminate
+rendering and accessibility, presentation-state integration, and a
+queue-mediated reduced-motion-aware scheduler animation. The baseline registry
+now exposes six real widget types (registered-transform portion of
+AVUI-DAT-035; AVUI-WID-016; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5194,6 +5201,60 @@ M3e-6 implementation decisions:
   continue dependency-first into the baseline text and virtualized data
   controls.
 
+### M4k-11 — AVUI/Python registered transforms and ProgressBar (COMPLETE, 1124 CTest / 407 Python tests green; M4 ACTIVE)
+
+- Added the native `avui.data.TransformRegistry` registered-name service. Its
+  mutation and lookup surface is bounded and deterministic; application is
+  total, defensively copies exact JSON values at both boundaries, rejects
+  non-finite/non-JSON values and malformed argument objects as data errors,
+  contains thrown or malformed custom functions, and preserves structured
+  success/failure results. It supplies all 14 C++ registered built-ins:
+  `to_number`, `round`, `scale`, `clamp`, `format_fixed`, `percent`,
+  `format_bytes`, `format_time`, `path`, `coalesce`, `map`, `filter`,
+  `project`, and `not`. Higher-order map/filter operations can compose only
+  registered transforms; paths have explicit character and segment ceilings
+  (registered-transform portion of AVUI-DAT-035).
+- Added the optional non-owning `WidgetTreeConfig.transform_registry` service
+  after the existing scheduler field, preserving earlier positional
+  construction compatibility. Widgets can now consume exactly the registry
+  installed by their runtime host rather than constructing a private or
+  privileged formatter environment.
+- Added the native `ProgressBar` data widget and all eight typed declarative
+  properties: finite `min`/`max`/`value`, `clamp_policy`, `indeterminate`,
+  `label`, registered `formatter`, and core-1.0 horizontal `orientation`.
+  Default clamp behavior, error-policy rejection, observer reconciliation,
+  and `set_range()` transaction ordering preserve atomic valid state even when
+  both endpoints cross the prior range. Config defaults force a non-focusable
+  `progressbar` role and no activation command (AVUI-WID-016).
+- Determinate painting covers zero-span ranges, exact fill/track/label parts,
+  theme-selected glyphs, centered cell-safe text, compact numeric formatting,
+  formatter failure text, accessible value/range text, and complete
+  inspection diagnostics. It integrates the seven DataWidget presentation
+  states without leaking normal progress content through loading/empty/error
+  projections.
+- Indeterminate animation uses the shared 100 ms Scheduler cadence and only
+  advances through the runtime queue while mounted, active, unsuspended, in
+  normal presentation state, and not under reduced motion. Suspend, unmount,
+  disposal, state changes, and lost demand cancel the owned timer; reduced
+  motion renders the normative static busy marker and `working…` text.
+- Expanded atomic `register_baseline_widgets()` metadata/factories to the six
+  real types `dock`, `label`, `overlay`, `progress-bar`, `scroll-view`, and
+  `stack`. Added 11 focused truth tables covering total transform behavior and
+  every built-in, registered-only higher-order composition, defensive-copy and
+  path bounds, ProgressBar clamp/error/atomic ranges, exact render goldens,
+  formatter/accessibility/inspection behavior, presentation states, queued
+  animation gates, reduced motion, and registry construction.
+- Final verification is warning-clean: native build, all 1124 CTest
+  registrations, and 407/407 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict mypy over all 82 Python package files,
+  generated-schema drift, the Python terminal-API boundary scan, and
+  `git diff --check` are clean.
+- Next: port the shared normalized input, command/keymap, focus-manager, and
+  event-router/path services from M2d into native Python, then implement Button
+  on those real services. Do not add widget-local command, focus, or routing
+  substitutes. Continue dependency-first into TextInput/TextArea/TextView and
+  the virtualized ListView/Table substrate afterward.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5275,9 +5336,11 @@ M3e-6 implementation decisions:
   machine, and typed stable-name registry/factory/decorator; M4k-10 adds native
   Label plus Stack/Dock/Overlay/ScrollView widgets, queue-mediated marquee,
   clipped descendant painting, retained scroll requests, and schema-backed
-  factories. The next Python slice is Button/ProgressBar, with shared command,
-  focus, and input routing landing before Button depends on them; direct
-  VT/Windows remains staged.
+  factories; M4k-11 adds the total registered-name transform service and all
+  built-ins plus native ProgressBar range/format/render/presentation/animation
+  behavior, expanding the baseline catalog to six types. The next Python slice
+  is the shared normalized input, command/keymap, focus, and event-routing
+  substrate followed by Button; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5337,10 +5400,12 @@ M3e-6 implementation decisions:
   inspection, oscillation fallback, pipeline wiring, typed reactive
   properties, the Widget dual interface, owned lifecycle tree, data
   presentation states, typed registry, native Label, and the core
-  Stack/Dock/Overlay/ScrollView widget wrappers. Continue dependency-first with
-  Button/ProgressBar and port shared command/focus/input services before Button
-  consumes them. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not
-  invent missing-file persistence/control formats.
+  Stack/Dock/Overlay/ScrollView widget wrappers, the registered-name transform
+  service and built-ins, and native ProgressBar. Continue dependency-first with
+  the shared normalized input, command/keymap, focus, and event-routing
+  services, then build Button on those contracts. Keep direct VT/Windows
+  staged behind AVUI-BCK-014 and do not invent missing-file persistence/control
+  formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

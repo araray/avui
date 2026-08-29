@@ -7,6 +7,7 @@ from .builtins import (
 )
 from .containers import Dock, Overlay, ScrollView, Stack
 from .label import Label, LabelAlign, MarqueeMode
+from .progress_bar import ProgressBar, ProgressClampPolicy, ProgressOrientation
 from .text import ELLIPSIS, cell_window, ellipsize, first_line, truncate_graphemes
 
 __all__ = [
@@ -17,6 +18,9 @@ __all__ = [
     "LabelAlign",
     "MarqueeMode",
     "Overlay",
+    "ProgressBar",
+    "ProgressClampPolicy",
+    "ProgressOrientation",
     "ScrollView",
     "Stack",
     "baseline_widget_registrations",

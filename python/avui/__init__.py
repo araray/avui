@@ -10,7 +10,8 @@ platform and framework surfaces are tracked in ``AGENTS_CONTEXT.md``. The
 typed reactive-property system, common Widget dual interface, owned lifecycle
 tree, data presentation states, and stable-name widget registry are complete;
 the native Label/Text control and Stack/Dock/Overlay/ScrollView widget wrappers
-are complete, with Button/ProgressBar next.
+are complete. The registered-name transform service and native ProgressBar are
+also complete; shared input/command/focus/routing services and Button are next.
 """
 
 __version__ = "0.0.0"

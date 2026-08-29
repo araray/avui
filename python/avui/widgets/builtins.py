@@ -12,8 +12,16 @@ from avui.widget_schemas import builtin_widget_config_schemas
 
 from .containers import Dock, Overlay, ScrollView, Stack
 from .label import Label
+from .progress_bar import ProgressBar
 
-BASELINE_WIDGET_NAMES = ("dock", "label", "overlay", "scroll-view", "stack")
+BASELINE_WIDGET_NAMES = (
+    "dock",
+    "label",
+    "overlay",
+    "progress-bar",
+    "scroll-view",
+    "stack",
+)
 
 
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
@@ -22,6 +30,7 @@ def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
         ("dock", "Dock", Dock, True),
         ("label", "Label", Label, False),
         ("overlay", "Overlay", Overlay, True),
+        ("progress-bar", "ProgressBar", ProgressBar, False),
         ("scroll-view", "Scroll-view", ScrollView, True),
         ("stack", "Stack", Stack, True),
     )

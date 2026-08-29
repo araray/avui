@@ -1,0 +1,545 @@
+"""Native ProgressBar data widget (AVUI-WID-016)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from enum import Enum
+import math
+import weakref
+
+from avui.core import Point, Size
+from avui.data import json_display
+from avui.layout import EllipsisPlacement, LayoutContext
+from avui.render import Painter
+from avui.runtime import Scheduler
+from avui.style import GlyphSet
+from avui.widget import (
+    DataWidget,
+    InvalidationClass,
+    PresentationState,
+    Property,
+    PropertyDeclaration,
+    PropertyError,
+    PropertyTransaction,
+    WidgetConfig,
+)
+
+from .text import display_width, ellipsize
+
+
+class ProgressClampPolicy(str, Enum):
+    CLAMP = "clamp"
+    ERROR = "error"
+
+
+class ProgressOrientation(str, Enum):
+    HORIZONTAL = "horizontal"
+
+
+def _finite(value: float, property_name: str) -> float:
+    if not math.isfinite(value):
+        raise PropertyError(
+            f"progress-bar.{property_name}: expected a finite number"
+        )
+    return value
+
+
+def _number(value: int | float, property_name: str) -> float:
+    if type(value) not in {int, float}:
+        raise TypeError(f"progress-bar.{property_name} must be a number")
+    return float(value)
+
+
+def _progress_config(config: WidgetConfig) -> WidgetConfig:
+    if not isinstance(config, WidgetConfig):
+        raise TypeError("ProgressBar requires a WidgetConfig")
+    return replace(
+        config,
+        type_name="ProgressBar" if config.type_name == "Widget" else config.type_name,
+        style_role=config.style_role or "progressbar",
+        focusable=False,
+        activation_command="",
+    )
+
+
+class ProgressBar(DataWidget):
+    """Determinate or scheduler-animated progress with textual semantics."""
+
+    def __init__(self, config: WidgetConfig) -> None:
+        super().__init__(_progress_config(config))
+        self._clamp_policy_value = ProgressClampPolicy.CLAMP
+        host = self.properties
+        self._minimum = Property(
+            host,
+            "min",
+            PropertyDeclaration(
+                float,
+                0.0,
+                normalize=self._normalize_minimum,
+                invalidation=InvalidationClass.PAINT,
+                config_eligible=True,
+            ),
+        )
+        self._maximum = Property(
+            host,
+            "max",
+            PropertyDeclaration(
+                float,
+                100.0,
+                normalize=self._normalize_maximum,
+                invalidation=InvalidationClass.PAINT,
+                config_eligible=True,
+            ),
+        )
+        self._clamp_policy = Property(
+            host,
+            "clamp_policy",
+            PropertyDeclaration(
+                str,
+                ProgressClampPolicy.CLAMP.value,
+                normalize=self._normalize_clamp_policy,
+                invalidation=InvalidationClass.SEMANTICS,
+                config_eligible=True,
+            ),
+        )
+        self._value = Property(
+            host,
+            "value",
+            PropertyDeclaration(
+                float,
+                0.0,
+                normalize=self._normalize_value,
+                invalidation=InvalidationClass.PAINT,
+                config_eligible=True,
+            ),
+        )
+        self._indeterminate = Property(
+            host,
+            "indeterminate",
+            PropertyDeclaration(
+                bool,
+                False,
+                invalidation=InvalidationClass.PAINT,
+                config_eligible=True,
+            ),
+        )
+        self._label = Property(
+            host,
+            "label",
+            PropertyDeclaration(
+                str,
+                "",
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._formatter = Property(
+            host,
+            "formatter",
+            PropertyDeclaration(
+                str,
+                "",
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._orientation = Property(
+            host,
+            "orientation",
+            PropertyDeclaration(
+                str,
+                ProgressOrientation.HORIZONTAL.value,
+                normalize=self._normalize_orientation,
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+
+        self._suspended = False
+        self._animation_phase = 0
+        self._animation_scheduler: Scheduler | None = None
+        self._animation_timer = 0
+
+        self.declare_interaction_dimension(
+            "indeterminate", ("determinate", "indeterminate"), "determinate"
+        )
+        self._minimum.add_observer(self._reconcile_after_range_change)
+        self._maximum.add_observer(self._reconcile_after_range_change)
+        self._clamp_policy.add_observer(self._sync_clamp_policy)
+        self._indeterminate.add_observer(self._sync_indeterminate)
+
+    def _normalize_minimum(self, value: float) -> float:
+        value = _finite(value, "min")
+        if value > self._maximum.get():
+            raise PropertyError("progress-bar.min: min must not exceed max")
+        if (
+            self._clamp_policy_value is ProgressClampPolicy.ERROR
+            and self._value.get() < value
+        ):
+            raise PropertyError(
+                "progress-bar.min: current value would be out of range"
+            )
+        return value
+
+    def _normalize_maximum(self, value: float) -> float:
+        value = _finite(value, "max")
+        if value < self._minimum.get():
+            raise PropertyError("progress-bar.max: max must not be below min")
+        if (
+            self._clamp_policy_value is ProgressClampPolicy.ERROR
+            and self._value.get() > value
+        ):
+            raise PropertyError(
+                "progress-bar.max: current value would be out of range"
+            )
+        return value
+
+    @staticmethod
+    def _normalize_clamp_policy(value: str) -> str:
+        if value not in {item.value for item in ProgressClampPolicy}:
+            raise PropertyError(
+                "progress-bar.clamp_policy: expected clamp or error"
+            )
+        return value
+
+    @staticmethod
+    def _normalize_orientation(value: str) -> str:
+        if value != ProgressOrientation.HORIZONTAL.value:
+            raise PropertyError(
+                "progress-bar.orientation: only horizontal is available in core-1.0"
+            )
+        return value
+
+    def _normalize_value(self, value: float) -> float:
+        value = _finite(value, "value")
+        if self.minimum <= value <= self.maximum:
+            return value
+        if self._clamp_policy_value is ProgressClampPolicy.ERROR:
+            raise PropertyError(
+                f"progress-bar.value: value {self.compact_number(value)} is "
+                f"outside [{self.compact_number(self.minimum)}, "
+                f"{self.compact_number(self.maximum)}]"
+            )
+        return min(max(value, self.minimum), self.maximum)
+
+    @property
+    def min_property(self) -> Property[float]:
+        return self._minimum
+
+    @property
+    def max_property(self) -> Property[float]:
+        return self._maximum
+
+    @property
+    def value_property(self) -> Property[float]:
+        return self._value
+
+    @property
+    def indeterminate_property(self) -> Property[bool]:
+        return self._indeterminate
+
+    @property
+    def label_property(self) -> Property[str]:
+        return self._label
+
+    @property
+    def formatter_property(self) -> Property[str]:
+        return self._formatter
+
+    @property
+    def clamp_policy_property(self) -> Property[str]:
+        return self._clamp_policy
+
+    @property
+    def orientation_property(self) -> Property[str]:
+        return self._orientation
+
+    @property
+    def minimum(self) -> float:
+        return self._minimum.get()
+
+    @property
+    def maximum(self) -> float:
+        return self._maximum.get()
+
+    @property
+    def value(self) -> float:
+        return self._value.get()
+
+    def set_min(self, value: int | float) -> bool:
+        return self._minimum.set(_number(value, "min"))
+
+    def set_max(self, value: int | float) -> bool:
+        return self._maximum.set(_number(value, "max"))
+
+    def set_value(self, value: int | float) -> bool:
+        return self._value.set(_number(value, "value"))
+
+    def set_range(self, minimum: int | float, maximum: int | float) -> None:
+        minimum = _number(minimum, "min")
+        maximum = _number(maximum, "max")
+        _finite(minimum, "min")
+        _finite(maximum, "max")
+        if minimum > maximum:
+            raise PropertyError("progress-bar.range: min must not exceed max")
+        if self.clamp_policy is ProgressClampPolicy.ERROR and not (
+            minimum <= self.value <= maximum
+        ):
+            raise PropertyError(
+                "progress-bar.range: current value would be out of range"
+            )
+        with PropertyTransaction(self.properties):
+            if minimum > self.maximum:
+                self._maximum.set(maximum)
+                self._minimum.set(minimum)
+            else:
+                self._minimum.set(minimum)
+                self._maximum.set(maximum)
+
+    @property
+    def indeterminate(self) -> bool:
+        return self._indeterminate.get()
+
+    def set_indeterminate(self, value: bool) -> bool:
+        return self._indeterminate.set(value)
+
+    @property
+    def label(self) -> str:
+        return self._label.get()
+
+    def set_label(self, value: str) -> bool:
+        return self._label.set(value)
+
+    @property
+    def formatter(self) -> str:
+        return self._formatter.get()
+
+    def set_formatter(self, value: str) -> bool:
+        return self._formatter.set(value)
+
+    @property
+    def clamp_policy(self) -> ProgressClampPolicy:
+        return self._clamp_policy_value
+
+    def set_clamp_policy(self, value: ProgressClampPolicy) -> bool:
+        if not isinstance(value, ProgressClampPolicy):
+            raise TypeError("progress clamp policy must be a ProgressClampPolicy")
+        return self._clamp_policy.set(value.value)
+
+    @property
+    def orientation(self) -> ProgressOrientation:
+        return ProgressOrientation.HORIZONTAL
+
+    @property
+    def animation_phase(self) -> int:
+        return self._animation_phase
+
+    @property
+    def animation_armed(self) -> bool:
+        return self._animation_timer != 0
+
+    @property
+    def style_parts(self) -> tuple[str, ...]:
+        return ("fill", "track", "label")
+
+    def _reconcile_after_range_change(self, _old: float, _new: float) -> None:
+        self._value.set(self._value.get())
+
+    def _sync_clamp_policy(self, _old: str, value: str) -> None:
+        self._clamp_policy_value = ProgressClampPolicy(value)
+        self._value.set(self._value.get())
+
+    def _sync_indeterminate(self, _old: bool, value: bool) -> None:
+        self.set_interaction(
+            "indeterminate", "indeterminate" if value else "determinate"
+        )
+        self._animation_phase = 0
+        self._update_animation_timer()
+
+    @staticmethod
+    def compact_number(value: float) -> str:
+        return format(value, ".12g")
+
+    def _formatted_value(self) -> tuple[str, str | None]:
+        if not self.formatter:
+            return self.compact_number(self.value), None
+        transforms = (
+            self.tree.transform_registry if self.tree is not None else None
+        )
+        if transforms is None:
+            return (
+                "(format error)",
+                f"formatter {self.formatter!r} has no transform registry",
+            )
+        result = transforms.apply(self.formatter, self.value)
+        if not result.ok:
+            return "(format error)", result.error
+        try:
+            return json_display(result.value), None
+        except (TypeError, ValueError) as error:
+            return "(format error)", f"transform.value: {error}"
+
+    def formatted_value(self) -> str:
+        return self._formatted_value()[0]
+
+    def accessible_value_text(self) -> str:
+        if self.indeterminate:
+            return (f"{self.label}: " if self.label else "") + "working"
+        prefix = f"{self.label}: " if self.label else ""
+        return (
+            f"{prefix}{self.formatted_value()} (range "
+            f"{self.compact_number(self.minimum)} to "
+            f"{self.compact_number(self.maximum)})"
+        )
+
+    def _visual_text(self, reduced_motion: bool) -> str:
+        if self.indeterminate:
+            if not reduced_motion:
+                return self.label
+            return (f"{self.label} " if self.label else "") + "working…"
+        value = self.formatted_value()
+        return f"{self.label} {value}" if self.label else value
+
+    def _reduced_motion(self) -> bool:
+        scheduler = self.tree.scheduler if self.tree is not None else None
+        return scheduler is not None and scheduler.reduced_motion
+
+    def on_measure(self, context: LayoutContext, available: Size) -> Size:
+        del context
+        return Size(
+            min(display_width(self._visual_text(self._reduced_motion())), available.width),
+            1 if available.height > 0 else 0,
+        )
+
+    def paint_content(self, painter: Painter) -> None:
+        content = self.content_rect
+        width = content.size.width
+        if width <= 0 or content.size.height <= 0:
+            return
+        glyphs = GlyphSet.ascii()
+        if self.tree is not None and self.tree.style_engine is not None:
+            glyphs = self.tree.style_engine.glyphs()
+        track_style = self.resolved_part_style("track")
+        fill_style = self.resolved_part_style("fill")
+        for offset in range(width):
+            painter.write_text(
+                Point(content.origin.x + offset, content.origin.y),
+                glyphs.progress_track,
+                track_style,
+            )
+
+        reduced_motion = self._reduced_motion()
+        if self.indeterminate:
+            offset = 0 if reduced_motion else self._animation_phase % width
+            painter.write_text(
+                Point(content.origin.x + offset, content.origin.y),
+                glyphs.busy_mark,
+                fill_style,
+            )
+        elif self.maximum > self.minimum:
+            ratio = (self.value - self.minimum) / (self.maximum - self.minimum)
+            filled = math.floor(ratio * width)
+            for offset in range(filled):
+                painter.write_text(
+                    Point(content.origin.x + offset, content.origin.y),
+                    glyphs.progress_fill,
+                    fill_style,
+                )
+
+        text = ellipsize(
+            self._visual_text(reduced_motion), width, EllipsisPlacement.END
+        )
+        x = content.origin.x + max(0, (width - display_width(text)) // 2)
+        painter.write_text(
+            Point(x, content.origin.y), text, self.resolved_part_style("label")
+        )
+
+    def _update_animation_timer(self) -> None:
+        scheduler = self.tree.scheduler if self.tree is not None else None
+        wanted = (
+            self.mounted
+            and not self._suspended
+            and self.indeterminate
+            and self.presentation_state is PresentationState.NORMAL
+            and scheduler is not None
+            and not scheduler.reduced_motion
+        )
+        if wanted and not self.animation_armed:
+            assert scheduler is not None
+            reference = weakref.ref(self)
+
+            def tick() -> None:
+                owner = reference()
+                if owner is not None:
+                    owner._animation_tick()
+
+            self._animation_scheduler = scheduler
+            self._animation_timer = scheduler.call_every(
+                100, tick, self.widget_scope
+            )
+        elif not wanted:
+            self._cancel_animation_timer()
+
+    def _cancel_animation_timer(self) -> None:
+        if self._animation_timer and self._animation_scheduler is not None:
+            self._animation_scheduler.cancel(self._animation_timer)
+        self._animation_timer = 0
+        self._animation_scheduler = None
+
+    def _animation_tick(self) -> None:
+        scheduler = self.tree.scheduler if self.tree is not None else None
+        if not self.mounted or scheduler is None:
+            return
+        if scheduler.reduced_motion:
+            self._update_animation_timer()
+            self.mark_content_paint_invalidated()
+            return
+        width = max(1, self.content_rect.size.width)
+        self._animation_phase = (self._animation_phase + 1) % width
+        self.mark_content_paint_invalidated()
+
+    def on_mount(self) -> None:
+        self._update_animation_timer()
+
+    def on_suspend(self) -> None:
+        self._suspended = True
+        self._update_animation_timer()
+
+    def on_resume(self) -> None:
+        self._suspended = False
+        self._update_animation_timer()
+
+    def on_unmount(self) -> None:
+        self._cancel_animation_timer()
+
+    def on_dispose(self) -> None:
+        self._cancel_animation_timer()
+
+    def on_enter_presentation_state(self, state: PresentationState) -> None:
+        del state
+        self._update_animation_timer()
+
+    def inspect(self) -> dict[str, object]:
+        output = super().inspect()
+        formatted, error = self._formatted_value()
+        output["accessibility"] = {
+            "role": "progressbar",
+            "value_text": self.accessible_value_text(),
+        }
+        output["progress_bar"] = {
+            "min": self.minimum,
+            "max": self.maximum,
+            "value": self.value,
+            "indeterminate": self.indeterminate,
+            "label": self.label,
+            "formatter": self.formatter,
+            "formatted_value": formatted,
+            "formatter_error": error,
+            "clamp_policy": self.clamp_policy.value,
+            "orientation": self.orientation.value,
+            "animation_phase": self.animation_phase,
+        }
+        return output
+
+
+__all__ = ["ProgressBar", "ProgressClampPolicy", "ProgressOrientation"]

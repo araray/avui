@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import weakref
 
 from avui.core import Focus, Lifecycle, Rect, Visibility
+from avui.data import TransformRegistry
 from avui.layout import LayoutEngine
 from avui.render import FramePipeline, OverlayOptions
 from avui.runtime import (
@@ -56,12 +57,19 @@ class WidgetTreeConfig:
     router_roots_sink: RouterRootsSink | None = None
     diagnostic_sink: DiagnosticSink | None = None
     scheduler: Scheduler | None = None
+    transform_registry: TransformRegistry | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
             raise TypeError("widget tree requires a RuntimeQueue")
         if self.scheduler is not None and not isinstance(self.scheduler, Scheduler):
             raise TypeError("widget tree scheduler must be a Scheduler or None")
+        if self.transform_registry is not None and not isinstance(
+            self.transform_registry, TransformRegistry
+        ):
+            raise TypeError(
+                "widget tree transform registry must be a TransformRegistry or None"
+            )
         if self.tag_index is not None and not isinstance(self.tag_index, TagIndex):
             raise TypeError("widget tree tag index must be a TagIndex or None")
         if self.pipeline is not None and not isinstance(self.pipeline, FramePipeline):
@@ -122,6 +130,10 @@ class WidgetTree:
     @property
     def scheduler(self) -> Scheduler | None:
         return self._config.scheduler
+
+    @property
+    def transform_registry(self) -> TransformRegistry | None:
+        return self._config.transform_registry
 
     @property
     def address_prefix(self) -> str:

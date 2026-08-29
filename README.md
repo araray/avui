@@ -92,10 +92,14 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   presentation machine, and typed stable-name registry/factory/decorator, then
   the native Label/Text control and Stack/Dock/Overlay/ScrollView widgets with
   queue-mediated marquee, clipped child painting, retained scrolling, and
-  schema-backed factories.
+  schema-backed factories, followed by the total registered-name transform
+  service and all built-ins plus the native ProgressBar with atomic range,
+  formatting, presentation-state, accessibility, and scheduler-animation
+  behavior.
   Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
   selector, and style-consumer corpora, remain green. Baseline Python controls
-  continue next with Button/ProgressBar. Python direct VT/Windows is staged;
+  continue next with the shared interaction services and Button. Python direct
+  VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files
   10–16.)*
 - **M5 — Staged-1.0**: selection sets and group operations are complete;

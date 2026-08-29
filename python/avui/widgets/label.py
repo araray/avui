@@ -244,8 +244,10 @@ class Label(Widget):
     def marquee_speed(self) -> float:
         return self._marquee_speed.get()
 
-    def set_marquee_speed(self, value: float) -> bool:
-        return self._marquee_speed.set(value)
+    def set_marquee_speed(self, value: int | float) -> bool:
+        if type(value) not in {int, float}:
+            raise TypeError("label marquee speed must be a number")
+        return self._marquee_speed.set(float(value))
 
     @property
     def marquee_gap(self) -> int:

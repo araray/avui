@@ -1,0 +1,534 @@
+"""Total registered transforms for native Python data/widget consumers."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from copy import deepcopy
+from dataclasses import dataclass
+import json
+import math
+import time
+from typing import Any
+import weakref
+
+MAX_TRANSFORM_NAME = 256
+MAX_TRANSFORM_PATH = 512
+MAX_TRANSFORM_PATH_SEGMENTS = 128
+
+
+class TransformError(ValueError):
+    """Invalid registry mutation; transform execution errors remain values."""
+
+
+def _json_copy(value: Any, path: str = "$") -> Any:
+    if value is None or type(value) in {bool, int, str}:
+        return value
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise TransformError(f"non-finite JSON number at {path}")
+        return value
+    if isinstance(value, list):
+        return [
+            _json_copy(item, f"{path}[{index}]")
+            for index, item in enumerate(value)
+        ]
+    if isinstance(value, Mapping):
+        output: dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise TransformError(f"non-string JSON object key at {path}")
+            output[key] = _json_copy(item, f"{path}.{key}")
+        return output
+    raise TransformError(
+        f"unsupported JSON value {type(value).__name__!r} at {path}"
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class TransformResult:
+    ok: bool = False
+    value: Any = None
+    error: str = ""
+
+    @classmethod
+    def success(cls, value: Any) -> TransformResult:
+        return cls(True, deepcopy(value), "")
+
+    @classmethod
+    def failure(cls, error: str) -> TransformResult:
+        if not isinstance(error, str) or not error:
+            raise ValueError("transform failure requires a non-empty diagnostic")
+        return cls(False, None, error)
+
+
+TransformFn = Callable[[Any, Mapping[str, Any]], TransformResult]
+
+
+@dataclass(frozen=True, slots=True)
+class _Entry:
+    function: TransformFn
+    description: str
+
+
+def _json_type(value: Any) -> str:
+    if value is None:
+        return "null"
+    if type(value) is bool:
+        return "bool"
+    if type(value) is int:
+        return "int"
+    if type(value) is float:
+        return "float"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    return "object"
+
+
+def _is_number(value: Any) -> bool:
+    return type(value) in {int, float} and math.isfinite(float(value))
+
+
+def _need_number(value: Any, function: str) -> TransformResult:
+    return TransformResult.failure(
+        f"transform.type: {function} expects a number, got {_json_type(value)}"
+    )
+
+
+def _round_away(value: float) -> float:
+    return float(math.floor(value + 0.5) if value >= 0 else math.ceil(value - 0.5))
+
+
+def _fixed(value: float, precision: int) -> str:
+    bounded = min(max(precision, 0), 9)
+    scale = 10.0**bounded
+    rounded = _round_away(value * scale) / scale
+    return f"{rounded:.{bounded}f}"
+
+
+def _arg_int(args: Mapping[str, Any], key: str, fallback: int) -> int:
+    value = args.get(key)
+    return (
+        int(value)
+        if isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+        else fallback
+    )
+
+
+def _arg_number(args: Mapping[str, Any], key: str) -> tuple[float, bool]:
+    value = args.get(key)
+    return (
+        (float(value), True)
+        if isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+        else (0.0, False)
+    )
+
+
+def _arg_string(args: Mapping[str, Any], key: str) -> str:
+    value = args.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def _path_segments(path: str) -> tuple[str | int, ...]:
+    if len(path) > MAX_TRANSFORM_PATH:
+        raise TransformError(
+            f"model path exceeds {MAX_TRANSFORM_PATH} characters"
+        )
+    output: list[str | int] = []
+    index = 0
+    while index < len(path):
+        start = index
+        while index < len(path) and path[index] not in ".[":
+            index += 1
+        field = path[start:index]
+        if field:
+            output.append(field)
+            if index < len(path) and path[index] == ".":
+                index += 1
+        elif index >= len(path) or path[index] != "[":
+            raise TransformError(f"model path has an empty segment in {path!r}")
+        else:
+            index += 1
+            start = index
+            while index < len(path) and path[index] != "]":
+                if not path[index].isascii() or not path[index].isdigit():
+                    raise TransformError(
+                        f"model path has a non-numeric index in {path!r}"
+                    )
+                index += 1
+            if index >= len(path) or index == start:
+                raise TransformError(
+                    f"model path has an unterminated or empty index in {path!r}"
+                )
+            output.append(int(path[start:index]))
+            index += 1
+            if index < len(path):
+                if path[index] not in ".[":
+                    raise TransformError(
+                        f"model path expected '.' after an index in {path!r}"
+                    )
+                if path[index] == ".":
+                    index += 1
+        if len(output) > MAX_TRANSFORM_PATH_SEGMENTS:
+            raise TransformError(
+                "model path exceeds the segment ceiling "
+                f"({MAX_TRANSFORM_PATH_SEGMENTS})"
+            )
+    return tuple(output)
+
+
+def _path_get(value: Any, path: str) -> Any:
+    current = value
+    for segment in _path_segments(path):
+        if isinstance(segment, int):
+            if not isinstance(current, list) or segment >= len(current):
+                return None
+            current = current[segment]
+        else:
+            if not isinstance(current, Mapping) or segment not in current:
+                return None
+            current = current[segment]
+    return current
+
+
+class TransformRegistry:
+    """Deterministic, closed-name registry whose application is total."""
+
+    def __init__(self) -> None:
+        self._entries: dict[str, _Entry] = {}
+
+    def add(
+        self,
+        name: str,
+        function: TransformFn,
+        description: str = "",
+        *,
+        overwrite: bool = False,
+    ) -> None:
+        if (
+            not isinstance(name, str)
+            or not name
+            or len(name) > MAX_TRANSFORM_NAME
+            or not callable(function)
+        ):
+            raise TransformError("transform registry: bounded name and function required")
+        if not isinstance(description, str):
+            raise TypeError("transform description must be a string")
+        if type(overwrite) is not bool:
+            raise TypeError("transform overwrite flag must be a boolean")
+        if name in self._entries and not overwrite:
+            raise TransformError(f"transform registry: duplicate transform {name!r}")
+        self._entries[name] = _Entry(function, description)
+
+    def lookup(self, name: str) -> TransformFn | None:
+        if not isinstance(name, str):
+            raise TypeError("transform lookup name must be a string")
+        entry = self._entries.get(name)
+        return None if entry is None else entry.function
+
+    def contains(self, name: str) -> bool:
+        return self.lookup(name) is not None
+
+    def apply(
+        self,
+        name: str,
+        value: Any,
+        args: Mapping[str, Any] | None = None,
+    ) -> TransformResult:
+        if not isinstance(name, str):
+            raise TypeError("transform name must be a string")
+        function = self.lookup(name)
+        if function is None:
+            return TransformResult.failure(
+                f"transform.unknown: no registered transform named {name!r}"
+            )
+        selected: Mapping[str, Any] = {} if args is None else args
+        if not isinstance(selected, Mapping) or any(
+            not isinstance(key, str) for key in selected
+        ):
+            return TransformResult.failure(
+                "transform.args: transform arguments must be a string-keyed object"
+            )
+        try:
+            input_value = _json_copy(value)
+            input_args = _json_copy(dict(selected))
+        except TransformError as error:
+            return TransformResult.failure(f"transform.value: {error}")
+        try:
+            result = function(input_value, input_args)
+        except Exception as error:
+            return TransformResult.failure(
+                f"transform.failure: {name!r} raised {type(error).__name__}: {error}"
+            )
+        if not isinstance(result, TransformResult):
+            return TransformResult.failure(
+                f"transform.failure: {name!r} returned a non-TransformResult value"
+            )
+        if not result.ok:
+            return (
+                result
+                if result.error
+                else TransformResult.failure(
+                    f"transform.failure: {name!r} returned no diagnostic"
+                )
+            )
+        try:
+            output = _json_copy(result.value)
+        except TransformError as error:
+            return TransformResult.failure(f"transform.value: {error}")
+        return TransformResult.success(output)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(sorted(self._entries))
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    @classmethod
+    def with_builtins(cls) -> TransformRegistry:
+        registry = cls()
+
+        def to_number(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+            if _is_number(value):
+                return TransformResult.success(value)
+            if type(value) is bool:
+                return TransformResult.success(1 if value else 0)
+            if isinstance(value, str):
+                try:
+                    converted = float(value)
+                except ValueError:
+                    return TransformResult.failure(
+                        f"transform.type: to_number cannot parse {value!r}"
+                    )
+                if not math.isfinite(converted):
+                    return TransformResult.failure(
+                        f"transform.type: to_number cannot parse {value!r}"
+                    )
+                return TransformResult.success(converted)
+            return TransformResult.failure(
+                "transform.type: to_number expects number/string/bool, got "
+                + _json_type(value)
+            )
+
+        registry.add("to_number", to_number)
+
+        def round_value(value: Any, args: Mapping[str, Any]) -> TransformResult:
+            if not _is_number(value):
+                return _need_number(value, "round")
+            digits = min(max(_arg_int(args, "digits", 0), -308), 308)
+            scale = 10.0**digits
+            return TransformResult.success(_round_away(float(value) * scale) / scale)
+
+        registry.add("round", round_value)
+
+        def scale(value: Any, args: Mapping[str, Any]) -> TransformResult:
+            if not _is_number(value):
+                return _need_number(value, "scale")
+            factor, has_factor = _arg_number(args, "factor")
+            offset, has_offset = _arg_number(args, "offset")
+            return TransformResult.success(
+                float(value) * (factor if has_factor else 1.0)
+                + (offset if has_offset else 0.0)
+            )
+
+        registry.add("scale", scale)
+
+        def clamp(value: Any, args: Mapping[str, Any]) -> TransformResult:
+            if not _is_number(value):
+                return _need_number(value, "clamp")
+            result = float(value)
+            minimum, has_minimum = _arg_number(args, "min")
+            maximum, has_maximum = _arg_number(args, "max")
+            if has_minimum:
+                result = max(result, minimum)
+            if has_maximum:
+                result = min(result, maximum)
+            return TransformResult.success(result)
+
+        registry.add("clamp", clamp)
+
+        def format_fixed(value: Any, args: Mapping[str, Any]) -> TransformResult:
+            if not _is_number(value):
+                return _need_number(value, "format_fixed")
+            return TransformResult.success(
+                _fixed(float(value), _arg_int(args, "precision", 1))
+            )
+
+        registry.add("format_fixed", format_fixed)
+
+        def percent(value: Any, args: Mapping[str, Any]) -> TransformResult:
+            if not _is_number(value):
+                return _need_number(value, "percent")
+            total, has_total = _arg_number(args, "total")
+            percentage = (
+                (float(value) / total * 100.0 if total != 0 else 0.0)
+                if has_total
+                else float(value)
+            )
+            return TransformResult.success(
+                _fixed(percentage, _arg_int(args, "precision", 0)) + "%"
+            )
+
+        registry.add("percent", percent)
+
+        def format_bytes(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+            if not _is_number(value):
+                return _need_number(value, "format_bytes")
+            units = ("B", "KiB", "MiB", "GiB", "TiB")
+            converted = float(value)
+            unit = 0
+            while converted >= 1024.0 and unit + 1 < len(units):
+                converted /= 1024.0
+                unit += 1
+            return TransformResult.success(
+                f"{_fixed(converted, 0 if unit == 0 else 1)} {units[unit]}"
+            )
+
+        registry.add("format_bytes", format_bytes)
+
+        def format_time(value: Any, args: Mapping[str, Any]) -> TransformResult:
+            if not _is_number(value):
+                return _need_number(value, "format_time")
+            pattern = _arg_string(args, "format") or "%H:%M:%S"
+            if len(pattern) > 128:
+                return TransformResult.failure(
+                    "transform.value: format_time pattern exceeds 128 characters"
+                )
+            try:
+                output = time.strftime(pattern, time.gmtime(float(value) / 1000.0))
+            except (OverflowError, OSError, ValueError) as error:
+                return TransformResult.failure(
+                    f"transform.value: format_time cannot convert the timestamp: {error}"
+                )
+            if not output:
+                return TransformResult.failure(
+                    "transform.value: format_time pattern produced no output"
+                )
+            return TransformResult.success(output)
+
+        registry.add("format_time", format_time)
+
+        def path(value: Any, args: Mapping[str, Any]) -> TransformResult:
+            try:
+                return TransformResult.success(
+                    _path_get(value, _arg_string(args, "path"))
+                )
+            except TransformError as error:
+                return TransformResult.failure(f"transform.path: {error}")
+
+        registry.add("path", path)
+        registry.add(
+            "coalesce",
+            lambda value, args: TransformResult.success(
+                args.get("default") if value is None else value
+            ),
+        )
+
+        reference = weakref.ref(registry)
+
+        def map_values(value: Any, args: Mapping[str, Any]) -> TransformResult:
+            if not isinstance(value, list):
+                return TransformResult.failure(
+                    "transform.type: map expects an array input"
+                )
+            owner = reference()
+            name = _arg_string(args, "transform")
+            if owner is None or not name or not owner.contains(name):
+                return TransformResult.failure(
+                    "transform.config: map expects args.transform naming a "
+                    "registered transform"
+                )
+            output: list[Any] = []
+            for item in value:
+                result = owner.apply(name, item)
+                if not result.ok:
+                    return result
+                output.append(result.value)
+            return TransformResult.success(output)
+
+        registry.add("map", map_values)
+
+        def filter_values(value: Any, args: Mapping[str, Any]) -> TransformResult:
+            if not isinstance(value, list):
+                return TransformResult.failure(
+                    "transform.type: filter expects an array input"
+                )
+            owner = reference()
+            name = _arg_string(args, "predicate")
+            if owner is None or not name or not owner.contains(name):
+                return TransformResult.failure(
+                    "transform.config: filter expects args.predicate naming a "
+                    "registered transform"
+                )
+            output: list[Any] = []
+            for item in value:
+                result = owner.apply(name, item)
+                if not result.ok:
+                    return result
+                keep = result.value if type(result.value) is bool else result.value is not None
+                if keep:
+                    output.append(item)
+            return TransformResult.success(output)
+
+        registry.add("filter", filter_values)
+
+        def project(value: Any, args: Mapping[str, Any]) -> TransformResult:
+            columns = args.get("columns")
+            if not isinstance(columns, list):
+                return TransformResult.failure(
+                    "transform.config: project expects args.columns (array)"
+                )
+
+            def one(row: Any) -> dict[str, Any]:
+                if not isinstance(row, Mapping):
+                    return {}
+                return {
+                    column: deepcopy(row[column])
+                    for column in columns
+                    if isinstance(column, str) and column in row
+                }
+
+            if isinstance(value, list):
+                return TransformResult.success([one(row) for row in value])
+            if isinstance(value, Mapping):
+                return TransformResult.success(one(value))
+            return TransformResult.failure(
+                "transform.type: project expects an object or array of objects"
+            )
+
+        registry.add("project", project)
+        registry.add(
+            "not",
+            lambda value, _args: TransformResult.success(
+                not (value if type(value) is bool else value is not None)
+            ),
+        )
+        return registry
+
+
+def json_display(value: Any) -> str:
+    """Render a JSON transform result without Python-specific spellings."""
+
+    if isinstance(value, str):
+        return value
+    if value is None:
+        return ""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+__all__ = [
+    "MAX_TRANSFORM_NAME",
+    "MAX_TRANSFORM_PATH",
+    "MAX_TRANSFORM_PATH_SEGMENTS",
+    "TransformError",
+    "TransformFn",
+    "TransformRegistry",
+    "TransformResult",
+    "json_display",
+]
