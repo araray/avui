@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import asyncio
 from dataclasses import dataclass
 from enum import Enum
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 from avui.core import Point, Rect, Size
 from avui.render import Cell, Cursor, Style
-from avui.runtime import Event
+
+if TYPE_CHECKING:
+    from avui.runtime.event import Event
 
 from .capabilities import CapabilityProfile, MouseMode
 
@@ -58,6 +61,24 @@ class Backend(ABC):
 
     @abstractmethod
     def wait_for_event(self, timeout_ms: int) -> bool: ...
+
+    async def wait_for_event_async(self, timeout_ms: int) -> bool:
+        """Wait without blocking the asyncio UI-writer thread.
+
+        Interactive backends may override this with a native reader callback.
+        The bounded fallback polls immediately, yields to asyncio for the
+        requested interval, and then polls once more on the owning thread.
+        """
+
+        if type(timeout_ms) is not int or timeout_ms < 0:
+            raise ValueError("backend event timeout must be non-negative")
+        if self.wait_for_event(0):
+            return True
+        if timeout_ms:
+            await asyncio.sleep(timeout_ms / 1000)
+        else:
+            await asyncio.sleep(0)
+        return self.wait_for_event(0)
 
     @abstractmethod
     def take_shutdown_request(self) -> bool: ...

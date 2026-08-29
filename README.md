@@ -14,7 +14,7 @@ ratified decision log (`D-01..D-34`) and correction register (`C-01..C-12`) in
 | Path | Contents |
 |---|---|
 | `cpp/` | AVUI/C++17+ realization (`avui_core` library) |
-| `python/` | AVUI/Python 3.11+ realization (declarative tooling + native text/render/headless core) |
+| `python/` | AVUI/Python 3.11+ realization (declarative tooling + native text/render/headless runtime) |
 | `docs/specs/` | Normative specification master set |
 | `docs/decisions/` | ADRs (process mandated by spec §1.2.3) |
 | `scripts/` | Build / test / configure helpers |
@@ -74,10 +74,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   Windows tiering. Python now also has native geometry, pinned Unicode 15.1
   segmentation/width/sanitization, Cell/Canvas/bounded Painter/DisplayList,
   damage/diff, capability-profile, virtual-clock, and transactional headless-
-  backend foundations plus the deterministic ten-stage frame pipeline, with
-  byte-identical C++ golden artifact and frame-stream parity. The Python live
-  runtime and Python-first curses backend remain; several persistence/control
-  surfaces are gated on the undrafted spec files 10–16.)*
+  backend foundations, the deterministic ten-stage frame pipeline, bounded
+  priority queue, structured cancellation, monotonic scheduler, ordered
+  Application lifecycle, and asyncio-native single-writer RuntimeSession,
+  with byte-identical C++ golden artifact and frame-stream parity. The Python-
+  first curses backend remains; several persistence/control surfaces are
+  gated on the undrafted spec files 10–16.)*
 - **M5 — Staged-1.0**: selection sets and group operations are complete;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,

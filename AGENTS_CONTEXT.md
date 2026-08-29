@@ -99,6 +99,15 @@ overlay composition, cursor/title arbitration, diff, exactly one commit,
 recoverable retry, immutable metrics, and committed-frame observation. Its
 representative frame stream is byte-identical to the C++ golden
 (AVUI-REN-005/007…014, AVUI-LAY-007; **M4 ACTIVE**).
+M4k-4 completes the native Python runtime substrate: the five-lane bounded
+priority/coalescing queue, structured cancellation-scope ownership,
+monotonic scheduler with debounce/throttle policies, ordered eight-state
+Application lifecycle, and asyncio-native single-writer RuntimeSession. The
+session owns backend acquisition/mode negotiation, first-frame gating,
+normalized input admission, computed waiting, failure containment, and
+terminal restoration; the synchronous wrapper is available only outside an
+already-running event loop (AVUI-RUN-003/004/007/025…039,
+AVUI-BCK-001/002/004; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -4725,6 +4734,57 @@ M3e-6 implementation decisions:
   coalesces input, drives `FramePipeline`, waits on computed deadlines, and
   always restores the backend. Then add the Python-first POSIX curses Backend.
 
+### M4k-4 — AVUI/Python runtime core + async session (COMPLETE, 1080 C++ / 275 Python tests green; M4 ACTIVE)
+
+- Added the thread-safe five-lane `RuntimeQueue` with the normative capacities,
+  strict priority, per-lane batch caps, 256-message cycle budget, FIFO order,
+  application-wide sequencing, latest-value coalescing, lane-specific
+  backpressure/drop/collapse behavior, shutdown admission, counters, and an
+  exception-contained cross-thread wake seam (AVUI-RUN-033/034/039).
+- Added nested `Scope` ownership with downward-only cancellation, child-first
+  teardown, reverse cleanup order, removal handles, idempotence, and cleanup-
+  error aggregation. `Scheduler` uses only monotonic `Clock`, posts callbacks
+  through the timer lane, skips/counts missed repeating ticks, binds timers to
+  scopes, and supplies the specified debounce/throttle edge policies and 120ms
+  resize default (AVUI-RUN-035…038).
+- Added the eight-state `Application` FSM, typed lifecycle faults and monotonic
+  notifications, the fixed 11-step startup and 9-step shutdown orderings,
+  successful-first-frame guard, one shared queue/lifecycle/frame sequence
+  domain, single runtime-owner claim, bounded driving helpers, immutable first
+  shutdown reason, and cleanup aggregation that continues through terminal
+  restoration even when a lifecycle observer or cleanup hook fails
+  (AVUI-RUN-025…031/033).
+- Added `RuntimeSession` as the executable Python seam. Construction remains
+  terminal-inert; startup binds one UI writer, acquires the Backend and modes,
+  commits the first frame before `RUNNING`, stamps/coalesces Backend events into
+  lane 1, bounds event intake, converts EOF to an emergency lane-0 shutdown,
+  drains scheduler/queue work, attempts at most one frame, and calculates waits
+  from timer/frame deadlines. Handler, commit, startup, wait, and task-
+  cancellation failures all perform ordered restoration before propagating
+  (AVUI-RUN-003/004/007/029/030, AVUI-BCK-001/002/004).
+- The primary host API is `await RuntimeSession.run_async()`. Queue posts wake
+  it with `loop.call_soon_threadsafe`; Backend gained a same-writer nonblocking
+  async-wait seam, with native Backend overrides possible. `run()` is a
+  convenience around `asyncio.run` only when no event loop is active and fails
+  clearly otherwise, preserving the Python 3.11 async-native contract. Backend
+  event imports are annotation-only, so `avui.backend` and `avui.runtime` are
+  order-independent and cycle-free.
+- Added 45 focused tests covering every queue overflow/fairness policy,
+  concurrent posts and wakes, scope error unwinding, timer ordering/missed
+  ticks/scope suppression/debounce/throttle, lifecycle legality/order/
+  sequencing/idempotence, first-frame gating, resize latest-value coalescing,
+  bounded pump backpressure, host/EOF shutdown, writer-thread exclusion,
+  asyncio worker wake/cancellation/active-loop refusal, and restoration after
+  startup, handler, frame, and Backend-wait faults.
+- Final verification: warning-free build; 1080/1080 core C++ GoogleTests; all
+  1124 CTest registrations; and 275/275 Python tests with RuntimeWarnings as
+  errors. Repository-wide Ruff, strict package mypy, generated-schema drift,
+  import-order smoke checks, and `git diff --check` are clean.
+- Next: implement the Python-first POSIX curses Backend against this runtime,
+  including capability discovery, raw-mode restoration, normalized input,
+  resize/EOF handling, transactional diff output, and an event-loop-native
+  reader wake path. Keep direct Python VT/Windows staged behind AVUI-BCK-014.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4789,8 +4849,9 @@ M3e-6 implementation decisions:
   damage/diff, canonical capability data, virtual time, and the deterministic
   transactional headless backend; M4k-2 adds exact-pinned Unicode 15.1 text,
   sanitization/position domains, and bounded Painter parity; M4k-3 completes
-  the deterministic ten-stage frame pipeline. The next Python slice is the
-  runtime queue/application/session, followed by curses.
+  the deterministic ten-stage frame pipeline; M4k-4 completes the bounded
+  queue/scopes/scheduler, Application lifecycle, and asyncio-native single-
+  writer RuntimeSession. The next Python slice is the POSIX curses Backend.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -4843,10 +4904,10 @@ M3e-6 implementation decisions:
 - Spec files 10–16 don't exist; when a task touches their territory, implement
   only what files 00–09 pin down (artifact names, schema IDs, config keys)
   and mark the rest `TODO(spec file 1N)`.
-- Python core porting is active under M4k. Unicode text + Painter are complete;
-  the frame pipeline is complete; continue dependency-first with the runtime
-  queue/application/session, then POSIX curses. Keep direct VT/Windows staged
-  until the common Python runtime is stable.
+- Python core porting is active under M4k. Unicode text, Painter, frame
+  pipeline, runtime queue/scopes/scheduler, Application lifecycle, and async
+  RuntimeSession are complete; continue with POSIX curses. Keep direct
+  VT/Windows staged until the common Python runtime is stable.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

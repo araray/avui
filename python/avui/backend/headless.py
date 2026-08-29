@@ -6,7 +6,7 @@ from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 from avui.core import Point, Rect, Size
 from avui.render import (
@@ -19,8 +19,6 @@ from avui.render import (
     diff_frames,
     display_list_from_canvas,
 )
-from avui.runtime import Event
-
 from .base import Backend, BackendError, BackendErrorKind, InputModes
 from .capabilities import (
     BackendInfo,
@@ -30,6 +28,9 @@ from .capabilities import (
     OutputCapabilities,
     UnicodeCapabilities,
 )
+
+if TYPE_CHECKING:
+    from avui.runtime.event import Event
 
 
 @dataclass(frozen=True, slots=True)

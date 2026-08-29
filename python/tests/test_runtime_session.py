@@ -1,0 +1,344 @@
+"""Executable asyncio-native runtime seam and restoration guarantees."""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+
+import pytest
+
+from avui.backend import HeadlessBackend, HeadlessConfig
+from avui.core import Rect, Size
+from avui.render import FramePipeline, Paintable, Painter
+from avui.runtime import (
+    AppState,
+    Application,
+    Event,
+    EventPhase,
+    Lane,
+    LifecycleNotification,
+    PostResult,
+    RuntimeSession,
+    RuntimeSessionConfig,
+    RuntimeSessionError,
+    VirtualClock,
+)
+
+
+class TextRoot(Paintable):
+    def __init__(self) -> None:
+        self.text = "ready"
+        self.rect = Rect()
+
+    def measure(self, available: Size) -> Size:
+        return available
+
+    def arrange(self, final_rect: Rect) -> None:
+        self.rect = final_rect
+
+    def paint(self, painter: Painter) -> None:
+        painter.write_text(self.rect.origin, self.text)
+
+
+class WaitFailBackend(HeadlessBackend):
+    async def wait_for_event_async(self, timeout_ms: int) -> bool:
+        del timeout_ms
+        raise RuntimeError("wait failed")
+
+
+class Fixture:
+    def __init__(self, backend: HeadlessBackend | None = None) -> None:
+        self.clock = VirtualClock()
+        self.application = Application("runtime", self.clock)
+        self.backend = backend or HeadlessBackend(
+            HeadlessConfig(Size(20, 5), backend_version="test")
+        )
+        self.pipeline = FramePipeline(self.backend, self.clock)
+        self.root = TextRoot()
+        self.pipeline.mount("root", self.root)
+
+    def session(self, config: RuntimeSessionConfig | None = None) -> RuntimeSession:
+        return RuntimeSession(
+            self.application,
+            self.backend,
+            self.pipeline,
+            config,
+        )
+
+
+def input_text(text: str) -> Event:
+    return Event(
+        "input.text",
+        source="backend:headless",
+        payload={"text": text},
+    )
+
+
+def resized(width: int) -> Event:
+    return Event(
+        "view.resized",
+        source="backend:headless",
+        payload={
+            "old": {"width": width - 1, "height": 5},
+            "new": {"width": width, "height": 5},
+        },
+        phase=EventPhase.DIRECT,
+    )
+
+
+def test_construction_is_inert_and_startup_commits_before_running() -> None:
+    fixture = Fixture()
+    committed_at_running = False
+
+    def observe(note: LifecycleNotification) -> None:
+        nonlocal committed_at_running
+        if note.to_state is AppState.RUNNING:
+            committed_at_running = fixture.backend.commits_succeeded == 1
+
+    fixture.application.add_lifecycle_observer(observe)
+    session = fixture.session()
+    assert not fixture.backend.initialized
+    session.start()
+    assert fixture.application.state is AppState.RUNNING
+    assert fixture.backend.initialized
+    assert committed_at_running
+    assert session.capabilities is not None
+    assert session.capabilities.size == Size(20, 5)
+    assert fixture.backend.plain_text() == "ready\n\n\n\n"
+    assert session.request_shutdown("host request") is PostResult.ACCEPTED
+    stopped = session.run_cycle()
+    assert stopped.queue_messages == 1
+    assert fixture.application.state is AppState.TERMINATED
+    assert fixture.backend.shutdown_called
+    session.close()
+
+
+def test_application_rejects_two_live_runtime_owners() -> None:
+    fixture = Fixture()
+    first = fixture.session()
+    with pytest.raises(RuntimeSessionError):
+        fixture.session()
+    first.close()
+    second = fixture.session()
+    second.close()
+
+
+def test_unstarted_close_removes_hooks_without_touching_backend() -> None:
+    fixture = Fixture()
+    fixture.session().close()
+    fixture.application.set_step_hook(
+        "commit_first_frame",
+        lambda owner: owner.confirm_first_frame_committed(),
+    )
+    fixture.application.run_startup()
+    assert not fixture.backend.initialized
+    fixture.application.run_shutdown("lifecycle only")
+
+
+def test_sync_run_routes_input_through_queue_and_honors_handler_stop() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+    delivered: list[Event] = []
+
+    def handle(event: Event) -> None:
+        delivered.append(event)
+        fixture.root.text = event.payload["text"]
+        fixture.pipeline.invalidate_all()
+        session.request_shutdown("input handler quit")
+
+    session.set_event_handler(handle)
+    fixture.backend.push_event(input_text("done"))
+    session.run()
+    assert len(delivered) == 1
+    assert delivered[0].seq > 0
+    assert delivered[0].ts_ms == 0
+    assert fixture.application.shutdown_reason == "input handler quit"
+    assert fixture.application.state is AppState.TERMINATED
+    assert fixture.backend.shutdown_called
+    session.close()
+
+
+def test_resize_coalescing_delivers_latest_payload() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+    widths: list[int] = []
+    session.set_event_handler(
+        lambda event: widths.append(event.payload["new"]["width"])
+    )
+    fixture.backend.push_event(resized(21))
+    fixture.backend.push_event(resized(22))
+    session.start()
+    cycle = session.run_cycle()
+    assert cycle.backend_events == 2
+    assert widths == [22]
+    assert fixture.application.queue.counters(Lane.INPUT).coalesced == 1
+    session.request_shutdown("done")
+    session.run_cycle()
+    session.close()
+
+
+def test_backend_end_of_input_is_preemptive_lane_zero_shutdown() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+    session.start()
+    fixture.backend.request_shutdown()
+    cycle = session.run_cycle()
+    assert cycle.shutdown_requested
+    assert cycle.queue_messages == 1
+    assert fixture.application.shutdown_reason == "end of input"
+    assert fixture.application.state is AppState.TERMINATED
+    assert fixture.backend.shutdown_called
+    session.close()
+
+
+def test_failed_first_commit_restores_before_error_escapes() -> None:
+    fixture = Fixture()
+    fixture.backend.fail_next_commits(1)
+    session = fixture.session()
+    with pytest.raises(RuntimeSessionError):
+        session.start()
+    assert fixture.application.state is AppState.TERMINATED
+    assert fixture.backend.shutdown_called
+    assert fixture.backend.commits_succeeded == 0
+    session.close()
+
+
+def test_handler_and_fatal_frame_failures_restore_terminal() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+
+    def fail(_event: Event) -> None:
+        raise RuntimeError("handler failed")
+
+    session.set_event_handler(fail)
+    fixture.backend.push_event(input_text("boom"))
+    session.start()
+    with pytest.raises(RuntimeError, match="handler failed"):
+        session.run_cycle()
+    assert fixture.application.state is AppState.TERMINATED
+    assert fixture.backend.shutdown_called
+    session.close()
+
+    frame_fixture = Fixture()
+    frame_session = frame_fixture.session()
+    frame_session.start()
+    frame_fixture.clock.advance(50)
+    frame_fixture.pipeline.invalidate_all()
+    frame_fixture.backend.fail_next_commit_fatal()
+    with pytest.raises(RuntimeError):
+        frame_session.run_cycle()
+    assert frame_fixture.application.state is AppState.TERMINATED
+    assert frame_fixture.backend.shutdown_called
+    frame_session.close()
+
+
+def test_only_starting_thread_may_drive_backend_and_frames() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+    session.start()
+    errors: list[BaseException] = []
+
+    def wrong_thread() -> None:
+        try:
+            session.run_cycle()
+        except BaseException as error:
+            errors.append(error)
+
+    worker = threading.Thread(target=wrong_thread)
+    worker.start()
+    worker.join()
+    assert len(errors) == 1
+    assert isinstance(errors[0], RuntimeSessionError)
+    assert fixture.application.state is AppState.RUNNING
+    session.request_shutdown("done")
+    session.run_cycle()
+    session.close()
+
+
+def test_backend_pump_bound_preserves_backpressure_across_cycles() -> None:
+    fixture = Fixture()
+    session = fixture.session(RuntimeSessionConfig(max_backend_events_per_cycle=3))
+    delivered = 0
+
+    def handle(_event: Event) -> None:
+        nonlocal delivered
+        delivered += 1
+
+    session.set_event_handler(handle)
+    for index in range(8):
+        fixture.backend.push_event(input_text(str(index)))
+    session.start()
+    assert session.run_cycle().backend_events == 3
+    assert delivered == 3
+    assert session.run_cycle().backend_events == 3
+    assert delivered == 6
+    assert session.run_cycle().backend_events == 2
+    assert delivered == 8
+    session.request_shutdown("done")
+    session.run_cycle()
+    session.close()
+
+
+def test_async_run_is_woken_by_thread_safe_host_shutdown() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+
+    async def scenario() -> None:
+        running = asyncio.create_task(session.run_async())
+        while fixture.application.state is AppState.CREATED:
+            await asyncio.sleep(0)
+        worker = threading.Thread(
+            target=lambda: session.request_shutdown("worker stop")
+        )
+        worker.start()
+        worker.join()
+        await asyncio.wait_for(running, timeout=1)
+
+    asyncio.run(scenario())
+    assert fixture.application.state is AppState.TERMINATED
+    assert fixture.application.shutdown_reason == "worker stop"
+    assert fixture.backend.shutdown_called
+    session.close()
+
+
+def test_async_cancellation_and_backend_wait_failure_both_restore() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+
+    async def cancel_scenario() -> None:
+        running = asyncio.create_task(session.run_async())
+        while fixture.application.state is AppState.CREATED:
+            await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+
+    asyncio.run(cancel_scenario())
+    assert fixture.application.state is AppState.TERMINATED
+    assert fixture.application.shutdown_reason == "runtime task cancelled"
+    assert fixture.backend.shutdown_called
+    session.close()
+
+    wait_fixture = Fixture(WaitFailBackend(HeadlessConfig(Size(20, 5))))
+    wait_session = wait_fixture.session()
+    with pytest.raises(RuntimeError, match="wait failed"):
+        asyncio.run(wait_session.run_async())
+    assert wait_fixture.application.state is AppState.TERMINATED
+    assert wait_fixture.application.shutdown_reason == "backend wait failure"
+    assert wait_fixture.backend.shutdown_called
+    wait_session.close()
+
+
+def test_sync_wrapper_refuses_an_already_running_event_loop() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+
+    async def scenario() -> None:
+        with pytest.raises(RuntimeSessionError, match="await run_async"):
+            session.run()
+
+    asyncio.run(scenario())
+    assert fixture.application.state is AppState.CREATED
+    assert not fixture.backend.initialized
+    session.close()

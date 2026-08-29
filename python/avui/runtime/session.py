@@ -1,0 +1,444 @@
+"""Async-native, backend-neutral single-writer runtime session."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+import threading
+from types import TracebackType
+
+from avui.backend.base import Backend, InputModes
+from avui.backend.capabilities import CapabilityProfile, MouseMode
+from avui.render.pipeline import FramePipeline
+
+from .application import AppState, Application, LifecycleError
+from .event import Event
+from .queue import Lane, Message, PostResult, lane_batch_cap, lane_capacity
+
+
+class RuntimeSessionError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeSessionConfig:
+    max_backend_events_per_cycle: int = lane_batch_cap(Lane.INPUT)
+    max_idle_wait_ms: int = 10
+    input_modes: InputModes = InputModes(
+        bracketed_paste=True,
+        focus_events=True,
+        mouse=MouseMode.SGR_1006,
+        keyboard_enhancement=True,
+    )
+
+    def __post_init__(self) -> None:
+        if type(
+            self.max_backend_events_per_cycle
+        ) is not int or not 1 <= self.max_backend_events_per_cycle <= lane_capacity(
+            Lane.INPUT
+        ):
+            raise ValueError(
+                "max_backend_events_per_cycle must be within the input lane capacity"
+            )
+        if type(self.max_idle_wait_ms) is not int or self.max_idle_wait_ms < 0:
+            raise ValueError("max_idle_wait_ms must be non-negative")
+        if not isinstance(self.input_modes, InputModes):
+            raise TypeError("input_modes must be an InputModes value")
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeCycle:
+    backend_events: int = 0
+    queue_messages: int = 0
+    frame_attempted: bool = False
+    frame_committed: bool = False
+    shutdown_requested: bool = False
+
+    @property
+    def did_work(self) -> bool:
+        return bool(
+            self.backend_events
+            or self.queue_messages
+            or self.frame_attempted
+            or self.shutdown_requested
+        )
+
+
+EventHandler = Callable[[Event], None]
+
+
+class RuntimeSession:
+    """Join lifecycle, input, scheduling, rendering, and restoration."""
+
+    def __init__(
+        self,
+        application: Application,
+        backend: Backend,
+        pipeline: FramePipeline,
+        config: RuntimeSessionConfig | None = None,
+    ) -> None:
+        if not isinstance(application, Application):
+            raise TypeError("application must be an Application")
+        if not isinstance(backend, Backend):
+            raise TypeError("backend must implement Backend")
+        if not isinstance(pipeline, FramePipeline):
+            raise TypeError("pipeline must be a FramePipeline")
+        self._app = application
+        self._backend = backend
+        self._pipeline = pipeline
+        self._config = config or RuntimeSessionConfig()
+        self._event_handler: EventHandler | None = None
+        self._deferred_events: deque[Event] = deque()
+        self._capabilities: CapabilityProfile | None = None
+        self._effective_input_modes = InputModes()
+        self._writer_thread: int | None = None
+        self._backend_touched = False
+        self._backend_started = False
+        self._step_hooks: list[int] = []
+        self._application_claimed = False
+        self._closed = False
+        self._async_wake: asyncio.Event | None = None
+
+        if not self._app._claim_runtime_session():
+            raise RuntimeSessionError("Application already has a live runtime session")
+        self._application_claimed = True
+
+        try:
+            self._pipeline.set_sequence_source(self._app.next_sequence)
+            self._step_hooks.append(
+                self._app.set_step_hook("acquire_backend", self._acquire_backend)
+            )
+            self._step_hooks.append(
+                self._app.set_step_hook("commit_first_frame", self._commit_first_frame)
+            )
+            self._step_hooks.append(
+                self._app.set_step_hook("restore_terminal", self._restore_terminal)
+            )
+        except BaseException:
+            self._release_hooks_and_owner()
+            raise
+
+    @property
+    def application(self) -> Application:
+        return self._app
+
+    @property
+    def capabilities(self) -> CapabilityProfile | None:
+        return self._capabilities
+
+    @property
+    def effective_input_modes(self) -> InputModes:
+        return self._effective_input_modes
+
+    @property
+    def backend_started(self) -> bool:
+        return self._backend_started
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def set_event_handler(self, handler: EventHandler | None) -> None:
+        if handler is not None and not callable(handler):
+            raise TypeError("event handler must be callable or None")
+        self._event_handler = handler
+
+    def _acquire_backend(self, _application: Application) -> None:
+        self._backend_touched = True
+        self._capabilities = self._backend.initialize()
+        self._backend_started = True
+        self._effective_input_modes = self._backend.set_input_modes(
+            self._config.input_modes
+        )
+
+    def _commit_first_frame(self, application: Application) -> None:
+        self._pipeline.invalidate_all()
+        first = self._pipeline.render_frame()
+        if first is None or not first.commit_succeeded:
+            raise RuntimeSessionError("first frame did not commit")
+        application.confirm_first_frame_committed()
+
+    def _restore_terminal(self, _application: Application) -> None:
+        if self._backend_touched:
+            self._backend.shutdown()
+            self._backend_started = False
+
+    def _release_hooks_and_owner(self) -> None:
+        for identifier in self._step_hooks:
+            self._app.remove_step_hook(identifier)
+        self._step_hooks.clear()
+        if self._application_claimed:
+            self._app._release_runtime_session()
+            self._application_claimed = False
+
+    def _assert_writer(self, operation: str) -> None:
+        if self._writer_thread is None or threading.get_ident() != self._writer_thread:
+            raise RuntimeSessionError(
+                f"{operation} called outside the UI-writer context"
+            )
+
+    def start(self) -> None:
+        if self._closed:
+            raise RuntimeSessionError("cannot start a closed runtime session")
+        if self._writer_thread is not None:
+            raise RuntimeSessionError("start called more than once")
+        self._writer_thread = threading.get_ident()
+        try:
+            self._app.run_startup()
+        except BaseException:
+            self._fail_and_shutdown("startup failure")
+            raise
+
+    def request_shutdown(self, reason: str) -> PostResult:
+        if not isinstance(reason, str):
+            raise TypeError("shutdown reason must be a string")
+
+        def shutdown() -> None:
+            self._app.run_shutdown(reason)
+
+        return self._app.queue.post(
+            Message(
+                Lane.LIFECYCLE,
+                shutdown,
+                coalesce_key="application-shutdown",
+                emergency=True,
+            )
+        )
+
+    def _post_event(self, event: Event) -> Event | None:
+        stamped = replace(
+            event,
+            seq=self._app.next_sequence(),
+            ts_ms=self._app.clock.now_ms,
+        )
+        handler = self._event_handler
+
+        def dispatch(selected: Event = stamped) -> None:
+            if handler is not None:
+                handler(selected)
+
+        resize = stamped.type == "view.resized"
+        result = self._app.queue.post(
+            Message(
+                Lane.INPUT,
+                dispatch,
+                coalesce_key=(
+                    f"resize:{stamped.target or 'application'}" if resize else ""
+                ),
+                replace_on_coalesce=resize,
+            )
+        )
+        return stamped if result is PostResult.REJECTED else None
+
+    def _pump_backend_events(self) -> int:
+        accepted = 0
+        while (
+            accepted < self._config.max_backend_events_per_cycle
+            and self._app.queue.depth(Lane.INPUT) < lane_capacity(Lane.INPUT)
+        ):
+            event: Event | None
+            if self._deferred_events:
+                event = self._deferred_events.popleft()
+            else:
+                event = self._backend.poll_event()
+            if event is None:
+                break
+            rejected = self._post_event(event)
+            if rejected is not None:
+                self._deferred_events.appendleft(rejected)
+                break
+            accepted += 1
+        return accepted
+
+    def _run_cycle_impl(self) -> RuntimeCycle:
+        backend_events = self._pump_backend_events()
+        shutdown_requested = self._backend.take_shutdown_request()
+        if shutdown_requested:
+            self.request_shutdown("end of input")
+
+        queue_messages = self._app.drain_once()
+        if self._app.state is not AppState.RUNNING:
+            return RuntimeCycle(
+                backend_events=backend_events,
+                queue_messages=queue_messages,
+                shutdown_requested=shutdown_requested,
+            )
+
+        frame_attempted = False
+        frame_committed = False
+        if self._pipeline.work_pending:
+            frame = self._pipeline.render_frame()
+            if frame is not None:
+                frame_attempted = True
+                frame_committed = frame.commit_succeeded
+        return RuntimeCycle(
+            backend_events,
+            queue_messages,
+            frame_attempted,
+            frame_committed,
+            shutdown_requested,
+        )
+
+    def run_cycle(self) -> RuntimeCycle:
+        self._assert_writer("run_cycle")
+        if self._app.state is not AppState.RUNNING:
+            raise LifecycleError(self._app.state, "run cycle", self._app.app_id)
+        try:
+            return self._run_cycle_impl()
+        except BaseException:
+            self._fail_and_shutdown("runtime failure")
+            raise
+
+    def _next_wait_ms(self) -> int:
+        wait_ms = self._config.max_idle_wait_ms
+        now_ms = self._app.clock.now_ms
+        for deadline in (
+            self._app.scheduler.next_deadline_ms,
+            self._pipeline.next_frame_deadline_ms,
+        ):
+            if deadline >= 0:
+                wait_ms = min(wait_ms, max(deadline - now_ms, 0))
+        return wait_ms
+
+    async def _wait_for_work(self) -> None:
+        wake = self._async_wake
+        if wake is None:
+            raise RuntimeSessionError("async runtime wake channel is not installed")
+        wake.clear()
+        if self._app.queue.total_depth:
+            return
+        backend_waiter = asyncio.create_task(
+            self._backend.wait_for_event_async(self._next_wait_ms())
+        )
+        queue_waiter = asyncio.create_task(wake.wait())
+        done, pending = await asyncio.wait(
+            {backend_waiter, queue_waiter},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        try:
+            for task in done:
+                task.result()
+        finally:
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    async def run_async(self) -> None:
+        loop = asyncio.get_running_loop()
+        self._async_wake = asyncio.Event()
+        wake = self._async_wake
+
+        def notify() -> None:
+            loop.call_soon_threadsafe(wake.set)
+
+        self._app.queue.set_waker(notify)
+        try:
+            self.start()
+            while self._app.state is AppState.RUNNING:
+                cycle = self.run_cycle()
+                if self._app.state is not AppState.RUNNING:
+                    break
+                if not cycle.did_work:
+                    try:
+                        await self._wait_for_work()
+                    except Exception:
+                        self._fail_and_shutdown("backend wait failure")
+                        raise
+        except asyncio.CancelledError:
+            self._fail_and_shutdown("runtime task cancelled")
+            raise
+        finally:
+            self._app.queue.set_waker(None)
+            self._async_wake = None
+
+    def run(self) -> None:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            asyncio.run(self.run_async())
+            return
+        raise RuntimeSessionError(
+            "run() cannot be used while an event loop is running; await run_async()"
+        )
+
+    def _fail_and_shutdown(self, reason: str) -> None:
+        try:
+            if self._app.state not in {
+                AppState.FAILED,
+                AppState.STOPPING,
+                AppState.TERMINATED,
+            } and self._app.can_transition(AppState.FAILED):
+                self._app.transition(AppState.FAILED, reason)
+        except BaseException:
+            pass
+        try:
+            if self._app.state is not AppState.TERMINATED:
+                self._app.run_shutdown(reason)
+        except BaseException:
+            try:
+                if self._backend_touched:
+                    self._backend.shutdown()
+                    self._backend_started = False
+            except BaseException:
+                pass
+            try:
+                if (
+                    self._app.state is not AppState.TERMINATED
+                    and self._app.can_transition(AppState.TERMINATED)
+                ):
+                    self._app.transition(AppState.TERMINATED, reason)
+            except BaseException:
+                pass
+
+    def close(self, reason: str = "runtime session closed") -> None:
+        if self._closed:
+            return
+        if self._writer_thread is not None:
+            self._assert_writer("close")
+            if self._app.state is not AppState.TERMINATED:
+                self._fail_and_shutdown(reason)
+        if self._async_wake is not None:
+            self._async_wake.set()
+        self._release_hooks_and_owner()
+        self._closed = True
+
+    def __enter__(self) -> RuntimeSession:
+        if self._closed:
+            raise RuntimeSessionError("cannot enter a closed runtime session")
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        del exc_type, exc_value, traceback
+        self.close()
+
+    async def __aenter__(self) -> RuntimeSession:
+        return self.__enter__()
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.__exit__(exc_type, exc_value, traceback)
+
+    def __del__(self) -> None:
+        try:
+            if not getattr(self, "_closed", True):
+                if (
+                    getattr(self, "_writer_thread", None) is not None
+                    and getattr(self, "_app", None) is not None
+                    and self._app.state is not AppState.TERMINATED
+                ):
+                    self._fail_and_shutdown("runtime session destroyed")
+                self._release_hooks_and_owner()
+                self._closed = True
+        except BaseException:
+            pass

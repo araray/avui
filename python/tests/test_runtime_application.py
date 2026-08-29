@@ -1,0 +1,164 @@
+"""Application FSM, ordered startup/shutdown, and shared sequence domain."""
+
+from __future__ import annotations
+
+import pytest
+
+from avui.runtime import (
+    SHUTDOWN_STEPS,
+    STARTUP_STEPS,
+    AppState,
+    Application,
+    Lane,
+    LifecycleError,
+    LifecycleNotification,
+    Message,
+    PostResult,
+    VirtualClock,
+)
+
+
+def assert_state(application: Application, expected: AppState) -> None:
+    assert application.state is expected
+
+
+def enable_first_frame(application: Application) -> None:
+    application.set_step_hook(
+        "commit_first_frame",
+        lambda owner: owner.confirm_first_frame_committed(),
+    )
+
+
+def test_construction_is_inert_and_startup_order_is_fixed() -> None:
+    application = Application("test-app")
+    assert application.state is AppState.CREATED
+    enable_first_frame(application)
+    application.run_startup()
+    assert_state(application, AppState.RUNNING)
+    assert application.executed_steps == STARTUP_STEPS
+
+
+def test_running_is_guarded_by_first_successful_frame() -> None:
+    application = Application("test-app")
+    with pytest.raises(LifecycleError):
+        application.run_startup()
+    assert_state(application, AppState.FAILED)
+    application.run_shutdown("failed startup cleanup")
+    assert_state(application, AppState.TERMINATED)
+
+
+def test_shutdown_order_rejects_work_and_tears_down_root_scope() -> None:
+    application = Application("test-app")
+    enable_first_frame(application)
+    application.run_startup()
+    application.run_shutdown("user quit")
+    assert application.state is AppState.TERMINATED
+    assert application.shutdown_reason == "user quit"
+    assert application.executed_steps[11:] == SHUTDOWN_STEPS
+    assert application.root_scope.torn_down
+    assert application.queue.post(Message(Lane.INPUT)) is PostResult.REJECTED
+
+
+def test_shutdown_before_acquisition_skips_terminal_steps() -> None:
+    application = Application("test-app")
+    application.run_shutdown("never started")
+    assert application.state is AppState.TERMINATED
+    assert application.executed_steps == ("record_shutdown_reason",)
+    assert application.cleanup_errors == ()
+
+
+def test_transition_matrix_and_typed_errors() -> None:
+    application = Application("test-app")
+    assert application.can_transition(AppState.VALIDATING)
+    assert not application.can_transition(AppState.RUNNING)
+    with pytest.raises(LifecycleError) as caught:
+        application.transition(AppState.RUNNING, "skip")
+    assert caught.value.current_state is AppState.CREATED
+    assert caught.value.app_id == "test-app"
+    application.transition(AppState.TERMINATED, "abandon")
+    with pytest.raises(LifecycleError):
+        application.transition(AppState.RUNNING, "revive")
+
+
+def test_full_legal_path_suspends_resumes_fails_and_terminates() -> None:
+    application = Application("test-app")
+    enable_first_frame(application)
+    application.run_startup()
+    application.transition(AppState.SUSPENDED, "host suspend")
+    application.transition(AppState.RUNNING, "resume")
+    application.transition(AppState.FAILED, "fatal")
+    application.run_shutdown("cleanup")
+    assert application.state is AppState.TERMINATED
+
+
+def test_notifications_and_queue_share_one_monotonic_sequence_domain() -> None:
+    application = Application("test-app")
+    notes: list[LifecycleNotification] = []
+    application.add_lifecycle_observer(notes.append)
+    accepted = Message(Lane.INTERNAL)
+    assert application.queue.post(accepted) is PostResult.ACCEPTED
+    application.transition(AppState.VALIDATING, "go")
+    assert accepted.sequence == 1
+    assert notes[0].sequence == 2
+
+
+def test_repeated_shutdown_is_idempotent_and_reason_is_immutable() -> None:
+    application = Application("test-app")
+    enable_first_frame(application)
+    notes: list[LifecycleNotification] = []
+    application.add_lifecycle_observer(notes.append)
+    application.run_startup()
+    application.run_shutdown("first")
+    application.run_shutdown("second")
+    assert application.shutdown_reason == "first"
+    shutdown_notes = [
+        note
+        for note in notes
+        if note.to_state in {AppState.STOPPING, AppState.TERMINATED}
+    ]
+    assert len(shutdown_notes) == 2
+
+
+def test_cleanup_errors_are_aggregated_without_skipping_restoration_tail() -> None:
+    application = Application("test-app")
+    enable_first_frame(application)
+    application.run_startup()
+
+    def fail(_application: Application) -> None:
+        raise RuntimeError("unmount exploded")
+
+    application.set_step_hook("unmount_tree", fail)
+    application.run_shutdown("quit")
+    assert application.state is AppState.TERMINATED
+    assert len(application.cleanup_errors) == 1
+    assert "unmount_tree" in application.cleanup_errors[0]
+    assert application.executed_steps[-1] == "apply_exit_policy"
+
+
+def test_shutdown_observer_failure_cannot_skip_cleanup() -> None:
+    application = Application("test-app")
+    enable_first_frame(application)
+
+    def hostile_observer(note: LifecycleNotification) -> None:
+        if note.to_state is AppState.STOPPING:
+            raise RuntimeError("observer exploded")
+
+    application.add_lifecycle_observer(hostile_observer)
+    application.run_startup()
+    application.run_shutdown("quit")
+    assert_state(application, AppState.TERMINATED)
+    assert application.root_scope.torn_down
+    assert any("transition observer" in error for error in application.cleanup_errors)
+
+
+def test_drain_drives_input_and_virtual_clock_timers() -> None:
+    clock = VirtualClock()
+    application = Application("test-app", clock)
+    log: list[str] = []
+    application.queue.post(Message(Lane.INPUT, lambda: log.append("input")))
+    application.scheduler.call_later(50, lambda: log.append("timer"))
+    assert application.drain_once() == 1
+    assert log == ["input"]
+    clock.advance(50)
+    assert application.drain(100) == 1
+    assert log == ["input", "timer"]
