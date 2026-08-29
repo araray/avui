@@ -185,10 +185,12 @@ JSON command dispatch, correlated asynchronous busy state and warning timer,
 optional queue-mediated modal confirmation, teardown, accessibility,
 inspection, and schema-backed focusable registration now match the C++
 baseline (AVUI-WID-013/014; **M4 ACTIVE**).
-M4k-14 is in progress: the runtime-only, registered-name text-validator and
-clipboard service contracts are now wired through WidgetTree, clearing the
-last shared dependency for the native Python TextInput implementation
-(AVUI-WID-015; **M4 ACTIVE**).
+M4k-14 completes the native Python TextInput and its runtime-only registered-
+name validator/clipboard seams. Grapheme-domain editing and selection, eight
+semantic commands, controlled mode, bounded/sanitized insertion, validation,
+password non-disclosure, cursor/scroll/rendering, persistence rules,
+accessibility, inspection, focus/input routing, teardown, and schema-backed
+registration now match the C++ baseline (AVUI-WID-015; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5478,7 +5480,7 @@ M3e-6 implementation decisions:
   cleanup. Reuse the existing text, focus, router, command, and queue services;
   add only shared seams the control demonstrably requires.
 
-### M4k-14 — AVUI/Python TextInput (IN PROGRESS, 1124 CTest / 439 Python tests green; M4 ACTIVE)
+### M4k-14 — AVUI/Python TextInput (COMPLETE, 1124 CTest / 450 Python tests green; M4 ACTIVE)
 
 - Added the typed `TextValidatorRegistry`: only namespaced semantic names are
   accepted, replacement is explicit, lookup is inert, and enumeration is
@@ -5490,14 +5492,44 @@ M3e-6 implementation decisions:
 - `WidgetTreeConfig` now appends optional validator-registry and clipboard
   services after all existing fields, validates them, and exposes them to
   mounted controls without weakening positional compatibility.
-- Three service tests cover deterministic registration/replacement, valid
-  service exposure, protocol matching, and malformed-service rejection. The
-  full 439-test Python suite, Ruff, strict package mypy, and diff checks pass.
-- Next: implement the complete `TextInput` consumer over these seams, including
-  grapheme-domain edit/selection, semantic commands and input routing,
-  controlled mode, validation telemetry, password non-disclosure, clipboard,
-  horizontal cursor/scroll/rendering, persistence constraints, accessibility,
-  registration, and lifecycle teardown.
+- Added the complete seven-property `TextInput`: sanitized single-line value
+  and placeholder, read-only/password policy, registered validator name,
+  signed-64-bit grapheme maximum, and controlled/uncontrolled mode. Editing,
+  deletion, selection, home/end, and ASCII/non-ASCII word traversal operate in
+  the pinned extended-grapheme domain and never split a cluster.
+- Registered all eight shared `text.*` semantic commands with typed/sensitive
+  arguments and widget-local enablement. Text, paste, normalized keyboard,
+  pointer drag, and focus events converge through the command/router stack;
+  controlled edits emit the exact candidate without mutating model authority.
+- Validation is registered-name-only, contains callback exceptions and
+  malformed results, counts every failure, bounds/sanitizes public diagnostics,
+  drives style/accessibility state, and never executes declarative code.
+- Password mode masks by grapheme, blocks clipboard and persistence, redacts
+  input/paste journals even when pre-registered command metadata omits a
+  sensitivity marker, emits only length-bearing safe payloads, removes values
+  from inspection/accessibility, and replaces validator detail with a fixed
+  diagnostic. Clipboard faults fail closed with no candidate disclosure.
+- Added grapheme/cell horizontal cursor keeping, pointer selection, focused
+  nested-root cursor contribution, placeholder/read-only/selection/invalid
+  themed painting, accessibility metadata, persistence declaration rules,
+  safe inspection, and complete handler/service teardown.
+- Exported TextInput/TextInputMode and registered `text-input` as the eighth
+  real native Python widget with its existing closed schema and focus metadata.
+- Fourteen focused tests (three service plus eleven control tests) cover the
+  service boundaries, full Unicode edit/word/property contract, command and
+  clipboard convergence, controlled mode, bounded hostile paste, pointer/
+  scroll/cursor behavior, validator failure modes, end-to-end password record
+  non-disclosure, render goldens, read-only/disabled/fault paths, nested cursor,
+  persistence, registry metadata, and unmount cleanup.
+- Final verification is warning-clean: native build, all 1124 CTest
+  registrations, and 450/450 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict mypy over all 95 Python package files,
+  generated-schema drift, the Python terminal-API boundary scan, and
+  `git diff --check` are clean.
+- Next: port the shared bounded multiline `TextBuffer` and wrap-cache substrate
+  dependency-first, then build native Python TextView and TextArea over it.
+  Preserve the C++ retention/sanitization/search/highlight/edit contracts and
+  reuse the completed clipboard, text, render, focus, command, and router seams.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -5588,8 +5620,10 @@ M3e-6 implementation decisions:
   M4k-12c two-phase EventRouter and concrete WidgetTree service/lifecycle
   wiring complete the shared interaction substrate; M4k-13 adds the complete
   native Button, correlated async/confirmation lifecycle, and seventh baseline
-  registration. The next Python slice is TextInput; direct VT/Windows remains
-  staged.
+  registration; M4k-14 adds the complete grapheme-safe, privacy-preserving
+  TextInput plus runtime validator/clipboard seams and eighth registration.
+  The next Python slice is the bounded multiline TextBuffer substrate followed
+  by TextView/TextArea; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5652,10 +5686,11 @@ M3e-6 implementation decisions:
   Stack/Dock/Overlay/ScrollView widget wrappers, the registered-name transform
   service and built-ins, native ProgressBar, canonical key identity, layered
   Keymap, semantic CommandRegistry, central FocusManager, two-phase EventRouter,
-  concrete WidgetTree interaction wiring, and native Button are complete.
-  Continue dependency-first with TextInput and its bounded editing/cursor/
-  privacy seams. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not
-  invent missing-file persistence/control formats.
+  concrete WidgetTree interaction wiring, native Button, and native TextInput
+  with validator/clipboard injection are complete. Continue dependency-first
+  with the bounded multiline TextBuffer/wrap-cache substrate, then TextView and
+  TextArea. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not invent
+  missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

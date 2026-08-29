@@ -101,10 +101,14 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   two-phase event routing, hit testing, pointer capture, activation
   convergence, and concrete WidgetTree interaction-service wiring, then the
   complete native Button with mnemonic rendering, semantic activation,
-  correlated async busy state, modal confirmation, and lifecycle cleanup.
+  correlated async busy state, modal confirmation, and lifecycle cleanup,
+  followed by the grapheme-safe native TextInput with controlled editing,
+  validation, clipboard injection, cursor/scroll behavior, and password-safe
+  records.
   Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
   selector, and style-consumer corpora, remain green. Baseline Python controls
-  continue next with TextInput. Python direct
+  continue next with the bounded multiline TextBuffer/TextView substrate.
+  Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files
   10–16.)*

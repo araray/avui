@@ -10,6 +10,7 @@ from .containers import Dock, Overlay, ScrollView, Stack
 from .label import Label, LabelAlign, MarqueeMode
 from .progress_bar import ProgressBar, ProgressClampPolicy, ProgressOrientation
 from .text import ELLIPSIS, cell_window, ellipsize, first_line, truncate_graphemes
+from .text_input import TextInput, TextInputMode
 
 __all__ = [
     "BASELINE_WIDGET_NAMES",
@@ -26,6 +27,8 @@ __all__ = [
     "ProgressOrientation",
     "ScrollView",
     "Stack",
+    "TextInput",
+    "TextInputMode",
     "baseline_widget_registrations",
     "cell_window",
     "ellipsize",

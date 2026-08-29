@@ -14,7 +14,9 @@ are complete. The registered-name transform service and native ProgressBar are
 also complete, followed by canonical key identity, the layered Keymap, and the
 semantic CommandRegistry, central FocusManager, two-phase EventRouter, and
 concrete WidgetTree integration. The native Button and its correlated async/
-modal-confirmation lifecycle are complete; TextInput is next.
+modal-confirmation lifecycle are complete, as is the grapheme-safe native
+TextInput with validator, clipboard, cursor, and privacy integration. The
+bounded multiline TextBuffer/TextView substrate is next.
 """
 
 __version__ = "0.0.0"
