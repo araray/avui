@@ -19,6 +19,7 @@ from .form_controls import Checkbox, RadioGroup, Toggle
 from .label import Label
 from .list_view import ListView
 from .progress_bar import ProgressBar
+from .status_surfaces import NotificationCenter, StatusBar
 from .table import Table
 from .text_area import TextArea
 from .text_input import TextInput
@@ -55,6 +56,11 @@ CHOICE_SURFACE_WIDGET_NAMES = (
 )
 
 DIALOG_WIDGET_NAMES = ("dialog",)
+
+STATUS_SURFACE_WIDGET_NAMES = (
+    "notification-center",
+    "status-bar",
+)
 
 
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
@@ -100,6 +106,14 @@ def choice_surface_widget_registrations() -> tuple[WidgetRegistration, ...]:
 
 def dialog_widget_registrations() -> tuple[WidgetRegistration, ...]:
     definitions = (("dialog", "Dialog", Dialog, False, False),)
+    return _registrations(definitions)
+
+
+def status_surface_widget_registrations() -> tuple[WidgetRegistration, ...]:
+    definitions = (
+        ("notification-center", "NotificationCenter", NotificationCenter, False, False),
+        ("status-bar", "StatusBar", StatusBar, False, False),
+    )
     return _registrations(definitions)
 
 
@@ -208,11 +222,24 @@ def register_dialog_widgets(
     )
 
 
+def register_status_surface_widgets(
+    registry: WidgetRegistry | None = None,
+) -> RegistrationResult:
+    target = registry if registry is not None else default_widget_registry()
+    return _register_atomically(
+        target,
+        STATUS_SURFACE_WIDGET_NAMES,
+        status_surface_widget_registrations(),
+        "status-surface",
+    )
+
+
 __all__ = [
     "BASELINE_WIDGET_NAMES",
     "CHOICE_SURFACE_WIDGET_NAMES",
     "DIALOG_WIDGET_NAMES",
     "FORM_CONTROL_WIDGET_NAMES",
+    "STATUS_SURFACE_WIDGET_NAMES",
     "TREE_WIDGET_NAMES",
     "baseline_widget_registrations",
     "choice_surface_widget_registrations",
@@ -222,6 +249,8 @@ __all__ = [
     "register_choice_surface_widgets",
     "register_dialog_widgets",
     "register_form_control_widgets",
+    "register_status_surface_widgets",
     "register_tree_widgets",
     "tree_widget_registrations",
+    "status_surface_widget_registrations",
 ]
