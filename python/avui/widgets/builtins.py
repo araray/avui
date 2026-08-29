@@ -21,6 +21,7 @@ from .table import Table
 from .text_area import TextArea
 from .text_input import TextInput
 from .text_view import TextView
+from .tree_view import TreeView
 
 BASELINE_WIDGET_NAMES = (
     "button",
@@ -42,6 +43,8 @@ FORM_CONTROL_WIDGET_NAMES = (
     "radio-group",
     "toggle",
 )
+
+TREE_WIDGET_NAMES = ("tree-view",)
 
 
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
@@ -68,6 +71,11 @@ def form_control_widget_registrations() -> tuple[WidgetRegistration, ...]:
         ("radio-group", "RadioGroup", RadioGroup, False, True),
         ("toggle", "Toggle", Toggle, False, True),
     )
+    return _registrations(definitions)
+
+
+def tree_widget_registrations() -> tuple[WidgetRegistration, ...]:
+    definitions = (("tree-view", "TreeView", TreeView, False, True),)
     return _registrations(definitions)
 
 
@@ -140,11 +148,26 @@ def register_form_control_widgets(
     )
 
 
+def register_tree_widgets(
+    registry: WidgetRegistry | None = None,
+) -> RegistrationResult:
+    target = registry if registry is not None else default_widget_registry()
+    return _register_atomically(
+        target,
+        TREE_WIDGET_NAMES,
+        tree_widget_registrations(),
+        "tree",
+    )
+
+
 __all__ = [
     "BASELINE_WIDGET_NAMES",
     "FORM_CONTROL_WIDGET_NAMES",
+    "TREE_WIDGET_NAMES",
     "baseline_widget_registrations",
     "form_control_widget_registrations",
     "register_baseline_widgets",
     "register_form_control_widgets",
+    "register_tree_widgets",
+    "tree_widget_registrations",
 ]

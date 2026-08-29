@@ -322,6 +322,13 @@ inspection JSON, and one-notification mutation semantics now match the C++
 TreeView substrate. Invalid Python mutations raise `ModelError` while
 state-absent lookup/removal remains total (AVUI-WID-022/028…031; **M4/M5
 ACTIVE**).
+M4k-41b completes native Python `TreeView` over that substrate: iterative
+stable-key projection, hierarchy navigation and multiselection, lazy branch
+load/error/retry isolation, capability-degraded connectors, viewport-only
+paint/accessibility, persistence metadata, semantic commands/input, lifecycle
+cleanup, live configuration/binding properties, and a separate staged factory
+now match the published C++ runtime without changing the twelve-type baseline
+(AVUI-WID-022/028…031; **M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6753,10 +6760,48 @@ M3e-6 implementation decisions:
   model file passed 25 randomized-hash runs. Final gates are green: warning-
   clean build; all 1127 CTest registrations and 922 Python tests; repository
   Ruff; strict mypy over 130 package files; generated-schema drift, focused
-  formatting, unfinished-code, and diff checks. Next: implement native Python
-  `TreeView` over this substrate, including lazy branch loading, branch-local
-  errors, stable-key projection/navigation/selection, viewport-only paint and
-  accessibility, persistence, staged factories, configuration, and bindings.
+  formatting, unfinished-code, and diff checks. This substrate is consumed by
+  the complete native Python `TreeView` milestone immediately below.
+
+### M4k-41b — AVUI/Python native TreeView runtime parity (COMPLETE, 1127 CTest / 938 Python tests green; M4/M5 ACTIVE)
+
+- Added native `TreeView` over injected or owned `TreeModel` instances. Its
+  iterative preorder projection retains stable cursor, scroll, selection, and
+  expansion identity across moves/removals; exposes parent/child, page, edge,
+  expand/collapse/toggle, mouse-disclosure, wheel, and selection behavior
+  through widget-local semantic commands; and keeps disclosure clicks from
+  moving the logical cursor. Empty-state reconciliation is total; unmount
+  detaches command/router handlers and dispose additionally detaches the model
+  observer.
+- Lazy leaf hints are exact booleans only. Expansion publishes branch-scoped
+  loading events; failure sanitizes/bounds one retryable error without changing
+  the widget's global presentation state; retry returns the branch to loading;
+  completion performs one atomic child batch and resolves empty completions as
+  leaves. Invalid child batches restore the loading state and re-raise the
+  model's `ModelError`; completion of a non-loading branch is a total `False`.
+  External child delivery also resolves an active loading branch.
+- Painting is O(viewport), uses exact ASCII/light/heavy/double/rounded/dashed
+  connector semantics with capability-safe ASCII degradation, grapheme-safe
+  64-KiB labels, independent loading/error style parts, and non-color
+  selection/cursor indicators. Accessibility exposes only viewport items with
+  tree level, sibling position/set size, expansion, selection, cursor, and
+  branch state; inspection exposes bounded branch/projection/anchor state.
+- Added the separate `TREE_WIDGET_NAMES`/registration surface, leaving
+  `BASELINE_WIDGET_NAMES` exactly unchanged. `lazy`, `indent`, and `connectors`
+  are schema-backed live properties usable through ordinary binding adapters;
+  the owned-model constructor accepts its declared node key. The factory is
+  covered through a real headless frame-pipeline commit and teardown.
+- Sixteen focused cases cover the byte-exact golden, keyboard/pointer command
+  convergence, identity reconciliation, lazy success/failure/retry/atomicity,
+  event scoping, external completion, accessibility, properties/bounds,
+  factories/conflicts, bindings, lifecycle, and a 100,001-row projection with
+  five-row paint/inspection. The non-large suite passed 25 randomized-hash
+  runs. Final gates are green: warning-clean build; all 1127 CTest
+  registrations and 938 Python tests; repository Ruff; strict mypy over 131
+  package files; generated-schema drift, focused formatting, terminal-boundary,
+  unfinished-code, and diff checks. Next: port the staged native Python
+  `Select`, `Menu`, and `CommandPalette` surfaces dependency-first over the
+  existing overlay/focus/command infrastructure.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -6893,8 +6938,9 @@ M3e-6 implementation decisions:
   Checkbox/RadioGroup/Toggle runtime, staged factories, configuration,
   bindings, and headless-pipeline parity without changing the twelve-type
   baseline; M4k-41a adds the bounded indexed native `TreeModel` substrate with
-  atomic structural mutation and exact stable-key semantics. Direct VT/Windows
-  remains staged.
+  atomic structural mutation and exact stable-key semantics; M4k-41b completes
+  native `TreeView`, lazy branch isolation, staged registration, configuration,
+  bindings, and headless-pipeline parity. Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6995,8 +7041,10 @@ M3e-6 implementation decisions:
   suppression. Native Checkbox, RadioGroup, and Toggle now close the first
   staged Python widget-runtime gap with schema-backed factories, binding,
   interaction, accessibility, persistence, and headless-pipeline coverage.
-  The bounded indexed native `TreeModel` substrate is complete. Implement
-  native `TreeView` over it next, then continue the remaining published Python
+  Native `TreeModel` and `TreeView` are complete with staged factories,
+  configuration, binding, interaction, lazy loading, accessibility,
+  persistence metadata, and headless-pipeline coverage. Port `Select`, `Menu`,
+  and `CommandPalette` next, then continue the remaining published Python
   staged-widget gaps dependency-first.
   Keep direct
   VT/Windows staged behind
