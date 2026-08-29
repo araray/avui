@@ -1,5 +1,7 @@
 """Terminal-backend contracts and implementations for AVUI/Python."""
 
+import os as _os
+
 from .base import Backend, BackendError, BackendErrorKind, InputModes
 from .ansi_vt import (
     INPUT_CHUNK_BYTES,
@@ -32,6 +34,13 @@ from .capabilities import (
     TerminalInfo,
     UnicodeCapabilities,
 )
+from .discovery import (
+    ActiveProbeResults,
+    DiscoveryOptions,
+    TerminfoHints,
+    apply_bundled_profile,
+    discover_profile,
+)
 from .headless import (
     HeadlessBackend,
     HeadlessConfig,
@@ -39,7 +48,15 @@ from .headless import (
 )
 from .curses import CursesBackend, CursesConfig
 
+if _os.name == "posix":
+    from .posix_terminal import (
+        PosixTerminalConfig as PosixTerminalConfig,
+        make_posix_terminal_backend as make_posix_terminal_backend,
+        make_posix_terminal_transport as make_posix_terminal_transport,
+    )
+
 __all__ = [
+    "ActiveProbeResults",
     "AmbiguousWidth",
     "AnsiVtBackend",
     "AnsiVtConfig",
@@ -56,6 +73,7 @@ __all__ = [
     "CursesBackend",
     "CursesConfig",
     "DiscoveryInfo",
+    "DiscoveryOptions",
     "HeadlessBackend",
     "HeadlessConfig",
     "InputCapabilities",
@@ -73,7 +91,19 @@ __all__ = [
     "RESIZE_SETTLE_MS",
     "TerminalTransport",
     "TerminalInfo",
+    "TerminfoHints",
     "TrailingSpacePolicy",
     "TRANSACTION_CAPACITY_BYTES",
     "UnicodeCapabilities",
+    "apply_bundled_profile",
+    "discover_profile",
 ]
+
+if _os.name == "posix":
+    __all__.extend(
+        (
+            "PosixTerminalConfig",
+            "make_posix_terminal_backend",
+            "make_posix_terminal_transport",
+        )
+    )

@@ -427,7 +427,10 @@ def test_firehose_is_bounded_and_drop_accounting_is_exact(
         eviction=EvictionPolicy.DROP_OLDEST,
     )
     _clock, application, _manager, samples = _fixture(provider)
-    _wait_until(application, lambda: bool(samples))
+    _wait_until(
+        application,
+        lambda: provider.stream_counters.records == count,
+    )
     records = [record for sample in samples for record in sample.value]
     values = [record["n"] for record in records]
     assert values == sorted(values)

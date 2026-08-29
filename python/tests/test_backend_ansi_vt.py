@@ -19,6 +19,7 @@ from avui.backend import (
     ClipboardMode,
     ColorCapabilities,
     ColorLevel,
+    DiscoveryOptions,
     DiscoveryInfo,
     InputCapabilities,
     InputModes,
@@ -139,9 +140,16 @@ class FakeTransport:
         environment: Mapping[str, str],
         size: Size,
         backend_version: str,
+        options: DiscoveryOptions,
     ) -> CapabilityProfile:
         self.actions.append(
-            ("discover_profile", dict(environment), size, backend_version)
+            (
+                "discover_profile",
+                dict(environment),
+                size,
+                backend_version,
+                options,
+            )
         )
         if self.fail_discovery is not None:
             raise self.fail_discovery
@@ -152,6 +160,14 @@ class FakeTransport:
         return self.reads.popleft() if self.reads else ReadResult()
 
     def wait_for_activity(self, timeout_ms: int) -> bool:
+        self.waits.append(timeout_ms)
+        return self.activity
+
+    def wait_readable(self, timeout_ms: int) -> bool:
+        self.waits.append(timeout_ms)
+        return self.activity
+
+    async def wait_for_activity_async(self, timeout_ms: int) -> bool:
         self.waits.append(timeout_ms)
         return self.activity
 
@@ -199,7 +215,13 @@ def initialized(
     clock: VirtualClock | None = None,
 ) -> tuple[AnsiVtBackend, FakeTransport]:
     selected = transport or FakeTransport()
-    backend = AnsiVtBackend(selected, config, clock=clock)
+    selected_config = config or AnsiVtConfig()
+    if selected_config.environment is None:
+        selected_config = replace(
+            selected_config,
+            environment={"TERM": "xterm-256color", "LANG": "C.UTF-8"},
+        )
+    backend = AnsiVtBackend(selected, selected_config, clock=clock)
     backend.initialize()
     return backend, selected
 
@@ -488,7 +510,13 @@ def test_runtime_session_owns_frame_input_and_ordered_restoration() -> None:
     clock = VirtualClock()
     transport = FakeTransport()
     transport.reads.append(ReadResult(ReadStatus.DATA, b"q"))
-    backend = AnsiVtBackend(transport, clock=clock)
+    backend = AnsiVtBackend(
+        transport,
+        AnsiVtConfig(
+            environment={"TERM": "xterm-256color", "LANG": "C.UTF-8"}
+        ),
+        clock=clock,
+    )
     application = Application("ansi-runtime", clock)
     pipeline = FramePipeline(backend, clock)
     pipeline.mount("root", TextRoot())

@@ -31,6 +31,7 @@ from .capabilities import (
     KeyboardProtocol,
     MouseMode,
 )
+from .discovery import DiscoveryOptions
 
 
 RESIZE_SETTLE_MS = 120
@@ -97,11 +98,16 @@ class TerminalTransport(Protocol):
         environment: Mapping[str, str],
         size: Size,
         backend_version: str,
+        options: DiscoveryOptions,
     ) -> CapabilityProfile: ...
 
     def read(self, max_bytes: int) -> ReadResult: ...
 
+    def wait_readable(self, timeout_ms: int) -> bool: ...
+
     def wait_for_activity(self, timeout_ms: int) -> bool: ...
+
+    async def wait_for_activity_async(self, timeout_ms: int) -> bool: ...
 
     def write_all(self, data: bytes) -> bool: ...
 
@@ -115,6 +121,7 @@ class AnsiVtConfig:
     backend_version: str = "1.0"
     initial_size: Size = Size(80, 24)
     environment: Mapping[str, str] | None = None
+    discovery: DiscoveryOptions = DiscoveryOptions()
     normalizer: NormalizerConfig = NormalizerConfig()
     input_chunk_bytes: int = INPUT_CHUNK_BYTES
     max_pending_events: int = INPUT_EVENT_CAPACITY
@@ -129,6 +136,8 @@ class AnsiVtConfig:
             raise ValueError("backend_version must be a non-empty string")
         if not isinstance(self.initial_size, Size):
             raise TypeError("initial_size must be a Size")
+        if not isinstance(self.discovery, DiscoveryOptions):
+            raise TypeError("discovery must be DiscoveryOptions")
         if not isinstance(self.normalizer, NormalizerConfig):
             raise TypeError("normalizer must be a NormalizerConfig")
         for name, value in (
@@ -291,6 +300,7 @@ class AnsiVtBackend(Backend):
                 environment,
                 size,
                 self._config.backend_version,
+                self._config.discovery,
             )
             if not isinstance(profile, CapabilityProfile):
                 raise TypeError("transport discovery must return CapabilityProfile")
@@ -496,16 +506,13 @@ class AnsiVtBackend(Backend):
     def pending_events(self) -> int:
         return len(self._events)
 
-    def wait_for_event(self, timeout_ms: int) -> bool:
-        self._require_initialized("wait_for_event")
+    def _bounded_wait_ms(self, timeout_ms: int, operation: str) -> int:
         if type(timeout_ms) is not int or timeout_ms < 0:
             raise BackendError(
                 BackendErrorKind.FATAL,
-                "wait_for_event",
+                operation,
                 "timeout must be non-negative",
             )
-        if self._events or self._shutdown_requested:
-            return True
         bounded = timeout_ms
         deadlines = [
             deadline
@@ -517,7 +524,25 @@ class AnsiVtBackend(Backend):
         ]
         if deadlines:
             bounded = min(bounded, max(min(deadlines) - self._clock.now_ms, 0))
-        return self._transport.wait_for_activity(bounded)
+        return bounded
+
+    def wait_for_event(self, timeout_ms: int) -> bool:
+        self._require_initialized("wait_for_event")
+        bounded = self._bounded_wait_ms(timeout_ms, "wait_for_event")
+        if self._events or self._shutdown_requested:
+            return True
+        ready = self._transport.wait_for_activity(bounded)
+        self._pump_input()
+        return ready or bool(self._events) or self._shutdown_requested
+
+    async def wait_for_event_async(self, timeout_ms: int) -> bool:
+        self._require_initialized("wait_for_event_async")
+        bounded = self._bounded_wait_ms(timeout_ms, "wait_for_event_async")
+        if self._events or self._shutdown_requested:
+            return True
+        ready = await self._transport.wait_for_activity_async(bounded)
+        self._pump_input()
+        return ready or bool(self._events) or self._shutdown_requested
 
     def take_shutdown_request(self) -> bool:
         requested = self._shutdown_requested

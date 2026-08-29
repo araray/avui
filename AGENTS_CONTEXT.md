@@ -450,13 +450,20 @@ M4k-60 begins the final staged Python backend gap with a backend-neutral,
 bounded raw VT input normalizer matching the native control/CSI/SS3/Kitty,
 ESC-disambiguation, bracketed-paste, SGR/X10 mouse, hostile-byte, and EOF
 contracts. Native POSIX/Windows transports, discovery/probes, and Windows tier
-selection remain active under AVUI-BCK-014 (**M4 ACTIVE**).
+selection were the remaining work at that checkpoint; M4k-61/M4k-62 below
+complete the direct engine and its POSIX realization.
 M4k-61 adds the exported transport-independent Python direct ANSI/VT Backend:
 inert construction, fixed-order acquisition/restoration, bounded differential
 transactions, safe OSC/style/cursor encoding, input-mode negotiation, shared
 raw-input normalization, resize settling, and typed failure/full-damage
-semantics. Native POSIX/Windows transports, capability discovery/probes, and
-Windows tier selection remain active under AVUI-BCK-014 (**M4 ACTIVE**).
+semantics. M4k-62 below completes its native POSIX realization; Windows tier
+selection remains active under AVUI-BCK-014 (**M4 ACTIVE**).
+M4k-62 adds the production Python POSIX direct-terminal transport plus shared
+layered discovery, bounded active probes, secure per-TERM caching, exact raw-
+mode restoration, duplicate-terminal exclusion, signal-safe SIGWINCH self-
+pipe delivery, poll/asyncio-native wake, and real-PTY end-to-end conformance.
+Only the Python Windows VT/ConPTY/legacy tier selector remains to close
+AVUI-BCK-014 (**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7625,6 +7632,51 @@ M3e-6 implementation decisions:
   add the Windows VT and legacy tier transports/selector to close
   AVUI-BCK-014.
 
+### M4k-62 — AVUI/Python native POSIX direct terminal transport and discovery (COMPLETE POSIX realization, AVUI-BCK-014 remains ACTIVE for Windows; 1127 CTest / 1131 Python tests green; M4 ACTIVE)
+
+- Added exported backend-neutral `TerminfoHints`, `ActiveProbeResults`, and
+  `DiscoveryOptions` records plus deterministic layered discovery matching
+  the native realization: conservative base, bundled known-terminal database,
+  typed terminfo observations, environment hints, optional live/cached probe
+  evidence, hard `TERM=dumb` degradation, and final explicit color override.
+  Unknown terminals remain interactive with conservative capabilities rather
+  than failing or hanging, and the immutable `avui.caps/v1` profile records
+  sources in normative order (AVUI-BCK-006/007/010/014).
+- Added the bounded active-probe engine for DA1, XTVERSION, UTF-8 width via two
+  `CSI 6n` replies, and Kitty keyboard enhancement. It consumes only exact,
+  bounded replies, preserves unrelated user input byte-for-byte for the shared
+  normalizer, fails safely on probe EOF, and uses one short monotonic timeout.
+  The optional per-TERM JSON cache is capped at 64 KiB/64 entries, validates
+  owner/type/mode/no-follow constraints, rejects hostile documents, and writes
+  through a private exclusive temporary file plus fsync/atomic replacement.
+- Added the inert production POSIX transport and public POSIX factories. The
+  transport requires terminal input/output, excludes duplicate acquisition of
+  one physical terminal, enters eight-bit noncanonical/no-echo/no-signal raw
+  mode with nonblocking input, reports dimensions through the terminal API,
+  retries interrupts, distinguishes would-block/EOF/fatal I/O, completes
+  partial output writes, and restores the exact saved termios and descriptor
+  flags idempotently. Native descriptors and terminal constants remain behind
+  the backend-scoped seam (AVUI-BCK-004/005/013/014).
+- POSIX resize ownership uses a nonblocking close-on-exec self-pipe. The
+  installed SIGWINCH handler only writes one byte to each registered physical
+  terminal, resize storms drain/coalesce before the existing 120 ms settle,
+  and the prior handler is restored after the last owner. Synchronous waits
+  poll input plus resize; `wait_for_event_async()` now registers those sources
+  directly with the asyncio loop and always removes readers/timers on wake or
+  cancellation, avoiding UI-writer polling (AVUI-BCK-011; AVUI-RUN-012).
+- All 17 direct-backend, 8 discovery/probe/cache, and 9 real-PTY POSIX cases
+  pass under 25 hash seeds; 136 nearby backend/input/render/runtime tests pass.
+  Test fixtures now declare their intended non-dumb terminal instead of
+  inheriting the runner's `TERM`, and the existing command-stream firehose
+  check waits for its exact 1,200-record completion counter rather than racing
+  the first delivered batch; both variants pass under 25 hash seeds.
+  Final gates are green: warning-clean native build; all 1127 CTest
+  registrations and 1131 Python tests; owned Ruff; strict mypy over 143
+  package files; generated-schema, unfinished-code, terminal-boundary, and
+  diff checks. Next: implement the Python Windows VT-mode adapter, Console
+  input translation/resize, hosted ConPTY surface, semantic legacy Console
+  fallback, and typed tier selector to close AVUI-BCK-014.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -7800,8 +7852,10 @@ M3e-6 implementation decisions:
   M4k-59 closes shared selector-consumer and implementable legacy-mapping
   parity with one cross-runtime corpus; M4k-60 adds the shared bounded raw VT
   input normalizer required by the direct backend; M4k-61 completes the
-  transport-independent direct ANSI/VT engine. Native POSIX/Windows transports,
-  discovery/probes, and Windows tier selection remain staged.
+  transport-independent direct ANSI/VT engine; M4k-62 completes its native
+  POSIX transport, discovery/probes/cache, signal-safe resize, and native
+  async wake. Python Windows VT/ConPTY/legacy transport and tier selection
+  remain staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -7950,8 +8004,8 @@ M3e-6 implementation decisions:
   dependency-first; do not infer surfaces owned by missing files.
   Continue direct VT/Windows dependency-first under AVUI-BCK-014: M4k-60 has
   completed the shared raw-input normalizer and M4k-61 the direct transaction
-  engine, while native POSIX/Windows discovery, transport, and tiering remain.
-  Do
+  engine; M4k-62 completes the native POSIX discovery/transport path. Continue
+  with the Python Windows VT/ConPTY/legacy adapters and typed tier selector. Do
   not invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
