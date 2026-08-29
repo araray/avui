@@ -66,6 +66,9 @@ It also invokes local semantic commands with handler-free request preflight,
 stable per-member context, enablement-aware skips, async acceptance, and
 target-local failure isolation, and refreshes every transitively bound provider
 with lifecycle-aware, once-per-request, per-target result aggregation.
+One committed cross-runtime corpus now proves that the direct, indexed, style,
+and event-channel selector consumers share membership, ordering, and
+diagnostics.
 Choice popups,
 Dialog, and notifications reuse the real overlay, focus, event, scheduler, and
 command infrastructure; Dialog also provides the concrete bounded FIFO service

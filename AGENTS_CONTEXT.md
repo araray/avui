@@ -439,6 +439,13 @@ transitive reverse-binding lookup, lifecycle/overlap-preserving manager calls,
 once-per-request provider deduplication, deterministic multi-provider status
 aggregation, and exception isolation (Table 9.8 refresh-providers row /
 AVUI-TAG-019; **M4/M5 ACTIVE**).
+M4k-59 closes Python shared selector-consumer parity with one committed
+12-case corpus driven through direct matching, live indexed diagnostics/
+devtools, style selectors, and event channels, including shared warning/error
+diagnostics and stable document order. The legacy mapping audit found no
+forbidden shim; migration fixtures and telemetry remain gated on missing files
+15 and 10/13 respectively (AVUI-TAG-024/025; AVUI-TAG-026 gated; **M4/M5
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7511,8 +7518,35 @@ M3e-6 implementation decisions:
   Python tests; owned Ruff; strict mypy over 138 package files; generated-
   schema drift, unfinished-code, terminal-boundary, and diff checks. This API
   is local application authority; external provider-execution capabilities
-  remain owned by missing spec file 10. Next: audit Python's remaining shared
-  selector-consumer and legacy-mapping parity (AVUI-TAG-024/025).
+  remain owned by missing spec file 10. Next: completed as M4k-59 below.
+
+### M4k-59 — AVUI/Python shared selector-consumer and legacy-mapping parity (COMPLETE, 1127 CTest / 1058 Python tests green; M4/M5 ACTIVE)
+
+- Added `python/tests/test_tags_consumer_parity.py`, which consumes the exact
+  committed `cpp/tests/tags/data/consumer_parity.jsonl` corpus and drives every
+  case through direct `Matcher` execution, indexed `TagIndex` diagnostics/
+  devtools queries, the style-selector adapter, and event-channel combined
+  selectors. All four consumers must return identical membership in stable
+  document order and identical diagnostic code/severity sequences.
+- The production-path audit confirms style selectors delegate to
+  `compile_query`, channels delegate to `compile_combined` while retaining
+  successful warnings, and the index executes the same immutable `Matcher`;
+  there is no private consumer grammar. The 12 corpus cases cover registered
+  and unknown types, compact notation, state clauses, and both warning and
+  error diagnostics.
+- AVUI-TAG-025 remains normatively mapped by Table 9.10. A production-source
+  audit found no legacy `get_win_by_tag`, immediate-printing, panel show/hide/
+  move, or window-title APIs, so the optional compatibility shim is
+  intentionally absent. Its migration-fixture method remains gated on missing
+  file 15. AVUI-TAG-026 telemetry mechanics remain gated on missing files
+  10/13 and were not inferred.
+- The new cross-consumer test passes under 25 hash seeds; 71 nearby selector,
+  style, channel, selection, and group-operation tests pass. Final gates are
+  green: warning-clean native build; all 1127 CTest registrations and 1058
+  Python tests; owned Ruff; strict mypy over 138 package files; generated-
+  schema drift, unfinished-code, terminal-boundary, legacy-API absence, and
+  diff checks. Next: re-audit the remaining ungated M4/M5 surface dependency-
+  first.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7685,7 +7719,9 @@ M3e-6 implementation decisions:
   M4k-57 adds local semantic-command invocation with exact preflight, member
   context, enablement, async acceptance, and isolated status accounting;
   M4k-58 adds transitive local provider refresh with lifecycle-aware manager
-  delegation, per-request deduplication, and deterministic result aggregation.
+  delegation, per-request deduplication, and deterministic result aggregation;
+  M4k-59 closes shared selector-consumer and implementable legacy-mapping
+  parity with one cross-runtime corpus.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7708,8 +7744,9 @@ M3e-6 implementation decisions:
   remains gated on files 10/13. M4k-52 gives Python full M5a-1 parity and
   M4k-53 gives it M5a-2 parity; M4k-54 gives it M5a-3 parity; M4k-55 gives it
   M5a-4 parity; M4k-56 gives it M5a-5 parity; M4k-57 gives it local M5a-6
-  parity; M4k-58 gives it local M5a-7 parity. Python shared selector-consumer
-  and legacy-mapping parity is next for audit.
+  parity; M4k-58 gives it local M5a-7 parity; M4k-59 gives it M5a-8 parity. All
+  locally implementable M5a rows now have Python parity; re-audit the remaining
+  ungated M4/M5 surface next.
   M5b-1 completes
   Checkbox/RadioGroup/Toggle and
   their declarative catalog/profile integration (AVUI-WID-023); M5b-2
@@ -7828,7 +7865,9 @@ M3e-6 implementation decisions:
   the live index/style path and local semantic-command invocation with exact
   preflight/member context/outcome isolation, plus transitive lifecycle-aware
   provider refresh with per-request deduplication and exact result aggregation.
-  Audit the remaining locally specified Python gaps
+  The one shared cross-runtime selector corpus now also proves direct/index/
+  style/channel parity; no legacy scan, immediate-printing, or panel shim
+  exists. Audit the remaining locally specified Python gaps
   dependency-first; do not infer surfaces owned by missing files.
   Keep direct
   VT/Windows staged behind
