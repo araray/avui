@@ -140,9 +140,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   Managed POSIX process execution is native as well: argv/cmd/shell forms,
   bounded incremental pipes, owned process-group timeout/cancellation,
   stderr policy, typed failures, sandbox-hook integration, and cross-chunk
-  exact-value redaction all run off the writer context. Command declaration,
-  parameter/parser integration, and the remaining core provider types are the
-  next dependency-complete data slice.
+  exact-value redaction all run off the writer context. The typed command layer
+  now adds bounded point-of-use secret resolution, exact-one-element parameter
+  insertion, explicit-shell quoting diagnostics, pre-parser redaction, total
+  parser/result projection, and its own bounded worker. Command-provider
+  lifecycle/rebinding and the remaining core provider types are the next
+  dependency-complete data slice.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

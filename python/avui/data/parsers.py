@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 import json
+from types import MappingProxyType
 from typing import cast
 
 from avui.text import REPLACEMENT_CHAR, code_point_width
@@ -67,7 +68,7 @@ class ParserSpec:
             normalized[key] = deepcopy(value)
         if self.keep_raw is not None and type(self.keep_raw) is not bool:
             raise ParserError("parser keep_raw must be a boolean or None")
-        object.__setattr__(self, "options", normalized)
+        object.__setattr__(self, "options", MappingProxyType(normalized))
 
 
 @dataclass(frozen=True, slots=True)

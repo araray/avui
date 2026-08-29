@@ -32,7 +32,9 @@ provider lifecycle and manager, deterministic retry/freshness scheduling, and
 real static/callable/timer/test providers behind a closed registry. All eleven
 data parsers are native and total, with shared-corpus parity, deterministic
 step-bounded regex matching, and an incremental hostile-byte sanitization
-pipeline.
+pipeline. Managed POSIX execution, point-of-use secret resolution, safe
+parameter substitution, pre-parser redaction, and the bounded command runner
+are native as well.
 """
 
 __version__ = "0.0.0"

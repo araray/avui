@@ -254,6 +254,12 @@ stderr dispositions, typed exit/failure records, timeout/cancellation with the
 declared grace sequence, a bounded worker pool, sandbox-hook integration, and
 deterministic key/explicit-value/cross-chunk redaction (AVUI-DAT-012…015/020/
 040; **M4 ACTIVE**).
+M4k-26 adds the native point-of-use secret contract and resolved command layer:
+bounded per-run lookup/cache and value-free errors, non-recursive argv/cwd/env
+templates, exact-one-element parameter insertion, explicit-shell quoting,
+sandbox wrapping, pre-parser redaction, total `PollResult` projection, and a
+bounded worker owning the whole lookup→execution→parse path (AVUI-CFG-019/020,
+AVUI-DAT-012/015/016/020/021/040; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6115,6 +6121,52 @@ M3e-6 implementation decisions:
   integration, and real command/command-stream providers, then complete the
   remaining file/system/channel/combined provider matrix and live bindings.
 
+### M4k-26 — AVUI/Python point-of-use secrets and resolved command runner (COMPLETE, 1127 CTest / 694 Python tests green; M4 ACTIVE)
+
+- Added the native `avui.secrets` contract: closed `SecretError`, value-or-
+  error `SecretResult`, value-free probe results, an injected thread-safe
+  provider interface, positive resolution limits, typed failures, and a
+  per-operation `SecretResolver`. Provider/path/value/output byte bounds,
+  reference-count ceilings, UTF-8/NUL validation, same-run cache consistency,
+  exception containment, and stable diagnostics are enforced. Inserted values
+  are never rescanned, and the resolver cache never survives the operation.
+- Added immutable `CommandSpec` declarations for preferred argv, no-shell
+  `cmd`, and explicit shell forms, including cwd/environment, exit/kill/output,
+  parser/codec/tab/input, sandbox, redaction, and parallel-cap fields. Parser
+  declarations are validated at construction; `ParserSpec.options` is now a
+  real read-only mapping rather than a mutable object inside a frozen record.
+- `resolve_command` handles only placeholders present in the original
+  declaration. Bound values stay exactly one argv element without tokenization
+  or implicit quoting; cwd/environment accept secret references but not bound
+  params; explicit shell mode quotes every substituted parameter/secret
+  exactly once and records `shell_quoted`; and missing/type-invalid params are
+  typed errors with no empty fallback. Secret values are resolved once per run
+  and added to that run's exact redaction set.
+- `run_command` performs resolution, cancellation checks, registered sandbox
+  wrapping, process execution, exact-value byte redaction, configured decode/
+  hostile-control sanitization, total parsing, record redaction, and typed
+  `PollResult` construction as one operation. It contains faulty injected
+  execution callbacks, re-enforces their output bound, sanitizes stderr/error
+  diagnostics, preserves parser accounting, and never returns raw stdout or a
+  resolved secret-bearing execution record. `CommandExecutor` owns this whole
+  path on a bounded `avui-command` worker pool so secret backends cannot block
+  the UI writer.
+- Twenty focused tests cover the secret result/probe/provider contract,
+  same-operation caching, invalid references/values, every byte/count bound,
+  value-free provider faults, all execution forms, one-element metacharacter
+  params, non-recursion, missing/type-invalid params, exact shell quoting,
+  argv/cwd/env secret injection, output/error redaction, parser success and
+  run failure, sandbox wrapping, hostile diagnostics, faulty execution seams,
+  bounded-worker rejection/cancellation, off-writer lookup, and a real process.
+  Final gates are green: warning-clean build; all 1127 CTest registrations and
+  694 Python tests; repository Ruff; strict mypy over 116 package files;
+  generated-schema drift.
+- The substitution half of AVUI-DAT-016 is complete here; its rebind-cancels-
+  and-reruns rule belongs to the provider lifecycle next. Implement real
+  `CommandProvider` scheduling/overlap/rebinding and `CommandStreamProvider`
+  batching/backpressure next, then register them only after their full runtime
+  behavior is present.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6224,9 +6276,11 @@ M3e-6 implementation decisions:
   M4k-24 completes all eleven native total parsers, incremental hostile-byte
   preprocessing, and deterministic bounded regex parity; M4k-25 adds managed
   POSIX process-tree execution, bounded worker ownership, typed failures,
-  sandbox hooks, and exact streaming redaction. Command/parameter/parser
-  integration, the remaining provider matrix, and live binding integration are
-  next; direct VT/Windows remains staged.
+  sandbox hooks, and exact streaming redaction; M4k-26 adds bounded point-of-
+  use secrets plus non-recursive command parameter resolution, sandbox/parse/
+  result integration, and whole-operation worker ownership. Command-provider
+  lifecycle/rebinding, the remaining provider matrix, and live binding
+  integration are next; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6307,9 +6361,10 @@ M3e-6 implementation decisions:
   decoding, cross-chunk terminal-sequence containment, exact-JSON validation,
   and the deterministic step-bounded regex VM. Managed POSIX process-tree
   execution, bounded worker ownership, stderr policy, typed failure records,
-  sandbox hooks, and deterministic streaming redaction are complete too.
-  Continue with command declaration/parameter/parser integration, the remaining
-  core provider types, and binding integration. Keep direct
+  sandbox hooks, and deterministic streaming redaction are complete too, as is
+  the bounded point-of-use secret and resolved command/parameter/parser layer.
+  Continue with command-provider lifecycle/rebinding, the remaining core
+  provider types, and binding integration. Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
   not invent missing-file persistence/control formats.
