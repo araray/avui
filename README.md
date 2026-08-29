@@ -134,15 +134,16 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   factory execution; explicit registry creation remains the behavior boundary.
   The staged Python catalog now also includes native Checkbox/RadioGroup/
   Toggle, TreeView, Select/Menu/CommandPalette, Dialog, StatusBar/
-  NotificationCenter, CanvasWidget, Flex/Grid, themed Frame/panel, and Tabs/
-  ViewStack factory sets. Flex and Grid expose the same bounded grow/shrink,
-  alignment, track, gap, and placement configuration as the native C++
-  widgets. Frame adds its exact-one-child box model, bounded live title/footer/
-  padding, semantic style parts, capability-selected border glyphs, and
+  NotificationCenter, CanvasWidget, Flex/Grid, themed Frame/panel, Tabs/
+  ViewStack, and SplitPane factory sets. Flex and Grid expose the same bounded
+  grow/shrink, alignment, track, gap, and placement configuration as the native
+  C++ widgets. Frame adds its exact-one-child box model, bounded live title/
+  footer/padding, semantic style parts, capability-selected border glyphs, and
   collapsed shell fallback. Tabs keeps inactive pages mounted but hidden and
   zero-arranged, retains their local state, and restores per-page focus through
-  atomic bounded activation. All run through the ordinary live property-
-  binding and headless frame paths.
+  atomic bounded activation. SplitPane adds weighted/minimum-constrained
+  regions, themed captured dividers, and persistent exact resize ratios. All
+  run through the ordinary live property-binding and headless frame paths.
   Dialog supplies owned modal/modeless overlays, focus restoration, bounded
   scrolling, semantic actions, and the concrete FIFO Button-confirmation
   service through the same runtime and headless pipeline. StatusBar exposes

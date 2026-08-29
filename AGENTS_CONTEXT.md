@@ -394,6 +394,12 @@ mounted hidden inactive pages, zero inactive geometry, per-page focus history,
 retained scroll/selection state, separate staged factory/config/binding
 integration, and an atomic two-frame headless transition (AVUI-LAY-011;
 **M4/M5 ACTIVE**).
+M4k-50 completes the published native Python staged container set with
+SplitPane: bounded live axis/weight/minimum configuration drives the complete
+integer policy, resize ratios are persisted and observable, themed dividers
+own captured pointer dragging and teardown, and a separate staged factory/
+binding/two-frame headless path matches C++ behavior (AVUI-LAY-011; **M4/M5
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7156,9 +7162,41 @@ M3e-6 implementation decisions:
   script Ruff; strict mypy over 135 package files; generated-schema drift,
   unfinished-code, terminal-boundary, and diff checks. Whole-tree Ruff remains
   intentionally unmodified because it reports eight pre-existing warnings in
-  the vendored `confy` submodule. Next: port native Python SplitPane with exact
-  weighted/minimum allocation, captured divider dragging, persistent ratios,
-  staged integration, and a two-frame headless golden (M5c-4).
+  the vendored `confy` submodule. Next: completed as M4k-50 below.
+
+### M4k-50 — AVUI/Python SplitPane runtime and staged integration (COMPLETE, 1127 CTest / 1002 Python tests green; M4/M5 ACTIVE)
+
+- Added native `SplitPane` over the complete `SplitPaneLayout` policy with the
+  C++ `SplitPane` type/style identity, the exact two-region runtime minimum,
+  horizontal/vertical allocation, one-cell divider geometry, clipped child
+  painting, and `divider` semantic style part. ASCII or mounted-theme glyphs
+  render the correct vertical/horizontal divider without terminal coupling.
+- Added bounded config-eligible/nonserializable `axis`, `weights`, and `minima`
+  properties with exact 4096-entry and `[1, 1000000]` element limits, direct
+  typed setters, live ordinary binding observers, and full inspect output for
+  configuration, arranged extents, and divider geometry. The `weights` array
+  is declared separately for snapshot persistence as required by AVUI-WID-006.
+- Divider resizing delegates minimum-constrained integer math to the shared
+  policy, then atomically publishes the exact resulting extent ratios through
+  the live weights property. Mounted pointer handlers use normal EventRouter
+  press capture, keep resizing outside the widget, release on mouse-up, and
+  remove handlers/capture safely on unmount or disposal; axis changes cancel
+  an active resize operation.
+- Added the separate atomic `SPLIT_WIDGET_NAMES` registration with the exact
+  existing schema, child-container/focus metadata, configuration and binding
+  proof; the twelve-name baseline remains unchanged. A factory-created
+  SplitPane/Label tree commits an exact light-glyph frame at equal `8:8`
+  extents, resizes to persistent `11:5` weights, and commits the second frame
+  through the real headless pipeline.
+- Six focused groups passed all 25 randomized hash seeds. Final gates are
+  green: warning-clean build; all 1127 CTest registrations and 1002 Python
+  tests; 151 nearby layout/widget/event/config regressions; owned Python/script
+  Ruff; strict mypy over 135 package files; generated-schema drift, unfinished-
+  code, terminal-boundary, and diff checks. The whole-tree vendored Ruff note
+  from M4k-49 is unchanged. Next: audit the remaining locally specified Python
+  surfaces against the backlog and implement the next dependency-complete gap;
+  keep missing-file persistence/control formats and direct VT/Windows behind
+  their existing gates.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7316,7 +7354,10 @@ M3e-6 implementation decisions:
   declarative shape, and staged live/headless integration; M4k-49 adds native
   Tabs/ViewStack with mounted inactive-page retention, per-page focus history,
   bounded atomic switching, staged live integration, and a two-frame headless
-  transition.
+  transition; M4k-50 completes native SplitPane with bounded live ratios and
+  minima, themed pointer-captured dividers, persistent resize results, staged
+  live integration, and a two-frame headless transition. The published staged
+  Python container runtime set is now complete.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7439,9 +7480,11 @@ M3e-6 implementation decisions:
   is complete with themed decoration, live properties, collapsed presentation,
   and exact-one-child declarative integration. Native Tabs/ViewStack is
   complete with mounted hidden inactive pages, retained local state, focus
-  history, bounded activation, and staged live/headless integration. Port
-  native Python SplitPane next, then continue the remaining published Python
-  staged-widget gaps dependency-first.
+  history, bounded activation, and staged live/headless integration. Native
+  SplitPane completes the published staged container set with live bounded
+  weights/minima, persistent resize ratios, themed pointer-captured dividers,
+  and staged live/headless integration. Audit the remaining locally specified
+  Python gaps dependency-first; do not infer surfaces owned by missing files.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

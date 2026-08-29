@@ -44,6 +44,10 @@ Native Tabs/ViewStack now adds bounded reactive activation, mounted hidden
 inactive pages, zero inactive geometry, retained page-local state, and per-page
 focus restoration through a separate staged factory set and the real frame
 pipeline.
+Native SplitPane completes the staged container runtime with bounded live
+axis/weight/minimum configuration, persistent exact ratios, themed dividers,
+captured pointer resizing, teardown-safe router ownership, and a two-frame
+headless path.
 Choice popups,
 Dialog, and notifications reuse the real overlay, focus, event, scheduler, and
 command infrastructure; Dialog also provides the concrete bounded FIFO service

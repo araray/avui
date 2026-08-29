@@ -14,7 +14,17 @@ from avui.widget_schemas import builtin_widget_config_schemas
 from .button import Button
 from .canvas_widget import CanvasWidget
 from .choice_surfaces import CommandPalette, Menu, Select
-from .containers import Dock, Flex, Frame, Grid, Overlay, ScrollView, Stack, Tabs
+from .containers import (
+    Dock,
+    Flex,
+    Frame,
+    Grid,
+    Overlay,
+    ScrollView,
+    SplitPane,
+    Stack,
+    Tabs,
+)
 from .dialog import Dialog
 from .form_controls import Checkbox, RadioGroup, Toggle
 from .label import Label
@@ -73,6 +83,8 @@ FLEX_GRID_WIDGET_NAMES = (
 FRAME_WIDGET_NAMES = ("frame",)
 
 TABS_WIDGET_NAMES = ("tabs",)
+
+SPLIT_WIDGET_NAMES = ("split",)
 
 
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
@@ -149,6 +161,11 @@ def frame_widget_registrations() -> tuple[WidgetRegistration, ...]:
 
 def tabs_widget_registrations() -> tuple[WidgetRegistration, ...]:
     definitions = (("tabs", "Tabs", Tabs, True, False),)
+    return _registrations(definitions)
+
+
+def split_widget_registrations() -> tuple[WidgetRegistration, ...]:
+    definitions = (("split", "SplitPane", SplitPane, True, False),)
     return _registrations(definitions)
 
 
@@ -317,6 +334,18 @@ def register_tabs_widgets(
     )
 
 
+def register_split_widgets(
+    registry: WidgetRegistry | None = None,
+) -> RegistrationResult:
+    target = registry if registry is not None else default_widget_registry()
+    return _register_atomically(
+        target,
+        SPLIT_WIDGET_NAMES,
+        split_widget_registrations(),
+        "split",
+    )
+
+
 __all__ = [
     "BASELINE_WIDGET_NAMES",
     "CANVAS_WIDGET_NAMES",
@@ -326,6 +355,7 @@ __all__ = [
     "FLEX_GRID_WIDGET_NAMES",
     "FRAME_WIDGET_NAMES",
     "STATUS_SURFACE_WIDGET_NAMES",
+    "SPLIT_WIDGET_NAMES",
     "TABS_WIDGET_NAMES",
     "TREE_WIDGET_NAMES",
     "baseline_widget_registrations",
@@ -335,6 +365,7 @@ __all__ = [
     "form_control_widget_registrations",
     "flex_grid_widget_registrations",
     "frame_widget_registrations",
+    "split_widget_registrations",
     "tabs_widget_registrations",
     "register_baseline_widgets",
     "register_canvas_widgets",
@@ -343,6 +374,7 @@ __all__ = [
     "register_form_control_widgets",
     "register_flex_grid_widgets",
     "register_frame_widgets",
+    "register_split_widgets",
     "register_tabs_widgets",
     "register_status_surface_widgets",
     "register_tree_widgets",

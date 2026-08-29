@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
+import weakref
 
 from avui.core import Point, Rect, Size, Visibility
+from avui.events import EventContext, EventRouter
 from avui.layout import (
     Axis,
     BoxModel,
@@ -26,10 +28,13 @@ from avui.layout import (
     Length,
     MAX_FR_WEIGHT,
     MAX_GRID_TRACKS,
+    MAX_SPLIT_MINIMUM,
+    MAX_SPLIT_WEIGHT,
     OverlayLayout,
     OverlayPlacement,
     ScrollLayout,
     StackLayout,
+    SplitPaneLayout,
     UnitError,
     ViewStackLayout,
     length_from_json,
@@ -43,6 +48,7 @@ from avui.widget import (
     Property,
     PropertyDeclaration,
     PropertyError,
+    PersistenceField,
     Widget,
     WidgetConfig,
 )
@@ -54,6 +60,7 @@ MAX_CONTAINER_ITEMS = 4096
 MAX_FRAME_DECORATION_BYTES = 4096
 MAX_FRAME_PADDING = 4096
 MAX_TAB_CHILDREN = 4096
+MAX_SPLIT_CHILDREN = 4096
 _MAX_INT32 = 2**31 - 1
 
 
@@ -101,6 +108,48 @@ def _nonnegative_int32(value: int, path: str) -> int:
     if type(value) is not int or not 0 <= value <= _MAX_INT32:
         raise PropertyError(f"{path}: expected a non-negative signed 32-bit integer")
     return value
+
+
+def _normalize_split_vector(
+    value: list[Any], path: str, maximum: int
+) -> list[Any]:
+    if len(value) > MAX_SPLIT_CHILDREN:
+        raise PropertyError(f"{path}: at most 4096 values are allowed")
+    output: list[Any] = []
+    for index, item in enumerate(value):
+        if type(item) is not int or not 1 <= item <= maximum:
+            raise PropertyError(
+                f"{path}/{index}: expected an integer in [1, {maximum}]"
+            )
+        output.append(item)
+    return output
+
+
+def _split_vector_json(
+    values: Sequence[int], path: str, maximum: int
+) -> list[Any]:
+    if isinstance(values, (str, bytes)):
+        raise TypeError(f"{path} must contain integer values")
+    try:
+        selected = list(values)
+    except TypeError as error:
+        raise TypeError(f"{path} must contain integer values") from error
+    if len(selected) > MAX_SPLIT_CHILDREN:
+        raise ValueError(f"{path} allows at most 4096 values")
+    for item in selected:
+        if type(item) is not int:
+            raise TypeError(f"{path} must contain integer values")
+        if not 1 <= item <= maximum:
+            raise ValueError(f"{path} values must be in [1, {maximum}]")
+    return selected
+
+
+def _event_int(context: EventContext, name: str, default: int = 0) -> int:
+    payload = context.event.payload
+    if not isinstance(payload, Mapping):
+        return default
+    value = payload.get(name, default)
+    return value if type(value) is int else default
 
 
 def _frame_decoration(value: str, path: str) -> str:
@@ -1318,10 +1367,251 @@ class Tabs(_ClippedContainer):
         self._policy.arrange(context, self.layout_node(), self.arranged_rect)
 
 
+class SplitPane(_ClippedContainer):
+    """Weighted adjacent regions with persistent pointer-resizable dividers."""
+
+    def __init__(
+        self,
+        config: WidgetConfig,
+        axis: Axis = Axis.HORIZONTAL,
+    ) -> None:
+        if not isinstance(axis, Axis):
+            raise TypeError("split axis must be an Axis")
+        super().__init__(_container_config(config, "SplitPane"))
+        self._policy = SplitPaneLayout(axis=axis)
+        self._router: EventRouter | None = None
+        self._router_handlers: list[int] = []
+        self._dragging_divider: int | None = None
+        self._drag_start_coordinate = 0
+        host = self.properties
+        self._axis = Property(
+            host,
+            "axis",
+            PropertyDeclaration(
+                str,
+                axis.value,
+                normalize=lambda value: _enum_value(value, _AXES, "split.axis"),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._weights: Property[list[Any]] = Property(
+            host,
+            "weights",
+            PropertyDeclaration(
+                list,
+                [],
+                normalize=lambda value: _normalize_split_vector(
+                    value, "split.weights", MAX_SPLIT_WEIGHT
+                ),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._minima: Property[list[Any]] = Property(
+            host,
+            "minima",
+            PropertyDeclaration(
+                list,
+                [],
+                normalize=lambda value: _normalize_split_vector(
+                    value, "split.minima", MAX_SPLIT_MINIMUM
+                ),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._axis.add_observer(self._axis_changed)
+        self._weights.add_observer(
+            lambda _old, value: setattr(
+                self._policy, "weights", [int(item) for item in value]
+            )
+        )
+        self._minima.add_observer(
+            lambda _old, value: setattr(
+                self._policy, "minima", [int(item) for item in value]
+            )
+        )
+        self.declare_persistence_field(PersistenceField("weights", "array", []))
+
+    def _axis_changed(self, _old: str, value: str) -> None:
+        self._policy.axis = Axis(value)
+        self._dragging_divider = None
+
+    @property
+    def axis_property(self) -> Property[str]:
+        return self._axis
+
+    @property
+    def weights_property(self) -> Property[list[Any]]:
+        return self._weights
+
+    @property
+    def minima_property(self) -> Property[list[Any]]:
+        return self._minima
+
+    @property
+    def axis(self) -> Axis:
+        return self._policy.axis
+
+    @property
+    def weights(self) -> tuple[int, ...]:
+        return tuple(self._policy.weights)
+
+    @property
+    def minima(self) -> tuple[int, ...]:
+        return tuple(self._policy.minima)
+
+    @property
+    def arranged_extents(self) -> tuple[int, ...]:
+        return self._policy.arranged_extents
+
+    @property
+    def divider_rects(self) -> tuple[Rect, ...]:
+        return self._policy.divider_rects
+
+    def set_axis(self, axis: Axis) -> bool:
+        if not isinstance(axis, Axis):
+            raise TypeError("split axis must be an Axis")
+        return self._axis.set(axis.value)
+
+    def set_weights(self, weights: Sequence[int]) -> bool:
+        return self._weights.set(
+            _split_vector_json(weights, "split weights", MAX_SPLIT_WEIGHT)
+        )
+
+    def set_minima(self, minima: Sequence[int]) -> bool:
+        return self._minima.set(
+            _split_vector_json(minima, "split minima", MAX_SPLIT_MINIMUM)
+        )
+
+    def resize_divider(self, divider_index: int, delta: int) -> bool:
+        if not self._policy.resize_divider(divider_index, delta):
+            return False
+        return self._weights.set(list(self._policy.weights))
+
+    @property
+    def style_parts(self) -> tuple[str, ...]:
+        return ("divider",)
+
+    def on_measure(self, context: LayoutContext, available: Size) -> Size:
+        return self._policy.measure(context, self.layout_node(), available)
+
+    def on_arrange(self, context: LayoutContext, content: Rect) -> None:
+        del content
+        self._policy.arrange(context, self.layout_node(), self.arranged_rect)
+
+    def on_paint(self, painter: Painter) -> None:
+        glyphs = GlyphSet.ascii()
+        if self.tree is not None and self.tree.style_engine is not None:
+            glyphs = self.tree.style_engine.glyphs()
+        style = self.resolved_part_style("divider")
+        for divider in self._policy.divider_rects:
+            if self.axis is Axis.HORIZONTAL:
+                for y in range(divider.top, divider.bottom):
+                    painter.write_text(Point(divider.left, y), glyphs.vertical, style)
+            else:
+                for x in range(divider.left, divider.right):
+                    painter.write_text(Point(x, divider.top), glyphs.horizontal, style)
+
+    def _register_input_handlers(self) -> None:
+        if self._router is None:
+            return
+        router = self._router
+        owner = weakref.ref(self)
+
+        def pointer_pressed(context: EventContext) -> None:
+            selected = owner()
+            if selected is None:
+                return
+            point = Point(_event_int(context, "x"), _event_int(context, "y"))
+            for index, divider in enumerate(selected._policy.divider_rects):
+                if not divider.contains_point(point):
+                    continue
+                selected._dragging_divider = index
+                selected._drag_start_coordinate = (
+                    point.x if selected.axis is Axis.HORIZONTAL else point.y
+                )
+                context.mark_handled()
+                return
+
+        def pointer_moved(context: EventContext) -> None:
+            selected = owner()
+            if selected is None or selected._dragging_divider is None:
+                return
+            coordinate = _event_int(
+                context,
+                "x" if selected.axis is Axis.HORIZONTAL else "y",
+                selected._drag_start_coordinate,
+            )
+            selected.resize_divider(
+                selected._dragging_divider,
+                coordinate - selected._drag_start_coordinate,
+            )
+            context.mark_handled()
+
+        def pointer_released(context: EventContext) -> None:
+            selected = owner()
+            if selected is None or selected._dragging_divider is None:
+                return
+            selected._dragging_divider = None
+            context.mark_handled()
+
+        for event_type, handler in (
+            ("input.mouse.pressed", pointer_pressed),
+            ("input.mouse.moved", pointer_moved),
+            ("input.mouse.released", pointer_released),
+        ):
+            self._router_handlers.append(router.add_handler(self, event_type, handler))
+
+    def on_mount(self) -> None:
+        owner = self.tree
+        if owner is None:
+            return
+        self._router = owner.router
+        self._register_input_handlers()
+
+    def _detach_runtime_services(self) -> None:
+        if self._router is not None:
+            if self._router.pointer_capture is self:
+                self._router.release_pointer_capture()
+            for handler in self._router_handlers:
+                self._router.remove_handler(handler)
+        self._router_handlers.clear()
+        self._router = None
+        self._dragging_divider = None
+
+    def on_unmount(self) -> None:
+        self._detach_runtime_services()
+
+    def on_dispose(self) -> None:
+        self._detach_runtime_services()
+
+    def inspect(self) -> dict[str, Any]:
+        output = super().inspect()
+        output["split"] = {
+            "axis": self.axis.value,
+            "weights": list(self.weights),
+            "minima": list(self.minima),
+            "extents": list(self.arranged_extents),
+            "dividers": [
+                {
+                    "x": divider.origin.x,
+                    "y": divider.origin.y,
+                    "width": divider.size.width,
+                    "height": divider.size.height,
+                }
+                for divider in self.divider_rects
+            ],
+        }
+        return output
+
+
 __all__ = [
     "MAX_CONTAINER_ITEMS",
     "MAX_FRAME_DECORATION_BYTES",
     "MAX_FRAME_PADDING",
+    "MAX_SPLIT_CHILDREN",
     "MAX_TAB_CHILDREN",
     "Dock",
     "Flex",
@@ -1330,5 +1620,6 @@ __all__ = [
     "Overlay",
     "ScrollView",
     "Stack",
+    "SplitPane",
     "Tabs",
 ]
