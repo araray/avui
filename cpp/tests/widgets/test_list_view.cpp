@@ -161,7 +161,12 @@ TEST_F(ListViewFixture, CursorAndSelectionStayDistinctAndKeyStable) {
     mounted.set_filter("zzz");
     EXPECT_EQ(mounted.visible_item_count(), 0u);
     EXPECT_TRUE(mounted.selection().contains("b"));
+    EXPECT_FALSE(mounted.cursor_key().has_value());
+    ASSERT_TRUE(mounted.cursor_identity().has_value());
+    EXPECT_EQ(*mounted.cursor_identity(), "b");
     mounted.clear_filter();
+    ASSERT_TRUE(mounted.cursor_key().has_value());
+    EXPECT_EQ(*mounted.cursor_key(), "b");
     EXPECT_TRUE(mounted.selection().contains("b"));
 
     mounted.set_sort_mode(ListSortMode::Desc);
@@ -170,6 +175,29 @@ TEST_F(ListViewFixture, CursorAndSelectionStayDistinctAndKeyStable) {
     EXPECT_TRUE(mounted.selection().contains("b"));
     model->remove("b");
     EXPECT_FALSE(mounted.selection().contains("b"));
+}
+
+TEST(ListView, FalseyCursorIdentitySurvivesFiltering) {
+    const std::vector<nlohmann::json> keys = {0, false, ""};
+    for (const nlohmann::json& key : keys) {
+        data::KeyedListModel model("falsey", "id");
+        model.replace_all({{{"id", key}, {"label", "target"}},
+                           {{"id", "other"}, {"label", "visible"}}});
+        ListView list(config("falsey-list"), model);
+
+        ASSERT_TRUE(list.cursor_key().has_value());
+        EXPECT_EQ(*list.cursor_key(), key);
+        list.set_filter("visible");
+        ASSERT_TRUE(list.cursor_key().has_value());
+        EXPECT_EQ(*list.cursor_key(), "other");
+        ASSERT_TRUE(list.cursor_identity().has_value());
+        EXPECT_EQ(*list.cursor_identity(), key);
+
+        list.clear_filter();
+        ASSERT_TRUE(list.cursor_key().has_value());
+        EXPECT_EQ(*list.cursor_key(), key);
+        EXPECT_EQ(*list.cursor_identity(), key);
+    }
 }
 
 TEST_F(ListViewFixture, KeyboardPointerActivationAndEventsConverge) {

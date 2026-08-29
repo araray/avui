@@ -1,0 +1,1468 @@
+"""Native keyed, virtualized ListView (AVUI-WID-017/028..031)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from copy import deepcopy
+from dataclasses import replace
+from enum import Enum
+from functools import cmp_to_key
+import json
+from typing import Any, cast
+import weakref
+
+from avui.commands import (
+    ArgField,
+    ArgKind,
+    CommandContext,
+    CommandRegistry,
+    CommandResult,
+    HandlerTier,
+)
+from avui.commands import valid_command_id
+from avui.core import Point, Rect, Size
+from avui.data import JsonObject, KeyedListModel, StableKey
+from avui.events import EventContext, EventRouter
+from avui.layout import EllipsisPlacement, LayoutContext
+from avui.render import Attr, Painter
+from avui.runtime import Scheduler
+from avui.text import graphemes, sanitize, text_width
+from avui.widget import (
+    DataWidget,
+    InvalidationClass,
+    ItemRendererRegistry,
+    PersistenceField,
+    PresentationState,
+    Property,
+    PropertyDeclaration,
+    PropertyError,
+    Sensitivity,
+    WidgetConfig,
+)
+
+from ._bounded_regex import BoundedRegex, RegexCompileError
+from .text import ellipsize
+from .virtualization import (
+    KeyedCursor,
+    KeyedScrollAnchor,
+    SelectionSet,
+    VisibleRange,
+    compute_visible_range,
+)
+
+
+MAX_LIST_FILTER_BYTES = 1024
+MAX_LIST_TYPEAHEAD_BYTES = 128
+MAX_RENDERED_ITEM_BYTES = 64 * 1024
+LIST_TYPEAHEAD_RESET_MS = 1000
+_WHEEL_ROWS = 3
+
+
+class ListSelectionMode(str, Enum):
+    NONE = "none"
+    SINGLE = "single"
+    MULTI = "multi"
+
+
+class ListSortMode(str, Enum):
+    NONE = "none"
+    ASC = "asc"
+    DESC = "desc"
+    NATURAL = "natural"
+
+
+class ListFilterMode(str, Enum):
+    REGEX = "regex"
+    SUBSTRING = "substring"
+    FUZZY = "fuzzy"
+
+
+class ListFilterCase(str, Enum):
+    SMART = "smart"
+    SENSITIVE = "sensitive"
+    INSENSITIVE = "insensitive"
+
+
+def _bounded_text_bytes(value: str, maximum: int) -> str:
+    used = 0
+    output: list[str] = []
+    for cluster in graphemes(value):
+        encoded = len(cluster.encode("utf-8"))
+        if used + encoded > maximum:
+            break
+        output.append(cluster)
+        used += encoded
+    return "".join(output)
+
+
+def _safe_line(value: str, maximum: int) -> str:
+    if not isinstance(value, str):
+        raise TypeError("list-view text must be a string")
+    return _bounded_text_bytes(sanitize(value).replace("\n", " "), maximum)
+
+
+def _ascii_fold(value: str) -> str:
+    return "".join(
+        chr(ord(character) + 32) if "A" <= character <= "Z" else character
+        for character in value
+    )
+
+
+def _ascii_fold_regex(value: str) -> str:
+    output: list[str] = []
+    escaped = False
+    for character in value:
+        if escaped:
+            output.append(character)
+            escaped = False
+        elif character == "\\":
+            output.append(character)
+            escaped = True
+        else:
+            output.append(_ascii_fold(character))
+    return "".join(output)
+
+
+def _has_ascii_upper(value: str) -> bool:
+    return any("A" <= character <= "Z" for character in value)
+
+
+def _fuzzy_match(text: str, query: str, sensitive: bool) -> bool:
+    haystack = text if sensitive else _ascii_fold(text)
+    wanted = query if sensitive else _ascii_fold(query)
+    position = 0
+    for character in haystack:
+        if position < len(wanted) and character == wanted[position]:
+            position += 1
+    return position == len(wanted)
+
+
+def _natural_less(left: str, right: str) -> bool:
+    left_at = 0
+    right_at = 0
+    while left_at < len(left) and right_at < len(right):
+        left_digit = "0" <= left[left_at] <= "9"
+        right_digit = "0" <= right[right_at] <= "9"
+        if left_digit and right_digit:
+            left_end = left_at
+            right_end = right_at
+            while left_end < len(left) and "0" <= left[left_end] <= "9":
+                left_end += 1
+            while right_end < len(right) and "0" <= right[right_end] <= "9":
+                right_end += 1
+            left_significant = left_at
+            right_significant = right_at
+            while (
+                left_significant + 1 < left_end
+                and left[left_significant] == "0"
+            ):
+                left_significant += 1
+            while (
+                right_significant + 1 < right_end
+                and right[right_significant] == "0"
+            ):
+                right_significant += 1
+            left_length = left_end - left_significant
+            right_length = right_end - right_significant
+            if left_length != right_length:
+                return left_length < right_length
+            left_number = left[left_significant:left_end]
+            right_number = right[right_significant:right_end]
+            if left_number != right_number:
+                return left_number < right_number
+            if left_end - left_at != right_end - right_at:
+                return left_end - left_at < right_end - right_at
+            left_at = left_end
+            right_at = right_end
+            continue
+        if left[left_at] != right[right_at]:
+            return ord(left[left_at]) < ord(right[right_at])
+        left_at += 1
+        right_at += 1
+    return len(left) < len(right)
+
+
+def _json_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
+def _list_config(config: WidgetConfig) -> WidgetConfig:
+    if not isinstance(config, WidgetConfig):
+        raise TypeError("ListView requires a WidgetConfig")
+    return replace(
+        config,
+        type_name="ListView" if config.type_name == "Widget" else config.type_name,
+        style_role=config.style_role or "listbox",
+        focusable=True,
+    )
+
+
+def _payload(context: EventContext, name: str) -> object:
+    payload = context.event.payload
+    return payload.get(name) if isinstance(payload, Mapping) else None
+
+
+def _payload_string(context: EventContext, name: str) -> str:
+    value = _payload(context, name)
+    return value if isinstance(value, str) else ""
+
+
+def _payload_int(context: EventContext, name: str) -> int:
+    value = _payload(context, name)
+    return value if type(value) is int else 0
+
+
+def _normalize_enum(
+    value: str,
+    enum_type: type[Enum],
+    property_name: str,
+    spellings: str,
+) -> str:
+    try:
+        enum_type(value)
+    except ValueError as error:
+        raise PropertyError(
+            f"list-view.{property_name}: expected {spellings}"
+        ) from error
+    return value
+
+
+class ListView(DataWidget):
+    """Virtualized view over an ordered stable-key model."""
+
+    def __init__(
+        self, config: WidgetConfig, model: KeyedListModel | None = None
+    ) -> None:
+        if model is not None and not isinstance(model, KeyedListModel):
+            raise TypeError("list-view.model must be a KeyedListModel")
+        super().__init__(_list_config(config))
+        self._owned_model = model is None
+        self._model = (
+            model
+            if model is not None
+            else KeyedListModel(f"{config.id}.model", "id")
+        )
+        self._indices: list[int] = []
+        self._cursor = KeyedCursor()
+        self._hidden_cursor_key: StableKey | None = None
+        self._scroll = KeyedScrollAnchor()
+        self._selection = SelectionSet()
+        self._selection_mode_value = ListSelectionMode.SINGLE
+        self._sort_value = ListSortMode.NONE
+        self._filter_mode_value = ListFilterMode.SUBSTRING
+        self._filter_case_value = ListFilterCase.SMART
+        self._filter_error = ""
+        self._renderer_failed = False
+        self._typeahead = ""
+        self._typeahead_timer: int | None = None
+        self._scheduler: Scheduler | None = None
+        self._renderers: ItemRendererRegistry | None = None
+        self._commands: CommandRegistry | None = None
+        self._router: EventRouter | None = None
+        self._command_handlers: list[int] = []
+        self._router_handlers: list[int] = []
+
+        host = self.properties
+        self._selection_mode = Property(
+            host,
+            "selection",
+            PropertyDeclaration(
+                str,
+                ListSelectionMode.SINGLE.value,
+                normalize=lambda value: _normalize_enum(
+                    value,
+                    ListSelectionMode,
+                    "selection",
+                    "none, single, or multi",
+                ),
+                invalidation=InvalidationClass.SEMANTICS,
+                config_eligible=True,
+            ),
+        )
+        self._sort = Property(
+            host,
+            "sort",
+            PropertyDeclaration(
+                str,
+                ListSortMode.NONE.value,
+                normalize=lambda value: _normalize_enum(
+                    value,
+                    ListSortMode,
+                    "sort",
+                    "none, asc, desc, or natural",
+                ),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._filter = Property(
+            host,
+            "filter",
+            PropertyDeclaration(
+                str,
+                "",
+                normalize=lambda value: _safe_line(
+                    value, MAX_LIST_FILTER_BYTES
+                ),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._filter_mode = Property(
+            host,
+            "filter_mode",
+            PropertyDeclaration(
+                str,
+                ListFilterMode.SUBSTRING.value,
+                normalize=lambda value: _normalize_enum(
+                    value,
+                    ListFilterMode,
+                    "filter_mode",
+                    "regex, substring, or fuzzy",
+                ),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._filter_case = Property(
+            host,
+            "filter_case",
+            PropertyDeclaration(
+                str,
+                ListFilterCase.SMART.value,
+                normalize=lambda value: _normalize_enum(
+                    value,
+                    ListFilterCase,
+                    "filter_case",
+                    "smart, sensitive, or insensitive",
+                ),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._show_count = Property(
+            host,
+            "show_count",
+            PropertyDeclaration(
+                bool,
+                False,
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._empty_text = Property(
+            host,
+            "empty_text",
+            PropertyDeclaration(
+                str,
+                "(empty)",
+                normalize=lambda value: _safe_line(value, 256),
+                invalidation=InvalidationClass.PAINT,
+                config_eligible=True,
+            ),
+        )
+        self._item_renderer = Property(
+            host,
+            "item_renderer",
+            PropertyDeclaration(
+                str,
+                "",
+                normalize=self._normalize_item_renderer,
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+
+        self.declare_interaction_dimension(
+            "cursor", ("none", "present"), "none"
+        )
+        self.declare_interaction_dimension(
+            "selected", ("none", "some"), "none"
+        )
+        self.declare_persistence_field(
+            PersistenceField("cursor_key", "object", None, Sensitivity.NONE)
+        )
+        self.declare_persistence_field(
+            PersistenceField("selection_keys", "array", [], Sensitivity.NONE)
+        )
+
+        self._selection_mode.add_observer(self._selection_mode_changed)
+        self._sort.add_observer(self._sort_changed)
+        self._filter.add_observer(self._filter_changed)
+        self._filter_mode.add_observer(self._filter_mode_changed)
+        self._filter_case.add_observer(self._filter_case_changed)
+        self._show_count.add_observer(self._show_count_changed)
+        self._empty_text.add_observer(self._empty_text_changed)
+        self._item_renderer.add_observer(self._item_renderer_changed)
+
+        owner = weakref.ref(self)
+
+        def model_changed(_model: object) -> None:
+            selected = owner()
+            if selected is not None:
+                selected._rebuild_index()
+
+        self._model_subscription = self._model.subscribe(model_changed)
+        self._model_finalizer = weakref.finalize(
+            self, self._model.unsubscribe, self._model_subscription
+        )
+        DataWidget.set_empty_text(self, self._empty_text.get())
+        self._rebuild_index()
+
+    @staticmethod
+    def _normalize_item_renderer(value: str) -> str:
+        if value and not valid_command_id(value):
+            raise PropertyError(
+                "list-view.item_renderer: expected a registered namespaced renderer"
+            )
+        return value
+
+    @property
+    def selection_mode_property(self) -> Property[str]:
+        return self._selection_mode
+
+    @property
+    def sort_property(self) -> Property[str]:
+        return self._sort
+
+    @property
+    def filter_property(self) -> Property[str]:
+        return self._filter
+
+    @property
+    def filter_mode_property(self) -> Property[str]:
+        return self._filter_mode
+
+    @property
+    def filter_case_property(self) -> Property[str]:
+        return self._filter_case
+
+    @property
+    def show_count_property(self) -> Property[bool]:
+        return self._show_count
+
+    @property
+    def empty_text_property(self) -> Property[str]:
+        return self._empty_text
+
+    @property
+    def item_renderer_property(self) -> Property[str]:
+        return self._item_renderer
+
+    @property
+    def model(self) -> KeyedListModel:
+        return self._model
+
+    @property
+    def owns_model(self) -> bool:
+        return self._owned_model
+
+    @property
+    def selection_mode(self) -> ListSelectionMode:
+        return self._selection_mode_value
+
+    def set_selection_mode(self, mode: ListSelectionMode) -> bool:
+        if not isinstance(mode, ListSelectionMode):
+            raise TypeError("list selection mode must be a ListSelectionMode")
+        return self._selection_mode.set(mode.value)
+
+    @property
+    def sort_mode(self) -> ListSortMode:
+        return self._sort_value
+
+    def set_sort_mode(self, mode: ListSortMode) -> bool:
+        if not isinstance(mode, ListSortMode):
+            raise TypeError("list sort mode must be a ListSortMode")
+        return self._sort.set(mode.value)
+
+    @property
+    def filter(self) -> str:
+        return self._filter.get()
+
+    def set_filter(self, value: str) -> bool:
+        return self._filter.set(value)
+
+    def clear_filter(self) -> bool:
+        return self._filter.set("")
+
+    @property
+    def filter_mode(self) -> ListFilterMode:
+        return self._filter_mode_value
+
+    def set_filter_mode(self, mode: ListFilterMode) -> bool:
+        if not isinstance(mode, ListFilterMode):
+            raise TypeError("list filter mode must be a ListFilterMode")
+        return self._filter_mode.set(mode.value)
+
+    @property
+    def filter_case(self) -> ListFilterCase:
+        return self._filter_case_value
+
+    def set_filter_case(self, mode: ListFilterCase) -> bool:
+        if not isinstance(mode, ListFilterCase):
+            raise TypeError("list filter case must be a ListFilterCase")
+        return self._filter_case.set(mode.value)
+
+    @property
+    def show_count(self) -> bool:
+        return self._show_count.get()
+
+    def set_show_count(self, value: bool) -> bool:
+        return self._show_count.set(value)
+
+    @property
+    def empty_text(self) -> str:
+        return self._empty_text.get()
+
+    def set_empty_text(self, text: str) -> bool:
+        return self._empty_text.set(text)
+
+    @property
+    def item_renderer(self) -> str:
+        return self._item_renderer.get()
+
+    def set_item_renderer(self, name: str) -> bool:
+        return self._item_renderer.set(name)
+
+    @property
+    def visible_item_count(self) -> int:
+        return len(self._indices)
+
+    @property
+    def index_vector(self) -> tuple[int, ...]:
+        return tuple(self._indices)
+
+    @property
+    def cursor_key(self) -> StableKey | None:
+        return self._cursor.key
+
+    @property
+    def cursor_identity(self) -> StableKey | None:
+        key = (
+            self._hidden_cursor_key
+            if self._hidden_cursor_key is not None
+            else self._cursor.key
+        )
+        return deepcopy(key)
+
+    @property
+    def cursor_row(self) -> int:
+        return self._cursor.row
+
+    @property
+    def selection(self) -> SelectionSet:
+        return self._selection
+
+    @property
+    def scroll_row(self) -> int:
+        return self._scroll.row
+
+    @property
+    def filter_error(self) -> str:
+        return self._filter_error
+
+    @property
+    def style_parts(self) -> Sequence[str]:
+        return ("cursor", "selected", "match", "count")
+
+    def _selection_mode_changed(self, _old: str, value: str) -> None:
+        self._selection_mode_value = ListSelectionMode(value)
+        if self._selection_mode_value is ListSelectionMode.NONE:
+            self.clear_selection()
+        elif (
+            self._selection_mode_value is ListSelectionMode.SINGLE
+            and self._selection.size > 1
+        ):
+            first = self._selection.keys[0]
+            self._selection.clear()
+            self._selection.select(first)
+            self._announce_selection()
+
+    def _sort_changed(self, _old: str, value: str) -> None:
+        self._sort_value = ListSortMode(value)
+        self._rebuild_index()
+
+    def _filter_changed(self, _old: str, _value: str) -> None:
+        self._rebuild_index(announce_filter=True)
+
+    def _filter_mode_changed(self, _old: str, value: str) -> None:
+        self._filter_mode_value = ListFilterMode(value)
+        self._rebuild_index(announce_filter=True)
+
+    def _filter_case_changed(self, _old: str, value: str) -> None:
+        self._filter_case_value = ListFilterCase(value)
+        self._rebuild_index(announce_filter=True)
+
+    def _show_count_changed(self, _old: bool, _value: bool) -> None:
+        self._keep_cursor_visible()
+
+    def _empty_text_changed(self, _old: str, value: str) -> None:
+        DataWidget.set_empty_text(self, value)
+
+    def _item_renderer_changed(self, _old: str, _value: str) -> None:
+        self._rebuild_index()
+
+    def _record_at(self, row: int) -> JsonObject:
+        return self._model.at(self._indices[row])
+
+    def _key_at(self, row: int) -> StableKey:
+        record = self._record_at(row)
+        return cast(StableKey, deepcopy(record[self._model.declared_key]))
+
+    def _find_visible_key(self, key: StableKey) -> int | None:
+        model_index = self._model.find(key)
+        if model_index is None:
+            return None
+        try:
+            return self._indices.index(model_index)
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _default_record_text(record: JsonObject) -> str:
+        for field in ("label", "value", "name", "text"):
+            if field in record:
+                return _json_text(record[field])
+        return _json_text(record)
+
+    def _render_record(self, record: JsonObject) -> tuple[str, str]:
+        if not self.item_renderer:
+            return (_safe_line(self._default_record_text(record), MAX_RENDERED_ITEM_BYTES), "")
+        renderer = (
+            None
+            if self._renderers is None
+            else self._renderers.lookup(self.item_renderer)
+        )
+        if renderer is None:
+            return (
+                "(renderer error)",
+                f"renderer {self.item_renderer!r} is not registered",
+            )
+        try:
+            rendered = renderer(cast(dict[str, Any], deepcopy(record)))
+            if not isinstance(rendered, str):
+                raise TypeError("renderer must return a string")
+        except Exception as error:
+            return (
+                "(renderer error)",
+                f"renderer {self.item_renderer!r} failed: {error}",
+            )
+        return (_safe_line(rendered, MAX_RENDERED_ITEM_BYTES), "")
+
+    def _case_sensitive(self) -> bool:
+        return self._filter_case_value is ListFilterCase.SENSITIVE or (
+            self._filter_case_value is ListFilterCase.SMART
+            and _has_ascii_upper(self.filter)
+        )
+
+    def _record_matches(
+        self, value: str, regex: BoundedRegex | None
+    ) -> tuple[bool, str]:
+        if not self.filter:
+            return (True, "")
+        sensitive = self._case_sensitive()
+        if self._filter_mode_value is ListFilterMode.REGEX:
+            assert regex is not None
+            subject = value if sensitive else _ascii_fold(value)
+            result = regex.search(subject)
+            if result.budget_exceeded:
+                return (False, "filter pattern exceeded the per-item budget")
+            return (result.matched, "")
+        if self._filter_mode_value is ListFilterMode.FUZZY:
+            return (_fuzzy_match(value, self.filter, sensitive), "")
+        if sensitive:
+            return (self.filter in value, "")
+        return (_ascii_fold(self.filter) in _ascii_fold(value), "")
+
+    def _reconcile_identity(self) -> None:
+        self._selection.prune(self._model.contains_key)
+        desired_cursor = (
+            self._hidden_cursor_key
+            if self._hidden_cursor_key is not None
+            else self._cursor.key
+        )
+        if (
+            desired_cursor is not None
+            and not self._model.contains_key(desired_cursor)
+        ):
+            desired_cursor = None
+            self._hidden_cursor_key = None
+        desired_row = (
+            None
+            if desired_cursor is None
+            else self._find_visible_key(desired_cursor)
+        )
+        if desired_row is not None:
+            self._cursor.scroll_to(
+                desired_row, len(self._indices), self._key_at
+            )
+            self._hidden_cursor_key = None
+        else:
+            if desired_cursor is not None:
+                self._hidden_cursor_key = deepcopy(desired_cursor)
+            self._cursor.reanchor(
+                len(self._indices), self._key_at, self._find_visible_key
+            )
+        self._scroll.reanchor(
+            len(self._indices), self._key_at, self._find_visible_key
+        )
+        if self._indices and self._cursor.key is None:
+            self._cursor.scroll_to(0, len(self._indices), self._key_at)
+        if self._indices and self._scroll.key is None:
+            self._scroll.scroll_to(0, len(self._indices), self._key_at)
+        self.set_interaction(
+            "cursor", "present" if self._cursor.key is not None else "none"
+        )
+        self.set_interaction(
+            "selected", "none" if self._selection.empty else "some"
+        )
+        self._keep_cursor_visible()
+
+    def _rebuild_index(self, announce_filter: bool = False) -> None:
+        self._indices.clear()
+        self._filter_error = ""
+        self._renderer_failed = False
+        regex: BoundedRegex | None = None
+        if self.filter and self._filter_mode_value is ListFilterMode.REGEX:
+            pattern = (
+                self.filter
+                if self._case_sensitive()
+                else _ascii_fold_regex(self.filter)
+            )
+            try:
+                regex = BoundedRegex(pattern)
+            except RegexCompileError as compile_error:
+                self._filter_error = (
+                    f"invalid filter at {compile_error.position}: "
+                    f"{compile_error.message}"
+                )
+        if (
+            not self._filter_error
+            and self.item_renderer
+            and self.mounted
+            and (
+                self._renderers is None
+                or self._renderers.lookup(self.item_renderer) is None
+            )
+        ):
+            self._filter_error = (
+                f"renderer {self.item_renderer!r} is not registered"
+            )
+            self._renderer_failed = True
+
+        rendered: list[str] = ["" for _ in range(self._model.size)]
+        needs_rendered_index = (
+            bool(self.filter) or self._sort_value is not ListSortMode.NONE
+        )
+        if not self._filter_error and not needs_rendered_index:
+            self._indices = list(range(self._model.size))
+        elif not self._filter_error:
+            for index in range(self._model.size):
+                text, render_error = self._render_record(self._model.at(index))
+                rendered[index] = text
+                if render_error:
+                    self._renderer_failed = True
+                    self._filter_error = render_error
+                    break
+                matched, match_error = self._record_matches(text, regex)
+                if match_error:
+                    self._filter_error = match_error
+                    break
+                if matched:
+                    self._indices.append(index)
+
+        if not self._filter_error and self._sort_value is not ListSortMode.NONE:
+            def compare(left: int, right: int) -> int:
+                left_value = rendered[left]
+                right_value = rendered[right]
+                if self._sort_value is ListSortMode.NATURAL:
+                    if _natural_less(left_value, right_value):
+                        return -1
+                    if _natural_less(right_value, left_value):
+                        return 1
+                    return 0
+                if left_value == right_value:
+                    return 0
+                ascending = left_value < right_value
+                if self._sort_value is ListSortMode.DESC:
+                    ascending = not ascending
+                return -1 if ascending else 1
+
+            self._indices.sort(key=cmp_to_key(compare))
+
+        self._reconcile_identity()
+        if self._filter_error:
+            self.set_presentation_state(
+                PresentationState.ERROR, self._filter_error
+            )
+        elif not self._indices:
+            self.set_presentation_state(PresentationState.EMPTY)
+        else:
+            self.set_presentation_state(PresentationState.NORMAL)
+        if announce_filter:
+            self._announce_filter()
+        self.mark_invalidated(InvalidationClass.MEASURE)
+
+    @property
+    def visible_range(self) -> VisibleRange:
+        rows = max(
+            0,
+            self.content_rect.size.height - (1 if self.show_count else 0),
+        )
+        return compute_visible_range(
+            len(self._indices), self._scroll.row, rows
+        )
+
+    def _keep_cursor_visible(self) -> None:
+        if not self._indices or self._cursor.key is None:
+            return
+        viewport = max(
+            1,
+            self.content_rect.size.height - (1 if self.show_count else 0),
+        )
+        cursor_row = self._cursor.row
+        if cursor_row < self._scroll.row:
+            self._scroll.scroll_to(
+                cursor_row, len(self._indices), self._key_at
+            )
+        elif cursor_row >= self._scroll.row + viewport:
+            self._scroll.scroll_to(
+                cursor_row - viewport + 1,
+                len(self._indices),
+                self._key_at,
+            )
+
+    def move_cursor(self, delta: int) -> bool:
+        if type(delta) is not int:
+            raise TypeError("list cursor delta must be an integer")
+        if not self._indices or delta == 0:
+            return False
+        before = self._cursor.row
+        self._cursor.scroll_by(delta, len(self._indices), self._key_at)
+        self._hidden_cursor_key = None
+        self._keep_cursor_visible()
+        self.set_interaction("cursor", "present")
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return self._cursor.row != before
+
+    def move_cursor_edge(self, end: bool) -> bool:
+        if type(end) is not bool:
+            raise TypeError("list cursor edge flag must be a boolean")
+        if not self._indices:
+            return False
+        before = self._cursor.row
+        self._cursor.scroll_to(
+            len(self._indices) - 1 if end else 0,
+            len(self._indices),
+            self._key_at,
+        )
+        self._hidden_cursor_key = None
+        self._keep_cursor_visible()
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return self._cursor.row != before
+
+    def move_cursor_page(self, pages: int) -> bool:
+        if type(pages) is not int:
+            raise TypeError("list cursor page delta must be an integer")
+        page = max(
+            1,
+            self.content_rect.size.height - (2 if self.show_count else 1),
+        )
+        return self.move_cursor(pages * page)
+
+    def _announce_selection(self) -> None:
+        self.set_interaction(
+            "selected", "none" if self._selection.empty else "some"
+        )
+        if self.mounted:
+            self.emit_event(
+                "list.selection_changed",
+                {
+                    "keys": list(self._selection.keys),
+                    "count": self._selection.size,
+                    "mode": self._selection_mode.get(),
+                },
+            )
+        self.mark_invalidated(InvalidationClass.SEMANTICS)
+
+    def toggle_selection(self) -> bool:
+        key = self._cursor.key
+        if self._selection_mode_value is ListSelectionMode.NONE or key is None:
+            return False
+        if self._selection_mode_value is ListSelectionMode.SINGLE:
+            unchanged = self._selection.size == 1 and self._selection.contains(key)
+            self._selection.clear()
+            self._selection.select(key)
+            if unchanged:
+                return False
+        else:
+            was_selected = self._selection.contains(key)
+            now_selected = self._selection.toggle(key)
+            if not was_selected and not now_selected:
+                self._diagnose("list-view.select: selection bound reached")
+                return False
+        self._announce_selection()
+        return True
+
+    def select_all(self) -> bool:
+        if self._selection_mode_value is ListSelectionMode.NONE or not self._indices:
+            return False
+        self._selection.clear()
+        if self._selection_mode_value is ListSelectionMode.SINGLE:
+            key = self._cursor.key
+            if key is None:
+                return False
+            self._selection.select(key)
+        else:
+            for row in range(len(self._indices)):
+                if not self._selection.select(self._key_at(row)):
+                    break
+        self._announce_selection()
+        return True
+
+    def clear_selection(self) -> bool:
+        if self._selection.empty:
+            return False
+        self._selection.clear()
+        self._announce_selection()
+        return True
+
+    def activate_cursor(self) -> bool:
+        key = self._cursor.key
+        if key is None or not self.mounted:
+            return False
+        return self.emit_event(
+            "list.item_activated",
+            {
+                "key": key,
+                "record": self._record_at(self._cursor.row),
+                "position": self._cursor.row + 1,
+                "set_size": len(self._indices),
+            },
+        )
+
+    def click_row(self, row: int) -> bool:
+        if type(row) is not int:
+            raise TypeError("list click row must be an integer")
+        if not 0 <= row < len(self._indices):
+            return False
+        self._cursor.scroll_to(row, len(self._indices), self._key_at)
+        self._hidden_cursor_key = None
+        self._keep_cursor_visible()
+        if self._selection_mode_value is not ListSelectionMode.NONE:
+            self.toggle_selection()
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return True
+
+    def scroll_rows(self, delta: int) -> bool:
+        if type(delta) is not int:
+            raise TypeError("list scroll delta must be an integer")
+        if not self._indices or delta == 0:
+            return False
+        before = self._scroll.row
+        self._scroll.scroll_by(delta, len(self._indices), self._key_at)
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return self._scroll.row != before
+
+    def _reset_typeahead(self) -> None:
+        self._typeahead = ""
+        self._typeahead_timer = None
+
+    def type_ahead(self, inserted: str) -> bool:
+        value = _safe_line(inserted, MAX_LIST_TYPEAHEAD_BYTES)
+        if not value or not self._indices:
+            return False
+        if len((self._typeahead + value).encode("utf-8")) > MAX_LIST_TYPEAHEAD_BYTES:
+            self._typeahead = ""
+        self._typeahead += value
+        if self._scheduler is not None:
+            if self._typeahead_timer is not None:
+                self._scheduler.cancel(self._typeahead_timer)
+            owner = weakref.ref(self)
+
+            def reset() -> None:
+                selected = owner()
+                if selected is not None:
+                    selected._reset_typeahead()
+
+            self._typeahead_timer = self._scheduler.call_later(
+                LIST_TYPEAHEAD_RESET_MS, reset, self.widget_scope
+            )
+        query = _ascii_fold(self._typeahead)
+        for step in range(1, len(self._indices) + 1):
+            row = (self._cursor.row + step) % len(self._indices)
+            rendered, _error = self._render_record(self._record_at(row))
+            if _ascii_fold(rendered).startswith(query):
+                self._cursor.scroll_to(row, len(self._indices), self._key_at)
+                self._hidden_cursor_key = None
+                self._keep_cursor_visible()
+                self.mark_invalidated(InvalidationClass.PAINT)
+                return True
+        return False
+
+    def _announce_filter(self) -> None:
+        if self.mounted:
+            self.emit_event(
+                "list.filter_changed",
+                {
+                    "filter": self.filter,
+                    "mode": self._filter_mode.get(),
+                    "case": self._filter_case.get(),
+                    "matched": len(self._indices),
+                    "total": self._model.size,
+                    "error": self._filter_error or None,
+                },
+            )
+
+    def _diagnose(self, message: str) -> None:
+        if self.tree is not None:
+            self.tree.diagnose(message)
+
+    def paint_content(self, painter: Painter) -> None:
+        content = self.content_rect
+        if content.empty:
+            return
+        painter.fill(content, self.resolved_style())
+        visible = self.visible_range
+        for row in range(visible.first, visible.end):
+            y = content.origin.y + row - visible.first
+            full, _error = self._render_record(self._record_at(row))
+            fitted = ellipsize(
+                full, content.size.width, EllipsisPlacement.END
+            )
+            style = self.resolved_style()
+            if self._selection.contains(self._key_at(row)):
+                selected = self.resolved_part_style("selected")
+                selected = replace(
+                    selected, attrs=selected.attrs | Attr.REVERSE
+                )
+                style = style.merge(selected)
+            if self._cursor.key is not None and row == self._cursor.row:
+                cursor = self.resolved_part_style("cursor")
+                cursor = replace(
+                    cursor, attrs=cursor.attrs | Attr.UNDERLINE
+                )
+                style = style.merge(cursor)
+            painter.write_text(Point(content.origin.x, y), fitted, style)
+
+            if self.filter and self._filter_mode_value is ListFilterMode.SUBSTRING:
+                sensitive = self._case_sensitive()
+                haystack = full if sensitive else _ascii_fold(full)
+                needle = self.filter if sensitive else _ascii_fold(self.filter)
+                found = haystack.find(needle)
+                if found >= 0:
+                    before = full[:found]
+                    match = full[found : found + len(needle)]
+                    cell = text_width(before)
+                    if (
+                        cell < content.size.width
+                        and cell + text_width(match) <= content.size.width
+                    ):
+                        match_style = self.resolved_part_style("match")
+                        match_style = replace(
+                            match_style,
+                            attrs=match_style.attrs | Attr.UNDERLINE,
+                        )
+                        painter.write_text(
+                            Point(content.origin.x + cell, y),
+                            match,
+                            style.merge(match_style),
+                        )
+            elif self.filter:
+                match_style = self.resolved_part_style("match")
+                match_style = replace(
+                    match_style, attrs=match_style.attrs | Attr.UNDERLINE
+                )
+                painter.write_text(
+                    Point(content.origin.x, y),
+                    fitted,
+                    style.merge(match_style),
+                )
+        if self.show_count and content.size.height > 0:
+            count = f"{len(self._indices)}/{self._model.size}"
+            count_style = self.resolved_part_style("count")
+            count_style = replace(
+                count_style, attrs=count_style.attrs | Attr.DIM
+            )
+            painter.write_text(
+                Point(content.origin.x, content.bottom - 1),
+                ellipsize(count, content.size.width, EllipsisPlacement.END),
+                count_style,
+            )
+
+    def on_enter_presentation_state(self, state: PresentationState) -> None:
+        if state is not PresentationState.EMPTY:
+            return
+        self._cursor.scroll_to(0, 0, None)
+        self._scroll.scroll_to(0, 0, None)
+        self.set_interaction("cursor", "none")
+        if self._model.size == 0:
+            self._hidden_cursor_key = None
+            self._selection.clear()
+            self.set_interaction("selected", "none")
+
+    def on_measure(self, _context: LayoutContext, available: Size) -> Size:
+        return available
+
+    def on_arrange(self, _context: LayoutContext, _content: Rect) -> None:
+        self._keep_cursor_visible()
+
+    def _register_commands(self) -> None:
+        if self._commands is None:
+            return
+        commands = self._commands
+        definitions = (
+            (
+                "list.cursor_move",
+                "Move list cursor",
+                (ArgField("delta", ArgKind.INTEGER, required=True),),
+            ),
+            (
+                "list.cursor_page",
+                "Move list cursor by pages",
+                (ArgField("delta", ArgKind.INTEGER, required=True),),
+            ),
+            (
+                "list.cursor_edge",
+                "Move list cursor to edge",
+                (ArgField("edge", ArgKind.STRING, required=True),),
+            ),
+            ("list.select_toggle", "Toggle list selection", ()),
+            ("list.select_all", "Select all list items", ()),
+            ("list.select_clear", "Clear list selection", ()),
+            (
+                "list.filter",
+                "Filter list",
+                (ArgField("query", ArgKind.STRING, required=True),),
+            ),
+            ("list.filter_clear", "Clear list filter", ()),
+            ("list.sort_cycle", "Cycle list sorting", ()),
+            ("model.export", "Export model content", ()),
+        )
+        for command_id, title, schema in definitions:
+            if not commands.is_registered(command_id):
+                commands.register_command(command_id, title, schema)
+
+        owner = weakref.ref(self)
+
+        def add(
+            command_id: str,
+            handler: Callable[[ListView, CommandContext], CommandResult],
+            enabled: Callable[[ListView, CommandContext], bool] | None = None,
+        ) -> None:
+            def guarded_enabled(context: CommandContext) -> bool:
+                selected = owner()
+                return selected is not None and (
+                    enabled is None or enabled(selected, context)
+                )
+
+            def guarded_handler(context: CommandContext) -> CommandResult:
+                selected = owner()
+                if selected is None:
+                    return CommandResult.failed("list view was destroyed")
+                return handler(selected, context)
+
+            self._command_handlers.append(
+                commands.add_handler(
+                    command_id,
+                    HandlerTier.WIDGET_LOCAL,
+                    self.identifier,
+                    guarded_enabled if enabled is not None else None,
+                    guarded_handler,
+                )
+            )
+
+        add(
+            "list.cursor_move",
+            lambda selected, context: selected._cursor_command(
+                int(context.args.get("delta", 0))
+            ),
+        )
+        add(
+            "list.cursor_page",
+            lambda selected, context: selected._page_command(
+                int(context.args.get("delta", 0))
+            ),
+        )
+
+        def edge_handler(
+            selected: ListView, context: CommandContext
+        ) -> CommandResult:
+            edge = context.args.get("edge")
+            if edge not in {"start", "end"}:
+                return CommandResult.failed(
+                    "list-view.cursor_edge: edge must be start or end"
+                )
+            selected.move_cursor_edge(edge == "end")
+            return CommandResult.completed()
+
+        add("list.cursor_edge", edge_handler)
+        add(
+            "list.select_toggle",
+            lambda selected, _context: (
+                CommandResult.completed()
+                if selected.toggle_selection()
+                else CommandResult.failed(
+                    "list-view.select: selection unchanged"
+                )
+            ),
+            lambda selected, _context: (
+                selected.selection_mode is not ListSelectionMode.NONE
+                and selected.cursor_key is not None
+            ),
+        )
+        add(
+            "list.select_all",
+            lambda selected, _context: (
+                CommandResult.completed()
+                if selected.select_all()
+                else CommandResult.failed(
+                    "list-view.select_all: selection disabled"
+                )
+            ),
+            lambda selected, _context: (
+                selected.selection_mode is not ListSelectionMode.NONE
+                and selected.visible_item_count > 0
+            ),
+        )
+        add(
+            "list.select_clear",
+            lambda selected, _context: selected._clear_command(),
+        )
+
+        def filter_handler(
+            selected: ListView, context: CommandContext
+        ) -> CommandResult:
+            selected.set_filter(str(context.args.get("query", "")))
+            if selected.filter_error:
+                return CommandResult.failed(selected.filter_error)
+            return CommandResult.completed(
+                {"matched": selected.visible_item_count}
+            )
+
+        add("list.filter", filter_handler)
+        add(
+            "list.filter_clear",
+            lambda selected, _context: selected._filter_clear_command(),
+        )
+
+        def sort_handler(
+            selected: ListView, _context: CommandContext
+        ) -> CommandResult:
+            next_mode = {
+                ListSortMode.NONE: ListSortMode.ASC,
+                ListSortMode.ASC: ListSortMode.DESC,
+                ListSortMode.DESC: ListSortMode.NATURAL,
+                ListSortMode.NATURAL: ListSortMode.NONE,
+            }[selected.sort_mode]
+            selected.set_sort_mode(next_mode)
+            return CommandResult.completed({"sort": next_mode.value})
+
+        add("list.sort_cycle", sort_handler)
+        add(
+            "model.export",
+            lambda selected, _context: CommandResult.completed(
+                {
+                    "media_type": "application/json",
+                    "records": [
+                        selected._model.at(index)
+                        for index in selected._indices
+                    ],
+                }
+            ),
+        )
+
+    def _cursor_command(self, delta: int) -> CommandResult:
+        self.move_cursor(delta)
+        return CommandResult.completed()
+
+    def _page_command(self, delta: int) -> CommandResult:
+        self.move_cursor_page(delta)
+        return CommandResult.completed()
+
+    def _clear_command(self) -> CommandResult:
+        self.clear_selection()
+        return CommandResult.completed()
+
+    def _filter_clear_command(self) -> CommandResult:
+        self.clear_filter()
+        return CommandResult.completed({"matched": len(self._indices)})
+
+    def _register_input_handlers(self) -> None:
+        if self._router is None:
+            return
+        router = self._router
+        owner = weakref.ref(self)
+
+        def key_input(context: EventContext) -> None:
+            selected = owner()
+            if selected is None:
+                return
+            key = _payload_string(context, "key")
+            command: tuple[str, dict[str, Any] | None] | None = None
+            if key == "Up":
+                command = ("list.cursor_move", {"delta": -1})
+            elif key == "Down":
+                command = ("list.cursor_move", {"delta": 1})
+            elif key == "PageUp":
+                command = ("list.cursor_page", {"delta": -1})
+            elif key == "PageDown":
+                command = ("list.cursor_page", {"delta": 1})
+            elif key == "Home":
+                command = ("list.cursor_edge", {"edge": "start"})
+            elif key == "End":
+                command = ("list.cursor_edge", {"edge": "end"})
+            elif key == "Space":
+                command = ("list.select_toggle", None)
+            elif key == "Ctrl+A":
+                command = ("list.select_all", None)
+            elif key == "Enter":
+                selected.activate_cursor()
+                context.mark_handled()
+                return
+            if command is not None:
+                context.dispatch_command(command[0], command[1])
+                context.mark_handled()
+
+        def text_input(context: EventContext) -> None:
+            selected = owner()
+            if selected is not None and selected.type_ahead(
+                _payload_string(context, "text")
+            ):
+                context.mark_handled()
+
+        def wheel_input(context: EventContext) -> None:
+            selected = owner()
+            if selected is None:
+                return
+            delta = _payload_int(context, "delta_y")
+            if delta:
+                selected.scroll_rows(-delta * _WHEEL_ROWS)
+                context.mark_handled()
+
+        def pointer_pressed(context: EventContext) -> None:
+            selected = owner()
+            if selected is None:
+                return
+            y = _payload_int(context, "y") - selected.content_rect.origin.y
+            viewport = selected.content_rect.size.height - (
+                1 if selected.show_count else 0
+            )
+            row = selected._scroll.row + y
+            if 0 <= y < viewport and row < len(selected._indices):
+                selected.click_row(row)
+                context.mark_handled()
+
+        for event_type, handler in (
+            ("input.key.pressed", key_input),
+            ("input.text", text_input),
+            ("input.mouse.wheel", wheel_input),
+            ("input.mouse.pressed", pointer_pressed),
+        ):
+            self._router_handlers.append(
+                router.add_handler(self, event_type, handler)
+            )
+
+    def on_mount(self) -> None:
+        owner = self.tree
+        if owner is None:
+            return
+        self._scheduler = owner.scheduler
+        self._renderers = owner.item_renderer_registry
+        self._commands = owner.command_registry
+        self._router = owner.router
+        self._register_commands()
+        self._register_input_handlers()
+        self._rebuild_index()
+
+    def _detach_runtime_services(self) -> None:
+        if self._scheduler is not None and self._typeahead_timer is not None:
+            self._scheduler.cancel(self._typeahead_timer)
+        if self._commands is not None:
+            for handler in self._command_handlers:
+                self._commands.remove_handler(handler)
+        if self._router is not None:
+            for handler in self._router_handlers:
+                self._router.remove_handler(handler)
+        self._reset_typeahead()
+        self._command_handlers.clear()
+        self._router_handlers.clear()
+        self._scheduler = None
+        self._renderers = None
+        self._commands = None
+        self._router = None
+
+    def on_unmount(self) -> None:
+        self._detach_runtime_services()
+
+    def on_dispose(self) -> None:
+        self._detach_runtime_services()
+        if self._model_finalizer.alive:
+            self._model_finalizer()
+        self._model_subscription = 0
+
+    def inspect(self) -> dict[str, Any]:
+        output = super().inspect()
+        visible = self.visible_range
+        options: list[dict[str, object]] = []
+        for row in range(visible.first, visible.end):
+            key = self._key_at(row)
+            label, _error = self._render_record(self._record_at(row))
+            options.append(
+                {
+                    "key": key,
+                    "label": label,
+                    "position_in_set": row + 1,
+                    "set_size": len(self._indices),
+                    "selected": self._selection.contains(key),
+                    "cursor": self._cursor.key is not None
+                    and row == self._cursor.row,
+                }
+            )
+        output["accessibility"] = {
+            "role": "listbox",
+            "set_size": len(self._indices),
+            "options": options,
+            "description": (
+                None
+                if not self.filter
+                else f"{len(self._indices)} of {self._model.size} items"
+            ),
+        }
+        output["list_view"] = {
+            "model": self._model.id,
+            "row_key": self._model.declared_key,
+            "model_size": self._model.size,
+            "visible_size": len(self._indices),
+            "selection_mode": self._selection_mode.get(),
+            "sort": self._sort.get(),
+            "filter": self.filter,
+            "filter_mode": self._filter_mode.get(),
+            "filter_case": self._filter_case.get(),
+            "filter_error": self._filter_error or None,
+            "show_count": self.show_count,
+            "empty_text": self.empty_text,
+            "item_renderer": self.item_renderer,
+            "renderer_failed": self._renderer_failed,
+            "cursor_key": self.cursor_identity,
+            "cursor_visible_key": self._cursor.key,
+            "cursor_row": self._cursor.row,
+            "selection_keys": list(self._selection.keys),
+            "scroll_key": self._scroll.key,
+            "scroll_row": self._scroll.row,
+            "visible_range": {
+                "first": visible.first,
+                "count": visible.count,
+                "overscan_first": visible.overscan_first,
+                "overscan_count": visible.overscan_count,
+            },
+            "typeahead": self._typeahead,
+        }
+        return output

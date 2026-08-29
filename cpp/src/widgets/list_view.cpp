@@ -544,7 +544,25 @@ void ListView::reconcile_identity() {
     const auto find_key = [this](const nlohmann::json& key) {
         return find_visible_key(key);
     };
-    cursor_.reanchor(indices_.size(), key_at_row, find_key);
+    std::optional<nlohmann::json> desired_cursor =
+        hidden_cursor_key_.has_value() ? hidden_cursor_key_ : cursor_.key();
+    if (desired_cursor.has_value() &&
+        !model_.contains_key(*desired_cursor)) {
+        desired_cursor.reset();
+        hidden_cursor_key_.reset();
+    }
+    const std::optional<RowIndex> desired_row =
+        desired_cursor.has_value() ? find_visible_key(*desired_cursor)
+                                   : std::nullopt;
+    if (desired_row.has_value()) {
+        cursor_.scroll_to(*desired_row, indices_.size(), key_at_row);
+        hidden_cursor_key_.reset();
+    } else {
+        if (desired_cursor.has_value()) {
+            hidden_cursor_key_ = std::move(desired_cursor);
+        }
+        cursor_.reanchor(indices_.size(), key_at_row, find_key);
+    }
     scroll_.reanchor(indices_.size(), key_at_row, find_key);
     if (!indices_.empty() && !cursor_.key().has_value()) {
         cursor_.scroll_to(0, indices_.size(), key_at_row);
@@ -660,6 +678,7 @@ bool ListView::move_cursor(std::int64_t delta) {
     const RowIndex before = cursor_.row();
     cursor_.scroll_by(delta, indices_.size(),
                       [this](RowIndex row) { return key_at(row); });
+    hidden_cursor_key_.reset();
     keep_cursor_visible();
     set_interaction("cursor", "present");
     mark_invalidated(InvalidationClass::Paint);
@@ -674,6 +693,7 @@ bool ListView::move_cursor_edge(bool end) {
     cursor_.scroll_to(end ? static_cast<std::int64_t>(indices_.size() - 1) : 0,
                       indices_.size(),
                       [this](RowIndex row) { return key_at(row); });
+    hidden_cursor_key_.reset();
     keep_cursor_visible();
     mark_invalidated(InvalidationClass::Paint);
     return cursor_.row() != before;
@@ -769,6 +789,7 @@ bool ListView::click_row(RowIndex row) {
     }
     cursor_.scroll_to(row, indices_.size(),
                       [this](RowIndex at) { return key_at(at); });
+    hidden_cursor_key_.reset();
     keep_cursor_visible();
     if (selection_mode_value_ != ListSelectionMode::None) {
         toggle_selection();
@@ -823,6 +844,7 @@ bool ListView::type_ahead(std::string inserted) {
         if (text_value.compare(0, query.size(), query) == 0) {
             cursor_.scroll_to(row, indices_.size(),
                               [this](RowIndex at) { return key_at(at); });
+            hidden_cursor_key_.reset();
             keep_cursor_visible();
             mark_invalidated(InvalidationClass::Paint);
             return true;
@@ -923,6 +945,7 @@ void ListView::on_enter_presentation_state(PresentationState state) {
         scroll_.scroll_to(0, 0, {});
         set_interaction("cursor", "none");
         if (model_.size() == 0) {
+            hidden_cursor_key_.reset();
             selection_.clear();
             set_interaction("selected", "none");
         }
@@ -1221,6 +1244,9 @@ nlohmann::json ListView::inspect() const {
         {"item_renderer", item_renderer_.get()},
         {"renderer_failed", renderer_failed_},
         {"cursor_key",
+         cursor_identity().has_value() ? *cursor_identity()
+                                       : nlohmann::json(nullptr)},
+        {"cursor_visible_key",
          cursor_.key().has_value() ? *cursor_.key() : nlohmann::json(nullptr)},
         {"cursor_row", cursor_.row()},
         {"selection_keys", selection_.keys()},

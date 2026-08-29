@@ -78,6 +78,10 @@ class ListView final : public DataWidget {
     const std::optional<nlohmann::json>& cursor_key() const {
         return cursor_.key();
     }
+    const std::optional<nlohmann::json>& cursor_identity() const {
+        return hidden_cursor_key_.has_value() ? hidden_cursor_key_
+                                              : cursor_.key();
+    }
     RowIndex cursor_row() const { return cursor_.row(); }
     const SelectionSet& selection() const { return selection_; }
     RowIndex scroll_row() const { return scroll_.row(); }
@@ -144,6 +148,7 @@ class ListView final : public DataWidget {
     std::uint64_t model_subscription_ = 0;
     std::vector<std::size_t> indices_;
     KeyedCursor cursor_;
+    std::optional<nlohmann::json> hidden_cursor_key_;
     KeyedScrollAnchor scroll_;
     SelectionSet selection_;
 

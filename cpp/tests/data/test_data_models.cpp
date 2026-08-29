@@ -190,6 +190,23 @@ TEST(KeyedListModel, MergeAlgebra) {
     EXPECT_FALSE(out.ok());
 }
 
+TEST(KeyedListModel, TypedScalarKeysUseExactIndexedIdentity) {
+    KeyedListModel model("typed", "id");
+    model.replace_all({{{"id", false}, {"value", "boolean"}},
+                       {{"id", 0}, {"value", "integer"}},
+                       {{"id", ""}, {"value", "string"}},
+                       {{"id", 0.0}, {"value", "number replacement"}}});
+
+    ASSERT_EQ(model.size(), 3u);
+    EXPECT_EQ(model.key_collisions(), 1u);
+    ASSERT_NE(model.get(false), nullptr);
+    EXPECT_EQ(model.get(false)->at("value"), "boolean");
+    ASSERT_NE(model.get(0), nullptr);
+    EXPECT_EQ(model.get(0)->at("value"), "number replacement");
+    ASSERT_NE(model.get(""), nullptr);
+    EXPECT_EQ(model.get("")->at("value"), "string");
+}
+
 // --- selection ---
 
 TEST(SelectionModel, CursorAndSelectionPruneWithHost) {

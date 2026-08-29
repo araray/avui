@@ -211,6 +211,12 @@ deterministic 32-bit virtualization/anchor/selection primitives, and the shared
 registered item-renderer WidgetTree service. It also closes the corresponding
 C++ direct-replacement duplicate-key invariant (AVUI-DAT-024/030/031,
 AVUI-WID-028…031; **M4 ACTIVE**).
+M4k-19 completes the native Python ListView with keyed filtering/sorting,
+cursor/selection/scroll identity, bounded regular-expression matching,
+O(visible) rendering, semantic interaction, accessibility, inspection, export,
+and lifecycle cleanup. C++ now preserves cursor identity through filtering too,
+and its keyed-list index removes quadratic large-model construction
+(AVUI-WID-017/021/028…031, AVUI-DAT-031; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5767,6 +5773,54 @@ M3e-6 implementation decisions:
   selection/activation/typeahead, commands/input, accessibility, inspection,
   export, lifecycle cleanup, and the eleventh baseline registration.
 
+### M4k-19 — AVUI/Python native ListView (COMPLETE, 1126 CTest / 531 Python tests green; M4 ACTIVE)
+
+- Added native `ListView` as a real `DataWidget` over either an injected
+  `KeyedListModel` or a correctly owned default model. All specified selection,
+  sort, filter, filter-case, count, empty-text, and item-renderer properties are
+  typed, validated, observable, and schema-backed; `list-view` is the eleventh
+  native Python baseline registration.
+- The view maintains a model-index vector without mutating source order. It
+  implements stable ascending/descending/natural sorting and smart/sensitive/
+  insensitive substring, fuzzy, and regular-expression filtering. A private
+  bounded regular-language engine handles literals, classes, groups,
+  alternation, anchors, and bounded quantifiers with explicit parse, nesting,
+  repetition, and per-search work limits instead of exposing catastrophic
+  backtracking.
+- Cursor, selection, and scroll are distinct keyed domains. Selection survives
+  filtering/sorting and prunes only keys removed from the model; cursor identity
+  remains attached to a temporarily filtered record and restores when visible.
+  Explicit navigation adopts the visible fallback. Regression cases cover the
+  valid falsey keys `0`, `false`, and `""`, plus injected empty collections.
+- Keyboard, pointer, semantic command, activation, selection, paging,
+  scrolling, and sanitized bounded typeahead paths converge on the same state
+  transitions and event records. Timer ownership, command/router handlers, and
+  model observers detach through the widget lifecycle.
+- Painting materializes only viewport rows, applies cursor/selection/match/count
+  parts, clips and ellipsizes hostile renderer output, and keeps custom item
+  callbacks behind the registered renderer service. The 100,000-row regression
+  renders only five rows for a five-line viewport.
+- Loading, empty, normal, and error presentations remain distinct. Inspection,
+  persistence identity, accessibility option fragments with logical positions,
+  filtered/sorted export, renderer failures, and teardown are all explicit and
+  covered rather than stubbed.
+- Corrected native C++ parity while closing the slice. `ListView` now retains a
+  hidden cursor identity across filtering and exposes visible versus persisted
+  cursor keys separately. `KeyedListModel` now maintains an exact typed-scalar
+  index for lookup, replacement, sorting, and merge collapse; this removes the
+  prior quadratic 100,000-row fixture path while preserving first-position/
+  last-value duplicate semantics and distinguishing booleans from numbers.
+- Twenty-two focused Python cases and fourteen focused native keyed-list/
+  ListView cases cover the new behavior. Final verification is warning-clean:
+  native build, all 1126 CTest registrations, and 531/531 Python tests.
+  Repository-wide Ruff, strict mypy over all 102 Python package files,
+  generated-schema drift, terminal-API boundary scans, and `git diff --check`
+  are clean.
+- Next: implement native Python `Table` over the shared keyed model,
+  virtualization, selection, renderer, style, command, input, accessibility,
+  inspection, export, and lifecycle foundations. Do not leave a thin ListView
+  wrapper in place of Table's specified column/filter/sort contract.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5865,9 +5919,11 @@ M3e-6 implementation decisions:
   editor with grapheme mutation, visual navigation, cursor/selection,
   clipboard, search/highlights, and tenth registration; M4k-18 adds the
   observable scalar/object/keyed-list/selection foundation, stable-key
-  virtualization and selection, and the shared item-renderer service. The next
-  Python slice is ListView over this verified substrate, followed by Table; direct
-  VT/Windows remains staged.
+  virtualization and selection, and the shared item-renderer service; M4k-19
+  adds the complete keyed, virtualized ListView with bounded filtering/sorting,
+  interaction, accessibility, export, and eleventh registration. The next
+  Python slice is Table over the same verified substrate; direct VT/Windows
+  remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5938,7 +5994,9 @@ M3e-6 implementation decisions:
   cursor/selection, clipboard, and search. The observable scalar/object/keyed-
   list/selection foundation, atomic stable-key merges, deterministic
   virtualization/selection primitives, and item-renderer service are complete.
-  Continue with ListView, then Table. Keep direct VT/Windows staged behind
+  Native ListView is complete with bounded filter/sort, keyed interaction,
+  O(visible) paint, accessibility, export, and lifecycle cleanup. Continue with
+  Table. Keep direct VT/Windows staged behind
   AVUI-BCK-014 and do
   not invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <iterator>
 #include <set>
 
@@ -16,7 +17,10 @@ namespace avui::data {
 namespace {
 // Equality-comparable scalar key values only (Table 7.13).
 bool usable_record_key(const nlohmann::json& key) noexcept {
-    return key.is_string() || key.is_number() || key.is_boolean();
+    return key.is_string() || key.is_boolean() || key.is_number_integer() ||
+           key.is_number_unsigned() ||
+           (key.is_number_float() &&
+            std::isfinite(key.get<nlohmann::json::number_float_t>()));
 }
 } // namespace
 
@@ -448,6 +452,13 @@ bool KeyedListModel::key_usable(const nlohmann::json& key) noexcept {
     return usable_record_key(key);
 }
 
+void KeyedListModel::rebuild_index() {
+    index_.clear();
+    for (std::size_t offset = 0; offset < records_.size(); ++offset) {
+        index_.emplace(records_[offset][key_field_], offset);
+    }
+}
+
 bool KeyedListModel::upsert(nlohmann::json record) {
     if (!record.is_object() || !record.contains(key_field_) ||
         !key_usable(record[key_field_])) {
@@ -458,6 +469,7 @@ bool KeyedListModel::upsert(nlohmann::json record) {
     if (const auto at = find(key); at.has_value()) {
         records_[*at] = std::move(record); // in place: order survives
     } else {
+        index_.emplace(key, records_.size());
         records_.push_back(std::move(record));
     }
     notify_change();
@@ -470,6 +482,7 @@ bool KeyedListModel::remove(const nlohmann::json& key) {
         return false;
     }
     records_.erase(records_.begin() + static_cast<std::ptrdiff_t>(*at));
+    rebuild_index();
     notify_change();
     return true;
 }
@@ -477,6 +490,7 @@ bool KeyedListModel::remove(const nlohmann::json& key) {
 void KeyedListModel::replace_all(const std::vector<nlohmann::json>& records) {
     std::vector<nlohmann::json> next;
     next.reserve(records.size());
+    std::map<nlohmann::json, std::size_t> next_index;
     for (const nlohmann::json& r : records) {
         if (!r.is_object() || !r.contains(key_field_) ||
             !key_usable(r[key_field_])) {
@@ -487,18 +501,17 @@ void KeyedListModel::replace_all(const std::vector<nlohmann::json>& records) {
         // first appearance's position while making the final arrival win,
         // exactly like an atomic replace merge (Table 7.13).
         const nlohmann::json& key = r[key_field_];
-        const auto duplicate = std::find_if(
-            next.begin(), next.end(), [this, &key](const nlohmann::json& kept) {
-                return kept[key_field_] == key;
-            });
-        if (duplicate != next.end()) {
-            *duplicate = r;
+        const auto [position, inserted] =
+            next_index.emplace(key, next.size());
+        if (!inserted) {
+            next[position->second] = r;
             ++key_collisions_;
         } else {
             next.push_back(r);
         }
     }
     records_ = std::move(next);
+    index_ = std::move(next_index);
     notify_change();
 }
 
@@ -507,6 +520,7 @@ void KeyedListModel::clear() {
         return;
     }
     records_.clear();
+    index_.clear();
     notify_change();
 }
 
@@ -516,13 +530,12 @@ const nlohmann::json* KeyedListModel::get(const nlohmann::json& key) const {
 }
 
 std::optional<std::size_t> KeyedListModel::find(const nlohmann::json& key) const {
-    for (std::size_t i = 0; i < records_.size(); ++i) {
-        if (records_[i].is_object() && records_[i].contains(key_field_) &&
-            records_[i][key_field_] == key) {
-            return i;
-        }
+    if (!key_usable(key)) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    const auto found = index_.find(key);
+    return found == index_.end() ? std::nullopt
+                                 : std::optional<std::size_t>(found->second);
 }
 
 std::vector<nlohmann::json> KeyedListModel::keys() const {
@@ -538,6 +551,7 @@ void KeyedListModel::sort_by(
     const std::function<bool(const nlohmann::json&, const nlohmann::json&)>&
         less) {
     std::stable_sort(records_.begin(), records_.end(), less);
+    rebuild_index();
     notify_change();
 }
 
@@ -559,6 +573,7 @@ MergeOutcome KeyedListModel::apply_merge(const nlohmann::json& batch,
     // Collapse duplicate keys within the batch: the last record in arrival
     // order wins, each collapse counted (Table 7.13 / AVUI-DAT-024).
     std::vector<nlohmann::json> collapsed;
+    std::map<nlohmann::json, std::size_t> collapsed_index;
     for (const nlohmann::json& record : batch) {
         if (!record.is_object() || !record.contains(key_field_) ||
             !key_usable(record[key_field_])) {
@@ -566,21 +581,18 @@ MergeOutcome KeyedListModel::apply_merge(const nlohmann::json& batch,
             continue;
         }
         const nlohmann::json key = record[key_field_];
-        bool dup = false;
-        for (auto& kept : collapsed) {
-            if (kept[key_field_] == key) {
-                kept = record;
-                ++outcome.key_collisions;
-                dup = true;
-                break;
-            }
-        }
-        if (!dup) {
+        const auto [position, inserted] =
+            collapsed_index.emplace(key, collapsed.size());
+        if (inserted) {
             collapsed.push_back(record);
+        } else {
+            collapsed[position->second] = record;
+            ++outcome.key_collisions;
         }
     }
     if (policy == MergePolicy::Replace) {
         records_ = collapsed;
+        index_ = std::move(collapsed_index);
         outcome.applied = collapsed.size();
     } else { // Upsert: replace in place preserving order; new keys append.
         for (const nlohmann::json& record : collapsed) {
@@ -588,6 +600,7 @@ MergeOutcome KeyedListModel::apply_merge(const nlohmann::json& batch,
             if (const auto at = find(key); at.has_value()) {
                 records_[*at] = record;
             } else {
+                index_.emplace(key, records_.size());
                 records_.push_back(record);
             }
             ++outcome.applied;

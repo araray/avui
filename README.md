@@ -114,10 +114,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   bounded-buffer integration, followed by the observable/addressable native
   model foundation (scalar, object, keyed-list, and host-pruned selection),
   atomic stable-key merges, deterministic 32-bit virtualization primitives,
-  and the shared registered item-renderer service.
+  the shared registered item-renderer service, and native ListView with bounded
+  filtering/sorting, keyed cursor/selection/scroll state, O(visible) rendering,
+  semantic interaction, accessibility, export, and lifecycle cleanup.
   Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
   selector, and style-consumer corpora, remain green. Baseline Python controls
-  continue next with native ListView over this verified collection substrate.
+  continue next with native Table over this verified collection substrate.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

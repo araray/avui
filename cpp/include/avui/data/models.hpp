@@ -291,9 +291,11 @@ class KeyedListModel final : public RecordModel, public KeySource {
 
   private:
     static bool key_usable(const nlohmann::json& key) noexcept;
+    void rebuild_index();
 
     std::string key_field_;
     std::vector<nlohmann::json> records_;
+    std::map<nlohmann::json, std::size_t> index_;
     std::uint64_t malformed_ = 0;
     std::uint64_t key_collisions_ = 0;
 };
