@@ -208,6 +208,119 @@ def _choice_surface_schema(
     return _widget_schema(name, properties)
 
 
+def _status_bar_schema() -> dict[str, Any]:
+    field = {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "minLength": 1, "maxLength": 128},
+            "text": _defaulted(
+                {"type": "string", "maxLength": 4096}, ""
+            ),
+            "align": _enum(["left", "center", "right"], "left"),
+            "width": _defaulted(
+                {
+                    "anyOf": [
+                        {"enum": ["auto", "flex"]},
+                        {"type": "integer", "minimum": 1, "maximum": 4096},
+                    ]
+                },
+                "auto",
+            ),
+            "state": _enum(
+                [
+                    "normal",
+                    "empty",
+                    "loading",
+                    "stale",
+                    "degraded",
+                    "error",
+                    "unavailable",
+                    "permission-denied",
+                ],
+                "normal",
+            ),
+            "detail": _defaulted(
+                {"type": "string", "maxLength": 4096}, ""
+            ),
+        },
+        "additionalProperties": False,
+        "required": ["id"],
+    }
+    return _widget_schema(
+        "status-bar",
+        {
+            "fields": _bindable(
+                _defaulted(
+                    {"type": "array", "items": field, "maxItems": 32}, []
+                )
+            )
+        },
+    )
+
+
+def _notification_center_schema() -> dict[str, Any]:
+    styles = {
+        "info": "notification-info",
+        "success": "notification-success",
+        "warning": "notification-warning",
+        "error": "notification-error",
+        "critical": "notification-critical",
+    }
+    style_properties = {
+        name: _defaulted(
+            {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._:-]{0,127}$",
+            },
+            value,
+        )
+        for name, value in styles.items()
+    }
+    severities = ["info", "success", "warning", "error", "critical"]
+    return _widget_schema(
+        "notification-center",
+        {
+            "max_visible": _bindable(
+                _defaulted(
+                    {"type": "integer", "minimum": 1, "maximum": 32}, 3
+                )
+            ),
+            "duration": _bindable(
+                _defaulted(
+                    {"type": "number", "minimum": 0, "maximum": 3600}, 5.0
+                )
+            ),
+            "severity_styles": _bindable(
+                _defaulted(
+                    {
+                        "type": "object",
+                        "properties": style_properties,
+                        "additionalProperties": False,
+                    },
+                    styles,
+                )
+            ),
+            "position": _bindable(
+                _enum(
+                    ["top-left", "top-right", "bottom-left", "bottom-right"],
+                    "top-right",
+                )
+            ),
+            "muted_severities": _bindable(
+                _defaulted(
+                    {
+                        "type": "array",
+                        "items": {"enum": severities},
+                        "uniqueItems": True,
+                        "maxItems": 5,
+                    },
+                    [],
+                )
+            ),
+        },
+    )
+
+
 @lru_cache(maxsize=1)
 def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
     """Return the schema documents attached to the typed registrations."""
@@ -322,6 +435,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
             },
         ),
         "menu": _choice_surface_schema("menu", filtering=False, menu=True),
+        "notification-center": _notification_center_schema(),
         "table": _widget_schema(
             "table",
             {
@@ -356,6 +470,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
             },
             True,
         ),
+        "status-bar": _status_bar_schema(),
         "dock": _widget_schema(
             "dock",
             {

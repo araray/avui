@@ -219,10 +219,10 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
     const std::vector<std::string> expected_names = {
         "button",          "checkbox",     "command-palette", "dialog",
         "dock",            "label",        "list-view",       "menu",
-        "overlay",
-        "progress-bar",    "radio-group",  "scroll-view",     "select",
-        "stack",           "table",        "text-area",       "text-input",
-        "text-view",       "toggle",       "tree-view",
+        "notification-center", "overlay",  "progress-bar",    "radio-group",
+        "scroll-view",     "select",       "stack",           "status-bar",
+        "table",           "text-area",    "text-input",      "text-view",
+        "toggle",          "tree-view",
     };
     const std::map<std::string, std::string> expected_types = {
         {"button", "Button"},          {"checkbox", "Checkbox"},
@@ -231,10 +231,12 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         {"dock", "Dock"},              {"label", "Label"},
         {"list-view", "ListView"},     {"overlay", "Overlay"},
         {"menu", "Menu"},
+        {"notification-center", "NotificationCenter"},
         {"progress-bar", "ProgressBar"},
         {"radio-group", "RadioGroup"}, {"scroll-view", "ScrollView"},
         {"select", "Select"},
-        {"stack", "Stack"},            {"table", "Table"},
+        {"stack", "Stack"},            {"status-bar", "StatusBar"},
+        {"table", "Table"},
         {"text-area", "TextArea"},     {"text-input", "TextInput"},
         {"text-view", "TextView"},     {"toggle", "Toggle"},
         {"tree-view", "TreeView"},

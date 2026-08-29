@@ -1,6 +1,7 @@
 // Registered declarative schemas for the core widget catalog.
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/form_controls.hpp>
+#include <avui/widgets/status_surfaces.hpp>
 
 #include <cstdint>
 #include <initializer_list>
@@ -261,6 +262,89 @@ json progress_bar_schema() {
           bindable(enum_rule({"horizontal"}, "horizontal"))}});
 }
 
+json status_bar_schema() {
+    json width = {
+        {"anyOf",
+         json::array({{{"enum", {"auto", "flex"}}},
+                      {{"type", "integer"},
+                       {"minimum", 1},
+                       {"maximum", 4096}}})},
+        {"default", "auto"},
+    };
+    json field = {
+        {"type", "object"},
+        {"properties",
+         {{"id",
+           {{"type", "string"}, {"minLength", 1}, {"maxLength", 128}}},
+          {"text", defaulted({{"type", "string"},
+                              {"maxLength", kMaxStatusTextBytes}},
+                             "")},
+          {"align", enum_rule({"left", "center", "right"}, "left")},
+          {"width", std::move(width)},
+          {"state",
+           enum_rule({"normal", "empty", "loading", "stale", "degraded",
+                      "error", "unavailable", "permission-denied"},
+                     "normal")},
+          {"detail", defaulted({{"type", "string"},
+                                {"maxLength", kMaxStatusTextBytes}},
+                               "")}}},
+        {"additionalProperties", false},
+        {"required", {"id"}},
+    };
+    return widget_schema(
+        "status-bar",
+        {{"fields",
+          bindable(defaulted({{"type", "array"},
+                              {"items", std::move(field)},
+                              {"maxItems", kMaxStatusFields}},
+                             json::array()))}});
+}
+
+json notification_center_schema() {
+    const json severity = {
+        {"enum", {"info", "success", "warning", "error", "critical"}}};
+    json severity_properties = json::object();
+    const json style_defaults = {{"info", "notification-info"},
+                                 {"success", "notification-success"},
+                                 {"warning", "notification-warning"},
+                                 {"error", "notification-error"},
+                                 {"critical", "notification-critical"}};
+    for (const char* name : {"info", "success", "warning", "error",
+                             "critical"}) {
+        severity_properties[name] = defaulted(
+            {{"type", "string"},
+             {"pattern", "^[a-z0-9][a-z0-9._:-]{0,127}$"}},
+            style_defaults.at(name));
+    }
+    json styles = {{"type", "object"},
+                   {"properties", std::move(severity_properties)},
+                   {"additionalProperties", false}};
+    return widget_schema(
+        "notification-center",
+        {{"max_visible",
+          bindable(defaulted({{"type", "integer"},
+                              {"minimum", 1},
+                              {"maximum", kMaxNotificationsVisible}},
+                             3))},
+         {"duration",
+          bindable(defaulted({{"type", "number"},
+                              {"minimum", 0},
+                              {"maximum", 3600}},
+                             5.0))},
+         {"severity_styles",
+          bindable(defaulted(std::move(styles), style_defaults))},
+         {"position",
+          bindable(enum_rule({"top-left", "top-right", "bottom-left",
+                              "bottom-right"},
+                             "top-right"))},
+         {"muted_severities",
+          bindable(defaulted({{"type", "array"},
+                              {"items", severity},
+                              {"uniqueItems", true},
+                              {"maxItems", 5}},
+                             json::array()))}});
+}
+
 json list_view_schema() {
     return widget_schema(
         "list-view",
@@ -426,12 +510,14 @@ const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
         {"label", label_schema()},
         {"list-view", list_view_schema()},
         {"menu", choice_surface_schema("menu", false, true)},
+        {"notification-center", notification_center_schema()},
         {"overlay", overlay_schema()},
         {"progress-bar", progress_bar_schema()},
         {"radio-group", radio_group_schema()},
         {"scroll-view", scroll_view_schema()},
         {"select", choice_surface_schema("select", true, false)},
         {"stack", stack_schema()},
+        {"status-bar", status_bar_schema()},
         {"table", table_schema()},
         {"text-area", text_area_schema()},
         {"text-input", text_input_schema()},

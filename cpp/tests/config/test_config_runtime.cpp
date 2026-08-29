@@ -11,6 +11,7 @@
 #include <avui/widgets/form_controls.hpp>
 #include <avui/widgets/label.hpp>
 #include <avui/widgets/progress_bar.hpp>
+#include <avui/widgets/status_surfaces.hpp>
 #include <avui/widgets/table.hpp>
 #include <avui/widgets/text_area.hpp>
 
@@ -151,6 +152,49 @@ views:
     EXPECT_TRUE(radio->radio_options()[1].disabled);
     EXPECT_TRUE(toggle->checked());
     EXPECT_EQ(toggle->enablement(), Enablement::DISABLED);
+}
+
+TEST(ConfigRuntime, ConstructsStatusAndNotificationSurfacesFromDashboard) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views:
+  main:
+    children:
+      - type: status-bar
+        id: status
+        fields:
+          - {id: mode, text: Ready, width: 12, align: right}
+          - {id: feed, text: cached, width: flex, state: stale}
+      - type: notification-center
+        id: notices
+        max_visible: 4
+        duration: 2.5
+        position: bottom-left
+        muted_severities: [info]
+        severity_styles: {warning: custom-warning}
+)");
+    WidgetRegistry registry = builtins();
+    RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
+
+    auto* status = dynamic_cast<widgets::StatusBar*>(forest.find("status"));
+    auto* notices =
+        dynamic_cast<widgets::NotificationCenter*>(forest.find("notices"));
+    ASSERT_NE(status, nullptr);
+    ASSERT_NE(notices, nullptr);
+    ASSERT_EQ(status->field_specs().size(), 2u);
+    EXPECT_EQ(status->field_specs()[0].width, 12);
+    EXPECT_EQ(status->field_specs()[1].state, PresentationState::Stale);
+    EXPECT_EQ(notices->max_visible(), 4);
+    EXPECT_DOUBLE_EQ(notices->duration_seconds(), 2.5);
+    EXPECT_EQ(notices->position(), "bottom-left");
+    EXPECT_EQ(notices->muted_severities(),
+              nlohmann::json::array({"info"}));
+    EXPECT_EQ(notices->severity_styles().at("warning"), "custom-warning");
+    EXPECT_EQ(notices->severity_styles().at("critical"),
+              "notification-critical");
+    EXPECT_FALSE(status->focusable());
+    EXPECT_FALSE(notices->focusable());
 }
 
 TEST(ConfigRuntime, ConstructsDialogBodySubtreeThroughItsNamedRelation) {

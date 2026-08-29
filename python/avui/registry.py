@@ -53,6 +53,9 @@ _WIDGETS = (
     ),
     WidgetRegistration("menu", focusable=True, config_schema=_SCHEMAS["menu"]),
     WidgetRegistration(
+        "notification-center", config_schema=_SCHEMAS["notification-center"]
+    ),
+    WidgetRegistration(
         "overlay", child_container=True, config_schema=_SCHEMAS["overlay"]
     ),
     WidgetRegistration("progress-bar", config_schema=_SCHEMAS["progress-bar"]),
@@ -66,6 +69,7 @@ _WIDGETS = (
         "select", focusable=True, config_schema=_SCHEMAS["select"]
     ),
     WidgetRegistration("stack", child_container=True, config_schema=_SCHEMAS["stack"]),
+    WidgetRegistration("status-bar", config_schema=_SCHEMAS["status-bar"]),
     WidgetRegistration("table", focusable=True, config_schema=_SCHEMAS["table"]),
     WidgetRegistration(
         "text-area", focusable=True, config_schema=_SCHEMAS["text-area"]
@@ -141,8 +145,12 @@ _COMMANDS = tuple(
         "list.sort_cycle",
         "model.export",
         "menu.invoke",
+        "notifications.dismiss",
+        "notifications.dismiss_all",
+        "notifications.open_history",
         "palette.open",
         "select.open",
+        "status.refresh",
         "table.autowidth",
         "table.cursor_edge",
         "table.cursor_move",

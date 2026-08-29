@@ -11,6 +11,7 @@
 #include <avui/widgets/label.hpp>
 #include <avui/widgets/list_view.hpp>
 #include <avui/widgets/progress_bar.hpp>
+#include <avui/widgets/status_surfaces.hpp>
 #include <avui/widgets/table.hpp>
 #include <avui/widgets/text_area.hpp>
 #include <avui/widgets/text_input.hpp>
@@ -49,10 +50,10 @@ const std::vector<std::string>& builtin_widget_names() {
     static const std::vector<std::string> names = {
         "button",          "checkbox",     "command-palette", "dialog",
         "dock",            "label",        "list-view",       "menu",
-        "overlay",
-        "progress-bar",    "radio-group",  "scroll-view",     "select",
-        "stack",           "table",        "text-area",       "text-input",
-        "text-view",       "toggle",       "tree-view",
+        "notification-center", "overlay",  "progress-bar",    "radio-group",
+        "scroll-view",     "select",       "stack",           "status-bar",
+        "table",           "text-area",    "text-input",      "text-view",
+        "toggle",          "tree-view",
     };
     return names;
 }
@@ -78,6 +79,8 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
     registrations.push_back(registration<Label>("label", "Label"));
     registrations.push_back(registration<ListView>("list-view", "ListView"));
     registrations.push_back(registration<Menu>("menu", "Menu"));
+    registrations.push_back(registration<NotificationCenter>(
+        "notification-center", "NotificationCenter"));
     registrations.push_back(registration<Overlay>("overlay", "Overlay"));
     registrations.push_back(
         registration<ProgressBar>("progress-bar", "ProgressBar"));
@@ -87,6 +90,8 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
         registration<ScrollView>("scroll-view", "ScrollView"));
     registrations.push_back(registration<Select>("select", "Select"));
     registrations.push_back(registration<Stack>("stack", "Stack"));
+    registrations.push_back(
+        registration<StatusBar>("status-bar", "StatusBar"));
     registrations.push_back(registration<Table>("table", "Table"));
     registrations.push_back(registration<TextArea>("text-area", "TextArea"));
     registrations.push_back(registration<TextInput>("text-input", "TextInput"));

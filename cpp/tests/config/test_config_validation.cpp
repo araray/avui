@@ -107,6 +107,8 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.widget_types.count("tree-view"));
     EXPECT_TRUE(catalog.widget_types.count("command-palette"));
     EXPECT_TRUE(catalog.widget_types.count("dialog"));
+    EXPECT_TRUE(catalog.widget_types.count("notification-center"));
+    EXPECT_TRUE(catalog.widget_types.count("status-bar"));
     EXPECT_TRUE(catalog.widget_types.count("menu"));
     EXPECT_TRUE(catalog.widget_types.count("select"));
     EXPECT_TRUE(catalog.provider_types.count("command-stream"));
@@ -119,6 +121,8 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.command_names.count("tree.expand"));
     EXPECT_TRUE(catalog.command_names.count("palette.open"));
     EXPECT_TRUE(catalog.command_names.count("dialog.accept"));
+    EXPECT_TRUE(catalog.command_names.count("notifications.open_history"));
+    EXPECT_TRUE(catalog.command_names.count("status.refresh"));
     EXPECT_TRUE(catalog.child_container_types.count("stack"));
     EXPECT_FALSE(catalog.child_container_types.count("label"));
     ASSERT_TRUE(catalog.widget_config_schemas.count("label"));
@@ -191,6 +195,52 @@ views: {main: {children: [{type: tree-view, id: files}]}}
     EXPECT_EQ(diagnostic_count(dashboard, "AVC-REGISTRY-PROFILE-DENIED"),
               0u);
     EXPECT_EQ(diagnostic_count(dashboard, "AVC-REGISTRY-TYPE"), 0u);
+}
+
+TEST(ConfigValidation, StatusSurfacesUseDashboardAndClosedSchemas) {
+    const SourceResult core = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: status-bar, id: status}]}}
+)YAML");
+    EXPECT_EQ(diagnostic_count(core, "AVC-REGISTRY-PROFILE-DENIED"), 1u);
+
+    const SourceResult dashboard = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views:
+  main:
+    children:
+      - type: status-bar
+        id: status
+        fields: [{id: mode, width: flex, state: degraded}]
+      - type: notification-center
+        id: notices
+        max_visible: 5
+        duration: 2.5
+        muted_severities: [info, warning]
+)YAML");
+    EXPECT_TRUE(dashboard.ok());
+
+    const DeclarativeCatalog catalog = core_declarative_catalog();
+    const nlohmann::json& status =
+        catalog.widget_config_schemas.at("status-bar");
+    EXPECT_FALSE(status.at("additionalProperties").get<bool>());
+    EXPECT_EQ(status.at("properties").at("fields").at("maxItems"), 32);
+    EXPECT_FALSE(status.at("properties")
+                     .at("fields")
+                     .at("items")
+                     .at("additionalProperties")
+                     .get<bool>());
+    const nlohmann::json& notices =
+        catalog.widget_config_schemas.at("notification-center");
+    EXPECT_EQ(notices.at("properties").at("max_visible").at("minimum"), 1);
+    EXPECT_EQ(notices.at("properties").at("max_visible").at("maximum"),
+              32);
+    EXPECT_FALSE(notices.at("properties")
+                     .at("severity_styles")
+                     .at("additionalProperties")
+                     .get<bool>());
 }
 
 TEST(ConfigValidation, StagedFormControlsRequireFullCatalogProfile) {

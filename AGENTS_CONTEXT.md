@@ -134,6 +134,10 @@ safe restoration, resize/body-scroll behavior, accessibility, and C++/Python
 declarative/runtime parity. It also supplies the default concrete Button
 confirmation service through the same Dialog path (AVUI-WID-014/025; **M5
 ACTIVE**).
+M5b-5 completes StatusBar and NotificationCenter with bounded ordered status
+fields, provider refresh, nonmodal owner-bound notification overlays, timed
+expiry, overflow/history policy, explicit non-stealing focus behavior, and
+C++/Python declarative/runtime parity (AVUI-WID-007/027; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -4154,6 +4158,70 @@ M3e-6 implementation decisions:
   persistence, and conformance claims gated where files 13/14 are still
   absent rather than inventing those contracts.
 
+### M5b-5 — StatusBar and NotificationCenter (COMPLETE, AVUI-WID-007/027; 1028 C++ / 178 Python tests green; M5 ACTIVE)
+
+- Added the backend-neutral `StatusBar` built-in as a nonfocusable one-row
+  surface. Its `fields` property atomically normalizes at most 32 unique,
+  ordered field definitions with bounded sanitized text/detail, left/center/
+  right alignment, auto/flex/fixed width policy, and all eight shared
+  presentation states. Width allocation stays within the offered cells;
+  state-specific monochrome markers, style parts, inspection, and status-role
+  accessibility expose degraded/error/loading/freshness conditions without
+  relying on color.
+- `status.refresh` is a widget-local semantic command. It walks the existing
+  BindingEngine reverse dependency graph, deduplicates every provider bound to
+  that StatusBar, and requests refresh through ProviderManager so provider
+  lifecycle and overlap policy remain authoritative. The result reports each
+  provider plus accepted/skipped/failed totals; no parallel refresh path was
+  introduced.
+- Added `NotificationCenter` as a hidden, zero-measure, nonfocusable owner of
+  a real dependent overlay. The overlay uses `ChildrenOnly` pointer policy, so
+  only the visible notification cards intercept pointer releases and the rest
+  of the overlay passes through to the underlying view. Posts never resize the
+  base layout or move focus. Cards are nonfocusable, use explicit non-color
+  severity glyphs, expose polite `status` semantics by default, and use
+  `alert`/assertive semantics only when the post explicitly opts in.
+- Notification policy is bounded and observable: `max_visible` defaults to 3
+  and is closed to 1…32; additional live posts become a counted `+n more`
+  aggregate instead of an unbounded queue; history retains at most 128 records
+  with eviction accounting; messages are sanitized and bounded to 4096 bytes;
+  monotonic duration defaults to 5 seconds and is closed to 0…3600 (zero means
+  persistent). Position, complete severity-style mapping, duration,
+  max-visible, and muted severities declare state-version-1 persistence fields
+  while actual snapshots remain gated on missing file 13.
+- `notification.posted`, `notification.expired`, and
+  `notification.acknowledged` are registered typed events. Semantic commands
+  implement targeted/latest dismiss, dismiss-all, and explicit history open.
+  Muted posts remain bounded history records but never mount a card. Posts
+  marked `requires_decision` are rejected with a diagnostic directing the
+  caller to Dialog, enforcing AVUI-WID-027's decision-critical boundary.
+  Explicit `notifications.open_history` owns a modal Dialog containing the
+  bounded recent list; this is the sole notification path allowed to establish
+  a focus scope, and closing it restores the original target.
+- Structural overlay mutations are deferred through the runtime queue and
+  coalesced; stale cards are hidden immediately before teardown. Timer,
+  command, Router, Dialog, and overlay lifetimes use destroy-safe guards,
+  cancel on unmount, and remain owner-bound through recursive overlay cleanup.
+  Queue rejection rolls a new visible/overflow post back and records a bounded
+  diagnostic instead of claiming delivery.
+- The typed built-in registry now has 22 factories. Strict registered schemas,
+  live construction, command/event catalogs, and generated profile artifacts
+  have C++/Python parity. `status-bar` and `notification-center` are admitted
+  by `dashboard`, `agent-repl`, and `trusted`, but remain denied by `core`,
+  `restricted`, and `embedded-minimal`.
+- Final verification is warning-clean: 1028/1028 C++ and 178/178 Python tests
+  pass, including all 1072 individual CTest registrations; Ruff and strict
+  package mypy pass; eight affected status/notification/config/registry/event
+  tests pass five consecutive ASan + UBSan runs with leak detection; all five
+  changed production translation units compile as C++17 with the MinGW-w64
+  POSIX-thread toolchain; generated-schema drift, diff, placeholder, and
+  changed-core terminal-dependency scans are clean. The isolated sanitizer and
+  cross-compiler temporary directories were removed after verification.
+- Next: audit and implement the smallest complete locally specified portion of
+  the Canvas/custom-widget substrate. Keep the error-boundary, persistence,
+  control-plane, telemetry, and conformance claims gated where files 10 and
+  13–16 are absent rather than inventing their contracts.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4239,8 +4307,10 @@ M3e-6 implementation decisions:
   CommandPalette and optional bounded submenus over the shared overlay/focus/
   command infrastructure (AVUI-WID-024/036); M5b-4 completes Dialog, safe
   modal restoration, and the concrete default Button-confirmation path
-  (AVUI-WID-014/025). Next: StatusBar/NotificationCenter (AVUI-WID-027), then
-  the locally implementable Canvas/custom-widget substrate; export/snapshot,
+  (AVUI-WID-014/025); M5b-5 completes StatusBar/NotificationCenter with
+  bounded noninterfering overlays, policy/history, and provider refresh
+  (AVUI-WID-007/027). Next: the locally implementable Canvas/custom-widget
+  substrate; export/snapshot,
   filtered-inspector control, migration fixtures, tag telemetry, config
   packages/lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

@@ -57,8 +57,10 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "dialog",
         "label",
         "menu",
+        "notification-center",
         "radio-group",
         "select",
+        "status-bar",
         "table",
         "toggle",
         "tree-view",
@@ -78,8 +80,10 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "form.select_option",
         "form.toggle",
         "menu.invoke",
+        "notifications.open_history",
         "palette.open",
         "select.open",
+        "status.refresh",
         "table.sort",
         "tree.expand",
         "widget.activate",
@@ -91,7 +95,7 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "stack",
     }
     assert "label" not in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 20
+    assert len(catalog.widget_config_schemas) == 22
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -218,6 +222,62 @@ views: {main: {children: [{type: checkbox, id: agree}]}}
     )
     assert diagnostic_count(trusted, "AVC-REGISTRY-PROFILE-DENIED") == 0
     assert diagnostic_count(trusted, "AVC-REGISTRY-TYPE") == 0
+
+
+def test_status_surfaces_use_dashboard_and_closed_schemas() -> None:
+    core = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: status-bar, id: status}]}}
+"""
+    )
+    assert diagnostic_count(core, "AVC-REGISTRY-PROFILE-DENIED") == 1
+
+    dashboard = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views:
+  main:
+    children:
+      - {type: status-bar, id: status, fields: [{id: mode, width: flex, state: degraded}]}
+      - {type: notification-center, id: notices, max_visible: 5, duration: 2.5, muted_severities: [info, warning]}
+"""
+    )
+    assert dashboard.ok
+
+    catalog = core_declarative_catalog()
+    invalid_status = {
+        "type": "status-bar",
+        "id": "status",
+        "fields": [{"id": "mode", "width": "sideways", "typo": True}],
+    }
+    diagnostics = validate_schema_fragment(
+        SourceDocument(invalid_status),
+        invalid_status,
+        dict(catalog.widget_config_schemas["status-bar"]),
+    )
+    assert {item.code for item in diagnostics} == {
+        "AVC-STRUCTURE-SCHEMA",
+        "AVC-STRUCTURE-UNKNOWN",
+    }
+
+    invalid_notices = {
+        "type": "notification-center",
+        "id": "notices",
+        "max_visible": 0,
+        "position": "middle",
+    }
+    diagnostics = validate_schema_fragment(
+        SourceDocument(invalid_notices),
+        invalid_notices,
+        dict(catalog.widget_config_schemas["notification-center"]),
+    )
+    assert {item.code for item in diagnostics} == {
+        "AVC-STRUCTURE-ENUM",
+        "AVC-STRUCTURE-RANGE",
+    }
 
 
 def test_registered_types_and_profile_denials_accumulate() -> None:

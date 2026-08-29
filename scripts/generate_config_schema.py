@@ -511,7 +511,11 @@ def generated_profiles() -> Json:
         "text-view",
     ]
     staged_form_widgets = ["checkbox", "radio-group", "toggle"]
-    staged_dashboard_widgets = ["tree-view"]
+    staged_dashboard_widgets = [
+        "notification-center",
+        "status-bar",
+        "tree-view",
+    ]
     staged_selection_widgets = ["command-palette", "menu", "select"]
     staged_dialog_widgets = ["dialog"]
     dashboard_widgets = sorted(baseline_widgets + staged_dashboard_widgets)

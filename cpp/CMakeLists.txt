@@ -115,6 +115,7 @@ add_library(avui_core
     src/widgets/form_controls.cpp
     src/widgets/choice_surfaces.cpp
     src/widgets/progress_bar.cpp
+    src/widgets/status_surfaces.cpp
     src/widgets/text_input.cpp
     src/widgets/text_buffer.cpp
     src/widgets/text_view.cpp
