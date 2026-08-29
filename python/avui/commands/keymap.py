@@ -127,6 +127,14 @@ class Keymap:
         self._bindings: list[KeyBinding] = []
         self._conflicts: list[KeymapConflict] = []
         self._next_registration_id = 1
+        self.add_binding(
+            KeyBinding(
+                KeymapLayer.FRAMEWORK,
+                make_chord("Z", ("ctrl",)),
+                command="app.suspend",
+                provenance="avui:default",
+            )
+        )
 
     @staticmethod
     def emergency_bindings() -> tuple[KeyBinding, ...]:
@@ -201,11 +209,15 @@ class Keymap:
         return False
 
     def _scope_matches(self, binding: KeyBinding, context: KeyContext) -> bool:
-        if binding.layer in {
-            KeymapLayer.FRAMEWORK,
-            KeymapLayer.APPLICATION,
-            KeymapLayer.USER_OVERRIDE,
-        } and not binding.scope:
+        if (
+            binding.layer
+            in {
+                KeymapLayer.FRAMEWORK,
+                KeymapLayer.APPLICATION,
+                KeymapLayer.USER_OVERRIDE,
+            }
+            and not binding.scope
+        ):
             return True
         if binding.layer is KeymapLayer.VIEW:
             return binding.scope == context.view_id
@@ -214,15 +226,13 @@ class Keymap:
         if binding.layer is KeymapLayer.WIDGET:
             return self._widget_chain_matches(binding.scope, context.focused)
         if binding.layer is KeymapLayer.USER_OVERRIDE:
-            return (
-                binding.scope in {context.view_id, context.scope_id}
-                or self._widget_chain_matches(binding.scope, context.focused)
-            )
+            return binding.scope in {
+                context.view_id,
+                context.scope_id,
+            } or self._widget_chain_matches(binding.scope, context.focused)
         return not binding.scope
 
-    def effective(
-        self, chord: KeyChord, context: KeyContext
-    ) -> KeyBinding | None:
+    def effective(self, chord: KeyChord, context: KeyContext) -> KeyBinding | None:
         if not isinstance(chord, KeyChord):
             raise TypeError("keymap lookup requires a KeyChord")
         if not isinstance(context, KeyContext):

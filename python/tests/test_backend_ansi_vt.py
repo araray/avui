@@ -405,6 +405,29 @@ def test_raw_input_normalizes_and_eof_requests_lifecycle_shutdown() -> None:
     assert not backend.take_shutdown_request()
 
 
+def test_reacquisition_drops_stale_decoder_and_lifecycle_state() -> None:
+    transport = FakeTransport()
+    backend, _transport = initialized(transport)
+    transport.reads.append(ReadResult(ReadStatus.DATA, b"\x1b"))
+    assert backend.poll_event() is None
+
+    backend.shutdown()
+    transport.current_size = Size(30, 8)
+    assert backend.initialize().size == Size(30, 8)
+    assert not backend.take_shutdown_request()
+    transport.reads.append(ReadResult(ReadStatus.DATA, b"x"))
+    event = backend.poll_event()
+    assert event is not None
+    assert event.type == "input.text" and event.payload["text"] == "x"
+    transport.reads.append(ReadResult(ReadStatus.END_OF_INPUT))
+    assert backend.poll_event() is None
+    assert backend.wait_for_event(0)
+    backend.shutdown()
+    backend.initialize()
+    assert not backend.take_shutdown_request()
+    assert transport.actions.count(("acquire",)) == 3
+
+
 def test_resize_is_coalesced_settled_prioritized_and_requests_full_damage() -> None:
     clock = VirtualClock()
     backend, transport = initialized(clock=clock)
@@ -512,9 +535,7 @@ def test_runtime_session_owns_frame_input_and_ordered_restoration() -> None:
     transport.reads.append(ReadResult(ReadStatus.DATA, b"q"))
     backend = AnsiVtBackend(
         transport,
-        AnsiVtConfig(
-            environment={"TERM": "xterm-256color", "LANG": "C.UTF-8"}
-        ),
+        AnsiVtConfig(environment={"TERM": "xterm-256color", "LANG": "C.UTF-8"}),
         clock=clock,
     )
     application = Application("ansi-runtime", clock)

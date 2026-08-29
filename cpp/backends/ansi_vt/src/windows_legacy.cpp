@@ -122,12 +122,17 @@ void LegacyWindowsConsoleBackend::reset_buffers(Size size) {
 }
 
 const CapabilityProfile& LegacyWindowsConsoleBackend::initialize() {
-    if (shutdown_) {
-        throw BackendError(BackendErrorKind::Fatal, "initialize",
-                           "backend was shut down");
-    }
     if (initialized_) {
         return profile_;
+    }
+    const bool reacquiring = shutdown_;
+    shutdown_ = false;
+    if (reacquiring) {
+        normalizer_.reset();
+        input_events_.clear();
+        resize_deadline_ms_.reset();
+        end_of_input_seen_ = false;
+        shutdown_requested_ = false;
     }
     validate_config();
 
@@ -216,6 +221,7 @@ const CapabilityProfile& LegacyWindowsConsoleBackend::initialize() {
             transport_->restore_input();
             transport_->release();
         }
+        shutdown_ = true;
         throw;
     }
 }

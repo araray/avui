@@ -38,9 +38,7 @@ _SCHEMAS = builtin_widget_config_schemas()
 _WIDGETS = (
     WidgetRegistration("button", focusable=True, config_schema=_SCHEMAS["button"]),
     WidgetRegistration("canvas", config_schema=_SCHEMAS["canvas"]),
-    WidgetRegistration(
-        "checkbox", focusable=True, config_schema=_SCHEMAS["checkbox"]
-    ),
+    WidgetRegistration("checkbox", focusable=True, config_schema=_SCHEMAS["checkbox"]),
     WidgetRegistration(
         "command-palette",
         focusable=True,
@@ -69,12 +67,8 @@ _WIDGETS = (
     WidgetRegistration(
         "scroll-view", child_container=True, config_schema=_SCHEMAS["scroll-view"]
     ),
-    WidgetRegistration(
-        "select", focusable=True, config_schema=_SCHEMAS["select"]
-    ),
-    WidgetRegistration(
-        "split", child_container=True, config_schema=_SCHEMAS["split"]
-    ),
+    WidgetRegistration("select", focusable=True, config_schema=_SCHEMAS["select"]),
+    WidgetRegistration("split", child_container=True, config_schema=_SCHEMAS["split"]),
     WidgetRegistration("stack", child_container=True, config_schema=_SCHEMAS["stack"]),
     WidgetRegistration("status-bar", config_schema=_SCHEMAS["status-bar"]),
     WidgetRegistration("table", focusable=True, config_schema=_SCHEMAS["table"]),
@@ -137,6 +131,7 @@ _COMMANDS = tuple(
     for name in (
         "app.diagnostics_dump",
         "app.quit",
+        "app.suspend",
         "dialog.accept",
         "dialog.cancel",
         "dialog.dismiss",

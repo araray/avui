@@ -113,10 +113,11 @@ class HeadlessBackend(Backend):
         return self._staged
 
     def initialize(self) -> CapabilityProfile:
-        if self._shutdown:
-            raise BackendError(
-                BackendErrorKind.FATAL, "initialize", "backend was shut down"
-            )
+        reacquiring = self._shutdown
+        self._shutdown = False
+        if reacquiring:
+            self._input.clear()
+            self._shutdown_requested = False
         self._initialized = True
         return self._profile
 
@@ -167,9 +168,7 @@ class HeadlessBackend(Backend):
         self._staged_title = None
         self._in_transaction = True
 
-    def write_run(
-        self, at: Point, style: Style, cells: Sequence[Cell]
-    ) -> None:
+    def write_run(self, at: Point, style: Style, cells: Sequence[Cell]) -> None:
         staged = self._require_transaction("write_run")
         for offset, original in enumerate(cells):
             if original.continuation:
@@ -247,7 +246,10 @@ class HeadlessBackend(Backend):
         self._require_initialized("set_input_modes")
         input_caps = self._profile.input
         mouse = MouseMode.NONE
-        if requested.mouse is not MouseMode.NONE and input_caps.mouse is not MouseMode.NONE:
+        if (
+            requested.mouse is not MouseMode.NONE
+            and input_caps.mouse is not MouseMode.NONE
+        ):
             mouse = (
                 requested.mouse
                 if requested.mouse is input_caps.mouse
@@ -290,13 +292,13 @@ class HeadlessBackend(Backend):
     def committed_canvas(self) -> Canvas:
         return self._committed.copy()
 
-    def plain_text(
-        self, policy: TrailingSpacePolicy = TrailingSpacePolicy.TRIM
-    ) -> str:
+    def plain_text(self, policy: TrailingSpacePolicy = TrailingSpacePolicy.TRIM) -> str:
         lines: list[str] = []
         for row in self._committed.rows():
             line = "".join(cell.grapheme for cell in row if not cell.continuation)
-            lines.append(line.rstrip(" ") if policy is TrailingSpacePolicy.TRIM else line)
+            lines.append(
+                line.rstrip(" ") if policy is TrailingSpacePolicy.TRIM else line
+            )
         return "\n".join(lines)
 
     def styled_runs(self) -> tuple[DiffRun, ...]:

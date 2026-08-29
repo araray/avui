@@ -187,9 +187,7 @@ def test_newline_retry_typed_unavailability_and_unrelated_faults() -> None:
         transport.release()
 
     unavailable_api = FakeConsoleApi()
-    unavailable_api.failed_mode_updates.update(
-        {(11, 0x000F): 87, (11, 0x0007): 87}
-    )
+    unavailable_api.failed_mode_updates.update({(11, 0x000F): 87, (11, 0x0007): 87})
     unavailable = _make_windows_vt_transport(unavailable_api)
     with pytest.raises(WindowsVtUnavailableError):
         unavailable.acquire()
@@ -367,6 +365,10 @@ def test_tier_selector_falls_back_only_for_typed_vt_unavailability() -> None:
     assert fallbacks == 0
     assert preferred.size == Size(80, 24)
     preferred.shutdown()
+    assert preferred.selected_tier is WindowsTerminalTier.UNSELECTED
+    assert preferred.initialize().backend.name == "headless"
+    assert preferred.selected_tier is WindowsTerminalTier.VT
+    preferred.shutdown()
 
     selected = TieredWindowsBackend(VtUnavailableBackend, fallback)
     assert selected.initialize().backend.name == "headless"
@@ -388,14 +390,10 @@ def test_native_record_mapping_is_closed_and_matches_win32_constants() -> None:
     assert _win32_console._VIRTUAL_KEYS[0x26] is WindowsKey.UP
     assert _win32_console._modifiers(0x0010) is WindowsModifier.SHIFT
     assert _win32_console._modifiers(0x0001 | 0x0008) == (
-        WindowsModifier.ALT
-        | WindowsModifier.CONTROL
-        | WindowsModifier.ALT_GR
+        WindowsModifier.ALT | WindowsModifier.CONTROL | WindowsModifier.ALT_GR
     )
     assert _win32_console._buttons(0x0007) == (
-        WindowsMouseButton.LEFT
-        | WindowsMouseButton.MIDDLE
-        | WindowsMouseButton.RIGHT
+        WindowsMouseButton.LEFT | WindowsMouseButton.MIDDLE | WindowsMouseButton.RIGHT
     )
     assert _win32_console._mouse_event(0x0004 | 0x0001) is (
         WindowsMouseEvent.WHEEL_VERTICAL

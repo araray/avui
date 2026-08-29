@@ -49,14 +49,9 @@ class TieredWindowsBackend(Backend):
         return self._tier
 
     def initialize(self) -> CapabilityProfile:
-        if self._shutdown:
-            raise BackendError(
-                BackendErrorKind.FATAL,
-                "initialize",
-                "backend was shut down",
-            )
         if self._active is not None:
             return self._active.capabilities
+        self._shutdown = False
 
         preferred = self._make(self._preferred_vt, "preferred Windows VT")
         try:
@@ -104,6 +99,8 @@ class TieredWindowsBackend(Backend):
             return
         if self._active is not None:
             self._active.shutdown()
+            self._active = None
+        self._tier = WindowsTerminalTier.UNSELECTED
         self._shutdown = True
 
     def _selected(self, operation: str) -> Backend:
@@ -139,9 +136,7 @@ class TieredWindowsBackend(Backend):
         return self._selected("full_damage_requested").full_damage_requested
 
     def take_full_damage_request(self) -> bool:
-        return self._selected(
-            "take_full_damage_request"
-        ).take_full_damage_request()
+        return self._selected("take_full_damage_request").take_full_damage_request()
 
     def set_theme_epoch(self, epoch: int) -> None:
         self._selected("set_theme_epoch").set_theme_epoch(epoch)

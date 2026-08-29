@@ -56,9 +56,7 @@ def test_keymap_layer_scope_and_predicate_resolution() -> None:
     selected = keymap.effective(parse_key_chord("Ctrl+S"), context())
     assert selected is not None and selected.command == "panel.save"
 
-    override = binding(
-        KeymapLayer.USER_OVERRIDE, "Ctrl+S", "", "user.save", "user"
-    )
+    override = binding(KeymapLayer.USER_OVERRIDE, "Ctrl+S", "", "user.save", "user")
     override = KeyBinding(
         override.layer,
         override.chord,
@@ -73,6 +71,14 @@ def test_keymap_layer_scope_and_predicate_resolution() -> None:
         parse_key_chord("Ctrl+S"), KeyContext("other", "other", context().focused)
     )
     assert selected is not None and selected.command == "user.save"
+
+
+def test_control_z_defaults_to_managed_application_suspension() -> None:
+    selected = Keymap().effective(parse_key_chord("Ctrl+Z"), context())
+    assert selected is not None
+    assert selected.layer is KeymapLayer.FRAMEWORK
+    assert selected.command == "app.suspend"
+    assert selected.provenance == "avui:default"
 
 
 def test_keymap_conflicts_exclusive_rows_tracking_and_emergencies() -> None:
@@ -102,9 +108,7 @@ def test_keymap_conflicts_exclusive_rows_tracking_and_emergencies() -> None:
     second_id = keymap.add_binding_tracked(second)
     assert second_id is not None and not keymap.conflicts
 
-    conflict = binding(
-        KeymapLayer.APPLICATION, "Ctrl+E", "", "app.other", "other.yaml"
-    )
+    conflict = binding(KeymapLayer.APPLICATION, "Ctrl+E", "", "app.other", "other.yaml")
     assert not keymap.add_binding(conflict)
     assert len(keymap.conflicts) == 1
     assert "AVUI-CMD-004" in keymap.conflicts[0].message

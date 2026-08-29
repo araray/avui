@@ -91,6 +91,29 @@ def test_full_legal_path_suspends_resumes_fails_and_terminates() -> None:
     assert application.state is AppState.TERMINATED
 
 
+def test_suspension_gates_ordinary_queues_and_due_timers_until_resume() -> None:
+    clock = VirtualClock()
+    application = Application("test-app", clock)
+    enable_first_frame(application)
+    application.run_startup()
+    log: list[str] = []
+    application.queue.post(Message(Lane.PROVIDER, lambda: log.append("provider")))
+    application.scheduler.call_later(0, lambda: log.append("timer"))
+    application.queue.post(Message(Lane.LIFECYCLE, lambda: log.append("lifecycle")))
+
+    application.transition(AppState.SUSPENDED, "managed suspension")
+    assert application.queue.runtime_suspended
+    assert application.drain_once() == 1
+    assert log == ["lifecycle"]
+    assert application.queue.depth(Lane.PROVIDER) == 1
+
+    application.transition(AppState.RUNNING, "resume")
+    assert not application.queue.runtime_suspended
+    assert application.drain_once() == 2
+    assert log == ["lifecycle", "provider", "timer"]
+    application.run_shutdown("done")
+
+
 def test_notifications_and_queue_share_one_monotonic_sequence_domain() -> None:
     application = Application("test-app")
     notes: list[LifecycleNotification] = []

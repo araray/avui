@@ -3,6 +3,9 @@
 
 #include <algorithm>
 #include <array>
+#include <csignal>
+#include <cstdlib>
+#include <exception>
 #include <memory>
 #include <sstream>
 #include <utility>
@@ -220,6 +223,28 @@ InitialTheme compile_initial_theme(const RuntimeHostConfig& config,
         fail("/themes", std::move(detail));
     }
     return InitialTheme{std::move(*result.theme), 0};
+}
+
+void default_suspension_activity() {
+#if defined(_WIN32)
+    const char* command_interpreter = std::getenv("COMSPEC");
+    if (command_interpreter == nullptr || *command_interpreter == '\0') {
+        throw std::runtime_error(
+            "COMSPEC is unavailable; configure suspension_activity");
+    }
+    const std::string command =
+        "\"" + std::string(command_interpreter) + "\"";
+    if (std::system(command.c_str()) == -1) {
+        throw std::runtime_error("failed to launch COMSPEC");
+    }
+#elif defined(SIGTSTP)
+    if (std::raise(SIGTSTP) != 0) {
+        throw std::runtime_error("failed to suspend the process with SIGTSTP");
+    }
+#else
+    throw std::runtime_error(
+        "process suspension is unavailable; configure suspension_activity");
+#endif
 }
 
 } // namespace
@@ -509,6 +534,42 @@ class DeclarativeRuntimeHost::Impl {
             app_, backend_, *pipeline_, config_.session);
         session_->set_event_handler(
             [this](Event& event) { router_.dispatch_input(std::move(event)); });
+        session_->set_suspension_hooks(RuntimeSuspensionHooks{
+            [this] {
+                suspended_focus_.emplace(focus_.suspend_scopes());
+                widgets_suspended_ = true;
+                tree_->suspend_all_now();
+            },
+            [this](const backend::CapabilityProfile& profile) {
+                style_engine_->set_capabilities(profile);
+                backend_.set_title(application_name_);
+            },
+            [this] {
+                std::exception_ptr error;
+                if (widgets_suspended_) {
+                    widgets_suspended_ = false;
+                    try {
+                        tree_->resume_all_now();
+                    } catch (...) {
+                        error = std::current_exception();
+                    }
+                }
+                if (suspended_focus_.has_value()) {
+                    try {
+                        focus_.restore_scopes(
+                            std::move(*suspended_focus_));
+                        suspended_focus_.reset();
+                    } catch (...) {
+                        if (!error) {
+                            error = std::current_exception();
+                        }
+                    }
+                }
+                if (error) {
+                    std::rethrow_exception(error);
+                }
+            },
+        });
 
         hooks_[0] = app_.set_step_hook("resolve_theme", [this](Application&) {
             style_engine_->set_capabilities(backend_.capabilities());
@@ -611,6 +672,24 @@ class DeclarativeRuntimeHost::Impl {
                 return commands::CommandResult::completed();
             });
 
+        if (!commands_.register_command("app.suspend",
+                                        "Suspend application")) {
+            fail("/runtime/commands/app.suspend",
+                 "application command registration failed");
+        }
+        commands_.add_handler(
+            "app.suspend", commands::HandlerTier::Application, "", nullptr,
+            [this](const commands::CommandContext&) {
+                if (session_ == nullptr) {
+                    return commands::CommandResult::failed(
+                        "runtime session is unavailable");
+                }
+                session_->suspend_for(config_.suspension_activity
+                                          ? config_.suspension_activity
+                                          : default_suspension_activity);
+                return commands::CommandResult::completed();
+            });
+
         if (!commands_.register_command("app.diagnostics_dump",
                                         "Dump runtime diagnostics")) {
             fail("/runtime/commands/app.diagnostics_dump",
@@ -675,6 +754,8 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<WidgetTree> tree_;
     std::unique_ptr<RuntimeCommandGraph> command_graph_;
     std::unique_ptr<RuntimeSession> session_;
+    std::optional<focus::FocusManager::SuspendedStack> suspended_focus_;
+    bool widgets_suspended_ = false;
     std::unique_ptr<Widget> mounted_root_;
     std::string mounted_root_id_;
     std::array<Application::StepHookId, 8> hooks_{};

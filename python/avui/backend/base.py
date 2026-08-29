@@ -44,7 +44,10 @@ class Backend(ABC):
     def initialize(self) -> CapabilityProfile: ...
 
     @abstractmethod
-    def shutdown(self) -> None: ...
+    def shutdown(self) -> None:
+        """Release terminal ownership; ``initialize`` may reacquire it."""
+
+        ...
 
     @property
     @abstractmethod

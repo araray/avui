@@ -239,6 +239,17 @@ class InputNormalizer:
             return None
         return self._pending_since + self._config.esc_delay_ms
 
+    def reset(self) -> None:
+        """Discard partial input across a managed terminal suspension."""
+
+        self._pending = b""
+        self._pending_since = -1
+        self._text = ""
+        self._in_paste = False
+        self._paste.clear()
+        self._paste_received = 0
+        self._paste_truncated = False
+
     def _decode_mouse_x10(self, data: bytes) -> _Step:
         if len(data) < 6:
             return _Step()

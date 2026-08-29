@@ -308,6 +308,13 @@ def test_input_resize_wait_bounds_and_shutdown_restoration() -> None:
     asyncio.run(wait())
     backend.shutdown()
     assert transport.operations[-2:] == [("restore_input",), ("release",)]
+    assert backend.initialize().size == Size(9, 4)
+    transport.reads.append(ReadResult(ReadStatus.DATA, b"x"))
+    resumed = backend.poll_event()
+    assert resumed is not None
+    assert resumed.type == "input.text" and resumed.payload["text"] == "x"
+    backend.shutdown()
+    assert transport.operations.count(("acquire",)) == 2
 
     bounded_transport = FakeLegacyTransport()
     bounded = LegacyWindowsConsoleBackend(

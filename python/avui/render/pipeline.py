@@ -204,6 +204,7 @@ class FramePipeline:
         self._pending_mounts: list[_NodeEntry] = []
         self._pending_unmounts: list[_PendingUnmount] = []
         self._committed: Canvas | None = None
+        self._full_repair_pending = False
         self._last_commit_ms = -1
         self._frames_committed = 0
         self._last_metrics: FrameMetrics | None = None
@@ -351,6 +352,7 @@ class FramePipeline:
             or bool(self._pending_mounts)
             or bool(self._pending_unmounts)
             or self._backend.size != self._viewport
+            or self._full_repair_pending
             or self._backend.full_damage_requested
             or (
                 self._style_engine is not None
@@ -414,6 +416,19 @@ class FramePipeline:
             if self._clock.now_ms - self._last_commit_ms < interval:
                 return None
         return self._run_pipeline()
+
+    def render_frame_now(self) -> FrameMetrics | None:
+        """Render pending lifecycle work without applying the FPS gate."""
+
+        return self._run_pipeline() if self.work_pending else None
+
+    def request_full_repair(self) -> None:
+        """Forget terminal contents and require a clear-plus-full replay."""
+
+        self._committed = None
+        self._pending_damage.promote_full()
+        self._full_repair_pending = True
+        self._last_commit_ms = -1
 
     def _take_damage(self) -> DamageSet:
         damage = self._pending_damage.copy()
@@ -617,13 +632,20 @@ class FramePipeline:
 
         # Stage 9: exactly one backend output transaction.
         commit_started = self._clock.now_ms
-        committed = self._commit(transaction, cursor, title)
+        repairing = self._full_repair_pending
+        committed = self._commit(
+            transaction,
+            cursor,
+            title,
+            clear_first=repairing,
+        )
         timings.commit_ms = self._clock.now_ms - commit_started
 
         # Stage 10: metrics and successful-frame publication.
         metrics_started = self._clock.now_ms
         if committed:
             self._committed = next_canvas
+            self._full_repair_pending = False
             self._last_commit_ms = self._clock.now_ms
             self._frames_committed += 1
             if self._frame_observer is not None:
@@ -642,7 +664,8 @@ class FramePipeline:
             stages=timings.freeze(),
             damage_rects=len(frame_damage.rects),
             damaged_area=frame_damage.damaged_area,
-            cells_written=sum(len(run.cells) for run in transaction.runs),
+            cells_written=sum(len(run.cells) for run in transaction.runs)
+            + (self._viewport.width * self._viewport.height if repairing else 0),
             painter_dropped=painter_dropped,
             diff_runs=len(transaction.runs),
             diff_moves=transaction.move_count,
@@ -705,8 +728,12 @@ class FramePipeline:
         transaction: DiffTransaction,
         cursor: Cursor | None,
         title: str | None,
+        *,
+        clear_first: bool = False,
     ) -> bool:
         self._backend.begin_transaction()
+        if clear_first:
+            self._backend.clear_region(Rect(Point(), self._viewport), Style())
         for run in transaction.runs:
             self._backend.write_run(run.at, run.style, run.cells)
         if cursor is None:

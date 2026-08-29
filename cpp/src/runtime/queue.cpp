@@ -104,7 +104,7 @@ std::size_t Queue::drain(std::size_t budget) {
 
     // A lane-0 shutdown action may engage admission while it is executing.
     // Never run stale input/provider/timer/internal callbacks afterward.
-    if (shutdown_admission()) {
+    if (shutdown_admission() || runtime_suspended()) {
         return executed;
     }
 
@@ -141,6 +141,16 @@ void Queue::set_shutdown_admission(bool engaged) {
 bool Queue::shutdown_admission() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return shutdown_admission_;
+}
+
+void Queue::set_runtime_suspended(bool suspended) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    runtime_suspended_ = suspended;
+}
+
+bool Queue::runtime_suspended() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return runtime_suspended_;
 }
 
 QueueCounters Queue::counters(Lane lane) const {

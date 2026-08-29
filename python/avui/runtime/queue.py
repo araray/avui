@@ -106,6 +106,7 @@ class RuntimeQueue:
         self._internal_sequence = 0
         self._sequencer = sequencer or self._next_sequence
         self._shutdown_admission = False
+        self._runtime_suspended = False
         self._waker: Callable[[], None] | None = None
         self._lock = Lock()
 
@@ -205,7 +206,7 @@ class RuntimeQueue:
                 message.callback()
             executed += 1
 
-        if self.shutdown_admission:
+        if self.shutdown_admission or self.runtime_suspended:
             return executed
 
         for lane in (Lane.INPUT, Lane.PROVIDER, Lane.TIMER, Lane.INTERNAL):
@@ -230,6 +231,17 @@ class RuntimeQueue:
     def shutdown_admission(self) -> bool:
         with self._lock:
             return self._shutdown_admission
+
+    def set_runtime_suspended(self, suspended: bool) -> None:
+        if type(suspended) is not bool:
+            raise TypeError("runtime suspended flag must be a boolean")
+        with self._lock:
+            self._runtime_suspended = suspended
+
+    @property
+    def runtime_suspended(self) -> bool:
+        with self._lock:
+            return self._runtime_suspended
 
     def counters(self, lane: Lane) -> QueueCounters:
         if not isinstance(lane, Lane):

@@ -411,6 +411,36 @@ TEST(AnsiVtBackend, RawInputNormalizesAndEofBecomesLifecycleIntent) {
     EXPECT_FALSE(fixture.backend->take_shutdown_request());
 }
 
+TEST(AnsiVtBackend, ReacquisitionDropsStaleDecoderAndLifecycleState) {
+    BackendFixture fixture;
+    fixture.backend->initialize();
+    fixture.terminal->reads.push_back(
+        ReadResult{ReadStatus::Data, "\x1b"});
+    EXPECT_FALSE(fixture.backend->poll_event().has_value());
+
+    fixture.backend->shutdown();
+    fixture.terminal->reported_size = Size{30, 8};
+    const CapabilityProfile& profile = fixture.backend->initialize();
+    EXPECT_EQ(profile.size, (Size{30, 8}));
+    EXPECT_FALSE(fixture.backend->take_shutdown_request());
+    fixture.terminal->reads.push_back(
+        ReadResult{ReadStatus::Data, "x"});
+    const auto text = fixture.backend->poll_event();
+    ASSERT_TRUE(text.has_value());
+    EXPECT_EQ(text->type, "input.text");
+    EXPECT_EQ(text->payload["text"], "x");
+    fixture.terminal->reads.push_back(
+        ReadResult{ReadStatus::EndOfInput, {}});
+    EXPECT_FALSE(fixture.backend->poll_event().has_value());
+    EXPECT_TRUE(fixture.backend->wait_for_event(0));
+    fixture.backend->shutdown();
+    (void)fixture.backend->initialize();
+    EXPECT_FALSE(fixture.backend->take_shutdown_request());
+    EXPECT_EQ(std::count(fixture.terminal->operations.begin(),
+                         fixture.terminal->operations.end(), "acquire"),
+              3);
+}
+
 TEST(AnsiVtBackend, ResizeIsCoalescedAndEmittedOnlyAfterSettle) {
     BackendFixture fixture;
     fixture.backend->initialize();

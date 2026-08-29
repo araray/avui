@@ -82,6 +82,15 @@ TEST_F(KeymapFixture, HigherLayerShadowsLower) {
               "user.macro");
 }
 
+TEST_F(KeymapFixture, ControlZDefaultsToManagedApplicationSuspension) {
+    const KeyBinding* binding =
+        km.effective(parse_key_chord("Ctrl+Z"), ctx());
+    ASSERT_NE(binding, nullptr);
+    EXPECT_EQ(binding->layer, KeymapLayer::Framework);
+    EXPECT_EQ(binding->command, "app.suspend");
+    EXPECT_EQ(binding->provenance, "avui:default");
+}
+
 TEST_F(KeymapFixture, WidgetLayerMatchesFocusedAncestorChain) {
     EXPECT_TRUE(km.add_binding(binding(KeymapLayer::Widget, "Ctrl+B", "panel",
                                        "panel.toggle_bold", "code")));

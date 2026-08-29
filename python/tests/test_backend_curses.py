@@ -284,6 +284,13 @@ def test_construction_is_inert_and_profile_is_capability_gated() -> None:
     assert api.calls[-1] == ("endwin",)
     assert backend.shutdown_called
     backend.shutdown()
+    assert backend.initialize().size == Size(20, 5)
+    assert backend.initialized and not backend.shutdown_called
+    backend.shutdown()
+    assert [call for call in api.calls if call == ("endwin",)] == [
+        ("endwin",),
+        ("endwin",),
+    ]
     os.close(read_fd)
     os.close(write_fd)
 

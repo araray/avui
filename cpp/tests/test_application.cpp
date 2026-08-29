@@ -102,6 +102,38 @@ TEST(Application, FullLegalPathThroughTheMatrix) {
     EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
 }
 
+TEST(Application, SuspensionGatesOrdinaryQueuesAndDueTimersUntilResume) {
+    avui::VirtualClock clock;
+    avui::Application app("test-app", clock);
+    confirm_first_frame(app);
+    app.run_startup();
+    std::vector<std::string> log;
+
+    avui::Message provider;
+    provider.lane = avui::Lane::Provider;
+    provider.fn = [&] { log.push_back("provider"); };
+    ASSERT_EQ(app.queue().post(std::move(provider)),
+              avui::PostResult::Accepted);
+    app.scheduler().call_later(0, [&] { log.push_back("timer"); });
+    avui::Message lifecycle;
+    lifecycle.lane = avui::Lane::Lifecycle;
+    lifecycle.fn = [&] { log.push_back("lifecycle"); };
+    ASSERT_EQ(app.queue().post(std::move(lifecycle)),
+              avui::PostResult::Accepted);
+
+    app.transition(avui::AppState::SUSPENDED, "managed suspension");
+    EXPECT_TRUE(app.queue().runtime_suspended());
+    EXPECT_EQ(app.drain_once(), 1u);
+    EXPECT_EQ(log, (std::vector<std::string>{"lifecycle"}));
+    EXPECT_EQ(app.queue().depth(avui::Lane::Provider), 1u);
+
+    app.transition(avui::AppState::RUNNING, "resume");
+    EXPECT_FALSE(app.queue().runtime_suspended());
+    EXPECT_EQ(app.drain_once(), 2u);
+    EXPECT_EQ(log, (std::vector<std::string>{"lifecycle", "provider", "timer"}));
+    app.run_shutdown("done");
+}
+
 TEST(Application, NotificationsAreSequenceNumberedAndMonotonic) {
     avui::Application app("test-app");
     confirm_first_frame(app);

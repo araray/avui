@@ -162,7 +162,8 @@ std::size_t FramePipeline::overlay_count() const {
 
 bool FramePipeline::work_pending() const {
     return !pending_damage_.empty() || !pending_mounts_.empty() ||
-           !pending_unmounts_.empty() || backend_.size() != viewport_;
+           !pending_unmounts_.empty() || backend_.size() != viewport_ ||
+           full_repair_pending_;
 }
 
 std::int64_t FramePipeline::next_frame_deadline_ms() const {
@@ -182,7 +183,7 @@ std::optional<FrameMetrics> FramePipeline::render_frame() {
     const bool structural =
         !pending_mounts_.empty() || !pending_unmounts_.empty();
     if (pending_damage_.empty() && !structural &&
-        backend_.size() == viewport_) {
+        backend_.size() == viewport_ && !full_repair_pending_) {
         return std::nullopt;
     }
     // Render cap (AVUI-REN-008): at most one frame per 1000/target_fps ms.
@@ -194,6 +195,22 @@ std::optional<FrameMetrics> FramePipeline::render_frame() {
         }
     }
     return run_pipeline();
+}
+
+std::optional<FrameMetrics> FramePipeline::render_frame_now() {
+    if (!work_pending()) {
+        return std::nullopt;
+    }
+    return run_pipeline();
+}
+
+void FramePipeline::request_full_repair() {
+    committed_.reset();
+    pending_damage_.promote_full();
+    full_repair_pending_ = true;
+    // A lifecycle repair is not an ordinary animation frame and must not be
+    // delayed by the pre-suspend frame's rate-limit timestamp.
+    last_commit_ms_ = -1;
 }
 
 std::optional<FrameMetrics> FramePipeline::run_pipeline() {
@@ -488,6 +505,13 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     // --- Stage 9: commit — exactly one backend transaction per frame ---
     const std::int64_t commit_start = timer.elapsed_ms();
     backend_.begin_transaction();
+    if (full_repair_pending_) {
+        const Rect viewport_rect{0, 0, viewport_.width, viewport_.height};
+        backend_.clear_region(viewport_rect, Style{});
+        metrics.cells_written +=
+            static_cast<std::uint64_t>(viewport_.width) *
+            static_cast<std::uint64_t>(viewport_.height);
+    }
     for (const DiffRun& run : tx.runs) {
         backend_.write_run(run.at, run.style, run.cells);
     }
@@ -509,6 +533,7 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
         // The committed canvas advances only after the backend reports a
         // successful commit (AVUI-REN-012).
         committed_ = std::move(next);
+        full_repair_pending_ = false;
         last_commit_ms_ = clock_.now_ms();
         ++frames_committed_;
         if (frame_observer_) {

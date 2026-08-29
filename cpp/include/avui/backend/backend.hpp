@@ -74,7 +74,9 @@ public:
     // Acquire terminal modes, run discovery (§5.1.3), and return the initial
     // immutable capability profile (Schema 5.1).
     virtual const CapabilityProfile& initialize() = 0;
-    // Idempotent teardown honoring the restoration contract (AVUI-BCK-002).
+    // Idempotent terminal release honoring the restoration contract
+    // (AVUI-BCK-002). initialize() may reacquire the same backend instance
+    // after release for managed suspension (AVUI-RUN-006).
     virtual void shutdown() = 0;
 
     // Current terminal dimensions in cells.

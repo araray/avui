@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
+from enum import Enum
+import inspect
 import threading
 from types import TracebackType
+from typing import TypeVar, cast
 
 from avui.backend.base import Backend, InputModes
 from avui.backend.capabilities import CapabilityProfile, MouseMode
+from avui.core import Point, Rect
 from avui.render.pipeline import FramePipeline
+from avui.render.style import Style
 
 from .application import AppState, Application, LifecycleError
 from .event import Event
@@ -20,6 +25,24 @@ from .queue import Lane, Message, PostResult, lane_batch_cap, lane_capacity
 
 class RuntimeSessionError(RuntimeError):
     pass
+
+
+class SuspendFramePolicy(str, Enum):
+    COMMIT_PENDING = "commit-pending"
+    CLEAR = "clear"
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeSuspensionHooks:
+    pause: Callable[[], None] | None = None
+    reacquired: Callable[[CapabilityProfile], None] | None = None
+    resume: Callable[[], None] | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("pause", "reacquired", "resume"):
+            selected = getattr(self, name)
+            if selected is not None and not callable(selected):
+                raise TypeError(f"suspension {name} hook must be callable or None")
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +55,7 @@ class RuntimeSessionConfig:
         mouse=MouseMode.SGR_1006,
         keyboard_enhancement=True,
     )
+    suspend_frame_policy: SuspendFramePolicy = SuspendFramePolicy.COMMIT_PENDING
 
     def __post_init__(self) -> None:
         if type(
@@ -46,6 +70,8 @@ class RuntimeSessionConfig:
             raise ValueError("max_idle_wait_ms must be non-negative")
         if not isinstance(self.input_modes, InputModes):
             raise TypeError("input_modes must be an InputModes value")
+        if not isinstance(self.suspend_frame_policy, SuspendFramePolicy):
+            raise TypeError("suspend_frame_policy must be a SuspendFramePolicy")
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +93,7 @@ class RuntimeCycle:
 
 
 EventHandler = Callable[[Event], None]
+_T = TypeVar("_T")
 
 
 class RuntimeSession:
@@ -90,12 +117,15 @@ class RuntimeSession:
         self._pipeline = pipeline
         self._config = config or RuntimeSessionConfig()
         self._event_handler: EventHandler | None = None
+        self._suspension_hooks = RuntimeSuspensionHooks()
         self._deferred_events: deque[Event] = deque()
         self._capabilities: CapabilityProfile | None = None
         self._effective_input_modes = InputModes()
         self._writer_thread: int | None = None
         self._backend_touched = False
         self._backend_started = False
+        self._suspension_in_progress = False
+        self._terminal_released_for_suspension = False
         self._step_hooks: list[int] = []
         self._application_claimed = False
         self._closed = False
@@ -137,6 +167,10 @@ class RuntimeSession:
         return self._backend_started
 
     @property
+    def suspension_in_progress(self) -> bool:
+        return self._suspension_in_progress
+
+    @property
     def closed(self) -> bool:
         return self._closed
 
@@ -144,6 +178,11 @@ class RuntimeSession:
         if handler is not None and not callable(handler):
             raise TypeError("event handler must be callable or None")
         self._event_handler = handler
+
+    def set_suspension_hooks(self, hooks: RuntimeSuspensionHooks) -> None:
+        if not isinstance(hooks, RuntimeSuspensionHooks):
+            raise TypeError("suspension hooks must be RuntimeSuspensionHooks")
+        self._suspension_hooks = hooks
 
     def _acquire_backend(self, _application: Application) -> None:
         self._backend_touched = True
@@ -190,6 +229,129 @@ class RuntimeSession:
         except BaseException:
             self._fail_and_shutdown("startup failure")
             raise
+
+    def _prepare_suspend_frame(self) -> None:
+        if self._config.suspend_frame_policy is SuspendFramePolicy.CLEAR:
+            self._backend.begin_transaction()
+            self._backend.clear_region(
+                Rect(Point(), self._backend.size),
+                Style(),
+            )
+            self._backend.hide_cursor()
+            if not self._backend.commit():
+                raise RuntimeSessionError("suspend clear did not commit")
+            return
+        frame = self._pipeline.render_frame_now()
+        if frame is not None and not frame.commit_succeeded:
+            raise RuntimeSessionError("pending suspend frame did not commit")
+
+    def _resume_from_suspension(self) -> None:
+        self._backend_touched = True
+        self._capabilities = self._backend.initialize()
+        self._backend_started = True
+        self._effective_input_modes = self._backend.set_input_modes(
+            self._config.input_modes
+        )
+        self._terminal_released_for_suspension = False
+
+        if self._suspension_hooks.reacquired is not None:
+            self._suspension_hooks.reacquired(self._capabilities)
+        if self._suspension_hooks.resume is not None:
+            self._suspension_hooks.resume()
+
+        self._pipeline.request_full_repair()
+        repaired = self._pipeline.render_frame_now()
+        if repaired is None or not repaired.commit_succeeded:
+            raise RuntimeSessionError("resume full repair did not commit")
+        self._app.transition(AppState.RUNNING, "managed suspension resumed")
+
+    def _start_managed_suspension(self) -> None:
+        self._assert_writer("suspend_for")
+        if self._suspension_in_progress:
+            raise RuntimeSessionError("managed suspension is already active")
+        if self._app.state is not AppState.RUNNING:
+            raise LifecycleError(
+                self._app.state,
+                "managed suspension",
+                self._app.app_id,
+            )
+        self._suspension_in_progress = True
+        self._prepare_suspend_frame()
+        self._terminal_released_for_suspension = True
+        self._backend.shutdown()
+        self._backend_started = False
+        self._app.transition(AppState.SUSPENDED, "managed suspension")
+        if self._suspension_hooks.pause is not None:
+            self._suspension_hooks.pause()
+
+    def _finish_managed_suspension(self) -> None:
+        try:
+            if self._app.state is AppState.TERMINATED:
+                self._terminal_released_for_suspension = False
+                self._backend_started = False
+                return
+            if (
+                self._terminal_released_for_suspension
+                or self._app.state is AppState.SUSPENDED
+            ):
+                self._resume_from_suspension()
+        except BaseException:
+            self._fail_and_shutdown("managed suspension resume failure")
+            raise
+        finally:
+            self._suspension_in_progress = False
+
+    def suspend_for(self, external_activity: Callable[[], _T]) -> _T:
+        if not callable(external_activity):
+            raise TypeError("managed suspension activity must be callable")
+        try:
+            self._start_managed_suspension()
+        except BaseException:
+            if (
+                self._terminal_released_for_suspension
+                or self._app.state is AppState.SUSPENDED
+            ):
+                self._finish_managed_suspension()
+            else:
+                self._suspension_in_progress = False
+            raise
+        try:
+            result = external_activity()
+            if inspect.isawaitable(result):
+                close = getattr(result, "close", None)
+                if callable(close):
+                    close()
+                raise RuntimeSessionError(
+                    "suspend_for activity returned an awaitable; use suspend_for_async"
+                )
+            return result
+        finally:
+            self._finish_managed_suspension()
+
+    async def suspend_for_async(
+        self,
+        external_activity: Callable[[], Awaitable[_T] | _T],
+    ) -> _T:
+        if not callable(external_activity):
+            raise TypeError("managed suspension activity must be callable")
+        try:
+            self._start_managed_suspension()
+        except BaseException:
+            if (
+                self._terminal_released_for_suspension
+                or self._app.state is AppState.SUSPENDED
+            ):
+                self._finish_managed_suspension()
+            else:
+                self._suspension_in_progress = False
+            raise
+        try:
+            selected = external_activity()
+            if inspect.isawaitable(selected):
+                return await cast(Awaitable[_T], selected)
+            return selected
+        finally:
+            self._finish_managed_suspension()
 
     def request_shutdown(self, reason: str) -> PostResult:
         if not isinstance(reason, str):

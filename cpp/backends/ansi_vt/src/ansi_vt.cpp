@@ -163,12 +163,17 @@ void AnsiVtBackend::require_transaction(const char* operation) const {
 }
 
 const CapabilityProfile& AnsiVtBackend::initialize() {
-    if (shutdown_) {
-        throw BackendError(BackendErrorKind::Fatal, "initialize",
-                           "backend was shut down");
-    }
     if (initialized_) {
         return profile_;
+    }
+    const bool reacquiring = shutdown_;
+    shutdown_ = false;
+    if (reacquiring) {
+        normalizer_.reset();
+        input_events_.clear();
+        resize_deadline_ms_.reset();
+        end_of_input_seen_ = false;
+        shutdown_requested_ = false;
     }
     validate_config();
 
@@ -244,6 +249,7 @@ const CapabilityProfile& AnsiVtBackend::initialize() {
         return profile_;
     } catch (...) {
         best_effort_startup_rollback();
+        shutdown_ = true;
         throw;
     }
 }

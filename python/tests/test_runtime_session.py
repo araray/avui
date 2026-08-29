@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from avui.backend import HeadlessBackend, HeadlessConfig
+from avui.backend import CapabilityProfile, HeadlessBackend, HeadlessConfig
 from avui.core import Rect, Size
 from avui.render import FramePipeline, Paintable, Painter
 from avui.runtime import (
@@ -17,10 +17,13 @@ from avui.runtime import (
     EventPhase,
     Lane,
     LifecycleNotification,
+    Message,
     PostResult,
     RuntimeSession,
     RuntimeSessionConfig,
     RuntimeSessionError,
+    RuntimeSuspensionHooks,
+    SuspendFramePolicy,
     VirtualClock,
 )
 
@@ -44,6 +47,18 @@ class WaitFailBackend(HeadlessBackend):
     async def wait_for_event_async(self, timeout_ms: int) -> bool:
         del timeout_ms
         raise RuntimeError("wait failed")
+
+
+class ResumeFailBackend(HeadlessBackend):
+    def __init__(self, config: HeadlessConfig) -> None:
+        super().__init__(config)
+        self.initialize_calls = 0
+
+    def initialize(self) -> CapabilityProfile:
+        self.initialize_calls += 1
+        if self.initialize_calls == 2:
+            raise RuntimeError("resume failed")
+        return super().initialize()
 
 
 class Fixture:
@@ -276,6 +291,138 @@ def test_backend_pump_bound_preserves_backpressure_across_cycles() -> None:
     assert delivered == 8
     session.request_shutdown("done")
     session.run_cycle()
+    session.close()
+
+
+def test_managed_suspension_releases_reacquires_and_repairs_in_order() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+    order: list[str] = []
+    provider_deliveries: list[str] = []
+    session.set_suspension_hooks(
+        RuntimeSuspensionHooks(
+            pause=lambda: order.append("pause"),
+            reacquired=lambda profile: order.append(
+                f"reacquired:{profile.size.width}x{profile.size.height}"
+            ),
+            resume=lambda: order.append("resume"),
+        )
+    )
+    session.start()
+
+    def activity() -> int:
+        order.append("activity")
+        assert fixture.application.state is AppState.SUSPENDED
+        assert fixture.application.queue.runtime_suspended
+        assert not fixture.backend.initialized
+        assert (
+            fixture.application.queue.post(
+                Message(
+                    Lane.PROVIDER,
+                    lambda: provider_deliveries.append("delivered"),
+                )
+            )
+            is PostResult.ACCEPTED
+        )
+        assert fixture.application.drain_once() == 0
+        assert provider_deliveries == []
+        fixture.backend.resize(Size(24, 6))
+        fixture.root.text = "resumed"
+        return 42
+
+    assert session.suspend_for(activity) == 42
+    assert order == ["pause", "activity", "reacquired:24x6", "resume"]
+    assert fixture.application.state is AppState.RUNNING
+    assert not fixture.application.queue.runtime_suspended
+    assert session.backend_started and not session.suspension_in_progress
+    assert session.capabilities is not None
+    assert session.capabilities.size == Size(24, 6)
+    assert fixture.pipeline.viewport == Size(24, 6)
+    assert fixture.backend.plain_text().startswith("resumed")
+    assert fixture.backend.commits_succeeded == 2
+    assert session.run_cycle().queue_messages == 1
+    assert provider_deliveries == ["delivered"]
+    session.request_shutdown("done")
+    session.run_cycle()
+    session.close()
+
+
+def test_managed_suspension_clear_policy_repairs_after_activity_failure() -> None:
+    fixture = Fixture()
+    session = fixture.session(
+        RuntimeSessionConfig(suspend_frame_policy=SuspendFramePolicy.CLEAR)
+    )
+    session.start()
+
+    def activity() -> None:
+        assert fixture.backend.plain_text() == "\n\n\n\n"
+        with pytest.raises(RuntimeSessionError, match="already active"):
+            session.suspend_for(lambda: None)
+        raise RuntimeError("editor failed")
+
+    with pytest.raises(RuntimeError, match="editor failed"):
+        session.suspend_for(activity)
+    assert fixture.application.state is AppState.RUNNING
+    assert fixture.backend.plain_text().startswith("ready")
+    assert fixture.backend.commits_succeeded == 3
+    session.request_shutdown("done")
+    session.run_cycle()
+    session.close()
+
+
+def test_async_managed_suspension_awaits_activity_and_repairs() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+    session.start()
+
+    async def scenario() -> str:
+        async def activity() -> str:
+            assert fixture.application.state is AppState.SUSPENDED
+            await asyncio.sleep(0)
+            fixture.root.text = "async"
+            return "finished"
+
+        return await session.suspend_for_async(activity)
+
+    assert asyncio.run(scenario()) == "finished"
+    assert fixture.application.state is AppState.RUNNING
+    assert fixture.backend.plain_text().startswith("async")
+    session.request_shutdown("done")
+    session.run_cycle()
+    session.close()
+
+
+def test_resume_failure_restores_and_terminates_before_escaping() -> None:
+    backend = ResumeFailBackend(HeadlessConfig(Size(20, 5)))
+    fixture = Fixture(backend)
+    session = fixture.session()
+    session.start()
+
+    with pytest.raises(RuntimeError, match="resume failed"):
+        session.suspend_for(lambda: None)
+    assert fixture.application.state is AppState.TERMINATED
+    assert backend.shutdown_called
+    assert not session.backend_started
+    assert not session.suspension_in_progress
+    session.close()
+
+
+def test_lifecycle_shutdown_during_suspension_does_not_reacquire() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+    session.start()
+
+    def activity() -> None:
+        assert session.request_shutdown("stop while suspended") is PostResult.ACCEPTED
+        assert fixture.application.drain_once() == 1
+        assert fixture.application.state is AppState.TERMINATED
+
+    session.suspend_for(activity)
+    assert fixture.application.state is AppState.TERMINATED
+    assert fixture.backend.shutdown_called and not fixture.backend.initialized
+    assert not session.backend_started
+    assert not session.suspension_in_progress
+    assert fixture.backend.commits_succeeded == 1
     session.close()
 
 

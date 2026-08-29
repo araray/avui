@@ -176,6 +176,28 @@ TEST(RenderPipeline, FailedCommitKeepsDiffBase) {
     EXPECT_EQ(f.pipeline.frames_committed(), 2u);
 }
 
+TEST(RenderPipeline, ForcedRepairClearsReplaysAndRetriesWithoutNewDamage) {
+    Fixture f;
+    f.pipeline.mount("main/label",
+                     std::make_unique<TextNode>("repair", Point{0, 0}));
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+
+    f.pipeline.request_full_repair();
+    f.backend.fail_next_commits(1);
+    const auto failed = f.pipeline.render_frame_now();
+    ASSERT_TRUE(failed.has_value());
+    EXPECT_FALSE(failed->commit_succeeded);
+    EXPECT_GE(failed->cells_written, 20u * 5u);
+    EXPECT_TRUE(f.pipeline.work_pending());
+
+    const auto retried = f.pipeline.render_frame();
+    ASSERT_TRUE(retried.has_value());
+    EXPECT_TRUE(retried->commit_succeeded);
+    EXPECT_GE(retried->cells_written, 20u * 5u);
+    EXPECT_EQ(f.backend.plain_text().substr(0, 6), "repair");
+    EXPECT_EQ(f.pipeline.frames_committed(), 2u);
+}
+
 TEST(RenderPipeline, MetricsPopulated) {
     Fixture f;
     std::uint64_t app_seq = 100;

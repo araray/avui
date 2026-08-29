@@ -479,10 +479,11 @@ tests keep the gallery current. A clean-process import exposed and fixed a
 Python `avui.commands`/input/runtime type-only circular dependency. The next
 implementation slice was the semantic Python legacy Windows Console tier.
 M4k-66 completes that direct-backend work, M4k-67 completes hosted ConPTY, and
-M4k-68 completes Python Windows Job Object command execution. The completion
-matrix audit also corrects AVUI-RUN-006 to partial in both realizations: full
-managed suspend/resume is next
-(**M4 ACTIVE**).
+M4k-68 completes Python Windows Job Object command execution. M4k-69 completes
+AVUI-RUN-006 in both realizations with reusable backend reacquisition,
+commit-or-clear managed suspension, queue/timer gating, sync/async external
+activity, capability/size rediscovery, widget/focus/theme restoration, forced
+full repair, and the declarative `app.suspend` / Ctrl+Z path (**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -639,7 +640,7 @@ avui/
 ├── docs/decisions/         # ADRs (template: ADR-0000-template.md)
 ├── scripts/                # configure.sh / build.sh / test.sh / format-check.sh
 │                           # gen_unicode_tables.py (UCD → bundled tables, M1c)
-├── examples/               # placeholder until M4
+├── examples/               # runnable declarative command gallery + C++/Python API examples
 └── vendor/                 # git submodules (relative URLs)
     ├── confy/              # Python config mgmt (JSON/TOML only, no YAML!)
     ├── confy-cpp/          # C++ port; Value = nlohmann::json; target `confy`
@@ -7851,8 +7852,9 @@ M3e-6 implementation decisions:
   unfinished-code, terminal-boundary, and diff checks. The current non-Windows
   host proves the injected contract and structure/mapping definitions but
   cannot execute kernel32; the Windows-only branch checks native ABI sizes.
-  M4k-67 below completes the Python hosted ConPTY surface. Next after it:
-  close general Windows process Job Object and managed suspend/resume parity.
+  M4k-67 below completes the Python hosted ConPTY surface; M4k-68 closes
+  general Windows process Job Object ownership, and M4k-69 closes managed
+  suspend/resume parity.
 
 ### M4k-67 — AVUI/Python hosted-child ConPTY sessions (COMPLETE AVUI-BCK-009/014 implementation, 1135 CTest / 1176 Python tests green with 3 native-Windows skips; M4 ACTIVE)
 
@@ -7896,8 +7898,8 @@ M3e-6 implementation decisions:
   checks. AVUI-BCK-009/014 implementation is complete in both realizations;
   AVUI-PORT-001 remains partial until the Python native-Windows conditional
   lane runs in platform CI. M4k-68 below adds Job Object ownership to general
-  Python command execution. Next: complete managed suspend/resume in both
-  runtime realizations.
+  Python command execution; M4k-69 closes managed suspension in both runtime
+  realizations.
 
 ### M4k-68 — AVUI/Python Windows Job Object command execution (COMPLETE AVUI-DAT-014 implementation, 1135 CTest / 1181 Python tests green with 5 native-Windows skips; M4 ACTIVE)
 
@@ -7938,10 +7940,49 @@ M3e-6 implementation decisions:
   Python/package/example bytecode compilation; generated-schema,
   unfinished-code, terminal-boundary, and diff checks. AVUI-DAT-014 is now
   complete in both realizations; AVUI-PORT-001 still owns native-Windows CI
-  proof. A matrix audit found that AVUI-RUN-006 was overstated for C++: both
-  runtimes have lifecycle/widget/backend primitives but neither yet owns the
-  complete external-activity release/reacquire/full-repair operation. That
-  cross-realization managed suspension is next.
+  proof. A matrix audit found that AVUI-RUN-006 was incomplete in both
+  realizations; M4k-69 below closes that gap.
+
+### M4k-69 — cross-runtime managed terminal suspension (COMPLETE AVUI-RUN-006, 1145 CTest / 1191 Python tests green with 5 native-Windows skips; M4 ACTIVE)
+
+- Added reusable terminal reacquisition to the C++ and Python headless,
+  ANSI/VT, legacy Windows Console, and tiered Windows backends, plus Python
+  curses. Re-entry drops stale decoder bytes, queued input, EOF/shutdown
+  intent, resize state, and effective input modes; tiered Windows selection is
+  performed again on every acquisition. `InputNormalizer.reset()` explicitly
+  prevents partial ESC/text/paste state from crossing the terminal boundary
+  (AVUI-BCK-001/002/004/006/013).
+- Added managed `RuntimeSession.suspend_for` in both realizations and
+  `suspend_for_async` in Python. The operation is UI-writer-only,
+  non-nestable, and exception-safe: it commits pending work or clears by
+  policy, releases the backend, enters SUSPENDED, runs/awaits external
+  activity, reacquires input modes and freshly discovered capabilities/size,
+  then returns to RUNNING only after a successful mandatory full repair.
+  External-activity failures are rethrown after repair; resume failures drive
+  ordered terminal-safe application shutdown (AVUI-RUN-006/007/025…031).
+- Application suspension now gates queue lanes 1–4 and scheduler/provider
+  timer dispatch while leaving lifecycle lane 0 serviceable. Pending ordinary
+  work remains bounded/coalesced and drains after resume. FramePipeline adds
+  FPS-bypassing lifecycle commits and clear-plus-full replay with recoverable
+  retry; repair does not trust the pre-suspend terminal contents
+  (AVUI-RUN-033/039, AVUI-REN-007/008/011…013).
+- The native declarative host now snapshots the complete focus/modal scope
+  stack, runs every widget suspend/resume hook, refreshes theme capabilities
+  and title after reacquisition, restores focus, and only then commits the
+  repair frame. `app.suspend` is a registered/catalogued semantic command and
+  Ctrl+Z is an overrideable framework default. Its injected activity seam is
+  deterministic for tests/embedders; the default uses SIGTSTP on POSIX and the
+  native command interpreter on Windows.
+- Regression coverage exercises resize rediscovery, focus restoration,
+  queued-provider/timer gating, sync and async activity, activity failure,
+  nested-call rejection, clear policy, forced-repair retry, and backend/
+  decoder reacquisition across the portable platform seams. Final gates are
+  green: warning-clean incremental build; all 1145 CTest registrations; 1191
+  Python tests with only the existing 3 ConPTY and 2 Job Object native-Windows
+  cases skipped; focused Ruff and strict mypy; and clean diff checks. Next:
+  re-audit the remaining locally specified M4/M5 surface and implement the
+  next dependency-complete gap without inventing formats owned by missing
+  specification files.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -8120,8 +8161,11 @@ M3e-6 implementation decisions:
   input normalizer required by the direct backend; M4k-61 completes the
   transport-independent direct ANSI/VT engine; M4k-62 completes its native
   POSIX transport, discovery/probes/cache, signal-safe resize, and native
-  async wake. Python Windows VT/ConPTY/legacy transport and tier selection
-  remain staged.
+  async wake; M4k-63/64 add Windows input translation and the preferred VT
+  transport/selector; M4k-66 adds the semantic legacy tier; M4k-67 completes
+  hosted ConPTY; M4k-68 adds Python Windows Job Object command execution; and
+  M4k-69 completes cross-runtime managed terminal suspension and the native
+  declarative Ctrl+Z path.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -8276,9 +8320,11 @@ M3e-6 implementation decisions:
   M4k-66 completes the semantic/native legacy Console tier and production
   tiered direct-backend factory; M4k-67 completes scenario-scoped hosted
   ConPTY; M4k-68 completes Python Windows Job Object command execution and
-  AVUI-DAT-014. AVUI-BCK-009/014 implementation is complete; continue with
-  managed suspension across both runtime realizations. Do not invent missing-
-  file persistence/control formats.
+  AVUI-DAT-014; M4k-69 completes AVUI-RUN-006 with reusable backend
+  reacquisition, sync/async managed activities, bounded queue/timer gating,
+  focus/widget/theme restoration, and forced full repair. AVUI-BCK-009/014 and
+  AVUI-RUN-006 implementation are complete. Re-audit the remaining ungated
+  M4/M5 surface; do not invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

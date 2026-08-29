@@ -62,9 +62,11 @@ void HeadlessBackend::require_transaction(const char* operation) const {
 }
 
 const CapabilityProfile& HeadlessBackend::initialize() {
-    if (shutdown_) {
-        throw BackendError(BackendErrorKind::Fatal, "initialize",
-                           "backend was shut down");
+    const bool reacquiring = shutdown_;
+    shutdown_ = false;
+    if (reacquiring) {
+        input_.clear();
+        shutdown_requested_ = false;
     }
     initialized_ = true;
     return profile_;

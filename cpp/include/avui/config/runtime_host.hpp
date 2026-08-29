@@ -88,6 +88,12 @@ struct RuntimeHostConfig {
     // typed PaintError instead of using production clip-and-count behavior.
     bool strict_paint = false;
 
+    // Activity performed while AVUI has released terminal ownership. The
+    // default suspends the process with SIGTSTP on POSIX and opens the native
+    // command interpreter on Windows. Tests and embedders may inject a
+    // deterministic editor/pager/job callback instead.
+    std::function<void()> suspension_activity;
+
     // A supplied registry must outlive the host. Null creates and owns the
     // complete core widget registry.
     const WidgetRegistry* widget_registry = nullptr;

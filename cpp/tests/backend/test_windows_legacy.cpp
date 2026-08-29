@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -278,10 +279,25 @@ TEST(LegacyWindowsConsoleBackend, InputResizeBoundsAndRestorationAreExact) {
     EXPECT_EQ(resized->payload["new"]["width"], 9);
     EXPECT_EQ(fixture.backend->size(), (Size{9, 4}));
 
+    fixture.terminal->reads.push_back(
+        ReadResult{ReadStatus::Data, "\x1b"});
+    EXPECT_FALSE(fixture.backend->poll_event().has_value());
+
     fixture.backend->shutdown();
     EXPECT_EQ(
         fixture.terminal->operations,
         (std::vector<std::string>{"acquire", "restore_input", "release"}));
+    EXPECT_EQ(fixture.backend->initialize().size, (Size{9, 4}));
+    fixture.terminal->reads.push_back(
+        ReadResult{ReadStatus::Data, "x"});
+    const auto resumed = fixture.backend->poll_event();
+    ASSERT_TRUE(resumed.has_value());
+    EXPECT_EQ(resumed->type, "input.text");
+    EXPECT_EQ(resumed->payload["text"], "x");
+    fixture.backend->shutdown();
+    EXPECT_EQ(std::count(fixture.terminal->operations.begin(),
+                         fixture.terminal->operations.end(), "acquire"),
+              2);
 
     LegacyWindowsConsoleBackend::Config bounded_config;
     bounded_config.environment = EnvHints{};
@@ -353,6 +369,10 @@ TEST(TieredWindowsBackend, FallsBackOnlyForTypedVtUnavailability) {
     EXPECT_EQ(preferred.initialize().backend.name, "headless");
     EXPECT_EQ(preferred.selected_tier(), WindowsTerminalTier::Vt);
     EXPECT_EQ(fallbacks, 0u);
+    preferred.shutdown();
+    EXPECT_EQ(preferred.selected_tier(), WindowsTerminalTier::Unselected);
+    EXPECT_EQ(preferred.initialize().backend.name, "headless");
+    EXPECT_EQ(preferred.selected_tier(), WindowsTerminalTier::Vt);
     preferred.shutdown();
 
     TieredWindowsBackend selected(

@@ -29,6 +29,23 @@ private:
     avui::Rect rect_;
 };
 
+class ResumeFailBackend final : public avui::backend::HeadlessBackend {
+public:
+    using HeadlessBackend::HeadlessBackend;
+
+    const avui::backend::CapabilityProfile& initialize() override {
+        if (++initialize_calls_ == 2) {
+            throw avui::backend::BackendError(
+                avui::backend::BackendErrorKind::Fatal, "initialize",
+                "injected resume failure");
+        }
+        return HeadlessBackend::initialize();
+    }
+
+private:
+    int initialize_calls_ = 0;
+};
+
 avui::Event input_text(std::string text) {
     avui::Event event;
     event.type = "input.text";
@@ -247,6 +264,122 @@ TEST(RuntimeSession, PumpBoundPreservesBackendBackpressureAcrossCycles) {
 
     (void)session.request_shutdown("done");
     (void)session.run_cycle();
+}
+
+TEST(RuntimeSession, ManagedSuspensionReacquiresAndRepairsInOrder) {
+    Fixture fixture;
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline};
+    std::vector<std::string> order;
+    std::vector<std::string> provider_deliveries;
+    session.set_suspension_hooks(avui::RuntimeSuspensionHooks{
+        [&] { order.push_back("pause"); },
+        [&](const avui::backend::CapabilityProfile& profile) {
+            order.push_back("reacquired:" + std::to_string(profile.size.width) +
+                            "x" + std::to_string(profile.size.height));
+        },
+        [&] { order.push_back("resume"); },
+    });
+    session.start();
+
+    session.suspend_for([&] {
+        order.push_back("activity");
+        EXPECT_EQ(fixture.app.state(), avui::AppState::SUSPENDED);
+        EXPECT_TRUE(fixture.app.queue().runtime_suspended());
+        EXPECT_FALSE(fixture.backend.initialized());
+
+        avui::Message provider;
+        provider.lane = avui::Lane::Provider;
+        provider.fn = [&] { provider_deliveries.push_back("delivered"); };
+        EXPECT_EQ(fixture.app.queue().post(std::move(provider)),
+                  avui::PostResult::Accepted);
+        EXPECT_EQ(fixture.app.drain_once(), 0u);
+        EXPECT_TRUE(provider_deliveries.empty());
+
+        fixture.backend.resize(avui::Size{24, 6});
+        fixture.root.text = "resumed";
+    });
+
+    EXPECT_EQ(order, (std::vector<std::string>{"pause", "activity",
+                                                "reacquired:24x6", "resume"}));
+    EXPECT_EQ(fixture.app.state(), avui::AppState::RUNNING);
+    EXPECT_FALSE(fixture.app.queue().runtime_suspended());
+    EXPECT_TRUE(session.backend_started());
+    EXPECT_FALSE(session.suspension_in_progress());
+    ASSERT_NE(session.capabilities(), nullptr);
+    EXPECT_EQ(session.capabilities()->size, (avui::Size{24, 6}));
+    EXPECT_EQ(fixture.pipeline.viewport(), (avui::Size{24, 6}));
+    EXPECT_EQ(fixture.backend.plain_text().substr(0, 7), "resumed");
+    EXPECT_EQ(fixture.backend.commits_succeeded(), 2u);
+    EXPECT_EQ(session.run_cycle().queue_messages, 1u);
+    EXPECT_EQ(provider_deliveries, (std::vector<std::string>{"delivered"}));
+
+    (void)session.request_shutdown("done");
+    (void)session.run_cycle();
+}
+
+TEST(RuntimeSession, ClearPolicyRepairsAfterSuspendedActivityFailure) {
+    Fixture fixture;
+    avui::RuntimeSessionConfig config;
+    config.suspend_frame_policy = avui::SuspendFramePolicy::Clear;
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline,
+                                 config};
+    session.start();
+
+    try {
+        session.suspend_for([&] {
+            EXPECT_EQ(fixture.backend.plain_text(), "\n\n\n\n");
+            EXPECT_THROW(session.suspend_for([] {}),
+                         avui::RuntimeSessionError);
+            throw std::runtime_error("editor failed");
+        });
+        FAIL() << "expected suspended activity failure";
+    } catch (const std::runtime_error& error) {
+        EXPECT_STREQ(error.what(), "editor failed");
+    }
+
+    EXPECT_EQ(fixture.app.state(), avui::AppState::RUNNING);
+    EXPECT_EQ(fixture.backend.plain_text().substr(0, 5), "ready");
+    EXPECT_EQ(fixture.backend.commits_succeeded(), 3u);
+    (void)session.request_shutdown("done");
+    (void)session.run_cycle();
+}
+
+TEST(RuntimeSession, ResumeFailureRestoresAndTerminatesBeforeEscaping) {
+    avui::VirtualClock clock;
+    avui::Application app{"resume-failure", clock};
+    ResumeFailBackend backend{
+        avui::backend::HeadlessBackend::Config{avui::Size{20, 5}, "test", 8}};
+    avui::render::FramePipeline pipeline{backend, clock};
+    TextRoot root;
+    pipeline.mount_ref("root", &root);
+    avui::RuntimeSession session{app, backend, pipeline};
+    session.start();
+
+    EXPECT_THROW(session.suspend_for([] {}), avui::backend::BackendError);
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(backend.shutdown_called());
+    EXPECT_FALSE(session.backend_started());
+    EXPECT_FALSE(session.suspension_in_progress());
+}
+
+TEST(RuntimeSession, LifecycleShutdownDuringSuspensionDoesNotReacquire) {
+    Fixture fixture;
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline};
+    session.start();
+
+    session.suspend_for([&] {
+        EXPECT_EQ(session.request_shutdown("stop while suspended"),
+                  avui::PostResult::Accepted);
+        EXPECT_EQ(fixture.app.drain_once(), 1u);
+        EXPECT_EQ(fixture.app.state(), avui::AppState::TERMINATED);
+    });
+
+    EXPECT_EQ(fixture.app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(fixture.backend.shutdown_called());
+    EXPECT_FALSE(fixture.backend.initialized());
+    EXPECT_FALSE(session.backend_started());
+    EXPECT_FALSE(session.suspension_in_progress());
+    EXPECT_EQ(fixture.backend.commits_succeeded(), 1u);
 }
 
 } // namespace

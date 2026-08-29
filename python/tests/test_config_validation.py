@@ -77,6 +77,7 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert {
         "app.diagnostics_dump",
         "app.quit",
+        "app.suspend",
         "dialog.accept",
         "dialog.cancel",
         "dialog.dismiss",

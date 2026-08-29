@@ -658,6 +658,7 @@ DeclarativeCatalog core_declarative_catalog() {
                                    transform_names.end());
     catalog.command_names = {"app.diagnostics_dump",
                              "app.quit",
+                             "app.suspend",
                              "dialog.accept",
                              "dialog.cancel",
                              "dialog.dismiss",

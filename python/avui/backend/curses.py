@@ -537,17 +537,22 @@ class CursesBackend(Backend):
         )
 
     def initialize(self) -> CapabilityProfile:
-        if self._shutdown:
-            raise BackendError(
-                BackendErrorKind.FATAL,
-                "initialize",
-                "curses backend was already shut down",
-            )
         if self._initialized:
             assert self._profile is not None
             return self._profile
+        reacquiring = self._shutdown
+        self._shutdown = False
+        if reacquiring:
+            self._events.clear()
+            self._pending_resize_since = -1
+            self._in_paste = False
+            self._paste_text = ""
+            self._paste_received = 0
+            self._paste_truncated = False
+            self._shutdown_requested = False
         environment = self._environment()
         if environment.get("TERM", "") == "dumb":
+            self._shutdown = True
             raise BackendError(
                 BackendErrorKind.FATAL,
                 "initialize",
@@ -581,6 +586,7 @@ class CursesBackend(Backend):
             return self._profile
         except BaseException as error:
             self._rollback_startup()
+            self._shutdown = True
             if isinstance(error, BackendError):
                 raise
             raise BackendError(
@@ -649,6 +655,7 @@ class CursesBackend(Backend):
         self._initialized = False
         self._in_transaction = False
         self._operations.clear()
+        self._effective_modes = InputModes()
         self._shutdown = True
 
     def _require_initialized(self, operation: str) -> _CursesWindow:

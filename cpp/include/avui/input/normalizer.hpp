@@ -78,6 +78,19 @@ class InputNormalizer {
     // then request shutdown.
     NormalizeResult end_of_input();
 
+    // Discard every partially decoded input unit. Managed terminal
+    // suspension calls this before reacquisition so a pre-suspend ESC,
+    // paste, or UTF-8 prefix can never combine with post-resume bytes.
+    void reset() noexcept {
+        pending_.clear();
+        pending_since_ = -1;
+        text_acc_.clear();
+        in_paste_ = false;
+        paste_buf_.clear();
+        paste_received_ = 0;
+        paste_truncated_ = false;
+    }
+
     // True while a lone ESC or an incomplete sequence is held.
     bool holding() const { return !pending_.empty(); }
     // The clock time at which held input resolves via poll_timeouts();

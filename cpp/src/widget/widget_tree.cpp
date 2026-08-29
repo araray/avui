@@ -4,6 +4,7 @@
 #include <avui/widget/widget_tree.hpp>
 
 #include <algorithm>
+#include <exception>
 #include <utility>
 
 #include <avui/events/node.hpp> // within_subtree
@@ -580,6 +581,30 @@ void WidgetTree::resume_all() {
         hooks.emplace_back(w, Widget::HookKind::Resume);
     }
     post_hooks(hooks);
+}
+
+void WidgetTree::run_hooks_now(Widget::HookKind kind) {
+    std::exception_ptr first_error;
+    for (Widget* widget : preorder()) {
+        try {
+            widget->run_hook(kind);
+        } catch (...) {
+            if (!first_error) {
+                first_error = std::current_exception();
+            }
+        }
+    }
+    if (first_error) {
+        std::rethrow_exception(first_error);
+    }
+}
+
+void WidgetTree::suspend_all_now() {
+    run_hooks_now(Widget::HookKind::Suspend);
+}
+
+void WidgetTree::resume_all_now() {
+    run_hooks_now(Widget::HookKind::Resume);
 }
 
 void WidgetTree::mark_invalidated(Widget& widget, InvalidationClass ic) {

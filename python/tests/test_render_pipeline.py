@@ -363,6 +363,25 @@ def test_recoverable_commit_retries_against_last_successful_frame() -> None:
     assert pipeline.frames_committed == 2
 
 
+def test_forced_repair_clears_replays_and_retries_without_new_damage() -> None:
+    _clock, backend, pipeline = fixture()
+    pipeline.mount("node", TextNode("repair"))
+    assert pipeline.render_frame() is not None
+
+    pipeline.request_full_repair()
+    backend.fail_next_commits(1)
+    failed = pipeline.render_frame_now()
+    assert failed is not None and not failed.commit_succeeded
+    assert failed.cells_written >= 20 * 5
+    assert pipeline.work_pending
+
+    retried = pipeline.render_frame()
+    assert retried is not None and retried.commit_succeeded
+    assert retried.cells_written >= 20 * 5
+    assert backend.plain_text().startswith("repair")
+    assert pipeline.frames_committed == 2
+
+
 def test_metrics_sequence_observer_and_diff_equivalence() -> None:
     _clock, backend, pipeline = fixture()
     sequence = iter((101, 109))

@@ -113,6 +113,110 @@ void RuntimeSession::start() {
     }
 }
 
+void RuntimeSession::prepare_suspend_frame() {
+    if (config_.suspend_frame_policy == SuspendFramePolicy::Clear) {
+        const Size size = backend_.size();
+        backend_.begin_transaction();
+        backend_.clear_region(Rect{0, 0, size.width, size.height}, Style{});
+        backend_.hide_cursor();
+        if (!backend_.commit()) {
+            throw RuntimeSessionError(
+                "avui::RuntimeSession: suspend clear did not commit");
+        }
+        return;
+    }
+    if (const auto frame = pipeline_.render_frame_now();
+        frame.has_value() && !frame->commit_succeeded) {
+        throw RuntimeSessionError(
+            "avui::RuntimeSession: pending suspend frame did not commit");
+    }
+}
+
+void RuntimeSession::resume_from_suspension() {
+    backend_touched_ = true;
+    capabilities_ = &backend_.initialize();
+    backend_started_ = true;
+    effective_input_modes_ = backend_.set_input_modes(config_.input_modes);
+    terminal_released_for_suspension_ = false;
+
+    if (suspension_hooks_.reacquired) {
+        suspension_hooks_.reacquired(*capabilities_);
+    }
+    if (suspension_hooks_.resume) {
+        suspension_hooks_.resume();
+    }
+
+    pipeline_.request_full_repair();
+    const std::optional<render::FrameMetrics> repaired =
+        pipeline_.render_frame_now();
+    if (!repaired.has_value() || !repaired->commit_succeeded) {
+        throw RuntimeSessionError(
+            "avui::RuntimeSession: resume full repair did not commit");
+    }
+    app_.transition(AppState::RUNNING, "managed suspension resumed");
+}
+
+void RuntimeSession::suspend_for(
+    std::function<void()> external_activity) {
+    assert_writer("suspend_for");
+    if (!external_activity) {
+        throw std::invalid_argument(
+            "avui::RuntimeSession::suspend_for requires an activity");
+    }
+    if (suspension_in_progress_) {
+        throw RuntimeSessionError(
+            "avui::RuntimeSession: managed suspension is already active");
+    }
+    if (app_.state() != AppState::RUNNING) {
+        throw LifecycleError(app_.state(), "managed suspension", app_.app_id());
+    }
+
+    suspension_in_progress_ = true;
+    std::exception_ptr primary_error;
+    try {
+        prepare_suspend_frame();
+        terminal_released_for_suspension_ = true;
+        backend_.shutdown();
+        backend_started_ = false;
+        app_.transition(AppState::SUSPENDED, "managed suspension");
+        if (suspension_hooks_.pause) {
+            suspension_hooks_.pause();
+        }
+        external_activity();
+    } catch (...) {
+        primary_error = std::current_exception();
+    }
+
+    // Lane 0 stays serviceable during managed suspension. If it completed an
+    // orderly shutdown, terminal ownership must remain released and there is
+    // no application to repair back into RUNNING.
+    if (app_.state() == AppState::TERMINATED) {
+        terminal_released_for_suspension_ = false;
+        backend_started_ = false;
+        suspension_in_progress_ = false;
+        if (primary_error) {
+            std::rethrow_exception(primary_error);
+        }
+        return;
+    }
+
+    if (terminal_released_for_suspension_ ||
+        app_.state() == AppState::SUSPENDED) {
+        try {
+            resume_from_suspension();
+        } catch (...) {
+            const std::exception_ptr resume_error = std::current_exception();
+            suspension_in_progress_ = false;
+            fail_and_shutdown("managed suspension resume failure");
+            std::rethrow_exception(resume_error);
+        }
+    }
+    suspension_in_progress_ = false;
+    if (primary_error) {
+        std::rethrow_exception(primary_error);
+    }
+}
+
 PostResult RuntimeSession::request_shutdown(std::string reason) {
     Message message;
     message.lane = Lane::Lifecycle;

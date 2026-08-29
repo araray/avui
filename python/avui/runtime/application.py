@@ -196,6 +196,10 @@ class Application:
             )
         source = self._state
         self._state = target
+        if target is AppState.SUSPENDED:
+            self._queue.set_runtime_suspended(True)
+        elif source is AppState.SUSPENDED:
+            self._queue.set_runtime_suspended(False)
         notification = LifecycleNotification(
             source,
             target,
@@ -357,7 +361,8 @@ class Application:
                 self._cleanup_errors.append(f"shutdown step {name!r} failed: {error}")
 
     def drain_once(self) -> int:
-        self._scheduler.run_due()
+        if self._state is not AppState.SUSPENDED:
+            self._scheduler.run_due()
         return self._queue.drain(DRAIN_CYCLE_BUDGET)
 
     def drain(self, max_messages: int) -> int:
@@ -365,7 +370,8 @@ class Application:
             raise ValueError("maximum message count must be non-negative")
         total = 0
         while total < max_messages:
-            self._scheduler.run_due()
+            if self._state is not AppState.SUSPENDED:
+                self._scheduler.run_due()
             drained = self._queue.drain(min(DRAIN_CYCLE_BUDGET, max_messages - total))
             total += drained
             if drained == 0:

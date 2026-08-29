@@ -113,6 +113,12 @@ public:
     void set_shutdown_admission(bool engaged);
     bool shutdown_admission() const;
 
+    // Managed application suspension keeps lifecycle requests serviceable
+    // while input/provider/timer/internal callbacks remain queued and
+    // bounded. Posting stays non-blocking and preserves normal coalescing.
+    void set_runtime_suspended(bool suspended);
+    bool runtime_suspended() const;
+
     QueueCounters counters(Lane lane) const;
     std::size_t depth(Lane lane) const;
     std::size_t total_depth() const;
@@ -136,6 +142,7 @@ private:
     Sequencer sequencer_;
     std::uint64_t internal_sequence_ = 0;
     bool shutdown_admission_ = false;
+    bool runtime_suspended_ = false;
     mutable std::mutex mutex_;
 };
 

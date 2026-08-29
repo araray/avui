@@ -55,6 +55,16 @@ def test_lifecycle_and_transaction_discipline() -> None:
     with pytest.raises(BackendError):
         backend.begin_transaction()
 
+    backend.push_event(Event("input.text", payload={"text": "stale"}))
+    backend.request_shutdown()
+    assert backend.initialize().size == Size(10, 3)
+    assert backend.initialized and not backend.shutdown_called
+    assert backend.poll_event() is None
+    assert not backend.take_shutdown_request()
+    backend.begin_transaction()
+    assert backend.commit()
+    backend.shutdown()
+
 
 def test_commit_inspection_cursor_title_and_trailing_spaces() -> None:
     backend = HeadlessBackend(HeadlessConfig(Size(10, 3)))
@@ -76,9 +86,7 @@ def test_commit_inspection_cursor_title_and_trailing_spaces() -> None:
     assert backend.snapshot().title == "Demo"
     assert len(backend.recorded_frames) == 1
     assert backend.recorded_frames[0].seq == 1
-    assert backend.recorded_frames[0].cursor == Cursor(
-        Point(2, 1), CursorShape.BAR
-    )
+    assert backend.recorded_frames[0].cursor == Cursor(Point(2, 1), CursorShape.BAR)
 
 
 def test_scripted_events_shutdown_resize_and_virtual_clock() -> None:

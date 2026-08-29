@@ -21,13 +21,10 @@ TieredWindowsBackend::~TieredWindowsBackend() {
 }
 
 const CapabilityProfile& TieredWindowsBackend::initialize() {
-    if (shutdown_) {
-        throw BackendError(BackendErrorKind::Fatal, "initialize",
-                           "backend was shut down");
-    }
     if (active_) {
         return active_->capabilities();
     }
+    shutdown_ = false;
 
     std::unique_ptr<Backend> preferred = preferred_vt_();
     if (!preferred) {
@@ -63,7 +60,9 @@ void TieredWindowsBackend::shutdown() {
     }
     if (active_) {
         active_->shutdown();
+        active_.reset();
     }
+    tier_ = WindowsTerminalTier::Unselected;
     shutdown_ = true;
 }
 

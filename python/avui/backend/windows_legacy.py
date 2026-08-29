@@ -340,15 +340,17 @@ class LegacyWindowsConsoleBackend(Backend):
         self._staged = None
 
     def initialize(self) -> CapabilityProfile:
-        if self._shutdown:
-            raise BackendError(
-                BackendErrorKind.FATAL,
-                "initialize",
-                "backend was shut down",
-            )
         if self._initialized:
             assert self._profile is not None
             return self._profile
+        reacquiring = self._shutdown
+        self._shutdown = False
+        if reacquiring:
+            self._normalizer.reset()
+            self._events.clear()
+            self._resize_deadline_ms = None
+            self._end_of_input_seen = False
+            self._shutdown_requested = False
         environment = self._environment()
         try:
             self._transport.acquire()
@@ -441,6 +443,7 @@ class LegacyWindowsConsoleBackend(Backend):
         except BaseException as error:
             if self._transport.acquired:
                 self._restore_and_release()
+            self._shutdown = True
             if isinstance(error, (BackendError, TypeError, ValueError)):
                 raise
             raise BackendError(

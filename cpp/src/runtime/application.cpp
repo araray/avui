@@ -83,6 +83,11 @@ void Application::transition(AppState to, std::string reason) {
     }
     const AppState from = state_;
     state_ = to;
+    if (to == AppState::SUSPENDED) {
+        queue_.set_runtime_suspended(true);
+    } else if (from == AppState::SUSPENDED) {
+        queue_.set_runtime_suspended(false);
+    }
     const LifecycleNotification note{from, to, std::move(reason),
                                      next_sequence()};
     for (const auto& observer : observers_) {
@@ -344,7 +349,9 @@ void Application::run_shutdown(std::string reason) {
 }
 
 std::size_t Application::drain_once() {
-    scheduler_.run_due();
+    if (state_ != AppState::SUSPENDED) {
+        scheduler_.run_due();
+    }
     return queue_.drain(kDrainCycleBudget);
 }
 

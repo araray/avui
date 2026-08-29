@@ -101,9 +101,7 @@ class WidgetTreeConfig:
         if self.focus_manager is not None and not isinstance(
             self.focus_manager, FocusManager
         ):
-            raise TypeError(
-                "widget tree focus manager must be a FocusManager or None"
-            )
+            raise TypeError("widget tree focus manager must be a FocusManager or None")
         if self.router is not None and not isinstance(self.router, EventRouter):
             raise TypeError("widget tree router must be an EventRouter or None")
         if self.confirmation_service is not None and not isinstance(
@@ -123,9 +121,7 @@ class WidgetTreeConfig:
         if self.clipboard_service is not None and not isinstance(
             self.clipboard_service, ClipboardService
         ):
-            raise TypeError(
-                "widget tree clipboard service must implement read/write"
-            )
+            raise TypeError("widget tree clipboard service must implement read/write")
         if self.item_renderer_registry is not None and not isinstance(
             self.item_renderer_registry, ItemRendererRegistry
         ):
@@ -371,9 +367,10 @@ class WidgetTree:
             if owner is not None and not owner._closed:
                 callback()
 
-        return self.queue.post(
-            Message(Lane.INTERNAL, guarded, coalesce_key=coalesce_key)
-        ) is not PostResult.REJECTED
+        return (
+            self.queue.post(Message(Lane.INTERNAL, guarded, coalesce_key=coalesce_key))
+            is not PostResult.REJECTED
+        )
 
     @staticmethod
     def _collect_subtree(root: Widget) -> list[Widget]:
@@ -482,7 +479,10 @@ class WidgetTree:
 
         incoming_claims: dict[str, Provenance] = {}
         for candidate in incoming:
-            if candidate.lifecycle is not Lifecycle.UNMOUNTED or candidate.tree is not None:
+            if (
+                candidate.lifecycle is not Lifecycle.UNMOUNTED
+                or candidate.tree is not None
+            ):
                 raise WidgetError(
                     f"widget.tree.mount: subtree widget {candidate.identifier!r} "
                     f"in lifecycle {candidate.lifecycle.value} cannot be mounted "
@@ -670,7 +670,11 @@ class WidgetTree:
             raise TypeError("widget tree dispose requires a Widget")
         subtree = self._collect_subtree(widget)
         mounted = next(
-            (candidate for candidate in subtree if candidate.lifecycle is Lifecycle.MOUNTED),
+            (
+                candidate
+                for candidate in subtree
+                if candidate.lifecycle is Lifecycle.MOUNTED
+            ),
             None,
         )
         if mounted is not None:
@@ -730,6 +734,25 @@ class WidgetTree:
     def resume_all(self) -> None:
         self._post_hooks([(widget, "resume") for widget in self.preorder()])
 
+    def _run_hooks_now(self, kind: str) -> None:
+        errors: list[BaseException] = []
+        for widget in self.preorder():
+            try:
+                widget._run_hook(kind)
+            except BaseException as error:
+                errors.append(error)
+        if errors:
+            raise BaseExceptionGroup(
+                f"widget {kind} hooks failed",
+                errors,
+            )
+
+    def suspend_all_now(self) -> None:
+        self._run_hooks_now("suspend")
+
+    def resume_all_now(self) -> None:
+        self._run_hooks_now("resume")
+
     def _post_hooks(self, hooks: Sequence[tuple[Widget, str]]) -> None:
         deliveries: list[tuple[weakref.ReferenceType[Widget], str]] = []
         for widget, kind in hooks:
@@ -777,17 +800,13 @@ class WidgetTree:
             current = current.parent
         return True
 
-    def _effective_visibility(
-        self, root: Widget
-    ) -> tuple[tuple[Widget, bool], ...]:
+    def _effective_visibility(self, root: Widget) -> tuple[tuple[Widget, bool], ...]:
         return tuple(
             (widget, self._is_effectively_visible(widget))
             for widget in self._collect_subtree(root)
         )
 
-    def _post_visibility_edges(
-        self, before: Sequence[tuple[Widget, bool]]
-    ) -> None:
+    def _post_visibility_edges(self, before: Sequence[tuple[Widget, bool]]) -> None:
         hooks: list[tuple[Widget, str]] = []
         for widget, was_visible in before:
             now_visible = self._is_effectively_visible(widget)
@@ -812,9 +831,7 @@ class WidgetTree:
         elif self._config.focus_reevaluate is not None:
             self._config.focus_reevaluate(reason)
 
-    def mark_invalidated(
-        self, widget: Widget, invalidation: InvalidationClass
-    ) -> None:
+    def mark_invalidated(self, widget: Widget, invalidation: InvalidationClass) -> None:
         if widget.tree is not self:
             return
         if invalidation is InvalidationClass.SEMANTICS:
@@ -836,9 +853,7 @@ class WidgetTree:
         if widget.tree is self and widget.mounted and self.pipeline is not None:
             self.pipeline.invalidate(rect)
 
-    def emit_widget_event(
-        self, widget: Widget, type: str, payload: JsonValue
-    ) -> bool:
+    def emit_widget_event(self, widget: Widget, type: str, payload: JsonValue) -> bool:
         factory = self._config.event_factory
         router = self._config.router
         if factory is None and router is None:

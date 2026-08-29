@@ -231,6 +231,11 @@ class WidgetTree {
     // every mounted widget.
     void suspend_all();
     void resume_all();
+    // Managed RuntimeSession suspension runs only after terminal release and
+    // therefore may deliver hooks synchronously without delaying terminal
+    // restoration. Every mounted widget is attempted even if one throws.
+    void suspend_all_now();
+    void resume_all_now();
 
     // --- services used by Widget ---
     // Invalidation routing (AVUI-STA-003): marks damage, never draws.
@@ -278,6 +283,7 @@ class WidgetTree {
     void post_hooks(
         const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks);
     void post_hook_batch(const std::shared_ptr<HookBatch>& batch);
+    void run_hooks_now(Widget::HookKind kind);
     void post_visibility_edges(
         Widget& subtree_root,
         const std::vector<std::pair<Widget*, bool>>& before);

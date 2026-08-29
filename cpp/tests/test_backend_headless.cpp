@@ -41,6 +41,20 @@ TEST(BackendHeadless, LifecycleContract) {
     b.shutdown(); // idempotent (AVUI-BCK-002)
     EXPECT_TRUE(b.shutdown_called());
     EXPECT_THROW(b.begin_transaction(), BackendError);
+
+    // shutdown() releases terminal ownership; it does not permanently consume
+    // a backend object. Reacquisition drops stale lifecycle/input intent.
+    Event stale;
+    stale.type = "input.text";
+    b.push_event(std::move(stale));
+    b.request_shutdown();
+    EXPECT_EQ(b.initialize().size, (Size{10, 3}));
+    EXPECT_FALSE(b.shutdown_called());
+    EXPECT_FALSE(b.poll_event().has_value());
+    EXPECT_FALSE(b.take_shutdown_request());
+    b.begin_transaction();
+    EXPECT_TRUE(b.commit());
+    b.shutdown();
 }
 
 TEST(BackendHeadless, CommitRecordingAndInspection) {

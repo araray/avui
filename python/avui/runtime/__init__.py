@@ -36,6 +36,8 @@ from .session import (
     RuntimeSession,
     RuntimeSessionConfig,
     RuntimeSessionError,
+    RuntimeSuspensionHooks,
+    SuspendFramePolicy,
 )
 
 __all__ = [
@@ -65,11 +67,13 @@ __all__ = [
     "RuntimeSession",
     "RuntimeSessionConfig",
     "RuntimeSessionError",
+    "RuntimeSuspensionHooks",
     "Scheduler",
     "Scope",
     "ScopeCleanupError",
     "ScopeKind",
     "SystemClock",
+    "SuspendFramePolicy",
     "Throttler",
     "VirtualClock",
     "lane_batch_cap",

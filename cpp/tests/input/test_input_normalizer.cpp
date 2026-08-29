@@ -82,6 +82,19 @@ TEST_F(NormFixture, PrintableTextEvents) {
     EXPECT_EQ(evs[1].payload["text"], "i");
 }
 
+TEST_F(NormFixture, ResetDropsPartialDecoderStateAcrossTerminalReacquisition) {
+    EXPECT_TRUE(feed("\x1b").empty());
+    EXPECT_TRUE(norm.esc_deadline_ms().has_value());
+    norm.reset();
+    EXPECT_FALSE(norm.esc_deadline_ms().has_value());
+    clock.advance_ms(config.esc_delay_ms);
+    EXPECT_TRUE(norm.poll_timeouts().events.empty());
+    const auto events = feed("x");
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events.front().type, "input.text");
+    EXPECT_EQ(events.front().payload["text"], "x");
+}
+
 TEST_F(NormFixture, Utf8MultibyteSplitAcrossReads) {
     // U+1F600 = F0 9F 98 80, split mid-sequence (§5.3.1 grapheme-safe).
     auto evs = feed("\xF0\x9F");

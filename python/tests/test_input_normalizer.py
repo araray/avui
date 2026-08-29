@@ -67,6 +67,19 @@ def test_printable_utf8_and_grapheme_clusters_are_complete() -> None:
     assert events[0].payload["text"] == "👨‍👩‍👧"
 
 
+def test_reset_drops_partial_decoder_state_across_terminal_reacquisition() -> None:
+    harness = Harness()
+    assert harness.feed(b"\x1b") == ()
+    assert harness.normalizer.esc_deadline_ms == 25
+    harness.normalizer.reset()
+    assert harness.normalizer.esc_deadline_ms is None
+    harness.clock.advance_ms(25)
+    assert harness.normalizer.poll_timeouts().events == ()
+    event = harness.feed(b"x")[0]
+    assert event.type == "input.text"
+    assert event.payload["text"] == "x"
+
+
 @pytest.mark.parametrize(
     ("data", "key"),
     [

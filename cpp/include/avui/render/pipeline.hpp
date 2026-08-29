@@ -206,6 +206,17 @@ class FramePipeline {
     // target_fps cap has not yet elapsed under the pipeline clock.
     std::optional<FrameMetrics> render_frame();
 
+    // Lifecycle-only rendering seam. It bypasses the FPS gate while keeping
+    // every ordinary pipeline stage and transaction invariant. Managed
+    // suspension uses it to commit pending state before terminal release and
+    // to complete the mandatory repair before RUNNING is restored.
+    std::optional<FrameMetrics> render_frame_now();
+
+    // The physical terminal contents are unknown after an external activity.
+    // Forget the diff base, promote full damage, and make the next transaction
+    // clear the viewport before replaying the complete frame.
+    void request_full_repair();
+
     // Frame observer: invoked with the composed DisplayList after every
     // successful commit (the recording/replay hook, SRC-C N-35; golden
     // tests capture the DisplayList stream here).
@@ -293,6 +304,7 @@ class FramePipeline {
 
     std::optional<Canvas> committed_;  // diff base; advances only on a
                                        // successful commit (AVUI-REN-012)
+    bool full_repair_pending_ = false;
     std::int64_t last_commit_ms_ = -1; // -1: no frame committed yet
     std::uint64_t frames_committed_ = 0;
     std::optional<FrameMetrics> last_metrics_;

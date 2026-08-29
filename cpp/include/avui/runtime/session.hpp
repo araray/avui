@@ -26,6 +26,21 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+enum class SuspendFramePolicy : std::uint8_t {
+    CommitPending,
+    Clear,
+};
+
+// Composition hooks for application-owned services that deliberately stay
+// outside the backend-neutral runtime layer. `pause` runs only after terminal
+// restoration; `reacquired` receives the freshly rediscovered profile; and
+// `resume` runs before the mandatory full-repair frame.
+struct RuntimeSuspensionHooks {
+    std::function<void()> pause;
+    std::function<void(const backend::CapabilityProfile&)> reacquired;
+    std::function<void()> resume;
+};
+
 struct RuntimeSessionConfig {
     // At most one input-lane batch is admitted from the backend per cycle.
     std::size_t max_backend_events_per_cycle = lane_batch_cap(Lane::Input);
@@ -33,6 +48,8 @@ struct RuntimeSessionConfig {
     std::int64_t max_idle_wait_ms = 10;
     backend::InputModes input_modes{true, true, backend::MouseMode::Sgr1006,
                                     true};
+    SuspendFramePolicy suspend_frame_policy =
+        SuspendFramePolicy::CommitPending;
 };
 
 struct RuntimeCycle {
@@ -65,6 +82,9 @@ public:
     void set_event_handler(EventHandler handler) {
         event_handler_ = std::move(handler);
     }
+    void set_suspension_hooks(RuntimeSuspensionHooks hooks) {
+        suspension_hooks_ = std::move(hooks);
+    }
 
     // Execute ordered startup through the first successful frame. On any
     // failure after backend acquisition, ordered shutdown/restoration runs
@@ -84,6 +104,11 @@ public:
     // ordinary work without making the calling thread a terminal writer.
     PostResult request_shutdown(std::string reason);
 
+    // Release terminal ownership around one blocking external activity and
+    // return only after capability/size rediscovery and a successful full
+    // repair. The operation is UI-writer-only and non-nestable.
+    void suspend_for(std::function<void()> external_activity);
+
     const backend::CapabilityProfile* capabilities() const {
         return capabilities_;
     }
@@ -91,6 +116,7 @@ public:
         return effective_input_modes_;
     }
     bool backend_started() const { return backend_started_; }
+    bool suspension_in_progress() const { return suspension_in_progress_; }
 
 private:
     RuntimeCycle run_cycle_impl();
@@ -98,6 +124,8 @@ private:
     std::optional<Event> post_event(Event event);
     std::int64_t next_wait_ms() const;
     void assert_writer(const char* operation) const;
+    void prepare_suspend_frame();
+    void resume_from_suspension();
     void fail_and_shutdown(const std::string& reason) noexcept;
 
     Application& app_;
@@ -105,6 +133,7 @@ private:
     render::FramePipeline& pipeline_;
     RuntimeSessionConfig config_;
     EventHandler event_handler_;
+    RuntimeSuspensionHooks suspension_hooks_;
     std::deque<Event> deferred_events_;
     const backend::CapabilityProfile* capabilities_ = nullptr;
     backend::InputModes effective_input_modes_;
@@ -112,6 +141,8 @@ private:
     bool writer_bound_ = false;
     bool backend_touched_ = false;
     bool backend_started_ = false;
+    bool suspension_in_progress_ = false;
+    bool terminal_released_for_suspension_ = false;
     std::array<Application::StepHookId, 3> step_hooks_{};
     bool application_claimed_ = false;
 };

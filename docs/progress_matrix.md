@@ -52,7 +52,7 @@ requirement applies to both.
 | Requirement IDs | Work item | C++ | Python | Current evidence / remaining work |
 |---|---|---:|---:|---|
 | AVUI-RUN-001…005 | Four execution modes, deterministic inputs, inert construction, explicit lifecycle | Done | Done | Embedded, declarative, hybrid construction, and headless paths share the semantic core. |
-| AVUI-RUN-006 | Managed suspend/resume with terminal release and reacquisition | Partial | Partial | Both realizations have the lifecycle state, widget suspend/resume hooks, and backend restoration primitives, but neither runtime session yet owns the complete ordered external-activity/reacquisition/full-repair operation. |
+| AVUI-RUN-006 | Managed suspend/resume with terminal release and reacquisition | Done | Done | Both RuntimeSession realizations own commit-or-clear, terminal release, lifecycle/queue/timer gating, sync activity plus Python async activity, backend reacquisition and capability/size rediscovery, widget/focus/theme restoration hooks, and mandatory clear-plus-full repair. C++ declarative applications expose `app.suspend` through the overrideable Ctrl+Z default. |
 | AVUI-RUN-007…016 | Single writer, bounded priority queue, scheduler, cancellation, async waits, context enforcement, isolation policy boundary | Done | Done | Native runtime and deterministic virtual-time suites cover these contracts; isolation remains optional. |
 | AVUI-RUN-017 | Optional isolated-worker supervision, heartbeat, parent death, restart, retained stale view | Not started | Not started | Deferred until process isolation is selected. |
 | AVUI-RUN-018…024 | Versioned framed IPC, handshake, schema payloads, flow bounds, transport, and host roles | Spec-gated | Spec-gated | M6 work; detailed wire/host ownership depends on missing files 11 and 13. |
@@ -154,14 +154,14 @@ requirement applies to both.
 | M1 — Headless rendering | **Done** | Backend abstraction, Unicode, canvas/display list, diff, frame pipeline, goldens. |
 | M2 — Layout and interaction | **Done** | Layouts, styling, input/events, focus, commands, tags. |
 | M3 — Widgets and data | **Done** | Baseline widgets, providers/parsers, models, bindings, transforms, virtualization. |
-| M4 — Declarative CLI and native backends | **Active** | Declarative pipeline/runner, the complete POSIX/Windows backend mechanism set, and cross-platform owned process execution are implemented. Managed suspension across both runtime realizations is the immediate remaining platform work. |
+| M4 — Declarative CLI and native backends | **Active** | Declarative pipeline/runner, the complete POSIX/Windows backend mechanism set, cross-platform owned process execution, and managed terminal suspension/reacquisition are implemented. Remaining work is limited to locally specified CLI/runtime gaps plus platform-CI proof; missing-format features stay spec-gated. |
 | M5 — Staged catalog and group operations | **Partial** | Locally specified staged widgets/layouts/selections are implemented; snapshot/export/control/telemetry clauses remain gated. |
 | M6 — Isolation, ABI, host, and agent/control capabilities | **Not started / spec-gated** | Requires the missing implementation, protocol, persistence, security, and acceptance chapters. |
 
 ## Current implementation queue
 
-1. Implement complete managed suspension in both runtime realizations: terminal release, external activity, reacquisition/rediscovery, full repair, and focus/cursor restoration.
-2. Implement remaining locally specified CLI/runtime gaps that do not require inventing missing formats.
+1. Re-audit and implement remaining locally specified CLI/runtime gaps that do not require inventing missing formats.
+2. Add native-platform CI proof where practical, especially the conditional Windows backend/process lanes tracked by AVUI-PORT-001.
 3. Resume snapshots, control protocols, IPC/host, bindings, observability, and the agent profile when their owning specifications exist.
 
 The detailed milestone-by-milestone handoff and exact recent test evidence live

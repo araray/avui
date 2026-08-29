@@ -188,6 +188,63 @@ TEST(ConfigRuntimeHost, DeclarativeKeymapCanRequestOrderlyShutdown) {
     EXPECT_TRUE(backend.shutdown_called());
 }
 
+TEST(ConfigRuntimeHost, ControlZRunsManagedSuspensionAndRestoresTheView) {
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost* active_host = nullptr;
+    bool activity_called = false;
+    RuntimeHostConfig config;
+    config.suspension_activity = [&] {
+        activity_called = true;
+        ASSERT_NE(active_host, nullptr);
+        EXPECT_EQ(active_host->application().state(), AppState::SUSPENDED);
+        EXPECT_TRUE(active_host->application().queue().runtime_suspended());
+        EXPECT_FALSE(backend.initialized());
+        EXPECT_EQ(active_host->focus().scope_depth(), 0u);
+        backend.resize(Size{72, 14});
+    };
+    DeclarativeRuntimeHost host(complete_plan(), backend, clock,
+                                std::move(config));
+    active_host = &host;
+    host.start();
+    ASSERT_NE(host.focus().focused(), nullptr);
+    const std::string focused_id(host.focus().focused()->id());
+    Widget* modal_root = host.widgets().find("close");
+    ASSERT_NE(modal_root, nullptr);
+    focus::ScopeConfig modal_scope;
+    modal_scope.id = "suspension-test-modal";
+    modal_scope.root = modal_root;
+    modal_scope.default_target = modal_root;
+    modal_scope.modal = true;
+    host.focus().push_scope(std::move(modal_scope), "suspension-test");
+    EXPECT_EQ(host.focus().scope_depth(), 2u);
+    EXPECT_EQ(host.focus().trap_state(), focus::TrapState::TRAPPED);
+
+    Event key;
+    key.type = "input.key.pressed";
+    key.source = "backend:headless";
+    key.payload = {{"key", "Ctrl+Z"}};
+    backend.push_event(std::move(key));
+    (void)host.run_cycle();
+
+    EXPECT_TRUE(activity_called);
+    EXPECT_EQ(host.application().state(), AppState::RUNNING);
+    EXPECT_TRUE(backend.initialized());
+    EXPECT_FALSE(host.application().queue().runtime_suspended());
+    ASSERT_NE(host.session().capabilities(), nullptr);
+    EXPECT_EQ(host.session().capabilities()->size, (Size{72, 14}));
+    EXPECT_EQ(host.pipeline().viewport(), (Size{72, 14}));
+    EXPECT_EQ(host.focus().scope_depth(), 2u);
+    EXPECT_EQ(host.focus().trap_state(), focus::TrapState::TRAPPED);
+    ASSERT_NE(host.focus().focused(), nullptr);
+    EXPECT_EQ(host.focus().focused()->id(), focused_id);
+    EXPECT_GE(backend.commits_succeeded(), 2u);
+
+    EXPECT_NE(host.request_shutdown("suspension test complete"),
+              PostResult::Rejected);
+    (void)host.run_cycle();
+}
+
 TEST(ConfigRuntimeHost, ToolingModeLaysOutWithoutStartingProviders) {
     VirtualClock clock;
     backend::HeadlessBackend backend({{60, 12}, "1.0", 16});

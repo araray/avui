@@ -27,7 +27,14 @@ std::string KeymapConflict::message() const {
            ")";
 }
 
-Keymap::Keymap() = default;
+Keymap::Keymap() {
+    KeyBinding suspend;
+    suspend.layer = KeymapLayer::Framework;
+    suspend.chord = input::make_chord("Z", {"ctrl"});
+    suspend.command = "app.suspend";
+    suspend.provenance = "avui:default";
+    (void)add_binding(std::move(suspend));
+}
 
 const std::vector<KeyBinding>& Keymap::emergency_bindings() {
     // Reserved emergency bindings (§5.6.6, AVUI-EVT-009 [DS:EVT-030]):
