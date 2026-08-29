@@ -429,6 +429,11 @@ normalized tag validation, `code` provenance, authority-scoped removal,
 idempotent exact accounting, transactional TagIndex changes, and immediate
 StyleEngine re-resolution (style-class portion of AVUI-TAG-023; **M4/M5
 ACTIVE**).
+M4k-57 ports local group command invocation to Python with request-wide exact-
+JSON/command preflight, stable target/view/scope/member context, nonexecuting
+enablement-aware skips, async acceptance, exception containment, and exact
+per-target outcome mapping (local-authority portion of AVUI-TAG-022; **M4/M5
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7431,8 +7436,43 @@ M3e-6 implementation decisions:
   selection/widget/style tests pass. Final gates are green: warning-clean
   native build; all 1127 CTest registrations and 1052 Python tests; owned Ruff;
   strict mypy over 138 package files; generated-schema drift, unfinished-code,
-  terminal-boundary, and diff checks. Next: port local-application group
-  command invocation with per-target context and enablement (AVUI-TAG-022).
+  terminal-boundary, and diff checks. Next: completed as M4k-57 below.
+
+### M4k-57 — AVUI/Python local group command invocation (COMPLETE locally, AVUI-TAG-022 external-capability clause gated; 1127 CTest / 1054 Python tests green; M4/M5 ACTIVE)
+
+- Added `GroupOperations.invoke_command` for ephemeral query and named-
+  selection targets, reusing the stable document-order snapshot and isolated
+  result engine. A command registry is required, command names must be
+  nonempty, and the registry's canonical alias/exact-JSON/schema validator
+  preflights the entire request before any handler or command event can run
+  (local-authority portion of AVUI-TAG-019/022).
+- Every live member receives a fresh `CommandContext` with its exact Widget,
+  decoded view ID, active focus-scope ID, copied arguments, and immutable group
+  metadata: canonical target address, original uint32 document rank, and
+  optional selection address. Query targets carry the same current document
+  rank but no selection provenance. Handler selection and enablement remain
+  centralized in `CommandRegistry`, including alias resolution and tier/scope
+  precedence; disabled targets skip without executing a handler or emitting
+  invocation events.
+- Completed and pending invocations count as applied, with pending correlation
+  retained by the registry. Disabled targets map to
+  `tag.group.command_disabled`; cancelled, failed/throwing, unavailable, and
+  invalid-status outcomes map to their exact failed records. Registry
+  exception containment and group target isolation ensure one faulty handler
+  cannot prevent later members from running. This surface deliberately grants
+  only local application authority; the external scoped-capability envelope
+  remains owned by missing spec file 10 and is not inferred here.
+- Two conformance tests cover completed, disabled, throwing, and pending
+  handlers in one frozen selection; exact target/view/active-scope/member/args
+  context; query provenance; pending tracking; nonexecuting enablement; and
+  request-wide invalid-argument, unknown-command, empty-name, and missing-
+  registry failures with zero handler/event effects. All 20 group-operation
+  cases pass under 25 hash seeds; 83 nearby tag/selection/command/focus/style/
+  widget tests pass. Final gates are green: warning-clean native build; all
+  1127 CTest registrations and 1054 Python tests; owned Ruff; strict mypy over
+  138 package files; generated-schema drift, unfinished-code, terminal-
+  boundary, and diff checks. Next: port the local group provider-refresh row
+  with lifecycle/overlap and reverse-binding integration (AVUI-TAG-019).
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7601,7 +7641,9 @@ M3e-6 implementation decisions:
   enablement rows for query and selection targets; M4k-54 adds heterogeneous
   atomic per-target property assignment over the same engine; M4k-55 adds
   central-eligibility focus-first behavior and no-match diagnostics; M4k-56
-  adds provenance-safe style-class application/removal and live restyling.
+  adds provenance-safe style-class application/removal and live restyling;
+  M4k-57 adds local semantic-command invocation with exact preflight, member
+  context, enablement, async acceptance, and isolated status accounting.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7623,8 +7665,8 @@ M3e-6 implementation decisions:
   implementable legacy-mapping audit (AVUI-TAG-024/025), while AVUI-TAG-026
   remains gated on files 10/13. M4k-52 gives Python full M5a-1 parity and
   M4k-53 gives it M5a-2 parity; M4k-54 gives it M5a-3 parity; M4k-55 gives it
-  M5a-4 parity; M4k-56 gives it M5a-5 parity. Python local group-command
-  invocation is next.
+  M5a-4 parity; M4k-56 gives it M5a-5 parity; M4k-57 gives it local M5a-6
+  parity. Python local group provider refresh is next.
   M5b-1 completes
   Checkbox/RadioGroup/Toggle and
   their declarative catalog/profile integration (AVUI-WID-023); M5b-2
@@ -7740,7 +7782,9 @@ M3e-6 implementation decisions:
   operations plus heterogeneous atomic property assignment against each
   target's own declaration and document-ordered focus-first-eligible through
   the central FocusManager, plus provenance-safe style-class mutation through
-  the live index/style path. Audit the remaining locally specified Python gaps
+  the live index/style path and local semantic-command invocation with exact
+  preflight/member context/outcome isolation. Audit the remaining locally
+  specified Python gaps
   dependency-first; do not infer surfaces owned by missing files.
   Keep direct
   VT/Windows staged behind

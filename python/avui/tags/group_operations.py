@@ -2,8 +2,9 @@
 
 Each invocation snapshots stable widget IDs and addresses in document order,
 then validates, mutates, and accounts for every target independently. The
-state, heterogeneous property-assignment, and focus-first rows of Table 9.8
-share the same resolution and result engine (AVUI-TAG-019…021).
+state, heterogeneous property-assignment, focus-first, style-class, and local
+command rows of Table 9.8 share the same resolution and result engine
+(AVUI-TAG-019…023).
 """
 
 from __future__ import annotations
@@ -14,7 +15,13 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from avui.core import Enablement, Lifecycle, Visibility, encode_segment
+from avui.core import (
+    Enablement,
+    Lifecycle,
+    Visibility,
+    encode_segment,
+    parse_address,
+)
 
 from .index import TagIndex
 from .model import Provenance, Tag, validate_assignment
@@ -111,6 +118,18 @@ def _query_failure(query: str, index: TagIndex) -> Matcher:
             f"tag.group.query: {diagnostic.code}{position}: {diagnostic.message}"
         )
     raise GroupOperationError("tag.group.query: query compilation failed")
+
+
+def _view_id_from_address(raw: str) -> str:
+    address = parse_address(raw)
+    return next(
+        (
+            identifier
+            for object_class, identifier in address.chain
+            if object_class == "view"
+        ),
+        "",
+    )
 
 
 class GroupOperations:
@@ -428,6 +447,88 @@ class GroupOperations:
             f"style class {tag.text!r} {action}",
             update,
         )
+
+    def invoke_command(
+        self,
+        target: GroupTarget,
+        command: str,
+        args: JsonValue = None,
+    ) -> GroupResult:
+        targets = self._resolve(target)
+        registry = self._tree.command_registry
+        if registry is None:
+            raise GroupOperationError(
+                "tag.group.command_registry: WidgetTree has no command registry"
+            )
+        if not isinstance(command, str) or not command:
+            raise GroupOperationError(
+                "tag.group.command_name: command name must be non-empty"
+            )
+        valid, validation_error = registry.validate_invocation(command, args)
+        if not valid:
+            raise GroupOperationError(f"tag.group.command: {validation_error}")
+
+        from avui.commands import CommandContext, CommandStatus, GroupMember
+
+        focus_manager = self._tree.focus_manager
+        active_scope = None if focus_manager is None else focus_manager.active_scope
+        scope_id = "" if active_scope is None else active_scope.id
+
+        def invoke(widget: Widget, member: _Target) -> _TargetOutcome:
+            context = CommandContext(
+                target=widget,
+                view_id=_view_id_from_address(widget.address),
+                scope_id=scope_id,
+                group_member=GroupMember(
+                    member.address,
+                    member.rank,
+                    member.selection_address,
+                ),
+            )
+            result = registry.invoke(command, args, context)
+            if result.status is CommandStatus.COMPLETED:
+                return _TargetOutcome(
+                    GroupTargetStatus.APPLIED,
+                    "tag.group.applied",
+                    f"command {command!r} completed",
+                )
+            if result.status is CommandStatus.PENDING:
+                return _TargetOutcome(
+                    GroupTargetStatus.APPLIED,
+                    "tag.group.applied",
+                    f"command {command!r} is pending",
+                )
+            if result.status is CommandStatus.DISABLED:
+                return _TargetOutcome(
+                    GroupTargetStatus.SKIPPED,
+                    "tag.group.command_disabled",
+                    result.error,
+                )
+            if result.status is CommandStatus.CANCELLED:
+                return _TargetOutcome(
+                    GroupTargetStatus.FAILED,
+                    "tag.group.command_cancelled",
+                    result.error,
+                )
+            if result.status is CommandStatus.FAILED:
+                return _TargetOutcome(
+                    GroupTargetStatus.FAILED,
+                    "tag.group.command_failed",
+                    result.error,
+                )
+            if result.status is CommandStatus.UNKNOWN:
+                return _TargetOutcome(
+                    GroupTargetStatus.FAILED,
+                    "tag.group.command_unavailable",
+                    result.error,
+                )
+            return _TargetOutcome(
+                GroupTargetStatus.FAILED,
+                "tag.group.command_failed",
+                "command returned an invalid status",
+            )
+
+        return self._apply_checked(targets, invoke)
 
 
 __all__ = [

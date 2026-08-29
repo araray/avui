@@ -62,6 +62,9 @@ state and focus behavior. It also assigns heterogeneous reactive properties
 against each target's own declaration with atomic rollback and exact results,
 focuses the first fully eligible member in stable document order, and applies
 or removes normalized style classes without disturbing other tag authorities.
+It also invokes local semantic commands with handler-free request preflight,
+stable per-member context, enablement-aware skips, async acceptance, and
+target-local failure isolation.
 Choice popups,
 Dialog, and notifications reuse the real overlay, focus, event, scheduler, and
 command infrastructure; Dialog also provides the concrete bounded FIFO service

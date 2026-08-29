@@ -7,10 +7,18 @@ from collections.abc import Callable
 import pytest
 
 from avui.backend import CapabilityProfile, ColorCapabilities, ColorLevel
+from avui.commands import (
+    ArgField,
+    ArgKind,
+    CommandContext,
+    CommandRegistry,
+    CommandResult,
+    HandlerTier,
+)
 from avui.core import Availability, Enablement, Visibility
 from avui.focus import FocusManager, ScopeConfig
 from avui.render import Color
-from avui.runtime import Application, EventEmitter, RuntimeQueue, VirtualClock
+from avui.runtime import Application, Event, EventEmitter, RuntimeQueue, VirtualClock
 from avui.style import (
     ClassRule,
     ColorRef,
@@ -651,6 +659,175 @@ def test_invalid_style_class_rejects_the_whole_request() -> None:
     assert harness.index.generation == generation
     assert not has_assignment(harness.first, "sys:busy", Provenance.CODE)
     assert not has_assignment(harness.second, "sys:busy", Provenance.CODE)
+
+
+def test_command_invocation_passes_context_and_isolates_outcomes() -> None:
+    clock = VirtualClock()
+    application = Application("fleet", clock)
+    commands = CommandRegistry(EventEmitter(application.next_sequence, clock, "fleet"))
+    assert commands.register_command(
+        "group.run",
+        "Run group action",
+        (ArgField("value", ArgKind.INTEGER, required=True),),
+    )
+    received: list[CommandContext] = []
+    disabled_handler_calls = 0
+
+    def completed_handler(context: CommandContext) -> CommandResult:
+        received.append(context)
+        return CommandResult.completed()
+
+    commands.add_handler(
+        "group.run",
+        HandlerTier.WIDGET_LOCAL,
+        "first",
+        None,
+        completed_handler,
+    )
+
+    def disabled_handler(_context: CommandContext) -> CommandResult:
+        nonlocal disabled_handler_calls
+        disabled_handler_calls += 1
+        return CommandResult.completed()
+
+    commands.add_handler(
+        "group.run",
+        HandlerTier.WIDGET_LOCAL,
+        "disabled",
+        lambda _context: False,
+        disabled_handler,
+    )
+
+    def fault_handler(_context: CommandContext) -> CommandResult:
+        raise RuntimeError("command fault")
+
+    commands.add_handler(
+        "group.run",
+        HandlerTier.WIDGET_LOCAL,
+        "fault",
+        None,
+        fault_handler,
+    )
+
+    def pending_handler(context: CommandContext) -> CommandResult:
+        received.append(context)
+        return CommandResult.pending()
+
+    commands.add_handler(
+        "group.run",
+        HandlerTier.WIDGET_LOCAL,
+        "later",
+        None,
+        pending_handler,
+    )
+
+    index = TagIndex()
+    focus = FocusManager(EventEmitter(application.next_sequence, clock, "fleet"))
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            application.queue,
+            tag_index=index,
+            command_registry=commands,
+            focus_manager=focus,
+            address_prefix="avui://app/fleet/view/main/widget/",
+        )
+    )
+    root = make_widget("root")
+    for identifier in ("first", "disabled", "fault", "later"):
+        root.add_child(make_batch_widget(identifier))
+    mounted_root = tree.mount_root(root)
+    focus.push_scope(ScopeConfig("group-scope", mounted_root))
+    groups = GroupOperations(tree)
+
+    with SelectionManager(application, index, widget_address) as selections:
+        selection = selections.freeze("batch", "batch")
+        result = groups.invoke_command(selection, "group.run", {"value": 7})
+
+        assert (result.requested, result.applied, result.skipped, result.failed) == (
+            4,
+            2,
+            1,
+            1,
+        )
+        assert result.fully_accounted
+        assert result.records[0].status is GroupTargetStatus.APPLIED
+        assert result.records[1].code == "tag.group.command_disabled"
+        assert result.records[2].code == "tag.group.command_failed"
+        assert result.records[3].status is GroupTargetStatus.APPLIED
+        assert disabled_handler_calls == 0
+        assert commands.pending_count == 1
+
+        assert len(received) == 2
+        members = selection.members
+        for received_index, member_index in enumerate((0, 3)):
+            context = received[received_index]
+            assert isinstance(context.target, Widget)
+            assert context.target.identifier == members[member_index].widget
+            assert context.group_member is not None
+            assert context.group_member.target_address == members[member_index].address
+            assert context.group_member.member_rank == members[member_index].rank
+            assert context.group_member.selection_address == selection.address
+            assert context.view_id == "main"
+            assert context.scope_id == "group-scope"
+            assert context.args == {"value": 7}
+
+        query_result = groups.invoke_command("#first", "group.run", {"value": 8})
+        assert_all_applied(query_result, 1)
+        assert len(received) == 3
+        assert received[-1].group_member is not None
+        assert received[-1].group_member.selection_address is None
+        assert received[-1].group_member.member_rank == members[0].rank
+
+
+def test_command_invocation_preflights_the_whole_request() -> None:
+    clock = VirtualClock()
+    application = Application("fleet", clock)
+    commands = CommandRegistry(EventEmitter(application.next_sequence, clock, "fleet"))
+    assert commands.register_command(
+        "group.run",
+        "Run group action",
+        (ArgField("value", ArgKind.INTEGER, required=True),),
+    )
+    handler_calls = 0
+
+    def handler(_context: CommandContext) -> CommandResult:
+        nonlocal handler_calls
+        handler_calls += 1
+        return CommandResult.completed()
+
+    commands.add_handler(
+        "group.run",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        handler,
+    )
+    events: list[Event] = []
+    commands.set_event_sink(events.append)
+
+    index = TagIndex()
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            application.queue,
+            tag_index=index,
+            command_registry=commands,
+        )
+    )
+    tree.mount_root(make_batch_widget("root"))
+    groups = GroupOperations(tree)
+
+    with pytest.raises(GroupOperationError, match="tag.group.command"):
+        groups.invoke_command("batch", "group.run", {"value": "invalid"})
+    with pytest.raises(GroupOperationError, match="tag.group.command"):
+        groups.invoke_command("batch", "unknown.command")
+    with pytest.raises(GroupOperationError, match="tag.group.command_name"):
+        groups.invoke_command("batch", "", {"value": 1})
+    assert handler_calls == 0
+    assert events == []
+
+    without_commands = Harness()
+    with pytest.raises(GroupOperationError, match="tag.group.command_registry"):
+        without_commands.groups.invoke_command("prod", "group.run", {"value": 1})
 
 
 @pytest.mark.parametrize(

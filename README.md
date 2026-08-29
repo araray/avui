@@ -211,7 +211,8 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   foundation, plus uniform query/selection group-result accounting and the
   total visibility/enablement operation rows and heterogeneous atomic
   per-target property assignment, document-ordered focus-first-eligible, and
-  provenance-safe apply/remove style-class operations;
+  provenance-safe apply/remove style-class operations, plus local semantic
+  command invocation with per-member context and isolated outcomes;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,
   and draggable, minimum-constrained SplitPane. The underspecified config-
