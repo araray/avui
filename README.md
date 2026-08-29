@@ -117,10 +117,15 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   the shared registered item-renderer service, and native ListView with bounded
   filtering/sorting, keyed cursor/selection/scroll state, O(visible) rendering,
   semantic interaction, accessibility, export, and lifecycle cleanup, followed
-  by bounded record retention/accounting and the typed observable TableModel.
+  by bounded record retention/accounting, the typed observable TableModel, and
+  native Table with sampled/sticky column sizing, stable asynchronous
+  multi-sort, bounded global/per-column filters, pinned horizontal layout,
+  keyed row/cell interaction, localized cell failures, accessibility, export,
+  and deterministic lifecycle cleanup.
   Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
   selector, and style-consumer corpora, remain green. Baseline Python controls
-  continue next with native Table over this verified table-model substrate.
+  are now all implemented and schema-backed; full-catalog pipeline integration
+  is the next audit slice.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

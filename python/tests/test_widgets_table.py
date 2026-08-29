@@ -1,0 +1,570 @@
+"""Column, filtering, interaction, and virtualization parity for Table."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import cast
+
+import pytest
+
+from avui.commands import CommandContext, CommandRegistry, CommandStatus
+from avui.core import Point, Rect, Size
+from avui.data import ColumnMeta, MergePolicy, TableModel
+from avui.events import EventRouter
+from avui.focus import FocusManager, ScopeConfig
+from avui.layout import Length
+from avui.render import Attr, Canvas, Painter, Style
+from avui.runtime import (
+    Event,
+    EventEmitter,
+    RuntimeQueue,
+    Scheduler,
+    VirtualClock,
+)
+from avui.widget import (
+    ItemRendererRegistry,
+    PresentationState,
+    PropertyError,
+    WidgetConfig,
+    WidgetRegistry,
+    WidgetTree,
+    WidgetTreeConfig,
+)
+from avui.widgets import (
+    BASELINE_WIDGET_NAMES,
+    DEFAULT_AUTO_SAMPLE_BOUND,
+    MAX_TABLE_FILTER_BYTES,
+    Table,
+    TableCellKey,
+    TableConditionalStyle,
+    TableExtraCellPolicy,
+    TableFilterMode,
+    TableNulls,
+    TablePredicateOp,
+    TableSelectionMode,
+    TableSortDescriptor,
+    TableSortDirection,
+    register_baseline_widgets,
+)
+
+
+def standard_columns() -> tuple[ColumnMeta, ...]:
+    return (
+        ColumnMeta("id", "string", "fixed(3)"),
+        ColumnMeta("name", "string", "fixed(8)"),
+        ColumnMeta("score", "int", "fixed(5)"),
+    )
+
+
+def row(identifier: object, name: str, score: object) -> dict[str, object]:
+    return {"id": identifier, "name": name, "score": score}
+
+
+def table_model(identifier: str = "rows", capacity: int = 100_000) -> TableModel:
+    model = TableModel(identifier, "id", standard_columns(), buffer_capacity=capacity)
+    outcome = model.apply_merge(
+        [
+            row("a", "apple", 2),
+            row("b", "banana", None),
+            row("c", "cherry", 1),
+            row("d", "date", 1),
+        ],
+        MergePolicy.REPLACE,
+    )
+    assert outcome.ok
+    return model
+
+
+@dataclass(slots=True)
+class Harness:
+    tree: WidgetTree
+    queue: RuntimeQueue
+    clock: VirtualClock
+    scheduler: Scheduler
+    emitter: EventEmitter
+    commands: CommandRegistry
+    focus: FocusManager
+    router: EventRouter
+    renderers: ItemRendererRegistry
+    events: list[Event]
+    diagnostics: list[str]
+
+    def mount(self, table: Table, width: int = 16, height: int = 4) -> Table:
+        self.tree.mount_root(table)
+        table.measure(Size(width, height))
+        table.arrange(Rect.from_xywh(0, 0, width, height))
+        self.queue.drain()
+        self.focus.push_scope(ScopeConfig("main", table))
+        assert self.focus.focused is table
+        return table
+
+    def key(self, value: str) -> Event:
+        return self.emitter.emit("input.key.pressed", {"key": value, "repeat": False})
+
+    def mouse(
+        self,
+        event_type: str,
+        x: int,
+        y: int,
+        dx: int = 0,
+        dy: int = 0,
+    ) -> Event:
+        return self.emitter.emit(
+            event_type,
+            {
+                "x": x,
+                "y": y,
+                "button": "left",
+                "delta_x": dx,
+                "delta_y": dy,
+                "capture": False,
+            },
+        )
+
+
+def harness() -> Harness:
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    sequence = 0
+
+    def next_sequence() -> int:
+        nonlocal sequence
+        sequence += 1
+        return sequence
+
+    emitter = EventEmitter(next_sequence, clock, "table-test")
+    commands = CommandRegistry(emitter)
+    focus = FocusManager(emitter)
+    router = EventRouter(emitter, commands)
+    router.set_focus_manager(focus)
+    renderers = ItemRendererRegistry()
+    events: list[Event] = []
+    diagnostics: list[str] = []
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            scheduler=scheduler,
+            command_registry=commands,
+            focus_manager=focus,
+            router=router,
+            item_renderer_registry=renderers,
+            event_sink=events.append,
+            diagnostic_sink=diagnostics.append,
+        )
+    )
+    return Harness(
+        tree,
+        queue,
+        clock,
+        scheduler,
+        emitter,
+        commands,
+        focus,
+        router,
+        renderers,
+        events,
+        diagnostics,
+    )
+
+
+def paint(table: Table, width: int, height: int) -> tuple[list[str], Canvas]:
+    table.measure(Size(width, height))
+    table.arrange(Rect.from_xywh(0, 0, width, height))
+    canvas = Canvas(Size(width, height))
+    table.paint(Painter(canvas, canvas.bounds))
+    return (
+        [
+            "".join(canvas.cell(Point(x, y)).grapheme for x in range(width))
+            for y in range(height)
+        ],
+        canvas,
+    )
+
+
+def test_defaults_validation_owned_model_and_registration() -> None:
+    table = Table(WidgetConfig("table"))
+    assert table.type_name == "Table"
+    assert table.style_role == "table"
+    assert table.focusable
+    assert table.owns_model and table.model.id == "table.model"
+    assert table.model.declared_key == "id"
+    assert table.selection_mode is TableSelectionMode.ROW
+    assert table.filter_mode is TableFilterMode.SUBSTRING
+    assert table.presentation_state is PresentationState.EMPTY
+    assert {field.key for field in table.persistence_fields} == {
+        "column_widths",
+        "column_order",
+        "sort",
+        "selection_keys",
+    }
+    with pytest.raises(PropertyError, match="selection"):
+        table.selection_mode_property.set("many")
+    with pytest.raises(PropertyError, match="filter_mode"):
+        table.filter_mode_property.set("fuzzy")
+    with pytest.raises(PropertyError, match="pin_columns"):
+        table.pin_columns_property.set(-1)
+    with pytest.raises(PropertyError, match="row_renderer"):
+        table.row_renderer_property.set("unnamespaced")
+    table.set_filter("x" * (MAX_TABLE_FILTER_BYTES + 20))
+    assert len(table.filter.encode()) == MAX_TABLE_FILTER_BYTES
+
+    registry = WidgetRegistry()
+    result = register_baseline_widgets(registry)
+    assert result.ok and "table" in BASELINE_WIDGET_NAMES
+    registration = registry.lookup("table")
+    assert registration is not None and registration.focusable
+    factory = registration.configured_factory
+    assert factory is not None
+    assert isinstance(factory(WidgetConfig("factory")), Table)
+
+
+def test_empty_injected_model_is_retained() -> None:
+    source = TableModel("empty", "key", (ColumnMeta("key", "int", "fixed(4)"),))
+    table = Table(WidgetConfig("injected"), source)
+    assert table.model is source and not table.owns_model
+    outcome = source.apply_merge([{"key": 0}], MergePolicy.APPEND)
+    assert outcome.ok and table.cursor_key == 0
+
+
+def test_header_rows_cursor_selection_and_grid_are_exact() -> None:
+    model = TableModel(
+        "golden",
+        "id",
+        (
+            ColumnMeta("id", "string", "fixed(3)"),
+            ColumnMeta("name", "string", "fixed(5)"),
+        ),
+    )
+    assert model.apply_merge(
+        [{"id": "a", "name": "apple"}, {"id": "b", "name": "pear"}],
+        MergePolicy.REPLACE,
+    ).ok
+    table = Table(WidgetConfig("golden"), model)
+    assert table.toggle_selection()
+    rows, canvas = paint(table, 8, 3)
+    assert rows == ["id name ", "a  apple", "b  pear "]
+    assert canvas.cell(Point(0, 0)).style.attrs & Attr.BOLD
+    assert canvas.cell(Point(0, 1)).style.attrs & Attr.REVERSE
+    assert canvas.cell(Point(0, 1)).style.attrs & Attr.UNDERLINE
+
+    table.grid_property.set(True)
+    assert paint(table, 9, 3)[0][0] == "id \N{BOX DRAWINGS LIGHT VERTICAL}name "
+
+
+def test_multikey_sort_null_policy_and_selection_use_stable_keys() -> None:
+    source = table_model()
+    runtime = harness()
+    table = runtime.mount(Table(WidgetConfig("table"), source))
+    table.set_selection_mode(TableSelectionMode.MULTI_ROW)
+    table.move_cursor(0, 1)
+    assert table.toggle_selection() and table.row_selection == ("b",)
+    assert table.set_sort(
+        (
+            TableSortDescriptor("score", nulls=TableNulls.LAST),
+            TableSortDescriptor("name", TableSortDirection.DESC),
+        )
+    )
+    assert table.sorting_active
+    runtime.queue.drain()
+    assert not table.sorting_active
+    assert [
+        cast(dict[str, object], source._record_ref(index))["id"]
+        for index in table.index_vector
+    ] == [
+        "d",
+        "c",
+        "a",
+        "b",
+    ]
+    assert table.row_selection == ("b",)
+    assert runtime.events[-1].type == "table.sort_changed"
+
+
+def test_global_column_filters_negation_and_regex_errors_stay_inline() -> None:
+    source = table_model()
+    runtime = harness()
+    table = runtime.mount(Table(WidgetConfig("table"), source))
+    assert table.set_column_filter("name", "a")
+    assert table.visible_row_count == 3
+    table.set_filter("1")
+    assert table.visible_row_count == 1
+    matched = cast(dict[str, object], source._record_ref(table.index_vector[0]))
+    assert matched["id"] == "d"
+
+    table.set_filter("")
+    table.set_filter_mode(TableFilterMode.REGEX)
+    assert table.set_column_filter("name", "!^b")
+    assert table.visible_row_count == 3
+    assert runtime.events[-1].type == "table.filter_changed"
+    assert not table.set_column_filter("name", "[unterminated")
+    assert table.filter_error
+    assert table.presentation_state is PresentationState.ERROR
+    assert "(error)" in paint(table, 20, 1)[0][0]
+
+
+def test_binding_filter_shapes_are_atomic_observable_and_validated() -> None:
+    table = Table(WidgetConfig("binding"), table_model())
+    observations = 0
+
+    def observe() -> None:
+        nonlocal observations
+        observations += 1
+
+    observer = table.add_binding_filter_observer(observe)
+    assert table.assign_binding_filter({"name": "a"}) == (True, "")
+    first_value: object = table.binding_filter_value
+    assert first_value == {"name": "a"}
+    assert table.filter == "" and observations == 1
+    assert table.assign_binding_filter("cherry") == (True, "")
+    second_value: object = table.binding_filter_value
+    assert second_value == "cherry"
+    assert table.column_filters == {} and observations == 2
+    assert table.assign_binding_filter({"unknown": "x"})[0] is False
+    unchanged_value: object = table.binding_filter_value
+    assert unchanged_value == "cherry"
+    assert table.remove_binding_filter_observer(observer)
+
+
+def test_two_dimensional_keyboard_pointer_selection_and_activation_converge() -> None:
+    source = table_model()
+    runtime = harness()
+    table = Table(WidgetConfig("table"), source)
+    table.set_selection_mode(TableSelectionMode.CELL)
+    runtime.mount(table, 20, 4)
+    runtime.router.dispatch_input(runtime.key("Down"))
+    runtime.router.dispatch_input(runtime.key("Right"))
+    assert table.cursor_key == "b" and table.cursor_column == "name"
+    runtime.router.dispatch_input(runtime.key("Space"))
+    assert runtime.events[-1].type == "table.selection_changed"
+    assert TableCellKey("b", "name") in table.cell_selection
+    runtime.router.dispatch_input(runtime.key("Enter"))
+    assert runtime.events[-1].type == "table.cell_activated"
+    assert runtime.events[-1].payload["value"] == "banana"
+
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.pressed", 5, 0))
+    assert table.sorting_active
+    runtime.queue.drain()
+    assert runtime.events[-1].type == "table.sort_changed"
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.pressed", 12, 2))
+    assert table.cursor_column == "score"
+
+    old_name_width = table.resolved_widths["name"]
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.pressed", 11, 0))
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.moved", 13, 0))
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.released", 13, 0))
+    assert table.resolved_widths["name"] == old_name_width + 2
+
+
+def test_sampled_autowidth_is_sticky_until_visible_overflow_debounce() -> None:
+    source = TableModel(
+        "auto",
+        "id",
+        (
+            ColumnMeta("id", "string", "fixed(3)"),
+            ColumnMeta("name", "string", "auto"),
+        ),
+        buffer_capacity=10_000,
+    )
+    assert source.apply_merge(
+        [{"id": str(index), "name": "row"} for index in range(2000)],
+        MergePolicy.REPLACE,
+    ).ok
+    runtime = harness()
+    table = runtime.mount(Table(WidgetConfig("auto"), source), 30, 3)
+    paint(table, 30, 3)
+    assert table.sampled_row_count == DEFAULT_AUTO_SAMPLE_BOUND
+    before = table.resolved_widths["name"]
+
+    assert source.apply_merge(
+        [{"id": "z", "name": "a-very-long-new-value"}], MergePolicy.APPEND
+    ).ok
+    assert table.resolved_widths["name"] == before
+    table.move_cursor_edge(True, True)
+    assert table.inspect()["table"]["overflow_recompute_pending"]
+    runtime.clock.advance_ms(120)
+    assert runtime.scheduler.run_due() == 1
+    runtime.queue.drain()
+    assert table.resolved_widths["name"] > before
+    assert table.sampled_row_count <= DEFAULT_AUTO_SAMPLE_BOUND
+
+
+def test_widest_first_shrink_stops_at_minima_and_pinned_column_is_frozen() -> None:
+    source = TableModel(
+        "wide",
+        "a",
+        tuple(ColumnMeta(key, "string", "fixed(6)") for key in "abc"),
+    )
+    assert source.apply_merge([{"a": "A", "b": "B", "c": "C"}], MergePolicy.REPLACE).ok
+    table = Table(WidgetConfig("wide"), source)
+    table.set_columns([replace(column, min_width=4) for column in table.columns])
+    table.pin_columns_property.set(1)
+    paint(table, 10, 2)
+    assert table.resolved_widths == {"a": 4, "b": 4, "c": 4}
+    table.move_cursor_edge(False, True)
+    assert table.horizontal_scroll > 0
+    assert paint(table, 10, 2)[0][1][:4] == "A   "
+
+
+def test_large_model_paints_cell_renderer_for_viewport_only() -> None:
+    source = TableModel(
+        "large",
+        "id",
+        (
+            ColumnMeta("id", "int", "fixed(6)"),
+            ColumnMeta("label", "string", "fixed(10)"),
+        ),
+        buffer_capacity=100_000,
+    )
+    assert source.apply_merge(
+        [{"id": index, "label": f"row-{index}"} for index in range(100_000)],
+        MergePolicy.REPLACE,
+    ).ok
+    runtime = harness()
+    rendered = 0
+
+    def render_cell(context: dict[str, object]) -> str:
+        nonlocal rendered
+        rendered += 1
+        return str(context["value"])
+
+    assert runtime.renderers.add("app.cell", render_cell)
+    table = Table(WidgetConfig("large"), source)
+    columns = list(table.columns)
+    columns[1] = replace(columns[1], cell_renderer="app.cell")
+    table.set_columns(columns)
+    runtime.mount(table, 16, 6)
+    rendered = 0
+    paint(table, 16, 6)
+    assert rendered == 5
+    assert table.visible_range.count == 5
+    assert table.visible_range.overscan_count == 7
+
+
+def test_missing_extra_type_and_renderer_failures_are_cell_local() -> None:
+    source = table_model()
+    assert source.apply_merge(
+        [{"id": "x", "score": "not-an-int", "extra": 1}],
+        MergePolicy.REPLACE,
+    ).ok
+    table = Table(WidgetConfig("table"), source)
+    table.extra_cells_property.set(TableExtraCellPolicy.SURFACE.value)
+    table.set_conditional_styles(
+        (
+            TableConditionalStyle(
+                "score",
+                TablePredicateOp.EQUAL,
+                "not-an-int",
+                replace(Style(), attrs=Attr.BOLD),
+            ),
+        )
+    )
+    rows, _canvas = paint(table, 20, 2)
+    assert "\N{EM DASH}" in rows[1]
+    assert "!" in rows[1]
+    assert "[+" in rows[1]
+    assert table.presentation_state is PresentationState.NORMAL
+    assert table.inspect()["accessibility"]["rows"][0]["cells"][2]["error"]
+
+
+def test_malformed_rows_use_sequence_surrogates_without_collisions() -> None:
+    source = TableModel(
+        "malformed",
+        "id",
+        (ColumnMeta("id"), ColumnMeta("name", "string")),
+    )
+    assert source.apply_merge(
+        [{"name": "first"}, ["not", "an", "object"], {"id": "ok"}],
+        MergePolicy.REPLACE,
+    ).ok
+    table = Table(WidgetConfig("malformed"), source)
+    assert table.cursor_key == {"$seq": 0}
+    assert table.toggle_selection()
+    table.move_cursor(0, 1)
+    assert table.cursor_key == {"$seq": 1}
+    assert table.row_selection == ({"$seq": 0},)
+
+
+@pytest.mark.parametrize("stable_key", (0, False, ""))
+def test_falsey_cursor_identity_survives_filtering(stable_key: object) -> None:
+    source = TableModel(
+        "falsey",
+        "id",
+        (ColumnMeta("id"), ColumnMeta("name", "string")),
+    )
+    assert source.apply_merge(
+        [
+            {"id": stable_key, "name": "target"},
+            {"id": "other", "name": "visible"},
+        ],
+        MergePolicy.REPLACE,
+    ).ok
+    table = Table(WidgetConfig("falsey"), source)
+    assert table.cursor_key == stable_key
+    table.set_filter("visible")
+    assert table.cursor_key == "other"
+    assert table.cursor_identity == stable_key
+    table.set_filter("")
+    assert table.cursor_key == stable_key
+    assert type(table.cursor_key) is type(stable_key)
+
+
+def test_resize_autowidth_export_and_handlers_detach_cleanly() -> None:
+    source = table_model()
+    runtime = harness()
+    table = runtime.mount(Table(WidgetConfig("table"), source))
+    assert table.resize_column("name", 4)
+    assert table.resolved_widths["name"] == 4
+    assert table.request_autowidth("name")
+    assert table.resolved_widths["name"] >= 6
+    table.set_filter("a")
+
+    context = CommandContext(target=table)
+    sorting = runtime.commands.invoke(
+        "table.sort", {"column": "name", "direction": "desc"}, context
+    )
+    assert sorting.status is CommandStatus.PENDING
+    assert runtime.commands.pending_count == 1
+    runtime.queue.drain()
+    assert runtime.commands.pending_count == 0
+    result = runtime.commands.invoke("model.export", {}, context)
+    assert result.status is CommandStatus.COMPLETED
+    assert [record["name"] for record in result.value["records"]] == [
+        "date",
+        "banana",
+        "apple",
+    ]
+
+    detached = runtime.tree.unmount("table")
+    runtime.queue.drain()
+    assert detached is table
+    assert not runtime.commands.is_enabled("table.cursor_move", context)
+
+
+def test_accessibility_uses_logical_positions_and_sort_metadata() -> None:
+    source = table_model()
+    runtime = harness()
+    table = runtime.mount(Table(WidgetConfig("table"), source), 16, 3)
+    assert table.set_sort((TableSortDescriptor("name"),))
+    runtime.queue.drain()
+    table.move_cursor_edge(True, True)
+    inspected = table.inspect()
+    accessibility = inspected["accessibility"]
+    assert accessibility["role"] == "grid"
+    assert accessibility["row_count"] == 4
+    assert len(accessibility["rows"]) == 2
+    assert accessibility["rows"][0]["position_in_set"] == 3
+    assert accessibility["rows"][1]["position_in_set"] == 4
+    assert accessibility["headers"][1]["sort"] == "ascending"
+
+
+def test_empty_loading_and_all_hidden_column_states_remain_distinct() -> None:
+    source = TableModel("empty", "id", (ColumnMeta("id", "string", "fixed(8)"),))
+    table = Table(WidgetConfig("empty"), source)
+    assert table.presentation_state is PresentationState.EMPTY
+    assert paint(table, 10, 1)[0][0] == "(empty)   "
+    table.set_presentation_state(PresentationState.LOADING)
+    assert paint(table, 10, 1)[0][0] == "loading\N{HORIZONTAL ELLIPSIS}  "
+    table.set_columns([replace(table.columns[0], hidden=True, width=Length.cells(8))])
+    hidden_state: object = table.presentation_state
+    assert hidden_state is PresentationState.ERROR

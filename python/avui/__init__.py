@@ -24,7 +24,9 @@ grapheme-safe multiline editing, visual-row navigation, cursor/selection,
 clipboard, search/highlight, and bounded-buffer integration. Native ListView
 is complete over the native observable scalar/object/keyed-list/selection
 model foundation, stable-key virtualization primitives, and registered item-
-renderer service. Native Table and its bounded table-model substrate follow.
+renderer service. Native Table is complete over the bounded record-buffer and
+typed TableModel substrate, including sampled widths, keyed two-dimensional
+interaction, bounded filter/sort paths, and viewport-only rendering.
 """
 
 __version__ = "0.0.0"

@@ -222,6 +222,14 @@ monotonic sequence identity and accounting, immutable read views, typed
 `ColumnMeta`, and the observable bounded `TableModel` with stable atomic merge
 semantics. Native Table now has its real data substrate rather than a widget-
 local row store (AVUI-DAT-024…026/030/031; **M4 ACTIVE**).
+M4k-21 completes the native Python Table with typed columns, sampled/sticky
+width resolution, pinned horizontal layout, stable asynchronous multi-sort,
+bounded global/per-column filtering, sequence-backed malformed-row identity,
+two-dimensional row/cell interaction, viewport-only rendering, localized
+formatting failure, commands, accessibility, inspection, export, and lifecycle
+cleanup. The baseline registry now contains all twelve native widget/container
+types. C++ Table now also preserves logical cursor identity while filtering
+(AVUI-WID-018…021/028…031; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5862,6 +5870,58 @@ M3e-6 implementation decisions:
   pinned horizontal layout, localized cell failure, accessibility, export,
   and deterministic teardown.
 
+### M4k-21 — AVUI/Python native Table (COMPLETE, 1127 CTest / 559 Python tests green; M4 ACTIVE)
+
+- Added native `Table` as a real `DataWidget` over injected or safely owned
+  `TableModel` state. Immutable widget-facing column, sort, cell-key, and
+  restricted conditional-style records validate the closed column/type/width/
+  renderer surface; the existing closed `table` schema and focus metadata now
+  back the twelfth native baseline registry factory.
+- Row identity is exact and total. Declared finite scalar keys distinguish
+  booleans from numbers and preserve falsey values; retained malformed rows use
+  their monotonic buffer sequence internally and expose the specified
+  `{ "$seq": n }` surrogate. Cursor, scroll, row selection, and bounded cell
+  selection survive model replacement, retention, sorting, and temporary
+  filtering without collision or dangling identity.
+- Global and per-column filters combine with AND semantics. Substring matching
+  is deterministic ASCII-insensitive; regular expressions support per-pattern
+  `!` negation, compile diagnostics, a 256-row uniform hostile-pattern probe,
+  and the fixed per-row budget. Registered row/cell renderers remain the only
+  callback seam, and missing/invalid renderer configuration stays an inline
+  presentation error rather than executing declarative code.
+- Stable multi-key sorting implements explicit direction and null policy and
+  runs through the provider lane with generation cancellation, coalescing,
+  sorting-state projection, and correlated command completion. Filtered/sorted
+  export remains pure data and performs no file I/O.
+- Column layout implements fixed/percent/auto/fr/fill/minmax tracks, a visible-
+  first uniform sample capped at 1,000 by default, sticky sampled widths,
+  debounced visible-overflow recomputation, manual resize/autowidth, deterministic
+  widest-first shrink to minima, horizontal scrolling, and frozen pinned
+  columns. Painting formats only visible rows and columns, clips every cell,
+  applies header/sort/zebra/cursor/selection/conditional/error parts, surfaces
+  surplus fields on request, and localizes bad types or renderer failures to
+  the affected cell.
+- Keyboard, pointer, wheel, header-sort, separator-drag, selection, activation,
+  resize, filter, sort, autowidth, and export paths converge through the shared
+  command/router services. Logical grid accessibility, persistence declarations,
+  defensive inspection, presentation states, model observation, pending-sort
+  cancellation, timers, and handler teardown are covered explicitly.
+- Closing the slice also corrected native C++ parity: `Table` retains a hidden
+  logical cursor through filtering, exposes logical versus visible cursor keys
+  separately, clears the hidden anchor only on explicit navigation or true
+  model removal, and covers falsey key `0` with a regression test.
+- Eighteen focused Python cases cover exact painting, registration/defaults,
+  injection, filters/bindings/regex faults, async multi-sort, two-dimensional
+  input, sampled autowidth, shrink/pinning, 100,000-row O(visible) renderer
+  invocation, malformed/falsey identity, cell-local failures, export/teardown,
+  accessibility, and presentation states. Final verification is warning-clean:
+  all 1127 CTest registrations and 559 Python tests pass; repository Ruff,
+  strict mypy, schema drift, terminal-boundary/placeholder scans, and diff
+  checks are clean.
+- Next: add one full-catalog native Python headless-pipeline golden covering all
+  twelve factories, then audit overlay composition/cursor/title/hit-test parity
+  before selecting the next ungated Python runtime slice.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5963,9 +6023,9 @@ M3e-6 implementation decisions:
   virtualization and selection, and the shared item-renderer service; M4k-19
   adds the complete keyed, virtualized ListView with bounded filtering/sorting,
   interaction, accessibility, export, and eleventh registration; M4k-20 adds
-  bounded record retention/accounting and the typed observable TableModel. The
-  next Python slice is Table over this complete substrate; direct VT/Windows
-  remains staged.
+  bounded record retention/accounting and the typed observable TableModel;
+  M4k-21 completes native Table and the twelve-type baseline registry. Full-
+  catalog pipeline integration is next; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6036,9 +6096,10 @@ M3e-6 implementation decisions:
   cursor/selection, clipboard, and search. The observable scalar/object/keyed-
   list/selection foundation, atomic stable-key merges, deterministic
   virtualization/selection primitives, and item-renderer service are complete.
-  Native ListView is complete with bounded filter/sort, keyed interaction,
-  O(visible) paint, accessibility, export, and lifecycle cleanup. Continue with
-  Table atop the now-complete bounded record buffer and TableModel. Keep direct
+  Native ListView and Table are complete with bounded filter/sort, keyed
+  interaction, O(visible) paint, accessibility, export, and lifecycle cleanup;
+  the bounded record buffer and TableModel substrate are complete too. Continue
+  with full-catalog pipeline and overlay parity auditing. Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
   not invent missing-file persistence/control formats.

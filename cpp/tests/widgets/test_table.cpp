@@ -404,5 +404,28 @@ TEST(Table, EmptyAndLoadingPresentationStatesRemainDistinct) {
     EXPECT_EQ(paint_rows(table, 10, 1)[0], "loading\xE2\x80\xA6  ");
 }
 
+TEST(Table, CursorIdentitySurvivesFilteringIncludingFalseyKey) {
+    data::TableModel model(
+        "identity", "id",
+        {{"id", "int", "fixed(3)", true, true},
+         {"name", "string", "fixed(8)", true, true}});
+    replace(model, {{{"id", 0}, {"name", "target"}},
+                    {{"id", 1}, {"name", "visible"}}});
+    Table table(config("identity"), model);
+
+    ASSERT_TRUE(table.cursor_key().has_value());
+    EXPECT_EQ(*table.cursor_key(), 0);
+    table.set_filter("visible");
+    ASSERT_TRUE(table.cursor_key().has_value());
+    EXPECT_EQ(*table.cursor_key(), 1);
+    ASSERT_TRUE(table.cursor_identity().has_value());
+    EXPECT_EQ(*table.cursor_identity(), 0);
+
+    table.set_filter("");
+    ASSERT_TRUE(table.cursor_key().has_value());
+    EXPECT_EQ(*table.cursor_key(), 0);
+    EXPECT_EQ(table.cursor_identity(), table.cursor_key());
+}
+
 } // namespace
 } // namespace avui::widgets::test

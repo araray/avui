@@ -543,6 +543,10 @@ bool Table::contains_row_key(const nlohmann::json& key) const {
     return false;
 }
 
+std::optional<nlohmann::json> Table::cursor_identity() const {
+    return hidden_cursor_key_.has_value() ? hidden_cursor_key_ : cursor_.key();
+}
+
 std::string Table::default_cell_text(const nlohmann::json& value,
                                      const TableColumnSpec& column,
                                      bool& error) const {
@@ -1172,11 +1176,28 @@ void Table::reconcile_identity() {
             ++it;
         }
     }
+    std::optional<nlohmann::json> desired_cursor = cursor_identity();
+    if (desired_cursor.has_value() &&
+        !contains_row_key(*desired_cursor)) {
+        desired_cursor.reset();
+        hidden_cursor_key_.reset();
+    }
+    const std::optional<RowIndex> desired_row =
+        desired_cursor.has_value() ? find_visible_key(*desired_cursor)
+                                   : std::nullopt;
     const auto key_at_row = [this](RowIndex row) { return key_at(row); };
     const auto find_key = [this](const nlohmann::json& key) {
         return find_visible_key(key);
     };
-    cursor_.reanchor(indices_.size(), key_at_row, find_key);
+    if (desired_row.has_value()) {
+        cursor_.scroll_to(*desired_row, indices_.size(), key_at_row);
+        hidden_cursor_key_.reset();
+    } else {
+        if (desired_cursor.has_value()) {
+            hidden_cursor_key_ = *desired_cursor;
+        }
+        cursor_.reanchor(indices_.size(), key_at_row, find_key);
+    }
     scroll_.reanchor(indices_.size(), key_at_row, find_key);
     if (!indices_.empty() && !cursor_.key().has_value()) {
         cursor_.scroll_to(0, indices_.size(), key_at_row);
@@ -1271,6 +1292,7 @@ bool Table::move_cursor(std::int64_t dx, std::int64_t dy) {
     const std::string old_column = cursor_column_;
     cursor_.scroll_by(dy, indices_.size(),
                       [this](RowIndex row) { return key_at(row); });
+    hidden_cursor_key_.reset();
     const std::size_t current = find_visible_column(cursor_column_).value_or(0);
     const std::int64_t next =
         std::clamp<std::int64_t>(static_cast<std::int64_t>(current) + dx, 0,
@@ -1308,6 +1330,7 @@ bool Table::move_cursor_edge(bool row_axis, bool end) {
     } else {
         cursor_column_ = columns_[end ? visible.back() : visible.front()].key;
     }
+    hidden_cursor_key_.reset();
     keep_cursor_visible();
     note_visible_overflow();
     mark_invalidated(InvalidationClass::Paint);
@@ -1436,6 +1459,7 @@ bool Table::click_cell(RowIndex row, std::string_view column) {
     }
     cursor_.scroll_to(row, indices_.size(),
                       [this](RowIndex at) { return key_at(at); });
+    hidden_cursor_key_.reset();
     cursor_column_ = std::string(column);
     keep_cursor_visible();
     if (selection_mode_value_ != TableSelectionMode::None) {
@@ -2058,6 +2082,7 @@ void Table::on_enter_presentation_state(PresentationState state) {
     scroll_.scroll_to(0, 0, {});
     set_interaction("cursor", "none");
     if (model_.row_count() == 0) {
+        hidden_cursor_key_.reset();
         row_selection_.clear();
         cell_selection_.clear();
         set_interaction("selected", "none");
@@ -2567,6 +2592,7 @@ nlohmann::json Table::inspect() const {
              : nlohmann::json(std::to_string(indices_.size()) + " of " +
                               std::to_string(model_.row_count()) + " rows")},
     };
+    const std::optional<nlohmann::json> logical_cursor = cursor_identity();
     out["table"] = {
         {"model", model_.id()},
         {"row_key", model_.declared_key()},
@@ -2590,6 +2616,8 @@ nlohmann::json Table::inspect() const {
         {"row_renderer", row_renderer_.get()},
         {"extra_cells", extra_cells_.get()},
         {"cursor_key",
+         logical_cursor.has_value() ? *logical_cursor : nlohmann::json(nullptr)},
+        {"cursor_visible_key",
          cursor_.key().has_value() ? *cursor_.key() : nlohmann::json(nullptr)},
         {"cursor_row", cursor_.row()},
         {"cursor_column", cursor_column_},

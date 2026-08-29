@@ -157,6 +157,7 @@ class Table final : public DataWidget {
     const std::optional<nlohmann::json>& cursor_key() const {
         return cursor_.key();
     }
+    std::optional<nlohmann::json> cursor_identity() const;
     RowIndex cursor_row() const { return cursor_.row(); }
     const std::string& cursor_column() const { return cursor_column_; }
     RowIndex scroll_row() const { return scroll_.row(); }
@@ -283,6 +284,7 @@ class Table final : public DataWidget {
     std::vector<TableConditionalStyle> conditional_styles_;
 
     KeyedCursor cursor_;
+    std::optional<nlohmann::json> hidden_cursor_key_;
     KeyedScrollAnchor scroll_;
     SelectionSet row_selection_;
     std::set<TableCellKey> cell_selection_;
