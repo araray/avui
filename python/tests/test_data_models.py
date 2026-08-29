@@ -1,0 +1,257 @@
+"""Native observable models and stable-key collection contracts."""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from avui.data import (
+    KeyedListModel,
+    MergePolicy,
+    ModelError,
+    ModelRegistry,
+    ObjectModel,
+    ScalarModel,
+    SelectionModel,
+    json_type_matches,
+    json_type_name,
+)
+from avui.runtime import Application, Lane
+
+
+def test_json_types_are_exact_and_keep_bool_distinct_from_number() -> None:
+    assert json_type_matches("value", "string")
+    assert json_type_matches(3, "int")
+    assert json_type_matches(3, "float")
+    assert json_type_matches(3.5, "number")
+    assert json_type_matches(True, "bool")
+    assert not json_type_matches(True, "int")
+    assert not json_type_matches(math.nan, "number")
+    assert not json_type_matches((1, 2), "array")
+    assert json_type_name(None) == "null"
+    assert json_type_name(1.5) == "float"
+    assert json_type_name(object()) == "non-json"
+
+
+def test_scalar_model_validates_paths_and_isolates_mutable_values() -> None:
+    model = ScalarModel("settings", "object", {"net": {"host": "edge"}})
+    notifications: list[int] = []
+    model.subscribe(lambda changed: notifications.append(changed.version))
+
+    assert model.value_at("net.host") == "edge"
+    assert model.value_at("net.missing") is None
+    assert model.set_value_at("net.host", "core")
+    assert model.value_at("net.host") == "core"
+    assert notifications == [1]
+    assert not model.set_value_at("net.host", "core")
+    assert notifications == [1]
+
+    projected = model.value
+    assert isinstance(projected, dict)
+    projected["net"] = "mutated"
+    assert model.value_at("net.host") == "core"
+
+    with pytest.raises(ModelError, match="cannot set path"):
+        model.set_value_at("net.missing[3]", True)
+    with pytest.raises(ModelError, match="type mismatch"):
+        model.set("wrong")
+    with pytest.raises(ModelError, match="trailing separator"):
+        model.value_at("net.")
+
+
+def test_scalar_validator_rejects_without_mutation() -> None:
+    model = ScalarModel(
+        "percent",
+        "float",
+        0.0,
+        lambda value: (
+            "out of range"
+            if isinstance(value, (int, float)) and not 0 <= value <= 100
+            else None
+        ),
+    )
+    with pytest.raises(ModelError, match="out of range"):
+        model.set(150)
+    assert model.value == 0.0
+    assert model.version == 0
+    assert model.set(50)
+
+
+def test_object_model_fields_paths_and_exact_json() -> None:
+    model = ObjectModel("form", {"name": "a", "items": [{"v": 1}]})
+    assert model.field_names == ("items", "name")
+    assert model.set_field("name", "b")
+    assert not model.set_field("name", "b")
+    assert model.set_value_at("items[0].v", 2)
+    assert model.value_at("items[0].v") == 2
+    assert model.remove_field("name")
+    assert not model.remove_field("name")
+    assert model.set_field("identity", True)
+    version = model.version
+    assert model.set_field("identity", 1)
+    assert model.version == version + 1  # JSON bool and number are distinct.
+    assert not model.set_field("identity", 1.0)  # Equal JSON numbers unify.
+    with pytest.raises(ModelError, match="exact finite JSON"):
+        model.set_field("bad", float("inf"))
+    with pytest.raises(ModelError, match="must be an object"):
+        ObjectModel("bad", [])
+
+
+def test_keyed_list_upsert_preserves_order_identity_and_value_isolation() -> None:
+    model = KeyedListModel("rows", "id")
+    assert model.upsert({"id": 1, "value": "first"})
+    assert model.upsert({"id": 2, "value": "second"})
+    assert model.upsert({"id": 1.0, "value": "replaced"})
+    assert model.keys == (1.0, 2)
+    assert model.at(0)["value"] == "replaced"
+    assert model.find(1) == 0
+
+    # JSON boolean identity is distinct from JSON numeric identity.
+    assert model.upsert({"id": True, "value": "boolean"})
+    assert model.find(True) == 2
+    assert model.find(1) == 0
+
+    copy = model.get(2)
+    assert copy is not None
+    copy["value"] = "outside"
+    assert model.get(2) == {"id": 2, "value": "second"}
+
+    assert not model.upsert({"value": "missing"})
+    assert not model.upsert({"id": None})
+    assert not model.upsert({"id": []})
+    assert model.malformed_count == 3
+    assert model.remove(2)
+    assert not model.remove(2)
+
+
+def test_keyed_list_replacement_enforces_unique_keys_atomically() -> None:
+    model = KeyedListModel("rows", "id")
+    versions: list[int] = []
+    model.subscribe(lambda changed: versions.append(changed.version))
+    model.replace_all(
+        [
+            {"id": "a", "value": 1},
+            {"id": "b", "value": 2},
+            {"id": "a", "value": 3},
+            {"missing": True},
+        ]
+    )
+    assert model.records == (
+        {"id": "a", "value": 3},
+        {"id": "b", "value": 2},
+    )
+    assert model.key_collisions == 1
+    assert model.malformed_count == 1
+    assert versions == [1]
+
+    def descending_id(first: dict[str, object], second: dict[str, object]) -> bool:
+        first_id = first["id"]
+        second_id = second["id"]
+        assert isinstance(first_id, str)
+        assert isinstance(second_id, str)
+        return first_id > second_id
+
+    model.sort_by(descending_id)  # type: ignore[arg-type]
+    assert model.keys == ("b", "a")
+    assert model.find("a") == 1
+
+
+def test_keyed_list_merge_algebra_is_atomic_and_last_record_wins() -> None:
+    model = KeyedListModel("rows", "key")
+    seen: list[tuple[int, tuple[object, ...]]] = []
+    model.subscribe(lambda changed: seen.append((changed.version, model.keys)))
+
+    outcome = model.apply_merge(
+        [
+            {"key": "a", "value": 1},
+            {"key": "b", "value": 2},
+            {"key": "a", "value": 3},
+            {"bad": True},
+        ],
+        MergePolicy.UPSERT,
+    )
+    assert outcome.ok
+    assert (outcome.applied, outcome.malformed, outcome.key_collisions) == (2, 1, 1)
+    assert model.records == (
+        {"key": "a", "value": 3},
+        {"key": "b", "value": 2},
+    )
+    assert seen == [(1, ("a", "b"))]
+
+    outcome = model.apply_merge(
+        [{"key": "a", "value": 9}, {"key": "c", "value": 4}],
+        MergePolicy.UPSERT,
+    )
+    assert outcome.applied == 2
+    assert model.keys == ("a", "b", "c")
+    assert model.at(0)["value"] == 9
+
+    replaced = model.apply_merge([{"key": "z"}], MergePolicy.REPLACE)
+    assert replaced.ok and list(model.keys) == ["z"]
+    before = model.version
+    assert not model.apply_merge({"key": "x"}, MergePolicy.UPSERT).ok
+    assert not model.apply_merge([], MergePolicy.APPEND).ok
+    assert model.version == before
+
+
+def test_selection_model_prunes_removed_keys_and_retains_survivors() -> None:
+    host = KeyedListModel("rows", "id")
+    host.replace_all([{"id": 1}, {"id": 2}, {"id": 3}])
+    selection = SelectionModel("selection", host)
+    assert selection.set_cursor(2)
+    assert not selection.set_cursor(99)
+    assert selection.select(1)
+    assert selection.select(2)
+    assert selection.toggle(3)
+    assert selection.toggle(3)
+    assert selection.selected == (1, 2)
+
+    assert host.remove(2)
+    assert selection.cursor is None
+    assert list(selection.selected) == [1]
+    host.replace_all([{"id": 1, "value": "survives"}, {"id": 7}])
+    assert list(selection.selected) == [1]
+
+    selection.close()
+    assert host.remove(1)
+    # Explicit teardown detaches the host observer.
+    assert list(selection.selected) == [1]
+
+
+def test_selection_bound_is_enforced_without_dangling_keys() -> None:
+    host = KeyedListModel("large", "id")
+    host.replace_all([{"id": index} for index in range(4097)])
+    selection = SelectionModel("selection", host)
+    for index in range(selection.MAX_SELECTIONS):
+        assert selection.select(index)
+    assert not selection.select(selection.MAX_SELECTIONS)
+    assert len(selection.selected) == selection.MAX_SELECTIONS
+    selection.close()
+
+
+def test_registry_assigns_canonical_addresses_and_coalesces_notifications() -> None:
+    application = Application("my app")
+    registry = ModelRegistry(application)
+    scalar = ScalarModel("cpu/load", "float", 0.0)
+    assert registry.add(scalar) is scalar
+    registry.add(ObjectModel("config"))
+    assert scalar.address == "avui://app/my%20app/model/cpu%2Fload"
+    assert registry.model_ids == ("config", "cpu/load")
+    assert registry.lookup("cpu/load") is scalar
+
+    seen: list[int] = []
+    scalar.subscribe(lambda changed: seen.append(changed.version))
+    assert scalar.set(1.0)
+    assert scalar.set(2.0)
+    assert seen == []
+    assert application.queue.depth(Lane.PROVIDER) == 1
+    application.queue.drain(16)
+    assert seen == [2]
+
+    with pytest.raises(ModelError, match="duplicate"):
+        registry.add(ScalarModel("cpu/load", "float", 0.0))
+    with pytest.raises(ModelError, match="address segment"):
+        registry.add(ScalarModel("..", "float", 0.0))
+    with pytest.raises(ModelError, match="already registered"):
+        ModelRegistry("other").add(scalar)

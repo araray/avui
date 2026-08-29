@@ -30,6 +30,7 @@ from avui.tags import Provenance, TagIndex
 from .property import InvalidationClass, JsonValue
 from .services import (
     ClipboardService,
+    ItemRendererRegistry,
     ModalConfirmationService,
     TextValidatorRegistry,
 )
@@ -73,6 +74,7 @@ class WidgetTreeConfig:
     command_warning_ms: int = 5000
     text_validator_registry: TextValidatorRegistry | None = None
     clipboard_service: ClipboardService | None = None
+    item_renderer_registry: ItemRendererRegistry | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
@@ -118,6 +120,12 @@ class WidgetTreeConfig:
         ):
             raise TypeError(
                 "widget tree clipboard service must implement read/write"
+            )
+        if self.item_renderer_registry is not None and not isinstance(
+            self.item_renderer_registry, ItemRendererRegistry
+        ):
+            raise TypeError(
+                "widget tree item renderers must be an ItemRendererRegistry or None"
             )
         if (
             self.router is not None
@@ -267,6 +275,10 @@ class WidgetTree:
     @property
     def clipboard_service(self) -> ClipboardService | None:
         return self._config.clipboard_service
+
+    @property
+    def item_renderer_registry(self) -> ItemRendererRegistry | None:
+        return self._config.item_renderer_registry
 
     @property
     def address_prefix(self) -> str:

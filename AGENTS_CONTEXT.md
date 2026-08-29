@@ -197,6 +197,20 @@ accounting, incremental UTF-8 and terminal-escape filtering, grapheme-domain
 multiline replacement, and revision-keyed none/character/word wrap caching now
 match the C++ foundation without a quadratic large-line append path
 (AVUI-WID-015, AVUI-TXT-005/006; **M4 ACTIVE**).
+M4k-16 completes native Python TextView with stable virtual scrolling/follow,
+bounded search/highlights, logical selection/copy, safe SGR opt-in painting,
+commands, accessibility, export, and lifecycle cleanup (AVUI-WID-015;
+**M4 ACTIVE**).
+M4k-17 completes native Python TextArea with grapheme-safe multiline mutation,
+visual navigation, focused cursor ownership, selection/cut/paste, bounded
+search/highlights, commands, accessibility, and buffer-retention reconciliation
+(AVUI-WID-015; **M4 ACTIVE**).
+M4k-18 adds the native observable/addressable scalar, object, keyed-list, and
+host-pruned selection model foundation, atomic stable-key merge algebra,
+deterministic 32-bit virtualization/anchor/selection primitives, and the shared
+registered item-renderer WidgetTree service. It also closes the corresponding
+C++ direct-replacement duplicate-key invariant (AVUI-DAT-024/030/031,
+AVUI-WID-028…031; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5696,9 +5710,62 @@ M3e-6 implementation decisions:
   Repository-wide Ruff, strict mypy over all 98 Python package files,
   generated-schema drift, the Python terminal-API boundary scan, and
   `git diff --check` are clean.
-- Next: port native Python `ListView` over the already-complete keyed list
-  model, stable-key virtualization, selection, style, focus, command, router,
-  and DataWidget presentation seams; follow with Table.
+- Next: establish the native Python keyed-list, stable-key virtualization,
+  selection, and registered item-renderer prerequisites, then port `ListView`;
+  follow with Table.
+
+### M4k-18 — AVUI/Python collection model and virtualization substrate (COMPLETE, 1124 CTest / 509 Python tests green; M4 ACTIVE)
+
+- Added the first coherent native Python Table 7.18 model foundation rather
+  than hiding widget-local state inside ListView: exact model kinds and merge
+  policies, immutable merge outcomes, observable/addressable `Model` and
+  atomic `RecordModel` contracts, `KeySource`, typed scalar and object models,
+  ordered `KeyedListModel`, host-backed `SelectionModel`, and the application-
+  owned `ModelRegistry`. Tree/table/validation/stream model implementations
+  remain later explicit model slices; no placeholder implementations were
+  introduced for them.
+- Model values are defensively copied exact finite JSON. Type diagnostics keep
+  booleans distinct from numbers; stable-key identity likewise treats JSON
+  `true` separately from numeric `1` while unifying equal integral/float JSON
+  numbers. Path reads/writes are bounded and arrays never grow implicitly.
+- Standalone model observers deliver synchronously. Registry-owned models gain
+  canonical percent-encoded `avui://app/{app}/model/{id}` addresses and post
+  one latest-value-coalesced notification on the provider/data runtime lane;
+  observers re-read the final version after an atomic mutation.
+- Keyed-list upsert replaces in place and new keys append. Replace and upsert
+  batches skip/count malformed records, collapse duplicates deterministically
+  to the last arrival at the first arrival's position, count collisions, and
+  notify exactly once. Append is rejected for unique keyed lists. All public
+  projections are isolated so callers cannot corrupt the key index.
+- Selection cursor and insertion-ordered selected keys must exist in the host,
+  are bounded to 4096 entries, preserve surviving keys across replacement and
+  sorting, prune removed keys on host notification, and detach explicitly.
+- Added pure 32-bit-domain `VisibleRange` computation and bounded render-window
+  iteration, stable-key scroll/cursor anchors that survive insertion/sort and
+  re-anchor nearest on eviction, plus deterministic bounded logical
+  `SelectionSet`. Geometry, callback results, keys, and out-of-domain inputs
+  fail closed rather than wrapping Python integers.
+- Added the registered-name `ItemRendererRegistry` using the shared command-ID
+  grammar, deterministic enumeration, explicit overwrite, and `WidgetTree`
+  injection. ListView and Table can now share one trusted callback boundary.
+- Corrected the existing C++ `KeyedListModel::replace_all` path: it previously
+  admitted duplicate declared keys despite Table 7.18. Direct replacement now
+  uses the same first-position/last-value collision rule and counter as atomic
+  replace merge, with a regression assertion in the native model suite.
+- Seventeen new Python tests cover exact JSON/type/key domains, scalar/object
+  mutation, defensive isolation, keyed ordering/merge algebra/counters,
+  selection retention/pruning/bounds/teardown, registry addresses and queue
+  coalescing, visible windows, anchors, selection sets, renderer registration,
+  and WidgetTree service validation.
+- Final verification is warning-clean: native build, all 1124 CTest
+  registrations, and 509/509 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict mypy over all 100 Python package files,
+  generated-schema drift, the Python terminal-API boundary scan, and
+  `git diff --check` are clean.
+- Next: implement native Python `ListView` over this now-real collection
+  substrate, including filtering/sorting, O(visible) painting, stable identity,
+  selection/activation/typeahead, commands/input, accessibility, inspection,
+  export, lifecycle cleanup, and the eleventh baseline registration.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -5796,8 +5863,10 @@ M3e-6 implementation decisions:
   follow, bounded search, highlights, selection/copy, SGR opt-in painting, and
   ninth baseline registration; M4k-17 adds the complete multiline TextArea
   editor with grapheme mutation, visual navigation, cursor/selection,
-  clipboard, search/highlights, and tenth registration. The next Python slice
-  is ListView over the keyed model substrate, followed by Table; direct
+  clipboard, search/highlights, and tenth registration; M4k-18 adds the
+  observable scalar/object/keyed-list/selection foundation, stable-key
+  virtualization and selection, and the shared item-renderer service. The next
+  Python slice is ListView over this verified substrate, followed by Table; direct
   VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -5866,8 +5935,11 @@ M3e-6 implementation decisions:
   cache substrate are complete, as is native TextView with stable follow/
   scrolling, bounded search, highlights, selection/copy, and safe SGR opt-in,
   plus native TextArea with grapheme-safe multiline editing, visual navigation,
-  cursor/selection, clipboard, and search. Continue dependency-first with
-  ListView, then Table. Keep direct VT/Windows staged behind AVUI-BCK-014 and do
+  cursor/selection, clipboard, and search. The observable scalar/object/keyed-
+  list/selection foundation, atomic stable-key merges, deterministic
+  virtualization/selection primitives, and item-renderer service are complete.
+  Continue with ListView, then Table. Keep direct VT/Windows staged behind
+  AVUI-BCK-014 and do
   not invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal

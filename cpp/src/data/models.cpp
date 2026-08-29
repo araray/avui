@@ -483,7 +483,20 @@ void KeyedListModel::replace_all(const std::vector<nlohmann::json>& records) {
             ++malformed_;
             continue;
         }
-        next.push_back(r);
+        // A keyed list is unique by declaration (Table 7.18). Preserve the
+        // first appearance's position while making the final arrival win,
+        // exactly like an atomic replace merge (Table 7.13).
+        const nlohmann::json& key = r[key_field_];
+        const auto duplicate = std::find_if(
+            next.begin(), next.end(), [this, &key](const nlohmann::json& kept) {
+                return kept[key_field_] == key;
+            });
+        if (duplicate != next.end()) {
+            *duplicate = r;
+            ++key_collisions_;
+        } else {
+            next.push_back(r);
+        }
     }
     records_ = std::move(next);
     notify_change();

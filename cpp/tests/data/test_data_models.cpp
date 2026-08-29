@@ -149,9 +149,16 @@ TEST(KeyedListModel, UpsertRemoveOrderingAndStableKeys) {
     EXPECT_EQ(m.at(0)["pid"], 3);
     EXPECT_EQ(m.at(1)["pid"], 2);
     // replace_all is atomic and counts malformed entries.
-    m.replace_all({{{"pid", 9}}, {{"bad", true}}});
-    ASSERT_EQ(m.size(), 1u);
+    m.replace_all({{{"pid", 9}, {"cpu", 1}},
+                   {{"pid", 8}},
+                   {{"pid", 9}, {"cpu", 2}},
+                   {{"bad", true}}});
+    ASSERT_EQ(m.size(), 2u);
+    EXPECT_EQ(m.at(0)["pid"], 9); // first position, last value
+    EXPECT_EQ(m.at(0)["cpu"], 2);
+    EXPECT_EQ(m.at(1)["pid"], 8);
     EXPECT_EQ(m.malformed_count(), 3u);
+    EXPECT_EQ(m.key_collisions(), 1u);
 }
 
 TEST(KeyedListModel, MergeAlgebra) {

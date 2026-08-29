@@ -12,6 +12,39 @@ from avui.commands import valid_command_id
 
 
 TextValidator = Callable[[str], str | None]
+ItemRenderer = Callable[[dict[str, Any]], str]
+
+
+class ItemRendererRegistry:
+    """Closed registered-name callbacks for list and table item text."""
+
+    def __init__(self) -> None:
+        self._renderers: dict[str, ItemRenderer] = {}
+
+    def add(
+        self,
+        name: str,
+        renderer: ItemRenderer,
+        *,
+        overwrite: bool = False,
+    ) -> bool:
+        if type(overwrite) is not bool:
+            raise TypeError("renderer overwrite flag must be a boolean")
+        if not valid_command_id(name) or not callable(renderer):
+            return False
+        if name in self._renderers and not overwrite:
+            return False
+        self._renderers[name] = renderer
+        return True
+
+    def lookup(self, name: str) -> ItemRenderer | None:
+        if not isinstance(name, str):
+            raise TypeError("renderer name must be a string")
+        return self._renderers.get(name)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(sorted(self._renderers))
 
 
 class TextValidatorRegistry:

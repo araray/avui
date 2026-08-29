@@ -1,5 +1,27 @@
 """Native Python data-plane services."""
 
+from .models import (
+    JsonObject,
+    JsonScalar,
+    JsonValue,
+    KeyedListModel,
+    KeySource,
+    MergeOutcome,
+    MergePolicy,
+    Model,
+    ModelError,
+    ModelKind,
+    ModelObserver,
+    ModelRegistry,
+    ObjectModel,
+    RecordModel,
+    ScalarModel,
+    SelectionModel,
+    StableKey,
+    json_type_matches,
+    json_type_name,
+)
+
 from .transforms import (
     MAX_TRANSFORM_NAME,
     MAX_TRANSFORM_PATH,
@@ -12,12 +34,31 @@ from .transforms import (
 )
 
 __all__ = [
+    "JsonObject",
+    "JsonScalar",
+    "JsonValue",
+    "KeySource",
+    "KeyedListModel",
     "MAX_TRANSFORM_NAME",
     "MAX_TRANSFORM_PATH",
     "MAX_TRANSFORM_PATH_SEGMENTS",
+    "MergeOutcome",
+    "MergePolicy",
+    "Model",
+    "ModelError",
+    "ModelKind",
+    "ModelObserver",
+    "ModelRegistry",
+    "ObjectModel",
+    "RecordModel",
+    "ScalarModel",
+    "SelectionModel",
+    "StableKey",
     "TransformError",
     "TransformFn",
     "TransformRegistry",
     "TransformResult",
     "json_display",
+    "json_type_matches",
+    "json_type_name",
 ]

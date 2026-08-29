@@ -36,6 +36,16 @@ from .text_view import (
     TextSearchMatch,
     TextView,
 )
+from .virtualization import (
+    MAX_ROW_COUNT,
+    MAX_SELECTIONS,
+    KeyedCursor,
+    KeyedScrollAnchor,
+    SelectionSet,
+    VisibleRange,
+    compute_visible_range,
+    visible_rows,
+)
 
 __all__ = [
     "BASELINE_WIDGET_NAMES",
@@ -49,6 +59,8 @@ __all__ = [
     "MAX_TEXT_HIGHLIGHT_RULES",
     "MAX_TEXT_SEARCH_BYTES",
     "MAX_TEXT_SEARCH_MATCHES",
+    "MAX_ROW_COUNT",
+    "MAX_SELECTIONS",
     "MarqueeMode",
     "Overlay",
     "ProgressBar",
@@ -75,10 +87,16 @@ __all__ = [
     "TextWrapCache",
     "TextWrapCacheStats",
     "WrappedTextRow",
+    "KeyedCursor",
+    "KeyedScrollAnchor",
+    "SelectionSet",
+    "VisibleRange",
     "baseline_widget_registrations",
     "cell_window",
+    "compute_visible_range",
     "ellipsize",
     "first_line",
     "register_baseline_widgets",
     "truncate_graphemes",
+    "visible_rows",
 ]

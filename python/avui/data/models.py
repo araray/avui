@@ -1,0 +1,977 @@
+"""Observable application models and stable keyed collections.
+
+This is the native Python realization of the model foundation from file 06,
+Table 7.18 (AVUI-DAT-024/030/031).  Models are independent of providers and
+widgets.  Registry-attached notifications travel through the provider/data
+runtime lane and coalesce by model; standalone models notify synchronously.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+import builtins
+from collections.abc import Callable, Sequence
+from copy import deepcopy
+from dataclasses import dataclass
+from enum import Enum
+from functools import cmp_to_key
+import math
+from typing import Protocol, TypeAlias, cast, runtime_checkable
+from urllib.parse import quote
+import weakref
+
+from avui.runtime import Application, Lane, Message, PostResult, RuntimeQueue
+
+
+JsonScalar: TypeAlias = None | bool | int | float | str
+JsonValue: TypeAlias = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
+JsonObject: TypeAlias = dict[str, JsonValue]
+StableKey: TypeAlias = bool | int | float | str
+ModelObserver: TypeAlias = Callable[["Model"], None]
+ScalarValidator: TypeAlias = Callable[[JsonValue], str | None]
+RecordComparator: TypeAlias = Callable[[JsonObject, JsonObject], bool]
+
+
+class ModelError(RuntimeError):
+    """A rejected model declaration, mutation, or registry operation."""
+
+
+class ModelKind(str, Enum):
+    SCALAR = "scalar"
+    OBJECT = "object"
+    KEYED_LIST = "keyed-list"
+    SELECTION = "selection"
+    TREE = "tree"
+    TABLE = "table"
+    VALIDATION = "validation"
+    STREAM = "stream"
+
+
+class MergePolicy(str, Enum):
+    REPLACE = "replace"
+    APPEND = "append"
+    UPSERT = "upsert"
+
+
+@dataclass(frozen=True, slots=True)
+class MergeOutcome:
+    applied: int = 0
+    malformed: int = 0
+    key_collisions: int = 0
+    error: str = ""
+
+    def __post_init__(self) -> None:
+        for name in ("applied", "malformed", "key_collisions"):
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"merge outcome {name} must be non-negative")
+        if not isinstance(self.error, str):
+            raise TypeError("merge outcome error must be a string")
+
+    @property
+    def ok(self) -> bool:
+        return not self.error
+
+
+def _is_exact_json(value: object) -> bool:
+    if value is None or type(value) in {bool, int, str}:
+        return True
+    if type(value) is float:
+        return math.isfinite(value)
+    if type(value) is list:
+        return all(_is_exact_json(item) for item in cast(list[object], value))
+    if type(value) is dict:
+        mapping = cast(dict[object, object], value)
+        return all(
+            isinstance(key, str) and _is_exact_json(item)
+            for key, item in mapping.items()
+        )
+    return False
+
+
+def _json(value: object, *, context: str) -> JsonValue:
+    if not _is_exact_json(value):
+        raise ModelError(f"{context} must be exact finite JSON")
+    return cast(JsonValue, deepcopy(value))
+
+
+def _json_equal(first: JsonValue, second: JsonValue) -> bool:
+    if type(first) in {int, float} and type(second) in {int, float}:
+        return cast(int | float, first) == cast(int | float, second)
+    if type(first) is not type(second):
+        return False
+    if isinstance(first, list) and isinstance(second, list):
+        return len(first) == len(second) and all(
+            _json_equal(left, right) for left, right in zip(first, second)
+        )
+    if isinstance(first, dict) and isinstance(second, dict):
+        return first.keys() == second.keys() and all(
+            _json_equal(first[key], second[key]) for key in first
+        )
+    return first == second
+
+
+def _json_object(value: object, *, context: str) -> JsonObject:
+    copied = _json(value, context=context)
+    if not isinstance(copied, dict):
+        raise ModelError(f"{context} must be an object")
+    return copied
+
+
+def _stable_key(value: object, *, context: str) -> StableKey:
+    if type(value) not in {bool, int, float, str}:
+        raise ModelError(f"{context} must be a non-null JSON scalar")
+    if type(value) is float and not math.isfinite(value):
+        raise ModelError(f"{context} must be a finite JSON number")
+    return cast(StableKey, deepcopy(value))
+
+
+def _stable_key_or_none(value: object) -> StableKey | None:
+    try:
+        return _stable_key(value, context="stable key")
+    except ModelError:
+        return None
+
+
+def _key_token(key: StableKey) -> tuple[str, bool | int | float | str]:
+    # JSON booleans are not numbers, while Python bool subclasses int.
+    if type(key) is bool:
+        return ("boolean", key)
+    if type(key) in {int, float}:
+        # JSON numeric equality intentionally makes 1 and 1.0 one key.
+        return ("number", key)
+    return ("string", key)
+
+
+def json_type_matches(value: object, type_name: str) -> bool:
+    """Return whether an exact JSON value matches a Schema 7.2 type name."""
+
+    if not isinstance(type_name, str):
+        raise TypeError("JSON type name must be a string")
+    if not _is_exact_json(value):
+        return False
+    if not type_name or type_name == "any":
+        return True
+    if type_name == "string":
+        return isinstance(value, str)
+    if type_name == "int":
+        return type(value) is int
+    if type_name in {"float", "number"}:
+        return type(value) in {int, float}
+    if type_name in {"bool", "boolean"}:
+        return type(value) is bool
+    if type_name == "object":
+        return type(value) is dict
+    if type_name == "array":
+        return type(value) is list
+    if type_name == "null":
+        return value is None
+    return False
+
+
+def json_type_name(value: object) -> str:
+    """Return the diagnostic type spelling for an exact JSON value."""
+
+    if not _is_exact_json(value):
+        return "non-json"
+    if value is None:
+        return "null"
+    if type(value) is bool:
+        return "bool"
+    if type(value) is int:
+        return "int"
+    if type(value) is float:
+        return "float"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    return "object"
+
+
+def _split_path(path: str) -> tuple[str | int, ...]:
+    if not isinstance(path, str):
+        raise TypeError("model path must be a string")
+    if not path:
+        return ()
+    output: list[str | int] = []
+    index = 0
+    expect_segment = True
+    while index < len(path):
+        if path[index] == ".":
+            raise ModelError(f"model path: empty segment in {path!r}")
+        if path[index] != "[":
+            start = index
+            while index < len(path) and path[index] not in ".[":
+                index += 1
+            field = path[start:index]
+            if not field:
+                raise ModelError(f"model path: empty segment in {path!r}")
+            output.append(field)
+            expect_segment = False
+        while index < len(path) and path[index] == "[":
+            close = path.find("]", index + 1)
+            if close < 0:
+                raise ModelError(
+                    f"model path: unterminated index in {path!r}"
+                )
+            digits = path[index + 1 : close]
+            if not digits or not digits.isascii() or not digits.isdigit():
+                raise ModelError(
+                    f"model path: non-numeric or empty index in {path!r}"
+                )
+            output.append(int(digits))
+            index = close + 1
+            expect_segment = False
+        if index == len(path):
+            break
+        if path[index] != ".":
+            raise ModelError(f"model path: malformed separator in {path!r}")
+        index += 1
+        expect_segment = True
+    if expect_segment:
+        raise ModelError(f"model path: trailing separator in {path!r}")
+    return tuple(output)
+
+
+_MISSING = object()
+
+
+def _path_get(root: JsonValue, path: tuple[str | int, ...]) -> JsonValue | object:
+    current: JsonValue = root
+    for segment in path:
+        if isinstance(segment, int):
+            if not isinstance(current, list) or segment >= len(current):
+                return _MISSING
+            current = current[segment]
+        else:
+            if not isinstance(current, dict) or segment not in current:
+                return _MISSING
+            current = current[segment]
+    return current
+
+
+def _path_set(
+    root: JsonValue, path: tuple[str | int, ...], value: JsonValue
+) -> tuple[bool, JsonValue]:
+    if not path:
+        return (True, deepcopy(value))
+    next_root = deepcopy(root)
+    current: JsonValue = next_root
+    for offset, segment in enumerate(path[:-1]):
+        following = path[offset + 1]
+        if isinstance(segment, int):
+            if not isinstance(current, list) or segment >= len(current):
+                return (False, root)
+            current = current[segment]
+            continue
+        if not isinstance(current, dict):
+            return (False, root)
+        if segment not in current or current[segment] is None:
+            current[segment] = [] if isinstance(following, int) else {}
+        current = current[segment]
+    final = path[-1]
+    if isinstance(final, int):
+        if not isinstance(current, list) or final >= len(current):
+            return (False, root)
+        current[final] = deepcopy(value)
+    else:
+        if not isinstance(current, dict):
+            return (False, root)
+        current[final] = deepcopy(value)
+    return (True, next_root)
+
+
+class Model(ABC):
+    """Observable, addressable application-owned state."""
+
+    def __init__(self, kind: ModelKind, identifier: str) -> None:
+        if not isinstance(kind, ModelKind):
+            raise TypeError("model kind must be a ModelKind")
+        if not isinstance(identifier, str):
+            raise TypeError("model id must be a string")
+        if not identifier:
+            raise ModelError("model: empty id")
+        self._kind = kind
+        self._identifier = identifier
+        self._address = ""
+        self._queue: RuntimeQueue | None = None
+        self._version = 0
+        self._observers: list[tuple[int, ModelObserver]] = []
+        self._next_observer_id = 1
+        self._notification_posted = False
+
+    @property
+    def kind(self) -> ModelKind:
+        return self._kind
+
+    @property
+    def identifier(self) -> str:
+        return self._identifier
+
+    @property
+    def id(self) -> str:
+        return self._identifier
+
+    @property
+    def address(self) -> str:
+        return self._address
+
+    @property
+    def version(self) -> int:
+        return self._version
+
+    def subscribe(self, observer: ModelObserver) -> int:
+        if not callable(observer):
+            raise TypeError("model observer must be callable")
+        observer_id = self._next_observer_id
+        self._next_observer_id += 1
+        self._observers.append((observer_id, observer))
+        return observer_id
+
+    def unsubscribe(self, observer_id: int) -> bool:
+        if type(observer_id) is not int:
+            raise TypeError("model observer id must be an integer")
+        for offset, (candidate, _observer) in enumerate(self._observers):
+            if candidate == observer_id:
+                del self._observers[offset]
+                return True
+        return False
+
+    @abstractmethod
+    def to_json(self) -> JsonValue:
+        """Return an isolated exact-JSON projection."""
+
+    def value_at(self, path: str) -> JsonValue:
+        projection = self.to_json()
+        found = _path_get(projection, _split_path(path))
+        return None if found is _MISSING else deepcopy(cast(JsonValue, found))
+
+    def set_value_at(self, path: str, value: object) -> bool:
+        del path, value
+        raise ModelError(f"model {self.id!r} is read-only to bindings")
+
+    def _attach(self, address: str, queue: RuntimeQueue | None) -> None:
+        if self._address:
+            raise ModelError(f"model {self.id!r} is already registered")
+        self._address = address
+        self._queue = queue
+
+    def _notify_change(self) -> None:
+        self._version += 1
+        if not self._observers:
+            return
+        if self._queue is None:
+            self._deliver_change()
+            return
+        if self._notification_posted:
+            return
+        self._notification_posted = True
+        owner = weakref.ref(self)
+
+        def deliver() -> None:
+            model = owner()
+            if model is not None:
+                model._notification_posted = False
+                model._deliver_change()
+
+        result = self._queue.post(
+            Message(
+                Lane.PROVIDER,
+                deliver,
+                coalesce_key=f"model-change:{self.id}",
+            )
+        )
+        if result is PostResult.REJECTED:
+            self._notification_posted = False
+
+    def _deliver_change(self) -> None:
+        for _observer_id, observer in tuple(self._observers):
+            observer(self)
+
+
+class RecordModel(Model, ABC):
+    @property
+    @abstractmethod
+    def declared_key(self) -> str:
+        """The stable key field, or an empty string where inapplicable."""
+
+    @abstractmethod
+    def apply_merge(self, batch: object, policy: MergePolicy) -> MergeOutcome:
+        """Apply a whole record batch as one observable transaction."""
+
+    @property
+    @abstractmethod
+    def malformed_count(self) -> int:
+        """Cumulative malformed record count."""
+
+    @property
+    @abstractmethod
+    def key_collisions(self) -> int:
+        """Cumulative in-batch duplicate collapse count."""
+
+
+@runtime_checkable
+class KeySource(Protocol):
+    def contains_key(self, key: object) -> bool: ...
+
+
+class ScalarModel(Model):
+    """One typed JSON value with optional validation."""
+
+    def __init__(
+        self,
+        identifier: str,
+        type_name: str,
+        initial: object = None,
+        validator: ScalarValidator | None = None,
+    ) -> None:
+        super().__init__(ModelKind.SCALAR, identifier)
+        if not isinstance(type_name, str):
+            raise TypeError("scalar model type must be a string")
+        if validator is not None and not callable(validator):
+            raise TypeError("scalar model validator must be callable or None")
+        candidate = _json(initial, context=f"scalar model {identifier!r} value")
+        if not json_type_matches(candidate, type_name):
+            raise ModelError(
+                f"scalar model {identifier!r}: initial value type "
+                f"{json_type_name(candidate)} does not match declared "
+                f"{type_name!r}"
+            )
+        self._type_name = type_name
+        self._value = candidate
+        self._validator = validator
+
+    @property
+    def type_name(self) -> str:
+        return self._type_name
+
+    @property
+    def value(self) -> JsonValue:
+        return deepcopy(self._value)
+
+    def set(self, value: object) -> bool:
+        candidate = _json(value, context=f"scalar model {self.id!r} value")
+        if not json_type_matches(candidate, self._type_name):
+            raise ModelError(
+                f"scalar model {self.id!r}: type mismatch (expected "
+                f"{self._type_name!r}, got {json_type_name(candidate)})"
+            )
+        if self._validator is not None:
+            error = self._validator(deepcopy(candidate))
+            if error is not None:
+                if not isinstance(error, str):
+                    raise ModelError("scalar validator must return str or None")
+                raise ModelError(error)
+        if _json_equal(self._value, candidate):
+            return False
+        self._value = candidate
+        self._notify_change()
+        return True
+
+    def to_json(self) -> JsonValue:
+        return deepcopy(self._value)
+
+    def value_at(self, path: str) -> JsonValue:
+        found = _path_get(self._value, _split_path(path))
+        return None if found is _MISSING else deepcopy(cast(JsonValue, found))
+
+    def set_value_at(self, path: str, value: object) -> bool:
+        candidate = _json(value, context=f"scalar model {self.id!r} assignment")
+        success, updated = _path_set(self._value, _split_path(path), candidate)
+        if not success:
+            raise ModelError(f"scalar model {self.id!r}: cannot set path {path!r}")
+        return self.set(updated)
+
+
+class ObjectModel(Model):
+    """An observable mapping of named exact-JSON properties."""
+
+    def __init__(self, identifier: str, initial: object | None = None) -> None:
+        super().__init__(ModelKind.OBJECT, identifier)
+        self._object = _json_object(
+            {} if initial is None else initial,
+            context=f"object model {identifier!r} value",
+        )
+
+    @property
+    def object(self) -> JsonObject:
+        return deepcopy(self._object)
+
+    def field(self, name: str) -> JsonValue | None:
+        if not isinstance(name, str):
+            raise TypeError("object model field name must be a string")
+        value = self._object.get(name, _MISSING)
+        return None if value is _MISSING else deepcopy(cast(JsonValue, value))
+
+    def set_field(self, name: str, value: builtins.object) -> bool:
+        if not isinstance(name, str):
+            raise TypeError("object model field name must be a string")
+        candidate = _json(value, context=f"object model {self.id!r} field")
+        if name in self._object and _json_equal(self._object[name], candidate):
+            return False
+        self._object[name] = candidate
+        self._notify_change()
+        return True
+
+    def remove_field(self, name: str) -> bool:
+        if not isinstance(name, str):
+            raise TypeError("object model field name must be a string")
+        if name not in self._object:
+            return False
+        del self._object[name]
+        self._notify_change()
+        return True
+
+    @property
+    def field_names(self) -> tuple[str, ...]:
+        return tuple(sorted(self._object))
+
+    def to_json(self) -> JsonValue:
+        return deepcopy(self._object)
+
+    def value_at(self, path: str) -> JsonValue:
+        found = _path_get(self._object, _split_path(path))
+        return None if found is _MISSING else deepcopy(cast(JsonValue, found))
+
+    def set_value_at(self, path: str, value: builtins.object) -> bool:
+        candidate = _json(value, context=f"object model {self.id!r} assignment")
+        segments = _split_path(path)
+        if not segments:
+            if not isinstance(candidate, dict):
+                raise ModelError(
+                    f"object model {self.id!r}: whole-object assignment "
+                    "must be an object"
+                )
+            if _json_equal(self._object, candidate):
+                return False
+            self._object = candidate
+            self._notify_change()
+            return True
+        success, updated = _path_set(self._object, segments, candidate)
+        if not success or not isinstance(updated, dict):
+            raise ModelError(f"object model {self.id!r}: cannot set path {path!r}")
+        if _json_equal(self._object, updated):
+            return False
+        self._object = updated
+        self._notify_change()
+        return True
+
+
+class KeyedListModel(RecordModel):
+    """Ordered records with a declared, unique, stable scalar key."""
+
+    def __init__(self, identifier: str, key_field: str) -> None:
+        super().__init__(ModelKind.KEYED_LIST, identifier)
+        if not isinstance(key_field, str):
+            raise TypeError("keyed-list key field must be a string")
+        if not key_field:
+            raise ModelError(
+                f"keyed list {identifier!r}: a declared key field is required"
+            )
+        self._key_field = key_field
+        self._records: list[JsonObject] = []
+        self._index: dict[tuple[str, bool | int | float | str], int] = {}
+        self._malformed = 0
+        self._key_collisions = 0
+
+    @property
+    def declared_key(self) -> str:
+        return self._key_field
+
+    @property
+    def malformed_count(self) -> int:
+        return self._malformed
+
+    @property
+    def key_collisions(self) -> int:
+        return self._key_collisions
+
+    @property
+    def size(self) -> int:
+        return len(self._records)
+
+    def __len__(self) -> int:
+        return len(self._records)
+
+    @property
+    def records(self) -> tuple[JsonObject, ...]:
+        return tuple(deepcopy(record) for record in self._records)
+
+    def _record_key(self, value: object) -> StableKey | None:
+        if not isinstance(value, dict) or self._key_field not in value:
+            return None
+        return _stable_key_or_none(value[self._key_field])
+
+    def _reindex(self) -> None:
+        self._index = {}
+        for offset, record in enumerate(self._records):
+            key = self._record_key(record)
+            if key is None:
+                raise RuntimeError("keyed-list invariant: malformed stored record")
+            token = _key_token(key)
+            if token in self._index:
+                raise RuntimeError("keyed-list invariant: duplicate stored key")
+            self._index[token] = offset
+
+    def upsert(self, record: object) -> bool:
+        try:
+            candidate = _json_object(record, context=f"keyed list {self.id!r} record")
+        except ModelError:
+            self._malformed += 1
+            return False
+        key = self._record_key(candidate)
+        if key is None:
+            self._malformed += 1
+            return False
+        token = _key_token(key)
+        offset = self._index.get(token)
+        if offset is None:
+            self._index[token] = len(self._records)
+            self._records.append(candidate)
+        else:
+            self._records[offset] = candidate
+        self._notify_change()
+        return True
+
+    def remove(self, key: object) -> bool:
+        stable = _stable_key_or_none(key)
+        if stable is None:
+            return False
+        offset = self._index.get(_key_token(stable))
+        if offset is None:
+            return False
+        del self._records[offset]
+        self._reindex()
+        self._notify_change()
+        return True
+
+    def replace_all(self, records: Sequence[object]) -> None:
+        if not isinstance(records, Sequence) or isinstance(records, (str, bytes)):
+            raise TypeError("keyed-list replacement must be a record sequence")
+        collapsed, malformed, collisions = self._collapse(records)
+        self._records = collapsed
+        self._malformed += malformed
+        self._key_collisions += collisions
+        self._reindex()
+        self._notify_change()
+
+    def clear(self) -> bool:
+        if not self._records:
+            return False
+        self._records.clear()
+        self._index.clear()
+        self._notify_change()
+        return True
+
+    def at(self, index: int) -> JsonObject:
+        if type(index) is not int:
+            raise TypeError("keyed-list index must be an integer")
+        return deepcopy(self._records[index])
+
+    def get(self, key: object) -> JsonObject | None:
+        offset = self.find(key)
+        return None if offset is None else deepcopy(self._records[offset])
+
+    def find(self, key: object) -> int | None:
+        stable = _stable_key_or_none(key)
+        if stable is None:
+            return None
+        return self._index.get(_key_token(stable))
+
+    def contains_key(self, key: object) -> bool:
+        return self.find(key) is not None
+
+    @property
+    def keys(self) -> tuple[StableKey, ...]:
+        output: list[StableKey] = []
+        for record in self._records:
+            key = self._record_key(record)
+            if key is None:
+                raise RuntimeError("keyed-list invariant: malformed stored record")
+            output.append(deepcopy(key))
+        return tuple(output)
+
+    def sort_by(self, less: RecordComparator) -> None:
+        if not callable(less):
+            raise TypeError("keyed-list comparator must be callable")
+
+        def compare(first: JsonObject, second: JsonObject) -> int:
+            if less(deepcopy(first), deepcopy(second)):
+                return -1
+            if less(deepcopy(second), deepcopy(first)):
+                return 1
+            return 0
+
+        self._records = sorted(self._records, key=cmp_to_key(compare))
+        self._reindex()
+        self._notify_change()
+
+    def _collapse(
+        self, records: Sequence[object]
+    ) -> tuple[list[JsonObject], int, int]:
+        collapsed: list[JsonObject] = []
+        offsets: dict[tuple[str, bool | int | float | str], int] = {}
+        malformed = 0
+        collisions = 0
+        for record in records:
+            try:
+                candidate = _json_object(
+                    record, context=f"keyed list {self.id!r} merge record"
+                )
+            except ModelError:
+                malformed += 1
+                continue
+            key = self._record_key(candidate)
+            if key is None:
+                malformed += 1
+                continue
+            token = _key_token(key)
+            offset = offsets.get(token)
+            if offset is None:
+                offsets[token] = len(collapsed)
+                collapsed.append(candidate)
+            else:
+                collapsed[offset] = candidate
+                collisions += 1
+        return (collapsed, malformed, collisions)
+
+    def apply_merge(self, batch: object, policy: MergePolicy) -> MergeOutcome:
+        if not isinstance(policy, MergePolicy):
+            raise TypeError("keyed-list merge policy must be a MergePolicy")
+        if not isinstance(batch, list):
+            return MergeOutcome(
+                error=f"keyed list {self.id!r}: merge batch is not an array"
+            )
+        if policy is MergePolicy.APPEND:
+            return MergeOutcome(
+                error=(
+                    f"keyed list {self.id!r}: append merge is inapplicable "
+                    "to unique keys"
+                )
+            )
+        collapsed, malformed, collisions = self._collapse(batch)
+        if policy is MergePolicy.REPLACE:
+            next_records = collapsed
+        else:
+            next_records = deepcopy(self._records)
+            next_index = dict(self._index)
+            for record in collapsed:
+                key = self._record_key(record)
+                if key is None:
+                    raise RuntimeError("keyed-list invariant: collapsed record key")
+                token = _key_token(key)
+                offset = next_index.get(token)
+                if offset is None:
+                    next_index[token] = len(next_records)
+                    next_records.append(record)
+                else:
+                    next_records[offset] = record
+        self._records = next_records
+        self._malformed += malformed
+        self._key_collisions += collisions
+        self._reindex()
+        self._notify_change()
+        return MergeOutcome(len(collapsed), malformed, collisions)
+
+    def to_json(self) -> JsonValue:
+        return {
+            "rows": [deepcopy(record) for record in self._records],
+            "key": self._key_field,
+            "malformed": self._malformed,
+            "key_collisions": self._key_collisions,
+        }
+
+    def value_at(self, path: str) -> JsonValue:
+        if path == "rows":
+            return [deepcopy(record) for record in self._records]
+        return super().value_at(path)
+
+
+class SelectionModel(Model):
+    """Cursor and insertion-ordered selected keys over a host collection."""
+
+    MAX_SELECTIONS = 4096
+
+    def __init__(
+        self, identifier: str, host: Model, keys: KeySource | None = None
+    ) -> None:
+        super().__init__(ModelKind.SELECTION, identifier)
+        if not isinstance(host, Model):
+            raise TypeError("selection host must be a Model")
+        source: object = host if keys is None else keys
+        if not isinstance(source, KeySource):
+            raise TypeError("selection key source must implement contains_key")
+        self._host = host
+        self._keys = source
+        self._cursor: StableKey | None = None
+        self._selected: list[StableKey] = []
+        self._selected_tokens: set[tuple[str, bool | int | float | str]] = set()
+        self._closed = False
+        owner = weakref.ref(self)
+
+        def host_changed(_model: Model) -> None:
+            selection = owner()
+            if selection is not None and not selection._closed:
+                selection._prune()
+
+        self._host_subscription = host.subscribe(host_changed)
+
+    @property
+    def host(self) -> Model:
+        return self._host
+
+    @property
+    def cursor(self) -> StableKey | None:
+        return deepcopy(self._cursor)
+
+    @property
+    def selected(self) -> tuple[StableKey, ...]:
+        return tuple(deepcopy(key) for key in self._selected)
+
+    def set_cursor(self, key: object) -> bool:
+        stable = _stable_key_or_none(key)
+        if stable is None or not self._keys.contains_key(stable):
+            return False
+        if self._cursor is not None and _key_token(self._cursor) == _key_token(stable):
+            return False
+        self._cursor = stable
+        self._notify_change()
+        return True
+
+    def clear_cursor(self) -> bool:
+        if self._cursor is None:
+            return False
+        self._cursor = None
+        self._notify_change()
+        return True
+
+    def select(self, key: object) -> bool:
+        stable = _stable_key_or_none(key)
+        if stable is None or not self._keys.contains_key(stable):
+            return False
+        token = _key_token(stable)
+        if token in self._selected_tokens or len(self._selected) >= self.MAX_SELECTIONS:
+            return False
+        self._selected.append(stable)
+        self._selected_tokens.add(token)
+        self._notify_change()
+        return True
+
+    def deselect(self, key: object) -> bool:
+        stable = _stable_key_or_none(key)
+        if stable is None:
+            return False
+        token = _key_token(stable)
+        if token not in self._selected_tokens:
+            return False
+        self._selected = [
+            candidate
+            for candidate in self._selected
+            if _key_token(candidate) != token
+        ]
+        self._selected_tokens.remove(token)
+        self._notify_change()
+        return True
+
+    def toggle(self, key: object) -> bool:
+        return self.deselect(key) if self.is_selected(key) else self.select(key)
+
+    def clear(self) -> bool:
+        if not self._selected:
+            return False
+        self._selected.clear()
+        self._selected_tokens.clear()
+        self._notify_change()
+        return True
+
+    def is_selected(self, key: object) -> bool:
+        stable = _stable_key_or_none(key)
+        return stable is not None and _key_token(stable) in self._selected_tokens
+
+    def _prune(self) -> None:
+        changed = False
+        if self._cursor is not None and not self._keys.contains_key(self._cursor):
+            self._cursor = None
+            changed = True
+        surviving = [
+            key for key in self._selected if self._keys.contains_key(key)
+        ]
+        if len(surviving) != len(self._selected):
+            self._selected = surviving
+            self._selected_tokens = {_key_token(key) for key in surviving}
+            changed = True
+        if changed:
+            self._notify_change()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._host.unsubscribe(self._host_subscription)
+
+    def to_json(self) -> JsonValue:
+        return {
+            "cursor": deepcopy(self._cursor),
+            "selected": [deepcopy(key) for key in self._selected],
+        }
+
+
+def _encode_address_segment(value: str, *, context: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{context} must be a string")
+    if not value or value in {".", ".."}:
+        raise ModelError(f"{context} cannot form an address segment")
+    try:
+        return quote(value, safe="-._~", encoding="utf-8", errors="strict")
+    except UnicodeError as error:
+        raise ModelError(f"{context} is not valid Unicode") from error
+
+
+class ModelRegistry:
+    """Application model owner, address assigner, and queue attachment point."""
+
+    def __init__(self, application: Application | str) -> None:
+        if isinstance(application, Application):
+            self._application_id = application.app_id
+            self._queue: RuntimeQueue | None = application.queue
+        elif isinstance(application, str):
+            self._application_id = application
+            self._queue = None
+        else:
+            raise TypeError("model registry requires an Application or app id")
+        self._application_segment = _encode_address_segment(
+            self._application_id, context="application id"
+        )
+        self._models: dict[str, Model] = {}
+
+    def add(self, model: Model) -> Model:
+        if not isinstance(model, Model):
+            raise TypeError("model registry requires a Model")
+        if model.id in self._models:
+            raise ModelError(f"model registry: duplicate id {model.id!r}")
+        model_segment = _encode_address_segment(model.id, context="model id")
+        address = (
+            f"avui://app/{self._application_segment}/model/{model_segment}"
+        )
+        model._attach(address, self._queue)
+        self._models[model.id] = model
+        return model
+
+    def lookup(self, identifier: str) -> Model | None:
+        if not isinstance(identifier, str):
+            raise TypeError("model lookup id must be a string")
+        return self._models.get(identifier)
+
+    def address_of(self, identifier: str) -> str:
+        model = self.lookup(identifier)
+        if model is None:
+            raise ModelError(f"model registry: unknown model {identifier!r}")
+        return model.address
+
+    @property
+    def model_ids(self) -> tuple[str, ...]:
+        return tuple(sorted(self._models))
+
+    def __len__(self) -> int:
+        return len(self._models)
