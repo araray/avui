@@ -329,6 +329,15 @@ paint/accessibility, persistence metadata, semantic commands/input, lifecycle
 cleanup, live configuration/binding properties, and a separate staged factory
 now match the published C++ runtime without changing the twelve-type baseline
 (AVUI-WID-022/028…031; **M4/M5 ACTIVE**).
+M4k-42a ports the shared native Python `Select`, `Menu`, and
+`CommandPalette` runtime over the existing keyed-list, overlay, modal-focus,
+scheduler, event, and command services. Stable selection/cursor identity,
+bounded filtering/typeahead/submenus, predicate-only enablement, converged
+keyboard/pointer/outside-dismiss paths, failure-preserving invocation,
+queue-saturation recovery, paint, and accessibility are implemented and
+focused-tested. Separate staged registry/config/binding and real-pipeline
+integration remain in the immediate M4k-42b follow-up (AVUI-WID-024/036;
+**M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6803,6 +6812,41 @@ M3e-6 implementation decisions:
   `Select`, `Menu`, and `CommandPalette` surfaces dependency-first over the
   existing overlay/focus/command infrastructure.
 
+### M4k-42a — AVUI/Python native choice-surface runtime core (COMPLETE, 9 focused Python tests green; M4/M5 ACTIVE)
+
+- Added one shared `ChoiceSurface` implementation and public `Select`, `Menu`,
+  and `CommandPalette` classes over injected or owned `KeyedListModel`
+  instances. Exact typed stable keys retain cursor/Select selection identity;
+  Select/palette use bounded incremental case-insensitive filtering, while
+  Menu uses bounded prefix typeahead with a lifecycle-owned reset timer.
+- Popup roots are real owner-bound overlays. Opening during event dispatch and
+  visual removal are deferred through the bounded internal lane; modal panel
+  focus traps restore the invoker before normal dismissal, outside press uses
+  the central dismiss policy, owner unmount cannot leak a popup, and a rejected
+  close deferral hides immediately and self-heals on reopen/teardown.
+- Menu separators and flat `{parent, items}` submenu definitions validate
+  atomically with globally exact typed keys, a 4096-item cap, eight-level cap,
+  reachable-parent and duplicate checks. Arrow/Home/End/Enter/Escape,
+  Backspace/filter text, hover, click, submenu Left/Right, and outside press
+  converge on shared state transitions.
+- Explicit disablement and command-registry predicates are evaluated without
+  executing handlers. Navigation skips unavailable rows; accepted commands
+  emit correlated chosen/invoked events and dismiss, while disabled, unknown,
+  cancelled, and failed commands retain the popup with a bounded diagnostic.
+  Painting is bounded to 12 rows per column and a 1000-row width sample;
+  inspection exposes roles, expanded state, visible item depth, separators,
+  disable reasons, submenu markers, cursor, selection, and structure errors.
+  No persistence fields are declared.
+- Nine focused cases cover Select filter/selection/focus restoration, rejected
+  close-queue recovery, predicate-only Menu enablement, nested keyboard/hover/
+  typeahead/outside dismissal, palette command/owner teardown, failure
+  retention, bounded atomic validation with boolean/integer key separation,
+  model identity reconciliation/filter bounds, and empty projection versus
+  empty-model state. Ruff and strict mypy pass for the new runtime/tests.
+  Next: add the separate staged factory set without changing the twelve-type
+  baseline, verify schema-backed configuration and live property binding, add
+  real headless-pipeline coverage, then run all repository gates.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6940,7 +6984,9 @@ M3e-6 implementation decisions:
   baseline; M4k-41a adds the bounded indexed native `TreeModel` substrate with
   atomic structural mutation and exact stable-key semantics; M4k-41b completes
   native `TreeView`, lazy branch isolation, staged registration, configuration,
-  bindings, and headless-pipeline parity. Direct VT/Windows remains staged.
+  bindings, and headless-pipeline parity; M4k-42a adds the shared native choice-
+  surface runtime core, with staged registration/config/binding/pipeline work
+  retained for M4k-42b. Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -7043,9 +7089,11 @@ M3e-6 implementation decisions:
   interaction, accessibility, persistence, and headless-pipeline coverage.
   Native `TreeModel` and `TreeView` are complete with staged factories,
   configuration, binding, interaction, lazy loading, accessibility,
-  persistence metadata, and headless-pipeline coverage. Port `Select`, `Menu`,
-  and `CommandPalette` next, then continue the remaining published Python
-  staged-widget gaps dependency-first.
+  persistence metadata, and headless-pipeline coverage. Native `Select`,
+  `Menu`, and `CommandPalette` now have their complete shared runtime core;
+  finish their separate staged factories, configuration/binding proof, and
+  headless-pipeline integration next, then continue the remaining published
+  Python staged-widget gaps dependency-first.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

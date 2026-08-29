@@ -1,0 +1,481 @@
+"""Select/Menu/CommandPalette overlay and command conformance tests."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from avui.commands import (
+    CommandContext,
+    CommandRegistry,
+    CommandResult,
+    CommandStatus,
+    HandlerTier,
+)
+from avui.core import Point, Rect, Size, Visibility
+from avui.data import KeyedListModel
+from avui.events import EventRouter
+from avui.focus import FocusManager, ScopeConfig, TrapState
+from avui.render import Canvas, Painter
+from avui.runtime import (
+    Event,
+    EventEmitter,
+    Lane,
+    Message,
+    PostResult,
+    RuntimeQueue,
+    Scheduler,
+    VirtualClock,
+    lane_capacity,
+)
+from avui.widget import (
+    PresentationState,
+    WidgetConfig,
+    WidgetTree,
+    WidgetTreeConfig,
+)
+from avui.widgets import CommandPalette, Menu, Select
+
+
+def item(identifier: object, label: str, command: str = "") -> dict[str, object]:
+    output: dict[str, object] = {"id": identifier, "label": label}
+    if command:
+        output["command"] = command
+    return output
+
+
+@dataclass(slots=True)
+class Harness:
+    surface: Select | Menu | CommandPalette
+    tree: WidgetTree
+    queue: RuntimeQueue
+    clock: VirtualClock
+    scheduler: Scheduler
+    emitter: EventEmitter
+    commands: CommandRegistry
+    focus: FocusManager
+    router: EventRouter
+    widget_events: list[Event]
+    diagnostics: list[str]
+    viewport: Size = Size(48, 14)
+
+    def key(self, value: str, *, repeat: bool = False) -> Event:
+        return self.emitter.emit(
+            "input.key.pressed", {"key": value, "repeat": repeat}
+        )
+
+    def text(self, value: str) -> Event:
+        return self.emitter.emit("input.text", {"text": value})
+
+    def mouse(self, event_type: str, x: int, y: int) -> Event:
+        return self.emitter.emit(
+            event_type,
+            {
+                "x": x,
+                "y": y,
+                "button": "left",
+                "delta_x": 0,
+                "delta_y": 0,
+                "capture": False,
+            },
+        )
+
+    def drain_and_arrange(self) -> None:
+        self.queue.drain()
+        self.queue.drain()
+        for root in self.tree.roots:
+            if root is self.surface:
+                continue
+            root.measure(self.viewport)
+            root.arrange(Rect(Point(), self.viewport))
+
+    def open_with_keyboard(self) -> None:
+        self.router.dispatch_input(self.key("Enter"))
+        assert not self.surface.popup_open
+        self.drain_and_arrange()
+        assert self.surface.popup_open
+        assert len(self.tree.roots) == 2
+        assert self.focus.trap_state is TrapState.TRAPPED
+
+    def paint_rows(self) -> tuple[str, ...]:
+        canvas = Canvas(self.viewport)
+        painter = Painter(canvas, canvas.bounds)
+        for root in self.tree.roots:
+            root.paint(painter)
+        return tuple(
+            "".join(
+                canvas.cell(Point(x, y)).grapheme
+                for x in range(self.viewport.width)
+            )
+            for y in range(self.viewport.height)
+        )
+
+
+def mounted(
+    surface: Select | Menu | CommandPalette,
+    *,
+    configure_commands: Any = None,
+) -> Harness:
+    queue = RuntimeQueue()
+    clock = VirtualClock()
+    scheduler = Scheduler(clock, queue)
+    sequence = 0
+
+    def next_sequence() -> int:
+        nonlocal sequence
+        sequence += 1
+        return sequence
+
+    emitter = EventEmitter(next_sequence, clock, "choice-test")
+    commands = CommandRegistry(emitter)
+    if configure_commands is not None:
+        configure_commands(commands)
+    focus = FocusManager(emitter)
+    router = EventRouter(emitter, commands)
+    router.set_focus_manager(focus)
+    widget_events: list[Event] = []
+    diagnostics: list[str] = []
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            scheduler=scheduler,
+            command_registry=commands,
+            focus_manager=focus,
+            router=router,
+            event_sink=widget_events.append,
+            diagnostic_sink=diagnostics.append,
+        )
+    )
+    tree.mount_root(surface)
+    surface.measure(Size(20, 1))
+    surface.arrange(Rect.from_xywh(1, 1, 20, 1))
+    queue.drain()
+    focus.push_scope(ScopeConfig("main", surface))
+    assert focus.request_focus(surface, "test") or focus.focused is surface
+    return Harness(
+        surface,
+        tree,
+        queue,
+        clock,
+        scheduler,
+        emitter,
+        commands,
+        focus,
+        router,
+        widget_events,
+        diagnostics,
+    )
+
+
+def keyed_model(identifier: str, records: list[dict[str, object]]) -> KeyedListModel:
+    model = KeyedListModel(identifier, "id")
+    model.replace_all(records)
+    return model
+
+
+def test_select_filters_chooses_and_restores_invoker_focus() -> None:
+    model = keyed_model(
+        "choices", [item("alpha", "Alpha"), item("beta", "Beta")]
+    )
+    select = Select(WidgetConfig("choice"), model)
+    select.set_placeholder("Pick one")
+    harness = mounted(select)
+
+    harness.open_with_keyboard()
+    harness.router.dispatch_input(harness.text("be"))
+    assert select.filter == "be"
+    assert select.cursor_key == "beta"
+    assert select.visible_item_count == 1
+
+    harness.router.dispatch_input(harness.key("Enter"))
+    assert not select.popup_open
+    assert select.selected_key == "beta"
+    assert len(harness.widget_events) == 1
+    assert harness.widget_events[0].type == "select.chosen"
+    assert harness.widget_events[0].payload == {
+        "key": "beta",
+        "command": None,
+        "previous": None,
+        "correlation": "",
+    }
+    assert harness.focus.focused is select
+    harness.drain_and_arrange()
+    assert len(harness.tree.roots) == 1
+    assert harness.paint_rows()[1][1:9] == "Beta v  "
+    assert not select.persistence_fields
+    assert select.inspect()["accessibility"]["role"] == "combobox"
+
+
+def test_saturated_close_queue_hides_overlay_and_reopen_recovers() -> None:
+    select = Select(
+        WidgetConfig("choice"),
+        keyed_model("choices", [item("alpha", "Alpha")]),
+    )
+    harness = mounted(select)
+    harness.open_with_keyboard()
+
+    for index in range(lane_capacity(Lane.INTERNAL)):
+        assert (
+            harness.queue.post(
+                Message(
+                    Lane.INTERNAL,
+                    lambda: None,
+                    coalesce_key=f"fill-{index}",
+                )
+            )
+            is PostResult.ACCEPTED
+        )
+
+    harness.router.dispatch_input(harness.key("Escape"))
+    assert not select.popup_open
+    assert len(harness.tree.roots) == 2
+    assert harness.tree.roots[1].visibility is Visibility.HIDDEN
+    assert "next open or owner unmount" in harness.diagnostics[-1]
+
+    while harness.queue.depth(Lane.INTERNAL):
+        harness.queue.drain()
+    harness.router.dispatch_input(harness.key("Enter"))
+    harness.drain_and_arrange()
+    assert select.popup_open
+    assert len(harness.tree.roots) == 2
+    assert harness.tree.roots[1].visibility is Visibility.VISIBLE
+
+
+def test_menu_predicate_disablement_skips_without_executing() -> None:
+    calls = {"predicate": 0, "blocked": 0, "ready": 0}
+
+    def configure(commands: CommandRegistry) -> None:
+        assert commands.register_command("app.blocked", "Blocked")
+        assert commands.register_command("app.ready", "Ready")
+
+        def blocked_enabled(_context: CommandContext) -> bool:
+            calls["predicate"] += 1
+            return False
+
+        def blocked(_context: CommandContext) -> CommandResult:
+            calls["blocked"] += 1
+            return CommandResult.completed()
+
+        def ready(_context: CommandContext) -> CommandResult:
+            calls["ready"] += 1
+            return CommandResult.completed()
+
+        commands.add_handler(
+            "app.blocked",
+            HandlerTier.APPLICATION,
+            "",
+            blocked_enabled,
+            blocked,
+        )
+        commands.add_handler(
+            "app.ready", HandlerTier.VIEW_SCOPE, "main", None, ready
+        )
+
+    blocked_item = item("blocked", "Blocked action", "app.blocked")
+    blocked_item["disabled_reason"] = "needs a session"
+    model = keyed_model(
+        "actions",
+        [
+            blocked_item,
+            item("divider", "divider"),
+            item("ready", "Ready action", "app.ready"),
+        ],
+    )
+    menu = Menu(WidgetConfig("actions"), model)
+    assert menu.set_separators(["divider"])
+    menu.set_placeholder("Actions")
+    harness = mounted(menu, configure_commands=configure)
+
+    harness.open_with_keyboard()
+    rows = harness.paint_rows()
+    assert "needs a session" in rows[2]
+    assert "----------" in rows[3]
+    assert calls["predicate"] > 0
+    assert calls["blocked"] == 0
+    assert menu.cursor_key == "ready"
+    accessibility = menu.inspect()["accessibility"]
+    assert accessibility["items"][0]["enabled"] is False
+    assert accessibility["items"][1]["role"] == "separator"
+
+    harness.router.dispatch_input(harness.key("Enter"))
+    assert calls["ready"] == 1
+    assert calls["blocked"] == 0
+    assert harness.widget_events[-1].type == "menu.invoked"
+    assert harness.widget_events[-1].payload["command"] == "app.ready"
+
+
+def test_nested_menu_keyboard_hover_typeahead_and_outside_dismissal() -> None:
+    model = keyed_model(
+        "menus", [item("file", "File"), item("help", "Help")]
+    )
+    menu = Menu(WidgetConfig("main-menu"), model)
+    assert menu.set_submenus(
+        [
+            {
+                "parent": "file",
+                "items": [item("open", "Open"), item("recent", "Recent")],
+            },
+            {"parent": "recent", "items": [item("project", "Project")]},
+        ]
+    )
+    harness = mounted(menu)
+
+    harness.open_with_keyboard()
+    harness.router.dispatch_input(harness.key("Right"))
+    assert menu.submenu_depth == 1
+    assert menu.cursor_key == "open"
+    harness.router.dispatch_input(harness.text("r"))
+    assert menu.cursor_key == "recent"
+    harness.router.dispatch_input(harness.key("Right"))
+    assert menu.submenu_depth == 2
+    assert menu.cursor_key == "project"
+    harness.drain_and_arrange()
+    rows = harness.paint_rows()
+    assert "File >" in rows[2]
+    assert "Project" in rows[2]
+
+    harness.router.dispatch_input(harness.key("Left"))
+    assert menu.submenu_depth == 1
+    harness.router.dispatch_input(harness.key("Escape"))
+    assert menu.submenu_depth == 0
+
+    harness.drain_and_arrange()
+    panel = harness.tree.find(f"{menu.popup_root_id}/panel")
+    assert panel is not None
+    harness.router.dispatch_input(
+        harness.mouse(
+            "input.mouse.moved",
+            panel.content_rect.origin.x,
+            panel.content_rect.origin.y,
+        )
+    )
+    assert menu.submenu_depth == 1
+
+    harness.router.dispatch_input(
+        harness.mouse("input.mouse.pressed", 47, 13)
+    )
+    assert not menu.popup_open
+    assert harness.focus.trap_state is TrapState.UNTRAPPED
+    harness.drain_and_arrange()
+    assert len(harness.tree.roots) == 1
+
+
+def test_palette_invokes_command_and_owner_bound_overlay_cannot_leak() -> None:
+    calls = 0
+
+    def configure(commands: CommandRegistry) -> None:
+        assert commands.register_command("app.run", "Run")
+
+        def run(_context: CommandContext) -> CommandResult:
+            nonlocal calls
+            calls += 1
+            return CommandResult.completed()
+
+        commands.add_handler(
+            "app.run", HandlerTier.APPLICATION, "", None, run
+        )
+
+    palette = CommandPalette(
+        WidgetConfig("palette"),
+        keyed_model("commands", [item("run", "Run command", "app.run")]),
+    )
+    harness = mounted(palette, configure_commands=configure)
+
+    harness.open_with_keyboard()
+    accessibility = palette.inspect()["accessibility"]
+    assert accessibility["role"] == "dialog"
+    assert accessibility["outside_press"] == "dismiss"
+    harness.router.dispatch_input(harness.key("Enter"))
+    assert calls == 1
+    assert harness.widget_events[-1].type == "palette.invoked"
+    harness.drain_and_arrange()
+
+    assert palette.open_popup()
+    harness.drain_and_arrange()
+    assert len(harness.tree.roots) == 2
+    removed = harness.tree.unmount("palette")
+    assert removed is palette
+    assert not harness.tree.roots
+    assert harness.focus.trap_state is TrapState.UNTRAPPED
+
+
+def test_failed_item_command_keeps_popup_open_with_bounded_diagnostic() -> None:
+    def configure(commands: CommandRegistry) -> None:
+        assert commands.register_command("app.fail", "Fail")
+        commands.add_handler(
+            "app.fail",
+            HandlerTier.APPLICATION,
+            "",
+            None,
+            lambda _context: CommandResult(
+                CommandStatus.FAILED, error="intentional failure"
+            ),
+        )
+
+    menu = Menu(
+        WidgetConfig("failure-menu"),
+        keyed_model("failures", [item("fail", "Fail", "app.fail")]),
+    )
+    harness = mounted(menu, configure_commands=configure)
+    harness.open_with_keyboard()
+    harness.router.dispatch_input(harness.key("Enter"))
+    assert menu.popup_open
+    assert "kept its popup open: intentional failure" in harness.diagnostics[-1]
+    assert not harness.widget_events
+
+
+def test_submenu_validation_is_atomic_bounded_and_type_exact() -> None:
+    menu = Menu(
+        WidgetConfig("guarded"),
+        keyed_model("menu", [item("root", "Root"), item(True, "Boolean")]),
+    )
+    missing = [{"parent": "missing", "items": [item("child", "Child")]}]
+    assert not menu.set_submenus(missing)
+    assert "not reachable" in menu.structure_error
+    assert menu.submenus == []
+
+    too_many = [
+        {
+            "parent": "root",
+            "items": [item(f"item-{index}", "Item") for index in range(4097)],
+        }
+    ]
+    assert not menu.set_submenus(too_many)
+    assert "exceeds 4096" in menu.structure_error
+    assert menu.submenus == []
+
+    assert menu.set_separators([True, 1])
+    assert menu.separators == (True, 1)
+    assert not menu.set_separators([True, True])
+    assert menu.separators == (True, 1)
+
+
+def test_model_changes_preserve_stable_cursor_and_filter_is_bounded() -> None:
+    model = keyed_model(
+        "changing",
+        [item("first", "First"), item("second", "Second")],
+    )
+    select = Select(WidgetConfig("changing-select"), model)
+    assert select.move_cursor(1)
+    assert select.cursor_key == "second"
+    model.replace_all(
+        [item("second", "Second renamed"), item("third", "Third")]
+    )
+    assert select.cursor_key == "second"
+
+    select.set_filter("x" * 2000)
+    assert len(select.filter.encode("utf-8")) == 1024
+    assert select.visible_item_count == 0
+    assert select.cursor_key is None
+
+
+def test_empty_projection_and_empty_model_are_distinct_accessible_states() -> None:
+    model = keyed_model("empty-filter", [item("one", "One")])
+    select = Select(WidgetConfig("empty-select"), model)
+    select.set_filter("missing")
+    assert select.presentation_state is PresentationState.NORMAL
+    assert select.inspect()["accessibility"]["set_size"] == 0
+    assert select.inspect()["choice"]["visible_items"] == 0
+
+    model.clear()
+    assert select.presentation_state.value == PresentationState.EMPTY.value
