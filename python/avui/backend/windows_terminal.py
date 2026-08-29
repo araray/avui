@@ -8,11 +8,11 @@ fully testable without importing a Windows DLL on other platforms.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 import os
 import threading
-from typing import Protocol, TypeAlias
+from typing import TYPE_CHECKING, Protocol, TypeAlias
 
 from avui.core import Size
 from avui.runtime.clock import Clock
@@ -37,10 +37,15 @@ from .ansi_vt import (
     ReadStatus,
     TerminalTransport,
 )
-from .base import BackendError, BackendErrorKind
+from .base import Backend, BackendError, BackendErrorKind
 from .capabilities import CapabilityProfile, KeyboardProtocol, MouseMode
 from .discovery import DiscoveryOptions, TerminfoHints, discover_profile
-from .windows_tiered import WindowsVtUnavailableError
+from .windows_tiered import TieredWindowsBackend, WindowsVtUnavailableError
+
+if TYPE_CHECKING:
+    from avui.render import Cursor
+
+    from .windows_legacy import LegacyConsoleCell
 
 
 _ENABLE_PROCESSED_INPUT = 0x0001
@@ -202,6 +207,36 @@ class WindowsConsoleApi(Protocol):
     def wait_input(self, input_handle: object, timeout_ms: int) -> bool: ...
 
     def write(self, output: object, data: bytes) -> int | None: ...
+
+
+class WindowsLegacyConsoleApi(WindowsConsoleApi, Protocol):
+    """Native operations used only by the semantic legacy Console tier."""
+
+    def legacy_default_colors(self, output: object) -> tuple[int, int]: ...
+
+    def get_console_title(self) -> str: ...
+
+    def set_console_title(self, title: str) -> None: ...
+
+    def create_legacy_screen_buffer(
+        self,
+        size: Size,
+        foreground: int,
+        background: int,
+    ) -> object: ...
+
+    def set_active_screen_buffer(self, output: object) -> None: ...
+
+    def close_handle(self, handle: object) -> None: ...
+
+    def write_legacy_frame(
+        self,
+        output: object,
+        size: Size,
+        cells: Sequence[LegacyConsoleCell],
+        cursor: Cursor | None,
+        title: str | None,
+    ) -> bool: ...
 
 
 _reservation_lock = threading.Lock()
@@ -510,9 +545,7 @@ class _WindowsVtTerminalTransport:
             raise WindowsVtUnavailableError(str(error)) from error
         if self._saved_output_code_page == 0:
             self._handles = None
-            raise WindowsVtUnavailableError(
-                "console output code-page query failed"
-            )
+            raise WindowsVtUnavailableError("console output code-page query failed")
 
         _reserve_console()
         self._reserved = True
@@ -804,7 +837,53 @@ def make_windows_vt_backend(
     )
 
 
+def make_windows_terminal_backend(
+    config: AnsiVtConfig | None = None,
+    *,
+    clock: Clock | None = None,
+    seq_source: Callable[[], int] | None = None,
+) -> TieredWindowsBackend:
+    """Create the production VT-preferred, legacy-fallback Windows Backend."""
+
+    selected = config or AnsiVtConfig()
+
+    def preferred() -> AnsiVtBackend:
+        return make_windows_vt_backend(
+            selected,
+            clock=clock,
+            seq_source=seq_source,
+        )
+
+    def fallback() -> Backend:
+        from .windows_legacy import (
+            LegacyWindowsConsoleConfig,
+            make_windows_legacy_backend,
+        )
+
+        legacy = LegacyWindowsConsoleConfig(
+            backend_version=selected.backend_version,
+            initial_size=selected.initial_size,
+            environment=selected.environment,
+            color_level_override=selected.discovery.color_level_override,
+            normalizer=selected.normalizer,
+            input_chunk_bytes=selected.input_chunk_bytes,
+            max_pending_events=selected.max_pending_events,
+            max_transaction_bytes=selected.max_transaction_bytes,
+            max_title_bytes=selected.max_title_bytes,
+            max_recoverable_commits=selected.max_recoverable_commits,
+            resize_settle_ms=selected.resize_settle_ms,
+        )
+        return make_windows_legacy_backend(
+            legacy,
+            clock=clock,
+            seq_source=seq_source,
+        )
+
+    return TieredWindowsBackend(preferred, fallback)
+
+
 __all__ = [
+    "make_windows_terminal_backend",
     "make_windows_vt_backend",
     "make_windows_vt_transport",
 ]

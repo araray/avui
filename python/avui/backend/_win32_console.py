@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 import ctypes
 from ctypes import wintypes
 import os
-from typing import Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
+
+from avui.core import Size
 
 from ._windows_input import (
     WindowsKey,
@@ -23,8 +25,13 @@ from .windows_terminal import (
     ConsoleResizeRecord,
     ConsoleScreenInfo,
     WindowsApiError,
-    WindowsConsoleApi,
+    WindowsLegacyConsoleApi,
 )
+
+if TYPE_CHECKING:
+    from avui.render import Cursor
+
+    from .windows_legacy import LegacyConsoleCell
 
 
 _STD_INPUT_HANDLE = -10
@@ -53,6 +60,22 @@ _FROM_LEFT_2ND_BUTTON_PRESSED = 0x0004
 _WAIT_OBJECT_0 = 0
 _WAIT_TIMEOUT = 0x00000102
 _RETRYABLE_WRITE_ERRORS = frozenset((8, 14, 170))
+
+_GENERIC_READ = 0x80000000
+_GENERIC_WRITE = 0x40000000
+_FILE_SHARE_READ = 0x00000001
+_FILE_SHARE_WRITE = 0x00000002
+_CONSOLE_TEXTMODE_BUFFER = 1
+_TITLE_BUFFER_CHARACTERS = 32768
+
+_FOREGROUND_BLUE = 0x0001
+_FOREGROUND_GREEN = 0x0002
+_FOREGROUND_RED = 0x0004
+_FOREGROUND_INTENSITY = 0x0008
+_BACKGROUND_BLUE = 0x0010
+_BACKGROUND_GREEN = 0x0020
+_BACKGROUND_RED = 0x0040
+_BACKGROUND_INTENSITY = 0x0080
 
 
 def _last_error_code() -> int:
@@ -83,6 +106,27 @@ class _CONSOLE_SCREEN_BUFFER_INFO(ctypes.Structure):
         ("wAttributes", wintypes.WORD),
         ("srWindow", _SMALL_RECT),
         ("dwMaximumWindowSize", _COORD),
+    ]
+
+
+class _CONSOLE_CURSOR_INFO(ctypes.Structure):
+    _fields_: ClassVar[list[tuple[str, Any]]] = [
+        ("dwSize", wintypes.DWORD),
+        ("bVisible", wintypes.BOOL),
+    ]
+
+
+class _CHAR_INFO_CHAR(ctypes.Union):
+    _fields_: ClassVar[list[tuple[str, Any]]] = [
+        ("UnicodeChar", wintypes.WCHAR),
+        ("AsciiChar", wintypes.CHAR),
+    ]
+
+
+class _CHAR_INFO(ctypes.Structure):
+    _fields_: ClassVar[list[tuple[str, Any]]] = [
+        ("Char", _CHAR_INFO_CHAR),
+        ("Attributes", wintypes.WORD),
     ]
 
 
@@ -201,6 +245,42 @@ def _signed_high_word(value: int) -> int:
     return selected - 0x10000 if selected & 0x8000 else selected
 
 
+def _console_color_index(attributes: int, *, background: bool) -> int:
+    red = _BACKGROUND_RED if background else _FOREGROUND_RED
+    green = _BACKGROUND_GREEN if background else _FOREGROUND_GREEN
+    blue = _BACKGROUND_BLUE if background else _FOREGROUND_BLUE
+    intensity = _BACKGROUND_INTENSITY if background else _FOREGROUND_INTENSITY
+    selected = 0
+    if attributes & red:
+        selected |= 1
+    if attributes & green:
+        selected |= 2
+    if attributes & blue:
+        selected |= 4
+    if attributes & intensity:
+        selected |= 8
+    return selected
+
+
+def _console_color_bits(index: int, *, background: bool) -> int:
+    if type(index) is not int or not 0 <= index <= 15:
+        raise ValueError("Console color index must be in range 0..15")
+    red = _BACKGROUND_RED if background else _FOREGROUND_RED
+    green = _BACKGROUND_GREEN if background else _FOREGROUND_GREEN
+    blue = _BACKGROUND_BLUE if background else _FOREGROUND_BLUE
+    intensity = _BACKGROUND_INTENSITY if background else _FOREGROUND_INTENSITY
+    selected = 0
+    if index & 1:
+        selected |= red
+    if index & 2:
+        selected |= green
+    if index & 4:
+        selected |= blue
+    if index & 8:
+        selected |= intensity
+    return selected
+
+
 class _CtypesWindowsConsoleApi:
     def __init__(self) -> None:
         if os.name != "nt":
@@ -213,7 +293,10 @@ class _CtypesWindowsConsoleApi:
         kernel32 = self._kernel32
         kernel32.GetStdHandle.argtypes = [wintypes.DWORD]
         kernel32.GetStdHandle.restype = wintypes.HANDLE
-        kernel32.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.GetConsoleMode.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
         kernel32.GetConsoleMode.restype = wintypes.BOOL
         kernel32.SetConsoleMode.argtypes = [wintypes.HANDLE, wintypes.DWORD]
         kernel32.SetConsoleMode.restype = wintypes.BOOL
@@ -252,6 +335,52 @@ class _CtypesWindowsConsoleApi:
             wintypes.LPVOID,
         ]
         kernel32.WriteFile.restype = wintypes.BOOL
+        kernel32.CreateConsoleScreenBuffer.argtypes = [
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+        ]
+        kernel32.CreateConsoleScreenBuffer.restype = wintypes.HANDLE
+        kernel32.SetConsoleActiveScreenBuffer.argtypes = [wintypes.HANDLE]
+        kernel32.SetConsoleActiveScreenBuffer.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.SetConsoleScreenBufferSize.argtypes = [wintypes.HANDLE, _COORD]
+        kernel32.SetConsoleScreenBufferSize.restype = wintypes.BOOL
+        kernel32.SetConsoleWindowInfo.argtypes = [
+            wintypes.HANDLE,
+            wintypes.BOOL,
+            ctypes.POINTER(_SMALL_RECT),
+        ]
+        kernel32.SetConsoleWindowInfo.restype = wintypes.BOOL
+        kernel32.SetConsoleTextAttribute.argtypes = [wintypes.HANDLE, wintypes.WORD]
+        kernel32.SetConsoleTextAttribute.restype = wintypes.BOOL
+        kernel32.GetConsoleCursorInfo.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(_CONSOLE_CURSOR_INFO),
+        ]
+        kernel32.GetConsoleCursorInfo.restype = wintypes.BOOL
+        kernel32.SetConsoleCursorInfo.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(_CONSOLE_CURSOR_INFO),
+        ]
+        kernel32.SetConsoleCursorInfo.restype = wintypes.BOOL
+        kernel32.SetConsoleCursorPosition.argtypes = [wintypes.HANDLE, _COORD]
+        kernel32.SetConsoleCursorPosition.restype = wintypes.BOOL
+        kernel32.WriteConsoleOutputW.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(_CHAR_INFO),
+            _COORD,
+            _COORD,
+            ctypes.POINTER(_SMALL_RECT),
+        ]
+        kernel32.WriteConsoleOutputW.restype = wintypes.BOOL
+        kernel32.GetConsoleTitleW.argtypes = [wintypes.LPWSTR, wintypes.DWORD]
+        kernel32.GetConsoleTitleW.restype = wintypes.DWORD
+        kernel32.SetConsoleTitleW.argtypes = [wintypes.LPCWSTR]
+        kernel32.SetConsoleTitleW.restype = wintypes.BOOL
 
     @staticmethod
     def _last_error(context: str) -> WindowsApiError:
@@ -310,12 +439,7 @@ class _CtypesWindowsConsoleApi:
             raise self._last_error("Console output code-page update")
 
     def screen_info(self, output: object) -> ConsoleScreenInfo:
-        selected = _CONSOLE_SCREEN_BUFFER_INFO()
-        if not self._kernel32.GetConsoleScreenBufferInfo(
-            self._native_handle(output),
-            ctypes.byref(selected),
-        ):
-            raise self._last_error("Console screen query")
+        selected = self._native_screen_info(output)
         width = int(selected.srWindow.Right) - int(selected.srWindow.Left) + 1
         height = int(selected.srWindow.Bottom) - int(selected.srWindow.Top) + 1
         try:
@@ -327,6 +451,15 @@ class _CtypesWindowsConsoleApi:
             )
         except ValueError as error:
             raise WindowsApiError("Console screen query", 87) from error
+
+    def _native_screen_info(self, output: object) -> _CONSOLE_SCREEN_BUFFER_INFO:
+        selected = _CONSOLE_SCREEN_BUFFER_INFO()
+        if not self._kernel32.GetConsoleScreenBufferInfo(
+            self._native_handle(output),
+            ctypes.byref(selected),
+        ):
+            raise self._last_error("Console screen query")
+        return selected
 
     def pending_input_count(self, input_handle: object) -> int:
         selected = wintypes.DWORD()
@@ -424,8 +557,200 @@ class _CtypesWindowsConsoleApi:
             raise WindowsApiError("Console output", code)
         return int(written.value)
 
+    def legacy_default_colors(self, output: object) -> tuple[int, int]:
+        attributes = int(self._native_screen_info(output).wAttributes)
+        return (
+            _console_color_index(attributes, background=False),
+            _console_color_index(attributes, background=True),
+        )
 
-def make_native_console_api() -> WindowsConsoleApi:
+    def get_console_title(self) -> str:
+        buffer = ctypes.create_unicode_buffer(_TITLE_BUFFER_CHARACTERS)
+        setter = cast(Callable[[int], None], getattr(ctypes, "set_last_error"))
+        setter(0)
+        length = int(
+            self._kernel32.GetConsoleTitleW(
+                buffer,
+                wintypes.DWORD(_TITLE_BUFFER_CHARACTERS),
+            )
+        )
+        if length == 0 and _last_error_code() != 0:
+            raise self._last_error("Console title query")
+        return buffer.value[:length]
+
+    def set_console_title(self, title: str) -> None:
+        if not isinstance(title, str):
+            raise TypeError("Console title must be a string")
+        try:
+            title.encode("utf-16-le")
+        except UnicodeEncodeError as error:
+            raise WindowsApiError("Console title conversion", 87) from error
+        if not self._kernel32.SetConsoleTitleW(title):
+            raise self._last_error("Console title update")
+
+    @staticmethod
+    def _short_dimension(value: int, name: str) -> int:
+        if type(value) is not int or not 0 < value <= 0x7FFF:
+            raise WindowsApiError(f"legacy Console {name}", 87)
+        return value
+
+    def create_legacy_screen_buffer(
+        self,
+        size: Size,
+        foreground: int,
+        background: int,
+    ) -> object:
+        if not isinstance(size, Size):
+            raise TypeError("legacy Console size must be a Size")
+        width = self._short_dimension(size.width, "width")
+        height = self._short_dimension(size.height, "height")
+        attributes = _console_color_bits(
+            foreground,
+            background=False,
+        ) | _console_color_bits(background, background=True)
+        raw = self._kernel32.CreateConsoleScreenBuffer(
+            wintypes.DWORD(_GENERIC_READ | _GENERIC_WRITE),
+            wintypes.DWORD(_FILE_SHARE_READ | _FILE_SHARE_WRITE),
+            None,
+            wintypes.DWORD(_CONSOLE_TEXTMODE_BUFFER),
+            None,
+        )
+        value = ctypes.cast(raw, ctypes.c_void_p).value
+        if value is None or value == _INVALID_HANDLE_VALUE:
+            raise self._last_error("legacy Console buffer create")
+        handle = int(value)
+        try:
+            info = self._native_screen_info(handle)
+            grown = _COORD(
+                max(int(info.dwSize.X), width),
+                max(int(info.dwSize.Y), height),
+            )
+            if (
+                grown.X != info.dwSize.X or grown.Y != info.dwSize.Y
+            ) and not self._kernel32.SetConsoleScreenBufferSize(
+                self._native_handle(handle),
+                grown,
+            ):
+                raise self._last_error("legacy Console buffer grow")
+            window = _SMALL_RECT(0, 0, width - 1, height - 1)
+            if not self._kernel32.SetConsoleWindowInfo(
+                self._native_handle(handle),
+                wintypes.BOOL(True),
+                ctypes.byref(window),
+            ):
+                raise self._last_error("legacy Console window size")
+            if not self._kernel32.SetConsoleScreenBufferSize(
+                self._native_handle(handle),
+                _COORD(width, height),
+            ):
+                raise self._last_error("legacy Console buffer size")
+            if not self._kernel32.SetConsoleTextAttribute(
+                self._native_handle(handle),
+                wintypes.WORD(attributes),
+            ):
+                raise self._last_error("legacy Console default color")
+            cursor = _CONSOLE_CURSOR_INFO()
+            if not self._kernel32.GetConsoleCursorInfo(
+                self._native_handle(handle),
+                ctypes.byref(cursor),
+            ):
+                raise self._last_error("legacy Console cursor query")
+            cursor.bVisible = wintypes.BOOL(False)
+            if not self._kernel32.SetConsoleCursorInfo(
+                self._native_handle(handle),
+                ctypes.byref(cursor),
+            ):
+                raise self._last_error("legacy Console cursor hide")
+            return handle
+        except BaseException:
+            self._kernel32.CloseHandle(self._native_handle(handle))
+            raise
+
+    def set_active_screen_buffer(self, output: object) -> None:
+        if not self._kernel32.SetConsoleActiveScreenBuffer(self._native_handle(output)):
+            raise self._last_error("legacy Console buffer activation")
+
+    def close_handle(self, handle: object) -> None:
+        if not self._kernel32.CloseHandle(self._native_handle(handle)):
+            raise self._last_error("legacy Console buffer close")
+
+    def write_legacy_frame(
+        self,
+        output: object,
+        size: Size,
+        cells: Sequence[LegacyConsoleCell],
+        cursor: Cursor | None,
+        title: str | None,
+    ) -> bool:
+        if not isinstance(size, Size):
+            raise TypeError("legacy Console frame size must be a Size")
+        info = self._native_screen_info(output)
+        actual_width = int(info.srWindow.Right) - int(info.srWindow.Left) + 1
+        actual_height = int(info.srWindow.Bottom) - int(info.srWindow.Top) + 1
+        if (actual_width, actual_height) != (size.width, size.height):
+            return False
+        width = self._short_dimension(size.width, "frame width")
+        height = self._short_dimension(size.height, "frame height")
+        if len(cells) != width * height:
+            raise WindowsApiError("legacy Console frame shape", 87)
+        try:
+            native = (_CHAR_INFO * len(cells))()
+        except MemoryError:
+            return False
+        for index, cell in enumerate(cells):
+            native[index].Char.UnicodeChar = cell.glyph
+            native[index].Attributes = wintypes.WORD(
+                _console_color_bits(cell.foreground, background=False)
+                | _console_color_bits(cell.background, background=True)
+            )
+        target = _SMALL_RECT(
+            info.srWindow.Left,
+            info.srWindow.Top,
+            info.srWindow.Right,
+            info.srWindow.Bottom,
+        )
+        requested = (target.Left, target.Top, target.Right, target.Bottom)
+        if not self._kernel32.WriteConsoleOutputW(
+            self._native_handle(output),
+            native,
+            _COORD(width, height),
+            _COORD(0, 0),
+            ctypes.byref(target),
+        ):
+            code = _last_error_code()
+            if code in _RETRYABLE_WRITE_ERRORS:
+                return False
+            raise WindowsApiError("legacy Console frame write", code)
+        if (target.Left, target.Top, target.Right, target.Bottom) != requested:
+            return False
+        cursor_info = _CONSOLE_CURSOR_INFO()
+        if not self._kernel32.GetConsoleCursorInfo(
+            self._native_handle(output),
+            ctypes.byref(cursor_info),
+        ):
+            raise self._last_error("legacy Console cursor query")
+        cursor_info.bVisible = wintypes.BOOL(cursor is not None)
+        if cursor is not None:
+            position = _COORD(
+                int(info.srWindow.Left) + cursor.at.x,
+                int(info.srWindow.Top) + cursor.at.y,
+            )
+            if not self._kernel32.SetConsoleCursorPosition(
+                self._native_handle(output),
+                position,
+            ):
+                raise self._last_error("legacy Console cursor position")
+        if not self._kernel32.SetConsoleCursorInfo(
+            self._native_handle(output),
+            ctypes.byref(cursor_info),
+        ):
+            raise self._last_error("legacy Console cursor visibility")
+        if title is not None:
+            self.set_console_title(title)
+        return True
+
+
+def make_native_console_api() -> WindowsLegacyConsoleApi:
     return _CtypesWindowsConsoleApi()
 
 

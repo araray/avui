@@ -2,8 +2,9 @@
 
 The declarative pipeline, pinned Unicode text engine, backend-neutral rendering
 data plane, ten-stage frame pipeline, bounded asyncio-native runtime, headless
-backend, POSIX stdlib-curses backend, bounded raw VT input normalizer and
+backend, POSIX stdlib-curses backend, bounded raw VT input normalizer,
 production POSIX direct ANSI/VT Backend with layered capability discovery,
+and production Windows preferred-VT/semantic-legacy direct backend tiering,
 shared tag/predicate/index core, and semantic style/theme engine are
 implemented. The integer-only layout engine,
 inspection/fallback contracts, and complete Stack/Dock/Overlay/Scroll/Flex/

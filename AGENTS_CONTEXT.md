@@ -465,9 +465,9 @@ pipe delivery, poll/asyncio-native wake, and real-PTY end-to-end conformance.
 M4k-63 adds the platform-neutral Python Windows Console input translator with
 the native key/function/modifier, UTF-16/AltGr, mouse/focus/resize, repeat,
 and bounded-drop semantics. M4k-64 adds the native Win32 Console acquisition/
-preferred VT adapter and strict typed VT-to-legacy selector. The semantic
-legacy tier, production tiered factory, and hosted ConPTY surface remain to
-close AVUI-BCK-014 (**M4 ACTIVE**).
+preferred VT adapter and strict typed VT-to-legacy selector. M4k-66 below adds
+the semantic legacy tier and connects the production tiered factory; hosted
+ConPTY remains to close AVUI-BCK-014 (**M4 ACTIVE**).
 M4k-65 adds the requirement-complete implementation progress matrix and a
 runnable consumer gallery: six trusted command-driven declarative dashboards
 cover six command sources and five staged layout policies, while four Python
@@ -475,7 +475,8 @@ and two compiled C++ programs exercise the public headless, provider, command,
 tag, and embedded-declarative APIs. Native CTest and Python subprocess/schema
 tests keep the gallery current. A clean-process import exposed and fixed a
 Python `avui.commands`/input/runtime type-only circular dependency. The next
-implementation slice remains the semantic Python legacy Windows Console tier
+implementation slice was the semantic Python legacy Windows Console tier.
+M4k-66 completes that direct-backend work; hosted ConPTY is next
 (**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
@@ -7804,10 +7805,49 @@ M3e-6 implementation decisions:
   build; all 1135 CTest registrations and 1156 Python tests; repository Ruff;
   strict mypy over 147 package files; Python/package/example bytecode
   compilation; generated-schema drift, new-example unfinished-code,
-  terminal-boundary, and diff checks. Next remains the M4k-64 queue: implement
-  Python's semantic/native legacy Windows Console tier, production tiered
-  factory, and hosted ConPTY, then close Windows Job Object and suspend/resume
-  parity without inventing formats owned by missing files.
+  terminal-boundary, and diff checks. M4k-66 below completes the semantic/
+  native legacy Windows Console tier and production tiered factory; hosted
+  ConPTY is the remaining Windows backend surface.
+
+### M4k-66 — AVUI/Python semantic legacy Windows Console tier and production selector (COMPLETE direct Windows tiers, AVUI-BCK-014 remains ACTIVE for hosted ConPTY; 1135 CTest / 1166 Python tests green; M4 ACTIVE)
+
+- Added the transport-independent `LegacyWindowsConsoleBackend`: inert
+  construction, explicit lifecycle, honest 16-color/reduced-input capability
+  projection, bounded semantic full-frame transactions, clipped clears,
+  cursor/title handling, input normalization, resize settling, synchronous and
+  asynchronous wake, recoverable-output escalation, and exact committed-frame
+  shadow semantics. BMP single-scalar glyphs remain native; unsupported
+  graphemes degrade deterministically to U+FFFD, wide continuations become
+  styled blanks, colors/attributes reduce to the Console palette, and dropped
+  glyph/link/input detail is counted (AVUI-BCK-001/002/009/010…014).
+- Extended the injected Win32 Console API and its ctypes realization with the
+  exact `CHAR_INFO`/cursor structures, color-bit conversion, alternate screen
+  buffer creation/configuration/activation, bounded `WriteConsoleOutputW`
+  frames, cursor/title updates, and typed recoverable errors. Acquisition owns
+  a process-wide reservation and restores input mode, original buffer, title,
+  handle ownership, and reservation in order; partial acquisition rolls back
+  through the same path.
+- Added the production `make_windows_terminal_backend` factory. It selects the
+  native VT tier first and constructs the semantic legacy tier only for the
+  dedicated VT-unavailable error, preserving all common bounds, discovery,
+  input-normalizer, clock, and sequence configuration. The semantic backend
+  and injected transport contracts remain importable cross-platform for
+  deterministic tests; native factories are exported from `avui.backend` only
+  on Windows.
+- Added 10 platform-neutral behavioral/native-seam cases covering validation,
+  capability and mode claims, exact frame reduction, recoverable shadowing and
+  escalation, input/resize/async/EOF behavior, `RuntimeSession` ownership,
+  alternate-buffer restoration and rollback, factory configuration mapping,
+  and native ABI/color mapping. All focused cases pass under 25 hash seeds; 48
+  nearby Windows/ANSI backend and input cases pass together.
+- Final gates are green: warning-clean native build; all 1135 CTest
+  registrations and 1166 Python tests; repository Ruff; strict mypy over 148
+  package files; Python/package/example bytecode compilation; generated-schema,
+  unfinished-code, terminal-boundary, and diff checks. The current non-Windows
+  host proves the injected contract and structure/mapping definitions but
+  cannot execute kernel32; the Windows-only branch checks native ABI sizes.
+  Next: implement the Python hosted ConPTY surface, then close Windows Job
+  Object and managed suspend/resume parity.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -8138,10 +8178,10 @@ M3e-6 implementation decisions:
   completed the shared raw-input normalizer and M4k-61 the direct transaction
   engine; M4k-62 completes the native POSIX discovery/transport path; M4k-63
   completes platform-neutral Windows Console input translation; M4k-64
-  completes the native preferred Win32 VT transport and strict typed selector.
-  Continue with the semantic/native Python legacy Console tier, production
-  tiered factory, and hosted ConPTY. Do not invent missing-file persistence/
-  control formats.
+  completes the native preferred Win32 VT transport and strict typed selector;
+  M4k-66 completes the semantic/native legacy Console tier and production
+  tiered direct-backend factory. Continue with hosted ConPTY. Do not invent
+  missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

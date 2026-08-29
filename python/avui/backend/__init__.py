@@ -47,6 +47,17 @@ from .headless import (
     TrailingSpacePolicy,
 )
 from .curses import CursesBackend, CursesConfig
+from .windows_legacy import (
+    LegacyConsoleCell,
+    LegacyConsoleTransport,
+    LegacyWindowsConsoleBackend,
+    LegacyWindowsConsoleConfig,
+)
+from .windows_tiered import (
+    TieredWindowsBackend,
+    WindowsTerminalTier,
+    WindowsVtUnavailableError,
+)
 
 if _os.name == "posix":
     from .posix_terminal import (
@@ -55,7 +66,12 @@ if _os.name == "posix":
         make_posix_terminal_transport as make_posix_terminal_transport,
     )
 elif _os.name == "nt":
+    from .windows_legacy import (
+        make_windows_legacy_backend as make_windows_legacy_backend,
+        make_windows_legacy_transport as make_windows_legacy_transport,
+    )
     from .windows_terminal import (
+        make_windows_terminal_backend as make_windows_terminal_backend,
         make_windows_vt_backend as make_windows_vt_backend,
         make_windows_vt_transport as make_windows_vt_transport,
     )
@@ -86,6 +102,10 @@ __all__ = [
     "INPUT_EVENT_CAPACITY",
     "InputModes",
     "KeyboardProtocol",
+    "LegacyConsoleCell",
+    "LegacyConsoleTransport",
+    "LegacyWindowsConsoleBackend",
+    "LegacyWindowsConsoleConfig",
     "MouseMode",
     "MAX_HYPERLINK_BYTES",
     "MAX_RECOVERABLE_COMMITS",
@@ -97,9 +117,12 @@ __all__ = [
     "TerminalTransport",
     "TerminalInfo",
     "TerminfoHints",
+    "TieredWindowsBackend",
     "TrailingSpacePolicy",
     "TRANSACTION_CAPACITY_BYTES",
     "UnicodeCapabilities",
+    "WindowsTerminalTier",
+    "WindowsVtUnavailableError",
     "apply_bundled_profile",
     "discover_profile",
 ]
@@ -115,6 +138,9 @@ if _os.name == "posix":
 elif _os.name == "nt":
     __all__.extend(
         (
+            "make_windows_legacy_backend",
+            "make_windows_legacy_transport",
+            "make_windows_terminal_backend",
             "make_windows_vt_backend",
             "make_windows_vt_transport",
         )
