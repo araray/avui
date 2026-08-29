@@ -31,12 +31,19 @@ LINT_OUTPUTS = (
 Json = dict[str, Any]
 
 
-def string(*, pattern: str | None = None, minimum: int | None = None) -> Json:
+def string(
+    *,
+    pattern: str | None = None,
+    minimum: int | None = None,
+    maximum: int | None = None,
+) -> Json:
     value: Json = {"type": "string"}
     if pattern is not None:
         value["pattern"] = pattern
     if minimum is not None:
         value["minLength"] = minimum
+    if maximum is not None:
+        value["maxLength"] = maximum
     return value
 
 
@@ -61,9 +68,7 @@ def strict_object(
     if required:
         value["required"] = list(required)
     if extensions:
-        value["patternProperties"] = {
-            r"^x-[A-Za-z0-9][A-Za-z0-9._-]*$": True
-        }
+        value["patternProperties"] = {r"^x-[A-Za-z0-9][A-Za-z0-9._-]*$": True}
     return value
 
 
@@ -95,9 +100,7 @@ def generated_schema() -> Json:
     buffer = strict_object(
         {
             "capacity": positive_integer,
-            "eviction": {
-                "enum": ["drop-oldest", "drop-newest", "block", "summarize"]
-            },
+            "eviction": {"enum": ["drop-oldest", "drop-newest", "block", "summarize"]},
         }
     )
     parser = strict_object(
@@ -121,23 +124,29 @@ def generated_schema() -> Json:
             "strip": {"type": "boolean"},
             "skip_empty": {"type": "boolean"},
             "skip_pattern": string(),
-            "header": {"type": ["boolean", "array"]},
-            "sep": string(),
+            "header": {
+                "oneOf": [
+                    {"type": "boolean"},
+                    array(string(minimum=1), unique=True),
+                ]
+            },
+            "sep": string(minimum=1),
             "maxsplit": {"type": "integer", "minimum": 0},
             "skip_rows": {"type": "integer", "minimum": 0},
+            "short_rows": {"enum": ["pad", "skip"]},
             "names": array(string(minimum=1), unique=True),
-            "delimiter": string(minimum=1),
-            "quotechar": string(minimum=1),
-            "dialect": string(minimum=1),
+            "delimiter": string(minimum=1, maximum=1),
+            "quotechar": string(minimum=1, maximum=1),
+            "dialect": {"enum": ["excel"]},
             "path": string(),
             "array": {"type": "boolean"},
             "strict": {"type": "boolean"},
             "pattern": string(minimum=1),
             "multiline": {"type": "boolean"},
             "on_nomatch": {"enum": ["skip", "raw", "error"]},
-            "pair_sep": string(),
+            "pair_sep": string(minimum=1),
             "unquote": {"type": "boolean"},
-            "format": string(minimum=1),
+            "format": {"enum": ["stat", "meminfo"]},
         }
     )
     test_step = strict_object(
@@ -260,9 +269,7 @@ def generated_schema() -> Json:
     binding_queue = strict_object(
         {
             "depth": positive_integer,
-            "overflow": {
-                "enum": ["coalesce-latest", "drop-oldest", "pause-upstream"]
-            },
+            "overflow": {"enum": ["coalesce-latest", "drop-oldest", "pause-upstream"]},
         }
     )
     binding = strict_object(
@@ -699,9 +706,7 @@ def generated_lints() -> Json:
                 "id": "AVL-SECRET-INLINE",
                 "severity": "warning",
                 "message": "'{path}' looks like an inline credential",
-                "remediation": (
-                    "replace with a ${secret:provider/path} reference"
-                ),
+                "remediation": ("replace with a ${secret:provider/path} reference"),
             },
         ],
     }
@@ -716,7 +721,9 @@ def main() -> int:
     parser.add_argument(
         "--check", action="store_true", help="fail when generated files drift"
     )
-    parser.add_argument("--stdout", action="store_true", help="write artifact to stdout")
+    parser.add_argument(
+        "--stdout", action="store_true", help="write artifact to stdout"
+    )
     parser.add_argument(
         "--kind",
         choices=("app", "profiles", "lints"),

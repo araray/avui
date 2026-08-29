@@ -34,6 +34,7 @@ TEST(BudgetRegex, ClassesQuantifiersAnchors) {
     EXPECT_TRUE(compile("colou?r").search("color").matched);
     EXPECT_TRUE(compile("colou?r").search("colour").matched);
     EXPECT_TRUE(compile("\\d\\d-\\d\\d").search("call 555-12 now").matched);
+    EXPECT_TRUE(compile("^\\s+$").search(" \t\n\r").matched);
 }
 
 TEST(BudgetRegex, AlternationAndGroups) {
@@ -96,6 +97,8 @@ TEST(BudgetRegex, CompileErrors) {
     EXPECT_FALSE(BudgetRegex::compile("*x", re, error));
     EXPECT_FALSE(BudgetRegex::compile("(?i)flags", re, error));
     EXPECT_FALSE(BudgetRegex::compile("[z-a]", re, error));
+    EXPECT_FALSE(BudgetRegex::compile("a**", re, error));
+    EXPECT_FALSE(BudgetRegex::compile("a{2}{3}", re, error));
 }
 
 } // namespace

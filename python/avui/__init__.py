@@ -29,7 +29,10 @@ typed TableModel substrate, including sampled widths, keyed two-dimensional
 interaction, bounded filter/sort paths, and viewport-only rendering.
 The native data runtime now includes immutable sample envelopes, the complete
 provider lifecycle and manager, deterministic retry/freshness scheduling, and
-real static/callable/timer/test providers behind a closed registry.
+real static/callable/timer/test providers behind a closed registry. All eleven
+data parsers are native and total, with shared-corpus parity, deterministic
+step-bounded regex matching, and an incremental hostile-byte sanitization
+pipeline.
 """
 
 __version__ = "0.0.0"

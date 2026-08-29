@@ -242,6 +242,12 @@ scoped manager/fan-out, monotonic pull/retry/slow-probe/staleness scheduling,
 pure freshness projection, and real static/callable/timer/test providers in a
 closed registry. C++ staleness now uses the same normative strict boundary
 (AVUI-DAT-001…011/017/038/039; **M4 ACTIVE**).
+M4k-24 completes the native Python parser matrix: all eleven total parsers,
+the shared 41-case C++/Python corpus, a deterministic step-bounded regex VM,
+incremental configured decoding, cross-chunk ANSI/OSC/control containment,
+tab handling, input bounds, exact-JSON enforcement, and schema-aligned options.
+The audit also hardens both regex engines against stacked quantifiers and fixes
+whitespace-class ordering (AVUI-DAT-021…023; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6014,6 +6020,53 @@ M3e-6 implementation decisions:
   system/channel/combined providers and connect them to live bindings. Keep
   every registry entry backed by real behavior; do not add placeholder types.
 
+### M4k-24 — AVUI/Python total parser matrix and hostile-byte pipeline (COMPLETE, 1127 CTest / 660 Python tests green; M4 ACTIVE)
+
+- Added the complete native Table 7.12 parser surface: `raw`, `lines`,
+  `columns`, RFC-4180 `csv`, `tsv`, whole-document `json`, streaming `jsonl`,
+  `regex`, `kv`, Linux `proc` stat/meminfo, and structured `passthrough`.
+  `ParserSpec`, streaming `RecordParser`, drainable batches, immutable outcome
+  accounting, one-shot `parse_bytes`, and `ParserPipeline` are public from
+  `avui.data`. All keep-raw defaults, column maxsplit/short-row rules,
+  header forms, JSON Pointer/dotted paths, strict JSONL behavior, regex
+  no-match policies, KV rules, and typed proc mappings are implemented.
+- Added a Python realization of `BudgetRegex` rather than calling an
+  uninterruptible host regex engine. Its deliberately closed Unicode-codepoint
+  grammar, bounded repeat expansion, explicit-stack backtracking VM,
+  journaled captures/progress guards, named groups, multiline anchors, and
+  per-record VM-step budget match the C++ contract. Pattern length/repeat
+  bounds and compile-depth containment make declaration handling bounded too.
+- Added the fixed hostile-byte preprocessing path with configured incremental
+  codecs (`strict`/`replace`/`ignore`), an 8 MiB default/declared byte ceiling,
+  stateful escape stripping across arbitrary read boundaries, OSC/DCS/SOS/PM/
+  APC payload removal without retention or interpretation, control replacement,
+  display-cell tab expansion, and preservation only where a tab is the
+  parser's declared lexical separator. Strict decode and byte-limit failures
+  become counted run errors instead of escaping a provider callback.
+- Parsers enforce exact finite JSON and the sample integer domain before
+  delivery. Malformed JSON/JSONL/CSV/proc/passthrough values, cyclic or
+  non-JSON structured inputs, short rows, filters, and regex budget exhaustion
+  all follow the declared counted skip, `_error` record, or run-error path.
+  Parser declaration faults remain typed pre-run `ParserError` values.
+- Reused the committed 41-case C++ JSONL corpus directly from Python and added
+  54 focused Python tests for every parser, streaming drain/tail lifecycle,
+  defensive passthrough copying, schema/runtime option agreement, exact JSON,
+  RFC quote failures, byte-at-a-time UTF-8/CSI/OSC/control strings, alternate
+  encodings, strict decode, size overflow, TSV/tab separators, regex grammar/
+  captures/budgets, and arbitrary-byte totality through all eleven parsers.
+  The canonical schema generator now publishes `short_rows`, typed header
+  arrays, exact delimiter/quote bounds, and closed dialect/proc options.
+- The audit corrected both C++ and Python bounded-regex behavior: whitespace
+  class ranges are ordered for binary lookup, and repeated quantifiers such as
+  `a**`/`a{2}{3}` are rejected before exponential AST expansion. Final gates
+  are green: warning-clean build, all 1127 CTest registrations, all 660 Python
+  tests, targeted shared-corpus/schema tests, and generated-schema drift.
+- Next: implement the Python managed execution substrate (argv/cmd/shell
+  declaration, tree supervision, bounded incremental stdout/stderr, timeout/
+  cancellation/grace, redaction, and parser integration), then use it for real
+  command/command-stream/file/system providers. Do not register a provider
+  type before its complete behavior exists.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6119,9 +6172,11 @@ M3e-6 implementation decisions:
   M4k-21 completes native Table and the twelve-type baseline registry; M4k-22
   closes full-catalog production-pipeline and cross-layer overlay integration;
   M4k-23 completes the native sample envelope, exact provider FSM, manager,
-  retry/freshness scheduling, and real static/callable/timer/test foundation.
-  Parser/process execution, the remaining provider matrix, and live binding
-  integration are next; direct VT/Windows remains staged.
+  retry/freshness scheduling, and real static/callable/timer/test foundation;
+  M4k-24 completes all eleven native total parsers, incremental hostile-byte
+  preprocessing, and deterministic bounded regex parity. Managed process
+  execution, the remaining provider matrix, and live binding integration are
+  next; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6198,8 +6253,10 @@ M3e-6 implementation decisions:
   all-factory production-pipeline golden and cross-layer overlay audit are now
   complete. The immutable provider envelope, exact lifecycle/manager,
   retry/freshness scheduler, and real static/callable/timer/test foundation are
-  complete too. Continue with parser/managed execution, the remaining core
-  provider types, and binding integration. Keep direct
+  complete too, as are all eleven total parsers, configured incremental byte
+  decoding, cross-chunk terminal-sequence containment, exact-JSON validation,
+  and the deterministic step-bounded regex VM. Continue with managed process
+  execution, the remaining core provider types, and binding integration. Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
   not invent missing-file persistence/control formats.

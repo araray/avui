@@ -647,21 +647,34 @@
               "type": "boolean"
             },
             "delimiter": {
+              "maxLength": 1,
               "minLength": 1,
               "type": "string"
             },
             "dialect": {
-              "minLength": 1,
-              "type": "string"
+              "enum": [
+                "excel"
+              ]
             },
             "format": {
-              "minLength": 1,
-              "type": "string"
+              "enum": [
+                "stat",
+                "meminfo"
+              ]
             },
             "header": {
-              "type": [
-                "boolean",
-                "array"
+              "oneOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "uniqueItems": true
+                }
               ]
             },
             "keep_raw": {
@@ -705,6 +718,7 @@
               ]
             },
             "pair_sep": {
+              "minLength": 1,
               "type": "string"
             },
             "path": {
@@ -715,11 +729,19 @@
               "type": "string"
             },
             "quotechar": {
+              "maxLength": 1,
               "minLength": 1,
               "type": "string"
             },
             "sep": {
+              "minLength": 1,
               "type": "string"
+            },
+            "short_rows": {
+              "enum": [
+                "pad",
+                "skip"
+              ]
             },
             "skip_empty": {
               "type": "boolean"

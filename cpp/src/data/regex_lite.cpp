@@ -162,8 +162,8 @@ struct RegexParser {
             switch (c) {
             case U'd': return {{U'0', U'9'}};
             case U'w': return {{U'0', U'9'}, {U'A', U'Z'}, {U'_', U'_'}, {U'a', U'z'}};
-            case U's': return {{U' ', U' '}, {U'\t', U'\t'}, {U'\n', U'\n'},
-                               {U'\r', U'\r'}, {0x0B, 0x0C}};
+            case U's': return {{U'\t', U'\t'}, {U'\n', U'\n'}, {0x0B, 0x0C},
+                               {U'\r', U'\r'}, {U' ', U' '}};
             default: return {};
             }
         };
@@ -368,6 +368,7 @@ struct RegexParser {
         if (!parse_atom(out)) {
             return false;
         }
+        bool quantified = false;
         for (;;) {
             std::uint32_t min = 0, max = 0;
             bool is_quant = true;
@@ -428,8 +429,12 @@ struct RegexParser {
             if (!is_quant) {
                 break;
             }
+            if (quantified) {
+                return fail("multiple quantifiers on one atom", pos);
+            }
             const bool lazy = eat(U'?');
             out = expand_rep(std::move(out), min, max, lazy);
+            quantified = true;
         }
         return true;
     }

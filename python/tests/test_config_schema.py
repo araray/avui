@@ -31,6 +31,26 @@ def test_python_publishes_the_same_valid_schema() -> None:
     Draft202012Validator.check_schema(published)
 
 
+def test_parser_schema_matches_the_complete_native_runtime_surface() -> None:
+    parser = app_schema()["$defs"]["provider"]["properties"]["parser"]
+    validator = Draft202012Validator(parser)
+    valid = (
+        {"kind": "columns", "header": ["a", "b"], "short_rows": "skip"},
+        {"kind": "csv", "delimiter": ";", "quotechar": "'", "dialect": "excel"},
+        {"kind": "proc", "format": "meminfo"},
+    )
+    assert all(not tuple(validator.iter_errors(value)) for value in valid)
+    invalid = (
+        {"kind": "columns", "header": ["a", "a"]},
+        {"kind": "columns", "short_rows": "drop"},
+        {"kind": "csv", "delimiter": "::"},
+        {"kind": "csv", "dialect": "unix"},
+        {"kind": "kv", "pair_sep": ""},
+        {"kind": "proc", "format": "loadavg"},
+    )
+    assert all(tuple(validator.iter_errors(value)) for value in invalid)
+
+
 def test_python_publishes_the_same_closed_profile_matrix() -> None:
     published = json.loads(
         (ROOT / "schemas/avui.profiles.v1.json").read_text(encoding="utf-8")
