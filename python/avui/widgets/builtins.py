@@ -14,7 +14,7 @@ from avui.widget_schemas import builtin_widget_config_schemas
 from .button import Button
 from .canvas_widget import CanvasWidget
 from .choice_surfaces import CommandPalette, Menu, Select
-from .containers import Dock, Overlay, ScrollView, Stack
+from .containers import Dock, Flex, Grid, Overlay, ScrollView, Stack
 from .dialog import Dialog
 from .form_controls import Checkbox, RadioGroup, Toggle
 from .label import Label
@@ -64,6 +64,11 @@ STATUS_SURFACE_WIDGET_NAMES = (
 )
 
 CANVAS_WIDGET_NAMES = ("canvas",)
+
+FLEX_GRID_WIDGET_NAMES = (
+    "flex",
+    "grid",
+)
 
 
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
@@ -122,6 +127,14 @@ def status_surface_widget_registrations() -> tuple[WidgetRegistration, ...]:
 
 def canvas_widget_registrations() -> tuple[WidgetRegistration, ...]:
     definitions = (("canvas", "Canvas", CanvasWidget, False, False),)
+    return _registrations(definitions)
+
+
+def flex_grid_widget_registrations() -> tuple[WidgetRegistration, ...]:
+    definitions = (
+        ("flex", "Flex", Flex, True, False),
+        ("grid", "Grid", Grid, True, False),
+    )
     return _registrations(definitions)
 
 
@@ -254,12 +267,25 @@ def register_canvas_widgets(
     )
 
 
+def register_flex_grid_widgets(
+    registry: WidgetRegistry | None = None,
+) -> RegistrationResult:
+    target = registry if registry is not None else default_widget_registry()
+    return _register_atomically(
+        target,
+        FLEX_GRID_WIDGET_NAMES,
+        flex_grid_widget_registrations(),
+        "flex-grid",
+    )
+
+
 __all__ = [
     "BASELINE_WIDGET_NAMES",
     "CANVAS_WIDGET_NAMES",
     "CHOICE_SURFACE_WIDGET_NAMES",
     "DIALOG_WIDGET_NAMES",
     "FORM_CONTROL_WIDGET_NAMES",
+    "FLEX_GRID_WIDGET_NAMES",
     "STATUS_SURFACE_WIDGET_NAMES",
     "TREE_WIDGET_NAMES",
     "baseline_widget_registrations",
@@ -267,11 +293,13 @@ __all__ = [
     "choice_surface_widget_registrations",
     "dialog_widget_registrations",
     "form_control_widget_registrations",
+    "flex_grid_widget_registrations",
     "register_baseline_widgets",
     "register_canvas_widgets",
     "register_choice_surface_widgets",
     "register_dialog_widgets",
     "register_form_control_widgets",
+    "register_flex_grid_widgets",
     "register_status_surface_widgets",
     "register_tree_widgets",
     "tree_widget_registrations",

@@ -34,7 +34,10 @@ TreeView, Select, Menu, CommandPalette, Dialog, StatusBar, and
 NotificationCenter with separate schema-backed factory sets. Native
 CanvasWidget now adds typed stable-name renderer registration, runtime-only
 in-code callbacks, immutable render context, and local bounded Painter
-enforcement through its own staged factory set. Choice popups,
+enforcement through its own staged factory set. Native Flex and Grid widgets
+now wrap the complete layout policies with bounded schema-backed properties,
+ordinary live binding, clipped child painting, and a separate staged factory
+set. Choice popups,
 Dialog, and notifications reuse the real overlay, focus, event, scheduler, and
 command infrastructure; Dialog also provides the concrete bounded FIFO service
 for Button confirmations. StatusBar uses the live binding/provider graph for

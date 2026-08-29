@@ -2,23 +2,46 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from typing import Any
 
 from avui.core import Point, Rect, Size
 from avui.layout import (
     Axis,
     DockEdge,
     DockLayout,
+    FlexAlign,
+    FlexItem,
+    FlexJustify,
+    FlexLayout,
+    GridLayout,
+    GridPlacement,
     LayoutContext,
     Length,
+    MAX_FR_WEIGHT,
+    MAX_GRID_TRACKS,
     OverlayLayout,
     OverlayPlacement,
     ScrollLayout,
     StackLayout,
+    UnitError,
+    length_from_json,
+    length_to_json,
 )
 from avui.render import Painter
-from avui.widget import InvalidationClass, Widget, WidgetConfig
+from avui.widget import (
+    InvalidationClass,
+    Property,
+    PropertyDeclaration,
+    PropertyError,
+    Widget,
+    WidgetConfig,
+)
+
+
+MAX_CONTAINER_ITEMS = 4096
+_MAX_INT32 = 2**31 - 1
 
 
 def _container_config(config: WidgetConfig, type_name: str) -> WidgetConfig:
@@ -35,6 +58,219 @@ def _child_index(value: int) -> int:
     return value
 
 
+def _bounded_child_index(value: int, kind: str) -> int:
+    index = _child_index(value)
+    if index >= MAX_CONTAINER_ITEMS:
+        raise ValueError(f"{kind} child index must be below 4096")
+    return index
+
+
+def _nonnegative_int32(value: int, path: str) -> int:
+    if type(value) is not int or not 0 <= value <= _MAX_INT32:
+        raise PropertyError(f"{path}: expected a non-negative signed 32-bit integer")
+    return value
+
+
+def _enum_value(value: str, allowed: frozenset[str], path: str) -> str:
+    if value not in allowed:
+        choices = ", ".join(sorted(allowed))
+        raise PropertyError(f"{path}: expected one of {choices}")
+    return value
+
+
+_AXES = frozenset(axis.value for axis in Axis)
+_FLEX_JUSTIFY = frozenset(value.value for value in FlexJustify)
+_FLEX_ALIGN = frozenset(value.value for value in FlexAlign)
+_FLEX_ITEM_MEMBERS = frozenset({"grow", "shrink", "align_self"})
+_GRID_PLACEMENT_MEMBERS = frozenset({"row", "column", "row_span", "column_span"})
+
+
+def _flex_item_json(item: FlexItem, path: str) -> dict[str, Any]:
+    if not isinstance(item, FlexItem):
+        raise TypeError("flex items must contain FlexItem values")
+    if not 0 <= item.grow <= MAX_FR_WEIGHT:
+        raise ValueError(f"{path}.grow must be in [0, {MAX_FR_WEIGHT}]")
+    if not 0 <= item.shrink <= MAX_FR_WEIGHT:
+        raise ValueError(f"{path}.shrink must be in [0, {MAX_FR_WEIGHT}]")
+    return {
+        "grow": item.grow,
+        "shrink": item.shrink,
+        "align_self": item.align_self.value,
+    }
+
+
+def _normalize_flex_items(value: list[Any]) -> list[Any]:
+    if len(value) > MAX_CONTAINER_ITEMS:
+        raise PropertyError("flex.items: at most 4096 items are allowed")
+    output: list[Any] = []
+    for index, raw in enumerate(value):
+        path = f"flex.items/{index}"
+        if not isinstance(raw, Mapping):
+            raise PropertyError(f"{path}: expected an object")
+        unknown = sorted(
+            str(member) for member in raw if member not in _FLEX_ITEM_MEMBERS
+        )
+        if unknown:
+            raise PropertyError(f"{path}: unknown member {unknown[0]!r}")
+        grow = raw.get("grow", 0)
+        shrink = raw.get("shrink", 1)
+        align = raw.get("align_self", FlexAlign.AUTO.value)
+        if type(grow) is not int or not 0 <= grow <= MAX_FR_WEIGHT:
+            raise PropertyError(
+                f"{path}.grow: expected an integer in [0, {MAX_FR_WEIGHT}]"
+            )
+        if type(shrink) is not int or not 0 <= shrink <= MAX_FR_WEIGHT:
+            raise PropertyError(
+                f"{path}.shrink: expected an integer in [0, {MAX_FR_WEIGHT}]"
+            )
+        if not isinstance(align, str):
+            raise PropertyError(f"{path}.align_self: expected a string")
+        align = _enum_value(align, _FLEX_ALIGN, f"{path}.align_self")
+        output.append({"grow": grow, "shrink": shrink, "align_self": align})
+    return output
+
+
+def _flex_items_from_json(value: Sequence[Mapping[str, Any]]) -> list[FlexItem]:
+    return [
+        FlexItem(
+            grow=int(item["grow"]),
+            shrink=int(item["shrink"]),
+            align_self=FlexAlign(str(item["align_self"])),
+        )
+        for item in value
+    ]
+
+
+def _lengths_json(values: Sequence[Length], path: str) -> list[Any]:
+    if isinstance(values, (str, bytes)):
+        raise TypeError(f"{path} must contain Length values")
+    try:
+        selected = list(values)
+    except TypeError as error:
+        raise TypeError(f"{path} must contain Length values") from error
+    if len(selected) > MAX_GRID_TRACKS:
+        raise ValueError(f"{path} allows at most 4096 tracks")
+    if any(not isinstance(item, Length) for item in selected):
+        raise TypeError(f"{path} must contain Length values")
+    return [length_to_json(item) for item in selected]
+
+
+def _normalize_tracks(value: list[Any], path: str) -> list[Any]:
+    if len(value) > MAX_GRID_TRACKS:
+        raise PropertyError(f"{path}: at most 4096 tracks are allowed")
+    output: list[Any] = []
+    for index, raw in enumerate(value):
+        item_path = f"{path}/{index}"
+        try:
+            if type(raw) is int:
+                track = Length.cells(raw)
+            else:
+                track = length_from_json(raw)
+        except (TypeError, ValueError, UnitError) as error:
+            raise PropertyError(f"{item_path}: {error}") from error
+        output.append(length_to_json(track))
+    return output
+
+
+def _grid_placement_json(placement: GridPlacement, path: str) -> dict[str, Any]:
+    if not isinstance(placement, GridPlacement):
+        raise TypeError("grid placements must contain GridPlacement values")
+    _validate_grid_bounds(
+        placement.row,
+        placement.column,
+        placement.row_span,
+        placement.column_span,
+        path,
+        ValueError,
+    )
+    return {
+        "row": placement.row,
+        "column": placement.column,
+        "row_span": placement.row_span,
+        "column_span": placement.column_span,
+    }
+
+
+def _validate_grid_bounds(
+    row: object,
+    column: object,
+    row_span: object,
+    column_span: object,
+    path: str,
+    error_type: type[ValueError],
+) -> None:
+    values = (row, column, row_span, column_span)
+    if any(type(value) is not int for value in values):
+        raise error_type(f"{path}: placement fields must be integers")
+    assert isinstance(row, int)
+    assert isinstance(column, int)
+    assert isinstance(row_span, int)
+    assert isinstance(column_span, int)
+    if row < 0 or column < 0 or row_span <= 0 or column_span <= 0:
+        raise error_type(
+            f"{path}: row/column must be non-negative and spans must be positive"
+        )
+    if (
+        row >= MAX_GRID_TRACKS
+        or column >= MAX_GRID_TRACKS
+        or row_span > MAX_GRID_TRACKS - row
+        or column_span > MAX_GRID_TRACKS - column
+    ):
+        raise error_type(f"{path}: placement exceeds the 4096-track bound")
+
+
+def _normalize_grid_placements(value: list[Any]) -> list[Any]:
+    if len(value) > MAX_CONTAINER_ITEMS:
+        raise PropertyError("grid.placements: at most 4096 placements are allowed")
+    output: list[Any] = []
+    for index, raw in enumerate(value):
+        path = f"grid.placements/{index}"
+        if not isinstance(raw, Mapping):
+            raise PropertyError(f"{path}: expected an object")
+        unknown = sorted(
+            str(member) for member in raw if member not in _GRID_PLACEMENT_MEMBERS
+        )
+        if unknown:
+            raise PropertyError(f"{path}: unknown member {unknown[0]!r}")
+        if "row" not in raw or "column" not in raw:
+            raise PropertyError(f"{path}: row and column are required")
+        row = raw["row"]
+        column = raw["column"]
+        row_span = raw.get("row_span", 1)
+        column_span = raw.get("column_span", 1)
+        _validate_grid_bounds(
+            row,
+            column,
+            row_span,
+            column_span,
+            path,
+            PropertyError,
+        )
+        output.append(
+            {
+                "row": row,
+                "column": column,
+                "row_span": row_span,
+                "column_span": column_span,
+            }
+        )
+    return output
+
+
+def _grid_placements_from_json(
+    value: Sequence[Mapping[str, Any]],
+) -> list[GridPlacement]:
+    return [
+        GridPlacement(
+            row=int(item["row"]),
+            column=int(item["column"]),
+            row_span=int(item["row_span"]),
+            column_span=int(item["column_span"]),
+        )
+        for item in value
+    ]
+
+
 class _ClippedContainer(Widget):
     def paint_children(self, painter: Painter) -> None:
         clipped = painter.sub_painter(self.content_rect)
@@ -44,9 +280,7 @@ class _ClippedContainer(Widget):
 
 
 class Stack(_ClippedContainer):
-    def __init__(
-        self, config: WidgetConfig, axis: Axis = Axis.VERTICAL
-    ) -> None:
+    def __init__(self, config: WidgetConfig, axis: Axis = Axis.VERTICAL) -> None:
         super().__init__(_container_config(config, "Stack"))
         self._policy = StackLayout(axis=axis)
 
@@ -220,21 +454,15 @@ class Overlay(_ClippedContainer):
 
     def set_placements(self, placements: Sequence[OverlayPlacement]) -> bool:
         if isinstance(placements, (str, bytes)):
-            raise TypeError(
-                "overlay placements must contain OverlayPlacement values"
-            )
+            raise TypeError("overlay placements must contain OverlayPlacement values")
         try:
             selected = list(placements)
         except TypeError as error:
             raise TypeError(
                 "overlay placements must contain OverlayPlacement values"
             ) from error
-        if any(
-            not isinstance(placement, OverlayPlacement) for placement in selected
-        ):
-            raise TypeError(
-                "overlay placements must contain OverlayPlacement values"
-            )
+        if any(not isinstance(placement, OverlayPlacement) for placement in selected):
+            raise TypeError("overlay placements must contain OverlayPlacement values")
         if selected == self._policy.placements:
             return False
         self._policy.placements = selected
@@ -351,4 +579,373 @@ class ScrollView(_ClippedContainer):
         return output
 
 
-__all__ = ["Dock", "Overlay", "ScrollView", "Stack"]
+class Flex(_ClippedContainer):
+    """Intrinsic one-axis container with bounded grow/shrink alignment."""
+
+    def __init__(self, config: WidgetConfig, axis: Axis = Axis.HORIZONTAL) -> None:
+        if not isinstance(axis, Axis):
+            raise TypeError("flex axis must be an Axis")
+        super().__init__(_container_config(config, "Flex"))
+        self._policy = FlexLayout(axis=axis)
+        host = self.properties
+        self._axis = Property(
+            host,
+            "axis",
+            PropertyDeclaration(
+                str,
+                axis.value,
+                normalize=lambda value: _enum_value(value, _AXES, "flex.axis"),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._gap = Property(
+            host,
+            "gap",
+            PropertyDeclaration(
+                int,
+                0,
+                normalize=lambda value: _nonnegative_int32(value, "flex.gap"),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._justify = Property(
+            host,
+            "justify",
+            PropertyDeclaration(
+                str,
+                FlexJustify.START.value,
+                normalize=lambda value: _enum_value(
+                    value, _FLEX_JUSTIFY, "flex.justify"
+                ),
+                invalidation=InvalidationClass.ARRANGE,
+                config_eligible=True,
+            ),
+        )
+        self._align_items = Property(
+            host,
+            "align_items",
+            PropertyDeclaration(
+                str,
+                FlexAlign.STRETCH.value,
+                normalize=lambda value: _enum_value(
+                    value,
+                    _FLEX_ALIGN - {FlexAlign.AUTO.value},
+                    "flex.align_items",
+                ),
+                invalidation=InvalidationClass.ARRANGE,
+                config_eligible=True,
+            ),
+        )
+        self._items: Property[list[Any]] = Property(
+            host,
+            "items",
+            PropertyDeclaration(
+                list,
+                [],
+                normalize=_normalize_flex_items,
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._axis.add_observer(
+            lambda _old, value: setattr(self._policy, "axis", Axis(value))
+        )
+        self._gap.add_observer(lambda _old, value: setattr(self._policy, "gap", value))
+        self._justify.add_observer(
+            lambda _old, value: setattr(self._policy, "justify", FlexJustify(value))
+        )
+        self._align_items.add_observer(
+            lambda _old, value: setattr(self._policy, "align_items", FlexAlign(value))
+        )
+        self._items.add_observer(
+            lambda _old, value: setattr(
+                self._policy, "items", _flex_items_from_json(value)
+            )
+        )
+
+    @property
+    def axis_property(self) -> Property[str]:
+        return self._axis
+
+    @property
+    def gap_property(self) -> Property[int]:
+        return self._gap
+
+    @property
+    def justify_property(self) -> Property[str]:
+        return self._justify
+
+    @property
+    def align_items_property(self) -> Property[str]:
+        return self._align_items
+
+    @property
+    def items_property(self) -> Property[list[Any]]:
+        return self._items
+
+    @property
+    def axis(self) -> Axis:
+        return self._policy.axis
+
+    @property
+    def gap(self) -> int:
+        return self._policy.gap
+
+    @property
+    def justify(self) -> FlexJustify:
+        return self._policy.justify
+
+    @property
+    def align_items(self) -> FlexAlign:
+        return self._policy.align_items
+
+    @property
+    def items(self) -> tuple[FlexItem, ...]:
+        return tuple(self._policy.items)
+
+    def set_axis(self, axis: Axis) -> bool:
+        if not isinstance(axis, Axis):
+            raise TypeError("flex axis must be an Axis")
+        return self._axis.set(axis.value)
+
+    def set_gap(self, gap: int) -> bool:
+        return self._gap.set(gap)
+
+    def set_justify(self, justify: FlexJustify) -> bool:
+        if not isinstance(justify, FlexJustify):
+            raise TypeError("flex justify must be a FlexJustify")
+        return self._justify.set(justify.value)
+
+    def set_align_items(self, align: FlexAlign) -> bool:
+        if not isinstance(align, FlexAlign):
+            raise TypeError("flex align_items must be a FlexAlign")
+        if align is FlexAlign.AUTO:
+            raise ValueError("flex align_items cannot be auto")
+        return self._align_items.set(align.value)
+
+    def set_items(self, items: Sequence[FlexItem]) -> bool:
+        if isinstance(items, (str, bytes)):
+            raise TypeError("flex items must contain FlexItem values")
+        try:
+            selected = list(items)
+        except TypeError as error:
+            raise TypeError("flex items must contain FlexItem values") from error
+        if len(selected) > MAX_CONTAINER_ITEMS:
+            raise ValueError("flex allows at most 4096 item declarations")
+        encoded = [
+            _flex_item_json(item, f"flex.items/{index}")
+            for index, item in enumerate(selected)
+        ]
+        return self._items.set(encoded)
+
+    def set_item(self, child_index: int, item: FlexItem) -> bool:
+        index = _bounded_child_index(child_index, "flex")
+        _flex_item_json(item, f"flex.items/{index}")
+        selected = list(self._policy.items)
+        if index >= len(selected):
+            selected.extend(FlexItem() for _ in range(index + 1 - len(selected)))
+        selected[index] = item
+        return self.set_items(selected)
+
+    def on_measure(self, context: LayoutContext, available: Size) -> Size:
+        return self._policy.measure(context, self.layout_node(), available)
+
+    def on_arrange(self, context: LayoutContext, content: Rect) -> None:
+        del content
+        self._policy.arrange(context, self.layout_node(), self.arranged_rect)
+
+
+class Grid(_ClippedContainer):
+    """Bounded two-axis track container with explicit child placement."""
+
+    def __init__(self, config: WidgetConfig) -> None:
+        super().__init__(_container_config(config, "Grid"))
+        self._policy = GridLayout()
+        host = self.properties
+        self._rows: Property[list[Any]] = Property(
+            host,
+            "rows",
+            PropertyDeclaration(
+                list,
+                [],
+                normalize=lambda value: _normalize_tracks(value, "grid.rows"),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._columns: Property[list[Any]] = Property(
+            host,
+            "columns",
+            PropertyDeclaration(
+                list,
+                [],
+                normalize=lambda value: _normalize_tracks(value, "grid.columns"),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._row_gap = Property(
+            host,
+            "row_gap",
+            PropertyDeclaration(
+                int,
+                0,
+                normalize=lambda value: _nonnegative_int32(value, "grid.row_gap"),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._column_gap = Property(
+            host,
+            "column_gap",
+            PropertyDeclaration(
+                int,
+                0,
+                normalize=lambda value: _nonnegative_int32(value, "grid.column_gap"),
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._placements: Property[list[Any]] = Property(
+            host,
+            "placements",
+            PropertyDeclaration(
+                list,
+                [],
+                normalize=_normalize_grid_placements,
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._rows.add_observer(
+            lambda _old, value: setattr(
+                self._policy,
+                "rows",
+                [length_from_json(item) for item in value],
+            )
+        )
+        self._columns.add_observer(
+            lambda _old, value: setattr(
+                self._policy,
+                "columns",
+                [length_from_json(item) for item in value],
+            )
+        )
+        self._row_gap.add_observer(
+            lambda _old, value: setattr(self._policy, "row_gap", value)
+        )
+        self._column_gap.add_observer(
+            lambda _old, value: setattr(self._policy, "column_gap", value)
+        )
+        self._placements.add_observer(
+            lambda _old, value: setattr(
+                self._policy,
+                "placements",
+                _grid_placements_from_json(value),
+            )
+        )
+
+    @property
+    def rows_property(self) -> Property[list[Any]]:
+        return self._rows
+
+    @property
+    def columns_property(self) -> Property[list[Any]]:
+        return self._columns
+
+    @property
+    def row_gap_property(self) -> Property[int]:
+        return self._row_gap
+
+    @property
+    def column_gap_property(self) -> Property[int]:
+        return self._column_gap
+
+    @property
+    def placements_property(self) -> Property[list[Any]]:
+        return self._placements
+
+    @property
+    def rows(self) -> tuple[Length, ...]:
+        return tuple(self._policy.rows)
+
+    @property
+    def columns(self) -> tuple[Length, ...]:
+        return tuple(self._policy.columns)
+
+    @property
+    def row_gap(self) -> int:
+        return self._policy.row_gap
+
+    @property
+    def column_gap(self) -> int:
+        return self._policy.column_gap
+
+    @property
+    def placements(self) -> tuple[GridPlacement, ...]:
+        return tuple(self._policy.placements)
+
+    def set_rows(self, rows: Sequence[Length]) -> bool:
+        return self._rows.set(_lengths_json(rows, "grid rows"))
+
+    def set_columns(self, columns: Sequence[Length]) -> bool:
+        return self._columns.set(_lengths_json(columns, "grid columns"))
+
+    def set_row_gap(self, gap: int) -> bool:
+        return self._row_gap.set(gap)
+
+    def set_column_gap(self, gap: int) -> bool:
+        return self._column_gap.set(gap)
+
+    def set_gaps(self, row_gap: int, column_gap: int) -> bool:
+        _nonnegative_int32(row_gap, "grid.row_gap")
+        _nonnegative_int32(column_gap, "grid.column_gap")
+        row_changed = self._row_gap.set(row_gap)
+        column_changed = self._column_gap.set(column_gap)
+        return row_changed or column_changed
+
+    def set_placements(self, placements: Sequence[GridPlacement]) -> bool:
+        if isinstance(placements, (str, bytes)):
+            raise TypeError("grid placements must contain GridPlacement values")
+        try:
+            selected = list(placements)
+        except TypeError as error:
+            raise TypeError(
+                "grid placements must contain GridPlacement values"
+            ) from error
+        if len(selected) > MAX_CONTAINER_ITEMS:
+            raise ValueError("grid allows at most 4096 placement declarations")
+        encoded = [
+            _grid_placement_json(placement, f"grid.placements/{index}")
+            for index, placement in enumerate(selected)
+        ]
+        return self._placements.set(encoded)
+
+    def set_placement(self, child_index: int, placement: GridPlacement) -> bool:
+        index = _bounded_child_index(child_index, "grid")
+        _grid_placement_json(placement, f"grid.placements/{index}")
+        selected = list(self._policy.placements)
+        if index >= len(selected):
+            selected.extend(GridPlacement() for _ in range(index + 1 - len(selected)))
+        selected[index] = placement
+        return self.set_placements(selected)
+
+    def on_measure(self, context: LayoutContext, available: Size) -> Size:
+        return self._policy.measure(context, self.layout_node(), available)
+
+    def on_arrange(self, context: LayoutContext, content: Rect) -> None:
+        del content
+        self._policy.arrange(context, self.layout_node(), self.arranged_rect)
+
+
+__all__ = [
+    "MAX_CONTAINER_ITEMS",
+    "Dock",
+    "Flex",
+    "Grid",
+    "Overlay",
+    "ScrollView",
+    "Stack",
+]

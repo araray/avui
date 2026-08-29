@@ -7058,6 +7058,34 @@ M3e-6 implementation decisions:
   wrappers and their separate staged factory/config/binding/headless-pipeline
   integration over the already complete layout policies (M5c-1).
 
+### M4k-47 — AVUI/Python native Flex/Grid runtime and staged integration (COMPLETE, 1127 CTest / 985 Python tests green; M4/M5 ACTIVE)
+
+- Added native `Flex` and `Grid` widget wrappers over the already complete
+  integer-only policies. Both preserve the C++ type/style identities, delegate
+  measure/arrange through the Widget layout-node seam, and paint children
+  through the shared content-rect clip chain with dropped-write accounting.
+- Flex exposes live config-eligible `axis`, `gap`, `justify`, `align_items`, and
+  whole-array `items` properties. Canonical item records materialize defaults,
+  reject unknown members, enforce the published 4096-entry and 10000-weight
+  bounds, keep `auto` exclusive to per-child alignment, and synchronize direct
+  typed setters with ordinary property observers and invalidation classes.
+- Grid exposes live config-eligible `rows`, `columns`, `row_gap`, `column_gap`,
+  and whole-array `placements` properties. Integer config tracks canonicalize
+  to `cells(N)` while canonical unit spellings retain exact `Length` behavior;
+  declarations enforce 4096 tracks/placements, signed non-negative gaps,
+  required row/column fields, positive spans, and bounded `start + span`.
+- Added the separate atomic `FLEX_GRID_WIDGET_NAMES` factory group with exact
+  published schemas, child-container/focus metadata, and ordinary property-
+  adapter binding. The twelve-name baseline remains unchanged. A real factory-
+  created Grid/Flex/Label tree now mounts, lays out, paints, and commits through
+  the headless frame pipeline with exact geometry and canvas output.
+- Seven focused groups passed all 25 randomized hash seeds. Final gates are
+  green: warning-clean build; all 1127 CTest registrations and 985 Python
+  tests; 65 nearby layout/widget/config regressions; repository Ruff; strict
+  mypy over 135 package files; generated-schema drift, unfinished-code, and
+  diff checks. Next: port the native Python themed Frame/panel widget and its
+  exact-one-child declarative/factory/binding/headless integration (M5c-2).
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -7207,7 +7235,9 @@ M3e-6 implementation decisions:
   bounded Painter auditing, staged factory/config/binding, and headless frame-
   metric parity; M4k-46 connects exact live custom-widget registries directly
   to inert declarative catalogs without factory execution and proves explicit
-  config-aware materialization.
+  config-aware materialization; M4k-47 adds native Flex/Grid wrappers with
+  bounded live properties, staged factories, configuration/binding, clipped
+  child painting, and exact headless-pipeline integration.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7325,9 +7355,10 @@ M3e-6 implementation decisions:
   context, local bounded Painter enforcement, strict/production fault policy,
   staged factory/config/binding proof, and headless-pipeline drop accounting.
   The executable custom-widget registration/inert-catalog bridge is complete.
-  Port native Python Flex/Grid widgets over the existing layout policies next,
-  then continue the remaining published Python staged-widget gaps dependency-
-  first.
+  Native Flex/Grid widgets are complete over the existing layout policies with
+  staged schema/factory/config/binding/headless integration. Port the native
+  Python themed Frame/panel widget next, then continue the remaining published
+  Python staged-widget gaps dependency-first.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

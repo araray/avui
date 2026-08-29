@@ -134,7 +134,10 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   factory execution; explicit registry creation remains the behavior boundary.
   The staged Python catalog now also includes native Checkbox/RadioGroup/
   Toggle, TreeView, Select/Menu/CommandPalette, Dialog, StatusBar/
-  NotificationCenter, and CanvasWidget factory sets.
+  NotificationCenter, CanvasWidget, and Flex/Grid factory sets. Flex and Grid
+  expose the same bounded grow/shrink, alignment, track, gap, and placement
+  configuration as the native C++ widgets and run through the ordinary live
+  property-binding and headless frame paths.
   Dialog supplies owned modal/modeless overlays, focus restoration, bounded
   scrolling, semantic actions, and the concrete FIFO Button-confirmation
   service through the same runtime and headless pipeline. StatusBar exposes
