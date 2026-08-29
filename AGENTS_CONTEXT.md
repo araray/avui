@@ -478,8 +478,10 @@ tag, and embedded-declarative APIs. Native CTest and Python subprocess/schema
 tests keep the gallery current. A clean-process import exposed and fixed a
 Python `avui.commands`/input/runtime type-only circular dependency. The next
 implementation slice was the semantic Python legacy Windows Console tier.
-M4k-66 completes that direct-backend work and M4k-67 completes hosted ConPTY.
-General Windows process Job Object and managed suspend/resume parity are next
+M4k-66 completes that direct-backend work, M4k-67 completes hosted ConPTY, and
+M4k-68 completes Python Windows Job Object command execution. The completion
+matrix audit also corrects AVUI-RUN-006 to partial in both realizations: full
+managed suspend/resume is next
 (**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
@@ -7893,8 +7895,53 @@ M3e-6 implementation decisions:
   compilation; generated-schema, unfinished-code, terminal-boundary, and diff
   checks. AVUI-BCK-009/014 implementation is complete in both realizations;
   AVUI-PORT-001 remains partial until the Python native-Windows conditional
-  lane runs in platform CI. Next: add Job Object ownership to general Python
-  command execution, then complete managed backend suspend/resume parity.
+  lane runs in platform CI. M4k-68 below adds Job Object ownership to general
+  Python command execution. Next: complete managed suspend/resume in both
+  runtime realizations.
+
+### M4k-68 — AVUI/Python Windows Job Object command execution (COMPLETE AVUI-DAT-014 implementation, 1135 CTest / 1181 Python tests green with 5 native-Windows skips; M4 ACTIVE)
+
+- Replaced the Python non-POSIX process-execution refusal with a private native
+  Win32 adapter while preserving the existing `ExecSpec`/`ExecResult` public
+  contract. Direct argv stays shell-free; explicit `shell: true` resolves the
+  effective `COMSPEC`; argv, cwd, shell text, and environment now reject NUL
+  and invalid UTF-8 before either platform reaches process creation. Windows
+  command lines use the Microsoft C-runtime inverse quoting rules and enforce
+  the `CreateProcessW` UTF-16 bound; environment overlays are case-insensitive,
+  preserve inherited hidden drive-directory entries, and produce a sorted
+  double-NUL Unicode block (AVUI-DAT-012/014).
+- Added exact native startup ownership: inheritable child stdout/stderr/NUL
+  handles are restricted through `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`; the
+  child is created suspended with no console window; a fresh Job Object is
+  configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; assignment completes
+  before `ResumeThread`; and every partial-start path terminates/waits the
+  suspended process and releases attributes, pipes, process/thread, and job
+  handles. Descendants inherit the non-breakaway Job Object and closing the
+  owned job is a final tree-termination guarantee (AVUI-DAT-014/015).
+- Added a bounded platform-neutral Windows supervisor over an injected native
+  seam. `PeekNamedPipe`/`ReadFile` drains are chunk- and cycle-bounded; stdout
+  is delivered incrementally and capped exactly at `max_output`; stderr
+  capture/log/merge/ignore remains terminal-safe; output/idle callback faults
+  are contained without leaking exception detail; timeout and cancellation
+  terminate the Job Object atomically; `retain_stdout=False` keeps streaming
+  memory bounded; and all outcomes preserve the existing structured result
+  semantics used by command, command-stream, and file providers.
+- Added five portable cases covering exact Windows argv/environment encoding,
+  streaming/exit/stderr, exact overflow and callback containment,
+  cancellation/timeout/native failures, and fixed-width Win32 ABI layouts.
+  Two Windows-only end-to-end cases cover adversarial argv/environment/cwd/
+  stderr/exit behavior and timeout termination of a delayed descendant. The
+  69-test nearby execution/provider group is green on the current host.
+- Final gates are green: all 1135 CTest registrations; 1181 Python tests pass
+  with only the 3 ConPTY and 2 Job Object native-Windows cases skipped on this
+  non-Windows host; repository Ruff; strict mypy over 151 package files;
+  Python/package/example bytecode compilation; generated-schema,
+  unfinished-code, terminal-boundary, and diff checks. AVUI-DAT-014 is now
+  complete in both realizations; AVUI-PORT-001 still owns native-Windows CI
+  proof. A matrix audit found that AVUI-RUN-006 was overstated for C++: both
+  runtimes have lifecycle/widget/backend primitives but neither yet owns the
+  complete external-activity release/reacquire/full-repair operation. That
+  cross-realization managed suspension is next.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -8228,9 +8275,10 @@ M3e-6 implementation decisions:
   completes the native preferred Win32 VT transport and strict typed selector;
   M4k-66 completes the semantic/native legacy Console tier and production
   tiered direct-backend factory; M4k-67 completes scenario-scoped hosted
-  ConPTY. AVUI-BCK-009/014 implementation is complete; continue with general
-  Python Windows Job Object execution and managed backend suspend/resume. Do
-  not invent missing-file persistence/control formats.
+  ConPTY; M4k-68 completes Python Windows Job Object command execution and
+  AVUI-DAT-014. AVUI-BCK-009/014 implementation is complete; continue with
+  managed suspension across both runtime realizations. Do not invent missing-
+  file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

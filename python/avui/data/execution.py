@@ -156,7 +156,24 @@ def _text_sequence(value: object, name: str) -> tuple[str, ...]:
         raise TypeError(f"execution {name} must contain only strings")
     if any("\x00" in item for item in selected):
         raise ValueError(f"execution {name} must not contain NUL")
+    try:
+        for item in selected:
+            item.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError(f"execution {name} must contain valid UTF-8 text") from error
     return selected
+
+
+def _utf8_exec_text(value: object, name: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"execution {name} must be a string")
+    if "\x00" in value:
+        raise ValueError(f"execution {name} must not contain NUL")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError(f"execution {name} must contain valid UTF-8 text") from error
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,8 +196,7 @@ class ExecSpec:
         argv = _text_sequence(self.argv, "argv")
         if type(self.shell) is not bool or type(self.shell_quoted) is not bool:
             raise TypeError("execution shell flags must be booleans")
-        if not isinstance(self.shell_command, str) or "\x00" in self.shell_command:
-            raise ValueError("execution shell_command must be NUL-free text")
+        shell_command = _utf8_exec_text(self.shell_command, "shell_command")
         if self.shell:
             if argv or not self.shell_command:
                 raise ValueError(
@@ -190,19 +206,17 @@ class ExecSpec:
             raise ValueError(
                 "non-shell execution requires non-empty argv and forbids shell_command"
             )
-        if not isinstance(self.cwd, str) or "\x00" in self.cwd:
-            raise ValueError("execution cwd must be NUL-free text")
+        cwd = _utf8_exec_text(self.cwd, "cwd")
         if not isinstance(self.env, Mapping):
             raise TypeError("execution env must be a string mapping")
         environment: dict[str, str] = {}
         for key, value in self.env.items():
-            if not isinstance(key, str) or not key or "=" in key or "\x00" in key:
+            selected_key = _utf8_exec_text(key, "environment name")
+            if not selected_key or "=" in selected_key:
                 raise ValueError(
                     "environment names must be non-empty and contain no '=' or NUL"
                 )
-            if not isinstance(value, str) or "\x00" in value:
-                raise ValueError("environment values must be NUL-free strings")
-            environment[key] = value
+            environment[selected_key] = _utf8_exec_text(value, "environment value")
         if type(self.env_clear) is not bool:
             raise TypeError("execution env_clear must be a boolean")
         if (
@@ -231,6 +245,8 @@ class ExecSpec:
         ):
             raise ValueError("execution kill_signal must be a valid signal number")
         object.__setattr__(self, "argv", argv)
+        object.__setattr__(self, "shell_command", shell_command)
+        object.__setattr__(self, "cwd", cwd)
         object.__setattr__(self, "env", MappingProxyType(environment))
         object.__setattr__(self, "ok_exit_codes", exit_codes)
         object.__setattr__(self, "kill_signal", int(self.kill_signal))
@@ -412,6 +428,24 @@ def run_process(
             duration_ms=_duration_ms(start_ns),
             error="cancelled before spawn",
         )
+    if os.name == "nt":
+        try:
+            from ._win32_execution import make_windows_process_api, run_windows_process
+
+            windows_api = make_windows_process_api()
+        except BaseException:
+            return _spawn_failure(start_ns, "process spawn failed")
+
+        return run_windows_process(
+            spec,
+            cancel,
+            on_stdout_chunk,
+            stderr_log,
+            on_output_idle=on_output_idle,
+            retain_stdout=retain_stdout,
+            api=windows_api,
+            start_ns=start_ns,
+        )
     if os.name != "posix":
         return _spawn_failure(
             start_ns, "owned process-tree execution is unavailable on this platform"
@@ -531,9 +565,7 @@ def run_process(
                 except BaseException:
                     outcome = ExecOutcome.SPAWN_FAILED
                     error = "output idle sink failed: internal"
-                    _kill_process_group(
-                        process, spec.kill_signal, spec.kill_grace_ms
-                    )
+                    _kill_process_group(process, spec.kill_signal, spec.kill_grace_ms)
                     killed = True
                     break
     finally:

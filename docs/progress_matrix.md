@@ -52,7 +52,7 @@ requirement applies to both.
 | Requirement IDs | Work item | C++ | Python | Current evidence / remaining work |
 |---|---|---:|---:|---|
 | AVUI-RUN-001…005 | Four execution modes, deterministic inputs, inert construction, explicit lifecycle | Done | Done | Embedded, declarative, hybrid construction, and headless paths share the semantic core. |
-| AVUI-RUN-006 | Managed suspend/resume with terminal release and reacquisition | Done | Partial | C++ session suspension is implemented. Python still needs full release/reacquire/resume behavior across native backends. |
+| AVUI-RUN-006 | Managed suspend/resume with terminal release and reacquisition | Partial | Partial | Both realizations have the lifecycle state, widget suspend/resume hooks, and backend restoration primitives, but neither runtime session yet owns the complete ordered external-activity/reacquisition/full-repair operation. |
 | AVUI-RUN-007…016 | Single writer, bounded priority queue, scheduler, cancellation, async waits, context enforcement, isolation policy boundary | Done | Done | Native runtime and deterministic virtual-time suites cover these contracts; isolation remains optional. |
 | AVUI-RUN-017 | Optional isolated-worker supervision, heartbeat, parent death, restart, retained stale view | Not started | Not started | Deferred until process isolation is selected. |
 | AVUI-RUN-018…024 | Versioned framed IPC, handshake, schema payloads, flow bounds, transport, and host roles | Spec-gated | Spec-gated | M6 work; detailed wire/host ownership depends on missing files 11 and 13. |
@@ -90,8 +90,8 @@ requirement applies to both.
 | AVUI-WID-036 | Optional submenu surface | Done | Done | Implemented as part of the staged menu/choice surface. |
 | AVUI-DAT-001…009 | Sample envelope, provider lifecycle/manager, retries, freshness, registry | Done | Done | Static/callable/timer/test providers and lifecycle accounting are complete. |
 | AVUI-DAT-010 | Closed system-provider surface | Done | Done | Published load/memory provider names are implemented; the current native system realization is Linux `/proc`, and no broader counter shape is yet pinned. |
-| AVUI-DAT-011…013 | Command execution, secrets, redaction, sandbox hooks, typed failures | Done | Done | Managed POSIX execution and closed command configuration are covered. |
-| AVUI-DAT-014 | Process-tree ownership and cancellation | Done | Partial | C++ includes Windows Job Object ownership. Python has POSIX process groups; native Windows Job Object support remains. |
+| AVUI-DAT-011…013 | Command execution, secrets, redaction, sandbox hooks, typed failures | Done | Done | Managed cross-platform execution and closed command configuration are covered. |
+| AVUI-DAT-014 | Process-tree ownership and cancellation | Done | Done | Both realizations use POSIX process groups and native Windows kill-on-close Job Objects, with suspended assignment before execution, bounded output, timeout/cancellation, and descendant termination coverage. |
 | AVUI-DAT-015…035 | Parsers, bounded buffers, command/stream/file/channel/combined providers, models, binding queues | Done | Done | Shared parser corpora and bounded provider/model/binding suites cover the complete current matrix. |
 | AVUI-DAT-036 | Pure transforms and placement of CPU-heavy work | Done | Partial | Bounded registered transforms exist in both; Python still needs a complete managed-worker placement surface for heavy transforms. |
 | AVUI-DAT-037…040 | Endpoint bindings, merge/update/failure policy, live integration | Done | Done | Typed endpoint resolution, delivery, accounting, and failure presentation are complete. |
@@ -154,13 +154,13 @@ requirement applies to both.
 | M1 — Headless rendering | **Done** | Backend abstraction, Unicode, canvas/display list, diff, frame pipeline, goldens. |
 | M2 — Layout and interaction | **Done** | Layouts, styling, input/events, focus, commands, tags. |
 | M3 — Widgets and data | **Done** | Baseline widgets, providers/parsers, models, bindings, transforms, virtualization. |
-| M4 — Declarative CLI and native backends | **Active** | Declarative pipeline/runner and the complete POSIX/Windows backend mechanism set are implemented. Python Windows Job Object execution and managed suspend/resume parity are the immediate remaining platform work. |
+| M4 — Declarative CLI and native backends | **Active** | Declarative pipeline/runner, the complete POSIX/Windows backend mechanism set, and cross-platform owned process execution are implemented. Managed suspension across both runtime realizations is the immediate remaining platform work. |
 | M5 — Staged catalog and group operations | **Partial** | Locally specified staged widgets/layouts/selections are implemented; snapshot/export/control/telemetry clauses remain gated. |
 | M6 — Isolation, ABI, host, and agent/control capabilities | **Not started / spec-gated** | Requires the missing implementation, protocol, persistence, security, and acceptance chapters. |
 
 ## Current implementation queue
 
-1. Close Python Windows Job Object execution and managed suspend/resume parity.
+1. Implement complete managed suspension in both runtime realizations: terminal release, external activity, reacquisition/rediscovery, full repair, and focus/cursor restoration.
 2. Implement remaining locally specified CLI/runtime gaps that do not require inventing missing formats.
 3. Resume snapshots, control protocols, IPC/host, bindings, observability, and the agent profile when their owning specifications exist.
 
