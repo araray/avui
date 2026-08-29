@@ -296,8 +296,10 @@ bounded restricted-expression transforms plus side-effect-free live provider/
 model/widget resolution and validation; M4k-36 installs the scoped one-way
 runtime, bounded lane-2 pump, complete null/error/validation pipeline, and
 bounded diagnostics; M4k-37 completes monotonic provider freshness projection,
-binding-window precedence, exact stale timers, and recovery. Graph ownership/
-cycles and reverse directions remain the next Python binding slices
+binding-window precedence, exact stale timers, and recovery; M4k-38 adds the
+application-owned binding engine, canonical addresses, atomic scoped graph
+mutation, resolved dependency-cycle diagnostics, and transitive provider
+reverse lookup. Reverse directions remain the next Python binding slice
 (AVUI-EVT-013, AVUI-DAT-010/028/032…039;
 **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
@@ -6595,6 +6597,42 @@ M3e-6 implementation decisions:
   dependency-cycle diagnostics, then install echo-safe one-way-to-source and
   two-way flow.
 
+### M4k-38 — AVUI/Python application-owned binding graph (COMPLETE, 1127 CTest / 883 Python tests green; M4 ACTIVE)
+
+- `BindingEngine` now owns one application's live bindings and exposes stable
+  sorted identity, lookup, size, explicit synchronize/remove/close operations,
+  and canonical percent-encoded `avui://app/{app}/binding/{id}` addresses.
+  Validation checks resolution, duplicate IDs, addressability, and graph
+  cycles without installing observers or allocating scopes.
+- Every successful addition receives its own `ScopeKind.BINDING` child before
+  subscription. Constructor or subscription failure tears that child down;
+  removal, engine close, and application-root teardown detach observers and
+  timers idempotently. A binding address is immutable after its single engine
+  assignment, and graph maps are mutated only after construction succeeds.
+- Dependency edges use fully resolved provider/model/widget IDs, including
+  declared IDs containing dots, rather than ambiguous raw reference prefixes.
+  Deterministic DFS rejects cycles involving distinct bindings with the
+  endpoint path in the `binding.cycle` diagnostic while preserving the legal
+  paired flows of a single future two-way binding. Candidate rejection is
+  atomic and leaves the existing graph untouched.
+- The direction- and path-aware reverse walk follows enabled bindings
+  transitively from a widget to every upstream provider, deduplicating shared
+  providers and returning sorted IDs. This is the native Python dependency
+  seam required by group `refresh-providers`; per-engine diagnostic sinks and
+  an overridable fail-application boundary are wired into newly owned
+  bindings, with the default boundary transitioning the application to
+  `FAILED` when legal.
+- Twelve focused graph cases cover canonical addresses, sorted identity,
+  validation-only behavior, synchronization, duplicate/cycle atomicity,
+  dotted IDs, transitive reverse lookup, teardown/close behavior, application
+  failure escalation, and invalid Unicode/address segments. The graph/runtime
+  pair passed 25 randomized-hash runs. Final gates are green: warning-clean
+  build; all 1127 CTest registrations and 883 Python tests; repository Ruff;
+  strict mypy over 129 package files; generated-schema drift, focused
+  formatting, unfinished-code, and diff checks. Next: install target
+  observation, write-back, and echo suppression for `one-way-to-source` and
+  `two-way` bindings.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6722,8 +6760,10 @@ M3e-6 implementation decisions:
   lane-2 delivery, target assignment/merge, and every declared null/error
   policy with inspector-visible accounting; M4k-37 completes monotonic
   freshness presentation, binding-window precedence, exact stale timers, and
-  recovery. Graph cycles/addressing and reverse directions are next; direct
-  VT/Windows remains staged.
+  recovery; M4k-38 adds the application-owned graph, canonical addresses,
+  atomic lifecycle scopes, resolved cycle diagnostics, and transitive provider
+  reverse lookup. Reverse directions are next; direct VT/Windows remains
+  staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6816,8 +6856,10 @@ M3e-6 implementation decisions:
   paths are complete too, as are scoped one-way subscriptions, bounded lane-2
   pumping, path/null/transform/type/validation/assignment stages, all error
   policies, newest-32 diagnostics, and provider freshness with monotonic scoped
-  stale timers and recovery. Continue with graph cycles/addressing and atomic
-  reverse directions.
+  stale timers and recovery. The application-owned binding graph now adds
+  canonical addresses, validation/cycle diagnostics, lifecycle scopes, stable
+  graph operations, and transitive provider reverse lookup. Continue with
+  atomic reverse directions and echo suppression.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

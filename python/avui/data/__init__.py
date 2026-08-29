@@ -265,6 +265,7 @@ from .binding_runtime import (
     BindingErrorSink,
     BindingServices,
 )
+from .binding_engine import BindingEngine
 
 __all__ = [
     "BINDING_SCHEMA",
@@ -278,6 +279,7 @@ __all__ = [
     "BindingError",
     "BindingErrorRecord",
     "BindingErrorSink",
+    "BindingEngine",
     "BindingPush",
     "BindingQueue",
     "BindingQueueConfig",

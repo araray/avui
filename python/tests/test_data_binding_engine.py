@@ -1,0 +1,318 @@
+"""Application-owned binding graph, addressing, and cycle diagnostics."""
+
+from __future__ import annotations
+
+import pytest
+
+from avui.data import (
+    BindingContext,
+    BindingDeclaration,
+    BindingEngine,
+    BindingError,
+    ErrorPolicy,
+    ModelRegistry,
+    ObjectModel,
+    ProviderConfig,
+    ProviderManager,
+    StaticProvider,
+    TransformRegistry,
+    WidgetBindingRegistry,
+    make_property_adapter,
+)
+from avui.runtime import AppState, Application, VirtualClock
+from avui.widget import WidgetConfig
+from avui.widgets import ProgressBar
+
+
+class Fixture:
+    def __init__(self, application_id: str = "graph") -> None:
+        self.clock = VirtualClock()
+        self.application = Application(application_id, self.clock)
+        self.providers = ProviderManager(self.application)
+        self.models = ModelRegistry(self.application)
+        self.widgets = WidgetBindingRegistry()
+        self.transforms = TransformRegistry.with_builtins()
+        self.engine = BindingEngine(
+            self.application,
+            BindingContext(self.providers, self.models, self.widgets),
+            self.transforms,
+        )
+
+    def object(self, identifier: str, value: object) -> ObjectModel:
+        model = ObjectModel(identifier, value)
+        self.models.add(model)
+        return model
+
+    def progress(self, identifier: str) -> ProgressBar:
+        widget = ProgressBar(WidgetConfig(id=identifier))
+        self.widgets.register_widget(identifier, widget)
+        value = widget.properties.find("value")
+        assert value is not None
+        self.widgets.expose(identifier, "value", make_property_adapter(value))
+        return widget
+
+    def drain(self) -> int:
+        return self.application.drain(4096)
+
+
+def test_add_assigns_canonical_address_sorted_identity_and_owned_scope() -> None:
+    fixture = Fixture("my app")
+    fixture.object("source", {"value": 1})
+    fixture.object("target", {"first": 0, "second": 0})
+    second = fixture.engine.add(
+        BindingDeclaration(
+            "second binding",
+            "model:source.value",
+            "model:target.second",
+            type="int",
+        )
+    )
+    first = fixture.engine.add(
+        BindingDeclaration(
+            "first",
+            "model:source.value",
+            "model:target.first",
+            type="int",
+        )
+    )
+
+    assert fixture.engine.binding_ids == ("first", "second binding")
+    assert len(fixture.engine) == fixture.engine.size == 2
+    assert fixture.engine.lookup("first") is first
+    assert fixture.engine.lookup("missing") is None
+    assert first.address == "avui://app/my%20app/binding/first"
+    assert second.address == "avui://app/my%20app/binding/second%20binding"
+    assert fixture.engine.address_of("first") == first.address
+    assert fixture.application.root_scope.child_count == 2
+    with pytest.raises(BindingError, match="unknown binding"):
+        fixture.engine.address_of("missing")
+
+
+def test_validate_is_side_effect_free_and_duplicate_add_is_atomic() -> None:
+    fixture = Fixture()
+    source = fixture.object("source", {"value": 3})
+    target = fixture.object("target", {"value": 0})
+    declaration = BindingDeclaration(
+        "copy", "model:source.value", "model:target.value", type="int"
+    )
+
+    fixture.engine.validate(declaration)
+    source.set_field("value", 4)
+    fixture.drain()
+    assert target.value_at("value") == 0
+    binding = fixture.engine.add(declaration)
+    with pytest.raises(BindingError, match="duplicate binding id"):
+        fixture.engine.add(declaration)
+
+    assert fixture.engine.size == 1
+    assert fixture.engine.lookup("copy") is binding
+    assert fixture.application.root_scope.child_count == 1
+
+
+def test_synchronize_runs_model_sources_in_stable_graph_order() -> None:
+    fixture = Fixture()
+    fixture.object("source", {"value": 8})
+    target = fixture.object("target", {"a": 0, "b": 0})
+    fixture.engine.add(
+        BindingDeclaration("z", "model:source.value", "model:target.b", type="int")
+    )
+    fixture.engine.add(
+        BindingDeclaration("a", "model:source.value", "model:target.a", type="int")
+    )
+
+    fixture.engine.synchronize()
+    fixture.drain()
+
+    assert target.to_json() == {"a": 8, "b": 8}
+    selected = fixture.engine.lookup("a")
+    assert selected is not None
+    assert selected.counters.updates == 1
+
+
+def test_cross_binding_cycle_rejects_candidate_with_dependency_path() -> None:
+    fixture = Fixture()
+    fixture.object("left", {"value": 1})
+    fixture.object("right", {"value": 2})
+    fixture.engine.add(
+        BindingDeclaration(
+            "left-right",
+            "model:left.value",
+            "model:right.value",
+            type="int",
+        )
+    )
+
+    closing = BindingDeclaration(
+        "right-left",
+        "model:right.value",
+        "model:left.value",
+        type="int",
+    )
+    with pytest.raises(BindingError, match="binding.cycle"):
+        fixture.engine.validate(closing)
+    with pytest.raises(BindingError) as failure:
+        fixture.engine.add(closing)
+
+    message = str(failure.value)
+    assert "binding.cycle" in message
+    assert "model:left.value" in message
+    assert "model:right.value" in message
+    assert fixture.engine.binding_ids == ("left-right",)
+    assert fixture.application.root_scope.child_count == 1
+
+
+def test_cycle_graph_uses_resolved_dotted_ids_not_raw_prefixes() -> None:
+    fixture = Fixture()
+    fixture.object("left.side", {"value": 1})
+    fixture.object("right.side", {"value": 2})
+    fixture.engine.add(
+        BindingDeclaration(
+            "forward",
+            "model:left.side.value",
+            "model:right.side.value",
+            type="int",
+        )
+    )
+    with pytest.raises(BindingError, match=r"model:left\.side\.value"):
+        fixture.engine.add(
+            BindingDeclaration(
+                "back",
+                "model:right.side.value",
+                "model:left.side.value",
+                type="int",
+            )
+        )
+
+
+def test_provider_reverse_lookup_is_transitive_sorted_and_ignores_disabled() -> None:
+    fixture = Fixture()
+    fixture.providers.add(StaticProvider(ProviderConfig("z-feed"), 1))
+    fixture.providers.add(StaticProvider(ProviderConfig("a-feed"), 2))
+    fixture.providers.add(StaticProvider(ProviderConfig("unused"), 3))
+    fixture.object("state", {"value": 0, "other": 0})
+    fixture.progress("gauge")
+    first = fixture.engine.add(
+        BindingDeclaration(
+            "z-source", "provider:z-feed", "model:state.value", type="int"
+        )
+    )
+    fixture.engine.add(
+        BindingDeclaration(
+            "a-source", "provider:a-feed", "model:state.value", type="int"
+        )
+    )
+    fixture.engine.add(
+        BindingDeclaration("target", "model:state.value", "widget:gauge.value")
+    )
+    fixture.engine.add(
+        BindingDeclaration("other", "provider:unused", "model:state.other", type="int")
+    )
+
+    assert fixture.engine.provider_ids_bound_to_widget("gauge") == (
+        "a-feed",
+        "z-feed",
+    )
+    assert fixture.engine.provider_ids_bound_to_widget("missing") == ()
+    first.detach()
+    assert fixture.engine.provider_ids_bound_to_widget("gauge") == ("a-feed",)
+
+
+def test_remove_and_close_teardown_bindings_idempotently() -> None:
+    fixture = Fixture()
+    source = fixture.object("source", {"value": 1})
+    target = fixture.object("target", {"value": 0})
+    binding = fixture.engine.add(
+        BindingDeclaration(
+            "copy", "model:source.value", "model:target.value", type="int"
+        )
+    )
+
+    assert fixture.engine.remove("copy")
+    assert not binding.enabled
+    assert not fixture.engine.remove("copy")
+    source.set_field("value", 5)
+    fixture.drain()
+    assert target.value_at("value") == 0
+    assert fixture.application.root_scope.child_count == 1
+    assert fixture.engine.size == 0
+
+    fixture.engine.close()
+    fixture.engine.close()
+    with pytest.raises(BindingError, match="add after close"):
+        fixture.engine.add(
+            BindingDeclaration(
+                "late", "model:source.value", "model:target.value", type="int"
+            )
+        )
+
+
+def test_application_scope_teardown_detaches_graph_before_engine_close() -> None:
+    fixture = Fixture()
+    fixture.object("source", {"value": 1})
+    fixture.object("target", {"value": 0})
+    binding = fixture.engine.add(
+        BindingDeclaration(
+            "copy", "model:source.value", "model:target.value", type="int"
+        )
+    )
+
+    fixture.application.root_scope.teardown()
+    assert not binding.enabled
+    fixture.engine.close()
+    assert fixture.engine.binding_ids == ()
+
+
+def test_default_and_custom_fail_application_boundaries_are_explicit() -> None:
+    default = Fixture()
+    source = default.object("source", {"value": 1.0})
+    default.progress("gauge")
+    default.engine.add(
+        BindingDeclaration(
+            "fatal",
+            "model:source.value",
+            "widget:gauge.value",
+            on_error=ErrorPolicy.FAIL_APPLICATION,
+        )
+    )
+    source.set_field("value", "invalid")
+    default.drain()
+    assert default.application.state is AppState.FAILED
+
+    custom = Fixture()
+    custom_source = custom.object("source", {"value": 1.0})
+    custom.progress("gauge")
+    records: list[object] = []
+    custom.engine.set_error_boundary(records.append)
+    custom.engine.add(
+        BindingDeclaration(
+            "fatal",
+            "model:source.value",
+            "widget:gauge.value",
+            on_error=ErrorPolicy.FAIL_APPLICATION,
+        )
+    )
+    custom_source.set_field("value", "invalid")
+    custom.drain()
+    assert custom.application.state is AppState.CREATED
+    assert len(records) == 1
+
+
+@pytest.mark.parametrize("invalid_id", [".", "..", "\ud800"])
+def test_invalid_address_segments_fail_before_scope_or_subscription(
+    invalid_id: str,
+) -> None:
+    fixture = Fixture()
+    fixture.object("source", {"value": 1})
+    fixture.object("target", {"value": 0})
+    declaration = BindingDeclaration(
+        invalid_id,
+        "model:source.value",
+        "model:target.value",
+        type="int",
+    )
+    with pytest.raises(BindingError, match="address segment|valid Unicode"):
+        fixture.engine.validate(declaration)
+    with pytest.raises(BindingError, match="address segment|valid Unicode"):
+        fixture.engine.add(declaration)
+    assert fixture.application.root_scope.child_count == 0
+    assert fixture.engine.size == 0

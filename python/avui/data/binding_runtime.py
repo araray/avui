@@ -179,6 +179,7 @@ class Binding:
         self._context = context
         self._services = services
         self._resolved = resolved
+        self._address = ""
         self._queue = BindingQueue(
             BindingQueueConfig(
                 depth=declaration.queue_depth,
@@ -230,6 +231,10 @@ class Binding:
         return self._declaration.id
 
     @property
+    def address(self) -> str:
+        return self._address
+
+    @property
     def enabled(self) -> bool:
         return self._enabled
 
@@ -244,6 +249,13 @@ class Binding:
     @property
     def errors(self) -> tuple[BindingErrorRecord, ...]:
         return tuple(self._errors)
+
+    def _set_address(self, address: str) -> None:
+        if not isinstance(address, str) or not address:
+            raise BindingError("binding runtime address must be non-empty")
+        if self._address:
+            raise BindingError(f"binding {self.id!r}: address is already assigned")
+        self._address = address
 
     def _bump(self, name: str) -> None:
         self._counters = replace(
