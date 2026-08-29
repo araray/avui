@@ -26,6 +26,15 @@ from .text_buffer import (
     WrappedTextRow,
 )
 from .text_input import TextInput, TextInputMode
+from .text_view import (
+    MAX_TEXT_HIGHLIGHT_RULES,
+    MAX_TEXT_SEARCH_BYTES,
+    MAX_TEXT_SEARCH_MATCHES,
+    TextHighlightRule,
+    TextLocation,
+    TextSearchMatch,
+    TextView,
+)
 
 __all__ = [
     "BASELINE_WIDGET_NAMES",
@@ -36,6 +45,9 @@ __all__ = [
     "Dock",
     "Label",
     "LabelAlign",
+    "MAX_TEXT_HIGHLIGHT_RULES",
+    "MAX_TEXT_SEARCH_BYTES",
+    "MAX_TEXT_SEARCH_MATCHES",
     "MarqueeMode",
     "Overlay",
     "ProgressBar",
@@ -50,9 +62,13 @@ __all__ = [
     "TextBufferChangeKind",
     "TextBufferConfig",
     "TextBufferPoint",
+    "TextHighlightRule",
     "TextInput",
     "TextInputMode",
     "TextLine",
+    "TextLocation",
+    "TextSearchMatch",
+    "TextView",
     "TextWrap",
     "TextWrapCache",
     "TextWrapCacheStats",

@@ -15,6 +15,7 @@ from .containers import Dock, Overlay, ScrollView, Stack
 from .label import Label
 from .progress_bar import ProgressBar
 from .text_input import TextInput
+from .text_view import TextView
 
 BASELINE_WIDGET_NAMES = (
     "button",
@@ -25,6 +26,7 @@ BASELINE_WIDGET_NAMES = (
     "scroll-view",
     "stack",
     "text-input",
+    "text-view",
 )
 
 
@@ -39,6 +41,7 @@ def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
         ("scroll-view", "Scroll-view", ScrollView, True, False),
         ("stack", "Stack", Stack, True, False),
         ("text-input", "TextInput", TextInput, False, True),
+        ("text-view", "TextView", TextView, False, True),
     )
     return tuple(
         WidgetRegistration(

@@ -17,7 +17,9 @@ concrete WidgetTree integration. The native Button and its correlated async/
 modal-confirmation lifecycle are complete, as is the grapheme-safe native
 TextInput with validator, clipboard, cursor, and privacy integration. The
 bounded multiline TextBuffer and wrap-cache substrate are also complete;
-native TextView is next.
+the native virtualized TextView now adds follow mode, bounded search,
+highlights, selection/copy, safe SGR opt-in rendering, semantic commands, and
+lifecycle integration. Native TextArea is next.
 """
 
 __version__ = "0.0.0"

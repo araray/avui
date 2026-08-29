@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from enum import Enum
 
@@ -849,6 +849,23 @@ class TextWrapCache:
         _bounded_nonnegative(line_id, "text wrap cache line id", _MAX_UNSIGNED_64)
         if self._entries.pop(line_id, None) is not None:
             self._line_invalidations += 1
+
+    def retain_lines(self, line_ids: Collection[int]) -> int:
+        """Discard entries whose stable IDs are no longer retained."""
+
+        if isinstance(line_ids, (str, bytes)):
+            raise TypeError("text wrap retained line IDs must be a collection")
+        retained: set[int] = set()
+        for line_id in line_ids:
+            _bounded_nonnegative(
+                line_id, "text wrap cache retained line id", _MAX_UNSIGNED_64
+            )
+            retained.add(line_id)
+        stale = tuple(line_id for line_id in self._entries if line_id not in retained)
+        for line_id in stale:
+            del self._entries[line_id]
+        self._line_invalidations += len(stale)
+        return len(stale)
 
     def clear(self) -> None:
         if self._entries:

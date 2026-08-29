@@ -186,6 +186,12 @@ def test_wrap_cache_hits_until_layout_or_line_revision_changes() -> None:
     assert cache.stats.line_invalidations == 1
     cache.rows(line, line.bytes)
     assert cache.stats.misses == 4
+    other = TextLine(10, 1, "other")
+    cache.rows(other, other.bytes)
+    assert cache.retain_lines({other.id}) == 1
+    assert cache.entry_count == 1
+    assert cache.stats.line_invalidations == 2
+    assert cache.retain_lines({other.id}) == 0
     cache.clear()
     assert cache.entry_count == 0
     assert cache.stats.layout_invalidations == 3
