@@ -79,9 +79,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   Application lifecycle, and asyncio-native single-writer RuntimeSession,
   plus the Python-first POSIX stdlib-curses backend with safe tty restoration,
   transactional output, normalized input, resize settle, and event-loop-native
-  waits. Byte-identical C++ golden artifact and frame-stream parity remain
-  green. Python direct VT/Windows is staged; several persistence/control
-  surfaces are gated on the undrafted spec files 10–16.)*
+  waits, followed by the native normalized tag model, bounded shared predicate
+  compiler, combined event selectors, and incremental document-order tag
+  index. Byte-identical C++ golden artifact, frame-stream, tag-normalization,
+  and selector truth-table parity remain green. Python direct VT/Windows is
+  staged; several persistence/control surfaces are gated on the undrafted spec
+  files 10–16.)*
 - **M5 — Staged-1.0**: selection sets and group operations are complete;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,

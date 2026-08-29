@@ -115,6 +115,12 @@ LRU invalidation, normalized text/key/paste/mouse/resize/EOF input, a
 signal-safe SIGWINCH self-pipe with settle gating, and event-loop-native FD
 waiting. Real PTY coverage verifies output, resize, and exact tty restoration
 (AVUI-BCK-001/002/004…013, AVUI-EVT-004/005; **M4 ACTIVE**).
+M4k-6 completes the native Python shared tag foundation: normalized typed tags
+and provenance, the closed bounded predicate compiler reused by query/style/
+event surfaces, immutable matchers and combined event selectors, plus the
+incremental generation-bound exact/namespace/ID/type index with deterministic
+mounted-forest order and costed query plans. Python consumes the same tag and
+selector corpora as C++ (AVUI-TAG-001…015, AVUI-DOM-008; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -4853,6 +4859,51 @@ M3e-6 implementation decisions:
   keep direct Python VT/Windows staged behind AVUI-BCK-014 and do not invent
   persistence/control formats owned by missing spec files 10–16.
 
+### M4k-6 — AVUI/Python shared tag predicates and live index (COMPLETE, 1080 C++ / 305 Python tests green; M4 ACTIVE)
+
+- Added the native normalized tag model: strict ASCII grammar after NFC and
+  trim/fold, 64-character total and 32-character segment bounds, typed error
+  reasons with source context, immutable `Tag`/`TagAssignment`, the closed
+  config/code/theme/plugin provenance set, namespace inspection, and guarded
+  `sys`/`avui` assignment. All 27 committed cross-language normalization cases
+  execute directly against Python (AVUI-TAG-001…005).
+- Added a structural `TaggableNode` contract and case-insensitive registered-
+  type registry, then the one shared immutable predicate AST/`Matcher` for tag,
+  prefix, ID, registered type, any, pseudo-state, and provenance atoms with
+  `!` > `,` > `|` precedence and grouping. The compiler implements compact
+  type/tag/state sugar, exact diagnostic positions and severity, provably-empty
+  linting, and hard 512-character / 64-atom / 16-OR / 8-depth rejection without
+  truncation. All 66 existing C++ selector truth-table cases run unchanged in
+  Python (AVUI-TAG-007…011).
+- Added exact/trailing-glob/any event patterns and the bounded combined
+  `event-pattern@query` compiler. Widget-targeting compilation accepts only an
+  absent pattern or `*`, while subscription matching requires a real origin
+  whenever a query half exists (AVUI-TAG-012, AVUI-EVT-013).
+- Added `TagIndex` with identity-safe per-node assignment snapshots, exact-tag,
+  namespace-member, ID, and registered-type maps; monotonic one-transaction
+  generation updates; `RuntimeQueue` internal-lane posting helpers; mounted-
+  forest preorder ranks; multi-authority removal; and immutable query results.
+  Its planner selects the smallest indexed positive term, unions plannable OR
+  branches, records all candidates/residuals/generation/result count, names
+  tree-scan fallback, and always emits surviving mounted nodes in deterministic
+  document/overlay-stack order. A detached-but-still-linked unmounted subtree
+  is explicitly excluded even from fallback scans (AVUI-TAG-013…015,
+  AVUI-DOM-008).
+- Added 14 focused tests covering the 93 shared corpus records, normalization
+  authority, AST equivalence/reasons, all complexity boundaries, reusable live
+  matchers, combined selectors, queue visibility, generation/no-op behavior,
+  multi-provenance removal, unmount safety, planner diagnostics, ranks, and
+  overlay mount order.
+- Final verification: 1080/1080 core C++ GoogleTests, all 1124 CTest
+  registrations, and 305/305 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict package mypy, generated-schema drift, and
+  `git diff --check` are clean.
+- Next: implement the native Python style layer over this shared predicate
+  contract: semantic tokens/patch resolution, bounded style selectors and
+  descendant matching, compiled themes/non-color indicators/glyph degradation,
+  then the fixed node/part/state resolution chain. Continue into layout/widget
+  foundations after style is connected to the frame pipeline.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4920,9 +4971,12 @@ M3e-6 implementation decisions:
   the deterministic ten-stage frame pipeline; M4k-4 completes the bounded
   queue/scopes/scheduler, Application lifecycle, and asyncio-native single-
   writer RuntimeSession; M4k-5 completes the Python-first POSIX stdlib-curses
-  Backend, including real PTY output/resize/restoration. The next Python slice
-  is the dependency-complete style/layout/widget surface needed for native
-  applications; direct VT/Windows remains staged.
+  Backend, including real PTY output/resize/restoration; M4k-6 completes the
+  normalized tag model, shared bounded predicate compiler/combined selectors,
+  and incremental query-planned tag index. The next Python slice is the native
+  semantic style/theme/selector resolution layer over that predicate core,
+  followed dependency-first by layout/widgets; direct VT/Windows remains
+  staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -4977,10 +5031,10 @@ M3e-6 implementation decisions:
   and mark the rest `TODO(spec file 1N)`.
 - Python core porting is active under M4k. Unicode text, Painter, frame
   pipeline, runtime queue/scopes/scheduler, Application lifecycle, async
-  RuntimeSession, and POSIX curses are complete. Continue dependency-first
-  with the native style/layout/widget surface. Keep direct VT/Windows staged
-  behind AVUI-BCK-014 and do not invent missing-file persistence/control
-  formats.
+  RuntimeSession, POSIX curses, and the tag/predicate/index core are complete.
+  Continue dependency-first with native semantic style/theme resolution, then
+  layout/widgets. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not
+  invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.
