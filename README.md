@@ -137,8 +137,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   by the shared C++/Python conformance corpus, deterministic step-bounded
   regex VM, incremental configured decoding, cross-chunk ANSI/OSC containment,
   tab handling, exact-JSON validation, and first-class malformed accounting.
-  Managed process execution and the remaining core provider types are the next
-  dependency-complete data slice.
+  Managed POSIX process execution is native as well: argv/cmd/shell forms,
+  bounded incremental pipes, owned process-group timeout/cancellation,
+  stderr policy, typed failures, sandbox-hook integration, and cross-chunk
+  exact-value redaction all run off the writer context. Command declaration,
+  parameter/parser integration, and the remaining core provider types are the
+  next dependency-complete data slice.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

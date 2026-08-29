@@ -248,6 +248,12 @@ incremental configured decoding, cross-chunk ANSI/OSC/control containment,
 tab handling, input bounds, exact-JSON enforcement, and schema-aligned options.
 The audit also hardens both regex engines against stacked quantifiers and fixes
 whitespace-class ordering (AVUI-DAT-021…023; **M4 ACTIVE**).
+M4k-25 adds native Python managed POSIX process execution: argv/cmd/explicit-
+shell declarations, owned process groups, bounded incremental stdout, all four
+stderr dispositions, typed exit/failure records, timeout/cancellation with the
+declared grace sequence, a bounded worker pool, sandbox-hook integration, and
+deterministic key/explicit-value/cross-chunk redaction (AVUI-DAT-012…015/020/
+040; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6067,6 +6073,48 @@ M3e-6 implementation decisions:
   command/command-stream/file/system providers. Do not register a provider
   type before its complete behavior exists.
 
+### M4k-25 — AVUI/Python managed POSIX execution and redaction (COMPLETE, 1127 CTest / 674 Python tests green; M4 ACTIVE)
+
+- Added the closed immutable `ExecSpec` and typed `ExecResult`/`ExecOutcome`
+  contract. Preferred argv execution never invokes a shell; the `cmd` spelling
+  uses a native POSIX-shell lexical tokenizer that rejects unquoted pipes,
+  redirects, separators, subshells, and expansions; and only explicit
+  `shell=True` reaches `/bin/sh -c`. Working directory, inherited/clear
+  environment, success codes, output/timeout/grace bounds, and signal values
+  are defensively validated and copied.
+- Added real POSIX process-tree supervision. Each child owns a new session and
+  process group; stdout/stderr pipes are incrementally drained without touching
+  the terminal; output is capped exactly; and truncation, timeout,
+  cancellation, or sink failure runs `kill_signal` → declared grace →
+  `SIGKILL` against the whole group. Capture/log/merge/ignore stderr policies,
+  first-2-KiB diagnostic retention, structured display-safe error records,
+  and monotonic duration/exit/signal reporting are implemented.
+- Added `ProcessExecutor`, a dedicated bounded worker pool with nonblocking
+  admission, explicit task cancellation, active accounting, and shutdown
+  cancellation, keeping blocking spawn/supervision off the single writer.
+  `SandboxHookRegistry` is a closed, thread-safe, fault-containing wrapper seam
+  and is explicitly an integration point rather than a confinement claim.
+- Added immutable redaction policy, deterministic sensitive-key and exact-value
+  JSON/text redaction, and an incremental byte redactor that withholds only the
+  longest possible match suffix so resolved secret values cannot leak across
+  arbitrary process-output chunk boundaries. Redaction never mutates caller
+  data and consumes exact finite JSON only.
+- Fourteen focused tests cover no-shell argument preservation, tokenizer and
+  declaration faults, explicit shell use, cwd/environment/exit behavior, all
+  stderr modes, exact output flood truncation, incremental sinks, timeout,
+  pre/in-flight cancellation, descendant-tree teardown, safe error records,
+  sandbox faults, bounded-worker rejection/shutdown, JSON/text redaction, and
+  every streaming secret boundary. Final gates are green: warning-clean build;
+  all 1127 CTest registrations and 674 Python tests; repository Ruff; strict
+  mypy over 114 package files; generated-schema drift, diff, unfinished-code,
+  and terminal-boundary scans.
+- Python direct Windows process ownership remains staged with the already
+  documented direct Windows backend gate; C++ retains the complete Job Object
+  implementation. Next: add the higher-level command declaration, exact-one-
+  element parameter binding, point-of-use secret resolution, parser result
+  integration, and real command/command-stream providers, then complete the
+  remaining file/system/channel/combined provider matrix and live bindings.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6174,8 +6222,10 @@ M3e-6 implementation decisions:
   M4k-23 completes the native sample envelope, exact provider FSM, manager,
   retry/freshness scheduling, and real static/callable/timer/test foundation;
   M4k-24 completes all eleven native total parsers, incremental hostile-byte
-  preprocessing, and deterministic bounded regex parity. Managed process
-  execution, the remaining provider matrix, and live binding integration are
+  preprocessing, and deterministic bounded regex parity; M4k-25 adds managed
+  POSIX process-tree execution, bounded worker ownership, typed failures,
+  sandbox hooks, and exact streaming redaction. Command/parameter/parser
+  integration, the remaining provider matrix, and live binding integration are
   next; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -6255,8 +6305,11 @@ M3e-6 implementation decisions:
   retry/freshness scheduler, and real static/callable/timer/test foundation are
   complete too, as are all eleven total parsers, configured incremental byte
   decoding, cross-chunk terminal-sequence containment, exact-JSON validation,
-  and the deterministic step-bounded regex VM. Continue with managed process
-  execution, the remaining core provider types, and binding integration. Keep direct
+  and the deterministic step-bounded regex VM. Managed POSIX process-tree
+  execution, bounded worker ownership, stderr policy, typed failure records,
+  sandbox hooks, and deterministic streaming redaction are complete too.
+  Continue with command declaration/parameter/parser integration, the remaining
+  core provider types, and binding integration. Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
   not invent missing-file persistence/control formats.
