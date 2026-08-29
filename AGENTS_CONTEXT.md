@@ -149,6 +149,11 @@ registration metadata is enforced, exact registry snapshots feed inert
 declarative stages 6–10 without factory execution, registered custom schemas,
 defaults, focus metadata, and live factories work end-to-end, and the inert
 Python catalog has matching behavior (AVUI-WID-032/035; **M5 ACTIVE**).
+M5c-1 replaces the staged Flex/Grid layout stubs with complete deterministic
+policies and real container widgets, including alignment, weighted growth and
+shrink, explicit/implicit grid tracks and spans, inspection, live bindings,
+declarative construction, C++/Python schema/catalog/profile parity, and a
+headless display-list golden (AVUI-LAY-011; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -652,8 +657,9 @@ namespace `avui::layout`:
   LayoutContext + Axis + InvalidationCause), inspect (LayoutRecord +
   LayoutRecorder, deterministic JSON, LAY-010), containers (StackLayout
   v/h, DockLayout, OverlayLayout w/ absolute positioning, ScrollLayout;
-  FlexLayout/GridLayout stubs throw "staged-1.0 (AVUI-LAY-011, M5)"),
-  fallback (too-small fallback, LAY-007, header-only), engine (LayoutEngine
+  FlexLayout/GridLayout were staged here and are now completed by M5c-1 under
+  AVUI-LAY-011), fallback (too-small fallback, LAY-007, header-only), engine
+  (LayoutEngine
   settle loop + oscillation detection, LAY-009).
 - Pipeline opt-in wiring: `PipelineConfig::min_size` (default nullopt = off,
   keeps M1b behaviour) + `FrameMetrics::too_small`; when the viewport is
@@ -4343,6 +4349,58 @@ M3e-6 implementation decisions:
   first-release slice. Do not implement capability selection until a canonical
   mapping/dispatch contract exists.
 
+### M5c-1 — Flex and Grid containers (COMPLETE, AVUI-LAY-011; 1057 C++ / 183 Python tests green; M5 ACTIVE)
+
+- Replaced the former `FlexLayout` and `GridLayout` declarations with complete
+  integer-only policies. Flex uses intrinsic main-axis bases,
+  per-child grow/shrink weights, deterministic declaration-order residue,
+  start/center/end/space-between justification, container and per-child cross
+  alignment, exact final remeasurement, and collapsed-child omission. A zero
+  shrink weight means "shrink after weighted peers," not an unsatisfiable
+  hidden minimum; over-constrained layouts therefore remain bounded and
+  sum-exact. Weight values are bounded to 0…10000.
+- Grid resolves the existing six length units independently on each axis,
+  supports explicit cells and spans, creates referenced undeclared tracks as
+  `auto`, and assigns omitted placements row-major over the declared column
+  count (or one implicit auto column). Non-spanning intrinsic contributions
+  establish auto-track bases first; unmet spanning residue then advances
+  cell-by-cell in track declaration order. Track and coordinate arithmetic is
+  saturating, and each axis is bounded to 4096 tracks with positive bounded
+  spans.
+- Added real `widgets::Flex` and `widgets::Grid` containers. They delegate to
+  the policies, clip children to their content rectangle, expose validated
+  invalidating setters, preserve collapsed-child behavior, and emit
+  `arranged_by=flex|grid` inspection records. The built-in registry now has 25
+  factories; both types are child containers in the C++ registry, core
+  declarative catalog, Python registry, and every generated profile.
+- C++ and Python config schemas publish the full writable property surface and
+  nested defaults. The live runtime builds both widgets from validated plans;
+  every schema-declared writable field has a binding adapter with last-good
+  preservation. Construction validates per-child `items` and `placements`
+  cardinality, and the shared profile artifacts were regenerated without
+  drift.
+- Tests cover weighted growth/shrink, all alignments, collapsed children,
+  monotone/sum-exact flex allocation, explicit and implicit grid tracks,
+  deterministic spanning residue, invalid bounds, widgets, registry,
+  schemas/defaults, bindings, declarative construction, and the complete
+  headless render pipeline. `m5_flex_grid_containers.jsonl` pins the real
+  Grid→Flex display list.
+- The adjacent config-package/lockfile surface was audited first and remains
+  deliberately gated: the published specs do not define the manifest filename
+  and shape, import parameter/slot binding wire format, or lockfile schema.
+  Inventing any of those would create an incompatible public contract.
+- Final verification is warning-clean: 1057/1057 core C++ GoogleTests and all
+  1101 CTest registrations pass, as do 183/183 Python tests, Ruff, strict
+  package mypy, generated-schema drift, and diff checks. The 16 affected
+  layout/widget/config/registry/golden tests pass five consecutive ASan +
+  UBSan runs; all eight changed production translation units compile as
+  warning-free C++17 under the MinGW-w64 POSIX-thread toolchain. Targeted
+  staged-stub/TODO and changed-core terminal-dependency scans find no
+  unfinished Flex/Grid paths or forbidden dependencies.
+- Next: implement the remaining explicitly described AVUI-LAY-011 container
+  surface (frame/panel, tabs/view-stack, and split-pane) in complete slices.
+  Keep config packages gated until their missing wire formats are normative.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4434,9 +4492,11 @@ M3e-6 implementation decisions:
   local bounded callback painting, strict/development Painter faults, and
   production clip accounting (AVUI-REN-004, AVUI-WID-026/032/034/035); M5b-7
   completes the executable custom-type registration/declarative path and inert
-  C++/Python catalog snapshots (AVUI-WID-032/035). Next: audit the remaining
-  ungated M4/M5 surface; export/snapshot,
-  filtered-inspector control, migration fixtures, tag telemetry, config
+  C++/Python catalog snapshots (AVUI-WID-032/035); M5c-1 completes Flex and
+  Grid policies, widgets, live declarative bindings, generated profile parity,
+  and headless golden coverage (AVUI-LAY-011). Next: complete the remaining
+  specified frame/panel, tabs/view-stack, and split-pane containers. Export/
+  snapshot, filtered-inspector control, migration fixtures, tag telemetry, config
   packages/lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
   adapters (needs spec file 10!), agent-repl profile (spec 09).

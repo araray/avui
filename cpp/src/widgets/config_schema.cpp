@@ -473,6 +473,69 @@ json stack_schema() {
         true);
 }
 
+json flex_schema() {
+    json weight =
+        {{"type", "integer"}, {"minimum", 0}, {"maximum", 10000}};
+    json item = {
+        {"type", "object"},
+        {"properties",
+         {{"grow", defaulted(weight, 0)},
+          {"shrink", defaulted(weight, 1)},
+          {"align_self",
+           enum_rule({"auto", "stretch", "start", "center", "end"},
+                     "auto")}}},
+        {"additionalProperties", false}};
+    return widget_schema(
+        "flex",
+        {{"axis",
+          writable(enum_rule({"horizontal", "vertical"}, "horizontal"))},
+         {"gap", writable(integer_rule(0))},
+         {"justify",
+          writable(enum_rule({"start", "center", "end", "space-between"},
+                             "start"))},
+         {"align_items",
+          writable(enum_rule({"stretch", "start", "center", "end"},
+                             "stretch"))},
+         {"items",
+          writable(defaulted({{"type", "array"},
+                              {"items", std::move(item)},
+                              {"maxItems", 4096}},
+                             json::array()))}},
+        true);
+}
+
+json grid_schema() {
+    json tracks = length_array();
+    tracks["maxItems"] = 4096;
+    json placement = {
+        {"type", "object"},
+        {"properties",
+         {{"row", { {"type", "integer"}, {"minimum", 0}, {"maximum", 4095} }},
+          {"column", { {"type", "integer"}, {"minimum", 0}, {"maximum", 4095} }},
+          {"row_span", defaulted({{"type", "integer"},
+                                  {"minimum", 1},
+                                  {"maximum", 4096}},
+                                 1)},
+          {"column_span", defaulted({{"type", "integer"},
+                                     {"minimum", 1},
+                                     {"maximum", 4096}},
+                                    1)}}},
+        {"additionalProperties", false},
+        {"required", {"row", "column"}}};
+    return widget_schema(
+        "grid",
+        {{"rows", writable(defaulted(tracks, json::array()))},
+         {"columns", writable(defaulted(tracks, json::array()))},
+         {"row_gap", writable(integer_rule(0))},
+         {"column_gap", writable(integer_rule(0))},
+         {"placements",
+          writable(defaulted({{"type", "array"},
+                              {"items", std::move(placement)},
+                              {"maxItems", 4096}},
+                             json::array()))}},
+        true);
+}
+
 json dock_schema() {
     json edge = {{"enum", {"top", "bottom", "left", "right", "fill"}}};
     return widget_schema(
@@ -523,6 +586,8 @@ const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
          choice_surface_schema("command-palette", true, false)},
         {"dialog", dialog_schema()},
         {"dock", dock_schema()},
+        {"flex", flex_schema()},
+        {"grid", grid_schema()},
         {"label", label_schema()},
         {"list-view", list_view_schema()},
         {"menu", choice_surface_schema("menu", false, true)},

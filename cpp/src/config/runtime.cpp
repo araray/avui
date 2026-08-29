@@ -290,6 +290,113 @@ void apply_container_config(Widget& widget, const json& config,
         consumed.insert({"axis", "gap", "cross_fill", "tracks"});
         return;
     }
+    if (auto* flex = dynamic_cast<widgets::Flex*>(&widget)) {
+        const std::string axis = required_string(config, "axis", widget_id,
+                                                 object_path);
+        if (axis != "horizontal" && axis != "vertical") {
+            fail(widget_id, child_path(object_path, "axis"),
+                 "expected 'horizontal' or 'vertical'");
+        }
+        flex->set_axis(axis == "horizontal" ? layout::Axis::Horizontal
+                                             : layout::Axis::Vertical);
+        flex->set_gap(required_int32(config, "gap", widget_id, object_path));
+        const std::string justify =
+            required_string(config, "justify", widget_id, object_path);
+        if (justify != "start" && justify != "center" && justify != "end" &&
+            justify != "space-between") {
+            fail(widget_id, child_path(object_path, "justify"),
+                 "expected start, center, end, or space-between");
+        }
+        flex->set_justify(
+            justify == "center" ? layout::FlexJustify::Center
+            : justify == "end" ? layout::FlexJustify::End
+            : justify == "space-between" ? layout::FlexJustify::SpaceBetween
+                                          : layout::FlexJustify::Start);
+        const std::string align =
+            required_string(config, "align_items", widget_id, object_path);
+        if (align != "stretch" && align != "start" && align != "center" &&
+            align != "end") {
+            fail(widget_id, child_path(object_path, "align_items"),
+                 "expected stretch, start, center, or end");
+        }
+        flex->set_align_items(
+            align == "start" ? layout::FlexAlign::Start
+            : align == "center" ? layout::FlexAlign::Center
+            : align == "end" ? layout::FlexAlign::End
+                              : layout::FlexAlign::Stretch);
+        const json& items = config.at("items");
+        std::vector<layout::FlexItem> values;
+        values.reserve(items.size());
+        for (std::size_t index = 0; index < items.size(); ++index) {
+            const json& item = items[index];
+            const std::string path = child_path(object_path, "items") + "/" +
+                                     std::to_string(index);
+            if (!item.is_object()) {
+                fail(widget_id, path, "flex item must be an object");
+            }
+            const std::string self =
+                required_string(item, "align_self", widget_id, path);
+            if (self != "auto" && self != "stretch" && self != "start" &&
+                self != "center" && self != "end") {
+                fail(widget_id, child_path(path, "align_self"),
+                     "expected auto, stretch, start, center, or end");
+            }
+            values.push_back(layout::FlexItem{
+                required_int32(item, "grow", widget_id, path),
+                required_int32(item, "shrink", widget_id, path),
+                self == "stretch" ? layout::FlexAlign::Stretch
+                : self == "start" ? layout::FlexAlign::Start
+                : self == "center" ? layout::FlexAlign::Center
+                : self == "end" ? layout::FlexAlign::End
+                                 : layout::FlexAlign::Auto});
+        }
+        flex->set_items(std::move(values));
+        consumed.insert({"axis", "gap", "justify", "align_items", "items"});
+        return;
+    }
+    if (auto* grid = dynamic_cast<widgets::Grid*>(&widget)) {
+        const auto parse_tracks = [&](std::string_view member) {
+            const json& values = config.at(std::string(member));
+            std::vector<layout::Length> tracks;
+            tracks.reserve(values.size());
+            for (std::size_t index = 0; index < values.size(); ++index) {
+                tracks.push_back(config_length(
+                    values[index], widget_id,
+                    child_path(object_path, member) + "/" +
+                        std::to_string(index)));
+            }
+            return tracks;
+        };
+        grid->set_rows(parse_tracks("rows"));
+        grid->set_columns(parse_tracks("columns"));
+        grid->set_gaps(
+            required_int32(config, "row_gap", widget_id, object_path),
+            required_int32(config, "column_gap", widget_id, object_path));
+        const json& placements = config.at("placements");
+        std::vector<layout::GridPlacement> values;
+        values.reserve(placements.size());
+        for (std::size_t index = 0; index < placements.size(); ++index) {
+            const json& placement = placements[index];
+            const std::string path = child_path(object_path, "placements") +
+                                     "/" + std::to_string(index);
+            if (!placement.is_object()) {
+                fail(widget_id, path, "grid placement must be an object");
+            }
+            values.push_back(layout::GridPlacement{
+                static_cast<std::size_t>(
+                    required_int32(placement, "row", widget_id, path)),
+                static_cast<std::size_t>(
+                    required_int32(placement, "column", widget_id, path)),
+                static_cast<std::size_t>(
+                    required_int32(placement, "row_span", widget_id, path)),
+                static_cast<std::size_t>(required_int32(
+                    placement, "column_span", widget_id, path))});
+        }
+        grid->set_placements(std::move(values));
+        consumed.insert(
+            {"rows", "columns", "row_gap", "column_gap", "placements"});
+        return;
+    }
     if (auto* dock = dynamic_cast<widgets::Dock*>(&widget)) {
         const json& edges = config.at("edges");
         for (std::size_t index = 0; index < edges.size(); ++index) {

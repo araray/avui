@@ -256,8 +256,8 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
 
     const std::vector<std::string> expected_names = {
         "button",          "canvas",       "checkbox",
-        "command-palette", "dialog",
-        "dock",            "label",        "list-view",       "menu",
+        "command-palette", "dialog",       "dock",            "flex",
+        "grid",            "label",        "list-view",       "menu",
         "notification-center", "overlay",  "progress-bar",    "radio-group",
         "scroll-view",     "select",       "stack",           "status-bar",
         "table",           "text-area",    "text-input",      "text-view",
@@ -268,7 +268,8 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         {"checkbox", "Checkbox"},
         {"command-palette", "CommandPalette"},
         {"dialog", "Dialog"},
-        {"dock", "Dock"},              {"label", "Label"},
+        {"dock", "Dock"},              {"flex", "Flex"},
+        {"grid", "Grid"},              {"label", "Label"},
         {"list-view", "ListView"},     {"overlay", "Overlay"},
         {"menu", "Menu"},
         {"notification-center", "NotificationCenter"},
@@ -293,8 +294,9 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         EXPECT_EQ(registration->state_version, 1u);
         EXPECT_EQ(registration->origin, "core");
         EXPECT_EQ(registration->child_container,
-                  name == "dock" || name == "overlay" ||
-                      name == "scroll-view" || name == "stack");
+                  name == "dock" || name == "flex" || name == "grid" ||
+                      name == "overlay" || name == "scroll-view" ||
+                      name == "stack");
         const std::set<std::string> focusable = {
             "button",     "checkbox",    "command-palette", "list-view",
             "menu",       "radio-group", "select",          "table",

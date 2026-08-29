@@ -1,14 +1,13 @@
-// AVUI container layout policies (§5.4.2 Table 5.6, AVUI-LAY-002): the
-// core-1.0 arrangement algorithms over abstract LayoutNode children —
-// vertical/horizontal stack, dock, overlay/absolute, and scroll view. The
-// actual Widget classes are M3; these policies own the arrangement math and
-// emit the AVUI-LAY-010 inspection records for each arranged child.
-//
-// Flex and grid are staged-1.0 (AVUI-LAY-011, M5): declaration stubs only.
+// AVUI container layout policies (§5.4.2 Table 5.6, AVUI-LAY-002/011): the
+// core-1.0 and staged-1.0 arrangement algorithms over abstract LayoutNode
+// children — vertical/horizontal stack, dock, overlay/absolute, scroll view,
+// flex, and grid. The actual Widget classes delegate to these policies; the
+// policies own the arrangement math and emit the AVUI-LAY-010 inspection
+// records for each arranged child.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -124,36 +123,84 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// Staged-1.0 containers (AVUI-LAY-011, M5): declaration surface only.
-// TODO(AVUI-LAY-011, M5): flex — one-axis distribution with per-child
-// grow/shrink weights and alignment; same integer distribution as stack,
-// shrink order per §5.4.3.
-struct FlexLayout {
-    Axis axis = Axis::Horizontal;
-    Size measure(LayoutContext&, LayoutNode&, Size) {
-        throw std::logic_error(
-            "avui::layout: flex is staged-1.0 (AVUI-LAY-011, M5)");
-    }
-    void arrange(LayoutContext&, LayoutNode&, Rect) {
-        throw std::logic_error(
-            "avui::layout: flex is staged-1.0 (AVUI-LAY-011, M5)");
-    }
+// Flex (Table 5.6, AVUI-LAY-011): intrinsic one-axis bases, per-child
+// grow/shrink weights, and deterministic main/cross alignment. Extra and
+// missing cells are apportioned one cell at a time with declaration-order tie
+// breaks, matching the integer-only stack distribution contract.
+enum class FlexJustify : std::uint8_t { Start, Center, End, SpaceBetween };
+enum class FlexAlign : std::uint8_t { Auto, Stretch, Start, Center, End };
+
+const char* to_string(FlexJustify value);
+const char* to_string(FlexAlign value);
+
+struct FlexItem {
+    std::int32_t grow = 0;
+    std::int32_t shrink = 1;
+    // Auto inherits the container's align_items value.
+    FlexAlign align_self = FlexAlign::Auto;
 };
 
-// TODO(AVUI-LAY-011, M5): grid — two-dimensional track matrix, cells/spans,
-// distribution per axis, spans distribute residue cell-by-cell in
-// declaration order.
+inline bool operator==(const FlexItem& a, const FlexItem& b) {
+    return a.grow == b.grow && a.shrink == b.shrink &&
+           a.align_self == b.align_self;
+}
+inline bool operator!=(const FlexItem& a, const FlexItem& b) {
+    return !(a == b);
+}
+
+struct FlexLayout {
+    Axis axis = Axis::Horizontal;
+    std::int32_t gap = 0;
+    FlexJustify justify = FlexJustify::Start;
+    FlexAlign align_items = FlexAlign::Stretch;
+    // Per absolute child index; missing entries use {grow:0, shrink:1,
+    // align_self:auto}. Collapsed children consume no track or gap.
+    std::vector<FlexItem> items;
+
+    const FlexItem& item_for(std::size_t child_index) const;
+    Size measure(LayoutContext& ctx, LayoutNode& self, Size available);
+    void arrange(LayoutContext& ctx, LayoutNode& self, Rect frame);
+
+private:
+    std::vector<Size> last_constraints_;
+    std::vector<std::int32_t> last_bases_;
+};
+
+// Grid (Table 5.6, AVUI-LAY-011): a two-dimensional track matrix using the
+// §5.4.1 length units. Children map to cells/spans; a missing placement is
+// assigned row-major over the declared column count (or one implicit auto
+// column). Tracks referenced beyond the declared vectors are implicit auto
+// tracks. Spanning intrinsic residue is added to eligible auto tracks one
+// cell at a time in track declaration order.
+struct GridPlacement {
+    std::size_t row = 0;
+    std::size_t column = 0;
+    std::size_t row_span = 1;
+    std::size_t column_span = 1;
+};
+
+inline bool operator==(const GridPlacement& a, const GridPlacement& b) {
+    return a.row == b.row && a.column == b.column &&
+           a.row_span == b.row_span && a.column_span == b.column_span;
+}
+inline bool operator!=(const GridPlacement& a, const GridPlacement& b) {
+    return !(a == b);
+}
+
 struct GridLayout {
     std::vector<Length> rows;
     std::vector<Length> columns;
-    Size measure(LayoutContext&, LayoutNode&, Size) {
-        throw std::logic_error(
-            "avui::layout: grid is staged-1.0 (AVUI-LAY-011, M5)");
-    }
-    void arrange(LayoutContext&, LayoutNode&, Rect) {
-        throw std::logic_error(
-            "avui::layout: grid is staged-1.0 (AVUI-LAY-011, M5)");
-    }
+    std::vector<GridPlacement> placements;
+    std::int32_t row_gap = 0;
+    std::int32_t column_gap = 0;
+
+    GridPlacement placement_for(std::size_t child_index,
+                                std::size_t visible_ordinal) const;
+    Size measure(LayoutContext& ctx, LayoutNode& self, Size available);
+    void arrange(LayoutContext& ctx, LayoutNode& self, Rect frame);
+
+private:
+    std::vector<Size> last_constraints_;
 };
 
 } // namespace avui::layout

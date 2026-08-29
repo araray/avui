@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <string_view>
+#include <vector>
 
 #include <avui/config/binding_runtime.hpp>
 #include <avui/config/model_runtime.hpp>
@@ -314,6 +315,16 @@ models:
       gap: 3
       cross_fill: false
       tracks: [cells(4), "*"]
+      flex_axis: vertical
+      flex_gap: 2
+      flex_justify: end
+      flex_align: center
+      flex_items: [{grow: 2, shrink: 3, align_self: start}]
+      grid_rows: [cells(1), "*"]
+      grid_columns: [cells(3), fill]
+      grid_row_gap: 1
+      grid_column_gap: 2
+      grid_placements: [{row: 0, column: 0, column_span: 2}]
       edges: [left, fill]
       extents: [cells(5), auto]
       placements: [{x: 2, y: 3, width: 10, height: 4}]
@@ -331,6 +342,16 @@ bindings:
   - {id: stack-gap, source: model:ui.gap, target: widget:stack.gap}
   - {id: stack-fill, source: model:ui.cross_fill, target: widget:stack.cross_fill}
   - {id: stack-tracks, source: model:ui.tracks, target: widget:stack.tracks}
+  - {id: flex-axis, source: model:ui.flex_axis, target: widget:flex.axis}
+  - {id: flex-gap, source: model:ui.flex_gap, target: widget:flex.gap}
+  - {id: flex-justify, source: model:ui.flex_justify, target: widget:flex.justify}
+  - {id: flex-align, source: model:ui.flex_align, target: widget:flex.align_items}
+  - {id: flex-items, source: model:ui.flex_items, target: widget:flex.items}
+  - {id: grid-rows, source: model:ui.grid_rows, target: widget:grid.rows}
+  - {id: grid-columns, source: model:ui.grid_columns, target: widget:grid.columns}
+  - {id: grid-row-gap, source: model:ui.grid_row_gap, target: widget:grid.row_gap}
+  - {id: grid-column-gap, source: model:ui.grid_column_gap, target: widget:grid.column_gap}
+  - {id: grid-placements, source: model:ui.grid_placements, target: widget:grid.placements}
   - {id: dock-edges, source: model:ui.edges, target: widget:dock.edges}
   - {id: dock-extents, source: model:ui.extents, target: widget:dock.extents}
   - {id: overlay-placements, source: model:ui.placements, target: widget:overlay.placements}
@@ -354,6 +375,14 @@ views:
         children:
           - {type: label, id: dock-a, text: A}
           - {type: label, id: dock-b, text: B}
+      - type: flex
+        id: flex
+        children:
+          - {type: label, id: flex-a, text: A}
+      - type: grid
+        id: grid
+        children:
+          - {type: label, id: grid-a, text: A}
       - type: overlay
         id: overlay
         children:
@@ -366,6 +395,8 @@ views:
 )");
     auto* stack = dynamic_cast<widgets::Stack*>(live.forest.find("stack"));
     auto* dock = dynamic_cast<widgets::Dock*>(live.forest.find("dock"));
+    auto* flex = dynamic_cast<widgets::Flex*>(live.forest.find("flex"));
+    auto* grid = dynamic_cast<widgets::Grid*>(live.forest.find("grid"));
     auto* overlay =
         dynamic_cast<widgets::Overlay*>(live.forest.find("overlay"));
     auto* scroll =
@@ -374,6 +405,8 @@ views:
     auto* ui = dynamic_cast<data::ObjectModel*>(live.models->find("ui"));
     ASSERT_NE(stack, nullptr);
     ASSERT_NE(dock, nullptr);
+    ASSERT_NE(flex, nullptr);
+    ASSERT_NE(grid, nullptr);
     ASSERT_NE(overlay, nullptr);
     ASSERT_NE(scroll, nullptr);
     ASSERT_NE(table, nullptr);
@@ -386,6 +419,24 @@ views:
     ASSERT_EQ(stack->tracks().size(), 2u);
     EXPECT_EQ(stack->tracks()[0], layout::Length::cells(4));
     EXPECT_EQ(stack->tracks()[1], layout::Length::fr(1));
+    EXPECT_EQ(flex->axis(), layout::Axis::Vertical);
+    EXPECT_EQ(flex->gap(), 2);
+    EXPECT_EQ(flex->justify(), layout::FlexJustify::End);
+    EXPECT_EQ(flex->align_items(), layout::FlexAlign::Center);
+    ASSERT_EQ(flex->items().size(), 1u);
+    EXPECT_EQ(flex->items()[0],
+              (layout::FlexItem{2, 3, layout::FlexAlign::Start}));
+    EXPECT_EQ(grid->rows(),
+              (std::vector<layout::Length>{layout::Length::cells(1),
+                                           layout::Length::fr(1)}));
+    EXPECT_EQ(grid->columns(),
+              (std::vector<layout::Length>{layout::Length::cells(3),
+                                           layout::Length::fill()}));
+    EXPECT_EQ(grid->row_gap(), 1);
+    EXPECT_EQ(grid->column_gap(), 2);
+    ASSERT_EQ(grid->placements().size(), 1u);
+    EXPECT_EQ(grid->placements()[0],
+              (layout::GridPlacement{0, 0, 1, 2}));
     ASSERT_EQ(dock->edges().size(), 2u);
     EXPECT_EQ(dock->edges()[0], layout::DockEdge::Left);
     EXPECT_EQ(dock->edges()[1], layout::DockEdge::Fill);
@@ -410,9 +461,13 @@ views:
     // Whole-array assignment replaces stale trailing values.
     EXPECT_TRUE(ui->set_field("tracks", nlohmann::json::array()));
     EXPECT_TRUE(ui->set_field("edges", nlohmann::json::array()));
+    EXPECT_TRUE(ui->set_field("flex_items", nlohmann::json::array()));
+    EXPECT_TRUE(ui->set_field("grid_placements", nlohmann::json::array()));
     live.pump();
     EXPECT_TRUE(stack->tracks().empty());
     EXPECT_TRUE(dock->edges().empty());
+    EXPECT_TRUE(flex->items().empty());
+    EXPECT_TRUE(grid->placements().empty());
 
     // The union-shaped Table filter observes column-filter edits and writes
     // them back through the same two-way declaration.

@@ -499,6 +499,8 @@ def generated_profiles() -> Json:
     baseline_widgets = [
         "button",
         "dock",
+        "flex",
+        "grid",
         "label",
         "list-view",
         "overlay",

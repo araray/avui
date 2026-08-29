@@ -48,6 +48,8 @@ _WIDGETS = (
     ),
     WidgetRegistration("dialog", config_schema=_SCHEMAS["dialog"]),
     WidgetRegistration("dock", child_container=True, config_schema=_SCHEMAS["dock"]),
+    WidgetRegistration("flex", child_container=True, config_schema=_SCHEMAS["flex"]),
+    WidgetRegistration("grid", child_container=True, config_schema=_SCHEMAS["grid"]),
     WidgetRegistration("label", config_schema=_SCHEMAS["label"]),
     WidgetRegistration(
         "list-view", focusable=True, config_schema=_SCHEMAS["list-view"]

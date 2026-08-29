@@ -538,6 +538,270 @@ void expose_builtin_write_adapters(data::WidgetBindingRegistry& registry,
                               stack->set_tracks(
                                   binding_lengths(value, "stack.tracks"));
                           }));
+    } else if (auto* flex = dynamic_cast<widgets::Flex*>(&widget)) {
+        registry.expose(
+            id, "axis",
+            write_adapter(
+                "string",
+                [flex] {
+                    return flex->axis() == layout::Axis::Horizontal
+                               ? json("horizontal")
+                               : json("vertical");
+                },
+                [flex](const json& value) {
+                    const std::string axis = binding_string(value, "flex.axis");
+                    if (axis != "horizontal" && axis != "vertical") {
+                        throw data::BindingError(
+                            "flex.axis: expected horizontal or vertical");
+                    }
+                    flex->set_axis(axis == "horizontal"
+                                       ? layout::Axis::Horizontal
+                                       : layout::Axis::Vertical);
+                }));
+        registry.expose(
+            id, "gap",
+            write_adapter("int", [flex] { return json(flex->gap()); },
+                          [flex](const json& value) {
+                              const std::int32_t gap =
+                                  binding_int32(value, "flex.gap");
+                              if (gap < 0) {
+                                  throw data::BindingError(
+                                      "flex.gap: expected a non-negative integer");
+                              }
+                              flex->set_gap(gap);
+                          }));
+        registry.expose(
+            id, "justify",
+            write_adapter(
+                "string",
+                [flex] { return json(layout::to_string(flex->justify())); },
+                [flex](const json& value) {
+                    const std::string justify =
+                        binding_string(value, "flex.justify");
+                    if (justify == "start") {
+                        flex->set_justify(layout::FlexJustify::Start);
+                    } else if (justify == "center") {
+                        flex->set_justify(layout::FlexJustify::Center);
+                    } else if (justify == "end") {
+                        flex->set_justify(layout::FlexJustify::End);
+                    } else if (justify == "space-between") {
+                        flex->set_justify(layout::FlexJustify::SpaceBetween);
+                    } else {
+                        throw data::BindingError(
+                            "flex.justify: expected start, center, end, or space-between");
+                    }
+                }));
+        registry.expose(
+            id, "align_items",
+            write_adapter(
+                "string",
+                [flex] { return json(layout::to_string(flex->align_items())); },
+                [flex](const json& value) {
+                    const std::string align =
+                        binding_string(value, "flex.align_items");
+                    if (align == "stretch") {
+                        flex->set_align_items(layout::FlexAlign::Stretch);
+                    } else if (align == "start") {
+                        flex->set_align_items(layout::FlexAlign::Start);
+                    } else if (align == "center") {
+                        flex->set_align_items(layout::FlexAlign::Center);
+                    } else if (align == "end") {
+                        flex->set_align_items(layout::FlexAlign::End);
+                    } else {
+                        throw data::BindingError(
+                            "flex.align_items: expected stretch, start, center, or end");
+                    }
+                }));
+        registry.expose(
+            id, "items",
+            write_adapter(
+                "array",
+                [flex] {
+                    json result = json::array();
+                    for (const layout::FlexItem& item : flex->items()) {
+                        result.push_back({{"grow", item.grow},
+                                          {"shrink", item.shrink},
+                                          {"align_self",
+                                           layout::to_string(item.align_self)}});
+                    }
+                    return result;
+                },
+                [flex](const json& value) {
+                    if (!value.is_array()) {
+                        throw data::BindingError(
+                            "flex.items: expected an array");
+                    }
+                    if (value.size() > 4096) {
+                        throw data::BindingError(
+                            "flex.items: at most 4096 items are allowed");
+                    }
+                    std::vector<layout::FlexItem> items;
+                    items.reserve(value.size());
+                    for (std::size_t index = 0; index < value.size(); ++index) {
+                        const json& item = value[index];
+                        const std::string prefix =
+                            "flex.items/" + std::to_string(index);
+                        if (!item.is_object()) {
+                            throw data::BindingError(prefix +
+                                                     ": expected an object");
+                        }
+                        static const std::set<std::string> members = {
+                            "align_self", "grow", "shrink"};
+                        for (auto member = item.begin(); member != item.end();
+                             ++member) {
+                            if (members.count(member.key()) == 0) {
+                                throw data::BindingError(
+                                    prefix + ": unknown member '" +
+                                    member.key() + "'");
+                            }
+                        }
+                        const std::int32_t grow =
+                            item.contains("grow")
+                                ? binding_int32(item.at("grow"), prefix + ".grow")
+                                : 0;
+                        const std::int32_t shrink =
+                            item.contains("shrink")
+                                ? binding_int32(item.at("shrink"),
+                                                prefix + ".shrink")
+                                : 1;
+                        const std::string align =
+                            item.contains("align_self")
+                                ? binding_string(item.at("align_self"),
+                                                 prefix + ".align_self")
+                                : "auto";
+                        layout::FlexAlign alignment = layout::FlexAlign::Auto;
+                        if (align == "stretch") {
+                            alignment = layout::FlexAlign::Stretch;
+                        } else if (align == "start") {
+                            alignment = layout::FlexAlign::Start;
+                        } else if (align == "center") {
+                            alignment = layout::FlexAlign::Center;
+                        } else if (align == "end") {
+                            alignment = layout::FlexAlign::End;
+                        } else if (align != "auto") {
+                            throw data::BindingError(
+                                prefix +
+                                ".align_self: expected auto, stretch, start, center, or end");
+                        }
+                        items.push_back({grow, shrink, alignment});
+                    }
+                    flex->set_items(std::move(items));
+                }));
+    } else if (auto* grid = dynamic_cast<widgets::Grid*>(&widget)) {
+        registry.expose(
+            id, "rows",
+            write_adapter("array", [grid] { return lengths_json(grid->rows()); },
+                          [grid](const json& value) {
+                              grid->set_rows(binding_lengths(value, "grid.rows"));
+                          }));
+        registry.expose(
+            id, "columns",
+            write_adapter(
+                "array", [grid] { return lengths_json(grid->columns()); },
+                [grid](const json& value) {
+                    grid->set_columns(binding_lengths(value, "grid.columns"));
+                }));
+        registry.expose(
+            id, "row_gap",
+            write_adapter("int", [grid] { return json(grid->row_gap()); },
+                          [grid](const json& value) {
+                              const std::int32_t gap =
+                                  binding_int32(value, "grid.row_gap");
+                              if (gap < 0) {
+                                  throw data::BindingError(
+                                      "grid.row_gap: expected a non-negative integer");
+                              }
+                              grid->set_gaps(gap, grid->column_gap());
+                          }));
+        registry.expose(
+            id, "column_gap",
+            write_adapter("int", [grid] { return json(grid->column_gap()); },
+                          [grid](const json& value) {
+                              const std::int32_t gap =
+                                  binding_int32(value, "grid.column_gap");
+                              if (gap < 0) {
+                                  throw data::BindingError(
+                                      "grid.column_gap: expected a non-negative integer");
+                              }
+                              grid->set_gaps(grid->row_gap(), gap);
+                          }));
+        registry.expose(
+            id, "placements",
+            write_adapter(
+                "array",
+                [grid] {
+                    json result = json::array();
+                    for (const layout::GridPlacement& placement :
+                         grid->placements()) {
+                        result.push_back(
+                            {{"row", placement.row},
+                             {"column", placement.column},
+                             {"row_span", placement.row_span},
+                             {"column_span", placement.column_span}});
+                    }
+                    return result;
+                },
+                [grid](const json& value) {
+                    if (!value.is_array()) {
+                        throw data::BindingError(
+                            "grid.placements: expected an array");
+                    }
+                    if (value.size() > 4096) {
+                        throw data::BindingError(
+                            "grid.placements: at most 4096 placements are allowed");
+                    }
+                    std::vector<layout::GridPlacement> placements;
+                    placements.reserve(value.size());
+                    for (std::size_t index = 0; index < value.size(); ++index) {
+                        const json& item = value[index];
+                        const std::string prefix =
+                            "grid.placements/" + std::to_string(index);
+                        if (!item.is_object()) {
+                            throw data::BindingError(prefix +
+                                                     ": expected an object");
+                        }
+                        static const std::set<std::string> members = {
+                            "column", "column_span", "row", "row_span"};
+                        for (auto member = item.begin(); member != item.end();
+                             ++member) {
+                            if (members.count(member.key()) == 0) {
+                                throw data::BindingError(
+                                    prefix + ": unknown member '" +
+                                    member.key() + "'");
+                            }
+                        }
+                        if (!item.contains("row") || !item.contains("column")) {
+                            throw data::BindingError(
+                                prefix + ": row and column are required");
+                        }
+                        const std::int32_t row =
+                            binding_int32(item.at("row"), prefix + ".row");
+                        const std::int32_t column = binding_int32(
+                            item.at("column"), prefix + ".column");
+                        const std::int32_t row_span =
+                            item.contains("row_span")
+                                ? binding_int32(item.at("row_span"),
+                                                prefix + ".row_span")
+                                : 1;
+                        const std::int32_t column_span =
+                            item.contains("column_span")
+                                ? binding_int32(item.at("column_span"),
+                                                prefix + ".column_span")
+                                : 1;
+                        if (row < 0 || column < 0 || row_span <= 0 ||
+                            column_span <= 0) {
+                            throw data::BindingError(
+                                prefix +
+                                ": row/column must be non-negative and spans positive");
+                        }
+                        placements.push_back(
+                            {static_cast<std::size_t>(row),
+                             static_cast<std::size_t>(column),
+                             static_cast<std::size_t>(row_span),
+                             static_cast<std::size_t>(column_span)});
+                    }
+                    grid->set_placements(std::move(placements));
+                }));
     } else if (auto* dock = dynamic_cast<widgets::Dock*>(&widget)) {
         registry.expose(
             id, "edges",

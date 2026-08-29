@@ -2,6 +2,9 @@
 #include <avui/layout/containers.hpp>
 
 #include <algorithm>
+#include <limits>
+#include <numeric>
+#include <stdexcept>
 #include <utility>
 
 #include <avui/layout/inspect.hpp>
@@ -93,6 +96,395 @@ std::int32_t clamped_desired(const Length& l, std::int32_t desired,
     const std::int32_t lo = resolve_bound(l.min, available);
     const std::int32_t hi = resolve_bound(l.max, available);
     return std::min(std::max(desired, lo), hi); // inversion resolves to hi
+}
+
+std::int32_t saturating_int32(std::int64_t value) {
+    return static_cast<std::int32_t>(
+        std::min<std::int64_t>(std::max<std::int64_t>(value, 0),
+                               std::numeric_limits<std::int32_t>::max()));
+}
+
+std::int32_t saturating_coordinate(std::int64_t value) {
+    return static_cast<std::int32_t>(std::min<std::int64_t>(
+        std::max<std::int64_t>(value,
+                               std::numeric_limits<std::int32_t>::min()),
+        std::numeric_limits<std::int32_t>::max()));
+}
+
+// Add cells by smooth weighted rotation. This is the same prefix-consistent
+// one-cell apportionment used by distribute(); declaration order breaks ties.
+void add_weighted(std::vector<std::int32_t>& extents,
+                  const std::vector<std::int32_t>& weights,
+                  std::int32_t cells) {
+    std::vector<std::int64_t> counters(weights.size(), 0);
+    std::int64_t total = 0;
+    for (const std::int32_t weight : weights) {
+        total += std::max(weight, 0);
+    }
+    while (cells > 0 && total > 0) {
+        std::size_t pick = weights.size();
+        for (std::size_t index = 0; index < weights.size(); ++index) {
+            if (weights[index] <= 0) {
+                continue;
+            }
+            counters[index] += weights[index];
+            if (pick == weights.size() || counters[index] > counters[pick]) {
+                pick = index;
+            }
+        }
+        counters[pick] -= total;
+        ++extents[pick];
+        --cells;
+    }
+}
+
+// Remove cells by the declared shrink weights. A zero weight means "shrink
+// last": zero-weight items join an equal declaration-order pass only after
+// every positively weighted item reaches zero. This keeps feasible flex
+// layouts sum-exact without treating shrink:0 as a hidden positive minimum.
+void remove_weighted(std::vector<std::int32_t>& extents,
+                     const std::vector<std::int32_t>& weights,
+                     std::int32_t cells) {
+    const auto pass = [&extents, &cells](const std::vector<std::int32_t>& pass_weights) {
+        std::vector<std::int64_t> counters(pass_weights.size(), 0);
+        std::vector<bool> active(pass_weights.size(), false);
+        std::int64_t total = 0;
+        for (std::size_t index = 0; index < pass_weights.size(); ++index) {
+            if (pass_weights[index] > 0 && extents[index] > 0) {
+                active[index] = true;
+                total += pass_weights[index];
+            }
+        }
+        while (cells > 0 && total > 0) {
+            // Remove the integral bulk share first. Only the bounded rounding
+            // residue needs the cell-by-cell weighted walk below.
+            std::int32_t removed = 0;
+            const std::int32_t requested = cells;
+            const std::int64_t round_total = total;
+            for (std::size_t index = 0; index < pass_weights.size(); ++index) {
+                if (!active[index]) {
+                    continue;
+                }
+                const std::int32_t share = static_cast<std::int32_t>(
+                    (static_cast<std::int64_t>(requested) *
+                     pass_weights[index]) /
+                    round_total);
+                const std::int32_t take = std::min(share, extents[index]);
+                extents[index] -= take;
+                removed += take;
+                if (extents[index] == 0) {
+                    active[index] = false;
+                }
+            }
+            cells -= removed;
+            total = 0;
+            for (std::size_t index = 0; index < pass_weights.size(); ++index) {
+                if (active[index]) {
+                    total += pass_weights[index];
+                }
+            }
+            if (cells == 0 || total == 0) {
+                continue;
+            }
+
+            // Flooring leaves fewer than one cell per active item unless a
+            // cap was hit. One smooth weighted step preserves deterministic
+            // declaration-order tie-breaking, then the next bulk round sees
+            // the updated active set.
+            std::size_t pick = pass_weights.size();
+            for (std::size_t index = 0; index < pass_weights.size(); ++index) {
+                if (!active[index]) {
+                    continue;
+                }
+                counters[index] += pass_weights[index];
+                if (pick == pass_weights.size() ||
+                    counters[index] > counters[pick]) {
+                    pick = index;
+                }
+            }
+            counters[pick] -= total;
+            --extents[pick];
+            --cells;
+            if (extents[pick] == 0) {
+                active[pick] = false;
+                total -= pass_weights[pick];
+            }
+        }
+    };
+
+    pass(weights);
+    if (cells > 0) {
+        std::vector<std::int32_t> last(extents.size(), 0);
+        for (std::size_t index = 0; index < extents.size(); ++index) {
+            if (extents[index] > 0) {
+                last[index] = 1;
+            }
+        }
+        pass(last);
+    }
+}
+
+struct FlexAllocation {
+    std::vector<std::int32_t> extents;
+    std::vector<std::int32_t> gaps;
+    std::int32_t leading = 0;
+};
+
+FlexAllocation allocate_flex(const std::vector<std::int32_t>& bases,
+                             const std::vector<FlexItem>& items,
+                             std::int32_t available, std::int32_t gap,
+                             FlexJustify justify) {
+    FlexAllocation result;
+    result.extents = bases;
+    for (std::int32_t& extent : result.extents) {
+        extent = std::max(extent, 0);
+    }
+    if (bases.size() > 1) {
+        result.gaps.assign(bases.size() - 1, std::max(gap, 0));
+    }
+    const std::int64_t gap_total = static_cast<std::int64_t>(std::max(gap, 0)) *
+                                   (bases.empty() ? 0 : bases.size() - 1);
+    const std::int32_t track_space = saturating_int32(
+        std::max<std::int64_t>(static_cast<std::int64_t>(available) - gap_total,
+                               0));
+    const std::int64_t base_total =
+        std::accumulate(result.extents.begin(), result.extents.end(),
+                        std::int64_t{0});
+
+    if (base_total > track_space) {
+        std::vector<std::int32_t> shrink;
+        shrink.reserve(items.size());
+        for (const FlexItem& item : items) {
+            shrink.push_back(std::max(item.shrink, 0));
+        }
+        remove_weighted(result.extents, shrink,
+                        saturating_int32(base_total - track_space));
+        return result;
+    }
+
+    std::int32_t slack = track_space - static_cast<std::int32_t>(base_total);
+    std::vector<std::int32_t> grow;
+    grow.reserve(items.size());
+    bool grows = false;
+    for (const FlexItem& item : items) {
+        const std::int32_t weight = std::max(item.grow, 0);
+        grow.push_back(weight);
+        grows = grows || weight > 0;
+    }
+    if (grows) {
+        add_weighted(result.extents, grow, slack);
+        return result;
+    }
+
+    switch (justify) {
+    case FlexJustify::Start:
+        break;
+    case FlexJustify::Center:
+        result.leading = slack / 2;
+        break;
+    case FlexJustify::End:
+        result.leading = slack;
+        break;
+    case FlexJustify::SpaceBetween:
+        if (!result.gaps.empty()) {
+            const std::int32_t each =
+                slack / static_cast<std::int32_t>(result.gaps.size());
+            const std::int32_t remainder =
+                slack % static_cast<std::int32_t>(result.gaps.size());
+            for (std::size_t index = 0; index < result.gaps.size(); ++index) {
+                result.gaps[index] +=
+                    each + (index < static_cast<std::size_t>(remainder) ? 1 : 0);
+            }
+        }
+        break;
+    }
+    return result;
+}
+
+inline constexpr std::size_t kMaxGridTracks = 4096;
+
+const Length& grid_track(const std::vector<Length>& declared,
+                         std::size_t index) {
+    static const Length implicit = Length::auto_();
+    return index < declared.size() ? declared[index] : implicit;
+}
+
+std::size_t checked_grid_end(std::size_t start, std::size_t span) {
+    if (span == 0 || start >= kMaxGridTracks || span > kMaxGridTracks - start) {
+        throw std::invalid_argument(
+            "avui::layout: grid placement exceeds the 4096-track bound");
+    }
+    return start + span;
+}
+
+std::int32_t grid_track_seed(const Length& length, std::int32_t intrinsic,
+                             std::int32_t available) {
+    switch (length.effective_kind()) {
+    case LengthKind::Cells:
+    case LengthKind::Percent:
+        return resolve_absolute(length, available);
+    case LengthKind::Auto:
+        return clamped_desired(length, intrinsic, available);
+    case LengthKind::Fr:
+    case LengthKind::Fill:
+        return length.kind == LengthKind::MinMax
+                   ? resolve_bound(length.min, available)
+                   : 0;
+    case LengthKind::MinMax:
+        break;
+    }
+    return 0;
+}
+
+std::int32_t span_extent(const std::vector<std::int32_t>& extents,
+                         std::size_t start, std::size_t span,
+                         std::int32_t gap) {
+    std::int64_t value =
+        static_cast<std::int64_t>(std::max(gap, 0)) * (span - 1);
+    for (std::size_t index = start; index < start + span; ++index) {
+        value += extents[index];
+    }
+    return saturating_int32(value);
+}
+
+struct GridSolution {
+    std::vector<GridPlacement> placements;
+    std::vector<std::int32_t> row_extents;
+    std::vector<std::int32_t> column_extents;
+    std::int32_t used_width = 0;
+    std::int32_t used_height = 0;
+};
+
+std::vector<std::int32_t> grid_intrinsics(
+    LayoutNode& self, const std::vector<std::size_t>& visible,
+    const std::vector<GridPlacement>& placements,
+    const std::vector<Length>& declared, std::size_t count, Axis axis,
+    std::int32_t available, std::int32_t gap) {
+    std::vector<std::int32_t> intrinsic(count, 0);
+    for (std::size_t ordinal = 0; ordinal < visible.size(); ++ordinal) {
+        const GridPlacement& placement = placements[ordinal];
+        const std::size_t start =
+            axis == Axis::Horizontal ? placement.column : placement.row;
+        const std::size_t span = axis == Axis::Horizontal
+                                     ? placement.column_span
+                                     : placement.row_span;
+        if (span != 1 ||
+            grid_track(declared, start).effective_kind() != LengthKind::Auto) {
+            continue;
+        }
+        intrinsic[start] = std::max(
+            intrinsic[start], extent_on(self.child(visible[ordinal])->measured_size(),
+                                        axis));
+    }
+
+    // Non-spanning contributions establish each track first. Spanning
+    // children then add only their unmet intrinsic residue, in child
+    // declaration order; cells cycle through eligible auto tracks in track
+    // declaration order (the Table 5.6 span rule).
+    for (std::size_t ordinal = 0; ordinal < visible.size(); ++ordinal) {
+        const GridPlacement& placement = placements[ordinal];
+        const std::size_t start =
+            axis == Axis::Horizontal ? placement.column : placement.row;
+        const std::size_t span = axis == Axis::Horizontal
+                                     ? placement.column_span
+                                     : placement.row_span;
+        if (span <= 1) {
+            continue;
+        }
+        std::vector<std::size_t> eligible;
+        std::int64_t seeded =
+            static_cast<std::int64_t>(std::max(gap, 0)) * (span - 1);
+        for (std::size_t index = start; index < start + span; ++index) {
+            const Length& length = grid_track(declared, index);
+            seeded += grid_track_seed(length, intrinsic[index], available);
+            if (length.effective_kind() == LengthKind::Auto) {
+                eligible.push_back(index);
+            }
+        }
+        const std::int32_t requested =
+            extent_on(self.child(visible[ordinal])->measured_size(), axis);
+        const std::int32_t residue = saturating_int32(
+            static_cast<std::int64_t>(requested) - seeded);
+        if (residue == 0 || eligible.empty()) {
+            continue;
+        }
+        const std::int32_t each =
+            residue / static_cast<std::int32_t>(eligible.size());
+        const std::int32_t remainder =
+            residue % static_cast<std::int32_t>(eligible.size());
+        for (std::size_t index = 0; index < eligible.size(); ++index) {
+            intrinsic[eligible[index]] = saturating_int32(
+                static_cast<std::int64_t>(intrinsic[eligible[index]]) + each +
+                (index < static_cast<std::size_t>(remainder) ? 1 : 0));
+        }
+    }
+    return intrinsic;
+}
+
+std::vector<std::int32_t> resolve_grid_axis(
+    const std::vector<Length>& declared,
+    const std::vector<std::int32_t>& intrinsic, std::int32_t available,
+    std::int32_t gap, std::int32_t& used) {
+    std::vector<Track> tracks;
+    tracks.reserve(intrinsic.size());
+    for (std::size_t index = 0; index < intrinsic.size(); ++index) {
+        tracks.push_back(Track{grid_track(declared, index), intrinsic[index]});
+    }
+    const Distribution distribution = distribute(tracks, available, gap);
+    if (distribution.over_constrained) {
+        std::int64_t total = intrinsic.empty()
+                                 ? 0
+                                 : static_cast<std::int64_t>(std::max(gap, 0)) *
+                                       (intrinsic.size() - 1);
+        total = std::accumulate(distribution.extents.begin(),
+                                distribution.extents.end(), total);
+        used = std::min(std::max(available, 0), saturating_int32(total));
+    } else {
+        used = std::max(available, 0) - distribution.trailing_slack;
+    }
+    return distribution.extents;
+}
+
+GridSolution solve_grid(GridLayout& policy, LayoutNode& self,
+                        const std::vector<std::size_t>& visible,
+                        Size available) {
+    GridSolution solution;
+    solution.placements.reserve(visible.size());
+    std::size_t row_count = policy.rows.size();
+    std::size_t column_count = policy.columns.size();
+    if (row_count > kMaxGridTracks || column_count > kMaxGridTracks) {
+        throw std::invalid_argument(
+            "avui::layout: grid declares more than 4096 tracks on an axis");
+    }
+    for (std::size_t ordinal = 0; ordinal < visible.size(); ++ordinal) {
+        const GridPlacement placement =
+            policy.placement_for(visible[ordinal], ordinal);
+        row_count = std::max(
+            row_count, checked_grid_end(placement.row, placement.row_span));
+        column_count =
+            std::max(column_count,
+                     checked_grid_end(placement.column, placement.column_span));
+        solution.placements.push_back(placement);
+    }
+    if (visible.empty() && row_count == 0 && column_count == 0) {
+        return solution;
+    }
+    row_count = std::max<std::size_t>(row_count, 1);
+    column_count = std::max<std::size_t>(column_count, 1);
+
+    const std::vector<std::int32_t> row_intrinsic = grid_intrinsics(
+        self, visible, solution.placements, policy.rows, row_count,
+        Axis::Vertical, available.height, policy.row_gap);
+    const std::vector<std::int32_t> column_intrinsic = grid_intrinsics(
+        self, visible, solution.placements, policy.columns, column_count,
+        Axis::Horizontal, available.width, policy.column_gap);
+    solution.row_extents = resolve_grid_axis(
+        policy.rows, row_intrinsic, available.height, policy.row_gap,
+        solution.used_height);
+    solution.column_extents = resolve_grid_axis(
+        policy.columns, column_intrinsic, available.width, policy.column_gap,
+        solution.used_width);
+    return solution;
 }
 
 } // namespace
@@ -515,6 +907,263 @@ void ScrollLayout::arrange(LayoutContext& ctx, LayoutNode& self, Rect frame) {
         record_child(ctx, *extra, "scroll", nullptr, Size{0, 0},
                      Rect{b.content.origin, Size{0, 0}});
         extra->arrange(ctx, Rect{b.content.origin, Size{0, 0}});
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Flex
+// ---------------------------------------------------------------------------
+
+const char* to_string(FlexJustify value) {
+    switch (value) {
+    case FlexJustify::Start:
+        return "start";
+    case FlexJustify::Center:
+        return "center";
+    case FlexJustify::End:
+        return "end";
+    case FlexJustify::SpaceBetween:
+        return "space-between";
+    }
+    return "start";
+}
+
+const char* to_string(FlexAlign value) {
+    switch (value) {
+    case FlexAlign::Auto:
+        return "auto";
+    case FlexAlign::Stretch:
+        return "stretch";
+    case FlexAlign::Start:
+        return "start";
+    case FlexAlign::Center:
+        return "center";
+    case FlexAlign::End:
+        return "end";
+    }
+    return "auto";
+}
+
+const FlexItem& FlexLayout::item_for(std::size_t child_index) const {
+    static const FlexItem fallback;
+    return child_index < items.size() ? items[child_index] : fallback;
+}
+
+Size FlexLayout::measure(LayoutContext& ctx, LayoutNode& self,
+                         Size available) {
+    last_constraints_.clear();
+    last_bases_.clear();
+    const Size content_avail = content_available(available, self.box_model());
+    const std::vector<std::size_t> visible = layout_children(self);
+    const Axis cross = cross_axis(axis);
+    std::int64_t intrinsic_main =
+        visible.empty()
+            ? 0
+            : static_cast<std::int64_t>(std::max(gap, 0)) *
+                  (visible.size() - 1);
+    std::int32_t intrinsic_cross = 0;
+    std::vector<FlexItem> visible_items;
+    visible_items.reserve(visible.size());
+    for (const std::size_t index : visible) {
+        LayoutNode* child = self.child(index);
+        const Size measured = child->measure(ctx, content_avail);
+        const std::int32_t basis = extent_on(measured, axis);
+        last_bases_.push_back(basis);
+        visible_items.push_back(item_for(index));
+        intrinsic_main += basis;
+        intrinsic_cross = std::max(intrinsic_cross, extent_on(measured, cross));
+    }
+
+    // Re-measure under the exact main-axis allocation that arrange will use.
+    // This is load-bearing for wrapped text: paint receives the same width as
+    // the last measurement (AVUI-LAY-005).
+    const FlexAllocation allocation = allocate_flex(
+        last_bases_, visible_items, extent_on(content_avail, axis), gap, justify);
+    for (std::size_t ordinal = 0; ordinal < visible.size(); ++ordinal) {
+        Size constraint = content_avail;
+        if (axis == Axis::Horizontal) {
+            constraint.width = allocation.extents[ordinal];
+        } else {
+            constraint.height = allocation.extents[ordinal];
+        }
+        last_constraints_.push_back(constraint);
+        self.child(visible[ordinal])->measure(ctx, constraint);
+    }
+
+    const std::int32_t measured_main = static_cast<std::int32_t>(
+        std::min<std::int64_t>(intrinsic_main,
+                               extent_on(content_avail, axis)));
+    const std::int32_t measured_cross =
+        std::min(intrinsic_cross, extent_on(content_avail, cross));
+    const Size content_measured = axis == Axis::Horizontal
+                                      ? Size{measured_main, measured_cross}
+                                      : Size{measured_cross, measured_main};
+    return add_box(content_measured, self.box_model(), available);
+}
+
+void FlexLayout::arrange(LayoutContext& ctx, LayoutNode& self, Rect frame) {
+    const BoxRects box = resolve_box(frame, self.box_model());
+    zero_arrange_collapsed(ctx, self);
+    const std::vector<std::size_t> visible = layout_children(self);
+    if (visible.empty()) {
+        return;
+    }
+    if (box.collapsed) {
+        for (const std::size_t index : visible) {
+            LayoutNode* child = self.child(index);
+            record_child(ctx, *child, "flex", nullptr, Size{}, box.content);
+            child->arrange(ctx, box.content);
+        }
+        return;
+    }
+
+    std::vector<std::int32_t> bases;
+    std::vector<FlexItem> visible_items;
+    bases.reserve(visible.size());
+    visible_items.reserve(visible.size());
+    for (std::size_t ordinal = 0; ordinal < visible.size(); ++ordinal) {
+        bases.push_back(ordinal < last_bases_.size()
+                            ? last_bases_[ordinal]
+                            : extent_on(self.child(visible[ordinal])->measured_size(),
+                                        axis));
+        visible_items.push_back(item_for(visible[ordinal]));
+    }
+    const FlexAllocation allocation = allocate_flex(
+        bases, visible_items, extent_on(box.content.size, axis), gap, justify);
+    const Axis cross = cross_axis(axis);
+    const std::int32_t cross_extent = extent_on(box.content.size, cross);
+    std::int32_t cursor =
+        pos_on(box.content.origin, axis) + allocation.leading;
+
+    for (std::size_t ordinal = 0; ordinal < visible.size(); ++ordinal) {
+        LayoutNode* child = self.child(visible[ordinal]);
+        FlexAlign align = visible_items[ordinal].align_self;
+        if (align == FlexAlign::Auto) {
+            align = align_items == FlexAlign::Auto ? FlexAlign::Stretch
+                                                   : align_items;
+        }
+        std::int32_t cross_size = cross_extent;
+        std::int32_t cross_offset = 0;
+        if (align != FlexAlign::Stretch) {
+            cross_size = std::min(extent_on(child->measured_size(), cross),
+                                  cross_extent);
+            if (align == FlexAlign::Center) {
+                cross_offset = (cross_extent - cross_size) / 2;
+            } else if (align == FlexAlign::End) {
+                cross_offset = cross_extent - cross_size;
+            }
+        }
+
+        Rect child_frame;
+        if (axis == Axis::Horizontal) {
+            child_frame = Rect{cursor, box.content.origin.y + cross_offset,
+                               allocation.extents[ordinal], cross_size};
+        } else {
+            child_frame = Rect{box.content.origin.x + cross_offset, cursor,
+                               cross_size, allocation.extents[ordinal]};
+        }
+        const Size constraint = ordinal < last_constraints_.size()
+                                    ? last_constraints_[ordinal]
+                                    : Size{};
+        record_child(ctx, *child, "flex", nullptr, constraint, child_frame);
+        child->arrange(ctx, child_frame);
+        cursor += allocation.extents[ordinal];
+        if (ordinal < allocation.gaps.size()) {
+            cursor += allocation.gaps[ordinal];
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Grid
+// ---------------------------------------------------------------------------
+
+GridPlacement GridLayout::placement_for(std::size_t child_index,
+                                        std::size_t visible_ordinal) const {
+    if (child_index < placements.size()) {
+        return placements[child_index];
+    }
+    const std::size_t column_count = std::max<std::size_t>(columns.size(), 1);
+    return GridPlacement{visible_ordinal / column_count,
+                         visible_ordinal % column_count, 1, 1};
+}
+
+Size GridLayout::measure(LayoutContext& ctx, LayoutNode& self,
+                         Size available) {
+    last_constraints_.clear();
+    const Size content_avail = content_available(available, self.box_model());
+    const std::vector<std::size_t> visible = layout_children(self);
+    for (const std::size_t index : visible) {
+        self.child(index)->measure(ctx, content_avail);
+    }
+
+    GridSolution solution = solve_grid(*this, self, visible, content_avail);
+    for (std::size_t ordinal = 0; ordinal < visible.size(); ++ordinal) {
+        const GridPlacement& placement = solution.placements[ordinal];
+        const Size constraint{
+            span_extent(solution.column_extents, placement.column,
+                        placement.column_span, column_gap),
+            span_extent(solution.row_extents, placement.row, placement.row_span,
+                        row_gap)};
+        last_constraints_.push_back(constraint);
+        self.child(visible[ordinal])->measure(ctx, constraint);
+    }
+
+    // Wrapped/constraint-sensitive children may change their measured height
+    // on the exact pass. Re-resolve once so auto tracks observe that result;
+    // the outer settle engine handles any remaining cross-axis feedback.
+    solution = solve_grid(*this, self, visible, content_avail);
+    return add_box(Size{solution.used_width, solution.used_height},
+                   self.box_model(), available);
+}
+
+void GridLayout::arrange(LayoutContext& ctx, LayoutNode& self, Rect frame) {
+    const BoxRects box = resolve_box(frame, self.box_model());
+    zero_arrange_collapsed(ctx, self);
+    const std::vector<std::size_t> visible = layout_children(self);
+    if (visible.empty()) {
+        return;
+    }
+    if (box.collapsed) {
+        for (const std::size_t index : visible) {
+            LayoutNode* child = self.child(index);
+            record_child(ctx, *child, "grid", nullptr, Size{}, box.content);
+            child->arrange(ctx, box.content);
+        }
+        return;
+    }
+
+    const GridSolution solution =
+        solve_grid(*this, self, visible, box.content.size);
+    std::vector<std::int32_t> row_positions(solution.row_extents.size(),
+                                            box.content.origin.y);
+    std::vector<std::int32_t> column_positions(solution.column_extents.size(),
+                                               box.content.origin.x);
+    for (std::size_t index = 1; index < row_positions.size(); ++index) {
+        row_positions[index] = saturating_coordinate(
+            static_cast<std::int64_t>(row_positions[index - 1]) +
+            solution.row_extents[index - 1] + std::max(row_gap, 0));
+    }
+    for (std::size_t index = 1; index < column_positions.size(); ++index) {
+        column_positions[index] = saturating_coordinate(
+            static_cast<std::int64_t>(column_positions[index - 1]) +
+            solution.column_extents[index - 1] + std::max(column_gap, 0));
+    }
+
+    for (std::size_t ordinal = 0; ordinal < visible.size(); ++ordinal) {
+        LayoutNode* child = self.child(visible[ordinal]);
+        const GridPlacement& placement = solution.placements[ordinal];
+        const Rect child_frame{
+            column_positions[placement.column], row_positions[placement.row],
+            span_extent(solution.column_extents, placement.column,
+                        placement.column_span, column_gap),
+            span_extent(solution.row_extents, placement.row, placement.row_span,
+                        row_gap)};
+        const Size constraint = ordinal < last_constraints_.size()
+                                    ? last_constraints_[ordinal]
+                                    : Size{};
+        record_child(ctx, *child, "grid", nullptr, constraint, child_frame);
+        child->arrange(ctx, child_frame);
     }
 }
 

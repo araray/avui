@@ -707,7 +707,7 @@ void validate_container_vectors(DiagnosticSink& sink,
         children = child_nodes->size();
     }
     for (const std::string field :
-         {"tracks", "edges", "extents", "placements"}) {
+         {"tracks", "items", "edges", "extents", "placements"}) {
         const auto values = widget.config.find(field);
         if (values != widget.config.end() && values->is_array() &&
             values->size() > children) {

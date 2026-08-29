@@ -32,9 +32,9 @@ WidgetRegistration registration(std::string name, std::string type_name) {
         builtin_widget_config_schemas().at(value.name);
     value.state_version = 1;
     value.origin = "core";
-    value.child_container = value.name == "dock" || value.name == "overlay" ||
-                            value.name == "scroll-view" ||
-                            value.name == "stack";
+    value.child_container = value.name == "dock" || value.name == "flex" ||
+                            value.name == "grid" || value.name == "overlay" ||
+                            value.name == "scroll-view" || value.name == "stack";
     value.focusable =
         value.name == "button" || value.name == "checkbox" ||
         value.name == "command-palette" || value.name == "list-view" ||
@@ -61,8 +61,8 @@ WidgetRegistration registration(std::string name, std::string type_name) {
 const std::vector<std::string>& builtin_widget_names() {
     static const std::vector<std::string> names = {
         "button",          "canvas",       "checkbox",
-        "command-palette", "dialog",
-        "dock",            "label",        "list-view",       "menu",
+        "command-palette", "dialog",       "dock",            "flex",
+        "grid",            "label",        "list-view",       "menu",
         "notification-center", "overlay",  "progress-bar",    "radio-group",
         "scroll-view",     "select",       "stack",           "status-bar",
         "table",           "text-area",    "text-input",      "text-view",
@@ -90,6 +90,8 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
         "command-palette", "CommandPalette"));
     registrations.push_back(registration<Dialog>("dialog", "Dialog"));
     registrations.push_back(registration<Dock>("dock", "Dock"));
+    registrations.push_back(registration<Flex>("flex", "Flex"));
+    registrations.push_back(registration<Grid>("grid", "Grid"));
     registrations.push_back(registration<Label>("label", "Label"));
     registrations.push_back(registration<ListView>("list-view", "ListView"));
     registrations.push_back(registration<Menu>("menu", "Menu"));

@@ -93,12 +93,14 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     } <= catalog.command_names
     assert catalog.child_container_types == {
         "dock",
+        "flex",
+        "grid",
         "overlay",
         "scroll-view",
         "stack",
     }
     assert "label" not in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 23
+    assert len(catalog.widget_config_schemas) == 25
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -250,6 +252,49 @@ def test_registered_widget_fragments_use_shared_structural_diagnostics() -> None
         "AVC-STRUCTURE-RANGE",
         "AVC-STRUCTURE-UNKNOWN",
     }
+
+
+def test_flex_and_grid_are_core_profiled_closed_containers() -> None:
+    result = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - {type: flex, id: row, children: [{type: label, id: a}]}
+      - {type: grid, id: cells, children: [{type: label, id: b}]}
+"""
+    )
+    assert result.ok
+
+    catalog = core_declarative_catalog()
+    invalid_flex = {
+        "type": "flex",
+        "id": "row",
+        "items": [{"grow": 10_001, "align_self": "baseline"}],
+    }
+    diagnostics = validate_schema_fragment(
+        SourceDocument(invalid_flex),
+        invalid_flex,
+        dict(catalog.widget_config_schemas["flex"]),
+    )
+    assert {item.code for item in diagnostics} == {
+        "AVC-STRUCTURE-ENUM",
+        "AVC-STRUCTURE-RANGE",
+    }
+
+    invalid_grid = {
+        "type": "grid",
+        "id": "cells",
+        "placements": [{"row": 0, "column": 0, "row_span": 0}],
+    }
+    diagnostics = validate_schema_fragment(
+        SourceDocument(invalid_grid),
+        invalid_grid,
+        dict(catalog.widget_config_schemas["grid"]),
+    )
+    assert {item.code for item in diagnostics} == {"AVC-STRUCTURE-RANGE"}
 
 
 def test_staged_form_controls_require_full_catalog_profile() -> None:

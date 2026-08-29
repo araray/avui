@@ -161,5 +161,82 @@ TEST(GoldenM3e, BuiltinRegistryBaselineWidgetsReachHeadlessPipeline) {
     harness.expect_golden("m3e_baseline_widgets");
 }
 
+TEST(GoldenM3e, FlexAndGridReachHeadlessDisplayList) {
+    Harness harness({20, 4});
+
+    WidgetRegistry registry;
+    const RegistrationResult registered =
+        widgets::register_builtin_widgets(registry);
+    ASSERT_TRUE(registered.ok) << registered.diagnostic;
+
+    auto root_owner = create_widget(registry, "grid", "matrix");
+    auto* root = dynamic_cast<widgets::Grid*>(root_owner.get());
+    ASSERT_NE(root, nullptr);
+    root->set_rows({layout::Length::cells(2), layout::Length::cells(2)});
+    root->set_columns({layout::Length::cells(6), layout::Length::fill()});
+    root->set_placement(0, layout::GridPlacement{0, 0, 1, 2});
+    root->set_placement(1, layout::GridPlacement{1, 1, 1, 1});
+
+    auto flex_owner = create_widget(registry, "flex", "row");
+    auto* flex = dynamic_cast<widgets::Flex*>(flex_owner.get());
+    ASSERT_NE(flex, nullptr);
+    flex->set_justify(layout::FlexJustify::SpaceBetween);
+    auto left = create_widget(registry, "label", "left");
+    auto* left_label = dynamic_cast<widgets::Label*>(left.get());
+    ASSERT_NE(left_label, nullptr);
+    left_label->set_text("A");
+    flex->add_child(std::move(left));
+    auto right = create_widget(registry, "label", "right");
+    auto* right_label = dynamic_cast<widgets::Label*>(right.get());
+    ASSERT_NE(right_label, nullptr);
+    right_label->set_text("B");
+    flex->add_child(std::move(right));
+    root->add_child(std::move(flex_owner));
+
+    auto grid_label = create_widget(registry, "label", "grid-label");
+    auto* cell_label = dynamic_cast<widgets::Label*>(grid_label.get());
+    ASSERT_NE(cell_label, nullptr);
+    cell_label->set_text("GRID");
+    root->add_child(std::move(grid_label));
+
+    tags::TagIndex tag_index;
+    style::Theme theme;
+    theme.name = "m5-flex-grid-golden";
+    theme.version = "1.0.0";
+    theme.defaults.fg =
+        style::ColorRef{Color::rgb(210, 220, 230), std::nullopt};
+    tags::TypeRegistry types;
+    types.register_type("View");
+    for (const std::string& name : widgets::builtin_widget_names()) {
+        types.register_type(registry.lookup(name)->type_name);
+    }
+    style::ThemeCompileResult compiled = style::compile_theme(theme, &types);
+    ASSERT_TRUE(compiled.ok());
+    style::StyleEngine styles(std::move(*compiled.theme), m3e_caps());
+    layout::LayoutEngine layout{layout::LayoutEngine::Config{4, std::nullopt}};
+
+    WidgetTree::Config tree_config;
+    std::shared_ptr<data::TransformRegistry> transforms =
+        data::TransformRegistry::with_builtins();
+    tree_config.queue = &harness.app().queue();
+    tree_config.tag_index = &tag_index;
+    tree_config.style_engine = &styles;
+    tree_config.pipeline = &harness.pipeline();
+    tree_config.emitter = &harness.emitter();
+    tree_config.transforms = transforms.get();
+    tree_config.address_prefix = "avui://app/golden/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    Widget& root_ref = tree.mount_root(std::move(root_owner));
+    harness.pipeline().set_style_engine(&styles);
+    harness.pipeline().set_layout_root(&root_ref, &layout);
+    harness.app().drain(128);
+
+    ASSERT_TRUE(harness.render());
+    tree.note_frame_committed();
+    harness.app().drain(128);
+    harness.expect_golden("m5_flex_grid_containers");
+}
+
 } // namespace
 } // namespace avui::golden

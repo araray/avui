@@ -107,7 +107,41 @@ def test_widget_schemas_publish_binding_access_metadata() -> None:
     assert schemas["label"]["properties"]["text"]["x-avui-binding"] == "read-write"
     assert schemas["table"]["properties"]["columns"]["x-avui-binding"] == "write"
     assert schemas["stack"]["properties"]["axis"]["x-avui-binding"] == "write"
+    assert schemas["flex"]["properties"]["items"]["x-avui-binding"] == "write"
+    assert schemas["grid"]["properties"]["placements"]["x-avui-binding"] == "write"
     assert "x-avui-binding" not in schemas["label"]["properties"]["id"]
+
+
+def test_flex_and_grid_plan_materializes_nested_defaults() -> None:
+    result = construct(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - type: flex
+        id: row
+        items: [{}]
+        children: [{type: label, id: flex-child}]
+      - type: grid
+        id: cells
+        placements: [{row: 0, column: 1}]
+        children: [{type: label, id: grid-child}]
+"""
+    )
+    assert result.ok
+    flex = planned_widget(result, "row")["config"]
+    grid = planned_widget(result, "cells")["config"]
+    assert flex["axis"] == "horizontal"
+    assert flex["justify"] == "start"
+    assert flex["align_items"] == "stretch"
+    assert flex["items"] == [{"grow": 0, "shrink": 1, "align_self": "auto"}]
+    assert grid["rows"] == []
+    assert grid["columns"] == []
+    assert grid["placements"] == [
+        {"row": 0, "column": 1, "row_span": 1, "column_span": 1}
+    ]
 
 
 def test_registered_custom_widget_uses_shared_schema_defaults_and_focus() -> None:

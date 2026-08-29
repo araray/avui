@@ -62,6 +62,75 @@ class Stack final : public Widget {
 };
 
 // ---------------------------------------------------------------------------
+// Flex (`flex`, staged Table 5.6 / AVUI-LAY-011): intrinsic one-axis bases
+// with per-child grow/shrink weights and main/cross alignment.
+class Flex final : public Widget {
+  public:
+    explicit Flex(WidgetConfig config,
+                  layout::Axis axis = layout::Axis::Horizontal);
+
+    layout::Axis axis() const noexcept { return policy_.axis; }
+    void set_axis(layout::Axis axis);
+    std::int32_t gap() const noexcept { return policy_.gap; }
+    void set_gap(std::int32_t gap);
+    layout::FlexJustify justify() const noexcept { return policy_.justify; }
+    void set_justify(layout::FlexJustify justify);
+    layout::FlexAlign align_items() const noexcept {
+        return policy_.align_items;
+    }
+    void set_align_items(layout::FlexAlign align);
+    const std::vector<layout::FlexItem>& items() const noexcept {
+        return policy_.items;
+    }
+    void set_items(std::vector<layout::FlexItem> items);
+    void set_item(std::size_t child_index, layout::FlexItem item);
+
+    Size on_measure(layout::LayoutContext& ctx, Size available) override;
+    void on_arrange(layout::LayoutContext& ctx, Rect content) override;
+
+  protected:
+    void paint_children(Painter& painter) const override;
+
+  private:
+    layout::FlexLayout policy_{};
+};
+
+// ---------------------------------------------------------------------------
+// Grid (`grid`, staged Table 5.6 / AVUI-LAY-011): two-axis tracks and
+// per-child cell/span placement. Missing tracks are implicit auto tracks.
+class Grid final : public Widget {
+  public:
+    explicit Grid(WidgetConfig config);
+
+    const std::vector<layout::Length>& rows() const noexcept {
+        return policy_.rows;
+    }
+    void set_rows(std::vector<layout::Length> rows);
+    const std::vector<layout::Length>& columns() const noexcept {
+        return policy_.columns;
+    }
+    void set_columns(std::vector<layout::Length> columns);
+    const std::vector<layout::GridPlacement>& placements() const noexcept {
+        return policy_.placements;
+    }
+    void set_placements(std::vector<layout::GridPlacement> placements);
+    void set_placement(std::size_t child_index,
+                       layout::GridPlacement placement);
+    std::int32_t row_gap() const noexcept { return policy_.row_gap; }
+    std::int32_t column_gap() const noexcept { return policy_.column_gap; }
+    void set_gaps(std::int32_t row_gap, std::int32_t column_gap);
+
+    Size on_measure(layout::LayoutContext& ctx, Size available) override;
+    void on_arrange(layout::LayoutContext& ctx, Rect content) override;
+
+  protected:
+    void paint_children(Painter& painter) const override;
+
+  private:
+    layout::GridLayout policy_{};
+};
+
+// ---------------------------------------------------------------------------
 // Dock (`dock`, Table 5.6): edge-attached regions + a fill child.
 class Dock final : public Widget {
   public:

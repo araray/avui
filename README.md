@@ -85,7 +85,9 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   session now owns ordered acquisition, input/scheduler/queue cycles, frame
   deadlines, and restoration, including a real PTY path. Declarative runtime
   commands, Python curses, and Windows backend tiering remain.)*
-- **M5 — Staged-1.0**: remaining widgets/containers, selection sets, group
-  operations, config packages.
+- **M5 — Staged-1.0**: selection sets and group operations are complete;
+  staged controls, surfaces, Canvas, and Flex/Grid containers are integrated.
+  Frame/Tabs/Split containers and the underspecified config-package surface
+  remain.
 - **M6 — Optional/deferred**: process isolation, MCP/AHP control plane,
   agent-repl profile.

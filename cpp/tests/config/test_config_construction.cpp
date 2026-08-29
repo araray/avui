@@ -182,7 +182,48 @@ TEST(ConfigConstruction, WidgetSchemasPublishBindingAccessMetadata) {
     EXPECT_EQ(property("label", "text").at("x-avui-binding"), "read-write");
     EXPECT_EQ(property("table", "columns").at("x-avui-binding"), "write");
     EXPECT_EQ(property("stack", "axis").at("x-avui-binding"), "write");
+    EXPECT_EQ(property("flex", "items").at("x-avui-binding"), "write");
+    EXPECT_EQ(property("grid", "placements").at("x-avui-binding"), "write");
     EXPECT_FALSE(property("label", "id").contains("x-avui-binding"));
+}
+
+TEST(ConfigConstruction, FlexAndGridMaterializeNestedDefaults) {
+    const ConstructionResult result = construct(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - type: flex
+        id: row
+        items: [{}]
+        children: [{type: label, id: flex-child}]
+      - type: grid
+        id: cells
+        placements: [{row: 0, column: 1}]
+        children: [{type: label, id: grid-child}]
+)");
+    ASSERT_TRUE(result.ok());
+    const nlohmann::json* flex = planned_widget(result, "row");
+    const nlohmann::json* grid = planned_widget(result, "cells");
+    ASSERT_NE(flex, nullptr);
+    ASSERT_NE(grid, nullptr);
+    const nlohmann::json& flex_config = flex->at("config");
+    EXPECT_EQ(flex_config.at("axis"), "horizontal");
+    EXPECT_EQ(flex_config.at("justify"), "start");
+    EXPECT_EQ(flex_config.at("align_items"), "stretch");
+    EXPECT_EQ(flex_config.at("items").at(0),
+              nlohmann::json({{"grow", 0},
+                              {"shrink", 1},
+                              {"align_self", "auto"}}));
+    const nlohmann::json& grid_config = grid->at("config");
+    EXPECT_TRUE(grid_config.at("rows").empty());
+    EXPECT_TRUE(grid_config.at("columns").empty());
+    EXPECT_EQ(grid_config.at("placements").at(0),
+              nlohmann::json({{"row", 0},
+                              {"column", 1},
+                              {"row_span", 1},
+                              {"column_span", 1}}));
 }
 
 TEST(ConfigConstruction, WidgetSchemasRejectTyposEnumsAndRanges) {

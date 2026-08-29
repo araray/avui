@@ -339,6 +339,74 @@ def _canvas_schema() -> dict[str, Any]:
     return schema
 
 
+def _flex_schema() -> dict[str, Any]:
+    weight = {"type": "integer", "minimum": 0, "maximum": 10_000}
+    item = {
+        "type": "object",
+        "properties": {
+            "grow": _defaulted(weight, 0),
+            "shrink": _defaulted(weight, 1),
+            "align_self": _enum(
+                ["auto", "stretch", "start", "center", "end"], "auto"
+            ),
+        },
+        "additionalProperties": False,
+    }
+    return _widget_schema(
+        "flex",
+        {
+            "axis": _writable(_enum(["horizontal", "vertical"], "horizontal")),
+            "gap": _writable(_integer(0)),
+            "justify": _writable(
+                _enum(["start", "center", "end", "space-between"], "start")
+            ),
+            "align_items": _writable(
+                _enum(["stretch", "start", "center", "end"], "stretch")
+            ),
+            "items": _writable(
+                _defaulted(
+                    {"type": "array", "items": item, "maxItems": 4096}, []
+                )
+            ),
+        },
+        True,
+    )
+
+
+def _grid_schema() -> dict[str, Any]:
+    tracks = {**_length_array(), "maxItems": 4096}
+    placement = {
+        "type": "object",
+        "properties": {
+            "row": {"type": "integer", "minimum": 0, "maximum": 4095},
+            "column": {"type": "integer", "minimum": 0, "maximum": 4095},
+            "row_span": _defaulted(
+                {"type": "integer", "minimum": 1, "maximum": 4096}, 1
+            ),
+            "column_span": _defaulted(
+                {"type": "integer", "minimum": 1, "maximum": 4096}, 1
+            ),
+        },
+        "additionalProperties": False,
+        "required": ["row", "column"],
+    }
+    return _widget_schema(
+        "grid",
+        {
+            "rows": _writable(_defaulted(tracks, [])),
+            "columns": _writable(_defaulted(tracks, [])),
+            "row_gap": _writable(_integer(0)),
+            "column_gap": _writable(_integer(0)),
+            "placements": _writable(
+                _defaulted(
+                    {"type": "array", "items": placement, "maxItems": 4096}, []
+                )
+            ),
+        },
+        True,
+    )
+
+
 @lru_cache(maxsize=1)
 def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
     """Return the schema documents attached to the typed registrations."""
@@ -379,6 +447,8 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
             "command-palette", filtering=True, menu=False
         ),
         "dialog": _dialog_schema(),
+        "flex": _flex_schema(),
+        "grid": _grid_schema(),
         "text-input": _widget_schema(
             "text-input",
             {

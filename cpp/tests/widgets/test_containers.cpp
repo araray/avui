@@ -98,6 +98,59 @@ TEST(WidgetContainers, StackDockAndOverlayDelegateGeometry) {
     EXPECT_EQ(overlay.child_widget(0)->arranged_rect(), (Rect{2, 1, 4, 2}));
 }
 
+TEST(WidgetContainers, FlexAndGridDelegateGeometry) {
+    layout::LayoutContext ctx;
+
+    Flex flex(config("flex"));
+    flex.set_gap(1);
+    flex.set_item(0, layout::FlexItem{1, 1, layout::FlexAlign::Auto});
+    flex.set_item(1, layout::FlexItem{2, 1, layout::FlexAlign::End});
+    flex.add_child(
+        std::make_unique<Rows>("left", std::vector<std::string>{"LL"}));
+    flex.add_child(
+        std::make_unique<Rows>("right", std::vector<std::string>{"RR"}));
+    flex.measure(ctx, Size{12, 3});
+    flex.arrange(ctx, Rect{0, 0, 12, 3});
+    EXPECT_EQ(flex.type_name(), "Flex");
+    EXPECT_EQ(flex.style_role(), "flex");
+    EXPECT_EQ(flex.child_widget(0)->arranged_rect(), (Rect{0, 0, 4, 3}));
+    EXPECT_EQ(flex.child_widget(1)->arranged_rect(), (Rect{5, 2, 7, 1}));
+
+    Grid grid(config("grid"));
+    grid.set_columns({layout::Length::cells(3), layout::Length::fr(1)});
+    grid.set_rows({layout::Length::cells(1), layout::Length::fr(1)});
+    grid.set_gaps(1, 1);
+    grid.set_placement(0, layout::GridPlacement{0, 0, 1, 2});
+    grid.set_placement(1, layout::GridPlacement{1, 1, 1, 1});
+    grid.add_child(
+        std::make_unique<Rows>("header", std::vector<std::string>{"HEAD"}));
+    grid.add_child(
+        std::make_unique<Rows>("body", std::vector<std::string>{"BODY"}));
+    grid.measure(ctx, Size{10, 4});
+    grid.arrange(ctx, Rect{0, 0, 10, 4});
+    EXPECT_EQ(grid.type_name(), "Grid");
+    EXPECT_EQ(grid.style_role(), "grid");
+    EXPECT_EQ(grid.child_widget(0)->arranged_rect(), (Rect{0, 0, 10, 1}));
+    EXPECT_EQ(grid.child_widget(1)->arranged_rect(), (Rect{4, 2, 6, 2}));
+}
+
+TEST(WidgetContainers, FlexAndGridRejectInvalidBoundedConfiguration) {
+    Flex flex(config("flex"));
+    EXPECT_THROW(flex.set_gap(-1), std::invalid_argument);
+    EXPECT_THROW(
+        flex.set_item(0, layout::FlexItem{layout::kMaxFrWeight + 1, 1,
+                                          layout::FlexAlign::Auto}),
+        std::invalid_argument);
+    EXPECT_THROW(flex.set_align_items(layout::FlexAlign::Auto),
+                 std::invalid_argument);
+
+    Grid grid(config("grid"));
+    EXPECT_THROW(grid.set_gaps(-1, 0), std::invalid_argument);
+    EXPECT_THROW(grid.set_placement(
+                     0, layout::GridPlacement{0, 0, 1, 0}),
+                 std::invalid_argument);
+}
+
 TEST(WidgetContainers, ScrollViewClipsPaintToItsViewport) {
     ScrollView scroll(config("scroll"));
     scroll.set_scroll_axes(false, true);

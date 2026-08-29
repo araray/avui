@@ -76,7 +76,7 @@ private:
 class MockContainer : public LayoutNode {
 public:
     using Policy = std::variant<StackLayout, DockLayout, OverlayLayout,
-                                ScrollLayout>;
+                                ScrollLayout, FlexLayout, GridLayout>;
 
     MockContainer(std::string id, Policy policy)
         : id_(std::move(id)), policy_(std::move(policy)) {}

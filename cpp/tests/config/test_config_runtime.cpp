@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <set>
 #include <string_view>
+#include <vector>
 
 #include <avui/config/runtime.hpp>
 #include <avui/widgets/builtins.hpp>
@@ -419,6 +420,64 @@ views:
     EXPECT_EQ(table->sorting()[0].nulls, widgets::TableNulls::First);
     EXPECT_TRUE(scroll->scroll_x());
     EXPECT_FALSE(scroll->scroll_y());
+}
+
+TEST(ConfigRuntime, ConstructsDeclarativeFlexAndGridContainers) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    children:
+      - type: flex
+        id: toolbar
+        axis: vertical
+        gap: 2
+        justify: space-between
+        align_items: center
+        items:
+          - {grow: 2, shrink: 3, align_self: end}
+        children:
+          - {type: label, id: flex-child, text: Flex}
+      - type: grid
+        id: matrix
+        rows: [cells(1), "*"]
+        columns: [cells(3), fill]
+        row_gap: 1
+        column_gap: 2
+        placements:
+          - {row: 0, column: 0, column_span: 2}
+        children:
+          - {type: label, id: grid-child, text: Grid}
+)");
+    WidgetRegistry registry = builtins();
+    RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
+
+    auto* flex = dynamic_cast<widgets::Flex*>(forest.find("toolbar"));
+    auto* grid = dynamic_cast<widgets::Grid*>(forest.find("matrix"));
+    ASSERT_NE(flex, nullptr);
+    ASSERT_NE(grid, nullptr);
+    EXPECT_EQ(flex->axis(), layout::Axis::Vertical);
+    EXPECT_EQ(flex->gap(), 2);
+    EXPECT_EQ(flex->justify(), layout::FlexJustify::SpaceBetween);
+    EXPECT_EQ(flex->align_items(), layout::FlexAlign::Center);
+    ASSERT_EQ(flex->items().size(), 1u);
+    EXPECT_EQ(flex->items()[0],
+              (layout::FlexItem{2, 3, layout::FlexAlign::End}));
+    EXPECT_EQ(flex->child_count(), 1u);
+
+    EXPECT_EQ(grid->rows(),
+              (std::vector<layout::Length>{layout::Length::cells(1),
+                                           layout::Length::fr(1)}));
+    EXPECT_EQ(grid->columns(),
+              (std::vector<layout::Length>{layout::Length::cells(3),
+                                           layout::Length::fill()}));
+    EXPECT_EQ(grid->row_gap(), 1);
+    EXPECT_EQ(grid->column_gap(), 2);
+    ASSERT_EQ(grid->placements().size(), 1u);
+    EXPECT_EQ(grid->placements()[0],
+              (layout::GridPlacement{0, 0, 1, 2}));
+    EXPECT_EQ(grid->child_count(), 1u);
 }
 
 TEST(ConfigRuntime, RejectsEveryConfigMemberWithoutALiveAdapter) {

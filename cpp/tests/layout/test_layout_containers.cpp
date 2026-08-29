@@ -254,6 +254,181 @@ TEST(LayoutContainers, ScrollViewHorizontalUnclamped) {
     EXPECT_EQ(wide.last_constraint.height, 10);
 }
 
+// --- Flex (staged-1.0, AVUI-LAY-011) ---
+
+TEST(LayoutContainers, FlexGrowUsesDeterministicIntegerWeights) {
+    MockContainer root("root", FlexLayout{});
+    root.policy<FlexLayout>().gap = 1;
+    root.policy<FlexLayout>().items = {
+        FlexItem{1, 1, FlexAlign::Auto},
+        FlexItem{2, 1, FlexAlign::Auto},
+        FlexItem{0, 1, FlexAlign::Auto},
+    };
+    root.add_leaf("one", Size{3, 1});
+    root.add_leaf("two", Size{3, 1});
+    root.add_leaf("fixed", Size{3, 1});
+
+    LayoutContext ctx = fresh_ctx();
+    root.measure(ctx, Size{20, 4});
+    root.arrange(ctx, Rect{0, 0, 20, 4});
+
+    EXPECT_EQ(root.child(0)->arranged_rect(), (Rect{0, 0, 6, 4}));
+    EXPECT_EQ(root.child(1)->arranged_rect(), (Rect{7, 0, 9, 4}));
+    EXPECT_EQ(root.child(2)->arranged_rect(), (Rect{17, 0, 3, 4}));
+}
+
+TEST(LayoutContainers, FlexShrinkWeightsAndZeroShrinkLast) {
+    MockContainer root("root", FlexLayout{});
+    root.policy<FlexLayout>().items = {
+        FlexItem{0, 1, FlexAlign::Auto},
+        FlexItem{0, 3, FlexAlign::Auto},
+        FlexItem{0, 0, FlexAlign::Auto},
+    };
+    root.add_leaf("one", Size{8, 1});
+    root.add_leaf("two", Size{8, 1});
+    root.add_leaf("last", Size{4, 1});
+
+    LayoutContext ctx = fresh_ctx();
+    root.measure(ctx, Size{12, 2});
+    root.arrange(ctx, Rect{0, 0, 12, 2});
+
+    EXPECT_EQ(root.child(0)->arranged_rect(), (Rect{0, 0, 6, 2}));
+    EXPECT_EQ(root.child(1)->arranged_rect(), (Rect{6, 0, 2, 2}));
+    EXPECT_EQ(root.child(2)->arranged_rect(), (Rect{8, 0, 4, 2}));
+}
+
+TEST(LayoutContainers, FlexAlignmentAndCollapsedChild) {
+    MockContainer root("root", FlexLayout{});
+    root.policy<FlexLayout>().justify = FlexJustify::Center;
+    root.policy<FlexLayout>().align_items = FlexAlign::End;
+    root.policy<FlexLayout>().items = {
+        FlexItem{0, 1, FlexAlign::Center},
+        FlexItem{},
+        FlexItem{},
+    };
+    root.add_leaf("centered", Size{3, 2});
+    MockLeaf& collapsed = root.add_leaf("gone", Size{9, 9});
+    collapsed.visibility_ = Visibility::COLLAPSED;
+    root.add_leaf("ended", Size{3, 1});
+
+    LayoutContext ctx = fresh_ctx();
+    root.measure(ctx, Size{20, 6});
+    root.arrange(ctx, Rect{0, 0, 20, 6});
+
+    EXPECT_EQ(root.child(0)->arranged_rect(), (Rect{7, 2, 3, 2}));
+    EXPECT_EQ(root.child(1)->arranged_rect(), (Rect{0, 0, 0, 0}));
+    EXPECT_EQ(root.child(2)->arranged_rect(), (Rect{10, 5, 3, 1}));
+}
+
+TEST(LayoutContainers, FlexWeightedExtentsAreSumExactAndMonotone) {
+    std::vector<std::int32_t> previous(3, 0);
+    for (std::int32_t available = 1; available <= 48; ++available) {
+        MockContainer root("root", FlexLayout{});
+        root.policy<FlexLayout>().items = {
+            FlexItem{1, 1, FlexAlign::Auto},
+            FlexItem{3, 3, FlexAlign::Auto},
+            FlexItem{1, 0, FlexAlign::Auto},
+        };
+        for (const std::int32_t basis : {8, 8, 4}) {
+            MockLeaf& child = root.add_leaf("child", Size{basis, 1});
+            child.measure_fn = [basis](Size, const MockLeaf&) {
+                return Size{basis, 1};
+            };
+        }
+        LayoutContext ctx = fresh_ctx();
+        root.measure(ctx, Size{available, 1});
+        root.arrange(ctx, Rect{0, 0, available, 1});
+
+        std::int32_t sum = 0;
+        for (std::size_t index = 0; index < 3; ++index) {
+            const std::int32_t extent =
+                root.child(index)->arranged_rect().size.width;
+            sum += extent;
+            EXPECT_GE(extent, previous[index])
+                << "child " << index << " shrank at width " << available;
+            previous[index] = extent;
+        }
+        EXPECT_EQ(sum, available);
+    }
+}
+
+// --- Grid (staged-1.0, AVUI-LAY-011) ---
+
+TEST(LayoutContainers, GridTrackMatrixAndImplicitRowMajorPlacement) {
+    MockContainer root("root", GridLayout{});
+    root.policy<GridLayout>().columns = {Length::cells(5), Length::fr(1)};
+    root.policy<GridLayout>().rows = {Length::cells(2), Length::fr(1)};
+    root.policy<GridLayout>().column_gap = 1;
+    root.policy<GridLayout>().row_gap = 1;
+    for (const char* id : {"a", "b", "c", "d"}) {
+        root.add_leaf(id, Size{1, 1});
+    }
+
+    LayoutContext ctx = fresh_ctx();
+    root.measure(ctx, Size{20, 10});
+    root.arrange(ctx, Rect{0, 0, 20, 10});
+
+    EXPECT_EQ(root.child(0)->arranged_rect(), (Rect{0, 0, 5, 2}));
+    EXPECT_EQ(root.child(1)->arranged_rect(), (Rect{6, 0, 14, 2}));
+    EXPECT_EQ(root.child(2)->arranged_rect(), (Rect{0, 3, 5, 7}));
+    EXPECT_EQ(root.child(3)->arranged_rect(), (Rect{6, 3, 14, 7}));
+}
+
+TEST(LayoutContainers, GridSpanResidueFollowsTrackDeclarationOrder) {
+    MockContainer root("root", GridLayout{});
+    root.policy<GridLayout>().columns = {
+        Length::auto_(), Length::auto_(), Length::auto_()};
+    root.policy<GridLayout>().rows = {Length::auto_()};
+    root.policy<GridLayout>().placements = {
+        GridPlacement{0, 0, 1, 3},
+    };
+    MockLeaf& spanning = root.add_leaf("span", Size{7, 2});
+
+    LayoutContext ctx = fresh_ctx();
+    EXPECT_EQ(root.measure(ctx, Size{7, 2}), (Size{7, 2}));
+    root.arrange(ctx, Rect{0, 0, 7, 2});
+
+    EXPECT_EQ(spanning.arranged_rect(), (Rect{0, 0, 7, 2}));
+    // Exact span constraint proves the first measure was followed by the
+    // arrangement-equivalent measurement pass.
+    EXPECT_EQ(spanning.last_constraint, (Size{7, 2}));
+}
+
+TEST(LayoutContainers, GridExplicitSpanAndInspectionRecords) {
+    MockContainer root("root", GridLayout{});
+    root.policy<GridLayout>().columns = {Length::cells(3), Length::fr(1),
+                                         Length::cells(2)};
+    root.policy<GridLayout>().rows = {Length::cells(1), Length::fr(1)};
+    root.policy<GridLayout>().placements = {
+        GridPlacement{0, 0, 1, 3}, GridPlacement{1, 1, 1, 2}};
+    root.add_leaf("header", Size{8, 1});
+    root.add_leaf("body", Size{4, 2});
+    LayoutRecorder recorder;
+    LayoutContext ctx = fresh_ctx(&recorder);
+
+    root.measure(ctx, Size{12, 5});
+    root.arrange(ctx, Rect{2, 3, 12, 5});
+
+    EXPECT_EQ(root.child(0)->arranged_rect(), (Rect{2, 3, 12, 1}));
+    EXPECT_EQ(root.child(1)->arranged_rect(), (Rect{5, 4, 9, 4}));
+    ASSERT_EQ(recorder.records().size(), 2u);
+    EXPECT_EQ(recorder.records()[0].arranged_by, "grid");
+    EXPECT_EQ(recorder.records()[1].constraint, (Size{9, 4}));
+}
+
+TEST(LayoutContainers, GridRejectsZeroAndUnboundedSpans) {
+    LayoutContext ctx = fresh_ctx();
+    MockContainer zero("zero", GridLayout{});
+    zero.policy<GridLayout>().placements = {GridPlacement{0, 0, 0, 1}};
+    zero.add_leaf("child", Size{1, 1});
+    EXPECT_THROW(zero.measure(ctx, Size{10, 10}), std::invalid_argument);
+
+    MockContainer huge("huge", GridLayout{});
+    huge.policy<GridLayout>().placements = {GridPlacement{4096, 0, 1, 1}};
+    huge.add_leaf("child", Size{1, 1});
+    EXPECT_THROW(huge.measure(ctx, Size{10, 10}), std::invalid_argument);
+}
+
 // --- Overflow policy decisions (§5.4.5, AVUI-LAY-008) ---
 
 TEST(LayoutOverflow, ClipIsDefaultAndRecorded) {

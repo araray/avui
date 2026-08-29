@@ -5,6 +5,7 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #include <avui/widgets/containers.hpp>
 
+#include <stdexcept>
 #include <utility>
 
 namespace avui::widgets {
@@ -30,6 +31,25 @@ void paint_children_clipped(const Widget& self, Painter& painter,
         self.child_widget(i)->paint(sub);
     }
     painter.absorb_dropped(sub.dropped_writes());
+}
+
+void validate_flex_item(const layout::FlexItem& item) {
+    if (item.grow < 0 || item.grow > layout::kMaxFrWeight ||
+        item.shrink < 0 || item.shrink > layout::kMaxFrWeight) {
+        throw std::invalid_argument(
+            "avui::widgets::Flex: grow/shrink weight must be in [0, 10000]");
+    }
+}
+
+void validate_grid_placement(const layout::GridPlacement& placement) {
+    constexpr std::size_t max_tracks = 4096;
+    if (placement.row_span == 0 || placement.column_span == 0 ||
+        placement.row >= max_tracks || placement.column >= max_tracks ||
+        placement.row_span > max_tracks - placement.row ||
+        placement.column_span > max_tracks - placement.column) {
+        throw std::invalid_argument(
+            "avui::widgets::Grid: placement exceeds the 4096-track bound");
+    }
 }
 
 } // namespace detail
@@ -90,6 +110,160 @@ void Stack::on_arrange(layout::LayoutContext& ctx, Rect) {
 }
 
 void Stack::paint_children(Painter& painter) const {
+    detail::paint_children_clipped(*this, painter, content_rect());
+}
+
+// ---------------------------------------------------------------------------
+// Flex
+// ---------------------------------------------------------------------------
+
+Flex::Flex(WidgetConfig config, layout::Axis axis)
+    : Widget(detail::container_config(std::move(config), "Flex")) {
+    policy_.axis = axis;
+}
+
+void Flex::set_axis(layout::Axis axis) {
+    if (policy_.axis != axis) {
+        policy_.axis = axis;
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void Flex::set_gap(std::int32_t gap) {
+    if (gap < 0) {
+        throw std::invalid_argument(
+            "avui::widgets::Flex: gap must be non-negative");
+    }
+    if (policy_.gap != gap) {
+        policy_.gap = gap;
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void Flex::set_justify(layout::FlexJustify justify) {
+    if (policy_.justify != justify) {
+        policy_.justify = justify;
+        mark_invalidated(InvalidationClass::Arrange);
+    }
+}
+
+void Flex::set_align_items(layout::FlexAlign align) {
+    if (align == layout::FlexAlign::Auto) {
+        throw std::invalid_argument(
+            "avui::widgets::Flex: align_items cannot be auto");
+    }
+    if (policy_.align_items != align) {
+        policy_.align_items = align;
+        mark_invalidated(InvalidationClass::Arrange);
+    }
+}
+
+void Flex::set_items(std::vector<layout::FlexItem> items) {
+    for (const layout::FlexItem& item : items) {
+        detail::validate_flex_item(item);
+    }
+    if (policy_.items != items) {
+        policy_.items = std::move(items);
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void Flex::set_item(std::size_t child_index, layout::FlexItem item) {
+    detail::validate_flex_item(item);
+    if (child_index >= policy_.items.size()) {
+        policy_.items.resize(child_index + 1);
+    }
+    if (policy_.items[child_index] != item) {
+        policy_.items[child_index] = item;
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+Size Flex::on_measure(layout::LayoutContext& ctx, Size available) {
+    return policy_.measure(ctx, *this, available);
+}
+
+void Flex::on_arrange(layout::LayoutContext& ctx, Rect) {
+    policy_.arrange(ctx, *this, arranged_rect());
+}
+
+void Flex::paint_children(Painter& painter) const {
+    detail::paint_children_clipped(*this, painter, content_rect());
+}
+
+// ---------------------------------------------------------------------------
+// Grid
+// ---------------------------------------------------------------------------
+
+Grid::Grid(WidgetConfig config)
+    : Widget(detail::container_config(std::move(config), "Grid")) {}
+
+void Grid::set_rows(std::vector<layout::Length> rows) {
+    if (rows.size() > 4096) {
+        throw std::invalid_argument(
+            "avui::widgets::Grid: at most 4096 row tracks are allowed");
+    }
+    if (policy_.rows != rows) {
+        policy_.rows = std::move(rows);
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void Grid::set_columns(std::vector<layout::Length> columns) {
+    if (columns.size() > 4096) {
+        throw std::invalid_argument(
+            "avui::widgets::Grid: at most 4096 column tracks are allowed");
+    }
+    if (policy_.columns != columns) {
+        policy_.columns = std::move(columns);
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void Grid::set_placements(
+    std::vector<layout::GridPlacement> placements) {
+    for (const layout::GridPlacement& placement : placements) {
+        detail::validate_grid_placement(placement);
+    }
+    if (policy_.placements != placements) {
+        policy_.placements = std::move(placements);
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void Grid::set_placement(std::size_t child_index,
+                         layout::GridPlacement placement) {
+    detail::validate_grid_placement(placement);
+    if (child_index >= policy_.placements.size()) {
+        policy_.placements.resize(child_index + 1);
+    }
+    if (policy_.placements[child_index] != placement) {
+        policy_.placements[child_index] = placement;
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+void Grid::set_gaps(std::int32_t row_gap, std::int32_t column_gap) {
+    if (row_gap < 0 || column_gap < 0) {
+        throw std::invalid_argument(
+            "avui::widgets::Grid: gaps must be non-negative");
+    }
+    if (policy_.row_gap != row_gap || policy_.column_gap != column_gap) {
+        policy_.row_gap = row_gap;
+        policy_.column_gap = column_gap;
+        mark_invalidated(InvalidationClass::Measure);
+    }
+}
+
+Size Grid::on_measure(layout::LayoutContext& ctx, Size available) {
+    return policy_.measure(ctx, *this, available);
+}
+
+void Grid::on_arrange(layout::LayoutContext& ctx, Rect) {
+    policy_.arrange(ctx, *this, arranged_rect());
+}
+
+void Grid::paint_children(Painter& painter) const {
     detail::paint_children_clipped(*this, painter, content_rect());
 }
 
