@@ -2,11 +2,26 @@
 
 from .builtins import (
     BASELINE_WIDGET_NAMES,
+    FORM_CONTROL_WIDGET_NAMES,
     baseline_widget_registrations,
+    form_control_widget_registrations,
     register_baseline_widgets,
+    register_form_control_widgets,
 )
 from .button import Button, ButtonVariant
 from .containers import Dock, Overlay, ScrollView, Stack
+from .form_controls import (
+    MAX_FORM_LABEL_BYTES,
+    MAX_RADIO_OPTIONS,
+    MAX_RADIO_VALUE_BYTES,
+    BooleanControl,
+    BooleanControlKind,
+    Checkbox,
+    RadioGroup,
+    RadioOption,
+    RadioSelectionModel,
+    Toggle,
+)
 from .label import Label, LabelAlign, MarqueeMode
 from .list_view import (
     LIST_TYPEAHEAD_RESET_MS,
@@ -84,6 +99,7 @@ __all__ = [
     "DEFAULT_TEXT_LINE_BYTES",
     "ELLIPSIS",
     "Dock",
+    "FORM_CONTROL_WIDGET_NAMES",
     "DEFAULT_AUTO_SAMPLE_BOUND",
     "Label",
     "LabelAlign",
@@ -97,6 +113,9 @@ __all__ = [
     "MAX_LIST_TYPEAHEAD_BYTES",
     "MAX_RENDERED_CELL_BYTES",
     "MAX_RENDERED_ITEM_BYTES",
+    "MAX_FORM_LABEL_BYTES",
+    "MAX_RADIO_OPTIONS",
+    "MAX_RADIO_VALUE_BYTES",
     "MAX_TEXT_HIGHLIGHT_RULES",
     "MAX_TEXT_SEARCH_BYTES",
     "MAX_TEXT_SEARCH_MATCHES",
@@ -111,6 +130,12 @@ __all__ = [
     "REGEX_ROW_BUDGET",
     "ScrollView",
     "Stack",
+    "BooleanControl",
+    "BooleanControlKind",
+    "Checkbox",
+    "RadioGroup",
+    "RadioOption",
+    "RadioSelectionModel",
     "Table",
     "TableCellKey",
     "TableColumnSpec",
@@ -140,6 +165,7 @@ __all__ = [
     "TextWrap",
     "TextWrapCache",
     "TextWrapCacheStats",
+    "Toggle",
     "WrappedTextRow",
     "KeyedCursor",
     "KeyedScrollAnchor",
@@ -150,7 +176,9 @@ __all__ = [
     "compute_visible_range",
     "ellipsize",
     "first_line",
+    "form_control_widget_registrations",
     "register_baseline_widgets",
+    "register_form_control_widgets",
     "truncate_graphemes",
     "visible_rows",
 ]

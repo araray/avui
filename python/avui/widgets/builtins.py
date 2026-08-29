@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from avui.widget import (
     RegistrationResult,
+    Widget,
     WidgetRegistration,
     WidgetRegistry,
     default_widget_registry,
@@ -12,6 +13,7 @@ from avui.widget_schemas import builtin_widget_config_schemas
 
 from .button import Button
 from .containers import Dock, Overlay, ScrollView, Stack
+from .form_controls import Checkbox, RadioGroup, Toggle
 from .label import Label
 from .list_view import ListView
 from .progress_bar import ProgressBar
@@ -35,9 +37,14 @@ BASELINE_WIDGET_NAMES = (
     "text-view",
 )
 
+FORM_CONTROL_WIDGET_NAMES = (
+    "checkbox",
+    "radio-group",
+    "toggle",
+)
+
 
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
-    schemas = builtin_widget_config_schemas()
     definitions = (
         ("button", "Button", Button, False, True),
         ("dock", "Dock", Dock, True, False),
@@ -52,6 +59,22 @@ def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
         ("text-input", "TextInput", TextInput, False, True),
         ("text-view", "TextView", TextView, False, True),
     )
+    return _registrations(definitions)
+
+
+def form_control_widget_registrations() -> tuple[WidgetRegistration, ...]:
+    definitions = (
+        ("checkbox", "Checkbox", Checkbox, False, True),
+        ("radio-group", "RadioGroup", RadioGroup, False, True),
+        ("toggle", "Toggle", Toggle, False, True),
+    )
+    return _registrations(definitions)
+
+
+def _registrations(
+    definitions: tuple[tuple[str, str, type[Widget], bool, bool], ...],
+) -> tuple[WidgetRegistration, ...]:
+    schemas = builtin_widget_config_schemas()
     return tuple(
         WidgetRegistration(
             name=name,
@@ -68,31 +91,60 @@ def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
     )
 
 
+def _register_atomically(
+    target: WidgetRegistry,
+    names: tuple[str, ...],
+    registrations: tuple[WidgetRegistration, ...],
+    group_name: str,
+) -> RegistrationResult:
+    for name in names:
+        existing = target.lookup(name)
+        if existing is not None:
+            return RegistrationResult(
+                False,
+                f"widget.registry.{group_name}: {name!r} already belongs to "
+                f"origin {existing.origin!r}; no {group_name} widgets registered",
+            )
+    for registration in registrations:
+        result = target.add(registration)
+        if not result.ok:
+            return result
+    return RegistrationResult(
+        True, f"registered {len(names)} {group_name} widget types"
+    )
+
+
 def register_baseline_widgets(
     registry: WidgetRegistry | None = None,
 ) -> RegistrationResult:
     """Atomically preflight and register the currently implemented controls."""
 
     target = registry if registry is not None else default_widget_registry()
-    for name in BASELINE_WIDGET_NAMES:
-        existing = target.lookup(name)
-        if existing is not None:
-            return RegistrationResult(
-                False,
-                f"widget.registry.baseline: {name!r} already belongs to origin "
-                f"{existing.origin!r}; no baseline widgets registered",
-            )
-    for registration in baseline_widget_registrations():
-        result = target.add(registration)
-        if not result.ok:
-            return result
-    return RegistrationResult(
-        True, f"registered {len(BASELINE_WIDGET_NAMES)} baseline widget types"
+    return _register_atomically(
+        target,
+        BASELINE_WIDGET_NAMES,
+        baseline_widget_registrations(),
+        "baseline",
+    )
+
+
+def register_form_control_widgets(
+    registry: WidgetRegistry | None = None,
+) -> RegistrationResult:
+    target = registry if registry is not None else default_widget_registry()
+    return _register_atomically(
+        target,
+        FORM_CONTROL_WIDGET_NAMES,
+        form_control_widget_registrations(),
+        "form-control",
     )
 
 
 __all__ = [
     "BASELINE_WIDGET_NAMES",
+    "FORM_CONTROL_WIDGET_NAMES",
     "baseline_widget_registrations",
+    "form_control_widget_registrations",
     "register_baseline_widgets",
+    "register_form_control_widgets",
 ]

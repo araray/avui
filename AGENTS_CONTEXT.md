@@ -305,6 +305,16 @@ notification handling. The native Python binding runtime now implements all
 three declared directions
 (AVUI-EVT-013, AVUI-DAT-010/028/032…039;
 **M4 ACTIVE**).
+M4k-40 closes the native Python runtime half of the staged form-control
+surface. Checkbox and Toggle now share atomic command-backed boolean
+activation while retaining distinct types, roles, glyph indicators, and
+accessibility semantics; RadioGroup owns its bounded exclusive selection
+model and converges arrow, Space, pointer, and programmatic interaction through
+one rollback-safe command path. All three expose schema-backed configuration,
+live property-binding adapters, persistence metadata, lifecycle cleanup, and
+real headless-pipeline rendering. Their staged factory set remains separate
+from the unchanged twelve-type baseline registry (AVUI-WID-023; **M4/M5
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6674,6 +6684,48 @@ M3e-6 implementation decisions:
   unfinished-code, and diff checks. Next: audit the remaining staged Python
   runtime against the published spec and take the next dependency-ready gap.
 
+### M4k-40 — AVUI/Python Checkbox, RadioGroup, and Toggle runtime parity (COMPLETE, 1127 CTest / 918 Python tests green; M4/M5 ACTIVE)
+
+- Added native `Checkbox` and `Toggle` over one shared boolean-control
+  contract while preserving distinct registered types, `checkbox`/`switch`
+  style and accessibility roles, `[ ]`/`[x]` versus `<off>`/`<ON>` indicators,
+  checked/validity interaction dimensions, style parts, inspection, and
+  serializable checked-state persistence. Label and command properties enforce
+  the published UTF-8 byte and semantic-command bounds; checked, label,
+  command, invalid, and disabled are all declaratively configurable and use
+  ordinary live property adapters.
+- Physical Space/Enter and pointer release already converge through the shared
+  EventRouter activation contract. Mounted controls install only their
+  widget-local `form.toggle` handler, dispatch a configured state-change
+  command before mutation, accept completed or pending dispatch, retain and
+  diagnose the old value on immediate failure, emit correlated
+  `form.value_changed` only after commit, suppress repeat-key activation, and
+  detach handlers on unmount/dispose. Disabled and unavailable activation is
+  total and state preserving.
+- Added the group-owned `RadioSelectionModel` and native `RadioGroup`. Option
+  decoding is closed and atomic, rejects duplicate or malformed values, and
+  enforces 1024-option, 128-byte value, and 64-KiB label bounds. Each group
+  owns independent value/cursor state; option replacement retains a still-
+  valid selection or clears it, arrow navigation skips disabled entries, and
+  Space, pointer, and programmatic selection share the rollback-safe
+  `form.select_option` path. Painting and inspection expose cursor, checked,
+  disabled, invalid, empty, and radiogroup/radio accessibility states without
+  relying on color.
+- Added the separate staged `FORM_CONTROL_WIDGET_NAMES` registration surface
+  and three schema-backed, config-aware factories. The normative twelve-name
+  baseline remains unchanged. Focused tests exercise configuration, strict
+  bounds, rendering, command failure/pending/alias behavior, keyboard and
+  pointer convergence, owned selection, accessibility, persistence,
+  lifecycle teardown, factory conflict atomicity, binding adapters, and one
+  real multi-control headless pipeline frame. The 25-case file passed 25
+  randomized-hash runs.
+- Final gates are green: warning-clean build; all 1127 CTest registrations and
+  918 Python tests; repository Ruff; strict mypy over 130 package files;
+  generated-schema drift, focused formatting, terminal-boundary,
+  unfinished-code, and diff checks. Next: port native Python `TreeView` and
+  its bounded indexed tree-model substrate from the published C++ contract,
+  then continue the remaining staged widget parity surface.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6805,7 +6857,10 @@ M3e-6 implementation decisions:
   atomic lifecycle scopes, resolved cycle diagnostics, and transitive provider
   reverse lookup; M4k-39 completes all three binding directions with target
   observation, write-back, path snapshots, exact-direction/overlap cycle
-  checks, and teardown-safe echo suppression. Direct VT/Windows remains staged.
+  checks, and teardown-safe echo suppression; M4k-40 closes native Python
+  Checkbox/RadioGroup/Toggle runtime, staged factories, configuration,
+  bindings, and headless-pipeline parity without changing the twelve-type
+  baseline. Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6903,8 +6958,11 @@ M3e-6 implementation decisions:
   graph operations, and transitive provider reverse lookup. All three binding
   directions are now executable with target observation, write-back,
   path-aware notification filtering, and synchronous/asynchronous echo
-  suppression. Audit the remaining published Python-runtime gaps before
-  choosing the next dependency-ready slice.
+  suppression. Native Checkbox, RadioGroup, and Toggle now close the first
+  staged Python widget-runtime gap with schema-backed factories, binding,
+  interaction, accessibility, persistence, and headless-pipeline coverage.
+  Port native TreeView next, then continue the remaining published Python
+  staged-widget gaps dependency-first.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
