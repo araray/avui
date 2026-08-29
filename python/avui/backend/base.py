@@ -80,6 +80,17 @@ class Backend(ABC):
             await asyncio.sleep(0)
         return self.wait_for_event(0)
 
+    @property
+    def full_damage_requested(self) -> bool:
+        """Whether backend-local cache invalidation requires a full repaint."""
+
+        return False
+
+    def take_full_damage_request(self) -> bool:
+        """Consume a backend-local full-repaint request."""
+
+        return False
+
     @abstractmethod
     def take_shutdown_request(self) -> bool: ...
 

@@ -108,6 +108,13 @@ normalized input admission, computed waiting, failure containment, and
 terminal restoration; the synchronous wrapper is available only outside an
 already-running event loop (AVUI-RUN-003/004/007/025…039,
 AVUI-BCK-001/002/004; **M4 ACTIVE**).
+M4k-5 completes the Python-first POSIX stdlib-curses Backend: inert/single-
+owner acquisition, exact mode and signal restoration, defensive terminfo/
+environment/profile discovery, bounded one-flush transactions, indexed-color
+LRU invalidation, normalized text/key/paste/mouse/resize/EOF input, a
+signal-safe SIGWINCH self-pipe with settle gating, and event-loop-native FD
+waiting. Real PTY coverage verifies output, resize, and exact tty restoration
+(AVUI-BCK-001/002/004…013, AVUI-EVT-004/005; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -4785,6 +4792,67 @@ M3e-6 implementation decisions:
   resize/EOF handling, transactional diff output, and an event-loop-native
   reader wake path. Keep direct Python VT/Windows staged behind AVUI-BCK-014.
 
+### M4k-5 — AVUI/Python POSIX curses Backend (COMPLETE, 1080 C++ / 291 Python tests green; M4 ACTIVE)
+
+- Added exported `CursesBackend`/`CursesConfig` over the standard-library
+  ncurses binding. Construction performs no terminal I/O; explicit startup
+  enforces one process curses owner, rejects `TERM=dumb` before acquisition,
+  enters noecho/cbreak/keypad/nonblocking mode, applies a bounded `ESCDELAY`,
+  and rolls every partial startup step back. Shutdown reverses negotiated
+  paste/mouse modes, cursor, delay, window modes, tty state, signal ownership,
+  and descriptors idempotently while counting cleanup faults
+  (AVUI-BCK-001/002/004/010/013).
+- Capability publication is immutable `avui.caps/v1`: actual dimensions,
+  ncurses version, terminfo cursor/mouse evidence, `TERM` profile classification,
+  `NO_COLOR`, indexed color/pair counts, supported attributes, locale Unicode,
+  and conservative unavailable enhancement fields. Unknown terminals degrade;
+  no curses object, constant, pair number, or window handle crosses the public
+  Backend API (AVUI-BCK-005/006/007/012).
+- Output is staged under the existing Backend transaction contract and applied
+  with absolute cell positions, complete wide-cell validation/clipping,
+  bottom-right ncurses handling, clear regions, capability-gated attributes,
+  color degradation, cursor arbitration, `noutrefresh()`, and exactly one
+  `doupdate()` per commit. Transactions/cells and consecutive recoverable
+  failures are bounded; failed commits request a curses full refresh and
+  eventually escalate as typed terminal loss without exposing control bytes
+  (AVUI-BCK-004/012/013, AVUI-REN-011/012).
+- Added the backend-neutral `full_damage_requested`/consume seam to `Backend`
+  and `FramePipeline`. Curses' bounded `(fg,bg)` LRU pair cache reuses indexed
+  pairs deterministically, marks its screen clear on eviction, and requests a
+  full semantic repaint on the following frame so dependent cells cannot keep
+  stale pair meanings. `NO_COLOR` bypasses pair allocation entirely
+  (AVUI-BCK-012, AVUI-REN-007).
+- Input is bounded and normalized to immutable AVUI events before admission:
+  printable graphemes, control/named/function/shift/Alt keys, bounded bracketed
+  paste with byte-count/truncation metadata, curses mouse press/release/click/
+  wheel/motion with portable modifiers and motion coalescing, and readable-
+  descriptor EOF as a consumable shutdown intent. Raw curses codes remain
+  private (AVUI-EVT-001/004/005).
+- POSIX resize ownership uses a nonblocking close-on-exec self-pipe. The
+  installed SIGWINCH handler only writes a byte; UI-context code drains and
+  coalesces it with `KEY_RESIZE`, waits the configured 120ms settle interval,
+  re-reads the physical tty size, resizes curses, updates only capability
+  dimensions, and emits one direct `view.resized`. The host signal disposition
+  is restored exactly. Sync wait uses `select`; async wait uses
+  `loop.add_reader` for terminal and resize descriptors (AVUI-BCK-011,
+  AVUI-RUN-012/038).
+- Added 16 focused tests over an injected curses/window double and a real PTY:
+  inert construction/discovery, `TERM=dumb`, partial rollback/owner release,
+  input modes/restoration, one-flush styled transactions, recoverable/fatal
+  output faults, pair eviction/full-damage, `NO_COLOR`, normalized text/keys/
+  paste/mouse/EOF, debounce, async FD wake, SIGWINCH handler restoration,
+  RuntimeSession ownership, and a real ncurses commit + real 30x6→40x8 resize
+  with exact pre/post termios equality.
+- Final verification: 1080/1080 core C++ GoogleTests, all 1124 CTest
+  registrations, and 291/291 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict package mypy, generated-schema drift, real PTY
+  conformance, and `git diff --check` are clean.
+- Next: audit the remaining Python realization gap now that its complete
+  headless/curses runtime path exists. Prioritize the first dependency-complete
+  style/layout/widget slice needed for a native Python application surface;
+  keep direct Python VT/Windows staged behind AVUI-BCK-014 and do not invent
+  persistence/control formats owned by missing spec files 10–16.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4851,13 +4919,16 @@ M3e-6 implementation decisions:
   sanitization/position domains, and bounded Painter parity; M4k-3 completes
   the deterministic ten-stage frame pipeline; M4k-4 completes the bounded
   queue/scopes/scheduler, Application lifecycle, and asyncio-native single-
-  writer RuntimeSession. The next Python slice is the POSIX curses Backend.
+  writer RuntimeSession; M4k-5 completes the Python-first POSIX stdlib-curses
+  Backend, including real PTY output/resize/restoration. The next Python slice
+  is the dependency-complete style/layout/widget surface needed for native
+  applications; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
   The file-10/13/14-owned record/replay, broader reload/persistence, and
-  security-matrix surfaces remain open; Python curses remains required for the
-  Python core path, while Python direct VT/Windows remains staged.
+  security-matrix surfaces remain open; Python direct VT/Windows remains
+  staged behind AVUI-BCK-014.
 - **M5** (ACTIVE): M5a-1 completes the C++ named live/frozen selection-set
   core and exact `avui.selection/v1` output (AVUI-TAG-016…018); M5a-2 completes
   the uniform structured group-operation engine plus total visibility and
@@ -4905,9 +4976,11 @@ M3e-6 implementation decisions:
   only what files 00–09 pin down (artifact names, schema IDs, config keys)
   and mark the rest `TODO(spec file 1N)`.
 - Python core porting is active under M4k. Unicode text, Painter, frame
-  pipeline, runtime queue/scopes/scheduler, Application lifecycle, and async
-  RuntimeSession are complete; continue with POSIX curses. Keep direct
-  VT/Windows staged until the common Python runtime is stable.
+  pipeline, runtime queue/scopes/scheduler, Application lifecycle, async
+  RuntimeSession, and POSIX curses are complete. Continue dependency-first
+  with the native style/layout/widget surface. Keep direct VT/Windows staged
+  behind AVUI-BCK-014 and do not invent missing-file persistence/control
+  formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

@@ -23,6 +23,7 @@ from .headless import (
     HeadlessConfig,
     TrailingSpacePolicy,
 )
+from .curses import CursesBackend, CursesConfig
 
 __all__ = [
     "AmbiguousWidth",
@@ -36,6 +37,8 @@ __all__ = [
     "ClipboardMode",
     "ColorCapabilities",
     "ColorLevel",
+    "CursesBackend",
+    "CursesConfig",
     "DiscoveryInfo",
     "HeadlessBackend",
     "HeadlessConfig",

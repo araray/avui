@@ -77,9 +77,11 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   backend foundations, the deterministic ten-stage frame pipeline, bounded
   priority queue, structured cancellation, monotonic scheduler, ordered
   Application lifecycle, and asyncio-native single-writer RuntimeSession,
-  with byte-identical C++ golden artifact and frame-stream parity. The Python-
-  first curses backend remains; several persistence/control surfaces are
-  gated on the undrafted spec files 10–16.)*
+  plus the Python-first POSIX stdlib-curses backend with safe tty restoration,
+  transactional output, normalized input, resize settle, and event-loop-native
+  waits. Byte-identical C++ golden artifact and frame-stream parity remain
+  green. Python direct VT/Windows is staged; several persistence/control
+  surfaces are gated on the undrafted spec files 10–16.)*
 - **M5 — Staged-1.0**: selection sets and group operations are complete;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,

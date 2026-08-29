@@ -286,6 +286,7 @@ class FramePipeline:
             or bool(self._pending_mounts)
             or bool(self._pending_unmounts)
             or self._backend.size != self._viewport
+            or self._backend.full_damage_requested
         )
 
     @property
@@ -326,6 +327,7 @@ class FramePipeline:
             self._pending_damage.empty
             and not structural
             and self._backend.size == self._viewport
+            and not self._backend.full_damage_requested
         ):
             return None
         if self._last_commit_ms >= 0:
@@ -365,6 +367,8 @@ class FramePipeline:
         timings = _MutableTimings()
 
         # Stage 1: invalidation collection and structural frame boundary.
+        if self._backend.take_full_damage_request():
+            self._pending_damage.promote_full()
         self._apply_structural_changes()
         size_changed = self._backend.size != self._viewport
         if size_changed:
