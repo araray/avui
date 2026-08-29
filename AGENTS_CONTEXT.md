@@ -85,6 +85,13 @@ foundations, and a transactional deterministic headless Backend. Every
 existing C++ display-list golden round-trips byte-for-byte through Python
 (AVUI-DOM-003, AVUI-BCK-004/006/008/013, AVUI-REN-002/003/010…012; **M4
 ACTIVE**).
+M4k-2 completes the native Python text/render foundation with exact Unicode
+15.1 extended-grapheme segmentation, deterministic display width, strict and
+incremental UTF-8 decoding, hostile-control/ANSI sanitization with designated
+SGR styling, explicit byte/code-point/grapheme/cell position domains, and the
+bounded clip/count-or-strict Painter. Python consumes an exact-pinned UCD and
+passes all 1,187 shared Unicode grapheme-break vectors (AVUI-TXT-001…006,
+AVUI-REN-004; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -4622,6 +4629,49 @@ M3e-6 implementation decisions:
   these primitives before adding the Python-first POSIX curses Backend. Keep
   direct Python VT/Windows staged behind AVUI-BCK-014.
 
+### M4k-2 — AVUI/Python Unicode text engine + bounded Painter (COMPLETE, 1080 C++ / 216 Python tests green; M4 ACTIVE)
+
+- Added `avui.text` with Unicode 15.1 extended grapheme segmentation, display
+  width, strict UTF-8 decode/validation, incremental decoding, hostile-text
+  sanitization, designated-view SGR styling, and explicit byte/code-point/
+  grapheme/cell position-domain conversions. Python-only surrogate values are
+  consistently normalized to U+FFFD at every public text boundary
+  (AVUI-TXT-001…003/006).
+- The runtime UCD is exactly pinned to `unicodedataplus==15.1.0`, matching the
+  C++ generated tables rather than inheriting the host Python release's
+  Unicode version. Import is verified at runtime; the extension's expected
+  free-threaded-CPython GIL fallback warning is suppressed narrowly while all
+  other runtime warnings remain visible (D-22, AVUI-TXT-001).
+- Grapheme segmentation implements the full UAX #29 extended-cluster state
+  machine used by C++, including CR/LF and controls, Hangul syllables,
+  Prepend/SpacingMark/Extend, Indic conjunct linker state, extended-
+  pictographic ZWJ sequences, and regional-indicator pairing. The Python test
+  suite runs all 1,187 cases in the shared Unicode 15.1
+  `GraphemeBreakTest.txt` corpus.
+- Width uses the same category, East Asian Width, Extended_Pictographic, and
+  Emoji_Presentation properties and the same UTF-8/ascii-only, ambiguous-
+  width, emoji-width, VS15, and VS16 policy rules as C++. Sanitization expands
+  tabs by display cells, preserves line boundaries, replaces or caret-renders
+  controls, uses maximal-subpart UTF-8 replacement, and strips complete or
+  unterminated CSI/OSC/DCS/SOS/PM/APC sequences. `sanitize_sgr` admits only
+  bounded SGR style changes and strips all other terminal controls
+  (AVUI-TXT-001/002/006).
+- Added Python `Painter` as the sole bounded Canvas paint view: relative
+  origins, intersected clip chains, atomic wide-footprint rejection,
+  saturating dropped-write accounting, strict typed faults, fill/clear,
+  same-origin sub-painters, local-coordinate painters, and grapheme-before-
+  width text painting now match the C++ contract (AVUI-REN-004,
+  AVUI-TXT-004/005).
+- Final verification: 1080/1080 core C++ GoogleTests, all 1124 CTest
+  registrations, and 216/216 Python tests pass. Repository-wide Ruff, strict
+  package mypy, generated-schema drift, warning-as-error focused Unicode
+  tests, and `git diff --check` are clean.
+- Next: port the backend-neutral ten-stage frame pipeline and the minimum
+  single-writer runtime/session substrate required to drive it against
+  `HeadlessBackend`; preserve C++ ordering and failure semantics before adding
+  the Python-first POSIX curses Backend. Keep direct Python VT/Windows staged
+  behind AVUI-BCK-014.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4684,8 +4734,9 @@ M3e-6 implementation decisions:
   `--theme NAME|PATH` path without opening broader configuration reload.
   M4k-1 starts the native Python core with geometry, render artifacts,
   damage/diff, canonical capability data, virtual time, and the deterministic
-  transactional headless backend. The next Python slice is UAX #29/#11 text
-  plus bounded Painter, followed by the frame pipeline/runtime and curses.
+  transactional headless backend; M4k-2 adds exact-pinned Unicode 15.1 text,
+  sanitization/position domains, and bounded Painter parity. The next Python
+  slice is the frame pipeline/runtime, followed by curses.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -4738,9 +4789,10 @@ M3e-6 implementation decisions:
 - Spec files 10–16 don't exist; when a task touches their territory, implement
   only what files 00–09 pin down (artifact names, schema IDs, config keys)
   and mark the rest `TODO(spec file 1N)`.
-- Python core porting is active under M4k. Continue dependency-first: Unicode
-  text + Painter, frame pipeline/runtime, then POSIX curses; keep direct
-  VT/Windows staged until the common Python runtime is stable.
+- Python core porting is active under M4k. Unicode text + Painter are complete;
+  continue dependency-first with the frame pipeline/runtime, then POSIX
+  curses. Keep direct VT/Windows staged until the common Python runtime is
+  stable.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

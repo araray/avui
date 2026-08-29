@@ -14,7 +14,7 @@ ratified decision log (`D-01..D-34`) and correction register (`C-01..C-12`) in
 | Path | Contents |
 |---|---|
 | `cpp/` | AVUI/C++17+ realization (`avui_core` library) |
-| `python/` | AVUI/Python 3.11+ realization (declarative tooling + rendering/headless core) |
+| `python/` | AVUI/Python 3.11+ realization (declarative tooling + native text/render/headless core) |
 | `docs/specs/` | Normative specification master set |
 | `docs/decisions/` | ADRs (process mandated by spec §1.2.3) |
 | `scripts/` | Build / test / configure helpers |
@@ -71,12 +71,13 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   `avui` CLI (`validate`, `inspect`, `run`, …), and real backends. *(active:
   the shared ten-stage C++/Python declarative pipeline and CLI are complete;
   C++ has the native declarative runtime plus POSIX ANSI/VT and complete
-  Windows tiering. Python now also has native geometry, Cell/Canvas/
-  DisplayList, damage/diff, capability-profile, virtual-clock, and
-  transactional headless-backend foundations with byte-identical C++ golden
-  artifact parsing. The Python Painter/text pipeline, live runtime, and
-  Python-first curses backend remain; several persistence/control surfaces
-  are gated on the undrafted spec files 10–16.)*
+  Windows tiering. Python now also has native geometry, pinned Unicode 15.1
+  segmentation/width/sanitization, Cell/Canvas/bounded Painter/DisplayList,
+  damage/diff, capability-profile, virtual-clock, and transactional headless-
+  backend foundations with byte-identical C++ golden artifact parsing. The
+  Python frame pipeline, live runtime, and Python-first curses backend remain;
+  several persistence/control surfaces are gated on the undrafted spec files
+  10–16.)*
 - **M5 — Staged-1.0**: selection sets and group operations are complete;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,

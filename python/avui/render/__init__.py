@@ -1,6 +1,6 @@
 """Deterministic rendering primitives for AVUI/Python."""
 
-from .canvas import Canvas
+from .canvas import Canvas, PaintError, Painter, PainterMode
 from .cell import Cell, JsonScalar, JsonValue
 from .damage import DamageSet
 from .diff import (
@@ -43,6 +43,9 @@ __all__ = [
     "DisplayListError",
     "JsonScalar",
     "JsonValue",
+    "PaintError",
+    "Painter",
+    "PainterMode",
     "RunOp",
     "Style",
     "apply_transaction",

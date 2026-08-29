@@ -16,6 +16,8 @@ dependencies = [
     "confy @ file:../vendor/confy",
     "jsonschema>=4.20",
     "PyYAML>=6.0",
+    # Exact shared UCD used by the C++ generated tables (D-22, AVUI-TXT-001).
+    "unicodedataplus==15.1.0",
 ]
 
 [project.scripts]
