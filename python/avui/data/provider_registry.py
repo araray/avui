@@ -16,6 +16,7 @@ from .command_stream import (
     CommandStreamProvider,
 )
 from .execution import SandboxHookRegistry, StderrDisposition, StderrLogSink
+from .file import FileExecutor, FileMode, FileProvider, FileSpec
 from .parsers import ParserSpec
 from .provider import (
     OverlapPolicy,
@@ -41,6 +42,7 @@ class ProviderFactoryServices:
     stderr_log: StderrLogSink | None = None
     command_executor: CommandExecutor | None = None
     command_stream_executor: CommandStreamExecutor | None = None
+    file_executor: FileExecutor | None = None
 
     def __post_init__(self) -> None:
         if self.secret_provider is not None and not isinstance(
@@ -65,6 +67,10 @@ class ProviderFactoryServices:
             raise TypeError(
                 "provider factory command stream executor has the wrong type"
             )
+        if self.file_executor is not None and not isinstance(
+            self.file_executor, FileExecutor
+        ):
+            raise TypeError("provider factory file executor has the wrong type")
 
 
 ProviderFactory = Callable[
@@ -195,6 +201,7 @@ NATIVE_PROVIDER_NAMES = (
     "callable",
     "command",
     "command-stream",
+    "file",
     "static",
     "test",
     "timer",
@@ -461,6 +468,57 @@ def _command_stream_factory(
     )
 
 
+def _file_factory(
+    config: ProviderConfig,
+    type_config: dict[str, Any],
+    services: ProviderFactoryServices,
+) -> Provider:
+    path = type_config.get("path")
+    if not isinstance(path, str) or not path:
+        raise _error("file", "without non-empty 'path'")
+    mode_value = type_config.get("mode", FileMode.READ.value)
+    try:
+        mode = FileMode(mode_value)
+    except (TypeError, ValueError) as error:
+        raise _error("file", "with mode outside read|tail") from error
+    buffer_value = type_config.get("buffer", {})
+    if type(buffer_value) is not dict:
+        raise _error("file", "with non-object 'buffer'")
+    capacity = _optional_int(
+        buffer_value, "capacity", DEFAULT_RECORD_CAPACITY, "file"
+    )
+    eviction_value = buffer_value.get("eviction", EvictionPolicy.DROP_OLDEST.value)
+    try:
+        eviction = EvictionPolicy(eviction_value)
+    except (TypeError, ValueError) as error:
+        raise _error(
+            "file",
+            "with buffer.eviction outside drop-oldest|drop-newest|block|summarize",
+        ) from error
+    try:
+        spec = FileSpec(
+            path,
+            mode,
+            max_bytes=_optional_int(
+                type_config, "max_bytes", 8 * 1024 * 1024, "file"
+            ),
+            parser=_parser_spec(type_config, "file"),
+            encoding=_optional_text(type_config, "encoding", "utf-8", "file"),
+            errors=_optional_text(type_config, "errors", "replace", "file"),
+            max_parallel=type_config.get("max_parallel"),
+        )
+    except (TypeError, ValueError) as error:
+        raise _error("file", f"with invalid declaration: {error}") from error
+    return FileProvider(
+        config,
+        spec,
+        executor=services.file_executor,
+        buffer_capacity=capacity,
+        eviction=eviction,
+        secret_provider=services.secret_provider,
+    )
+
+
 def native_provider_registrations() -> tuple[ProviderRegistration, ...]:
     return (
         ProviderRegistration(
@@ -477,6 +535,13 @@ def native_provider_registrations() -> tuple[ProviderRegistration, ...]:
             ProviderMode.PUSH,
             "append",
             _command_stream_factory,
+        ),
+        ProviderRegistration(
+            "file",
+            ProviderMode.PULL,
+            "declared",
+            _file_factory,
+            mode_per_instance=True,
         ),
         ProviderRegistration("static", ProviderMode.PULL, "replace", _static_factory),
         ProviderRegistration(

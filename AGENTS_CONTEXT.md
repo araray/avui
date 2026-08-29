@@ -273,6 +273,13 @@ retry, rebind, cancellation, counters, and registry construction are complete.
 `command` and `command-stream` are now registered under their stable names
 (command-stream portion of AVUI-DAT-010/013/016/017/022/023/025/027/040;
 **M4 ACTIVE**).
+M4k-29 completes native bounded file read/tail: whole-file snapshots and
+incremental follow sweeps run off the writer; tail state spans byte chunks and
+sweeps, detects inode/device replacement and size shrink, uses bounded parser/
+record-buffer windows with exact backpressure, resolves/redacts secret-backed
+paths per operation, and self-heals through retry/slow probes. `file` is now a
+complete stable registry type (file portion of AVUI-DAT-010/013/017/021…023/
+025/040; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6272,6 +6279,41 @@ M3e-6 implementation decisions:
   file read/tail provider over these parser/executor/buffer primitives, then
   system, channel, combined, and full live binding integration.
 
+### M4k-29 — AVUI/Python bounded file read/tail provider (COMPLETE, 1127 CTest / 730 Python tests green; M4 ACTIVE)
+
+- Added the native `file` implementation in `python/avui/data/file.py`, with
+  public exports and complete registry integration. `read` is pull/replace;
+  `tail` is push/append with the schema default 1000 ms interval. Factory
+  services inject a bounded `FileExecutor` and secret provider when supplied;
+  invalid declarations and explicit zero executor limits fail closed.
+- Whole-file reads resolve secret-backed paths at point of use, retain only the
+  configured bounded payload, parse off the UI writer, redact resolved values,
+  and return a parsed record-list snapshot or a typed failure. Tail cursors
+  preserve incremental decoder/parser state across sweeps, detect inode/device
+  replacement and size shrink, restart at offset zero after rotation, and emit
+  no sample while the source is quiet.
+- Tail batches reuse the 512-record/final batching substrate and feed the
+  bounded `RecordBuffer`. Drop, summarize, and exact blocking/backpressure
+  behavior are wired through one coalesced lane-2 drain; stop wakes blocked
+  readers and cancels owned work. Read mode has managed start/retry/refresh and
+  overlap scheduling; tail failures back off and enter slow probes at the
+  declared cap before recovery. Both modes keep lifecycle generations isolated
+  and expose defensive counters.
+- `ParserPipeline.checkpoint_stream_progress()` re-arms the byte window for a
+  progressing long-lived stream only when no incomplete logical record remains;
+  whole-document and open multiline CSV inputs therefore stay bounded across
+  arbitrary sweep boundaries. Twelve focused tests cover declarations/registry
+  services, whole-file parsing and size limits, secret failure/redaction,
+  split UTF-8 and line state, safe stream-budget rearming, rotation/truncation,
+  off-writer recovery, capped slow-probe recovery, quiet tailing, bounded firehose drop
+  accounting, blocking drain/stop wakeup, and executor rejection. The focused
+  file passed 30 consecutive randomized-hash stress runs.
+- Final gates are green: warning-clean build; all 1127 CTest registrations and
+  730 Python tests; repository Ruff; strict mypy over 119 package files;
+  generated-schema drift, new-provider unfinished-code, focused formatting,
+  and `git diff --check` scans. Next: implement system, channel, combined, and
+  full live binding integration.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6473,8 +6515,9 @@ M3e-6 implementation decisions:
   execution, bounded worker ownership, stderr policy, typed failure records,
   sandbox hooks, and deterministic streaming redaction are complete too, as is
   the bounded point-of-use secret and resolved command/parameter/parser layer.
-  Continue with command-provider lifecycle/rebinding, the remaining core
-  provider types, and binding integration. Keep direct
+  Command pull/stream lifecycle and rebinding plus native file read/tail are
+  complete. Continue with system, channel, combined, and binding integration.
+  Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
   not invent missing-file persistence/control formats.

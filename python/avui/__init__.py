@@ -40,7 +40,11 @@ delivery over that command path. The native bounded CommandStreamProvider adds
 non-retaining incremental execution/parsing, 512-record-or-50-ms batching,
 source-pausing buffer backpressure, observable loss accounting, retry/rebind/
 cancellation ownership, and generation-safe append delivery. Stable native
-factories now construct both command provider forms.
+factories now construct both command provider forms. Native bounded file
+read/tail is complete too, including off-writer parsing, persistent incremental
+tail state, replace/truncate rotation detection, point-of-use secret path
+resolution and redaction, buffer backpressure, slow-probe recovery, and its
+stable registry factory.
 """
 
 __version__ = "0.0.0"

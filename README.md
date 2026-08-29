@@ -152,7 +152,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   or-50-ms batching, all four bounded retention policies including source-
   pausing block, observable drop/parser accounting, retry/rebind/cancellation,
   and generation-safe lane-2 delivery. `command` and `command-stream` now have
-  complete stable-name factories; file read/tail, system, channel, combined,
+  complete stable-name factories. Native file read/tail is now complete as
+  well: bounded whole-file snapshots and incremental follow mode run off the
+  writer, preserve parser state across sweeps, detect replace/truncate
+  rotation, resolve and redact secret-backed paths at point of use, apply
+  bounded buffering/backpressure, and self-heal through retry/slow probes.
+  `file` now has its complete stable-name factory; system, channel, combined,
   and full live binding integration are the next dependency-complete data
   slices.
   Python direct

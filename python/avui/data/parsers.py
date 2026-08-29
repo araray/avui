@@ -422,6 +422,12 @@ class RecordParser(ABC):
     def error(self) -> str:
         return self._error
 
+    @property
+    def can_checkpoint_stream_progress(self) -> bool:
+        """Whether no incomplete logical record is retained by the parser."""
+
+        return not self._pending
+
     def feed(self, text: str) -> None:
         if self._finished:
             raise ParserError(f"cannot feed finished {self.kind} parser")
@@ -585,6 +591,28 @@ class ParserPipeline:
 
     def take_records(self) -> tuple[JsonObject, ...]:
         return self._parser.take_records()
+
+    def checkpoint_stream_progress(self) -> bool:
+        """Re-arm the input bound after a streaming parser made progress.
+
+        Long-lived sources cannot count their lifetime byte total against a
+        per-record/parser-work bound: an ordinary log would otherwise fail
+        permanently after the first ``max_bytes`` of well-formed records.
+        Callers invoke this only after records or counted skips/malformed rows
+        were drained.  Any unterminated tail remains owned by the parser and is
+        still bounded by the next checkpoint window plus one input chunk.
+        Whole-document parsers make no progress until completion and therefore
+        never re-arm this bound early.
+        """
+
+        if self._finished:
+            raise ParserError("cannot checkpoint a finished parser pipeline")
+        if self._parser.run_error:
+            raise ParserError("cannot checkpoint a failed parser pipeline")
+        if not self._parser.can_checkpoint_stream_progress:
+            return False
+        self._bytes = 0
+        return True
 
     def finish(self) -> ParseOutcome:
         if self._finished:
@@ -803,6 +831,10 @@ class _DelimitedParser(RecordParser):
         self._field_start = True
         self._raw_lines.clear()
 
+    @property
+    def can_checkpoint_stream_progress(self) -> bool:
+        return super().can_checkpoint_stream_progress and not self._raw_lines
+
     def _process_line(self, line: str) -> None:
         if self._raw_lines:
             self._current.append("\n")
@@ -958,6 +990,11 @@ class _JsonParser(RecordParser):
         self._path = _string_option(options, "path", "", self.kind)
         self._array = _bool_option(options, "array", False, self.kind)
         self._document: list[str] = []
+
+    @property
+    def can_checkpoint_stream_progress(self) -> bool:
+        # A whole-document parser cannot release any input before finish().
+        return False
 
     def _process_line(self, line: str) -> None:
         self._document.append(line + "\n")
