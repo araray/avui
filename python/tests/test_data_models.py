@@ -7,6 +7,8 @@ import math
 import pytest
 
 from avui.data import (
+    ColumnMeta,
+    EvictionPolicy,
     KeyedListModel,
     MergePolicy,
     ModelError,
@@ -14,6 +16,7 @@ from avui.data import (
     ObjectModel,
     ScalarModel,
     SelectionModel,
+    TableModel,
     json_type_matches,
     json_type_name,
 )
@@ -217,6 +220,140 @@ def test_selection_model_prunes_removed_keys_and_retains_survivors() -> None:
     assert host.remove(1)
     # Explicit teardown detaches the host observer.
     assert list(selection.selected) == [1]
+
+
+def table_model(capacity: int = 10_000) -> TableModel:
+    return TableModel(
+        "containers",
+        "container",
+        (
+            ColumnMeta("container", "string", "auto"),
+            ColumnMeta("cpu_pct", "float", "auto"),
+            ColumnMeta(
+                "mem_bytes", "int", "fixed(12)", sortable=False
+            ),
+        ),
+        capacity,
+    )
+
+
+def test_table_model_column_metadata_and_row_key_are_typed() -> None:
+    model = table_model()
+    assert model.kind.value == "table"
+    assert model.columns[1].name == "cpu_pct"
+    assert model.columns[2].sortable is False
+    assert model.column("missing") is None
+    assert ColumnMeta.from_json(model.columns[2].to_json()) == model.columns[2]
+
+    with pytest.raises(ModelError, match="matching column"):
+        TableModel("bad", "missing", (ColumnMeta("other"),))
+    with pytest.raises(ModelError, match="duplicate column"):
+        TableModel("bad", "id", (ColumnMeta("id"), ColumnMeta("id")))
+    with pytest.raises(ModelError, match="name"):
+        ColumnMeta.from_json({"type": "int"})
+    with pytest.raises(ModelError, match="unknown JSON type"):
+        ColumnMeta("bad", "integer")
+
+
+def test_table_upsert_is_atomic_keyed_and_preserves_record_sequences() -> None:
+    model = table_model()
+    versions: list[int] = []
+    model.subscribe(lambda changed: versions.append(changed.version))
+    initial = model.apply_merge(
+        [
+            {"container": "a", "cpu_pct": 1.0},
+            {"container": "b", "cpu_pct": 2.0},
+            {"container": "c", "cpu_pct": 3.0},
+        ],
+        MergePolicy.UPSERT,
+    )
+    assert initial.ok and initial.applied == 3
+    before = model.find_by_key("a")
+    assert before is not None
+
+    outcome = model.apply_merge(
+        [
+            {"container": "c", "cpu_pct": 3.5},
+            {"container": "a", "cpu_pct": 1.5},
+            {"container": "a", "cpu_pct": 1.7},
+            {"container": "d", "cpu_pct": 4.0},
+            {"mem_bytes": 5},
+        ],
+        MergePolicy.UPSERT,
+    )
+    assert (outcome.applied, outcome.malformed, outcome.key_collisions) == (
+        3,
+        1,
+        1,
+    )
+    after = model.find_by_key("a")
+    assert after is not None and after.seq == before.seq
+    assert after.record == {"container": "a", "cpu_pct": 1.7}
+    assert [row.record["container"] for row in model.rows] == [
+        "a",
+        "b",
+        "c",
+        "d",
+    ]
+    assert versions == [1, 2]
+
+
+def test_table_keys_distinguish_booleans_and_numbers() -> None:
+    model = TableModel("typed", "id", (ColumnMeta("id"),))
+    outcome = model.apply_merge(
+        [
+            {"id": False, "value": "boolean"},
+            {"id": 0, "value": "number"},
+            {"id": 0.0, "value": "replacement"},
+        ],
+        MergePolicy.UPSERT,
+    )
+    assert outcome.key_collisions == 1 and model.row_count == 2
+    boolean = model.find_by_key(False)
+    number = model.find_by_key(0)
+    assert boolean is not None and boolean.record["value"] == "boolean"
+    assert number is not None and number.record["value"] == "replacement"
+
+
+def test_table_replace_append_eviction_and_projections_are_isolated() -> None:
+    model = table_model(3)
+    replaced = model.apply_merge(
+        [{"container": "a"}, {"container": "b"}],
+        MergePolicy.REPLACE,
+    )
+    assert replaced.applied == 2
+    model.apply_merge([{"container": "c"}], MergePolicy.REPLACE)
+    appended = model.apply_merge(
+        [
+            {"container": "d"},
+            {"container": "e"},
+            {"container": "f"},
+        ],
+        MergePolicy.APPEND,
+    )
+    assert appended.applied == 3
+    assert [row.record["container"] for row in model.rows] == ["d", "e", "f"]
+    assert model.buffer.dropped == 1
+
+    projected = model.rows[0]
+    assert isinstance(projected.record, dict)
+    projected.record["container"] = "outside"
+    assert model.row_at(0).record["container"] == "d"
+
+
+def test_table_block_policy_reports_only_accepted_records_as_applied() -> None:
+    model = TableModel(
+        "blocked",
+        "id",
+        (ColumnMeta("id", "int"),),
+        2,
+        EvictionPolicy.BLOCK,
+    )
+    outcome = model.apply_merge(
+        [{"id": 1}, {"id": 2}, {"id": 3}], MergePolicy.APPEND
+    )
+    assert outcome.applied == 2
+    assert model.row_count == 2 and model.buffer.dropped == 0
 
 
 def test_selection_bound_is_enforced_without_dangling_keys() -> None:

@@ -1,6 +1,19 @@
 """Native Python data-plane services."""
 
+from .buffers import (
+    BufferedRecord,
+    DEFAULT_RECORD_CAPACITY,
+    EvictionPolicy,
+    IngestResult,
+    MAX_RECORD_CAPACITY,
+    RecordBuffer,
+    RecordBufferView,
+    is_summary_marker,
+    make_summary_marker,
+)
+
 from .models import (
+    ColumnMeta,
     JsonObject,
     JsonScalar,
     JsonValue,
@@ -18,6 +31,7 @@ from .models import (
     ScalarModel,
     SelectionModel,
     StableKey,
+    TableModel,
     json_type_matches,
     json_type_name,
 )
@@ -34,6 +48,11 @@ from .transforms import (
 )
 
 __all__ = [
+    "BufferedRecord",
+    "ColumnMeta",
+    "DEFAULT_RECORD_CAPACITY",
+    "EvictionPolicy",
+    "IngestResult",
     "JsonObject",
     "JsonScalar",
     "JsonValue",
@@ -42,6 +61,7 @@ __all__ = [
     "MAX_TRANSFORM_NAME",
     "MAX_TRANSFORM_PATH",
     "MAX_TRANSFORM_PATH_SEGMENTS",
+    "MAX_RECORD_CAPACITY",
     "MergeOutcome",
     "MergePolicy",
     "Model",
@@ -51,9 +71,12 @@ __all__ = [
     "ModelRegistry",
     "ObjectModel",
     "RecordModel",
+    "RecordBuffer",
+    "RecordBufferView",
     "ScalarModel",
     "SelectionModel",
     "StableKey",
+    "TableModel",
     "TransformError",
     "TransformFn",
     "TransformRegistry",
@@ -61,4 +84,6 @@ __all__ = [
     "json_display",
     "json_type_matches",
     "json_type_name",
+    "is_summary_marker",
+    "make_summary_marker",
 ]

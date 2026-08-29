@@ -22,9 +22,9 @@ highlights, selection/copy, safe SGR opt-in rendering, semantic commands, and
 lifecycle integration. The native TextArea editor is also complete with
 grapheme-safe multiline editing, visual-row navigation, cursor/selection,
 clipboard, search/highlight, and bounded-buffer integration. Native ListView
-is now unblocked by the native observable scalar/object/keyed-list/selection
+is complete over the native observable scalar/object/keyed-list/selection
 model foundation, stable-key virtualization primitives, and registered item-
-renderer service; the control itself is next.
+renderer service. Native Table and its bounded table-model substrate follow.
 """
 
 __version__ = "0.0.0"

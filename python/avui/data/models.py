@@ -22,6 +22,14 @@ import weakref
 
 from avui.runtime import Application, Lane, Message, PostResult, RuntimeQueue
 
+from .buffers import (
+    BufferedRecord,
+    EvictionPolicy,
+    IngestResult,
+    RecordBuffer,
+    RecordBufferView,
+)
+
 
 JsonScalar: TypeAlias = None | bool | int | float | str
 JsonValue: TypeAlias = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
@@ -785,6 +793,335 @@ class KeyedListModel(RecordModel):
     def value_at(self, path: str) -> JsonValue:
         if path == "rows":
             return [deepcopy(record) for record in self._records]
+        return super().value_at(path)
+
+
+_COLUMN_TYPES = {
+    "any",
+    "string",
+    "int",
+    "float",
+    "number",
+    "bool",
+    "boolean",
+    "object",
+    "array",
+    "null",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnMeta:
+    """Stable table-model column metadata from Table 7.18."""
+
+    name: str
+    type: str = "any"
+    width_policy: str = ""
+    sortable: bool = True
+    filterable: bool = True
+    header: str = ""
+    hidden: bool = False
+
+    def __post_init__(self) -> None:
+        for field in ("name", "type", "width_policy", "header"):
+            if not isinstance(getattr(self, field), str):
+                raise TypeError(f"column metadata {field} must be a string")
+        if not self.name:
+            raise ModelError("column metadata name cannot be empty")
+        if self.type not in _COLUMN_TYPES:
+            raise ModelError(
+                f"column {self.name!r}: unknown JSON type {self.type!r}"
+            )
+        for field in ("sortable", "filterable", "hidden"):
+            if type(getattr(self, field)) is not bool:
+                raise TypeError(f"column metadata {field} must be a boolean")
+
+    def to_json(self) -> JsonObject:
+        output: JsonObject = {
+            "name": self.name,
+            "type": self.type,
+            "width_policy": self.width_policy,
+            "sortable": self.sortable,
+            "filterable": self.filterable,
+        }
+        if self.header:
+            output["header"] = self.header
+        if self.hidden:
+            output["hidden"] = True
+        return output
+
+    @classmethod
+    def from_json(cls, value: object) -> ColumnMeta:
+        candidate = _json_object(value, context="column metadata")
+        name = candidate.get("name")
+        if not isinstance(name, str):
+            raise ModelError("column metadata: 'name' (string) is required")
+
+        def string(field: str, default: str) -> str:
+            selected = candidate.get(field, default)
+            if not isinstance(selected, str):
+                raise ModelError(
+                    f"column metadata: {field!r} must be a string"
+                )
+            return selected
+
+        def boolean(field: str, default: bool) -> bool:
+            selected = candidate.get(field, default)
+            if type(selected) is not bool:
+                raise ModelError(
+                    f"column metadata: {field!r} must be a boolean"
+                )
+            return selected
+
+        return cls(
+            name,
+            string("type", "any"),
+            string("width_policy", ""),
+            boolean("sortable", True),
+            boolean("filterable", True),
+            string("header", ""),
+            boolean("hidden", False),
+        )
+
+
+class TableModel(RecordModel):
+    """Bounded rows plus typed column metadata and a declared row key."""
+
+    MAX_COLUMNS = 256
+
+    def __init__(
+        self,
+        identifier: str,
+        row_key: str,
+        columns: Sequence[ColumnMeta],
+        buffer_capacity: int = 10_000,
+        eviction: EvictionPolicy = EvictionPolicy.DROP_OLDEST,
+    ) -> None:
+        super().__init__(ModelKind.TABLE, identifier)
+        if not isinstance(row_key, str):
+            raise TypeError("table row key must be a string")
+        if not row_key:
+            raise ModelError(
+                f"table {identifier!r}: a declared row key is required"
+            )
+        if not isinstance(columns, Sequence) or isinstance(columns, (str, bytes)):
+            raise TypeError("table columns must be a ColumnMeta sequence")
+        if not columns or len(columns) > self.MAX_COLUMNS:
+            raise ModelError(
+                f"table {identifier!r}: expected 1..{self.MAX_COLUMNS} columns"
+            )
+        copied: list[ColumnMeta] = []
+        names: set[str] = set()
+        for column in columns:
+            if not isinstance(column, ColumnMeta):
+                raise TypeError("table columns must contain ColumnMeta values")
+            if column.name in names:
+                raise ModelError(
+                    f"table {identifier!r}: duplicate column {column.name!r}"
+                )
+            names.add(column.name)
+            copied.append(column)
+        if row_key not in names:
+            raise ModelError(
+                f"table {identifier!r}: row key {row_key!r} has no matching "
+                "column declaration"
+            )
+        self._row_key = row_key
+        self._columns = tuple(copied)
+        self._columns_by_name = {column.name: column for column in copied}
+        self._buffer = RecordBuffer(buffer_capacity, eviction)
+        self._buffer_view = RecordBufferView(self._buffer)
+        self._index: dict[
+            tuple[str, bool | int | float | str], int
+        ] = {}
+        self._malformed = 0
+        self._key_collisions = 0
+
+    @property
+    def declared_key(self) -> str:
+        return self._row_key
+
+    @property
+    def columns(self) -> tuple[ColumnMeta, ...]:
+        return self._columns
+
+    def column(self, name: str) -> ColumnMeta | None:
+        if not isinstance(name, str):
+            raise TypeError("table column name must be a string")
+        return self._columns_by_name.get(name)
+
+    @property
+    def buffer(self) -> RecordBufferView:
+        return self._buffer_view
+
+    @property
+    def row_count(self) -> int:
+        return self._buffer.size
+
+    @property
+    def rows(self) -> tuple[BufferedRecord, ...]:
+        return self._buffer.records
+
+    @property
+    def malformed_count(self) -> int:
+        return self._malformed
+
+    @property
+    def key_collisions(self) -> int:
+        return self._key_collisions
+
+    def _buffered_ref(self, index: int) -> BufferedRecord:
+        return self._buffer._at_ref(index)
+
+    def _record_ref(self, index: int) -> JsonValue:
+        return self._buffered_ref(index).record
+
+    def row_at(self, index: int) -> BufferedRecord:
+        return self._buffer.at(index)
+
+    def _record_key(self, value: object) -> StableKey | None:
+        if not isinstance(value, dict) or self._row_key not in value:
+            return None
+        return _stable_key_or_none(value[self._row_key])
+
+    def _reindex(self) -> None:
+        self._index.clear()
+        for offset in range(self._buffer.size):
+            key = self._record_key(self._buffered_ref(offset).record)
+            if key is not None:
+                self._index.setdefault(_key_token(key), offset)
+
+    def find(self, key: object) -> int | None:
+        stable = _stable_key_or_none(key)
+        if stable is None:
+            return None
+        return self._index.get(_key_token(stable))
+
+    def find_by_key(self, key: object) -> BufferedRecord | None:
+        offset = self.find(key)
+        return None if offset is None else self._buffer.at(offset)
+
+    def contains_key(self, key: object) -> bool:
+        return self.find(key) is not None
+
+    @staticmethod
+    def _normalize_record(value: object) -> JsonValue | None:
+        try:
+            return _json(value, context="table merge record")
+        except ModelError:
+            return None
+
+    def _replace_or_append(self, records: list[JsonValue]) -> int:
+        applied = 0
+        for record in records:
+            result = self._buffer.ingest(record)
+            if result.accepted:
+                applied += 1
+            if result is IngestResult.WOULD_BLOCK:
+                break
+        return applied
+
+    def apply_merge(self, batch: object, policy: MergePolicy) -> MergeOutcome:
+        if not isinstance(policy, MergePolicy):
+            raise TypeError("table merge policy must be a MergePolicy")
+        if not isinstance(batch, list):
+            return MergeOutcome(
+                error=f"table {self.id!r}: merge batch is not an array"
+            )
+
+        if policy in {MergePolicy.REPLACE, MergePolicy.APPEND}:
+            normalized: list[JsonValue] = []
+            malformed = 0
+            for record in batch:
+                candidate = self._normalize_record(record)
+                if candidate is None:
+                    malformed += 1
+                else:
+                    normalized.append(candidate)
+            if policy is MergePolicy.REPLACE:
+                self._buffer.clear()
+            applied = self._replace_or_append(normalized)
+            self._malformed += malformed
+            self._reindex()
+            self._notify_change()
+            return MergeOutcome(applied, malformed)
+
+        collapsed: list[JsonObject] = []
+        offsets: dict[tuple[str, bool | int | float | str], int] = {}
+        malformed = 0
+        collisions = 0
+        for record in batch:
+            try:
+                candidate = _json_object(
+                    record, context=f"table {self.id!r} upsert record"
+                )
+            except ModelError:
+                malformed += 1
+                continue
+            key = self._record_key(candidate)
+            if key is None:
+                malformed += 1
+                continue
+            token = _key_token(key)
+            offset = offsets.get(token)
+            if offset is None:
+                offsets[token] = len(collapsed)
+                collapsed.append(candidate)
+            else:
+                collapsed[offset] = candidate
+                collisions += 1
+
+        applied = 0
+        for record in collapsed:
+            key = self._record_key(record)
+            if key is None:
+                raise RuntimeError("table invariant: collapsed row has no key")
+            existing = None
+            for offset in range(self._buffer.size):
+                candidate_key = self._record_key(
+                    self._buffered_ref(offset).record
+                )
+                if (
+                    candidate_key is not None
+                    and _key_token(candidate_key) == _key_token(key)
+                ):
+                    existing = offset
+                    break
+            if existing is not None:
+                self._buffer.replace_at(existing, record)
+                applied += 1
+                continue
+            if self._buffer.ingest(record).accepted:
+                applied += 1
+
+        self._malformed += malformed
+        self._key_collisions += collisions
+        self._reindex()
+        self._notify_change()
+        return MergeOutcome(applied, malformed, collisions)
+
+    def to_json(self) -> JsonValue:
+        rows: list[JsonValue] = [
+            {
+                "seq": buffered.seq,
+                "record": deepcopy(buffered.record),
+            }
+            for buffered in self._buffer.records
+        ]
+        return {
+            "key": self._row_key,
+            "columns": [column.to_json() for column in self._columns],
+            "rows": rows,
+            "dropped": self._buffer.dropped,
+            "malformed": self._malformed,
+            "key_collisions": self._key_collisions,
+        }
+
+    def value_at(self, path: str) -> JsonValue:
+        if path == "rows":
+            return [
+                deepcopy(buffered.record) for buffered in self._buffer.records
+            ]
         return super().value_at(path)
 
 

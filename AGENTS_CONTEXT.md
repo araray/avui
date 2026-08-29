@@ -217,6 +217,11 @@ O(visible) rendering, semantic interaction, accessibility, inspection, export,
 and lifecycle cleanup. C++ now preserves cursor identity through filtering too,
 and its keyed-list index removes quadratic large-model construction
 (AVUI-WID-017/021/028…031, AVUI-DAT-031; **M4 ACTIVE**).
+M4k-20 adds the native bounded `RecordBuffer`, all four retention policies,
+monotonic sequence identity and accounting, immutable read views, typed
+`ColumnMeta`, and the observable bounded `TableModel` with stable atomic merge
+semantics. Native Table now has its real data substrate rather than a widget-
+local row store (AVUI-DAT-024…026/030/031; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5821,6 +5826,42 @@ M3e-6 implementation decisions:
   inspection, export, and lifecycle foundations. Do not leave a thin ListView
   wrapper in place of Table's specified column/filter/sort contract.
 
+### M4k-20 — AVUI/Python bounded record buffer and TableModel (COMPLETE, 1126 CTest / 541 Python tests green; M4 ACTIVE)
+
+- Added the native Table 7.15 `RecordBuffer` with a 10,000-record default and
+  explicit 1..1,000,000 bound, per-buffer monotonic sequence identities,
+  cumulative ingested/dropped/summarized accounting, stable in-place
+  replacement, binary sequence lookup, bounded consumption, and defensive
+  exact-finite-JSON isolation.
+- All four declared eviction policies are concrete: drop-oldest preserves the
+  newest bounded tail, drop-newest visibly refuses and counts new records,
+  block returns backpressure without loss, and summarize collapses evicted runs
+  into one count-bearing marker whose original sequence remains stable. Model
+  consumers receive a live read-only `RecordBufferView`; they cannot bypass
+  model notifications by mutating retention directly.
+- Added immutable typed `ColumnMeta` with stable names, closed JSON types,
+  width/sort/filter/header/hidden metadata, exact JSON round-tripping, unique
+  declarations, and the required match between a table's row key and column
+  catalog.
+- Added observable `TableModel` as the real Table 7.18 record model. Rows live
+  in the bounded buffer, expose isolated buffered-record projections, and use
+  exact typed-scalar row-key identity. Atomic replace/append/upsert merges keep
+  cumulative malformed/collision counts; upsert collapses duplicate arrivals,
+  replaces in place without changing sequence identity, and appends new keys
+  under the configured retention policy.
+- Ten focused tests cover bounds/type rejection, every eviction outcome,
+  summary-marker identity, defensive projections, column validation, exact
+  boolean-versus-number keys, stable-sequence upsert, atomic notifications,
+  replacement/append eviction, and block-policy applied counts. All 541 Python
+  tests, repository Ruff, strict mypy over 103 package files, schema drift,
+  terminal-boundary/placeholder scans, and diff checks are green; C++ remains
+  unchanged at 1126 passing registrations.
+- Next: implement native Python `Table` over this substrate, including the
+  complete sampled/sticky width algorithm, asynchronous stable multi-sort,
+  bounded global/per-column filtering, two-dimensional keyed interaction,
+  pinned horizontal layout, localized cell failure, accessibility, export,
+  and deterministic teardown.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5921,8 +5962,9 @@ M3e-6 implementation decisions:
   observable scalar/object/keyed-list/selection foundation, stable-key
   virtualization and selection, and the shared item-renderer service; M4k-19
   adds the complete keyed, virtualized ListView with bounded filtering/sorting,
-  interaction, accessibility, export, and eleventh registration. The next
-  Python slice is Table over the same verified substrate; direct VT/Windows
+  interaction, accessibility, export, and eleventh registration; M4k-20 adds
+  bounded record retention/accounting and the typed observable TableModel. The
+  next Python slice is Table over this complete substrate; direct VT/Windows
   remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -5996,7 +6038,8 @@ M3e-6 implementation decisions:
   virtualization/selection primitives, and item-renderer service are complete.
   Native ListView is complete with bounded filter/sort, keyed interaction,
   O(visible) paint, accessibility, export, and lifecycle cleanup. Continue with
-  Table. Keep direct VT/Windows staged behind
+  Table atop the now-complete bounded record buffer and TableModel. Keep direct
+  VT/Windows staged behind
   AVUI-BCK-014 and do
   not invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
