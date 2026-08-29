@@ -39,6 +39,15 @@ from .predicate import (
     compile_widget_targeting,
     describe,
 )
+from .selection import (
+    SelectionAddressResolver,
+    SelectionError,
+    SelectionManager,
+    SelectionMember,
+    SelectionMode,
+    SelectionSet,
+    SelectionStats,
+)
 
 __all__ = [
     "MAX_OR_ALTERNATIVES",
@@ -63,6 +72,13 @@ __all__ = [
     "Provenance",
     "QueryPlan",
     "QueryResult",
+    "SelectionAddressResolver",
+    "SelectionError",
+    "SelectionManager",
+    "SelectionMember",
+    "SelectionMode",
+    "SelectionSet",
+    "SelectionStats",
     "Tag",
     "TagAssignment",
     "TagError",

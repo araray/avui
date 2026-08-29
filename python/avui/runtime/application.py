@@ -131,6 +131,8 @@ class Application:
         self._next_step_hook_id = 0
         self._runtime_session_bound = False
         self._runtime_owner_lock = Lock()
+        self._selection_manager_bound = False
+        self._selection_owner_lock = Lock()
         self._first_frame_committed = False
         self._executed_steps: list[str] = []
         self._shutdown_reason = ""
@@ -261,6 +263,17 @@ class Application:
     def _release_runtime_session(self) -> None:
         with self._runtime_owner_lock:
             self._runtime_session_bound = False
+
+    def _claim_selection_manager(self) -> bool:
+        with self._selection_owner_lock:
+            if self._selection_manager_bound:
+                return False
+            self._selection_manager_bound = True
+            return True
+
+    def _release_selection_manager(self) -> None:
+        with self._selection_owner_lock:
+            self._selection_manager_bound = False
 
     def confirm_first_frame_committed(self) -> None:
         if self._state is not AppState.STARTING:

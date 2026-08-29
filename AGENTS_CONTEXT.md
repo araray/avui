@@ -405,6 +405,11 @@ Schema 3.1 one-pass UTF-8 codec, canonical comparison form, typed failures,
 and every Table 3.10 chain. The shared C++ decoder now also rejects encoded
 spellings of decoded reserved IDs without inferring double encoding
 (AVUI-CTL-003/004/007; **M4/M5 ACTIVE**).
+M4k-52 ports Application-scoped named live/frozen selections to Python with
+single-registry ownership, stable/canonical member identity, exact lazy
+generation/revision semantics, frozen dangling accounting, deterministic
+ranks/reasons, and exact `avui.selection/v1` inspection (AVUI-TAG-016…018;
+**M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7228,9 +7233,51 @@ M3e-6 implementation decisions:
 - Final gates are green: warning-clean incremental native build; all 1127 CTest
   registrations and 1024 Python tests; owned Python/script Ruff; strict mypy
   over 136 package files; generated-schema drift, unfinished-code, and diff
-  checks. Next: port the Application-scoped named live/frozen selection-set
-  registry and exact `avui.selection/v1` output onto this codec and the existing
-  native tag index (AVUI-TAG-016…018).
+  checks. Next: completed as M4k-52 below.
+
+### M4k-52 — AVUI/Python named live/frozen selection sets (COMPLETE, 1127 CTest / 1034 Python tests green; M4/M5 ACTIVE)
+
+- Added native `tags.SelectionManager` and immutable-identity
+  `tags.SelectionSet` objects over the existing Application, tag index,
+  predicate, clock, and address foundations. One manager may claim an
+  Application at a time; explicit close/context ownership and a finalizer
+  release the claim safely. Full creation keeps Schema 9.1's distinct ID/name,
+  convenience `live`/`freeze` use the authored name as ID, and duplicate ID or
+  name errors identify both claimants (AVUI-TAG-016, AVUI-DOM-006).
+- Creation compiles exclusively through the bounded widget-targeting selector
+  surface, records normalized query/provenance plus Application sequence and
+  monotonic timestamp, and publishes a canonical
+  `avui://app/{app}/selection/{set}` address. Every resolved member address is
+  parsed and canonicalized through M4k-51, then required to identify the exact
+  stable widget ID in the same Application; bad, cross-Application, or wrong-
+  class resolver output cannot partially insert a set (AVUI-TAG-016,
+  AVUI-CTL-003/004/007).
+- Frozen sets retain captured immutable member records and their original
+  index generation/revision zero forever; later unmounts partition exact
+  matched/dangling stats without erasing the stable IDs, addresses, reasons, or
+  ranks. Live index-only sets resolve lazily at most once per index generation,
+  while pseudo-state selectors re-evaluate on every observation. Identity-set
+  changes bump revision once; irrelevant generation changes, provenance-only
+  changes, repeat observation, and same-ID document reordering do not
+  (AVUI-TAG-017, AVUI-DOM-007/008).
+- Members are immutable and remain in global preorder with bounded uint32
+  ranks and deterministic deduplicated positive-atom reasons; purely negative
+  matches retain the normalized expression reason. The latest immutable query
+  plan stays inspectable. `to_json()` emits exactly the twelve-field
+  `avui.selection/v1` document, including bounded creation/revision/generation,
+  all member records, reasons, and current stats, so future devtools/control
+  consumers do not need an alternate representation (AVUI-TAG-015/018).
+- Ten conformance groups cover exact schema/stamps/addressing, frozen dangling
+  behavior, live membership/revision accounting, rank-only reorder, reasons
+  and pseudo-state refresh, duplicate claimants/lookups/removal, sole-registry
+  ownership, invalid query/identity/resolver isolation, one-pass encoded IDs,
+  and a real WidgetTree mount/unmount path. All pass under 25 hash seeds; 35
+  nearby tag/Application tests pass. Final gates are green: warning-clean
+  build; all 1127 CTest registrations and 1034 Python tests; owned Ruff; strict
+  mypy over 137 package files; generated-schema drift, unfinished-code,
+  terminal-boundary, and diff checks. Next: port the uniform query/selection
+  group-operation result engine and total visibility/enablement rows
+  (AVUI-TAG-019).
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7393,7 +7440,8 @@ M3e-6 implementation decisions:
   live integration, and a two-frame headless transition. The published staged
   Python container runtime set is now complete. M4k-51 adds the exact native
   Schema 3.1 control-object address codec and closes a decoded-reserved-ID edge
-  in the shared C++ codec.
+  in the shared C++ codec; M4k-52 ports named live/frozen selections and exact
+  `avui.selection/v1` inspection onto that codec and the native tag index.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7413,7 +7461,9 @@ M3e-6 implementation decisions:
   with provider lifecycle/overlap and transitive reverse-binding integration
   (AVUI-TAG-019); M5a-8 completes shared selector-consumer parity and the
   implementable legacy-mapping audit (AVUI-TAG-024/025), while AVUI-TAG-026
-  remains gated on files 10/13. M5b-1 completes Checkbox/RadioGroup/Toggle and
+  remains gated on files 10/13. M4k-52 now gives Python full M5a-1 parity;
+  Python group-operation parity remains next. M5b-1 completes
+  Checkbox/RadioGroup/Toggle and
   their declarative catalog/profile integration (AVUI-WID-023); M5b-2
   completes TreeView, its indexed model substrate, and declarative runtime
   integration (AVUI-WID-022/028…031); M5b-3 completes Select/Menu/
@@ -7520,9 +7570,10 @@ M3e-6 implementation decisions:
   SplitPane completes the published staged container set with live bounded
   weights/minima, persistent resize ratios, themed pointer-captured dividers,
   and staged live/headless integration. The exact Python Schema 3.1 address
-  codec now also closes the reusable control-object identity foundation. Audit
-  the remaining locally specified Python gaps dependency-first; do not infer
-  surfaces owned by missing files.
+  codec now also closes the reusable control-object identity foundation, and
+  native named live/frozen selections provide exact address/revision/dangling/
+  reason inspection over it. Audit the remaining locally specified Python gaps
+  dependency-first; do not infer surfaces owned by missing files.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

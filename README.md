@@ -206,7 +206,9 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   several persistence/control surfaces are gated on the undrafted spec files
   10–16.)*
 - **M5 — Staged-1.0**: C++ selection sets and group operations are complete;
-  native Python parity is active over the shared address/tag foundation;
+  native Python now has the Application-scoped named live/frozen selection
+  core and exact `avui.selection/v1` output over the shared address/tag
+  foundation, with group-operation parity next;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,
   and draggable, minimum-constrained SplitPane. The underspecified config-

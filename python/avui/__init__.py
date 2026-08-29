@@ -51,6 +51,10 @@ headless path.
 The native core also exposes the complete Schema 3.1 ``avui://`` address
 codec: exact one-pass UTF-8 segment encoding/decoding, canonical comparison,
 typed failures, and every Table 3.10 legal object chain.
+Application-scoped named live/frozen selection sets now build on that codec
+and the tag index with exact ``avui.selection/v1`` inspection, stable widget
+IDs, document ranks/reasons, frozen dangling accounting, and generation-aware
+live revisions.
 Choice popups,
 Dialog, and notifications reuse the real overlay, focus, event, scheduler, and
 command infrastructure; Dialog also provides the concrete bounded FIFO service
