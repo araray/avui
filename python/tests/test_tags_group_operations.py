@@ -16,6 +16,23 @@ from avui.commands import (
     HandlerTier,
 )
 from avui.core import Availability, Enablement, Visibility
+from avui.data import (
+    BindingContext,
+    BindingDeclaration,
+    BindingEngine,
+    CallableProvider,
+    ModelRegistry,
+    ObjectModel,
+    PollResult,
+    ProviderConfig,
+    ProviderManager,
+    ProviderRefreshResult,
+    StaticProvider,
+    TimerProvider,
+    TransformRegistry,
+    WidgetBindingRegistry,
+    make_property_adapter,
+)
 from avui.focus import FocusManager, ScopeConfig
 from avui.render import Color
 from avui.runtime import Application, Event, EventEmitter, RuntimeQueue, VirtualClock
@@ -828,6 +845,225 @@ def test_command_invocation_preflights_the_whole_request() -> None:
     without_commands = Harness()
     with pytest.raises(GroupOperationError, match="tag.group.command_registry"):
         without_commands.groups.invoke_command("prod", "group.run", {"value": 1})
+
+
+def test_provider_refresh_uses_bindings_lifecycle_and_failure_isolation() -> None:
+    clock = VirtualClock()
+    application = Application("fleet", clock)
+    providers = ProviderManager(application)
+    models = ModelRegistry(application)
+    models.add(ObjectModel("shared-source", {"value": 0}))
+    binding_widgets = WidgetBindingRegistry()
+    bindings = BindingEngine(
+        application,
+        BindingContext(providers, models, binding_widgets),
+        TransformRegistry.with_builtins(),
+    )
+    good_polls = 0
+    failed_polls = 0
+
+    def good_poll() -> PollResult:
+        nonlocal good_polls
+        good_polls += 1
+        return PollResult.good(good_polls)
+
+    def failed_poll() -> PollResult:
+        nonlocal failed_polls
+        failed_polls += 1
+        return PollResult.failure("refresh fault")
+
+    good_provider = CallableProvider(
+        ProviderConfig(
+            "good",
+            run_on_start=False,
+            initial_delay_ms=60_000,
+            jitter=0.0,
+        ),
+        good_poll,
+    )
+    failed_provider = CallableProvider(
+        ProviderConfig(
+            "fault",
+            run_on_start=False,
+            initial_delay_ms=60_000,
+            jitter=0.0,
+        ),
+        failed_poll,
+    )
+    providers.add(good_provider)
+    providers.add(failed_provider)
+    providers.add(TimerProvider(ProviderConfig("push", interval_ms=1_000)))
+
+    index = TagIndex()
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            application.queue,
+            tag_index=index,
+            binding_engine=bindings,
+            provider_manager=providers,
+            address_prefix="avui://app/fleet/view/main/widget/",
+        )
+    )
+    root = make_widget("root")
+    for identifier in ("first", "shared", "failed", "push", "unbound"):
+        target = NumericPropertyWidget(identifier, 100)
+        root.add_child(target)
+        binding_widgets.register_widget(identifier, target)
+        binding_widgets.expose(
+            identifier,
+            "setting",
+            make_property_adapter(target.setting),
+        )
+    tree.mount_root(root)
+
+    def bind(identifier: str, provider_id: str, widget_id: str) -> None:
+        bindings.add(
+            BindingDeclaration(
+                identifier,
+                f"provider:{provider_id}",
+                f"widget:{widget_id}.setting",
+            )
+        )
+
+    bind("good-first", "good", "first")
+    bindings.add(
+        BindingDeclaration(
+            "good-shared-model",
+            "provider:good",
+            "model:shared-source.value",
+            type="int",
+        )
+    )
+    bindings.add(
+        BindingDeclaration(
+            "model-shared",
+            "model:shared-source.value",
+            "widget:shared.setting",
+        )
+    )
+    bind("fault-failed", "fault", "failed")
+    bind("push-push", "push", "push")
+    groups = GroupOperations(tree)
+
+    result = groups.refresh_providers("batch")
+
+    assert (result.requested, result.applied, result.skipped, result.failed) == (
+        5,
+        2,
+        1,
+        2,
+    )
+    assert result.fully_accounted
+    assert result.records[0].status is GroupTargetStatus.APPLIED
+    assert result.records[1].status is GroupTargetStatus.APPLIED
+    assert result.records[2].code == "tag.group.provider_refresh_failed"
+    assert result.records[3].code == "tag.group.provider_refresh_failed"
+    assert result.records[4].code == "tag.group.provider_missing"
+    assert good_polls == 1
+    assert failed_polls == 1
+
+    providers.stop("good")
+    providers.stop("fault")
+    with SelectionManager(application, index, widget_address) as selections:
+        selection_result = groups.refresh_providers(
+            selections.freeze("refresh", "batch")
+        )
+    assert (selection_result.requested, selection_result.applied) == (5, 2)
+    assert (selection_result.skipped, selection_result.failed) == (1, 2)
+    assert selection_result.fully_accounted
+    assert good_polls == 2
+    assert failed_polls == 2
+    assert good_provider.counters.restarts == 1
+    assert failed_provider.counters.restarts == 1
+    bindings.close()
+
+
+def test_provider_refresh_requires_runtime_services() -> None:
+    harness = Harness()
+
+    with pytest.raises(GroupOperationError, match="tag.group.provider_services"):
+        harness.groups.refresh_providers("prod")
+
+
+def test_provider_refresh_aggregates_statuses_and_contains_exceptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application = Application("fleet", VirtualClock())
+    providers = ProviderManager(application)
+    provider_ids = ("accept", "boom", "fail", "skip")
+    for provider_id in provider_ids:
+        providers.add(StaticProvider(ProviderConfig(provider_id), provider_id))
+    binding_widgets = WidgetBindingRegistry()
+    bindings = BindingEngine(
+        application,
+        BindingContext(providers, ModelRegistry(application), binding_widgets),
+    )
+    index = TagIndex()
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            application.queue,
+            tag_index=index,
+            binding_engine=bindings,
+            provider_manager=providers,
+        )
+    )
+    root = make_widget("root")
+    for identifier in ("mixed", "skipped", "failed", "exception"):
+        target = NumericPropertyWidget(identifier, 100)
+        root.add_child(target)
+        binding_widgets.register_widget(identifier, target)
+        binding_widgets.expose(
+            identifier,
+            "setting",
+            make_property_adapter(target.setting),
+        )
+    tree.mount_root(root)
+
+    def bind(identifier: str, provider_id: str, widget_id: str) -> None:
+        bindings.add(
+            BindingDeclaration(
+                identifier,
+                f"provider:{provider_id}",
+                f"widget:{widget_id}.setting",
+            )
+        )
+
+    bind("mixed-accept", "accept", "mixed")
+    bind("mixed-skip", "skip", "mixed")
+    bind("only-skip", "skip", "skipped")
+    bind("failed-accept", "accept", "failed")
+    bind("failed-fail", "fail", "failed")
+    bind("exception-boom", "boom", "exception")
+    calls: list[str] = []
+
+    def request_refresh(provider_id: str) -> ProviderRefreshResult:
+        calls.append(provider_id)
+        if provider_id == "accept":
+            return ProviderRefreshResult.accepted("accepted")
+        if provider_id == "skip":
+            return ProviderRefreshResult.skipped("already running")
+        if provider_id == "fail":
+            return ProviderRefreshResult.failed("failed")
+        raise RuntimeError("refresh exception")
+
+    monkeypatch.setattr(providers, "request_refresh", request_refresh)
+
+    result = GroupOperations(tree).refresh_providers("batch")
+
+    assert (result.requested, result.applied, result.skipped, result.failed) == (
+        4,
+        1,
+        1,
+        2,
+    )
+    assert result.fully_accounted
+    assert result.records[0].status is GroupTargetStatus.APPLIED
+    assert result.records[1].code == "tag.group.provider_refresh_skipped"
+    assert result.records[2].code == "tag.group.provider_refresh_failed"
+    assert result.records[3].code == "tag.group.provider_refresh_failed"
+    assert "boom: refresh exception" in result.records[3].message
+    assert calls == ["accept", "skip", "fail", "boom"]
+    bindings.close()
 
 
 @pytest.mark.parametrize(

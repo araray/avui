@@ -434,6 +434,11 @@ JSON/command preflight, stable target/view/scope/member context, nonexecuting
 enablement-aware skips, async acceptance, exception containment, and exact
 per-target outcome mapping (local-authority portion of AVUI-TAG-022; **M4/M5
 ACTIVE**).
+M4k-58 ports local group provider refresh to Python with direction/path-aware
+transitive reverse-binding lookup, lifecycle/overlap-preserving manager calls,
+once-per-request provider deduplication, deterministic multi-provider status
+aggregation, and exception isolation (Table 9.8 refresh-providers row /
+AVUI-TAG-019; **M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7471,8 +7476,43 @@ M3e-6 implementation decisions:
   widget tests pass. Final gates are green: warning-clean native build; all
   1127 CTest registrations and 1054 Python tests; owned Ruff; strict mypy over
   138 package files; generated-schema drift, unfinished-code, terminal-
-  boundary, and diff checks. Next: port the local group provider-refresh row
-  with lifecycle/overlap and reverse-binding integration (AVUI-TAG-019).
+  boundary, and diff checks. Next: completed as M4k-58 below.
+
+### M4k-58 — AVUI/Python local group provider refresh (COMPLETE locally, external provider-execution capability gated; 1127 CTest / 1057 Python tests green; M4/M5 ACTIVE)
+
+- Added `GroupOperations.refresh_providers` for ephemeral query and named-
+  selection targets over the same stable snapshot/accounting engine. The
+  WidgetTree must provide both its application-owned `BindingEngine` and
+  `ProviderManager`; missing services fail request-wide before any target
+  refresh starts (Table 9.8 refresh-providers row / AVUI-TAG-019).
+- Each live widget resolves upstream provider IDs through the binding graph's
+  existing direction- and path-aware transitive reverse traversal. Disabled
+  bindings are ignored, provider IDs are stable/sorted, and widgets with no
+  upstream provider skip as `tag.group.provider_missing`. Provider refresh is
+  delegated to `ProviderManager.request_refresh`, preserving CREATED/STOPPED
+  startup/restart, failure/retry scheduling, command-provider overlap policy,
+  application-scope shutdown, and push/nonrefreshable rejection semantics.
+- A request-local provider-result cache guarantees that one provider feeding
+  multiple selected widgets is refreshed only once while every widget still
+  receives its own complete record. Multi-provider results concatenate stable
+  `id: message` diagnostics; any failed provider makes the target
+  `tag.group.provider_refresh_failed`, otherwise any accepted provider makes it
+  applied, and an all-skipped set becomes `tag.group.provider_refresh_skipped`.
+  Provider exceptions are contained and cached as failed results so later
+  targets continue deterministically.
+- Three conformance tests cover query and frozen-selection forms; real pull
+  startup/restart and failed polling; unsupported push providers; a transitive
+  provider→model→widget path; shared-provider deduplication per request;
+  missing bindings/services; accepted-plus-skipped, all-skipped, mixed-failure,
+  and thrown-refresh aggregation; stable ordering/messages; and exact target
+  counts/codes. All 23 group-operation cases pass under 25 hash seeds; 94
+  nearby tag/selection/provider/binding/status-surface tests pass. Final gates
+  are green: warning-clean native build; all 1127 CTest registrations and 1057
+  Python tests; owned Ruff; strict mypy over 138 package files; generated-
+  schema drift, unfinished-code, terminal-boundary, and diff checks. This API
+  is local application authority; external provider-execution capabilities
+  remain owned by missing spec file 10. Next: audit Python's remaining shared
+  selector-consumer and legacy-mapping parity (AVUI-TAG-024/025).
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7643,7 +7683,9 @@ M3e-6 implementation decisions:
   central-eligibility focus-first behavior and no-match diagnostics; M4k-56
   adds provenance-safe style-class application/removal and live restyling;
   M4k-57 adds local semantic-command invocation with exact preflight, member
-  context, enablement, async acceptance, and isolated status accounting.
+  context, enablement, async acceptance, and isolated status accounting;
+  M4k-58 adds transitive local provider refresh with lifecycle-aware manager
+  delegation, per-request deduplication, and deterministic result aggregation.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7666,7 +7708,8 @@ M3e-6 implementation decisions:
   remains gated on files 10/13. M4k-52 gives Python full M5a-1 parity and
   M4k-53 gives it M5a-2 parity; M4k-54 gives it M5a-3 parity; M4k-55 gives it
   M5a-4 parity; M4k-56 gives it M5a-5 parity; M4k-57 gives it local M5a-6
-  parity. Python local group provider refresh is next.
+  parity; M4k-58 gives it local M5a-7 parity. Python shared selector-consumer
+  and legacy-mapping parity is next for audit.
   M5b-1 completes
   Checkbox/RadioGroup/Toggle and
   their declarative catalog/profile integration (AVUI-WID-023); M5b-2
@@ -7783,8 +7826,9 @@ M3e-6 implementation decisions:
   target's own declaration and document-ordered focus-first-eligible through
   the central FocusManager, plus provenance-safe style-class mutation through
   the live index/style path and local semantic-command invocation with exact
-  preflight/member context/outcome isolation. Audit the remaining locally
-  specified Python gaps
+  preflight/member context/outcome isolation, plus transitive lifecycle-aware
+  provider refresh with per-request deduplication and exact result aggregation.
+  Audit the remaining locally specified Python gaps
   dependency-first; do not infer surfaces owned by missing files.
   Keep direct
   VT/Windows staged behind

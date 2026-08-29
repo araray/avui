@@ -3,8 +3,8 @@
 Each invocation snapshots stable widget IDs and addresses in document order,
 then validates, mutates, and accounts for every target independently. The
 state, heterogeneous property-assignment, focus-first, style-class, and local
-command rows of Table 9.8 share the same resolution and result engine
-(AVUI-TAG-019…023).
+command/provider-refresh rows of Table 9.8 share the same resolution and
+result engine (AVUI-TAG-019…023).
 """
 
 from __future__ import annotations
@@ -529,6 +529,72 @@ class GroupOperations:
             )
 
         return self._apply_checked(targets, invoke)
+
+    def refresh_providers(self, target: GroupTarget) -> GroupResult:
+        targets = self._resolve(target)
+        bindings = self._tree.binding_engine
+        providers = self._tree.provider_manager
+        if bindings is None or providers is None:
+            raise GroupOperationError(
+                "tag.group.provider_services: WidgetTree has no binding/provider "
+                "services"
+            )
+
+        from avui.data import ProviderRefreshResult, ProviderRefreshStatus
+
+        refreshed: dict[str, ProviderRefreshResult] = {}
+
+        def refresh(widget: Widget, _member: _Target) -> _TargetOutcome:
+            provider_ids = bindings.provider_ids_bound_to_widget(widget.identifier)
+            if not provider_ids:
+                return _TargetOutcome(
+                    GroupTargetStatus.SKIPPED,
+                    "tag.group.provider_missing",
+                    "target has no bound provider",
+                )
+
+            accepted = False
+            failed = False
+            messages: list[str] = []
+            for provider_id in provider_ids:
+                result = refreshed.get(provider_id)
+                if result is None:
+                    try:
+                        result = providers.request_refresh(provider_id)
+                    except Exception as error:
+                        result = ProviderRefreshResult.failed(str(error))
+                    except BaseException:
+                        result = ProviderRefreshResult.failed(
+                            "unknown provider refresh exception"
+                        )
+                    refreshed[provider_id] = result
+
+                messages.append(f"{provider_id}: {result.message}")
+                if result.status is ProviderRefreshStatus.ACCEPTED:
+                    accepted = True
+                elif result.status is ProviderRefreshStatus.FAILED:
+                    failed = True
+
+            message = "; ".join(messages)
+            if failed:
+                return _TargetOutcome(
+                    GroupTargetStatus.FAILED,
+                    "tag.group.provider_refresh_failed",
+                    message,
+                )
+            if accepted:
+                return _TargetOutcome(
+                    GroupTargetStatus.APPLIED,
+                    "tag.group.applied",
+                    message,
+                )
+            return _TargetOutcome(
+                GroupTargetStatus.SKIPPED,
+                "tag.group.provider_refresh_skipped",
+                message,
+            )
+
+        return self._apply_checked(targets, refresh)
 
 
 __all__ = [
