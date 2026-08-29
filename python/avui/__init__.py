@@ -45,6 +45,9 @@ read/tail is complete too, including off-writer parsing, persistent incremental
 tail state, replace/truncate rotation detection, point-of-use secret path
 resolution and redaction, buffer backpressure, slow-probe recovery, and its
 stable registry factory.
+The closed Linux system-provider surface is native as well, with bounded,
+typed load-average snapshots and total-parser-backed memory records flowing
+through the ordinary pull-provider lifecycle and stable registry factory.
 """
 
 __version__ = "0.0.0"

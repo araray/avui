@@ -500,6 +500,7 @@ def test_registry_is_deterministic_atomic_and_constructs_only_real_types() -> No
         "command-stream",
         "file",
         "static",
+        "system",
         "test",
         "timer",
     )

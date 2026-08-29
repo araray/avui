@@ -32,6 +32,7 @@ from .providers import (
     TestStepKind,
     TimerProvider,
 )
+from .system import SystemMetric, SystemProvider, SystemSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +204,7 @@ NATIVE_PROVIDER_NAMES = (
     "command-stream",
     "file",
     "static",
+    "system",
     "test",
     "timer",
 )
@@ -519,6 +521,19 @@ def _file_factory(
     )
 
 
+def _system_factory(
+    config: ProviderConfig,
+    type_config: dict[str, Any],
+    _services: ProviderFactoryServices,
+) -> Provider:
+    metric_value = type_config.get("metric", SystemMetric.LOADAVG.value)
+    try:
+        metric = SystemMetric(metric_value)
+    except (TypeError, ValueError) as error:
+        raise _error("system", "with metric outside loadavg|meminfo") from error
+    return SystemProvider(config, SystemSpec(metric))
+
+
 def native_provider_registrations() -> tuple[ProviderRegistration, ...]:
     return (
         ProviderRegistration(
@@ -544,6 +559,7 @@ def native_provider_registrations() -> tuple[ProviderRegistration, ...]:
             mode_per_instance=True,
         ),
         ProviderRegistration("static", ProviderMode.PULL, "replace", _static_factory),
+        ProviderRegistration("system", ProviderMode.PULL, "replace", _system_factory),
         ProviderRegistration(
             "test",
             ProviderMode.PUSH,

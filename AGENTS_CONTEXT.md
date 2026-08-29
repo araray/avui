@@ -280,6 +280,12 @@ record-buffer windows with exact backpressure, resolves/redacts secret-backed
 paths per operation, and self-heals through retry/slow probes. `file` is now a
 complete stable registry type (file portion of AVUI-DAT-010/013/017/021…023/
 025/040; **M4 ACTIVE**).
+M4k-30 adds native parity for the currently closed Linux `system` surface:
+bounded `loadavg` and total-parser-backed `meminfo` snapshots, typed malformed
+input containment, retry/self-healing through the ordinary pull lifecycle, and
+a stable registry factory. The broader cross-platform counter record shape is
+still not pinned by the draft (system portion of AVUI-DAT-010/017/021…023;
+**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6314,6 +6320,33 @@ M3e-6 implementation decisions:
   and `git diff --check` scans. Next: implement system, channel, combined, and
   full live binding integration.
 
+### M4k-30 — AVUI/Python closed Linux system-provider parity (COMPLETE, 1127 CTest / 738 Python tests green; M4 ACTIVE)
+
+- Added typed `SystemMetric`/`SystemSpec`, `collect_system_metric`, and the real
+  pull/replace `SystemProvider`. The stable `system` registry factory accepts
+  exactly the native parity spellings `loadavg` (default) and `meminfo`; unknown
+  values fail at construction rather than selecting an accidental path.
+- Both fixed procfs sources reuse bounded whole-file reads and the hostile-byte
+  parser pipeline. Load average is projected to finite non-negative numeric
+  fields plus validated runnable/thread/PID counters. Meminfo flows through the
+  total `proc` parser, preserving typed records, malformed counts, degraded
+  state, and bounded byte/record metadata. Reader exceptions and invalid seam
+  results become value-free typed failures.
+- The provider uses the ordinary manager-owned pull scheduling, jitter, retry,
+  slow-probe, freshness, envelope, and lane-2 delivery path; a deterministic
+  failure/recovery test proves self-healing. Two live Linux smoke cases verify
+  the production procfs path. Eight focused cases passed 25 consecutive
+  randomized-hash runs.
+- Final gates are green: warning-clean build; all 1127 CTest registrations and
+  738 Python tests; repository Ruff; strict mypy over 120 package files;
+  generated-schema drift, focused formatting, unfinished-code, and diff checks.
+- Scope remains honest: the specification names CPU, memory, process,
+  filesystem, and network counter categories but publishes no cross-platform
+  metric names or record schema. This milestone implements the only existing
+  closed native contract (`loadavg`/`meminfo`) without inventing a competing
+  public format. Revisit the broader surface when the draft pins it. Next:
+  implement native channel, then combined and full live binding integration.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6430,8 +6463,9 @@ M3e-6 implementation decisions:
   rebinding, lifecycle-isolation, and manager delivery; M4k-28 adds the real
   bounded push/append CommandStreamProvider, exact 512-record/50-ms batching,
   source-pausing buffer backpressure, stream retry/rebind/generation ownership,
-  and stable command/command-stream factories. File read/tail, system, channel,
-  combined, and full live binding integration are next; direct VT/Windows
+  and stable command/command-stream factories. M4k-29 completes native bounded
+  file read/tail, and M4k-30 adds the closed Linux system-provider surface.
+  Channel, combined, and full live binding integration are next; direct VT/Windows
   remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -6515,8 +6549,9 @@ M3e-6 implementation decisions:
   execution, bounded worker ownership, stderr policy, typed failure records,
   sandbox hooks, and deterministic streaming redaction are complete too, as is
   the bounded point-of-use secret and resolved command/parameter/parser layer.
-  Command pull/stream lifecycle and rebinding plus native file read/tail are
-  complete. Continue with system, channel, combined, and binding integration.
+  Command pull/stream lifecycle and rebinding, native file read/tail, and the
+  closed Linux system surface are complete. Continue with channel, combined,
+  and binding integration.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

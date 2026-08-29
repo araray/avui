@@ -157,9 +157,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   writer, preserve parser state across sweeps, detect replace/truncate
   rotation, resolve and redact secret-backed paths at point of use, apply
   bounded buffering/backpressure, and self-heal through retry/slow probes.
-  `file` now has its complete stable-name factory; system, channel, combined,
-  and full live binding integration are the next dependency-complete data
-  slices.
+  `file` now has its complete stable-name factory. The closed native Linux
+  system surface is present too: bounded `loadavg` and parser-backed `meminfo`
+  snapshots use the ordinary retry/freshness lifecycle and a stable `system`
+  factory. Channel, combined, and full live binding integration are the next
+  dependency-complete data slices; the broader cross-platform system-counter
+  shape remains unpinned by the draft specification.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files
