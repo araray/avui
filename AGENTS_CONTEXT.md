@@ -315,6 +315,13 @@ live property-binding adapters, persistence metadata, lifecycle cleanup, and
 real headless-pipeline rendering. Their staged factory set remains separate
 from the unchanged twelve-type baseline registry (AVUI-WID-023; **M4/M5
 ACTIVE**).
+M4k-41a adds the dependency-complete native Python `TreeModel`: exact stable
+scalar keys, bounded indexed storage, atomic child batches, insertion-stable
+roots/siblings, cycle-safe subtree moves, subtree removal, isolated
+inspection JSON, and one-notification mutation semantics now match the C++
+TreeView substrate. Invalid Python mutations raise `ModelError` while
+state-absent lookup/removal remains total (AVUI-WID-022/028…031; **M4/M5
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6726,6 +6733,31 @@ M3e-6 implementation decisions:
   its bounded indexed tree-model substrate from the published C++ contract,
   then continue the remaining staged widget parity surface.
 
+### M4k-41a — AVUI/Python bounded indexed TreeModel substrate (COMPLETE, 1127 CTest / 922 Python tests green; M4/M5 ACTIVE)
+
+- Added native `TreeModel` with the published one-million-node bound, declared
+  exact-JSON scalar identity, boolean/number separation with JSON numeric
+  equivalence, insertion-stable node/root/sibling order, O(1)-average indexed
+  lookup, and defensive value/inspection projections. The model is exported
+  through the public Python data surface and satisfies `KeySource` directly.
+- Single-node insertion, atomic sibling batches, whole-subtree removal, and
+  subtree reparenting emit exactly one change notification on success. Empty
+  batches are successful no-ops. Duplicate/malformed keys, missing parents,
+  bounds, and cycles reject before mutation; Python exposes these programmer
+  errors as `ModelError`, while missing lookup/removal remains total. All
+  structural traversals are iterative, so deep trees do not consume Python's
+  recursion stack.
+- Four focused cases cover structure/order, move/cycle/removal behavior,
+  batch atomicity/bounds/notification counts, exact typed key identity,
+  projection isolation, and invalid declarations/mutations. The 19-case data-
+  model file passed 25 randomized-hash runs. Final gates are green: warning-
+  clean build; all 1127 CTest registrations and 922 Python tests; repository
+  Ruff; strict mypy over 130 package files; generated-schema drift, focused
+  formatting, unfinished-code, and diff checks. Next: implement native Python
+  `TreeView` over this substrate, including lazy branch loading, branch-local
+  errors, stable-key projection/navigation/selection, viewport-only paint and
+  accessibility, persistence, staged factories, configuration, and bindings.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6860,7 +6892,9 @@ M3e-6 implementation decisions:
   checks, and teardown-safe echo suppression; M4k-40 closes native Python
   Checkbox/RadioGroup/Toggle runtime, staged factories, configuration,
   bindings, and headless-pipeline parity without changing the twelve-type
-  baseline. Direct VT/Windows remains staged.
+  baseline; M4k-41a adds the bounded indexed native `TreeModel` substrate with
+  atomic structural mutation and exact stable-key semantics. Direct VT/Windows
+  remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6961,7 +6995,8 @@ M3e-6 implementation decisions:
   suppression. Native Checkbox, RadioGroup, and Toggle now close the first
   staged Python widget-runtime gap with schema-backed factories, binding,
   interaction, accessibility, persistence, and headless-pipeline coverage.
-  Port native TreeView next, then continue the remaining published Python
+  The bounded indexed native `TreeModel` substrate is complete. Implement
+  native `TreeView` over it next, then continue the remaining published Python
   staged-widget gaps dependency-first.
   Keep direct
   VT/Windows staged behind

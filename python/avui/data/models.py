@@ -222,14 +222,10 @@ def split_model_path(path: str) -> tuple[str | int, ...]:
         while index < len(path) and path[index] == "[":
             close = path.find("]", index + 1)
             if close < 0:
-                raise ModelError(
-                    f"model path: unterminated index in {path!r}"
-                )
+                raise ModelError(f"model path: unterminated index in {path!r}")
             digits = path[index + 1 : close]
             if not digits or not digits.isascii() or not digits.isdigit():
-                raise ModelError(
-                    f"model path: non-numeric or empty index in {path!r}"
-                )
+                raise ModelError(f"model path: non-numeric or empty index in {path!r}")
             output.append(int(digits))
             index = close + 1
             expect_segment = False
@@ -717,9 +713,7 @@ class KeyedListModel(RecordModel):
         self._reindex()
         self._notify_change()
 
-    def _collapse(
-        self, records: Sequence[object]
-    ) -> tuple[list[JsonObject], int, int]:
+    def _collapse(self, records: Sequence[object]) -> tuple[list[JsonObject], int, int]:
         collapsed: list[JsonObject] = []
         offsets: dict[tuple[str, bool | int | float | str], int] = {}
         malformed = 0
@@ -798,6 +792,251 @@ class KeyedListModel(RecordModel):
         return super().value_at(path)
 
 
+@dataclass(slots=True)
+class _TreeNode:
+    key: StableKey
+    parent: StableKey | None
+    value: JsonObject
+    children: list[StableKey]
+
+
+class TreeModel(Model):
+    """Bounded indexed tree with stable scalar node identities."""
+
+    MAX_NODES = 1_000_000
+
+    def __init__(self, identifier: str, node_key_field: str) -> None:
+        super().__init__(ModelKind.TREE, identifier)
+        if not isinstance(node_key_field, str):
+            raise TypeError("tree node key field must be a string")
+        if not node_key_field:
+            raise ModelError(
+                f"tree {identifier!r}: a declared node key field is required"
+            )
+        self._node_key_field = node_key_field
+        self._nodes: dict[tuple[str, bool | int | float | str], _TreeNode] = {}
+        self._roots: list[StableKey] = []
+
+    @property
+    def node_key_field(self) -> str:
+        return self._node_key_field
+
+    @property
+    def size(self) -> int:
+        return len(self._nodes)
+
+    def __len__(self) -> int:
+        return len(self._nodes)
+
+    def _node_value(
+        self, value: object, *, child: bool = False
+    ) -> tuple[JsonObject, StableKey]:
+        kind = "child value" if child else "node value"
+        try:
+            candidate = _json_object(value, context=f"tree {self.id!r} {kind}")
+        except ModelError as error:
+            raise ModelError(
+                f"tree {self.id!r}: {kind} lacks a usable {self._node_key_field!r} key"
+            ) from error
+        if self._node_key_field not in candidate:
+            raise ModelError(
+                f"tree {self.id!r}: {kind} lacks a usable {self._node_key_field!r} key"
+            )
+        try:
+            key = _stable_key(
+                candidate[self._node_key_field],
+                context=f"tree {self.id!r} node key",
+            )
+        except ModelError as error:
+            raise ModelError(
+                f"tree {self.id!r}: {kind} lacks a usable {self._node_key_field!r} key"
+            ) from error
+        return (candidate, key)
+
+    def _required_key(self, key: object, *, role: str) -> StableKey:
+        try:
+            return _stable_key(key, context=f"tree {self.id!r} {role}")
+        except ModelError as error:
+            raise ModelError(
+                f"tree {self.id!r}: {role} must be a usable stable key"
+            ) from error
+
+    def _node_ref(self, key: object) -> _TreeNode | None:
+        stable = _stable_key_or_none(key)
+        if stable is None:
+            return None
+        return self._nodes.get(_key_token(stable))
+
+    def _detach(self, node: _TreeNode) -> None:
+        siblings: list[StableKey]
+        if node.parent is None:
+            siblings = self._roots
+        else:
+            parent = self._nodes.get(_key_token(node.parent))
+            if parent is None:
+                raise RuntimeError("tree invariant: missing stored parent")
+            siblings = parent.children
+        token = _key_token(node.key)
+        for offset, key in enumerate(siblings):
+            if _key_token(key) == token:
+                del siblings[offset]
+                return
+        raise RuntimeError("tree invariant: node missing from sibling list")
+
+    def _in_subtree(self, root: StableKey, key: StableKey) -> bool:
+        target = _key_token(key)
+        stack = [root]
+        while stack:
+            current = stack.pop()
+            node = self._nodes.get(_key_token(current))
+            if node is None:
+                continue
+            if _key_token(node.key) == target:
+                return True
+            stack.extend(node.children)
+        return False
+
+    def add_node(self, value: object, parent: object = None) -> bool:
+        candidate, key = self._node_value(value)
+        token = _key_token(key)
+        if token in self._nodes:
+            raise ModelError(f"tree {self.id!r}: duplicate node key")
+        if len(self._nodes) >= self.MAX_NODES:
+            raise ModelError(f"tree {self.id!r}: node bound reached")
+
+        parent_key: StableKey | None = None
+        parent_node: _TreeNode | None = None
+        if parent is not None:
+            parent_key = self._required_key(parent, role="parent key")
+            parent_node = self._nodes.get(_key_token(parent_key))
+            if parent_node is None:
+                raise ModelError(f"tree {self.id!r}: parent key not found")
+
+        node = _TreeNode(key, parent_key, candidate, [])
+        self._nodes[token] = node
+        if parent_node is None:
+            self._roots.append(key)
+        else:
+            parent_node.children.append(key)
+        self._notify_change()
+        return True
+
+    def add_children(self, parent: object, values: Sequence[object]) -> bool:
+        parent_key = self._required_key(parent, role="parent key")
+        parent_node = self._nodes.get(_key_token(parent_key))
+        if parent_node is None:
+            raise ModelError(f"tree {self.id!r}: parent key not found")
+        if not isinstance(values, Sequence) or isinstance(values, (str, bytes)):
+            raise TypeError("tree child batch must be a node-value sequence")
+        if len(values) > self.MAX_NODES - len(self._nodes):
+            raise ModelError(f"tree {self.id!r}: node bound reached")
+
+        candidates: list[tuple[JsonObject, StableKey]] = []
+        batch_keys: set[tuple[str, bool | int | float | str]] = set()
+        for value in values:
+            candidate, key = self._node_value(value, child=True)
+            token = _key_token(key)
+            if token in self._nodes or token in batch_keys:
+                raise ModelError(f"tree {self.id!r}: duplicate child node key")
+            batch_keys.add(token)
+            candidates.append((candidate, key))
+        if not candidates:
+            return True
+
+        for candidate, key in candidates:
+            self._nodes[_key_token(key)] = _TreeNode(key, parent_key, candidate, [])
+            parent_node.children.append(key)
+        self._notify_change()
+        return True
+
+    def remove_node(self, key: object) -> int:
+        node = self._node_ref(key)
+        if node is None:
+            return 0
+        self._detach(node)
+        doomed: list[StableKey] = []
+        stack = [node.key]
+        while stack:
+            current = stack.pop()
+            current_node = self._nodes.get(_key_token(current))
+            if current_node is None:
+                continue
+            doomed.append(current_node.key)
+            stack.extend(current_node.children)
+        for doomed_key in doomed:
+            del self._nodes[_key_token(doomed_key)]
+        self._notify_change()
+        return len(doomed)
+
+    def move_node(self, key: object, new_parent: object = None) -> bool:
+        stable = self._required_key(key, role="node key")
+        node = self._nodes.get(_key_token(stable))
+        if node is None:
+            raise ModelError(f"tree {self.id!r}: node key not found")
+
+        parent_key: StableKey | None = None
+        parent_node: _TreeNode | None = None
+        if new_parent is not None:
+            parent_key = self._required_key(new_parent, role="new parent key")
+            parent_node = self._nodes.get(_key_token(parent_key))
+            if parent_node is None:
+                raise ModelError(f"tree {self.id!r}: new parent key not found")
+            if self._in_subtree(node.key, parent_key):
+                raise ModelError(f"tree {self.id!r}: move would create a cycle")
+
+        self._detach(node)
+        node.parent = parent_key
+        if parent_node is None:
+            self._roots.append(node.key)
+        else:
+            parent_node.children.append(node.key)
+        self._notify_change()
+        return True
+
+    def contains(self, key: object) -> bool:
+        return self._node_ref(key) is not None
+
+    def contains_key(self, key: object) -> bool:
+        return self.contains(key)
+
+    def get(self, key: object) -> JsonObject | None:
+        node = self._node_ref(key)
+        return None if node is None else deepcopy(node.value)
+
+    def parent_of(self, key: object) -> StableKey | None:
+        node = self._node_ref(key)
+        return None if node is None else deepcopy(node.parent)
+
+    def children_of(self, key: object) -> tuple[StableKey, ...]:
+        node = self._node_ref(key)
+        if node is None:
+            return ()
+        return tuple(deepcopy(child) for child in node.children)
+
+    @property
+    def roots(self) -> tuple[StableKey, ...]:
+        return tuple(deepcopy(root) for root in self._roots)
+
+    def to_json(self) -> JsonValue:
+        nodes: list[JsonValue] = []
+        for node in self._nodes.values():
+            children: list[JsonValue] = [deepcopy(child) for child in node.children]
+            nodes.append(
+                {
+                    "key": deepcopy(node.key),
+                    "parent": deepcopy(node.parent),
+                    "value": deepcopy(node.value),
+                    "children": children,
+                }
+            )
+        roots: list[JsonValue] = [deepcopy(root) for root in self._roots]
+        return {
+            "key": self._node_key_field,
+            "nodes": nodes,
+            "roots": roots,
+        }
+
+
 _COLUMN_TYPES = {
     "any",
     "string",
@@ -831,9 +1070,7 @@ class ColumnMeta:
         if not self.name:
             raise ModelError("column metadata name cannot be empty")
         if self.type not in _COLUMN_TYPES:
-            raise ModelError(
-                f"column {self.name!r}: unknown JSON type {self.type!r}"
-            )
+            raise ModelError(f"column {self.name!r}: unknown JSON type {self.type!r}")
         for field in ("sortable", "filterable", "hidden"):
             if type(getattr(self, field)) is not bool:
                 raise TypeError(f"column metadata {field} must be a boolean")
@@ -862,17 +1099,13 @@ class ColumnMeta:
         def string(field: str, default: str) -> str:
             selected = candidate.get(field, default)
             if not isinstance(selected, str):
-                raise ModelError(
-                    f"column metadata: {field!r} must be a string"
-                )
+                raise ModelError(f"column metadata: {field!r} must be a string")
             return selected
 
         def boolean(field: str, default: bool) -> bool:
             selected = candidate.get(field, default)
             if type(selected) is not bool:
-                raise ModelError(
-                    f"column metadata: {field!r} must be a boolean"
-                )
+                raise ModelError(f"column metadata: {field!r} must be a boolean")
             return selected
 
         return cls(
@@ -903,9 +1136,7 @@ class TableModel(RecordModel):
         if not isinstance(row_key, str):
             raise TypeError("table row key must be a string")
         if not row_key:
-            raise ModelError(
-                f"table {identifier!r}: a declared row key is required"
-            )
+            raise ModelError(f"table {identifier!r}: a declared row key is required")
         if not isinstance(columns, Sequence) or isinstance(columns, (str, bytes)):
             raise TypeError("table columns must be a ColumnMeta sequence")
         if not columns or len(columns) > self.MAX_COLUMNS:
@@ -933,9 +1164,7 @@ class TableModel(RecordModel):
         self._columns_by_name = {column.name: column for column in copied}
         self._buffer = RecordBuffer(buffer_capacity, eviction)
         self._buffer_view = RecordBufferView(self._buffer)
-        self._index: dict[
-            tuple[str, bool | int | float | str], int
-        ] = {}
+        self._index: dict[tuple[str, bool | int | float | str], int] = {}
         self._malformed = 0
         self._key_collisions = 0
 
@@ -1027,9 +1256,7 @@ class TableModel(RecordModel):
         if not isinstance(policy, MergePolicy):
             raise TypeError("table merge policy must be a MergePolicy")
         if not isinstance(batch, list):
-            return MergeOutcome(
-                error=f"table {self.id!r}: merge batch is not an array"
-            )
+            return MergeOutcome(error=f"table {self.id!r}: merge batch is not an array")
 
         if policy in {MergePolicy.REPLACE, MergePolicy.APPEND}:
             normalized: list[JsonValue] = []
@@ -1080,13 +1307,10 @@ class TableModel(RecordModel):
                 raise RuntimeError("table invariant: collapsed row has no key")
             existing = None
             for offset in range(self._buffer.size):
-                candidate_key = self._record_key(
-                    self._buffered_ref(offset).record
-                )
-                if (
-                    candidate_key is not None
-                    and _key_token(candidate_key) == _key_token(key)
-                ):
+                candidate_key = self._record_key(self._buffered_ref(offset).record)
+                if candidate_key is not None and _key_token(
+                    candidate_key
+                ) == _key_token(key):
                     existing = offset
                     break
             if existing is not None:
@@ -1121,9 +1345,7 @@ class TableModel(RecordModel):
 
     def value_at(self, path: str) -> JsonValue:
         if path == "rows":
-            return [
-                deepcopy(buffered.record) for buffered in self._buffer.records
-            ]
+            return [deepcopy(buffered.record) for buffered in self._buffer.records]
         return super().value_at(path)
 
 
@@ -1205,9 +1427,7 @@ class SelectionModel(Model):
         if token not in self._selected_tokens:
             return False
         self._selected = [
-            candidate
-            for candidate in self._selected
-            if _key_token(candidate) != token
+            candidate for candidate in self._selected if _key_token(candidate) != token
         ]
         self._selected_tokens.remove(token)
         self._notify_change()
@@ -1233,9 +1453,7 @@ class SelectionModel(Model):
         if self._cursor is not None and not self._keys.contains_key(self._cursor):
             self._cursor = None
             changed = True
-        surviving = [
-            key for key in self._selected if self._keys.contains_key(key)
-        ]
+        surviving = [key for key in self._selected if self._keys.contains_key(key)]
         if len(surviving) != len(self._selected):
             self._selected = surviving
             self._selected_tokens = {_key_token(key) for key in surviving}
@@ -1290,9 +1508,7 @@ class ModelRegistry:
         if model.id in self._models:
             raise ModelError(f"model registry: duplicate id {model.id!r}")
         model_segment = _encode_address_segment(model.id, context="model id")
-        address = (
-            f"avui://app/{self._application_segment}/model/{model_segment}"
-        )
+        address = f"avui://app/{self._application_segment}/model/{model_segment}"
         model._attach(address, self._queue)
         self._models[model.id] = model
         return model

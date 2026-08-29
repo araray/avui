@@ -17,6 +17,7 @@ from avui.data import (
     ScalarModel,
     SelectionModel,
     TableModel,
+    TreeModel,
     json_type_matches,
     json_type_name,
 )
@@ -198,6 +199,148 @@ def test_keyed_list_merge_algebra_is_atomic_and_last_record_wins() -> None:
     assert model.version == before
 
 
+def test_tree_model_structure_moves_cycles_and_subtree_removal() -> None:
+    tree = TreeModel("fs", "name")
+    versions: list[int] = []
+    tree.subscribe(lambda changed: versions.append(changed.version))
+
+    assert tree.add_node({"name": "root"})
+    assert tree.add_node({"name": "usr"}, "root")
+    assert tree.add_node({"name": "etc"}, "root")
+    assert tree.add_node({"name": "bin"}, "usr")
+    assert tree.size == 4
+    assert tree.roots == ("root",)
+    assert tree.children_of("root") == ("usr", "etc")
+    assert tree.parent_of("bin") == "usr"
+    assert versions == [1, 2, 3, 4]
+
+    before = tree.version
+    with pytest.raises(ModelError, match="duplicate"):
+        tree.add_node({"name": "usr"}, "root")
+    with pytest.raises(ModelError, match="parent key not found"):
+        tree.add_node({"name": "tmp"}, "missing")
+    assert tree.version == before
+
+    assert tree.move_node("usr", "etc")
+    assert tree.children_of("root") == ("etc",)
+    assert tree.children_of("etc") == ("usr",)
+    assert tree.parent_of("bin") == "usr"
+    with pytest.raises(ModelError, match="cycle"):
+        tree.move_node("etc", "usr")
+    with pytest.raises(ModelError, match="cycle"):
+        tree.move_node("etc", "bin")
+
+    before = tree.version
+    assert tree.remove_node("usr") == 2
+    assert tree.version == before + 1
+    assert not tree.contains("usr")
+    assert not tree.contains("bin")
+    assert tree.size == 2
+    assert tree.remove_node("missing") == 0
+    assert tree.version == before + 1
+
+
+def test_tree_child_batches_are_atomic_bounded_and_notify_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(TreeModel, "MAX_NODES", 5)
+    tree = TreeModel("remote", "id")
+    assert tree.add_node({"id": "root"})
+    versions: list[int] = []
+    tree.subscribe(lambda changed: versions.append(changed.version))
+    before = tree.version
+
+    with pytest.raises(ModelError, match="duplicate"):
+        tree.add_children("root", [{"id": "a"}, {"id": "a"}])
+    assert tree.size == 1
+    assert tree.version == before
+    assert versions == []
+
+    assert tree.add_children("root", [{"id": "a"}, {"id": "b"}, {"id": 3}])
+    assert tree.children_of("root") == ("a", "b", 3)
+    assert tree.contains(3)
+    assert tree.version == before + 1
+    assert versions == [before + 1]
+
+    with pytest.raises(ModelError, match="duplicate"):
+        tree.add_children("root", [{"id": "b"}])
+    with pytest.raises(ModelError, match="bound"):
+        tree.add_children("root", [{"id": "c"}, {"id": "d"}])
+    assert tree.size == 4
+    assert tree.version == before + 1
+    assert tree.add_children("root", [])
+    assert tree.version == before + 1
+
+
+def test_tree_keys_and_json_projections_are_exact_and_isolated() -> None:
+    tree = TreeModel("typed", "id")
+    assert tree.add_node({"id": True, "label": "boolean"})
+    assert tree.add_node({"id": 1, "label": "number"})
+    assert tree.contains(True)
+    assert tree.contains(1.0)
+    with pytest.raises(ModelError, match="duplicate"):
+        tree.add_node({"id": 1.0})
+    with pytest.raises(ModelError, match="usable 'id' key"):
+        tree.add_node({"id": None})
+    with pytest.raises(ModelError, match="usable 'id' key"):
+        tree.add_node({"missing": "id"})
+
+    value = tree.get(True)
+    assert value == {"id": True, "label": "boolean"}
+    assert value is not None
+    value["label"] = "outside"
+    assert tree.get(True) == {"id": True, "label": "boolean"}
+
+    projection = tree.to_json()
+    assert projection == {
+        "key": "id",
+        "nodes": [
+            {
+                "key": True,
+                "parent": None,
+                "value": {"id": True, "label": "boolean"},
+                "children": [],
+            },
+            {
+                "key": 1,
+                "parent": None,
+                "value": {"id": 1, "label": "number"},
+                "children": [],
+            },
+        ],
+        "roots": [True, 1],
+    }
+    assert isinstance(projection, dict)
+    projection["roots"] = []
+    assert tree.roots == (True, 1)
+
+
+def test_tree_declaration_and_invalid_mutations_are_total() -> None:
+    with pytest.raises(ModelError, match="declared node key field"):
+        TreeModel("bad", "")
+    with pytest.raises(TypeError, match="key field"):
+        TreeModel("bad", 3)  # type: ignore[arg-type]
+
+    tree = TreeModel("tree", "id")
+    assert tree.add_node({"id": "root"})
+    with pytest.raises(ModelError, match="node key not found"):
+        tree.move_node("missing")
+    with pytest.raises(ModelError, match="new parent key not found"):
+        tree.move_node("root", "missing")
+    with pytest.raises(ModelError, match="usable stable key"):
+        tree.move_node([], None)
+    with pytest.raises(TypeError, match="sequence"):
+        tree.add_children("root", "not-a-batch")  # type: ignore[arg-type]
+    assert tree.to_json()["nodes"] == [
+        {
+            "key": "root",
+            "parent": None,
+            "value": {"id": "root"},
+            "children": [],
+        }
+    ]
+
+
 def test_selection_model_prunes_removed_keys_and_retains_survivors() -> None:
     host = KeyedListModel("rows", "id")
     host.replace_all([{"id": 1}, {"id": 2}, {"id": 3}])
@@ -229,9 +372,7 @@ def table_model(capacity: int = 10_000) -> TableModel:
         (
             ColumnMeta("container", "string", "auto"),
             ColumnMeta("cpu_pct", "float", "auto"),
-            ColumnMeta(
-                "mem_bytes", "int", "fixed(12)", sortable=False
-            ),
+            ColumnMeta("mem_bytes", "int", "fixed(12)", sortable=False),
         ),
         capacity,
     )
@@ -349,9 +490,7 @@ def test_table_block_policy_reports_only_accepted_records_as_applied() -> None:
         2,
         EvictionPolicy.BLOCK,
     )
-    outcome = model.apply_merge(
-        [{"id": 1}, {"id": 2}, {"id": 3}], MergePolicy.APPEND
-    )
+    outcome = model.apply_merge([{"id": 1}, {"id": 2}, {"id": 3}], MergePolicy.APPEND)
     assert outcome.applied == 2
     assert model.row_count == 2 and model.buffer.dropped == 0
 
