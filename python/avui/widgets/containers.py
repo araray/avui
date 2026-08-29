@@ -31,6 +31,7 @@ from avui.layout import (
     ScrollLayout,
     StackLayout,
     UnitError,
+    ViewStackLayout,
     length_from_json,
     length_to_json,
     resolve_box,
@@ -52,6 +53,7 @@ from .text import display_width, ellipsize, first_line
 MAX_CONTAINER_ITEMS = 4096
 MAX_FRAME_DECORATION_BYTES = 4096
 MAX_FRAME_PADDING = 4096
+MAX_TAB_CHILDREN = 4096
 _MAX_INT32 = 2**31 - 1
 
 
@@ -61,6 +63,25 @@ def _container_config(config: WidgetConfig, type_name: str) -> WidgetConfig:
     if config.type_name == "Widget":
         return replace(config, type_name=type_name)
     return config
+
+
+def _widget_preorder(root: Widget) -> tuple[Widget, ...]:
+    output: list[Widget] = []
+    pending = [root]
+    while pending:
+        current = pending.pop()
+        output.append(current)
+        pending.extend(reversed(current.children))
+    return tuple(output)
+
+
+def _widget_within_subtree(node: Widget, root: Widget) -> bool:
+    current: Widget | None = node
+    while current is not None:
+        if current is root:
+            return True
+        current = current.parent
+    return False
 
 
 def _child_index(value: int) -> int:
@@ -1157,10 +1178,151 @@ class Frame(_ClippedContainer):
         )
 
 
+class Tabs(_ClippedContainer):
+    """Mounted-state-preserving view stack with per-page focus history."""
+
+    def __init__(self, config: WidgetConfig) -> None:
+        super().__init__(_container_config(config, "Tabs"))
+        self._policy = ViewStackLayout()
+        self._focus_history: dict[str, str] = {}
+        self._active_index = Property(
+            self.properties,
+            "active_index",
+            PropertyDeclaration(
+                int,
+                0,
+                normalize=self._normalize_active_index,
+                invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._active_index.add_observer(self._switch_active)
+
+    def _normalize_active_index(self, value: int) -> int:
+        if not 0 <= value < MAX_TAB_CHILDREN:
+            raise PropertyError(
+                "tabs.active_index: expected an integer in [0, 4095]"
+            )
+        if self.children and value >= len(self.children):
+            raise PropertyError(
+                "tabs.active_index: exceeds the current child count"
+            )
+        return value
+
+    def _effective_active_index(self, requested: int) -> int:
+        if not self.children:
+            return 0
+        return min(max(requested, 0), len(self.children) - 1)
+
+    def _synchronize_children(self) -> None:
+        if not self.children:
+            self._focus_history.clear()
+            self._policy.active_index = 0
+            return
+        self._policy.active_index = self._effective_active_index(
+            self._active_index.get()
+        )
+        for index, child in enumerate(self.children):
+            child.set_visibility(
+                Visibility.VISIBLE
+                if index == self._policy.active_index
+                else Visibility.HIDDEN
+            )
+
+    def _switch_active(self, previous: int, next_value: int) -> None:
+        if not self.children:
+            self._policy.active_index = 0
+            return
+        old_index = self._effective_active_index(previous)
+        new_index = self._effective_active_index(next_value)
+        self._policy.active_index = new_index
+        old_child = self.children[old_index]
+        new_child = self.children[new_index]
+
+        manager = None if self.tree is None else self.tree.focus_manager
+        focused = None if self.tree is None else self.tree.focused_widget
+        moving_focus = (
+            focused is not None and _widget_within_subtree(focused, old_child)
+        )
+        if moving_focus and focused is not None:
+            self._focus_history[old_child.identifier] = focused.identifier
+
+        # The target must be effectively visible before a focus request can
+        # pass eligibility. The outgoing page remains visible until focus has
+        # moved, so the transition never exposes an invalid focus owner.
+        new_child.set_visibility(Visibility.VISIBLE)
+        if moving_focus and manager is not None:
+            desired = None
+            remembered_id = self._focus_history.get(new_child.identifier)
+            if remembered_id is not None and self.tree is not None:
+                remembered = self.tree.find(remembered_id)
+                if (
+                    remembered is not None
+                    and _widget_within_subtree(remembered, new_child)
+                    and manager.eligible_in(remembered, new_child)
+                ):
+                    desired = remembered
+            if desired is None:
+                desired = next(
+                    (
+                        candidate
+                        for candidate in _widget_preorder(new_child)
+                        if manager.eligible_in(candidate, new_child)
+                    ),
+                    None,
+                )
+            if desired is not None:
+                manager.request_focus(desired, "tabs-switch")
+
+        for index, child in enumerate(self.children):
+            if index != new_index:
+                child.set_visibility(Visibility.HIDDEN)
+
+    @property
+    def active_index_property(self) -> Property[int]:
+        return self._active_index
+
+    @property
+    def active_index(self) -> int:
+        return self._effective_active_index(self._active_index.get())
+
+    def set_active_index(self, value: int) -> bool:
+        return self._active_index.set(value)
+
+    def activate_next(self) -> bool:
+        if len(self.children) < 2:
+            return False
+        self.set_active_index((self.active_index + 1) % len(self.children))
+        return True
+
+    def activate_previous(self) -> bool:
+        if len(self.children) < 2:
+            return False
+        self.set_active_index(
+            (self.active_index + len(self.children) - 1) % len(self.children)
+        )
+        return True
+
+    def on_create(self) -> None:
+        self._synchronize_children()
+
+    def on_children_changed(self) -> None:
+        self._synchronize_children()
+
+    def on_measure(self, context: LayoutContext, available: Size) -> Size:
+        self._synchronize_children()
+        return self._policy.measure(context, self.layout_node(), available)
+
+    def on_arrange(self, context: LayoutContext, content: Rect) -> None:
+        del content
+        self._policy.arrange(context, self.layout_node(), self.arranged_rect)
+
+
 __all__ = [
     "MAX_CONTAINER_ITEMS",
     "MAX_FRAME_DECORATION_BYTES",
     "MAX_FRAME_PADDING",
+    "MAX_TAB_CHILDREN",
     "Dock",
     "Flex",
     "Frame",
@@ -1168,4 +1330,5 @@ __all__ = [
     "Overlay",
     "ScrollView",
     "Stack",
+    "Tabs",
 ]

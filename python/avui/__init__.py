@@ -40,6 +40,10 @@ ordinary live binding, clipped child painting, and a separate staged factory
 set. Native Frame/panel now adds the themed exact-one-child box-model wrapper,
 bounded title/footer/padding properties, capability-selected border glyphs,
 and border-only/dot collapse behavior through its own staged factory set.
+Native Tabs/ViewStack now adds bounded reactive activation, mounted hidden
+inactive pages, zero inactive geometry, retained page-local state, and per-page
+focus restoration through a separate staged factory set and the real frame
+pipeline.
 Choice popups,
 Dialog, and notifications reuse the real overlay, focus, event, scheduler, and
 command infrastructure; Dialog also provides the concrete bounded FIFO service

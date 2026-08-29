@@ -9,6 +9,7 @@ from .builtins import (
     FRAME_WIDGET_NAMES,
     FORM_CONTROL_WIDGET_NAMES,
     STATUS_SURFACE_WIDGET_NAMES,
+    TABS_WIDGET_NAMES,
     TREE_WIDGET_NAMES,
     baseline_widget_registrations,
     canvas_widget_registrations,
@@ -25,9 +26,11 @@ from .builtins import (
     register_frame_widgets,
     register_form_control_widgets,
     register_status_surface_widgets,
+    register_tabs_widgets,
     register_tree_widgets,
     tree_widget_registrations,
     status_surface_widget_registrations,
+    tabs_widget_registrations,
 )
 from .button import Button, ButtonVariant
 from .canvas_widget import (
@@ -62,6 +65,7 @@ from .containers import (
     MAX_CONTAINER_ITEMS,
     MAX_FRAME_DECORATION_BYTES,
     MAX_FRAME_PADDING,
+    MAX_TAB_CHILDREN,
     Dock,
     Flex,
     Frame,
@@ -69,6 +73,7 @@ from .containers import (
     Overlay,
     ScrollView,
     Stack,
+    Tabs,
 )
 from .dialog import (
     DIALOG_WHEEL_ROWS,
@@ -227,6 +232,7 @@ __all__ = [
     "DIALOG_WHEEL_ROWS",
     "FORM_CONTROL_WIDGET_NAMES",
     "STATUS_SURFACE_WIDGET_NAMES",
+    "TABS_WIDGET_NAMES",
     "TREE_WIDGET_NAMES",
     "DEFAULT_AUTO_SAMPLE_BOUND",
     "Label",
@@ -241,6 +247,7 @@ __all__ = [
     "MAX_CONTAINER_ITEMS",
     "MAX_FRAME_DECORATION_BYTES",
     "MAX_FRAME_PADDING",
+    "MAX_TAB_CHILDREN",
     "MAX_LIST_TYPEAHEAD_BYTES",
     "MAX_RENDERED_CELL_BYTES",
     "MAX_RENDERED_ITEM_BYTES",
@@ -294,6 +301,7 @@ __all__ = [
     "REGEX_ROW_BUDGET",
     "ScrollView",
     "Stack",
+    "Tabs",
     "StatusBar",
     "StatusField",
     "StatusFieldWidth",
@@ -361,9 +369,11 @@ __all__ = [
     "register_flex_grid_widgets",
     "register_frame_widgets",
     "register_status_surface_widgets",
+    "register_tabs_widgets",
     "register_tree_widgets",
     "tree_widget_registrations",
     "status_surface_widget_registrations",
+    "tabs_widget_registrations",
     "truncate_graphemes",
     "visible_rows",
 ]

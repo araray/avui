@@ -381,6 +381,19 @@ idiomatic decorator path is proven through inert validation/default planning
 and explicit config-aware materialization; null schema documents remain valid
 only for in-code registration and fail declarative planning (AVUI-WID-032/035;
 **M4/M5 ACTIVE**).
+M4k-47 adds native Python Flex/Grid wrappers over the complete deterministic
+policies with bounded reactive configuration, direct typed setters, clipped
+child painting, separate staged factories, live binding, and exact headless-
+pipeline integration (AVUI-LAY-011; **M4/M5 ACTIVE**).
+M4k-48 adds the native themed Frame/panel wrapper with the exact-one-child
+declarative shape, live bounded decoration/padding, semantic style parts,
+capability-selected border glyphs, collapsed shell/dot presentation, and a
+separate staged live/headless path (AVUI-LAY-011; **M4/M5 ACTIVE**).
+M4k-49 adds native Python Tabs/ViewStack with bounded reactive activation,
+mounted hidden inactive pages, zero inactive geometry, per-page focus history,
+retained scroll/selection state, separate staged factory/config/binding
+integration, and an atomic two-frame headless transition (AVUI-LAY-011;
+**M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7112,9 +7125,40 @@ M3e-6 implementation decisions:
   green: all 1127 CTest registrations and 990 Python tests; 85 nearby layout,
   style, widget, and config regressions; repository Ruff; strict mypy over 135
   package files; generated-schema drift, unfinished-code, and diff checks.
-  Next: port native Python Tabs/ViewStack with mounted inactive-page state,
-  focus history, atomic activation, staged integration, and a headless golden
-  (M5c-3).
+  Next: completed as M4k-49 below.
+
+### M4k-49 — AVUI/Python Tabs/ViewStack runtime and staged integration (COMPLETE, 1127 CTest / 996 Python tests green; M4/M5 ACTIVE)
+
+- Added native `Tabs` over the complete `ViewStackLayout` policy with the C++
+  `Tabs` type/style identity. Exactly one effective page receives measurement,
+  full content geometry, and clipped painting; inactive pages remain mounted
+  but become `HIDDEN` and zero-arranged, excluding them from traversal, cursor
+  ownership, painting, and hit testing without losing widget-local state.
+- Added the bounded config-eligible/nonserializable `active_index` property,
+  exact `[0, 4095]` and current-child validation, effective empty/preassembly
+  clamping, direct setter, and wrapping next/previous helpers. Child assembly,
+  creation, and defensive frame-boundary synchronization project visibility
+  before normal layout while preserving a preselected index during assembly.
+- Activation is atomic across focus eligibility: the incoming page is revealed
+  before focus moves, the outgoing focused descendant is remembered by stable
+  page/widget ID, a still-eligible remembered target or first eligible target
+  is requested, and only then are all other pages hidden. Inactive ScrollView
+  offsets and ListView selection remain intact through repeated switches.
+- Added the separate atomic `TABS_WIDGET_NAMES` registration with the exact
+  existing schema, child-container/focus metadata, configuration and live
+  property-adapter proof; the twelve-name baseline remains unchanged. A
+  factory-created Tabs/Label tree commits the exact `SECOND` then `FIRST`
+  transition through the real headless pipeline without inactive content
+  leaking into either frame.
+- Six focused groups passed all 25 randomized hash seeds. Final gates are
+  green: warning-clean build; all 1127 CTest registrations and 996 Python
+  tests; 174 nearby layout/widget/focus/event/config regressions; owned Python/
+  script Ruff; strict mypy over 135 package files; generated-schema drift,
+  unfinished-code, terminal-boundary, and diff checks. Whole-tree Ruff remains
+  intentionally unmodified because it reports eight pre-existing warnings in
+  the vendored `confy` submodule. Next: port native Python SplitPane with exact
+  weighted/minimum allocation, captured divider dragging, persistent ratios,
+  staged integration, and a two-frame headless golden (M5c-4).
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7269,7 +7313,10 @@ M3e-6 implementation decisions:
   bounded live properties, staged factories, configuration/binding, clipped
   child painting, and exact headless-pipeline integration; M4k-48 adds the
   themed Frame/panel wrapper, collapsed shell/dot painting, exact-one-child
-  declarative shape, and staged live/headless integration.
+  declarative shape, and staged live/headless integration; M4k-49 adds native
+  Tabs/ViewStack with mounted inactive-page retention, per-page focus history,
+  bounded atomic switching, staged live integration, and a two-frame headless
+  transition.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7390,9 +7437,11 @@ M3e-6 implementation decisions:
   Native Flex/Grid widgets are complete over the existing layout policies with
   staged schema/factory/config/binding/headless integration. Native Frame/panel
   is complete with themed decoration, live properties, collapsed presentation,
-  and exact-one-child declarative integration. Port native Python Tabs/
-  ViewStack next, then continue the remaining published Python staged-widget
-  gaps dependency-first.
+  and exact-one-child declarative integration. Native Tabs/ViewStack is
+  complete with mounted hidden inactive pages, retained local state, focus
+  history, bounded activation, and staged live/headless integration. Port
+  native Python SplitPane next, then continue the remaining published Python
+  staged-widget gaps dependency-first.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
