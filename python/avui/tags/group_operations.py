@@ -1,0 +1,304 @@
+"""Uniform local-application group operations over queries and selections.
+
+Each invocation snapshots stable widget IDs and addresses in document order,
+then validates, mutates, and accounts for every target independently. This
+module begins with the total visibility/enablement rows of Table 9.8; later
+rows reuse the same resolution and result engine (AVUI-TAG-019).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import Enum
+from typing import TYPE_CHECKING, Any
+
+from avui.core import Enablement, Lifecycle, Visibility, encode_segment
+
+from .index import TagIndex
+from .predicate import DiagnosticSeverity, Matcher, compile_widget_targeting
+from .selection import SelectionSet
+
+if TYPE_CHECKING:
+    from avui.widget.tree import WidgetTree
+    from avui.widget.widget import Widget
+
+_UINT32_MAX = 2**32 - 1
+
+
+class GroupTargetStatus(str, Enum):
+    APPLIED = "applied"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class GroupTargetRecord:
+    address: str
+    status: GroupTargetStatus
+    code: str
+    message: str
+
+    def to_json(self) -> dict[str, str]:
+        return {
+            "address": self.address,
+            "code": self.code,
+            "message": self.message,
+            "status": self.status.value,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class GroupResult:
+    requested: int
+    applied: int
+    skipped: int
+    failed: int
+    records: tuple[GroupTargetRecord, ...]
+
+    @property
+    def fully_accounted(self) -> bool:
+        return (
+            self.requested == self.applied + self.skipped + self.failed
+            and self.requested == len(self.records)
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "applied": self.applied,
+            "failed": self.failed,
+            "records": [record.to_json() for record in self.records],
+            "requested": self.requested,
+            "skipped": self.skipped,
+        }
+
+
+class GroupOperationError(RuntimeError):
+    """A request-wide group-operation preflight or resolution failure."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Target:
+    identifier: str
+    address: str
+    rank: int
+    selection_address: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _TargetOutcome:
+    status: GroupTargetStatus
+    code: str
+    message: str
+
+
+GroupTarget = SelectionSet | str
+_CheckedOperation = Callable[["Widget", _Target], _TargetOutcome]
+
+
+def _query_failure(query: str, index: TagIndex) -> Matcher:
+    compiled = compile_widget_targeting(query, index.types)
+    if compiled.matcher is not None:
+        return compiled.matcher
+    for diagnostic in compiled.diagnostics:
+        if diagnostic.severity is not DiagnosticSeverity.ERROR:
+            continue
+        position = "" if diagnostic.position is None else f" at {diagnostic.position}"
+        raise GroupOperationError(
+            f"tag.group.query: {diagnostic.code}{position}: {diagnostic.message}"
+        )
+    raise GroupOperationError("tag.group.query: query compilation failed")
+
+
+class GroupOperations:
+    """Apply local-authority operations through one isolated batch engine."""
+
+    def __init__(self, tree: WidgetTree) -> None:
+        # Imported lazily because WidgetTree itself consumes ``avui.tags``.
+        from avui.widget.tree import WidgetTree
+
+        if not isinstance(tree, WidgetTree):
+            raise TypeError("group operations require a WidgetTree")
+        self._tree = tree
+
+    def _resolve_selection(self, selection: SelectionSet) -> tuple[_Target, ...]:
+        return tuple(
+            _Target(
+                member.widget,
+                member.address,
+                member.rank,
+                selection.address,
+            )
+            for member in selection.members
+        )
+
+    def _resolve_query(self, query: str) -> tuple[_Target, ...]:
+        index = self._tree.tag_index
+        if index is None:
+            raise GroupOperationError("tag.group.index: WidgetTree has no tag index")
+        matcher = _query_failure(query, index)
+        result = index.query(matcher)
+        targets: list[_Target] = []
+        for node in result.nodes:
+            rank = index.document_rank(node)
+            if rank is None or not 0 <= rank <= _UINT32_MAX:
+                raise GroupOperationError(
+                    "tag.group.rank: target has no uint32 document rank"
+                )
+            widget = self._tree.find(node.identifier)
+            address = (
+                widget.address
+                if widget is not None
+                else self._tree.address_prefix + encode_segment(node.identifier)
+            )
+            targets.append(_Target(node.identifier, address, rank))
+        return tuple(targets)
+
+    def _resolve(self, target: GroupTarget) -> tuple[_Target, ...]:
+        if isinstance(target, SelectionSet):
+            return self._resolve_selection(target)
+        if isinstance(target, str):
+            return self._resolve_query(target)
+        raise TypeError("group target must be a query string or SelectionSet")
+
+    def _apply_checked(
+        self,
+        targets: tuple[_Target, ...],
+        operation: _CheckedOperation,
+    ) -> GroupResult:
+        records: list[GroupTargetRecord] = []
+        applied = skipped = failed = 0
+        for target in targets:
+            widget = self._tree.find(target.identifier)
+            if widget is None or widget.lifecycle is not Lifecycle.MOUNTED:
+                skipped += 1
+                records.append(
+                    GroupTargetRecord(
+                        target.address,
+                        GroupTargetStatus.SKIPPED,
+                        "tag.group.target_unmounted",
+                        "target is not MOUNTED; skipped",
+                    )
+                )
+                continue
+            if widget.address != target.address:
+                failed += 1
+                records.append(
+                    GroupTargetRecord(
+                        target.address,
+                        GroupTargetStatus.FAILED,
+                        "tag.group.address_mismatch",
+                        "stable ID resolves to a different widget address",
+                    )
+                )
+                continue
+            try:
+                outcome = operation(widget, target)
+            except BaseException as error:
+                failed += 1
+                detail = (
+                    f": {error}"
+                    if isinstance(error, Exception) and str(error)
+                    else ""
+                )
+                records.append(
+                    GroupTargetRecord(
+                        target.address,
+                        GroupTargetStatus.FAILED,
+                        "tag.group.target_error",
+                        f"target operation failed{detail}",
+                    )
+                )
+                continue
+            if outcome.status is GroupTargetStatus.APPLIED:
+                applied += 1
+            elif outcome.status is GroupTargetStatus.SKIPPED:
+                skipped += 1
+            else:
+                failed += 1
+            records.append(
+                GroupTargetRecord(
+                    target.address,
+                    outcome.status,
+                    outcome.code,
+                    outcome.message,
+                )
+            )
+        return GroupResult(
+            len(targets), applied, skipped, failed, tuple(records)
+        )
+
+    def _apply(
+        self,
+        targets: tuple[_Target, ...],
+        success_message: str,
+        operation: Callable[[Widget], object],
+    ) -> GroupResult:
+        def checked(widget: Widget, _target: _Target) -> _TargetOutcome:
+            operation(widget)
+            return _TargetOutcome(
+                GroupTargetStatus.APPLIED,
+                "tag.group.applied",
+                success_message,
+            )
+
+        return self._apply_checked(targets, checked)
+
+    def set_visibility(
+        self,
+        target: GroupTarget,
+        value: Visibility,
+    ) -> GroupResult:
+        if not isinstance(value, Visibility):
+            raise GroupOperationError(
+                "tag.group.invalid_visibility: value is outside the visibility "
+                "dimension"
+            )
+        targets = self._resolve(target)
+        return self._apply(
+            targets,
+            f"visibility set to {value.value}",
+            lambda widget: widget.set_visibility(value),
+        )
+
+    def show(self, target: GroupTarget) -> GroupResult:
+        return self.set_visibility(target, Visibility.VISIBLE)
+
+    def hide(self, target: GroupTarget) -> GroupResult:
+        return self.set_visibility(target, Visibility.HIDDEN)
+
+    def collapse(self, target: GroupTarget) -> GroupResult:
+        return self.set_visibility(target, Visibility.COLLAPSED)
+
+    def set_enablement(
+        self,
+        target: GroupTarget,
+        value: Enablement,
+    ) -> GroupResult:
+        if not isinstance(value, Enablement):
+            raise GroupOperationError(
+                "tag.group.invalid_enablement: value is outside the enablement "
+                "dimension"
+            )
+        targets = self._resolve(target)
+        return self._apply(
+            targets,
+            f"enablement set to {value.value}",
+            lambda widget: widget.set_enablement(value),
+        )
+
+    def enable(self, target: GroupTarget) -> GroupResult:
+        return self.set_enablement(target, Enablement.ENABLED)
+
+    def disable(self, target: GroupTarget) -> GroupResult:
+        return self.set_enablement(target, Enablement.DISABLED)
+
+
+__all__ = [
+    "GroupOperationError",
+    "GroupOperations",
+    "GroupResult",
+    "GroupTarget",
+    "GroupTargetRecord",
+    "GroupTargetStatus",
+]

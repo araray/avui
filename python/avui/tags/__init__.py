@@ -1,5 +1,13 @@
 """Shared tag algebra, predicate compiler, and live index."""
 
+from .group_operations import (
+    GroupOperationError,
+    GroupOperations,
+    GroupResult,
+    GroupTarget,
+    GroupTargetRecord,
+    GroupTargetStatus,
+)
 from .index import QueryPlan, QueryResult, TagIndex
 from .model import (
     MAX_SEGMENT_LENGTH,
@@ -68,6 +76,12 @@ __all__ = [
     "EventPatternKind",
     "Expr",
     "ExprKind",
+    "GroupOperationError",
+    "GroupOperations",
+    "GroupResult",
+    "GroupTarget",
+    "GroupTargetRecord",
+    "GroupTargetStatus",
     "Matcher",
     "Provenance",
     "QueryPlan",

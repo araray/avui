@@ -55,6 +55,10 @@ Application-scoped named live/frozen selection sets now build on that codec
 and the tag index with exact ``avui.selection/v1`` inspection, stable widget
 IDs, document ranks/reasons, frozen dangling accounting, and generation-aware
 live revisions.
+The uniform local group-operation engine now snapshots query or selection
+targets in document order, isolates and accounts for every target, and applies
+the total show/hide/collapse and enable/disable rows through normal WidgetTree
+state and focus behavior.
 Choice popups,
 Dialog, and notifications reuse the real overlay, focus, event, scheduler, and
 command infrastructure; Dialog also provides the concrete bounded FIFO service

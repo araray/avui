@@ -410,6 +410,11 @@ single-registry ownership, stable/canonical member identity, exact lazy
 generation/revision semantics, frozen dangling accounting, deterministic
 ranks/reasons, and exact `avui.selection/v1` inspection (AVUI-TAG-016…018;
 **M4/M5 ACTIVE**).
+M4k-53 adds Python's uniform query/selection group-operation engine with
+stable document-order snapshots, exact structured per-target accounting,
+failure isolation, dangling/address safeguards, and total visibility/
+enablement rows through ordinary focus-safe widget mutation (AVUI-TAG-019;
+**M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7275,9 +7280,48 @@ M3e-6 implementation decisions:
   nearby tag/Application tests pass. Final gates are green: warning-clean
   build; all 1127 CTest registrations and 1034 Python tests; owned Ruff; strict
   mypy over 137 package files; generated-schema drift, unfinished-code,
-  terminal-boundary, and diff checks. Next: port the uniform query/selection
-  group-operation result engine and total visibility/enablement rows
+  terminal-boundary, and diff checks. Next: completed as M4k-53 below.
+
+### M4k-53 — AVUI/Python uniform group results and total state operations (COMPLETE, 1127 CTest / 1044 Python tests green; M4/M5 ACTIVE)
+
+- Added native `tags.GroupOperations` for either ephemeral widget-targeting
+  query strings or named `SelectionSet` objects. Each invocation resolves and
+  copies stable widget IDs, canonical addresses, uint32 document ranks, and
+  optional selection provenance before mutation begins, preserving original
+  document order even when an early target changes the predicate that selected
+  later targets (AVUI-TAG-019, AVUI-DOM-007/008).
+- Added immutable `GroupResult`/`GroupTargetRecord` values with exact
+  `requested`/`applied`/`skipped`/`failed` accounting, one ordered record per
+  requested target, stable status/code/message fields, a full-accounting
+  predicate, and deterministic five-field JSON projection. Frozen dangling
+  IDs skip as `tag.group.target_unmounted`; stable-ID/address disagreement
+  fails as `tag.group.address_mismatch`; any thrown target mutation fails only
+  that member as `tag.group.target_error`, and all later targets continue
   (AVUI-TAG-019).
+- Implemented the complete Table 9.8 total state rows for both target forms:
+  typed `set_visibility` plus `show`/`hide`/`collapse`, and typed
+  `set_enablement` plus `enable`/`disable`. Successful already-equal values
+  count as applied because the requested final state is established. All calls
+  delegate to the ordinary widget setters, retaining layout/style
+  invalidation, visibility hooks, pseudo-state projection, and deterministic
+  focus relocation when a focused target becomes hidden, collapsed, or
+  disabled.
+- Request-wide enum/query validation happens before resolution/mutation;
+  ephemeral queries require the WidgetTree's transactional TagIndex and use
+  the same bounded widget-targeting compiler. Local imperative/declarative
+  application authority needs no capability check. External-agent grants and
+  envelopes remain exclusively owned by missing file 10 and are not guessed
+  in this engine.
+- Eight conformance groups (ten pytest cases) cover frozen dangling accounting
+  and exact JSON, query aliases/document snapshots/idempotence, same-generation
+  live pseudo-state refresh, real FocusManager relocation, per-target address
+  mismatch, thrown-target continuation, request preflight, and missing-index/
+  target-type errors. All pass under 25 hash seeds; 53 nearby tag/selection/
+  focus/widget tests pass. Final gates are green: warning-clean build; all 1127
+  CTest registrations and 1044 Python tests; owned Ruff; strict mypy over 138
+  package files; generated-schema drift, unfinished-code, terminal-boundary,
+  and diff checks. Next: port heterogeneous atomic per-target property
+  assignment over this engine (AVUI-TAG-020).
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7441,7 +7485,9 @@ M3e-6 implementation decisions:
   Python container runtime set is now complete. M4k-51 adds the exact native
   Schema 3.1 control-object address codec and closes a decoded-reserved-ID edge
   in the shared C++ codec; M4k-52 ports named live/frozen selections and exact
-  `avui.selection/v1` inspection onto that codec and the native tag index.
+  `avui.selection/v1` inspection onto that codec and the native tag index;
+  M4k-53 adds the shared structured group-result engine plus total visibility/
+  enablement rows for query and selection targets.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7461,8 +7507,9 @@ M3e-6 implementation decisions:
   with provider lifecycle/overlap and transitive reverse-binding integration
   (AVUI-TAG-019); M5a-8 completes shared selector-consumer parity and the
   implementable legacy-mapping audit (AVUI-TAG-024/025), while AVUI-TAG-026
-  remains gated on files 10/13. M4k-52 now gives Python full M5a-1 parity;
-  Python group-operation parity remains next. M5b-1 completes
+  remains gated on files 10/13. M4k-52 gives Python full M5a-1 parity and
+  M4k-53 gives it M5a-2 parity; heterogeneous property assignment is next.
+  M5b-1 completes
   Checkbox/RadioGroup/Toggle and
   their declarative catalog/profile integration (AVUI-WID-023); M5b-2
   completes TreeView, its indexed model substrate, and declarative runtime
@@ -7572,8 +7619,10 @@ M3e-6 implementation decisions:
   and staged live/headless integration. The exact Python Schema 3.1 address
   codec now also closes the reusable control-object identity foundation, and
   native named live/frozen selections provide exact address/revision/dangling/
-  reason inspection over it. Audit the remaining locally specified Python gaps
-  dependency-first; do not infer surfaces owned by missing files.
+  reason inspection over it. The uniform group engine now adds stable snapshots,
+  complete per-target accounting/failure isolation, and focus-safe total state
+  operations. Audit the remaining locally specified Python gaps dependency-
+  first; do not infer surfaces owned by missing files.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
