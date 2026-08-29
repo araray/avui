@@ -77,6 +77,14 @@ theme-file watching with off-writer validation and atomic queue-side apply,
 failure-preserving recovery, and the stable `--theme NAME|PATH` native/Python
 runner override, completing AVUI-CFG-022 and the live-reload half of
 AVUI-STY-007 (**M4 ACTIVE**).
+M4k-1 begins the native AVUI/Python core with signed-cell geometry, immutable
+style/Cell/DisplayList records, a wide-footprint-safe Canvas, bounded damage
+coalescing, absolute-position diff/apply equivalence, the complete immutable
+`avui.caps/v1` data shape, normalized scripted-event and virtual-clock
+foundations, and a transactional deterministic headless Backend. Every
+existing C++ display-list golden round-trips byte-for-byte through Python
+(AVUI-DOM-003, AVUI-BCK-004/006/008/013, AVUI-REN-002/003/010…012; **M4
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -4572,6 +4580,48 @@ M3e-6 implementation decisions:
   fully specified slice. Keep config packages gated until their manifest,
   slot-binding, and lockfile wire formats are normative.
 
+### M4k-1 — AVUI/Python render data plane + headless Backend (COMPLETE, 1080 C++ / 202 Python tests green; M4 ACTIVE)
+
+- Added the first native Python core packages under `avui.core`, `avui.render`,
+  `avui.runtime`, and `avui.backend`. Geometry uses named signed-32-bit
+  `Point{x,y}`, non-negative `Size{width,height}`, and half-open `Rect`; the
+  core/render packages have no terminal imports or I/O (AVUI-DOM-003,
+  AVUI-BCK-005).
+- Added frozen typed Color/Attr/Style and Cell records, a Canvas with explicit
+  coverage tracking and atomic wide-grapheme overwrite/clear semantics, and
+  canonical `avui.display/v1` Run/Clear/Cursor serialization and validation.
+  Python parses and reserializes all 31 committed C++ golden frames exactly,
+  byte for byte, including styled Unicode, cursor, title, overlay, resize, and
+  staged-container artifacts (AVUI-REN-002/003).
+- Added the bounded 16-rectangle DamageSet with the exact 1.25 merge and 60%
+  promotion rules plus absolute-position diff transactions. Diffs merge gaps
+  of at most four cells, extend old/new wide footprints, split only on style
+  boundaries outside continuations, and satisfy apply(diff(old,new)) == new;
+  a seeded 200-pair mixed narrow/wide/style corpus pins the property
+  (AVUI-REN-010/011).
+- Added the immutable, canonical `avui.caps/v1` profile shape and typed Backend
+  ABC/error/input-mode contract. `HeadlessBackend` implements idempotent
+  lifecycle, strict begin/write/clear/cursor/title/commit transactions,
+  scripted normalized events, shutdown intent and resize, effective input-mode
+  negotiation, cell-matrix/plain-text/styled-run/canonical-snapshot inspection,
+  bounded oldest-first frame-history eviction, and recoverable/fatal commit
+  injection without advancing the committed canvas (AVUI-BCK-004/006/008/013,
+  AVUI-REN-012).
+- Added `VirtualClock` as the explicit fake-time source used with headless
+  scripted events; the backend never sleeps or advances time implicitly.
+  Focused tests cover geometry, wide footprints, normative damage examples,
+  diff equivalence, schema rejection/round trips, every C++ golden artifact,
+  backend lifecycle/transactions, cursor/title and trailing-space policies,
+  scripted events/resize/shutdown, fake time, mode negotiation, bounded
+  recording, and recoverable/fatal failure behavior.
+- Final verification: 1080/1080 core C++ GoogleTests, all 1124 CTest
+  registrations, and 202/202 Python tests pass. Repository-wide Ruff, strict
+  package mypy, generated-schema drift, and `git diff --check` are clean.
+- Next: add Python UAX #29/#11 text segmentation/width/sanitization and the
+  bounded Painter surface, then build the Python frame pipeline/runtime above
+  these primitives before adding the Python-first POSIX curses Backend. Keep
+  direct Python VT/Windows staged behind AVUI-BCK-014.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4632,12 +4682,16 @@ M3e-6 implementation decisions:
   an embedding supply real value-free doctor reachability probes; M4j-5
   completes theme/style-only live reload and the native/Python
   `--theme NAME|PATH` path without opening broader configuration reload.
+  M4k-1 starts the native Python core with geometry, render artifacts,
+  damage/diff, canonical capability data, virtual time, and the deterministic
+  transactional headless backend. The next Python slice is UAX #29/#11 text
+  plus bounded Painter, followed by the frame pipeline/runtime and curses.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
   The file-10/13/14-owned record/replay, broader reload/persistence, and
   security-matrix surfaces remain open; Python curses remains required for the
-  Python core path.
+  Python core path, while Python direct VT/Windows remains staged.
 - **M5** (ACTIVE): M5a-1 completes the C++ named live/frozen selection-set
   core and exact `avui.selection/v1` output (AVUI-TAG-016…018); M5a-2 completes
   the uniform structured group-operation engine plus total visibility and
@@ -4684,8 +4738,9 @@ M3e-6 implementation decisions:
 - Spec files 10–16 don't exist; when a task touches their territory, implement
   only what files 00–09 pin down (artifact names, schema IDs, config keys)
   and mark the rest `TODO(spec file 1N)`.
-- Python implementation lags C++; port M0/M1 to Python only when the user
-  asks or C++ reaches M4.
+- Python core porting is active under M4k. Continue dependency-first: Unicode
+  text + Painter, frame pipeline/runtime, then POSIX curses; keep direct
+  VT/Windows staged until the common Python runtime is stable.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.

@@ -14,7 +14,7 @@ ratified decision log (`D-01..D-34`) and correction register (`C-01..C-12`) in
 | Path | Contents |
 |---|---|
 | `cpp/` | AVUI/C++17+ realization (`avui_core` library) |
-| `python/` | AVUI/Python 3.11+ realization (declarative loader + validation CLI) |
+| `python/` | AVUI/Python 3.11+ realization (declarative tooling + rendering/headless core) |
 | `docs/specs/` | Normative specification master set |
 | `docs/decisions/` | ADRs (process mandated by spec §1.2.3) |
 | `scripts/` | Build / test / configure helpers |
@@ -68,23 +68,15 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   providers + parsers + backpressure, models, bindings/transforms, built-in
   factories, and overlay-stack composition. *(complete)*
 - **M4 — Declarative CLI**: `avui.app/v1` loader + validation + trust profiles,
-  `avui` CLI (`validate`, `inspect`, `run`, …), real backends. *(current:
-  safe YAML 1.2/JSON parsing, bounded local include composition, provenance,
-  typed merge/`!append`, explicit typed interpolation, the shared generated
-  JSON Schema/profile/lint artifacts, registered widget config schemas, and
-  the complete inert ten-stage validation/construction-plan pipeline are
-  implemented with shared C++/Python conformance corpora. Python exposes the
-  first real CLI surfaces: `validate`/`check` with stable text or JSON reports,
-  deterministic, idempotent `config normalize`, exact generated-artifact
-  `schema` output, truthful `version` reporting, and resolved/redacted
-  full-pipeline `inspect` reports. The C++ core also has the complete typed,
-  layered capability-discovery seam without terminal dependencies, plus a
-  separate production POSIX direct ANSI/VT backend with safe restoration,
-  transactional output, normalized input, resize handling, bounded active
-  probes, and a secure per-TERM cache. A backend-neutral single-writer runtime
-  session now owns ordered acquisition, input/scheduler/queue cycles, frame
-  deadlines, and restoration, including a real PTY path. Declarative runtime
-  commands, Python curses, and Windows backend tiering remain.)*
+  `avui` CLI (`validate`, `inspect`, `run`, …), and real backends. *(active:
+  the shared ten-stage C++/Python declarative pipeline and CLI are complete;
+  C++ has the native declarative runtime plus POSIX ANSI/VT and complete
+  Windows tiering. Python now also has native geometry, Cell/Canvas/
+  DisplayList, damage/diff, capability-profile, virtual-clock, and
+  transactional headless-backend foundations with byte-identical C++ golden
+  artifact parsing. The Python Painter/text pipeline, live runtime, and
+  Python-first curses backend remain; several persistence/control surfaces
+  are gated on the undrafted spec files 10–16.)*
 - **M5 — Staged-1.0**: selection sets and group operations are complete;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,
