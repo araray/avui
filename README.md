@@ -163,10 +163,13 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   factory. Typed in-process channels are native as well: shared bounded
   event/tag selectors, keyboard-broadcast exclusion, scope-owned subscriptions,
   fixed-capacity append buffering, lane-2 batch delivery, loss accounting, and
-  the stable `channel` factory now form one complete path. Combined providers
-  and full live binding integration are the next dependency-complete data
-  slices; the broader cross-platform system-counter shape remains unpinned by
-  the draft specification.
+  the stable `channel` factory now form one complete path. Native combined
+  providers complete the core matrix with push/pull latest-all/latest-any
+  snapshots, transactional member subscriptions, per-instance merge behavior,
+  and explicit rejection of the draft's unbounded sequence-window spelling.
+  Full live binding integration is the next dependency-complete data slice;
+  the broader cross-platform system-counter shape remains unpinned by the
+  draft specification.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

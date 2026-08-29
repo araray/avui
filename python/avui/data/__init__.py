@@ -16,6 +16,7 @@ from .channel import (
     ChannelProvider,
     ChannelProviderCounters,
 )
+from .combined import CombinedProvider, CombinedSyncPolicy
 
 from .models import (
     ColumnMeta,
@@ -226,6 +227,8 @@ __all__ = [
     "ChannelProviderCounters",
     "CoalesceMode",
     "ColumnMeta",
+    "CombinedProvider",
+    "CombinedSyncPolicy",
     "CommandErrorKind",
     "CommandExecFn",
     "CommandExecutor",

@@ -6382,6 +6382,37 @@ M3e-6 implementation decisions:
   Next: implement the native combined provider, then full live binding
   integration.
 
+### M4k-32 — AVUI/Python native combined provider (COMPLETE, 1127 CTest / 754 Python tests green; M4 ACTIVE)
+
+- Added typed `CombinedSyncPolicy` and the real `CombinedProvider` over the
+  manager's ordinary single-acquisition fan-out. It accepts two or more named
+  providers, defensively caches each latest sample value (including JSON null
+  as a produced value), and projects deterministic member-ID mappings.
+- Push `latest-all` waits until every member has produced and then emits on
+  each update; push `latest-any` emits partial snapshots with null for members
+  not yet observed. Pull mode only updates its cache from member fan-out and
+  produces snapshots through the existing poll/manual-refresh/interval
+  lifecycle. Push metadata records the triggering member.
+- Member subscriptions install transactionally and roll back if any member is
+  absent; stop detaches all subscriptions and restart installs exactly one per
+  member. Per-instance append merge forces `CoalesceMode.NONE`, while ordinary
+  replace/upsert snapshots retain their declared delivery behavior.
+- Extended `ProviderFactoryServices` with typed `ProviderManager` injection and
+  registered the stable `combined` factory. It validates whole `provider:`
+  references against live manager entries, typed push/pull mode, and the two
+  closed latest policies. `sequence-window` remains schema-recognized but is
+  rejected because the draft publishes no window bound; the implementation
+  does not create an unbounded join policy.
+- Eight focused cases cover both push policies, true-null readiness, pull
+  snapshots, append non-coalescing, stop/restart ownership, partial-start
+  rollback, constructor bounds, registry services/references, and the explicit
+  sequence-window refusal. They passed 25 consecutive randomized-hash runs.
+- Final gates are green: warning-clean build; all 1127 CTest registrations and
+  754 Python tests; repository Ruff; strict mypy over 123 package files;
+  generated-schema drift, focused formatting, unfinished-code, and diff checks.
+  The ten core Table 7.7 provider stable names are now native in Python. Next:
+  connect the provider/model/widget path through full live binding integration.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6500,7 +6531,8 @@ M3e-6 implementation decisions:
   source-pausing buffer backpressure, stream retry/rebind/generation ownership,
   and stable command/command-stream factories. M4k-29 completes native bounded
   file read/tail, M4k-30 adds the closed Linux system-provider surface, and
-  M4k-31 completes lifecycle-scoped typed channels plus their bounded provider.
+  M4k-31 completes lifecycle-scoped typed channels plus their bounded provider;
+  M4k-32 completes the native core provider matrix with combined derivations.
   Channel, combined, and full live binding integration are next; direct VT/Windows
   remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
@@ -6587,8 +6619,8 @@ M3e-6 implementation decisions:
   the bounded point-of-use secret and resolved command/parameter/parser layer.
   Command pull/stream lifecycle and rebinding, native file read/tail, the
   closed Linux system surface, and lifecycle-scoped typed channels with their
-  bounded provider are complete. Continue with combined and binding
-  integration.
+  bounded provider are complete. The combined provider now closes the ten core
+  stable names. Continue with full live binding integration.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

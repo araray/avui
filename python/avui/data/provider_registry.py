@@ -12,6 +12,7 @@ from avui.tags import TypeRegistry
 
 from .buffers import DEFAULT_RECORD_CAPACITY, EvictionPolicy
 from .channel import ChannelProvider
+from .combined import CombinedProvider, CombinedSyncPolicy
 from .command import CommandExecutor, CommandSpec
 from .command_provider import CommandProvider, ShellWarningSink
 from .command_stream import (
@@ -20,6 +21,7 @@ from .command_stream import (
 )
 from .execution import SandboxHookRegistry, StderrDisposition, StderrLogSink
 from .file import FileExecutor, FileMode, FileProvider, FileSpec
+from .manager import ProviderManager
 from .parsers import ParserSpec
 from .provider import (
     OverlapPolicy,
@@ -49,6 +51,7 @@ class ProviderFactoryServices:
     file_executor: FileExecutor | None = None
     channel_hub: ChannelHub | None = None
     tag_types: TypeRegistry | None = None
+    provider_manager: ProviderManager | None = None
 
     def __post_init__(self) -> None:
         if self.secret_provider is not None and not isinstance(
@@ -85,6 +88,10 @@ class ProviderFactoryServices:
             self.tag_types, TypeRegistry
         ):
             raise TypeError("provider factory tag types have the wrong type")
+        if self.provider_manager is not None and not isinstance(
+            self.provider_manager, ProviderManager
+        ):
+            raise TypeError("provider factory manager has the wrong type")
 
 
 ProviderFactory = Callable[
@@ -214,6 +221,7 @@ class ProviderRegistry:
 NATIVE_PROVIDER_NAMES = (
     "callable",
     "channel",
+    "combined",
     "command",
     "command-stream",
     "file",
@@ -561,6 +569,55 @@ def _channel_factory(
     return ChannelProvider(config, services.channel_hub, selector, services.tag_types)
 
 
+def _combined_factory(
+    config: ProviderConfig,
+    type_config: dict[str, Any],
+    services: ProviderFactoryServices,
+) -> Provider:
+    sync_value = type_config.get("sync", CombinedSyncPolicy.LATEST_ALL.value)
+    if sync_value == "sequence-window":
+        raise _error(
+            "combined",
+            "with sequence-window sync: the draft declares no bounded window",
+        )
+    try:
+        sync = CombinedSyncPolicy(sync_value)
+    except (TypeError, ValueError) as error:
+        raise _error(
+            "combined", "with sync outside latest-all|latest-any|sequence-window"
+        ) from error
+    mode_value = type_config.get("mode", ProviderMode.PUSH.value)
+    try:
+        mode = ProviderMode(mode_value)
+    except (TypeError, ValueError) as error:
+        raise _error("combined", "with mode outside pull|push") from error
+    sources = type_config.get("sources")
+    if type(sources) is not list or len(sources) < 2:
+        raise _error("combined", "without at least two 'sources'")
+    members: list[str] = []
+    for index, source in enumerate(sources):
+        if (
+            not isinstance(source, str)
+            or not source.startswith("provider:")
+            or not source.removeprefix("provider:")
+        ):
+            raise _error(
+                "combined",
+                f"with source {index} that is not a whole provider: reference",
+            )
+        members.append(source.removeprefix("provider:"))
+    manager = services.provider_manager
+    if manager is None:
+        raise _error("combined", "without a ProviderManager service")
+    for index, member in enumerate(members):
+        if manager.lookup(member) is None:
+            raise _error(
+                "combined",
+                f"with source {index} naming unknown provider {member!r}",
+            )
+    return CombinedProvider(config, manager, tuple(members), sync, mode)
+
+
 def native_provider_registrations() -> tuple[ProviderRegistration, ...]:
     return (
         ProviderRegistration(
@@ -571,6 +628,13 @@ def native_provider_registrations() -> tuple[ProviderRegistration, ...]:
         ),
         ProviderRegistration(
             "channel", ProviderMode.PUSH, "append", _channel_factory
+        ),
+        ProviderRegistration(
+            "combined",
+            ProviderMode.PUSH,
+            "declared",
+            _combined_factory,
+            mode_per_instance=True,
         ),
         ProviderRegistration(
             "command", ProviderMode.PULL, "replace", _command_factory
