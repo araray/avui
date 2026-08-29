@@ -1,6 +1,20 @@
 """Terminal-backend contracts and implementations for AVUI/Python."""
 
 from .base import Backend, BackendError, BackendErrorKind, InputModes
+from .ansi_vt import (
+    INPUT_CHUNK_BYTES,
+    INPUT_EVENT_CAPACITY,
+    MAX_HYPERLINK_BYTES,
+    MAX_RECOVERABLE_COMMITS,
+    MAX_TITLE_BYTES,
+    RESIZE_SETTLE_MS,
+    TRANSACTION_CAPACITY_BYTES,
+    AnsiVtBackend,
+    AnsiVtConfig,
+    ReadResult,
+    ReadStatus,
+    TerminalTransport,
+)
 from .capabilities import (
     AmbiguousWidth,
     AttributeCapabilities,
@@ -27,6 +41,8 @@ from .curses import CursesBackend, CursesConfig
 
 __all__ = [
     "AmbiguousWidth",
+    "AnsiVtBackend",
+    "AnsiVtConfig",
     "AttributeCapabilities",
     "Backend",
     "BackendError",
@@ -43,11 +59,21 @@ __all__ = [
     "HeadlessBackend",
     "HeadlessConfig",
     "InputCapabilities",
+    "INPUT_CHUNK_BYTES",
+    "INPUT_EVENT_CAPACITY",
     "InputModes",
     "KeyboardProtocol",
     "MouseMode",
+    "MAX_HYPERLINK_BYTES",
+    "MAX_RECOVERABLE_COMMITS",
+    "MAX_TITLE_BYTES",
     "OutputCapabilities",
+    "ReadResult",
+    "ReadStatus",
+    "RESIZE_SETTLE_MS",
+    "TerminalTransport",
     "TerminalInfo",
     "TrailingSpacePolicy",
+    "TRANSACTION_CAPACITY_BYTES",
     "UnicodeCapabilities",
 ]

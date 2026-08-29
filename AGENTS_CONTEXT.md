@@ -449,8 +449,14 @@ ACTIVE**).
 M4k-60 begins the final staged Python backend gap with a backend-neutral,
 bounded raw VT input normalizer matching the native control/CSI/SS3/Kitty,
 ESC-disambiguation, bracketed-paste, SGR/X10 mouse, hostile-byte, and EOF
-contracts. Direct ANSI/VT transactions and native POSIX/Windows transports/
-tiering remain active under AVUI-BCK-014 (**M4 ACTIVE**).
+contracts. Native POSIX/Windows transports, discovery/probes, and Windows tier
+selection remain active under AVUI-BCK-014 (**M4 ACTIVE**).
+M4k-61 adds the exported transport-independent Python direct ANSI/VT Backend:
+inert construction, fixed-order acquisition/restoration, bounded differential
+transactions, safe OSC/style/cursor encoding, input-mode negotiation, shared
+raw-input normalization, resize settling, and typed failure/full-damage
+semantics. Native POSIX/Windows transports, capability discovery/probes, and
+Windows tier selection remain active under AVUI-BCK-014 (**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7578,8 +7584,46 @@ M3e-6 implementation decisions:
   tests; owned Ruff; strict mypy over 139 package files; generated-schema,
   unfinished-code, terminal-boundary, and diff checks. Next: implement the
   transport-independent direct ANSI/VT transaction backend over this
-  normalizer, then add the native POSIX/Windows transports and Windows tier
-  selection required to close AVUI-BCK-014.
+  normalizer, completed as M4k-61 below.
+
+### M4k-61 — AVUI/Python transport-independent direct ANSI/VT Backend (COMPLETE core, AVUI-BCK-014 remains ACTIVE; 1127 CTest / 1114 Python tests green; M4 ACTIVE)
+
+- Added exported `AnsiVtBackend`, `AnsiVtConfig`, `ReadStatus`/`ReadResult`,
+  and the backend-scoped `TerminalTransport` protocol. Construction is inert
+  and exposes a bounded initial size for pipeline assembly; initialization is
+  the only acquisition point, validates discovered cursor addressing and
+  dimensions, refuses `TERM=dumb`, enters alternate-screen/autowrap/cursor
+  state atomically, and rolls partial startup back without exposing transport
+  exception text (AVUI-BCK-004/010/013/014).
+- Shutdown is idempotent and restores alternate screen, paste/focus/mouse/
+  Kitty/synchronized-output/autowrap/SGR state, then canonical input, cursor
+  visibility, and finally transport ownership in fixed order. Failed cleanup
+  receives one bounded repair attempt and is counted rather than leaking raw
+  control bytes into diagnostics.
+- The differential transaction encoder uses absolute cursor moves per run,
+  clips clear/run output, validates complete wide-cell footprints and scalar
+  UTF-8 before any commit, applies the shared color degradation ladder and
+  advertised attributes, encodes all cursor shapes, bounds and sanitizes
+  title/OSC-8 payloads, and wraps commits in synchronized output only when
+  advertised. Transaction overflow and transport would-block are recoverable,
+  request full damage, never increment successful commits, and escalate after
+  the configured consecutive-failure bound.
+- Runtime input reuses M4k-60's single `InputNormalizer`, negotiates paste,
+  focus, SGR/X10 mouse, and Kitty modes against the immutable profile, bounds
+  event queues, translates EOF into lifecycle shutdown intent, and coalesces
+  resize notifications until the 120 ms settle point before atomically
+  replacing profile dimensions, prioritizing `view.resized`, and requesting a
+  full repaint. `RuntimeSession` drives the backend through a real first frame,
+  normalized input, shutdown, and ordered restoration.
+- All 17 backend cases plus 39 normalizer cases pass under 25 hash seeds; 119
+  nearby backend/render/runtime tests pass. Final gates are green: warning-
+  clean native build; all 1127 CTest registrations and 1114 Python tests;
+  owned Ruff; strict mypy over 140 package files; generated-schema, unfinished-
+  code, terminal-boundary, and diff checks. Next: implement the native POSIX
+  direct terminal transport with defensive capability discovery/probe/cache,
+  real PTY conformance, signal-safe resize, and event-loop-native wake; then
+  add the Windows VT and legacy tier transports/selector to close
+  AVUI-BCK-014.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7755,8 +7799,9 @@ M3e-6 implementation decisions:
   delegation, per-request deduplication, and deterministic result aggregation;
   M4k-59 closes shared selector-consumer and implementable legacy-mapping
   parity with one cross-runtime corpus; M4k-60 adds the shared bounded raw VT
-  input normalizer required by the direct backend. Direct ANSI/VT transactions,
-  native transports, and Windows tier selection remain staged.
+  input normalizer required by the direct backend; M4k-61 completes the
+  transport-independent direct ANSI/VT engine. Native POSIX/Windows transports,
+  discovery/probes, and Windows tier selection remain staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -7904,8 +7949,9 @@ M3e-6 implementation decisions:
   exists. Audit the remaining locally specified Python gaps
   dependency-first; do not infer surfaces owned by missing files.
   Continue direct VT/Windows dependency-first under AVUI-BCK-014: M4k-60 has
-  completed the shared raw-input normalizer, while direct transactions and
-  native POSIX/Windows transport/tiering remain. Do
+  completed the shared raw-input normalizer and M4k-61 the direct transaction
+  engine, while native POSIX/Windows discovery, transport, and tiering remain.
+  Do
   not invent missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal

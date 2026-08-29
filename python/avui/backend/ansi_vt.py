@@ -1,0 +1,848 @@
+"""Transport-independent direct ANSI/VT Backend (AVUI-BCK-004/014)."""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from enum import Enum
+import os
+from typing import Protocol
+
+from avui.core import Point, Rect, Size
+from avui.input import InputNormalizer, NormalizerConfig
+from avui.render import (
+    Attr,
+    Cell,
+    Color,
+    ColorKind,
+    Cursor,
+    CursorShape,
+    Style,
+    degrade_style,
+)
+from avui.runtime.clock import Clock, SystemClock
+from avui.runtime.event import Event, EventEmitter, EventPhase
+from avui.text import sanitize
+
+from .base import Backend, BackendError, BackendErrorKind, InputModes
+from .capabilities import (
+    CapabilityProfile,
+    KeyboardProtocol,
+    MouseMode,
+)
+
+
+RESIZE_SETTLE_MS = 120
+INPUT_CHUNK_BYTES = 4096
+INPUT_EVENT_CAPACITY = 4096
+TRANSACTION_CAPACITY_BYTES = 8 * 1024 * 1024
+MAX_HYPERLINK_BYTES = 2048
+MAX_TITLE_BYTES = 1024
+MAX_RECOVERABLE_COMMITS = 3
+
+_CSI = b"\x1b["
+_OSC = b"\x1b]"
+_ST = b"\x1b\\"
+_STARTUP = b"\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m"
+_ROLLBACK = (
+    b"\x1b[?1049l\x1b[?2004l\x1b[?1004l\x1b[?1000l"
+    b"\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[<u\x1b[?2026l"
+    b"\x1b[?7h\x1b[0m"
+)
+_CURSOR_SHOW = b"\x1b[?25h"
+
+
+class ReadStatus(str, Enum):
+    DATA = "data"
+    WOULD_BLOCK = "would-block"
+    END_OF_INPUT = "end-of-input"
+
+
+@dataclass(frozen=True, slots=True)
+class ReadResult:
+    status: ReadStatus = ReadStatus.WOULD_BLOCK
+    data: bytes = b""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.status, ReadStatus):
+            raise ValueError("read status must be a ReadStatus")
+        if not isinstance(self.data, bytes):
+            raise TypeError("terminal read data must be bytes")
+        if self.status is ReadStatus.DATA and not self.data:
+            raise ValueError("a data read must contain at least one byte")
+        if self.status is not ReadStatus.DATA and self.data:
+            raise ValueError("non-data reads must not contain bytes")
+
+
+class TerminalTransport(Protocol):
+    """Platform adapter with no native handles or constants in its API."""
+
+    @property
+    def acquired(self) -> bool: ...
+
+    @property
+    def backend_name(self) -> str: ...
+
+    def acquire(self) -> None: ...
+
+    def restore_input(self) -> None: ...
+
+    def release(self) -> None: ...
+
+    def query_size(self) -> Size: ...
+
+    def discover_profile(
+        self,
+        environment: Mapping[str, str],
+        size: Size,
+        backend_version: str,
+    ) -> CapabilityProfile: ...
+
+    def read(self, max_bytes: int) -> ReadResult: ...
+
+    def wait_for_activity(self, timeout_ms: int) -> bool: ...
+
+    def write_all(self, data: bytes) -> bool: ...
+
+    def consume_resize_notification(self) -> bool: ...
+
+    def input_modes_changed(self, focus_events: bool, mouse: MouseMode) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class AnsiVtConfig:
+    backend_version: str = "1.0"
+    initial_size: Size = Size(80, 24)
+    environment: Mapping[str, str] | None = None
+    normalizer: NormalizerConfig = NormalizerConfig()
+    input_chunk_bytes: int = INPUT_CHUNK_BYTES
+    max_pending_events: int = INPUT_EVENT_CAPACITY
+    max_transaction_bytes: int = TRANSACTION_CAPACITY_BYTES
+    max_hyperlink_bytes: int = MAX_HYPERLINK_BYTES
+    max_title_bytes: int = MAX_TITLE_BYTES
+    max_recoverable_commits: int = MAX_RECOVERABLE_COMMITS
+    resize_settle_ms: int = RESIZE_SETTLE_MS
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.backend_version, str) or not self.backend_version:
+            raise ValueError("backend_version must be a non-empty string")
+        if not isinstance(self.initial_size, Size):
+            raise TypeError("initial_size must be a Size")
+        if not isinstance(self.normalizer, NormalizerConfig):
+            raise TypeError("normalizer must be a NormalizerConfig")
+        for name, value in (
+            ("input_chunk_bytes", self.input_chunk_bytes),
+            ("max_pending_events", self.max_pending_events),
+            ("max_transaction_bytes", self.max_transaction_bytes),
+            ("max_hyperlink_bytes", self.max_hyperlink_bytes),
+            ("max_title_bytes", self.max_title_bytes),
+            ("max_recoverable_commits", self.max_recoverable_commits),
+            ("resize_settle_ms", self.resize_settle_ms),
+        ):
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+        if self.environment is not None and (
+            not isinstance(self.environment, Mapping)
+            or any(
+                not isinstance(key, str) or not isinstance(value, str)
+                for key, value in self.environment.items()
+            )
+        ):
+            raise TypeError("environment must map strings to strings or be None")
+
+
+def _mouse_disable() -> bytes:
+    return b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l"
+
+
+def _safe_osc_payload(value: str) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return not any(
+        ord(character) < 0x20
+        or ord(character) == 0x7F
+        or 0x80 <= ord(character) <= 0x9F
+        for character in value
+    )
+
+
+def _truncate_utf8(value: str, limit: int) -> str:
+    encoded = value.encode("utf-8")
+    if len(encoded) <= limit:
+        return value
+    return encoded[:limit].decode("utf-8", "ignore")
+
+
+def _effective_modes(
+    requested: InputModes,
+    profile: CapabilityProfile,
+) -> InputModes:
+    mouse = MouseMode.NONE
+    if (
+        requested.mouse is not MouseMode.NONE
+        and profile.input.mouse is not MouseMode.NONE
+    ):
+        mouse = (
+            requested.mouse
+            if requested.mouse is profile.input.mouse
+            else profile.input.mouse
+        )
+    return InputModes(
+        bracketed_paste=(requested.bracketed_paste and profile.input.bracketed_paste),
+        focus_events=requested.focus_events and profile.input.focus_events,
+        mouse=mouse,
+        keyboard_enhancement=(
+            requested.keyboard_enhancement
+            and profile.input.keyboard_protocol is KeyboardProtocol.KITTY
+        ),
+    )
+
+
+class AnsiVtBackend(Backend):
+    """Bounded direct ANSI/VT engine over an injected platform transport."""
+
+    def __init__(
+        self,
+        transport: TerminalTransport,
+        config: AnsiVtConfig | None = None,
+        *,
+        clock: Clock | None = None,
+        seq_source: Callable[[], int] | None = None,
+    ) -> None:
+        if transport is None:
+            raise TypeError("terminal transport must not be None")
+        self._transport = transport
+        self._config = config or AnsiVtConfig()
+        self._clock = clock or SystemClock()
+        self._local_sequence = 0
+        selected_sequence = seq_source or self._next_sequence
+        backend_name = transport.backend_name
+        if not isinstance(backend_name, str) or not backend_name:
+            raise ValueError("terminal transport backend_name must be non-empty")
+        self._emitter = EventEmitter(
+            selected_sequence,
+            self._clock,
+            f"backend:{backend_name}",
+        )
+        self._normalizer = InputNormalizer(
+            self._clock,
+            self._emitter,
+            self._config.normalizer,
+        )
+        self._size = self._config.initial_size
+        self._profile: CapabilityProfile | None = None
+        self._initialized = False
+        self._shutdown = False
+        self._in_transaction = False
+        self._overflow = False
+        self._transaction = bytearray()
+        self._staged_cursor: Cursor | None = None
+        self._requested_title: str | None = None
+        self._title_dirty = False
+        self._input_modes = InputModes()
+        self._events: deque[Event] = deque()
+        self._resize_deadline_ms: int | None = None
+        self._end_of_input_seen = False
+        self._shutdown_requested = False
+        self._full_damage_requested = False
+        self._consecutive_commit_failures = 0
+        self._commits_attempted = 0
+        self._commits_succeeded = 0
+        self._titles_dropped = 0
+        self._hyperlinks_dropped = 0
+        self._input_events_dropped = 0
+        self._cleanup_errors = 0
+
+    def _next_sequence(self) -> int:
+        self._local_sequence += 1
+        return self._local_sequence
+
+    def _environment(self) -> dict[str, str]:
+        return dict(
+            self._config.environment
+            if self._config.environment is not None
+            else os.environ
+        )
+
+    def initialize(self) -> CapabilityProfile:
+        if self._shutdown:
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "initialize",
+                "ANSI/VT backend was already shut down",
+            )
+        if self._initialized:
+            assert self._profile is not None
+            return self._profile
+        environment = self._environment()
+        try:
+            self._transport.acquire()
+            size = self._transport.query_size()
+            if size.width <= 0 or size.height <= 0:
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "initialize",
+                    "terminal reported an impossible size",
+                )
+            profile = self._transport.discover_profile(
+                environment,
+                size,
+                self._config.backend_version,
+            )
+            if not isinstance(profile, CapabilityProfile):
+                raise TypeError("transport discovery must return CapabilityProfile")
+            profile = replace(profile, size=size)
+            if environment.get("TERM") == "dumb" or not profile.output.cursor_control:
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "initialize",
+                    "interactive mode requires cursor addressing",
+                )
+            if not self._transport.write_all(_STARTUP):
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "initialize",
+                    "terminal setup flush would block",
+                )
+            self._profile = profile
+            self._size = size
+            self._initialized = True
+            return profile
+        except BaseException as error:
+            self._startup_rollback()
+            if isinstance(error, BackendError):
+                raise
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "initialize",
+                f"terminal acquisition failed: {type(error).__name__}",
+            ) from error
+
+    def _startup_rollback(self) -> None:
+        if not self._transport.acquired:
+            return
+        try:
+            self._transport.write_all(_ROLLBACK)
+        except BaseException:
+            self._cleanup_errors += 1
+        try:
+            self._transport.restore_input()
+        except BaseException:
+            self._cleanup_errors += 1
+        try:
+            if not self._transport.write_all(_CURSOR_SHOW):
+                self._cleanup_errors += 1
+        except BaseException:
+            self._cleanup_errors += 1
+        try:
+            self._transport.release()
+        except BaseException:
+            self._cleanup_errors += 1
+
+    def shutdown(self) -> None:
+        if self._shutdown:
+            return
+        self._in_transaction = False
+        self._transaction.clear()
+        if self._transport.acquired:
+            leave = bytearray(b"\x1b[?1049l\x1b[?2004l\x1b[?1004l")
+            leave.extend(_mouse_disable())
+            if self._input_modes.keyboard_enhancement:
+                leave.extend(b"\x1b[<u")
+            leave.extend(b"\x1b]8;;\x1b\\\x1b[?2026l\x1b[?7h\x1b[0m")
+            orderly = True
+            try:
+                orderly = self._transport.write_all(bytes(leave))
+            except BaseException:
+                orderly = False
+            if not orderly:
+                self._cleanup_errors += 1
+            try:
+                self._transport.restore_input()
+            except BaseException:
+                orderly = False
+                self._cleanup_errors += 1
+            try:
+                if not self._transport.write_all(_CURSOR_SHOW):
+                    orderly = False
+                    self._cleanup_errors += 1
+            except BaseException:
+                orderly = False
+                self._cleanup_errors += 1
+            if not orderly:
+                try:
+                    self._transport.write_all(_ROLLBACK + _CURSOR_SHOW)
+                except BaseException:
+                    self._cleanup_errors += 1
+            try:
+                self._transport.release()
+            except BaseException:
+                self._cleanup_errors += 1
+        self._input_modes = InputModes()
+        self._initialized = False
+        self._shutdown = True
+
+    def _require_initialized(self, operation: str) -> CapabilityProfile:
+        if not self._initialized or self._shutdown or self._profile is None:
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                operation,
+                "ANSI/VT backend is not initialized",
+            )
+        return self._profile
+
+    def _require_transaction(self, operation: str) -> CapabilityProfile:
+        profile = self._require_initialized(operation)
+        if not self._in_transaction:
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                operation,
+                "called outside a begin_transaction()/commit() pair",
+            )
+        return profile
+
+    @property
+    def size(self) -> Size:
+        return self._profile.size if self._profile is not None else self._size
+
+    @property
+    def capabilities(self) -> CapabilityProfile:
+        return self._require_initialized("capabilities")
+
+    def _enqueue(self, events: Sequence[Event]) -> None:
+        for event in events:
+            if len(self._events) >= self._config.max_pending_events:
+                self._input_events_dropped += 1
+                continue
+            self._events.append(event)
+
+    def _enqueue_priority(self, event: Event) -> None:
+        if len(self._events) >= self._config.max_pending_events:
+            self._events.pop()
+            self._input_events_dropped += 1
+        self._events.appendleft(event)
+
+    def _settle_resize(self) -> None:
+        profile = self._require_initialized("poll_event")
+        if self._transport.consume_resize_notification():
+            self._resize_deadline_ms = (
+                self._clock.now_ms + self._config.resize_settle_ms
+            )
+        if (
+            self._resize_deadline_ms is None
+            or self._clock.now_ms < self._resize_deadline_ms
+        ):
+            return
+        self._resize_deadline_ms = None
+        new_size = self._transport.query_size()
+        if new_size.width <= 0 or new_size.height <= 0:
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "resize",
+                "terminal reported an impossible size",
+            )
+        old_size = profile.size
+        if new_size == old_size:
+            return
+        self._profile = replace(profile, size=new_size)
+        self._size = new_size
+        self._full_damage_requested = True
+        self._enqueue_priority(
+            self._emitter.emit(
+                "view.resized",
+                {
+                    "old": {"width": old_size.width, "height": old_size.height},
+                    "new": {"width": new_size.width, "height": new_size.height},
+                },
+                phase=EventPhase.DIRECT,
+            )
+        )
+
+    def _pump_input(self) -> None:
+        self._settle_resize()
+        self._enqueue(self._normalizer.poll_timeouts().events)
+        if self._end_of_input_seen or self._events:
+            return
+        result = self._transport.read(self._config.input_chunk_bytes)
+        if not isinstance(result, ReadResult):
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "read",
+                "transport returned an invalid read result",
+            )
+        if result.status is ReadStatus.DATA:
+            if len(result.data) > self._config.input_chunk_bytes:
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "read",
+                    "transport exceeded the configured input chunk bound",
+                )
+            self._enqueue(self._normalizer.feed(result.data).events)
+        elif result.status is ReadStatus.END_OF_INPUT:
+            self._end_of_input_seen = True
+            ended = self._normalizer.end_of_input()
+            self._enqueue(ended.events)
+            self._shutdown_requested = ended.shutdown_requested
+
+    def poll_event(self) -> Event | None:
+        self._require_initialized("poll_event")
+        self._pump_input()
+        return self._events.popleft() if self._events else None
+
+    @property
+    def pending_events(self) -> int:
+        return len(self._events)
+
+    def wait_for_event(self, timeout_ms: int) -> bool:
+        self._require_initialized("wait_for_event")
+        if type(timeout_ms) is not int or timeout_ms < 0:
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "wait_for_event",
+                "timeout must be non-negative",
+            )
+        if self._events or self._shutdown_requested:
+            return True
+        bounded = timeout_ms
+        deadlines = [
+            deadline
+            for deadline in (
+                self._resize_deadline_ms,
+                self._normalizer.esc_deadline_ms,
+            )
+            if deadline is not None
+        ]
+        if deadlines:
+            bounded = min(bounded, max(min(deadlines) - self._clock.now_ms, 0))
+        return self._transport.wait_for_activity(bounded)
+
+    def take_shutdown_request(self) -> bool:
+        requested = self._shutdown_requested
+        self._shutdown_requested = False
+        return requested
+
+    @property
+    def full_damage_requested(self) -> bool:
+        return self._full_damage_requested
+
+    def take_full_damage_request(self) -> bool:
+        requested = self._full_damage_requested
+        self._full_damage_requested = False
+        return requested
+
+    def begin_transaction(self) -> None:
+        self._require_initialized("begin_transaction")
+        if self._in_transaction:
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "begin_transaction",
+                "nested output transactions are forbidden",
+            )
+        self._transaction.clear()
+        self._overflow = False
+        self._staged_cursor = None
+        self._in_transaction = True
+
+    def _append(self, data: bytes) -> None:
+        if self._overflow:
+            return
+        if len(data) > self._config.max_transaction_bytes - len(self._transaction):
+            self._overflow = True
+            self._transaction.clear()
+            return
+        self._transaction.extend(data)
+
+    def _move(self, point: Point) -> None:
+        self._append(_CSI + f"{point.y + 1};{point.x + 1}H".encode("ascii"))
+
+    @staticmethod
+    def _color_codes(color: Color, *, foreground: bool) -> list[int]:
+        base = 30 if foreground else 40
+        bright = 90 if foreground else 100
+        if color.kind is ColorKind.DEFAULT:
+            return [39 if foreground else 49]
+        if color.kind is ColorKind.NAMED:
+            return [base + color.index if color.index < 8 else bright + color.index - 8]
+        if color.kind is ColorKind.INDEXED:
+            return [38 if foreground else 48, 5, color.index]
+        return [
+            38 if foreground else 48,
+            2,
+            color.red,
+            color.green,
+            color.blue,
+        ]
+
+    def _style(self, original: Style, profile: CapabilityProfile) -> None:
+        style = degrade_style(original, profile.color.level)
+        codes = [0]
+        for attribute, enabled, code in (
+            (Attr.BOLD, profile.attributes.bold, 1),
+            (Attr.DIM, profile.attributes.dim, 2),
+            (Attr.ITALIC, profile.attributes.italic, 3),
+            (Attr.UNDERLINE, profile.attributes.underline, 4),
+            (Attr.BLINK, profile.attributes.blink, 5),
+            (Attr.REVERSE, profile.attributes.reverse, 7),
+            (Attr.STRIKE, profile.attributes.strike, 9),
+        ):
+            if enabled and style.attrs & attribute:
+                codes.append(code)
+        if style.fg is not None:
+            codes.extend(self._color_codes(style.fg, foreground=True))
+        if style.bg is not None:
+            codes.extend(self._color_codes(style.bg, foreground=False))
+        self._append(
+            _CSI + b";".join(str(code).encode("ascii") for code in codes) + b"m"
+        )
+
+    def _safe_link(self, link: str | None, profile: CapabilityProfile) -> str | None:
+        if link is None:
+            return None
+        try:
+            encoded = link.encode("utf-8")
+        except UnicodeEncodeError:
+            encoded = b""
+        if (
+            not profile.output.hyperlinks
+            or len(encoded) > self._config.max_hyperlink_bytes
+            or not _safe_osc_payload(link)
+        ):
+            self._hyperlinks_dropped += 1
+            return None
+        return link
+
+    def write_run(self, at: Point, style: Style, cells: Sequence[Cell]) -> None:
+        profile = self._require_transaction("write_run")
+        if not isinstance(at, Point) or not isinstance(style, Style):
+            raise TypeError("write_run requires Point and Style values")
+        copied = tuple(cells)
+        for index, cell in enumerate(copied):
+            if not isinstance(cell, Cell) or not cell.well_formed:
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "write_run",
+                    "malformed cell in output run",
+                )
+            if cell.width == 2 and (
+                index + 1 >= len(copied) or not copied[index + 1].continuation
+            ):
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "write_run",
+                    "wide cell is missing its continuation",
+                )
+            if cell.continuation and (index == 0 or copied[index - 1].width != 2):
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "write_run",
+                    "orphan continuation cell in output run",
+                )
+            try:
+                cell.grapheme.encode("utf-8")
+            except UnicodeEncodeError as error:
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "write_run",
+                    "cell grapheme is not valid Unicode scalar text",
+                ) from error
+        if at.y < 0 or at.y >= profile.size.height or not copied:
+            return
+        started = False
+        current_link: str | None = None
+        for index, cell in enumerate(copied):
+            if cell.continuation:
+                continue
+            column = at.x + index
+            fits = 0 <= column < profile.size.width and (
+                cell.width != 2 or column + 1 < profile.size.width
+            )
+            if not fits:
+                continue
+            if not started:
+                self._move(Point(column, at.y))
+                self._style(style, profile)
+                started = True
+            link = self._safe_link(cell.link, profile)
+            if link != current_link:
+                if current_link is not None:
+                    self._append(_OSC + b"8;;" + _ST)
+                if link is not None:
+                    self._append(_OSC + b"8;;" + link.encode("utf-8") + _ST)
+                current_link = link
+            self._append(cell.grapheme.encode("utf-8"))
+        if current_link is not None:
+            self._append(_OSC + b"8;;" + _ST)
+
+    def clear_region(self, rect: Rect, style: Style) -> None:
+        profile = self._require_transaction("clear_region")
+        if not isinstance(rect, Rect) or not isinstance(style, Style):
+            raise TypeError("clear_region requires Rect and Style values")
+        clipped = rect.intersection(Rect(Point(), profile.size))
+        if clipped.empty:
+            return
+        blanks = b" " * clipped.size.width
+        for row in range(clipped.top, clipped.bottom):
+            self._move(Point(clipped.left, row))
+            self._style(style, profile)
+            self._append(blanks)
+
+    def set_cursor(self, cursor: Cursor) -> None:
+        self._require_transaction("set_cursor")
+        if not isinstance(cursor, Cursor):
+            raise TypeError("cursor must be a Cursor")
+        self._staged_cursor = cursor
+
+    def hide_cursor(self) -> None:
+        self._require_transaction("hide_cursor")
+        self._staged_cursor = None
+
+    def _append_cursor(self, profile: CapabilityProfile) -> None:
+        bounds = Rect(Point(), profile.size)
+        cursor = self._staged_cursor
+        if cursor is None or not cursor.visible or not bounds.contains_point(cursor.at):
+            self._append(b"\x1b[?25l")
+            return
+        self._move(cursor.at)
+        if profile.output.cursor_shape:
+            shapes = {
+                CursorShape.BLOCK: (1, 2),
+                CursorShape.UNDERLINE: (3, 4),
+                CursorShape.BAR: (5, 6),
+            }
+            blink, steady = shapes[cursor.shape]
+            self._append(
+                _CSI + f"{blink if cursor.blink else steady} q".encode("ascii")
+            )
+        self._append(_CURSOR_SHOW)
+
+    def set_title(self, title: str) -> None:
+        profile = self._require_initialized("set_title")
+        if not isinstance(title, str):
+            raise TypeError("title must be a string")
+        if not profile.output.title:
+            self._titles_dropped += 1
+            return
+        safe = sanitize(title).replace("\n", " ")
+        self._requested_title = _truncate_utf8(safe, self._config.max_title_bytes)
+        self._title_dirty = True
+
+    def _append_title(self) -> None:
+        if self._title_dirty and self._requested_title is not None:
+            self._append(_OSC + b"2;" + self._requested_title.encode("utf-8") + _ST)
+
+    def _recoverable_failure(self, profile: CapabilityProfile) -> None:
+        self._full_damage_requested = True
+        self._consecutive_commit_failures += 1
+        if self._consecutive_commit_failures >= self._config.max_recoverable_commits:
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "commit",
+                "repeated output failure for backend "
+                f"{profile.backend.name} profile {profile.terminal.profile}",
+            )
+
+    def commit(self) -> bool:
+        profile = self._require_transaction("commit")
+        self._append_title()
+        self._append_cursor(profile)
+        self._in_transaction = False
+        self._commits_attempted += 1
+        if self._overflow:
+            self._transaction.clear()
+            self._recoverable_failure(profile)
+            return False
+        if profile.output.synchronized_output:
+            prefix = b"\x1b[?2026h"
+            suffix = b"\x1b[?2026l"
+            if len(self._transaction) > self._config.max_transaction_bytes - len(
+                prefix
+            ) - len(suffix):
+                self._transaction.clear()
+                self._recoverable_failure(profile)
+                return False
+            output = prefix + bytes(self._transaction) + suffix
+        else:
+            output = bytes(self._transaction)
+        self._transaction.clear()
+        try:
+            succeeded = self._transport.write_all(output)
+        except BaseException:
+            self._consecutive_commit_failures = 0
+            raise
+        if not succeeded:
+            self._recoverable_failure(profile)
+            return False
+        self._consecutive_commit_failures = 0
+        self._commits_succeeded += 1
+        self._title_dirty = False
+        return True
+
+    def set_input_modes(self, requested: InputModes) -> InputModes:
+        profile = self._require_initialized("set_input_modes")
+        if not isinstance(requested, InputModes):
+            raise TypeError("requested input modes must be InputModes")
+        effective = _effective_modes(requested, profile)
+        if effective == self._input_modes:
+            return effective
+        output = bytearray()
+        if effective.bracketed_paste != self._input_modes.bracketed_paste:
+            output.extend(
+                b"\x1b[?2004h" if effective.bracketed_paste else b"\x1b[?2004l"
+            )
+        if effective.focus_events != self._input_modes.focus_events:
+            output.extend(b"\x1b[?1004h" if effective.focus_events else b"\x1b[?1004l")
+        if effective.mouse is not self._input_modes.mouse:
+            output.extend(_mouse_disable())
+            if effective.mouse is MouseMode.X10:
+                output.extend(b"\x1b[?1000h")
+            elif effective.mouse is MouseMode.SGR_1006:
+                output.extend(b"\x1b[?1000h\x1b[?1006h")
+        if effective.keyboard_enhancement != self._input_modes.keyboard_enhancement:
+            output.extend(b"\x1b[>1u" if effective.keyboard_enhancement else b"\x1b[<u")
+        if output and not self._transport.write_all(bytes(output)):
+            return self._input_modes
+        self._input_modes = effective
+        self._transport.input_modes_changed(
+            effective.focus_events,
+            effective.mouse,
+        )
+        return effective
+
+    @property
+    def initialized(self) -> bool:
+        return self._initialized
+
+    @property
+    def shutdown_called(self) -> bool:
+        return self._shutdown
+
+    @property
+    def input_modes(self) -> InputModes:
+        return self._input_modes
+
+    @property
+    def commits_attempted(self) -> int:
+        return self._commits_attempted
+
+    @property
+    def commits_succeeded(self) -> int:
+        return self._commits_succeeded
+
+    @property
+    def titles_dropped(self) -> int:
+        return self._titles_dropped
+
+    @property
+    def hyperlinks_dropped(self) -> int:
+        return self._hyperlinks_dropped
+
+    @property
+    def input_events_dropped(self) -> int:
+        return self._input_events_dropped
+
+    @property
+    def cleanup_errors(self) -> int:
+        return self._cleanup_errors

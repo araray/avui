@@ -1,0 +1,512 @@
+"""Deterministic direct ANSI/VT backend conformance (AVUI-BCK-014)."""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, field, replace
+from typing import Any, Mapping
+
+import pytest
+
+from avui.backend import (
+    AnsiVtBackend,
+    AnsiVtConfig,
+    AttributeCapabilities,
+    BackendError,
+    BackendErrorKind,
+    BackendInfo,
+    CapabilityProfile,
+    ClipboardMode,
+    ColorCapabilities,
+    ColorLevel,
+    DiscoveryInfo,
+    InputCapabilities,
+    InputModes,
+    KeyboardProtocol,
+    MouseMode,
+    OutputCapabilities,
+    ReadResult,
+    ReadStatus,
+    TerminalInfo,
+    UnicodeCapabilities,
+)
+from avui.core import Point, Rect, Size
+from avui.render import (
+    Attr,
+    Cell,
+    Color,
+    Cursor,
+    CursorShape,
+    FramePipeline,
+    Paintable,
+    Painter,
+    Style,
+)
+from avui.runtime import AppState, Application, RuntimeSession, VirtualClock
+
+
+STARTUP = b"\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m"
+CURSOR_SHOW = b"\x1b[?25h"
+
+
+def profile(
+    size: Size = Size(20, 5),
+    *,
+    color: ColorLevel = ColorLevel.TRUECOLOR,
+    mouse: MouseMode = MouseMode.SGR_1006,
+    paste: bool = True,
+    focus: bool = True,
+    keyboard: KeyboardProtocol = KeyboardProtocol.KITTY,
+    cursor: bool = True,
+    cursor_shape: bool = True,
+    title: bool = True,
+    links: bool = True,
+    synchronized: bool = True,
+) -> CapabilityProfile:
+    return CapabilityProfile(
+        backend=BackendInfo("ansi-vt", "test"),
+        terminal=TerminalInfo(
+            term="xterm-256color",
+            program="fixture",
+            profile="fixture-profile",
+            cache_key="fixture",
+        ),
+        size=size,
+        color=ColorCapabilities(color, False, True),
+        attributes=AttributeCapabilities(
+            bold=True,
+            dim=True,
+            italic=True,
+            underline=True,
+            reverse=True,
+            blink=True,
+            strike=True,
+        ),
+        unicode=UnicodeCapabilities(utf8=True, emoji_wide=True),
+        input=InputCapabilities(mouse, focus, paste, keyboard),
+        output=OutputCapabilities(
+            cursor_control=cursor,
+            cursor_shape=cursor_shape,
+            title=title,
+            hyperlinks=links,
+            clipboard=ClipboardMode.NONE,
+            synchronized_output=synchronized,
+        ),
+        discovery=DiscoveryInfo(("fixture",), (), 100),
+    )
+
+
+@dataclass(slots=True)
+class FakeTransport:
+    selected_profile: CapabilityProfile = field(default_factory=profile)
+    current_size: Size = Size(20, 5)
+    reads: deque[ReadResult] = field(default_factory=deque)
+    write_results: deque[bool | BaseException] = field(default_factory=deque)
+    activity: bool = False
+    resize_pending: bool = False
+    fail_discovery: BaseException | None = None
+    _acquired: bool = False
+    actions: list[tuple[Any, ...]] = field(default_factory=list)
+    writes: list[bytes] = field(default_factory=list)
+    modes: list[tuple[bool, MouseMode]] = field(default_factory=list)
+    waits: list[int] = field(default_factory=list)
+
+    @property
+    def acquired(self) -> bool:
+        return self._acquired
+
+    @property
+    def backend_name(self) -> str:
+        return "ansi-vt-test"
+
+    def acquire(self) -> None:
+        self.actions.append(("acquire",))
+        self._acquired = True
+
+    def restore_input(self) -> None:
+        self.actions.append(("restore_input",))
+
+    def release(self) -> None:
+        self.actions.append(("release",))
+        self._acquired = False
+
+    def query_size(self) -> Size:
+        self.actions.append(("query_size", self.current_size))
+        return self.current_size
+
+    def discover_profile(
+        self,
+        environment: Mapping[str, str],
+        size: Size,
+        backend_version: str,
+    ) -> CapabilityProfile:
+        self.actions.append(
+            ("discover_profile", dict(environment), size, backend_version)
+        )
+        if self.fail_discovery is not None:
+            raise self.fail_discovery
+        return replace(self.selected_profile, size=size)
+
+    def read(self, max_bytes: int) -> ReadResult:
+        self.actions.append(("read", max_bytes))
+        return self.reads.popleft() if self.reads else ReadResult()
+
+    def wait_for_activity(self, timeout_ms: int) -> bool:
+        self.waits.append(timeout_ms)
+        return self.activity
+
+    def write_all(self, data: bytes) -> bool:
+        self.actions.append(("write_all", data))
+        self.writes.append(data)
+        if self.write_results:
+            result = self.write_results.popleft()
+            if isinstance(result, BaseException):
+                raise result
+            return result
+        return True
+
+    def consume_resize_notification(self) -> bool:
+        pending = self.resize_pending
+        self.resize_pending = False
+        return pending
+
+    def input_modes_changed(self, focus_events: bool, mouse: MouseMode) -> None:
+        self.modes.append((focus_events, mouse))
+
+
+class TextRoot(Paintable):
+    def __init__(self) -> None:
+        self.rect = Rect()
+
+    def measure(self, available: Size) -> Size:
+        return available
+
+    def arrange(self, final_rect: Rect) -> None:
+        self.rect = final_rect
+
+    def paint(self, painter: Painter) -> None:
+        painter.write_text(self.rect.origin, "ready")
+
+
+def application_state(application: Application) -> AppState:
+    return application.state
+
+
+def initialized(
+    transport: FakeTransport | None = None,
+    config: AnsiVtConfig | None = None,
+    *,
+    clock: VirtualClock | None = None,
+) -> tuple[AnsiVtBackend, FakeTransport]:
+    selected = transport or FakeTransport()
+    backend = AnsiVtBackend(selected, config, clock=clock)
+    backend.initialize()
+    return backend, selected
+
+
+def test_read_result_and_config_validate_closed_bounds() -> None:
+    with pytest.raises(ValueError):
+        ReadResult(ReadStatus.DATA)
+    with pytest.raises(ValueError):
+        ReadResult(ReadStatus.WOULD_BLOCK, b"x")
+    with pytest.raises(TypeError):
+        ReadResult(ReadStatus.DATA, "x")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        AnsiVtConfig(max_pending_events=0)
+    with pytest.raises(TypeError):
+        AnsiVtConfig(environment={"TERM": 1})  # type: ignore[dict-item]
+
+
+def test_initialize_discovers_once_and_shutdown_restores_fixed_order() -> None:
+    backend, transport = initialized(
+        config=AnsiVtConfig(
+            environment={"TERM": "xterm-256color", "LANG": "en_US.UTF-8"}
+        )
+    )
+    assert backend.initialized
+    assert backend.size == Size(20, 5)
+    assert backend.capabilities.backend.name == "ansi-vt"
+    assert transport.writes == [STARTUP]
+    assert backend.initialize() is backend.capabilities
+    backend.shutdown()
+    assert not backend.initialized
+    assert backend.shutdown_called
+    assert transport.actions[-3:] == [
+        ("restore_input",),
+        ("write_all", CURSOR_SHOW),
+        ("release",),
+    ]
+    write_count = len(transport.writes)
+    backend.shutdown()
+    assert len(transport.writes) == write_count
+
+
+def test_dumb_or_cursorless_terminal_refuses_and_rolls_back() -> None:
+    for environment, selected_profile in (
+        ({"TERM": "dumb"}, profile()),
+        ({"TERM": "unknown"}, profile(cursor=False)),
+    ):
+        transport = FakeTransport(selected_profile=selected_profile)
+        backend = AnsiVtBackend(
+            transport,
+            AnsiVtConfig(environment=environment),
+        )
+        with pytest.raises(BackendError) as caught:
+            backend.initialize()
+        assert caught.value.kind is BackendErrorKind.FATAL
+        assert not transport.acquired
+        assert ("restore_input",) in transport.actions
+        assert transport.writes[-1] == CURSOR_SHOW
+
+
+def test_initialization_contains_transport_details_and_rolls_back() -> None:
+    transport = FakeTransport(fail_discovery=RuntimeError("secret raw detail"))
+    backend = AnsiVtBackend(transport)
+    with pytest.raises(BackendError) as caught:
+        backend.initialize()
+    assert "RuntimeError" in str(caught.value)
+    assert "secret raw detail" not in str(caught.value)
+    assert not transport.acquired
+
+
+def test_exact_truecolor_synchronized_transaction_title_link_and_cursor() -> None:
+    backend, transport = initialized()
+    backend.set_title("hello\nworld")
+    backend.begin_transaction()
+    backend.write_run(
+        Point(2, 1),
+        Style(
+            Color.rgb(1, 2, 3),
+            Color.named(4),
+            Attr.BOLD | Attr.ITALIC,
+        ),
+        (
+            Cell("A", link="https://example"),
+            Cell.wide_lead("界"),
+            Cell.wide_continuation(),
+        ),
+    )
+    backend.set_cursor(Cursor(Point(4, 2), CursorShape.BAR))
+    assert backend.commit()
+    assert transport.writes[-1] == (
+        b"\x1b[?2026h"
+        b"\x1b[2;3H\x1b[0;1;3;38;2;1;2;3;44m"
+        b"\x1b]8;;https://example\x1b\\A\x1b]8;;\x1b\\"
+        + "界".encode()
+        + b"\x1b]2;hello world\x1b\\"
+        b"\x1b[3;5H\x1b[6 q\x1b[?25h"
+        b"\x1b[?2026l"
+    )
+    assert backend.commits_attempted == 1
+    assert backend.commits_succeeded == 1
+
+
+def test_clear_clips_uses_absolute_moves_and_degrades_color() -> None:
+    transport = FakeTransport(
+        selected_profile=profile(color=ColorLevel.COLORS_8, synchronized=False)
+    )
+    backend, transport = initialized(transport)
+    backend.begin_transaction()
+    backend.clear_region(
+        Rect.from_xywh(-2, 3, 5, 4),
+        Style(fg=Color.rgb(255, 0, 0)),
+    )
+    backend.hide_cursor()
+    assert backend.commit()
+    output = transport.writes[-1]
+    assert output.count(b"\x1b[4;1H") == 1
+    assert output.count(b"\x1b[5;1H") == 1
+    assert output.count(b"   ") == 2
+    assert b"38;2;255;0;0" not in output
+    assert output.endswith(b"\x1b[?25l")
+
+
+def test_unsafe_or_unsupported_osc_payloads_never_reach_transport() -> None:
+    transport = FakeTransport(
+        selected_profile=profile(title=False, links=True, synchronized=False)
+    )
+    backend, transport = initialized(
+        transport,
+        AnsiVtConfig(max_hyperlink_bytes=5),
+    )
+    backend.set_title("never-emitted")
+    backend.begin_transaction()
+    backend.write_run(
+        Point(),
+        Style(),
+        (
+            Cell("A", link="bad\nlink"),
+            Cell("B", link="https://too-long"),
+            Cell("C", link="ok"),
+        ),
+    )
+    assert backend.commit()
+    output = transport.writes[-1]
+    assert b"bad" not in output
+    assert b"too-long" not in output
+    assert b"\x1b]8;;ok\x1b\\C\x1b]8;;\x1b\\" in output
+    assert backend.titles_dropped == 1
+    assert backend.hyperlinks_dropped == 2
+
+
+def test_input_modes_are_capability_negotiated_reversible_and_atomic() -> None:
+    backend, transport = initialized()
+    effective = backend.set_input_modes(InputModes(True, True, MouseMode.X10, True))
+    assert effective == InputModes(True, True, MouseMode.SGR_1006, True)
+    assert transport.writes[-1] == (
+        b"\x1b[?2004h\x1b[?1004h"
+        b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l"
+        b"\x1b[?1000h\x1b[?1006h\x1b[>1u"
+    )
+    assert transport.modes[-1] == (True, MouseMode.SGR_1006)
+    transport.write_results.append(False)
+    assert backend.set_input_modes(InputModes()) == effective
+    assert backend.input_modes == effective
+    assert transport.modes == [(True, MouseMode.SGR_1006)]
+
+
+def test_raw_input_normalizes_and_eof_requests_lifecycle_shutdown() -> None:
+    transport = FakeTransport()
+    transport.reads.extend(
+        (
+            ReadResult(ReadStatus.DATA, b"x\x1b[A"),
+            ReadResult(ReadStatus.END_OF_INPUT),
+        )
+    )
+    backend, _transport = initialized(transport)
+    first = backend.poll_event()
+    second = backend.poll_event()
+    assert first is not None and first.payload["text"] == "x"
+    assert second is not None and second.payload["key"] == "Up"
+    assert backend.poll_event() is None
+    assert backend.take_shutdown_request()
+    assert not backend.take_shutdown_request()
+
+
+def test_resize_is_coalesced_settled_prioritized_and_requests_full_damage() -> None:
+    clock = VirtualClock()
+    backend, transport = initialized(clock=clock)
+    transport.resize_pending = True
+    transport.current_size = Size(30, 8)
+    assert backend.poll_event() is None
+    clock.advance_ms(119)
+    assert backend.poll_event() is None
+    assert backend.size == Size(20, 5)
+    clock.advance_ms(1)
+    event = backend.poll_event()
+    assert event is not None and event.type == "view.resized"
+    assert event.phase is not None and event.payload["new"] == {
+        "width": 30,
+        "height": 8,
+    }
+    assert backend.size == Size(30, 8)
+    assert backend.take_full_damage_request()
+    assert not backend.take_full_damage_request()
+
+
+def test_wait_is_bounded_by_escape_and_resize_deadlines() -> None:
+    clock = VirtualClock()
+    backend, transport = initialized(clock=clock)
+    transport.reads.append(ReadResult(ReadStatus.DATA, b"\x1b"))
+    assert backend.poll_event() is None
+    assert not backend.wait_for_event(1000)
+    assert transport.waits[-1] == 25
+    clock.advance_ms(25)
+    event = backend.poll_event()
+    assert event is not None and event.payload["key"] == "Esc"
+
+
+def test_input_queue_bound_is_enforced_and_counted() -> None:
+    transport = FakeTransport()
+    transport.reads.append(ReadResult(ReadStatus.DATA, b"abc"))
+    backend, _transport = initialized(
+        transport,
+        AnsiVtConfig(max_pending_events=2),
+    )
+    assert backend.poll_event().payload["text"] == "a"  # type: ignore[union-attr]
+    assert backend.poll_event().payload["text"] == "b"  # type: ignore[union-attr]
+    assert backend.poll_event() is None
+    assert backend.input_events_dropped == 1
+
+
+def test_transport_cannot_exceed_the_raw_input_chunk_bound() -> None:
+    transport = FakeTransport()
+    transport.reads.append(ReadResult(ReadStatus.DATA, b"ab"))
+    backend, _transport = initialized(
+        transport,
+        AnsiVtConfig(input_chunk_bytes=1),
+    )
+    with pytest.raises(BackendError) as caught:
+        backend.poll_event()
+    assert caught.value.kind is BackendErrorKind.FATAL
+    assert caught.value.operation == "read"
+
+
+def test_malformed_wide_or_scalar_run_fails_before_commit_write() -> None:
+    backend, transport = initialized()
+    backend.begin_transaction()
+    with pytest.raises(BackendError):
+        backend.write_run(Point(), Style(), (Cell.wide_lead("界"),))
+    assert transport.writes == [STARTUP]
+    with pytest.raises(BackendError):
+        backend.write_run(Point(), Style(), (Cell("\ud800"),))
+
+
+def test_recoverable_output_requests_damage_and_repeated_failure_is_fatal() -> None:
+    transport = FakeTransport()
+    backend, transport = initialized(
+        transport,
+        AnsiVtConfig(
+            max_transaction_bytes=12,
+            max_recoverable_commits=2,
+        ),
+    )
+    backend.begin_transaction()
+    backend.write_run(Point(), Style(), (Cell("overflow"),))
+    assert not backend.commit()
+    assert backend.take_full_damage_request()
+    backend.begin_transaction()
+    backend.write_run(Point(), Style(), (Cell("overflow"),))
+    with pytest.raises(BackendError) as caught:
+        backend.commit()
+    assert caught.value.kind is BackendErrorKind.FATAL
+    assert caught.value.operation == "commit"
+
+
+def test_transport_would_block_does_not_advance_success_accounting() -> None:
+    backend, transport = initialized()
+    transport.write_results.append(False)
+    backend.begin_transaction()
+    backend.hide_cursor()
+    assert not backend.commit()
+    assert backend.commits_attempted == 1
+    assert backend.commits_succeeded == 0
+    assert backend.full_damage_requested
+
+
+def test_runtime_session_owns_frame_input_and_ordered_restoration() -> None:
+    clock = VirtualClock()
+    transport = FakeTransport()
+    transport.reads.append(ReadResult(ReadStatus.DATA, b"q"))
+    backend = AnsiVtBackend(transport, clock=clock)
+    application = Application("ansi-runtime", clock)
+    pipeline = FramePipeline(backend, clock)
+    pipeline.mount("root", TextRoot())
+    session = RuntimeSession(application, backend, pipeline)
+    delivered: list[object] = []
+
+    def handle(event: object) -> None:
+        delivered.append(event)
+        session.request_shutdown("input complete")
+
+    session.set_event_handler(handle)
+    session.start()
+    assert application_state(application) is AppState.RUNNING
+    assert backend.commits_succeeded == 1
+    assert any(b"ready" in output for output in transport.writes)
+    session.run_cycle()
+    session.run_cycle()
+    assert len(delivered) == 1
+    assert application_state(application) is AppState.TERMINATED
+    assert transport.actions[-1] == ("release",)
+    session.close()
