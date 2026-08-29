@@ -2,6 +2,8 @@
 // (AVUI-REN-003/004): clipping, origin offset, wide-grapheme footprints.
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include <avui/render/canvas.hpp>
 
 namespace {
@@ -10,6 +12,8 @@ using avui::Attr;
 using avui::Canvas;
 using avui::Cell;
 using avui::Painter;
+using avui::PainterMode;
+using avui::PaintError;
 using avui::Point;
 using avui::Rect;
 using avui::Size;
@@ -206,6 +210,7 @@ TEST(RenderPainter, FillAndClearRespectClip) {
     s.attrs = s.attrs | Attr::Reverse;
     Painter p{canvas, Rect{2, 1, 4, 2}};
     p.fill(Rect{-2, -1, 8, 4}, s); // deliberately overshoots on all sides
+    EXPECT_EQ(p.dropped_writes(), 24u);
     for (std::int32_t y = 0; y < 3; ++y) {
         for (std::int32_t x = 0; x < 8; ++x) {
             const bool inside = Rect{2, 1, 4, 2}.contains(Point{x, y});
@@ -214,6 +219,68 @@ TEST(RenderPainter, FillAndClearRespectClip) {
                 << "at " << x << ',' << y;
         }
     }
+}
+
+TEST(RenderPainter, StrictModeRaisesForPutTextAndFillViolations) {
+    Canvas canvas{Size{8, 3}};
+    Painter put_painter{canvas, Rect{2, 1, 4, 2}, PainterMode::Strict};
+    EXPECT_THROW(put_painter.put(Point{-1, 0}, "x", 1, Style{}), PaintError);
+    EXPECT_THROW(put_painter.write_text(Point{3, 0}, "xx", Style{}),
+                 PaintError);
+
+    Painter fill_painter{canvas, Rect{2, 1, 4, 2}, PainterMode::Strict};
+    EXPECT_THROW(fill_painter.fill(Rect{-1, 0, 2, 1}, Style{}), PaintError);
+    EXPECT_NO_THROW(fill_painter.fill(Rect{0, 0, 4, 2}, Style{}));
+    EXPECT_EQ(fill_painter.mode(), PainterMode::Strict);
+}
+
+TEST(RenderPainter, SubPainterRetainsAuditModeAndFoldsProductionCounts) {
+    Canvas canvas{Size{8, 3}};
+    Painter strict{canvas, Rect{0, 0, 8, 3}, PainterMode::Strict};
+    Painter strict_child = strict.sub_painter(Rect{2, 1, 2, 1});
+    EXPECT_EQ(strict_child.mode(), PainterMode::Strict);
+    EXPECT_THROW(strict_child.put(Point{0, 0}, "x", 1, Style{}), PaintError);
+
+    Painter production{canvas, Rect{0, 0, 8, 3}};
+    Painter child = production.sub_painter(Rect{2, 1, 2, 1});
+    child.fill(Rect{0, 0, 8, 3}, Style{});
+    production.absorb_dropped(child.dropped_writes());
+    EXPECT_EQ(production.dropped_writes(), 22u);
+}
+
+TEST(RenderPainter, LocalPainterUsesSurfaceRelativeCoordinates) {
+    Canvas canvas{Size{8, 3}};
+    Painter root{canvas, Rect{0, 0, 8, 3}};
+    Painter local = root.local_painter(Rect{3, 1, 2, 1});
+    EXPECT_EQ(local.origin(), (Point{3, 1}));
+    EXPECT_EQ(local.clip(), (Rect{3, 1, 2, 1}));
+    local.put(Point{0, 0}, "a", 1, Style{});
+    local.put(Point{1, 0}, "b", 1, Style{});
+    EXPECT_EQ(canvas.cell(Point{3, 1}).grapheme, "a");
+    EXPECT_EQ(canvas.cell(Point{4, 1}).grapheme, "b");
+}
+
+TEST(RenderPainter, ExtremeCoordinatesAreAuditedWithoutIntegerOverflow) {
+    Canvas canvas{Size{4, 2}};
+    Painter far{canvas,
+                Rect{std::numeric_limits<std::int32_t>::max(), 0,
+                     std::numeric_limits<std::int32_t>::max(), 1}};
+    EXPECT_TRUE(far.clip().empty());
+    far.put(Point{0, 0}, "x", 1, Style{});
+    EXPECT_EQ(far.dropped_writes(), 1u);
+
+    Painter low{canvas,
+                Rect{std::numeric_limits<std::int32_t>::min(), 0, 1, 1}};
+    EXPECT_NO_THROW(low.clear());
+    low.write_text(Point{std::numeric_limits<std::int32_t>::max(), 0}, "ab",
+                   Style{});
+    EXPECT_EQ(low.dropped_writes(), 2u);
+
+    Painter strict{canvas, Rect{0, 0, 4, 2}, PainterMode::Strict};
+    Painter child = strict.sub_painter(
+        Rect{std::numeric_limits<std::int32_t>::max(), 0,
+             std::numeric_limits<std::int32_t>::max(), 1});
+    EXPECT_THROW(child.put(Point{0, 0}, "x", 1, Style{}), PaintError);
 }
 
 TEST(RenderPainter, WriteText) {

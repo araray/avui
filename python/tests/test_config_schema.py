@@ -57,6 +57,10 @@ def test_python_publishes_the_same_closed_profile_matrix() -> None:
     assert "tree-view" in profiles["dashboard"]["widgets"]["allow"]
     assert "tree-view" in profiles["agent-repl"]["widgets"]["allow"]
     assert "tree-view" in profiles["trusted"]["widgets"]["allow"]
+    assert "canvas" not in profiles["core"]["widgets"]["allow"]
+    assert "canvas" in profiles["dashboard"]["widgets"]["allow"]
+    assert "canvas" in profiles["agent-repl"]["widgets"]["allow"]
+    assert "canvas" in profiles["trusted"]["widgets"]["allow"]
     for name, profile in profiles.items():
         assert "*" not in profile["widgets"]["allow"]
         assert "*" not in profile["providers"]["allow"]

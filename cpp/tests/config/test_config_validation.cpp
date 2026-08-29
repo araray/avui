@@ -104,6 +104,7 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.widget_types.count("label"));
     EXPECT_TRUE(catalog.widget_types.count("table"));
     EXPECT_TRUE(catalog.widget_types.count("checkbox"));
+    EXPECT_TRUE(catalog.widget_types.count("canvas"));
     EXPECT_TRUE(catalog.widget_types.count("tree-view"));
     EXPECT_TRUE(catalog.widget_types.count("command-palette"));
     EXPECT_TRUE(catalog.widget_types.count("dialog"));
@@ -195,6 +196,62 @@ views: {main: {children: [{type: tree-view, id: files}]}}
     EXPECT_EQ(diagnostic_count(dashboard, "AVC-REGISTRY-PROFILE-DENIED"),
               0u);
     EXPECT_EQ(diagnostic_count(dashboard, "AVC-REGISTRY-TYPE"), 0u);
+}
+
+TEST(ConfigValidation, CanvasRequiresRegisteredRendererNameAndDashboardProfile) {
+    const SourceResult core = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: canvas, id: chart, renderer: request-rate}]}}
+)YAML");
+    EXPECT_EQ(diagnostic_count(core, "AVC-REGISTRY-PROFILE-DENIED"), 1u);
+
+    const SourceResult dashboard = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views: {main: {children: [{type: canvas, id: chart, renderer: request-rate}]}}
+)YAML");
+    EXPECT_TRUE(dashboard.ok());
+
+    SourceResult missing = parse_document(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views: {main: {children: [{type: canvas, id: chart}]}}
+)YAML");
+    ASSERT_TRUE(missing.document.has_value());
+    const DeclarativeCatalog catalog = core_declarative_catalog();
+    const nlohmann::json& canvas_schema =
+        catalog.widget_config_schemas.at("canvas");
+    const auto missing_diagnostics = validate_schema_fragment(
+        *missing.document,
+        missing.document->value.at("views").at("main").at("children").at(0),
+        canvas_schema, "/views/main/children/0");
+    EXPECT_EQ(std::count_if(missing_diagnostics.begin(),
+                            missing_diagnostics.end(),
+                            [](const Diagnostic& value) {
+                                return value.code == "AVC-STRUCTURE-REQUIRED";
+                            }),
+              1);
+
+    SourceResult callable = parse_document(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views: {main: {children: [{type: canvas, id: chart, renderer: "lambda x: x"}]}}
+)YAML");
+    ASSERT_TRUE(callable.document.has_value());
+    const auto callable_diagnostics = validate_schema_fragment(
+        *callable.document,
+        callable.document->value.at("views")
+            .at("main")
+            .at("children")
+            .at(0),
+        canvas_schema, "/views/main/children/0");
+    EXPECT_EQ(std::count_if(callable_diagnostics.begin(),
+                            callable_diagnostics.end(),
+                            [](const Diagnostic& value) {
+                                return value.code == "AVC-STRUCTURE-PATTERN";
+                            }),
+              1);
 }
 
 TEST(ConfigValidation, StatusSurfacesUseDashboardAndClosedSchemas) {

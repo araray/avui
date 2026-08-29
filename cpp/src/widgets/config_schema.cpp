@@ -262,6 +262,21 @@ json progress_bar_schema() {
           bindable(enum_rule({"horizontal"}, "horizontal"))}});
 }
 
+json canvas_schema() {
+    json schema = widget_schema(
+        "canvas",
+        {{"renderer",
+          bindable({{"type", "string"},
+                    {"minLength", 1},
+                    {"maxLength", 128},
+                    {"pattern", "^[a-z0-9]+(-[a-z0-9]+)*$"}})}});
+    // Declarative Canvas instances cannot carry callbacks; a registered name
+    // is therefore mandatory even though in-code CanvasWidget instances may
+    // install a callback directly.
+    schema["required"].push_back("renderer");
+    return schema;
+}
+
 json status_bar_schema() {
     json width = {
         {"anyOf",
@@ -502,6 +517,7 @@ json scroll_view_schema() {
 const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
     static const std::map<std::string, json> schemas = {
         {"button", button_schema()},
+        {"canvas", canvas_schema()},
         {"checkbox", boolean_form_schema("checkbox")},
         {"command-palette",
          choice_surface_schema("command-palette", true, false)},

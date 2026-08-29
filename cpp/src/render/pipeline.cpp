@@ -344,7 +344,9 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     if (too_small) {
         // The §5.4.4 fallback presentation: the centered message, clipped
         // when even it does not fit.
-        Painter painter(next, Rect{0, 0, viewport_.width, viewport_.height});
+        Painter painter(next, Rect{0, 0, viewport_.width, viewport_.height},
+                        config_.strict_paint ? PainterMode::Strict
+                                             : PainterMode::ClipAndCount);
         const Rect where = layout::centered_message_rect(
             viewport_,
             static_cast<std::int32_t>(layout::kTooSmallMessage.size()));
@@ -362,7 +364,9 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
             }
             // Bounded painter clipped to the terminal bounds (AVUI-REN-004);
             Painter painter(next,
-                            Rect{0, 0, viewport_.width, viewport_.height});
+                            Rect{0, 0, viewport_.width, viewport_.height},
+                            config_.strict_paint ? PainterMode::Strict
+                                                 : PainterMode::ClipAndCount);
             node.node->paint(painter);
             metrics.painter_dropped += painter.dropped_writes();
         }
@@ -374,7 +378,9 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
             overlays.push_back(PaintedOverlay{&node, Canvas(viewport_)});
             Canvas& layer = overlays.back().canvas;
             Painter painter(layer,
-                            Rect{0, 0, viewport_.width, viewport_.height});
+                            Rect{0, 0, viewport_.width, viewport_.height},
+                            config_.strict_paint ? PainterMode::Strict
+                                                 : PainterMode::ClipAndCount);
             node.node->paint(painter);
             metrics.painter_dropped += painter.dropped_writes();
             node.last_overlay_damage =

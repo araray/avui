@@ -44,6 +44,7 @@ class StyleEngine;
 }
 namespace widgets {
 class ClipboardService;
+class CanvasRendererRegistry;
 class ItemRendererRegistry;
 class ModalConfirmationService;
 class TextValidatorRegistry;
@@ -83,6 +84,9 @@ struct RuntimeHostConfig {
     // but must never execute a declared provider (AVUI-CFG-025/028). Bindings
     // and inert model/widget construction remain available for layout.
     bool activate_providers = true;
+    // Development/conformance audit: out-of-bounds widget paint raises a
+    // typed PaintError instead of using production clip-and-count behavior.
+    bool strict_paint = false;
 
     // A supplied registry must outlive the host. Null creates and owns the
     // complete core widget registry.
@@ -107,6 +111,7 @@ struct RuntimeHostConfig {
     widgets::TextValidatorRegistry* text_validators = nullptr;
     widgets::ClipboardService* clipboard = nullptr;
     widgets::ItemRendererRegistry* item_renderers = nullptr;
+    widgets::CanvasRendererRegistry* canvas_renderers = nullptr;
 
     std::function<void(std::string)> diagnostic_sink;
     std::size_t max_recorded_diagnostics = 256;

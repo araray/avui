@@ -53,6 +53,7 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     catalog = core_declarative_catalog()
     assert {
         "checkbox",
+        "canvas",
         "command-palette",
         "dialog",
         "label",
@@ -95,7 +96,7 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "stack",
     }
     assert "label" not in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 22
+    assert len(catalog.widget_config_schemas) == 23
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -278,6 +279,40 @@ views:
         "AVC-STRUCTURE-ENUM",
         "AVC-STRUCTURE-RANGE",
     }
+
+
+def test_canvas_requires_registered_renderer_name_and_dashboard_profile() -> None:
+    core = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: canvas, id: chart, renderer: request-rate}]}}
+"""
+    )
+    assert diagnostic_count(core, "AVC-REGISTRY-PROFILE-DENIED") == 1
+
+    dashboard = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views: {main: {children: [{type: canvas, id: chart, renderer: request-rate}]}}
+"""
+    )
+    assert dashboard.ok
+
+    schema = dict(core_declarative_catalog().widget_config_schemas["canvas"])
+    missing = {"type": "canvas", "id": "chart"}
+    assert {item.code for item in validate_schema_fragment(
+        SourceDocument(missing), missing, schema
+    )} == {"AVC-STRUCTURE-REQUIRED"}
+    callable_value = {
+        "type": "canvas",
+        "id": "chart",
+        "renderer": "lambda x: x",
+    }
+    assert {item.code for item in validate_schema_fragment(
+        SourceDocument(callable_value), callable_value, schema
+    )} == {"AVC-STRUCTURE-PATTERN"}
 
 
 def test_registered_types_and_profile_denials_accumulate() -> None:

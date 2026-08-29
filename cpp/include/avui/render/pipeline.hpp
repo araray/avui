@@ -98,6 +98,11 @@ struct PipelineConfig {
     // centered too-small message is committed instead; recovery resumes
     // with a full frame. std::nullopt (default) keeps M1b behavior.
     std::optional<Size> min_size;
+
+    // Development/conformance audit mode (AVUI-REN-004): the first paint
+    // outside a painter's effective clip raises PaintError. Production keeps
+    // the default clip-and-count behavior surfaced by FrameMetrics.
+    bool strict_paint = false;
 };
 
 // One entry on the §5.2.8 overlay stack. Mount order is z-order low→high.

@@ -6,6 +6,7 @@
 
 #include <avui/config/runtime.hpp>
 #include <avui/widgets/builtins.hpp>
+#include <avui/widgets/canvas_widget.hpp>
 #include <avui/widgets/containers.hpp>
 #include <avui/widgets/dialog.hpp>
 #include <avui/widgets/form_controls.hpp>
@@ -195,6 +196,26 @@ views:
               "notification-critical");
     EXPECT_FALSE(status->focusable());
     EXPECT_FALSE(notices->focusable());
+}
+
+TEST(ConfigRuntime, ConstructsCanvasWithRegisteredRendererNameOnly) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views:
+  main:
+    children:
+      - {type: canvas, id: chart, renderer: request-rate}
+)");
+    WidgetRegistry registry = builtins();
+    RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
+
+    auto* canvas = dynamic_cast<widgets::CanvasWidget*>(forest.find("chart"));
+    ASSERT_NE(canvas, nullptr);
+    EXPECT_EQ(canvas->renderer(), "request-rate");
+    EXPECT_FALSE(canvas->focusable());
+    EXPECT_EQ(canvas->properties().property_names(),
+              (std::vector<std::string>{"renderer"}));
 }
 
 TEST(ConfigRuntime, ConstructsDialogBodySubtreeThroughItsNamedRelation) {

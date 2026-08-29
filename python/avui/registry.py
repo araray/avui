@@ -37,6 +37,7 @@ class NamedRegistration:
 _SCHEMAS = builtin_widget_config_schemas()
 _WIDGETS = (
     WidgetRegistration("button", focusable=True, config_schema=_SCHEMAS["button"]),
+    WidgetRegistration("canvas", config_schema=_SCHEMAS["canvas"]),
     WidgetRegistration(
         "checkbox", focusable=True, config_schema=_SCHEMAS["checkbox"]
     ),

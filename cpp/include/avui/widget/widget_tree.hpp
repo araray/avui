@@ -54,6 +54,7 @@ namespace widgets {
 class ModalConfirmationService;
 class TextValidatorRegistry;
 class ClipboardService;
+class CanvasRendererRegistry;
 class ItemRendererRegistry;
 }
 
@@ -92,6 +93,9 @@ class WidgetTree {
         // Registered-only record-to-text renderers for ListView/Table. A
         // declarative renderer name never resolves to ad-hoc executable code.
         widgets::ItemRendererRegistry* item_renderers = nullptr;
+        // Registered-only bounded renderers for Canvas. The registry is
+        // non-owning and must outlive the tree.
+        widgets::CanvasRendererRegistry* canvas_renderers = nullptr;
         // Safe registered transforms used by value-formatting widgets such as
         // ProgressBar (AVUI-WID-016/AVUI-DAT-035).
         const data::TransformRegistry* transforms = nullptr;
@@ -145,6 +149,9 @@ class WidgetTree {
     }
     widgets::ItemRendererRegistry* item_renderer_registry() const {
         return config_.item_renderers;
+    }
+    widgets::CanvasRendererRegistry* canvas_renderer_registry() const {
+        return config_.canvas_renderers;
     }
     const data::TransformRegistry* transform_registry() const {
         return config_.transforms;

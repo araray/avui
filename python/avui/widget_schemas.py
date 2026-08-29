@@ -321,6 +321,24 @@ def _notification_center_schema() -> dict[str, Any]:
     )
 
 
+def _canvas_schema() -> dict[str, Any]:
+    schema = _widget_schema(
+        "canvas",
+        {
+            "renderer": _bindable(
+                {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                }
+            )
+        },
+    )
+    schema["required"].append("renderer")
+    return schema
+
+
 @lru_cache(maxsize=1)
 def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
     """Return the schema documents attached to the typed registrations."""
@@ -355,6 +373,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
                 "disabled": _bindable(_boolean(False)),
             },
         ),
+        "canvas": _canvas_schema(),
         "checkbox": _boolean_form_schema("checkbox"),
         "command-palette": _choice_surface_schema(
             "command-palette", filtering=True, menu=False

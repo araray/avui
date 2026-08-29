@@ -138,6 +138,12 @@ M5b-5 completes StatusBar and NotificationCenter with bounded ordered status
 fields, provider refresh, nonmodal owner-bound notification overlays, timed
 expiry, overflow/history policy, explicit non-stealing focus behavior, and
 C++/Python declarative/runtime parity (AVUI-WID-007/027; **M5 ACTIVE**).
+M5b-6 completes the locally specified Canvas/custom-renderer substrate and
+strict Painter auditing: named declarative renderers and in-code callbacks
+paint only through local bounded painters, production clips/counts, strict
+mode raises typed paint faults, renderer declarations carry style,
+accessibility, and origin metadata, and C++/Python catalog/profile metadata is
+in parity (AVUI-REN-004, AVUI-WID-026/032/034/035; **M5 ACTIVE**).
 
 ## 1. What AVUI is
 
@@ -4222,6 +4228,67 @@ M3e-6 implementation decisions:
   control-plane, telemetry, and conformance claims gated where files 10 and
   13–16 are absent rather than inventing their contracts.
 
+### M5b-6 — Canvas, registered renderers, and strict Painter audit (COMPLETE, AVUI-REN-004, AVUI-WID-026/032/034/035; 1042 C++ / 179 Python tests green; M5 ACTIVE)
+
+- Completed the bounded Painter contract that Canvas/custom widgets depend on.
+  `PainterMode::Strict` now raises typed `PaintError` on the first malformed or
+  out-of-clip `put`, text cluster, or fill cell; production retains clip-and-
+  count behavior, now including the clipped portion of bulk fills. Nested
+  painters inherit audit mode, drop counters fold with saturating arithmetic,
+  and `local_painter()` provides a clipped surface whose `{0,0}` is the
+  surface origin. All coordinate arithmetic that can cross int32 boundaries
+  uses 64-bit intermediates, and extreme-coordinate tests cover constructor,
+  sub-painter, text, fill, and clear paths without undefined behavior.
+- `PipelineConfig::strict_paint` applies the audit uniformly to base,
+  overlay, and too-small fallback layers. `RuntimeHostConfig::strict_paint`
+  exposes the same development/conformance switch through the declarative
+  host. Production frame metrics continue to report every dropped painter
+  write without changing commit behavior (AVUI-REN-004).
+- Added the backend-neutral `CanvasWidget` and `CanvasRendererRegistry`.
+  Registered renderer declarations use stable bounded names, a required paint
+  callback, optional pure measure callback, ordered unique style parts,
+  semantic role/name/value metadata, origin, and explicit override. Duplicate
+  diagnostics identify both origins and leave the original intact unless the
+  incoming declaration explicitly requests replacement. Registration metadata
+  is bounded and the same validation is applied to the in-code callback path.
+- Renderer callbacks receive only a local bounded `Painter` and immutable
+  `CanvasRenderContext` (size, resolved base style, and declared resolved part
+  styles), never a backend or raw Canvas. Named renderer resolution happens at
+  mount through the tree's injected non-owning registry; unknown names never
+  import code, enter a visible error presentation state, and emit a bounded
+  diagnostic. Focus remains opt-in. Inspection reports renderer source/name/
+  origin, measure support, presentation, declared style parts, and
+  accessibility metadata without invalidating or mutating the widget.
+- In-code paint/measure callbacks are runtime-only members: they are not
+  reactive properties, configuration values, persistence fields, or JSON.
+  The only Canvas property is the registered renderer name. Declarative
+  schemas require that nonempty stable name and reject callable-shaped text;
+  the `canvas` built-in is the 23rd factory and is admitted by `dashboard`,
+  `agent-repl`, and `trusted` while remaining denied by `core`, `restricted`,
+  and `embedded-minimal`. C++ construction, C++/Python schemas and catalogs,
+  and both generated profile artifacts are in parity.
+- Paint exceptions other than strict bounds faults deliberately propagate to
+  the future nearest error boundary; file 14 owns containment and recovery,
+  so Canvas does not invent a competing local boundary. Snapshot migration
+  and custom-widget persistence remain gated on absent file 13; worker
+  qualified-name/closure policy depends on the absent per-language API of
+  file 11; the formal cross-language custom-widget conformance harness remains
+  gated on absent file 15. Existing `WidgetRegistry` continues to provide the
+  locally implementable custom-type factory/schema/state-version/capability/
+  origin metadata and both-origin override diagnostics.
+- Final verification is warning-clean: 1042/1042 C++ and 179/179 Python tests
+  pass, including all 1086 individual CTest registrations; Ruff and strict
+  package mypy pass; 23 affected Canvas/Painter/config/registry tests pass five
+  consecutive ASan + UBSan runs with leak detection; all six changed
+  production translation units compile warning-free as C++17 with the
+  MinGW-w64 POSIX-thread toolchain; generated-schema drift, diff, placeholder,
+  and changed-core terminal-dependency scans find no new violations. The
+  isolated sanitizer and cross-compiler temporary directories were removed
+  after verification.
+- Next: re-audit the remaining locally enforceable custom-widget registration
+  and capability-degradation clauses, then take the next smallest complete
+  ungated first-release slice. Preserve the explicit file 11/13–15 gates.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -4309,8 +4376,11 @@ M3e-6 implementation decisions:
   modal restoration, and the concrete default Button-confirmation path
   (AVUI-WID-014/025); M5b-5 completes StatusBar/NotificationCenter with
   bounded noninterfering overlays, policy/history, and provider refresh
-  (AVUI-WID-007/027). Next: the locally implementable Canvas/custom-widget
-  substrate; export/snapshot,
+  (AVUI-WID-007/027); M5b-6 completes Canvas, registered renderer metadata,
+  local bounded callback painting, strict/development Painter faults, and
+  production clip accounting (AVUI-REN-004, AVUI-WID-026/032/034/035).
+  Next: re-audit the remaining locally implementable custom registration and
+  capability-degradation clauses; export/snapshot,
   filtered-inspector control, migration fixtures, tag telemetry, config
   packages/lockfile, and Python VT/Windows backends remain.
 - **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP

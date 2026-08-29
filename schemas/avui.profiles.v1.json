@@ -32,6 +32,7 @@
       "widgets": {
         "allow": [
           "button",
+          "canvas",
           "command-palette",
           "dialog",
           "dock",
@@ -131,6 +132,7 @@
       "widgets": {
         "allow": [
           "button",
+          "canvas",
           "dock",
           "label",
           "list-view",
@@ -269,6 +271,7 @@
       "widgets": {
         "allow": [
           "button",
+          "canvas",
           "checkbox",
           "command-palette",
           "dialog",

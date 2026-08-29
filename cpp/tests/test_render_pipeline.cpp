@@ -16,6 +16,7 @@ using avui::Cell;
 using avui::Canvas;
 using avui::Cursor;
 using avui::Painter;
+using avui::PaintError;
 using avui::Point;
 using avui::Rect;
 using avui::Size;
@@ -56,6 +57,15 @@ private:
     std::optional<std::string> title_;
 };
 
+class OutOfBoundsNode final : public Paintable {
+public:
+    Size measure(Size available) override { return available; }
+    void arrange(Rect) override {}
+    void paint(Painter& painter) const override {
+        painter.put(Point{-1, 0}, "x", 1, Style{});
+    }
+};
+
 struct Fixture {
     VirtualClock clock;
     HeadlessBackend backend{HeadlessBackend::Config{Size{20, 5}}};
@@ -70,6 +80,18 @@ TEST(RenderPipeline, IdleProducesZeroFrames) {
     f.clock.advance_ms(1000);
     EXPECT_FALSE(f.pipeline.render_frame().has_value());
     EXPECT_EQ(f.backend.commits_attempted(), 0u);
+}
+
+TEST(RenderPipeline, StrictPaintConfigRaisesAtFrameBoundary) {
+    VirtualClock clock;
+    HeadlessBackend backend{HeadlessBackend::Config{Size{20, 5}}};
+    backend.initialize();
+    PipelineConfig config;
+    config.strict_paint = true;
+    FramePipeline pipeline{backend, clock, config};
+    pipeline.mount("bad", std::make_unique<OutOfBoundsNode>());
+    EXPECT_THROW((void)pipeline.render_frame(), PaintError);
+    EXPECT_EQ(backend.commits_attempted(), 0u);
 }
 
 TEST(RenderPipeline, InvalidationProducesExactlyOneFrame) {

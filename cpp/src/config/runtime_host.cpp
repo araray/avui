@@ -383,6 +383,7 @@ class DeclarativeRuntimeHost::Impl {
         render::PipelineConfig pipeline_config;
         pipeline_config.target_fps = target_fps(plan_, config_);
         pipeline_config.min_size = layout::kDefaultMinSize;
+        pipeline_config.strict_paint = config_.strict_paint;
         pipeline_ = std::make_unique<render::FramePipeline>(
             backend_, app_.clock(), pipeline_config);
 
@@ -472,6 +473,7 @@ class DeclarativeRuntimeHost::Impl {
         tree_config.text_validators = config_.text_validators;
         tree_config.clipboard = config_.clipboard;
         tree_config.item_renderers = config_.item_renderers;
+        tree_config.canvas_renderers = config_.canvas_renderers;
         tree_config.transforms = transform_graph_->registry().get();
         tree_config.bindings = &binding_graph_->engine();
         tree_config.providers = &provider_graph_->manager();

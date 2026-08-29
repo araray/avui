@@ -2,13 +2,14 @@
 // The Canvas is the backend-neutral 2D grid of Cells produced by painting.
 // Widgets paint only through a Painter: a clipped, origin-offset view of the
 // Canvas that performs no backend I/O. Out-of-clip writes are dropped and
-// counted (production semantics of AVUI-REN-004; strict/development raising
-// is a widget-layer concern, TODO(AVUI-REN-004, M1b)).
+// counted in production and raise PaintError in strict/development mode
+// (AVUI-REN-004).
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,14 +71,26 @@ private:
     void touch(std::size_t index) { touched_[index] = true; }
 };
 
+class PaintError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+enum class PainterMode : std::uint8_t {
+    ClipAndCount,
+    Strict,
+};
+
 class Painter {
 public:
     // clip is in canvas coordinates; the paint origin is clip.origin. The
     // effective clip is intersected with the canvas bounds.
-    Painter(Canvas& canvas, Rect clip);
+    Painter(Canvas& canvas, Rect clip,
+            PainterMode mode = PainterMode::ClipAndCount);
 
     Point origin() const { return origin_; }
     Rect clip() const { return clip_; } // canvas coordinates, post-clamp
+    PainterMode mode() const { return mode_; }
 
     // All positions below are relative to origin().
 
@@ -112,17 +125,23 @@ public:
     // separately; fold them back with absorb_dropped() so the pipeline's
     // per-frame accounting stays complete.
     Painter sub_painter(Rect clip_rect) const;
-    void absorb_dropped(std::uint64_t n) { dropped_ += n; }
+    // A bounded painter whose origin is the narrowed clip's top-left. This
+    // is the local-coordinate surface handed to Canvas/custom renderers;
+    // unlike sub_painter(), point {0,0} addresses the surface itself.
+    Painter local_painter(Rect clip_rect) const;
+    void absorb_dropped(std::uint64_t n);
 
     // Production clip-and-count accounting (AVUI-REN-004).
     std::uint64_t dropped_writes() const { return dropped_; }
 
 private:
-    Painter(Canvas& canvas, Rect clip, Point origin);
+    Painter(Canvas& canvas, Rect clip, Point origin, PainterMode mode);
+    void violation(std::uint64_t count, const char* operation);
 
     Canvas* canvas_;
     Point origin_;
     Rect clip_;
+    PainterMode mode_ = PainterMode::ClipAndCount;
     std::uint64_t dropped_ = 0;
 };
 
