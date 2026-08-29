@@ -209,8 +209,8 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   native Python now has the Application-scoped named live/frozen selection
   core and exact `avui.selection/v1` output over the shared address/tag
   foundation, plus uniform query/selection group-result accounting and the
-  total visibility/enablement operation rows; heterogeneous property
-  assignment is next;
+  total visibility/enablement operation rows and heterogeneous atomic
+  per-target property assignment;
   staged controls, surfaces, Canvas, and the complete staged container set are
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,
   and draggable, minimum-constrained SplitPane. The underspecified config-

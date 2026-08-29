@@ -1,14 +1,15 @@
 """Uniform local-application group operations over queries and selections.
 
 Each invocation snapshots stable widget IDs and addresses in document order,
-then validates, mutates, and accounts for every target independently. This
-module begins with the total visibility/enablement rows of Table 9.8; later
-rows reuse the same resolution and result engine (AVUI-TAG-019).
+then validates, mutates, and accounts for every target independently. The
+state rows and heterogeneous property-assignment row of Table 9.8 share the
+same resolution and result engine (AVUI-TAG-019/020).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -20,6 +21,7 @@ from .predicate import DiagnosticSeverity, Matcher, compile_widget_targeting
 from .selection import SelectionSet
 
 if TYPE_CHECKING:
+    from avui.widget.property import JsonValue
     from avui.widget.tree import WidgetTree
     from avui.widget.widget import Widget
 
@@ -197,9 +199,7 @@ class GroupOperations:
             except BaseException as error:
                 failed += 1
                 detail = (
-                    f": {error}"
-                    if isinstance(error, Exception) and str(error)
-                    else ""
+                    f": {error}" if isinstance(error, Exception) and str(error) else ""
                 )
                 records.append(
                     GroupTargetRecord(
@@ -224,9 +224,7 @@ class GroupOperations:
                     outcome.message,
                 )
             )
-        return GroupResult(
-            len(targets), applied, skipped, failed, tuple(records)
-        )
+        return GroupResult(len(targets), applied, skipped, failed, tuple(records))
 
     def _apply(
         self,
@@ -292,6 +290,60 @@ class GroupOperations:
 
     def disable(self, target: GroupTarget) -> GroupResult:
         return self.set_enablement(target, Enablement.DISABLED)
+
+    def set_property(
+        self,
+        target: GroupTarget,
+        property_name: str,
+        value: JsonValue,
+    ) -> GroupResult:
+        if not isinstance(property_name, str) or not property_name:
+            raise GroupOperationError(
+                "tag.group.property_name: property name must be non-empty"
+            )
+
+        # Imported lazily to preserve the tags/widget package boundary during
+        # module initialization. Each target receives its own copy, matching
+        # the C++ const-json contract even for custom Python decoders.
+        from avui.widget.property import PropertyAssignStatus, PropertyError
+
+        requested_value = deepcopy(value)
+        targets = self._resolve(target)
+
+        def assign(widget: Widget, _target: _Target) -> _TargetOutcome:
+            declared = widget.properties.find(property_name)
+            if declared is None:
+                return _TargetOutcome(
+                    GroupTargetStatus.SKIPPED,
+                    "tag.group.property_missing",
+                    f"target does not declare property {property_name!r}",
+                )
+            try:
+                assigned = declared.assign_json(deepcopy(requested_value))
+            except PropertyError as error:
+                return _TargetOutcome(
+                    GroupTargetStatus.FAILED,
+                    "tag.group.property_invalid",
+                    str(error),
+                )
+            if assigned is PropertyAssignStatus.REJECTED:
+                return _TargetOutcome(
+                    GroupTargetStatus.FAILED,
+                    "tag.group.property_rejected",
+                    f"property {property_name!r} rejected observer notification",
+                )
+            message = (
+                f"property {property_name!r} assigned"
+                if assigned is PropertyAssignStatus.CHANGED
+                else f"property {property_name!r} already held the requested value"
+            )
+            return _TargetOutcome(
+                GroupTargetStatus.APPLIED,
+                "tag.group.applied",
+                message,
+            )
+
+        return self._apply_checked(targets, assign)
 
 
 __all__ = [

@@ -1,4 +1,4 @@
-"""Uniform group-operation conformance (AVUI-TAG-019)."""
+"""Uniform group-operation conformance (AVUI-TAG-019/020)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,15 @@ from avui.tags import (
     SelectionManager,
     TagIndex,
 )
-from avui.widget import Widget, WidgetConfig, WidgetTree, WidgetTreeConfig
+from avui.widget import (
+    Property,
+    PropertyDeclaration,
+    PropertyError,
+    Widget,
+    WidgetConfig,
+    WidgetTree,
+    WidgetTreeConfig,
+)
 
 
 def make_widget(
@@ -28,9 +36,7 @@ def make_widget(
     production: bool = False,
     focusable: bool = False,
 ) -> Widget:
-    widget = Widget(
-        WidgetConfig(identifier, type_name="Button", focusable=focusable)
-    )
+    widget = Widget(WidgetConfig(identifier, type_name="Button", focusable=focusable))
     if production:
         widget.assign_tag("prod", Provenance.CODE)
     return widget
@@ -207,9 +213,7 @@ def test_address_mismatch_fails_one_target_without_aborting_later_targets() -> N
         return node.address
 
     harness = Harness(one_bad_address)
-    result = harness.groups.disable(
-        harness.selections.freeze("production", "prod")
-    )
+    result = harness.groups.disable(harness.selections.freeze("production", "prod"))
 
     assert (result.requested, result.applied, result.skipped, result.failed) == (
         2,
@@ -228,6 +232,34 @@ def test_address_mismatch_fails_one_target_without_aborting_later_targets() -> N
 class FailingEnablementWidget(Widget):
     def set_enablement(self, enablement: Enablement) -> bool:
         raise RuntimeError("injected enablement failure")
+
+
+class NumericPropertyWidget(Widget):
+    def __init__(self, identifier: str, maximum: int) -> None:
+        super().__init__(WidgetConfig(identifier, type_name="Button"))
+        self.assign_tag("batch", Provenance.CODE)
+
+        def bounded(value: int) -> int:
+            if not 0 <= value <= maximum:
+                raise PropertyError(f"setting outside [0, {maximum}]")
+            return value
+
+        self.setting = Property(
+            self.properties,
+            "setting",
+            PropertyDeclaration(int, 1, normalize=bounded),
+        )
+
+
+class StringPropertyWidget(Widget):
+    def __init__(self, identifier: str) -> None:
+        super().__init__(WidgetConfig(identifier, type_name="Button"))
+        self.assign_tag("batch", Provenance.CODE)
+        self.setting = Property(
+            self.properties,
+            "setting",
+            PropertyDeclaration(str, "original"),
+        )
 
 
 def test_target_exception_is_recorded_and_later_target_still_applies() -> None:
@@ -258,21 +290,118 @@ def test_target_exception_is_recorded_and_later_target_still_applies() -> None:
     assert healthy.enablement is Enablement.DISABLED
 
 
+def test_property_set_validates_heterogeneous_targets_independently() -> None:
+    queue = RuntimeQueue()
+    index = TagIndex()
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            tag_index=index,
+            address_prefix="avui://app/fleet/view/main/widget/",
+        )
+    )
+    root = make_widget("root")
+    text = root.add_child(StringPropertyWidget("text"))
+    number = root.add_child(NumericPropertyWidget("number", 100))
+    missing = root.add_child(make_widget("missing"))
+    missing.assign_tag("batch", Provenance.CODE)
+    tree.mount_root(root)
+
+    result = GroupOperations(tree).set_property("*@batch", "setting", 7)
+
+    assert (result.requested, result.applied, result.skipped, result.failed) == (
+        3,
+        1,
+        1,
+        1,
+    )
+    assert result.fully_accounted
+    assert result.records[0].status is GroupTargetStatus.FAILED
+    assert result.records[0].code == "tag.group.property_invalid"
+    assert result.records[1].status is GroupTargetStatus.APPLIED
+    assert result.records[2].status is GroupTargetStatus.SKIPPED
+    assert result.records[2].code == "tag.group.property_missing"
+    assert isinstance(text, StringPropertyWidget)
+    assert isinstance(number, NumericPropertyWidget)
+    assert text.setting.get() == "original"
+    assert number.setting.get() == 7
+    assert not number.setting.config_eligible
+
+
+def test_property_set_is_atomic_and_continues_after_target_faults() -> None:
+    queue = RuntimeQueue()
+    index = TagIndex()
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            tag_index=index,
+            address_prefix="avui://app/fleet/view/main/widget/",
+        )
+    )
+    clock = VirtualClock()
+    application = Application("fleet", clock)
+    root = make_widget("root")
+    bounded = root.add_child(NumericPropertyWidget("bounded", 10))
+    open_ended = root.add_child(NumericPropertyWidget("open", 100))
+    tree.mount_root(root)
+
+    with SelectionManager(application, index, widget_address) as selections:
+        selection = selections.freeze("batch", "batch")
+        groups = GroupOperations(tree)
+
+        validation = groups.set_property(selection, "setting", 50)
+        assert (validation.applied, validation.failed) == (1, 1)
+        assert validation.records[0].code == "tag.group.property_invalid"
+        assert isinstance(bounded, NumericPropertyWidget)
+        assert isinstance(open_ended, NumericPropertyWidget)
+        assert bounded.setting.get() == 1
+        assert open_ended.setting.get() == 50
+
+        throw_now = True
+
+        def fail_observer(_old: int, _new: int) -> None:
+            if throw_now:
+                raise RuntimeError("observer fault")
+
+        bounded.setting.add_observer(fail_observer)
+        observer_fault = groups.set_property(selection, "setting", 8)
+        assert (observer_fault.applied, observer_fault.failed) == (1, 1)
+        assert observer_fault.records[0].code == "tag.group.target_error"
+        assert observer_fault.records[1].status is GroupTargetStatus.APPLIED
+        assert bounded.setting.get() == 1
+        assert open_ended.setting.get() == 8
+
+        unchanged = groups.set_property("#open", "setting", 8)
+        assert_all_applied(unchanged, 1)
+        assert "already held" in unchanged.records[0].message
+
+        throw_now = False
+        nested_results: list[GroupResult] = []
+        bounded.setting.add_observer(
+            lambda _old, new: nested_results.append(
+                groups.set_property("#bounded", "setting", new + 1)
+            )
+        )
+        assert_all_applied(groups.set_property("#bounded", "setting", 3), 1)
+        assert bounded.setting.get() == 3
+        assert nested_results[0].records[0].code == "tag.group.property_rejected"
+
+
 @pytest.mark.parametrize(
     ("operation", "match"),
     [
         (lambda groups: groups.show("table.*@prod"), "tag.group.query"),
         (
-            lambda groups: groups.set_visibility(
-                "prod", object()
-            ),
+            lambda groups: groups.set_visibility("prod", object()),
             "tag.group.invalid_visibility",
         ),
         (
-            lambda groups: groups.set_enablement(
-                "prod", object()
-            ),
+            lambda groups: groups.set_enablement("prod", object()),
             "tag.group.invalid_enablement",
+        ),
+        (
+            lambda groups: groups.set_property("prod", "", 1),
+            "tag.group.property_name",
         ),
     ],
 )

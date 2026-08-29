@@ -415,6 +415,11 @@ stable document-order snapshots, exact structured per-target accounting,
 failure isolation, dangling/address safeguards, and total visibility/
 enablement rows through ordinary focus-safe widget mutation (AVUI-TAG-019;
 **M4/M5 ACTIVE**).
+M4k-54 completes Python heterogeneous batch property assignment over that
+engine: every target uses its own reactive declaration, missing declarations
+skip, typed/normalized/observer failures are atomic and isolated, unchanged
+values remain applied, and runtime assignment does not require declarative
+config eligibility (AVUI-TAG-020; **M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7320,8 +7325,41 @@ M3e-6 implementation decisions:
   focus/widget tests pass. Final gates are green: warning-clean build; all 1127
   CTest registrations and 1044 Python tests; owned Ruff; strict mypy over 138
   package files; generated-schema drift, unfinished-code, terminal-boundary,
-  and diff checks. Next: port heterogeneous atomic per-target property
-  assignment over this engine (AVUI-TAG-020).
+  and diff checks. Next: completed as M4k-54 below.
+
+### M4k-54 — AVUI/Python heterogeneous atomic group property assignment (COMPLETE, 1127 CTest / 1047 Python tests green; M4/M5 ACTIVE)
+
+- Added `GroupOperations.set_property` for both ephemeral query strings and
+  named `SelectionSet` targets, reusing M4k-53's stable document-order target
+  snapshot and exact result-accounting engine. Property-name validation is
+  request-wide and precedes query resolution or mutation; an absent declaration
+  is a target-local `tag.group.property_missing` skip rather than a batch
+  failure (AVUI-TAG-019/020).
+- Each mounted target looks up its own erased reactive property declaration and
+  independently decodes, type-checks, normalizes, compares, notifies, and
+  invalidates through the existing `Property.assign_json` primitive. This
+  deliberately imposes no global type homogeneity. `PropertyError` becomes
+  `tag.group.property_invalid`, bounded observer-cycle/depth refusal becomes
+  `tag.group.property_rejected`, and other observer/target exceptions use the
+  engine's isolated `tag.group.target_error`; failed targets retain their old
+  value and later targets continue.
+- Changed and already-equal assignments both count as applied, with distinct
+  messages, because the requested final state is established. Runtime group
+  assignment intentionally bypasses the separate `config_eligible` policy,
+  matching the native implementation and AVUI-STA-003. The JSON-compatible
+  request is defensively copied once and again per target so a custom decoder
+  cannot mutate caller data or influence a later heterogeneous target. Lazy
+  property imports preserve the existing tags/widget initialization boundary.
+- Three added pytest cases cover heterogeneous string/numeric/missing targets,
+  config-ineligible runtime mutation, target-specific normalization failure,
+  frozen-selection assignment, observer-exception rollback and continuation,
+  idempotent unchanged reporting, real reentrancy rejection, and empty-name
+  preflight. The 13 group-operation cases pass under 25 hash seeds; 64 nearby
+  tag/selection/property/widget/focus tests pass. Final gates are green:
+  warning-clean native build; all 1127 CTest registrations and 1047 Python
+  tests; owned Ruff; strict mypy over 138 package files; generated-schema
+  drift, unfinished-code, terminal-boundary, and diff checks. Next: port
+  focus-first-eligible for query and selection targets (AVUI-TAG-021).
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -7487,7 +7525,8 @@ M3e-6 implementation decisions:
   in the shared C++ codec; M4k-52 ports named live/frozen selections and exact
   `avui.selection/v1` inspection onto that codec and the native tag index;
   M4k-53 adds the shared structured group-result engine plus total visibility/
-  enablement rows for query and selection targets.
+  enablement rows for query and selection targets; M4k-54 adds heterogeneous
+  atomic per-target property assignment over the same engine.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7508,7 +7547,8 @@ M3e-6 implementation decisions:
   (AVUI-TAG-019); M5a-8 completes shared selector-consumer parity and the
   implementable legacy-mapping audit (AVUI-TAG-024/025), while AVUI-TAG-026
   remains gated on files 10/13. M4k-52 gives Python full M5a-1 parity and
-  M4k-53 gives it M5a-2 parity; heterogeneous property assignment is next.
+  M4k-53 gives it M5a-2 parity; M4k-54 gives it M5a-3 parity. Python
+  focus-first-eligible parity is next.
   M5b-1 completes
   Checkbox/RadioGroup/Toggle and
   their declarative catalog/profile integration (AVUI-WID-023); M5b-2
@@ -7621,8 +7661,9 @@ M3e-6 implementation decisions:
   native named live/frozen selections provide exact address/revision/dangling/
   reason inspection over it. The uniform group engine now adds stable snapshots,
   complete per-target accounting/failure isolation, and focus-safe total state
-  operations. Audit the remaining locally specified Python gaps dependency-
-  first; do not infer surfaces owned by missing files.
+  operations plus heterogeneous atomic property assignment against each
+  target's own declaration. Audit the remaining locally specified Python gaps
+  dependency-first; do not infer surfaces owned by missing files.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do
