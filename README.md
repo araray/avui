@@ -130,10 +130,14 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   selector, and style-consumer corpora, remain green. Baseline Python controls
   are now all implemented, schema-backed, and production-pipeline integrated.
   The staged Python catalog now also includes native Checkbox/RadioGroup/
-  Toggle, TreeView, Select/Menu/CommandPalette, and Dialog factory sets.
+  Toggle, TreeView, Select/Menu/CommandPalette, Dialog, and StatusBar/
+  NotificationCenter factory sets.
   Dialog supplies owned modal/modeless overlays, focus restoration, bounded
   scrolling, semantic actions, and the concrete FIFO Button-confirmation
-  service through the same runtime and headless pipeline.
+  service through the same runtime and headless pipeline. StatusBar exposes
+  ordered presentation-aware fields and transitive provider refresh;
+  NotificationCenter adds bounded focus-neutral timed overlays, mute/overflow
+  policy, semantic events/commands, and a real Dialog-backed history view.
   The native Python data runtime now also includes the exact immutable sample
   envelope, eight-state provider lifecycle, scheduler-driven retry/slow-probe/
   freshness behavior, provider-scoped manager with lane-2 fan-out/coalescing,

@@ -354,6 +354,16 @@ bounded FIFO `DialogConfirmationService` consumed by `Button.confirm`, plus a
 separate schema-backed staged factory/config/binding/headless-pipeline path
 without changing the twelve-name baseline (AVUI-WID-014/025; **M4/M5
 ACTIVE**).
+M4k-44 completes native Python `StatusBar` and `NotificationCenter`. Ordered
+status fields now render all data-presentation states and refresh their
+transitively bound providers through typed `WidgetTree` binding/provider
+services. Notifications use bounded focus-neutral owner overlays, exact timed/
+persistent/muted/overflow/decision-rejection policy, polite/assertive
+accessibility, acknowledgement events, bounded history, and a real modal
+Dialog history surface. A separate two-name schema-backed factory set proves
+configuration, live binding, saturation rollback, and production headless-
+pipeline rendering without changing the twelve-name baseline (AVUI-WID-007/
+027; **M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6932,6 +6942,42 @@ M3e-6 implementation decisions:
   was clean. Next: port the remaining native Python StatusBar/
   NotificationCenter surface.
 
+### M4k-44 — AVUI/Python StatusBar/NotificationCenter runtime and staged integration (COMPLETE, 1127 CTest / 968 Python tests green; M4/M5 ACTIVE)
+
+- Added native `StatusBar` with at most 32 unique ordered fields, atomic exact-
+  member normalization, auto/flex/fixed sizing, left/center/right alignment,
+  grapheme-safe bounded text, all eight presentation spellings, state-specific
+  style parts, non-color markers, accessibility, inspection, and point updates.
+- Extended `WidgetTreeConfig` with optional typed `BindingEngine` and
+  `ProviderManager` services. `status.refresh` uses the application binding
+  graph's transitive reverse lookup, refreshes every upstream provider in
+  stable order, contains provider faults, and returns structured accepted/
+  skipped/failed accounting.
+- Added native `NotificationCenter` as a hidden zero-measure owner of a real
+  focus-neutral, children-only overlay. Posting is bounded to 32 visible cards
+  and 128 history entries; timed expiry, persistent duration zero, five
+  severities, explicit-only assertive live regions, mute policy, `+n more`
+  overflow, acknowledgement/dismiss commands and events, policy persistence,
+  and queue-rejection rollback match the C++ runtime. Decision-bearing notices
+  fail explicitly with a `use Dialog` diagnostic.
+- `notifications.open_history` mounts a real modal `Dialog`, updates it from
+  live bounded history, restores prior focus on close, and removes its owner-
+  bound host safely. Notification overlays never resize the base layout or
+  steal focus; policy/active/history/accessibility accounting is inspector-
+  visible.
+- Added the separate atomic `STATUS_SURFACE_WIDGET_NAMES` registration group
+  for `notification-center` and `status-bar`. Existing generated schemas drive
+  config, ordinary property adapters prove live binding, baseline names remain
+  unchanged, and a factory-created notification reaches the production
+  headless `FramePipeline` overlay and commits clean removal.
+- Seven focused groups passed all 25 randomized hash seeds. Final gates are
+  green: warning-clean build; all 1127 CTest registrations and 968 Python
+  tests; 46 nearby widget regressions and 23 config/schema checks; repository
+  Ruff; strict mypy over 134 package files; generated-schema drift, focused
+  formatting, terminal-boundary, unfinished-code, and diff checks. Next: port
+  the native Python Canvas/registered-renderer surface, then continue the
+  remaining published staged-widget gaps dependency-first.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -7073,7 +7119,10 @@ M3e-6 implementation decisions:
   surface runtime core, and M4k-42b completes its separate staged registry,
   schema/config/binding, and real headless-pipeline integration; M4k-43a/b add
   native Dialog, safe modal restoration, the concrete Button-confirmation
-  service, and separate staged factory/config/binding/headless-pipeline parity.
+  service, and separate staged factory/config/binding/headless-pipeline parity;
+  M4k-44 completes native StatusBar/NotificationCenter, typed provider-refresh
+  services, bounded focus-neutral overlays, policy/history, staged factories,
+  binding, and real headless-pipeline parity.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7183,7 +7232,11 @@ M3e-6 implementation decisions:
   headless-pipeline integration. Native `Dialog` and the concrete bounded FIFO
   Button-confirmation service are complete with focus-safe modal/modeless
   overlays, staged factory/config/binding proof, and headless-pipeline
-  integration. Port native Python StatusBar/NotificationCenter next, then
+  integration. Native `StatusBar` and `NotificationCenter` are complete with
+  transitive provider refresh, bounded noninterfering timed overlays, policy/
+  history/commands/accessibility, staged factory/config/binding proof, and
+  headless-pipeline integration. Port native Python Canvas and its registered-
+  renderer surface next, then
   continue the remaining published Python staged-widget gaps dependency-first.
   Keep direct
   VT/Windows staged behind
