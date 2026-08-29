@@ -345,6 +345,15 @@ registry remains unchanged. Warning-clean build, all 1127 CTest registrations,
 all 952 Python tests, repository Ruff, strict mypy over 132 package files,
 schema drift, focused formatting, boundary/unfinished-code scans, randomized
 focused runs, and diff checks are green (AVUI-WID-024/036; **M4/M5 ACTIVE**).
+M4k-43a ports native Python `Dialog` over the shared owner-bound overlay,
+focus, event, command, layout, and render services. Modal/modeless scope
+semantics, focus-history fallback, bounded text/widget bodies, semantic action
+roles, resize/scroll behavior, deferred mutation recovery, inspection, and
+accessibility now match the C++ M5b-4 runtime. M4k-43b adds the concrete
+bounded FIFO `DialogConfirmationService` consumed by `Button.confirm`, plus a
+separate schema-backed staged factory/config/binding/headless-pipeline path
+without changing the twelve-name baseline (AVUI-WID-014/025; **M4/M5
+ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6877,6 +6886,52 @@ M3e-6 implementation decisions:
   and its default Button-confirmation service over the same owner-bound modal
   overlay foundation.
 
+### M4k-43a/b — AVUI/Python Dialog runtime and staged confirmation integration (COMPLETE, 1127 CTest / 961 Python tests green; M4/M5 ACTIVE)
+
+- Added native `Dialog` with bounded/sanitized title and text body, an exact-
+  JSON action list capped at 32 entries, unique default/cancel roles, ordinary/
+  default/cancel close results, default/primary/danger variants, semantic
+  command dispatch, failure-preserving actions, opened/closed events, and no
+  implicit persistence. Recursive dialog control commands are rejected
+  atomically.
+- Dialog presentation uses a real owner-bound overlay root and shared focus
+  scope. Modal and modeless policies, outside reject/dismiss, default focus,
+  Tab wrapping, Enter/Escape, safe prior-focus restoration/fallback, live
+  modal/policy/action rebuilds without duplicate opened events, dispatch-time
+  deferral, saturation hiding/recovery, and owner teardown all reuse the
+  central runtime services.
+- The centered panel re-clamps on resize, preserves the always-visible action
+  row, wraps at grapheme boundaries, caps body projection at 4096 rows, and
+  supports wheel/page/home/end scrolling. A single pre-mount widget subtree
+  can replace the text body; it is reparented into a clipping viewport while
+  open and restored to the Dialog on normal close. Painting and inspection
+  expose all declared title/body/action parts and dialog/button accessibility
+  roles.
+- Added `DialogConfirmationService`, a bounded 64-request FIFO with one
+  unresolved request per Button owner, lifecycle-safe cancellation, serialized
+  presentation, contained resolution failures, and true-only-on-default
+  resolution. It is injected through the existing `WidgetTreeConfig` service
+  seam and attached explicitly; absence still fails Button confirmation
+  honestly rather than silently inventing a runtime host.
+- Added the separate `DIALOG_WIDGET_NAMES` registration group, preserving the
+  twelve-name baseline. The existing generated Dialog schema drives config;
+  typed properties use ordinary live binding adapters; a factory-created
+  Dialog opens, paints, closes, and removes its actual modal overlay through
+  the production headless `FramePipeline`.
+- Nine focused groups cover default/cancel/failure/pointer convergence,
+  modal/modeless outside policy and live rebuild, constrained resize/scroll,
+  widget-body clipping/reparenting plus missing-invoker focus fallback, atomic
+  action validation, queue saturation recovery, real Button cancel/accept/
+  owner-unmount behavior, staged factory/schema/binding isolation, and the
+  real pipeline. All nine passed 25 randomized hash-seed runs. Final gates are
+  green: warning-clean build; all 1127 CTest registrations and 961 Python
+  tests; repository Ruff; strict mypy over 133 package files; generated-schema
+  drift, focused formatting, terminal-boundary, unfinished-code, and diff
+  checks. The first broad Python run exposed one unrelated command-stream
+  timing flake; it passed immediately in isolation and the required full rerun
+  was clean. Next: port the remaining native Python StatusBar/
+  NotificationCenter surface.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -7016,8 +7071,10 @@ M3e-6 implementation decisions:
   native `TreeView`, lazy branch isolation, staged registration, configuration,
   bindings, and headless-pipeline parity; M4k-42a adds the shared native choice-
   surface runtime core, and M4k-42b completes its separate staged registry,
-  schema/config/binding, and real headless-pipeline integration. Direct
-  VT/Windows remains staged.
+  schema/config/binding, and real headless-pipeline integration; M4k-43a/b add
+  native Dialog, safe modal restoration, the concrete Button-confirmation
+  service, and separate staged factory/config/binding/headless-pipeline parity.
+  Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -7123,9 +7180,11 @@ M3e-6 implementation decisions:
   persistence metadata, and headless-pipeline coverage. Native `Select`,
   `Menu`, and `CommandPalette` are complete with shared runtime behavior,
   separate staged factories, schema-backed configuration, binding proof, and
-  headless-pipeline integration. Port native Python Dialog and the default
-  Button-confirmation service next, then continue the remaining published
-  Python staged-widget gaps dependency-first.
+  headless-pipeline integration. Native `Dialog` and the concrete bounded FIFO
+  Button-confirmation service are complete with focus-safe modal/modeless
+  overlays, staged factory/config/binding proof, and headless-pipeline
+  integration. Port native Python StatusBar/NotificationCenter next, then
+  continue the remaining published Python staged-widget gaps dependency-first.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

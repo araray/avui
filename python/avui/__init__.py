@@ -28,9 +28,10 @@ renderer service. Native Table is complete over the bounded record-buffer and
 typed TableModel substrate, including sampled widths, keyed two-dimensional
 interaction, bounded filter/sort paths, and viewport-only rendering.
 The staged native catalog additionally includes Checkbox, RadioGroup, Toggle,
-TreeView, Select, Menu, and CommandPalette with separate schema-backed factory
-sets; choice popups reuse the real overlay, focus, event, scheduler, and command
-infrastructure.
+TreeView, Select, Menu, CommandPalette, and Dialog with separate schema-backed
+factory sets. Choice popups and Dialog reuse the real overlay, focus, event,
+scheduler, and command infrastructure; Dialog also provides the concrete
+bounded FIFO service for Button confirmations.
 The native data runtime now includes immutable sample envelopes, the complete
 provider lifecycle and manager, deterministic retry/freshness scheduling, and
 real static/callable/timer/test providers behind a closed registry. All eleven
