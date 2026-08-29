@@ -293,8 +293,10 @@ per-binding queue with every declared update/overflow mode; M4k-34 publishes
 the canonical `avui.binding/v1` declaration/reference/error contract and the
 explicit bindable-widget property adapter registry; M4k-35 adds executable
 bounded restricted-expression transforms plus side-effect-free live provider/
-model/widget resolution and validation. Scoped delivery remains the next
-Python binding slice (AVUI-EVT-013, AVUI-DAT-010/028/032/033/035…037;
+model/widget resolution and validation; M4k-36 installs the scoped one-way
+runtime, bounded lane-2 pump, complete null/error/validation pipeline, and
+bounded diagnostics. Freshness, graph ownership/cycles, and reverse directions
+remain the next Python binding slices (AVUI-EVT-013, AVUI-DAT-010/028/032…037;
 **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
@@ -6512,6 +6514,46 @@ M3e-6 implementation decisions:
   pumps, then complete null/error policies, freshness, graph cycles, and
   one-way/to-source/two-way delivery.
 
+### M4k-36 — AVUI/Python scoped one-way binding runtime and failure policies (COMPLETE, 1127 CTest / 864 Python tests green; M4 ACTIVE)
+
+- Added the live Python `Binding` over the already-resolved endpoints and
+  existing per-binding queue. Provider, model, and observable widget sources
+  install real subscriptions; model/widget synchronization is explicit after
+  graph assembly. Good envelopes and synthetic model/widget samples enter the
+  declared bounded queue, then one generation-guarded, coalesced lane-2 pump
+  drains them. Append merges automatically strengthen the unsafe scalar
+  latest-value default to every-sample delivery.
+- `BindingServices` injects the runtime queue, monotonic clock, optional
+  binding-kind scope, diagnostic sink, and application error boundary. Scope
+  cleanup is weakly owned and calls the same idempotent `detach` path as manual
+  removal; stale queued callbacks are invalidated and cannot write after
+  teardown. Non-good provider samples are counted and retain the last-good
+  target instead of overwriting it.
+- The complete one-way delivery pipeline now performs provider path extraction,
+  null skip/fallback/error policy, total registered or restricted transform
+  chains, exact expected-type checks, `min`/`max`/`enum` target validation,
+  typed widget assignment, scalar/object model writes, and atomic record-batch
+  merges. Unchanged model/property assignments are successful deliveries, not
+  false failures.
+- Every failed update increments immutable per-binding counters and appends a
+  structured `BindingErrorRecord` to a newest-32 inspector history before
+  applying `keep-last-good`, `assign-fallback`, `mark-target-error`, thresholded
+  `disable-binding`, or injected `fail-application`. Transform name/index,
+  source model version or provider sequence, effective target type, config
+  location, and selected policy remain visible through the diagnostic seam.
+- Thirteen focused runtime cases cover provider paths, explicit synchronize,
+  unchanged targets, all null/error policies, transform and validation facts,
+  bounded history, scope/queued-work teardown, append backpressure, and
+  non-good envelopes; the file passed 25 randomized-hash runs. Final gates are
+  green: warning-clean build; all 1127 CTest registrations and 864 Python
+  tests; repository Ruff; strict mypy over 128 package files; generated-schema
+  drift, focused formatting, unfinished-code, and diff checks. The documented
+  repo-wide formatter limitation remains unchanged. Next: add provider
+  freshness projection/timers, then application-owned graph cycles/addressing
+  and atomic one-way-to-source/two-way echo suppression. Until that layer is
+  installed, the low-level runtime explicitly rejects reverse directions
+  rather than activating only half a declaration.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6635,8 +6677,10 @@ M3e-6 implementation decisions:
   M4k-33 adds the missing per-binding bounded-queue stage, and M4k-34 adds the
   canonical binding declaration/reference/error and widget endpoint contract;
   M4k-35 adds live endpoint/transform resolution and executable bounded
-  restricted expressions. Scoped binding delivery is next; direct VT/Windows
-  remains staged.
+  restricted expressions; M4k-36 adds scoped one-way subscriptions, bounded
+  lane-2 delivery, target assignment/merge, and every declared null/error
+  policy with inspector-visible accounting. Provider freshness, graph cycles,
+  and reverse directions are next; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6726,8 +6770,10 @@ M3e-6 implementation decisions:
   substrate. The canonical declaration/reference/error records and explicit
   widget-property adapter registry now close the inert binding endpoint
   contract. Live endpoint resolution and both registered/restricted transform
-  paths are complete too. Continue with scoped queued delivery, then error
-  policies, freshness, graph cycles, and reverse directions.
+  paths are complete too, as are scoped one-way subscriptions, bounded lane-2
+  pumping, path/null/transform/type/validation/assignment stages, all error
+  policies, and newest-32 diagnostics. Continue with provider freshness, then
+  graph cycles/addressing and atomic reverse directions.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

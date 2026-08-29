@@ -1,0 +1,529 @@
+"""Scoped, bounded one-way binding delivery (AVUI-DAT-032/034/037)."""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Callable
+from copy import deepcopy
+from dataclasses import dataclass, replace
+import math
+from typing import TypeAlias, cast
+import weakref
+
+from avui.runtime import (
+    Clock,
+    Lane,
+    Message,
+    PostResult,
+    RuntimeQueue,
+    Scope,
+    ScopeKind,
+)
+from avui.widget.presentation import PresentationState
+from avui.widget.property import PropertyAssignStatus
+
+from .backpressure import (
+    BindingPush,
+    BindingQueue,
+    BindingQueueConfig,
+    BindingQueueCounters,
+    UpdateMode,
+)
+from .binding import (
+    NO_FALLBACK,
+    BindingDeclaration,
+    BindingDirection,
+    BindingError,
+    BindingErrorRecord,
+    BindingRefKind,
+    ErrorPolicy,
+    NullPolicy,
+)
+from .binding_resolution import BindingContext, ResolvedBinding, resolve_binding
+from .models import (
+    JsonValue,
+    MergePolicy,
+    ModelError,
+    json_type_matches,
+    json_type_name,
+)
+from .sample import Sample, SampleQuality
+from .transforms import TransformRegistry
+
+
+MAX_BINDING_ERRORS = 32
+
+BindingErrorSink: TypeAlias = Callable[[BindingErrorRecord], None]
+
+
+@dataclass(frozen=True, slots=True)
+class BindingServices:
+    """Application services used by one live binding.
+
+    A binding scope is optional for low-level embeddings, but application
+    owners should supply a ``ScopeKind.BINDING`` child so teardown detaches
+    subscriptions even when the binding object remains referenced elsewhere.
+    """
+
+    queue: RuntimeQueue
+    clock: Clock
+    scope: Scope | None = None
+    error_sink: BindingErrorSink | None = None
+    error_boundary: BindingErrorSink | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.queue, RuntimeQueue):
+            raise TypeError("binding services queue must be a RuntimeQueue")
+        now_ms = getattr(self.clock, "now_ms", None)
+        if type(now_ms) is not int or now_ms < 0:
+            raise TypeError("binding services clock must expose non-negative now_ms")
+        if self.scope is not None:
+            if not isinstance(self.scope, Scope):
+                raise TypeError("binding services scope must be a Scope or None")
+            if self.scope.kind is not ScopeKind.BINDING:
+                raise BindingError("binding services scope must have binding kind")
+            if self.scope.torn_down:
+                raise BindingError("binding services scope is already torn down")
+        for name in ("error_sink", "error_boundary"):
+            callback = getattr(self, name)
+            if callback is not None and not callable(callback):
+                raise TypeError(f"binding services {name} must be callable or None")
+
+
+@dataclass(frozen=True, slots=True)
+class BindingCounters:
+    updates: int = 0
+    errors: int = 0
+    null_skips: int = 0
+    error_samples: int = 0
+    consecutive_failures: int = 0
+
+
+def _path_value(value: JsonValue, path: tuple[str | int, ...]) -> JsonValue:
+    current: JsonValue = value
+    for segment in path:
+        if type(segment) is int:
+            if type(current) is not list or segment >= len(current):
+                return None
+            current = current[segment]
+            continue
+        if type(current) is not dict or segment not in current:
+            return None
+        current = current[segment]
+    return deepcopy(current)
+
+
+def _json_equal(left: object, right: object) -> bool:
+    if type(left) in {int, float} and type(right) in {int, float}:
+        return float(cast(int | float, left)) == float(cast(int | float, right))
+    if type(left) is not type(right):
+        return False
+    if type(left) is list:
+        right_list = cast(list[object], right)
+        return len(left) == len(right_list) and all(
+            _json_equal(item, right_list[index])
+            for index, item in enumerate(cast(list[object], left))
+        )
+    if type(left) is dict:
+        left_dict = cast(dict[str, object], left)
+        right_dict = cast(dict[str, object], right)
+        return left_dict.keys() == right_dict.keys() and all(
+            _json_equal(value, right_dict[key]) for key, value in left_dict.items()
+        )
+    return left == right
+
+
+class Binding:
+    """One resolved, subscribed, bounded one-way binding.
+
+    Reverse and two-way flow is deliberately rejected until the graph/echo
+    layer installs it atomically. This prevents a direction declaration from
+    appearing active while only its forward half is running.
+    """
+
+    def __init__(
+        self,
+        declaration: BindingDeclaration,
+        context: BindingContext,
+        services: BindingServices,
+        transforms: TransformRegistry,
+    ) -> None:
+        if not isinstance(services, BindingServices):
+            raise TypeError("binding runtime requires BindingServices")
+        resolved = resolve_binding(declaration, context, transforms)
+        if declaration.direction is not BindingDirection.ONE_WAY:
+            raise BindingError(
+                f"binding {declaration.id!r}: live reverse directions are not "
+                "installed yet"
+            )
+        mode = declaration.update_mode
+        if mode is UpdateMode.LATEST_VALUE and declaration.merge is MergePolicy.APPEND:
+            mode = UpdateMode.EVERY_SAMPLE
+        self._declaration = declaration
+        self._context = context
+        self._services = services
+        self._resolved = resolved
+        self._queue = BindingQueue(
+            BindingQueueConfig(
+                depth=declaration.queue_depth,
+                overflow=declaration.queue_overflow,
+                mode=mode,
+                sample_n=declaration.sample_n,
+                window=declaration.update_window,
+            )
+        )
+        self._enabled = True
+        self._pump_posted = False
+        self._generation = 0
+        self._sample_subscription = 0
+        self._model_subscription = 0
+        self._source_widget_observer = 0
+        self._counters = BindingCounters()
+        self._errors: deque[BindingErrorRecord] = deque(maxlen=MAX_BINDING_ERRORS)
+        self._subscribe_source()
+        if services.scope is not None:
+            owner = weakref.ref(self)
+
+            def detach_owner() -> None:
+                binding = owner()
+                if binding is not None:
+                    binding.detach()
+
+            services.scope.on_cleanup(detach_owner)
+
+    @property
+    def declaration(self) -> BindingDeclaration:
+        return self._declaration
+
+    @property
+    def resolved(self) -> ResolvedBinding:
+        return self._resolved
+
+    @property
+    def id(self) -> str:
+        return self._declaration.id
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
+
+    @property
+    def counters(self) -> BindingCounters:
+        return self._counters
+
+    @property
+    def queue_counters(self) -> BindingQueueCounters:
+        return self._queue.counters
+
+    @property
+    def errors(self) -> tuple[BindingErrorRecord, ...]:
+        return tuple(self._errors)
+
+    def _bump(self, name: str) -> None:
+        self._counters = replace(
+            self._counters,
+            **{name: getattr(self._counters, name) + 1},
+        )
+
+    def _subscribe_source(self) -> None:
+        if self._resolved.source.kind is BindingRefKind.PROVIDER:
+            providers = self._context.providers
+            if providers is None:
+                raise RuntimeError("resolved provider binding lost its manager")
+            self._sample_subscription = providers.subscribe(
+                self._resolved.source.id, self._on_sample
+            )
+        elif self._resolved.source.kind is BindingRefKind.MODEL:
+            model = self._resolved.source_model
+            if model is None:
+                raise RuntimeError("resolved model binding lost its source")
+            self._model_subscription = model.subscribe(
+                lambda _changed: self._on_model_change()
+            )
+        else:
+            adapter = self._resolved.source_adapter
+            if adapter is not None and adapter.observe is not None:
+                self._source_widget_observer = adapter.observe(
+                    lambda: self._push_value(adapter.current(), 0)
+                )
+
+    def synchronize(self) -> None:
+        """Queue the current model/widget value after graph construction."""
+
+        if not self._enabled:
+            return
+        if self._resolved.source.kind is BindingRefKind.MODEL:
+            self._on_model_change()
+        elif self._resolved.source.kind is BindingRefKind.WIDGET:
+            adapter = self._resolved.source_adapter
+            if adapter is not None:
+                self._push_value(adapter.current(), 0)
+
+    def detach(self) -> None:
+        """Stop all future delivery and detach source observers, idempotently."""
+
+        if not self._enabled:
+            return
+        self._enabled = False
+        self._generation += 1
+        providers = self._context.providers
+        if self._sample_subscription and providers is not None:
+            providers.unsubscribe(self._sample_subscription)
+            self._sample_subscription = 0
+        model = self._resolved.source_model
+        if self._model_subscription and model is not None:
+            model.unsubscribe(self._model_subscription)
+            self._model_subscription = 0
+        adapter = self._resolved.source_adapter
+        if (
+            self._source_widget_observer
+            and adapter is not None
+            and adapter.unobserve is not None
+        ):
+            adapter.unobserve(self._source_widget_observer)
+            self._source_widget_observer = 0
+
+    def _on_sample(self, sample: Sample) -> None:
+        if not self._enabled:
+            return
+        if sample.quality is not SampleQuality.GOOD:
+            self._bump("error_samples")
+            return
+        if self._queue.push(sample) is not BindingPush.PAUSE_REQUESTED:
+            self._post_pump()
+
+    def _on_model_change(self) -> None:
+        if not self._enabled:
+            return
+        model = self._resolved.source_model
+        if model is None:
+            return
+        self._push_value(model.value_at(self._resolved.source.path), model.version)
+
+    def _push_value(self, value: JsonValue, sequence: int) -> None:
+        sample = Sample(
+            value,
+            timestamp_ms=self._services.clock.now_ms,
+            sequence=sequence,
+            source_id="avui://app/binding/provider/runtime",
+        )
+        if self._queue.push(sample) is not BindingPush.PAUSE_REQUESTED:
+            self._post_pump()
+
+    def _post_pump(self) -> None:
+        if self._pump_posted or not self._enabled:
+            return
+        self._pump_posted = True
+        generation = self._generation
+
+        def run() -> None:
+            if not self._enabled or generation != self._generation:
+                return
+            self._pump_posted = False
+            self._pump()
+
+        result = self._services.queue.post(
+            Message(
+                Lane.PROVIDER,
+                run,
+                coalesce_key=f"binding-drain:{self.id}",
+            )
+        )
+        if result is PostResult.REJECTED:
+            self._pump_posted = False
+
+    def _pump(self) -> None:
+        while self._enabled:
+            sample = self._queue.pop()
+            if sample is None:
+                return
+            self._deliver(sample)
+
+    def _deliver(self, sample: Sample) -> None:
+        value = sample.value
+        if (
+            self._resolved.source.kind is BindingRefKind.PROVIDER
+            and self._resolved.source_path
+        ):
+            value = _path_value(value, self._resolved.source_path)
+        if value is None:
+            if self._declaration.on_null is NullPolicy.SKIP:
+                self._bump("null_skips")
+                return
+            if self._declaration.on_null is NullPolicy.FALLBACK:
+                value = cast(JsonValue, deepcopy(self._declaration.fallback))
+            else:
+                self._apply_failure(
+                    "null or missing source value", "null", sample.sequence
+                )
+                return
+        for index, transform in enumerate(self._resolved.chain):
+            transformed = transform.apply(value)
+            if not transformed.ok:
+                self._apply_failure(
+                    transformed.error,
+                    json_type_name(value),
+                    sample.sequence,
+                    transform.spelling,
+                    index,
+                )
+                return
+            value = cast(JsonValue, transformed.value)
+        if not json_type_matches(value, self._resolved.effective_type):
+            received = json_type_name(value)
+            self._apply_failure(
+                f"type mismatch (expected {self._resolved.effective_type!r}, "
+                f"got {received})",
+                received,
+                sample.sequence,
+            )
+            return
+        validation_error = self._validation_error(value)
+        if validation_error:
+            self._apply_failure(
+                f"target-side validation failed: {validation_error}",
+                json_type_name(value),
+                sample.sequence,
+            )
+            return
+        self._assign(value, sample.sequence)
+
+    def _validation_error(self, value: JsonValue) -> str:
+        rules = self._declaration.validate
+        if rules is None:
+            return ""
+        numeric = type(value) in {int, float} and math.isfinite(
+            float(cast(int | float, value))
+        )
+        minimum = rules.get("min")
+        if (
+            numeric
+            and type(minimum) in {int, float}
+            and math.isfinite(float(cast(int | float, minimum)))
+            and float(cast(int | float, value)) < float(cast(int | float, minimum))
+        ):
+            return "below validate.min"
+        maximum = rules.get("max")
+        if (
+            numeric
+            and type(maximum) in {int, float}
+            and math.isfinite(float(cast(int | float, maximum)))
+            and float(cast(int | float, value)) > float(cast(int | float, maximum))
+        ):
+            return "above validate.max"
+        allowed = rules.get("enum")
+        if type(allowed) is list and not any(
+            _json_equal(value, candidate) for candidate in allowed
+        ):
+            return "not in validate.enum"
+        return ""
+
+    def _assign(self, value: JsonValue, sequence: int) -> None:
+        records = self._resolved.target_records
+        merge = self._declaration.merge
+        if records is not None and merge is not None:
+            outcome = records.apply_merge(value, merge)
+            if not outcome.ok:
+                self._apply_failure(outcome.error, json_type_name(value), sequence)
+                return
+            self._assignment_succeeded()
+            return
+        try:
+            if self._resolved.target.kind is BindingRefKind.WIDGET:
+                adapter = self._resolved.target_adapter
+                if adapter is None:
+                    raise BindingError("resolved widget target is unavailable")
+                status = adapter.assign(value)
+                if status is PropertyAssignStatus.REJECTED:
+                    raise BindingError("target property rejected the assignment")
+                if not isinstance(status, PropertyAssignStatus):
+                    raise BindingError("target property returned an invalid status")
+            else:
+                model = self._resolved.target_model
+                if model is None:
+                    raise BindingError("resolved model target is unavailable")
+                model.set_value_at(self._resolved.target.path, value)
+        except (BindingError, ModelError, ValueError, TypeError) as error:
+            self._apply_failure(str(error), json_type_name(value), sequence)
+            return
+        self._assignment_succeeded()
+
+    def _assignment_succeeded(self) -> None:
+        self._counters = replace(
+            self._counters,
+            updates=self._counters.updates + 1,
+            consecutive_failures=0,
+        )
+
+    def _apply_failure(
+        self,
+        message: str,
+        received_type: str,
+        sequence: int | None,
+        transform_name: str | None = None,
+        transform_index: int | None = None,
+    ) -> None:
+        self._counters = replace(
+            self._counters,
+            errors=self._counters.errors + 1,
+            consecutive_failures=self._counters.consecutive_failures + 1,
+        )
+        record = BindingErrorRecord(
+            binding_id=self.id,
+            source=self._declaration.source,
+            target=self._declaration.target,
+            received_type=received_type,
+            expected_type=self._resolved.effective_type,
+            policy=self._declaration.on_error,
+            message=message,
+            location=self._declaration.location,
+            transform_name=transform_name,
+            transform_index=transform_index,
+            sample_sequence=sequence,
+        )
+        self._errors.append(record)
+        if self._services.error_sink is not None:
+            self._services.error_sink(record)
+        policy = self._declaration.on_error
+        data_widget = self._resolved.target_data_widget
+        if policy is ErrorPolicy.KEEP_LAST_GOOD:
+            if data_widget is not None:
+                data_widget.set_presentation_state(PresentationState.STALE, message)
+        elif policy is ErrorPolicy.ASSIGN_FALLBACK:
+            self._assign_fallback()
+        elif policy is ErrorPolicy.MARK_TARGET_ERROR:
+            if data_widget is not None:
+                data_widget.set_presentation_state(PresentationState.ERROR, message)
+        elif policy is ErrorPolicy.DISABLE_BINDING:
+            if self._counters.consecutive_failures >= self._declaration.disable_after:
+                self.detach()
+        elif self._services.error_boundary is not None:
+            self._services.error_boundary(record)
+
+    def _assign_fallback(self) -> None:
+        fallback = self._declaration.fallback
+        if fallback is NO_FALLBACK:
+            return
+        try:
+            if self._resolved.target.kind is BindingRefKind.WIDGET:
+                adapter = self._resolved.target_adapter
+                if adapter is not None:
+                    adapter.assign(deepcopy(fallback))
+            else:
+                model = self._resolved.target_model
+                if model is not None:
+                    model.set_value_at(
+                        self._resolved.target.path,
+                        deepcopy(fallback),
+                    )
+        except (BindingError, ModelError, ValueError, TypeError):
+            pass
+
+
+__all__ = [
+    "MAX_BINDING_ERRORS",
+    "Binding",
+    "BindingCounters",
+    "BindingErrorSink",
+    "BindingServices",
+]
