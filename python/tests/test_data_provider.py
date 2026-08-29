@@ -494,7 +494,14 @@ def test_registry_is_deterministic_atomic_and_constructs_only_real_types() -> No
     registry = ProviderRegistry()
     result = register_native_providers(registry)
     assert result.ok
-    assert registry.names == ("callable", "static", "test", "timer")
+    assert registry.names == (
+        "callable",
+        "command",
+        "command-stream",
+        "static",
+        "test",
+        "timer",
+    )
 
     static = registry.create("static", ProviderConfig("s"), {"value": 4})
     timer = registry.create("timer", ProviderConfig("t", interval_ms=10))

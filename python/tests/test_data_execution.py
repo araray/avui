@@ -211,6 +211,24 @@ def test_output_is_incremental_exactly_bounded_and_sink_fault_is_contained() -> 
     assert b"".join(limited_chunks) == limited.stdout_bytes
     assert "max_output" in limited.error
 
+    streamed_chunks: list[bytes] = []
+    idle_ticks = 0
+
+    def idle() -> None:
+        nonlocal idle_ticks
+        idle_ticks += 1
+
+    streamed = run_process(
+        _python("import time;print('stream',flush=True);time.sleep(.03)"),
+        on_stdout_chunk=streamed_chunks.append,
+        on_output_idle=idle,
+        retain_stdout=False,
+    )
+    assert streamed.outcome is ExecOutcome.EXITED
+    assert b"".join(streamed_chunks) == b"stream\n"
+    assert streamed.stdout_bytes == b""
+    assert idle_ticks > 0
+
     def broken(_: bytes) -> None:
         raise RuntimeError("must not escape")
 
@@ -318,6 +336,11 @@ def test_sandbox_hook_registry_is_closed_and_contains_hook_faults() -> None:
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-tree contract")
 def test_process_executor_is_bounded_off_caller_and_shutdown_cancels() -> None:
+    with pytest.raises(ValueError, match="max_workers"):
+        ProcessExecutor(max_workers=0)
+    with pytest.raises(ValueError, match="max_pending"):
+        ProcessExecutor(max_workers=1, max_pending=0)
+
     executor = ProcessExecutor(max_workers=1, max_pending=1)
     thread_names: list[str] = []
     task = executor.submit(

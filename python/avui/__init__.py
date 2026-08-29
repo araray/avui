@@ -36,7 +36,11 @@ pipeline. Managed POSIX execution, point-of-use secret resolution, safe
 parameter substitution, pre-parser redaction, and the bounded command runner
 are native as well. The managed pull CommandProvider now completes lifecycle,
 monotonic scheduling/retry, bounded overlap, rebind cancellation, and manager
-delivery over that command path.
+delivery over that command path. The native bounded CommandStreamProvider adds
+non-retaining incremental execution/parsing, 512-record-or-50-ms batching,
+source-pausing buffer backpressure, observable loss accounting, retry/rebind/
+cancellation ownership, and generation-safe append delivery. Stable native
+factories now construct both command provider forms.
 """
 
 __version__ = "0.0.0"

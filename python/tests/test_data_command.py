@@ -24,6 +24,7 @@ from avui.data.execution import (
     ExecSpec,
     ProcessCancellation,
     SandboxHookRegistry,
+    StderrDisposition,
     shlex_quote,
 )
 from avui.data.parsers import ParserSpec
@@ -233,6 +234,37 @@ def test_output_is_redacted_before_jsonl_parse_and_errors_are_safe() -> None:
     assert result.poll.metadata["stderr_head"] == f"token={REDACTION_MASK}"
     recorded = repr((result.poll.value, result.poll.metadata, result.poll.error))
     assert "s3cr3t-token" not in recorded
+
+
+def test_logged_stderr_is_redacted_across_chunks_before_sink_delivery() -> None:
+    secrets = MapSecrets()
+    secrets.values[("vault", "token")] = SecretResult.success("s3cr3t-token")
+    logged: list[bytes] = []
+
+    def execute(
+        _spec: ExecSpec,
+        _token: ProcessCancellation,
+        _stdout: object,
+        stderr: object,
+    ) -> ExecResult:
+        assert callable(stderr)
+        stderr(b"prefix-s3")
+        stderr(b"cr3t-token-suffix")
+        return _exited(b"ok\n")
+
+    result = run_command(
+        CommandSpec(
+            ("/fake", "${secret:vault/token}"),
+            stderr_mode=StderrDisposition.LOG,
+        ),
+        secret_provider=secrets,
+        stderr_log=logged.append,
+        execute=execute,
+    )
+    assert result.poll.ok
+    output = b"".join(logged).decode()
+    assert output == f"prefix-{REDACTION_MASK}-suffix"
+    assert "s3cr3t-token" not in output
 
 
 def test_successful_process_returns_parsed_records_and_accounting() -> None:

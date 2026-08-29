@@ -265,6 +265,14 @@ manager-owned lifecycle, monotonic scheduling/retry/probes, every bounded
 overlap policy and counter, exact rebind cancellation/immediate rerun, lane-2
 completion delivery, generation-safe stop/restart, and real process/parser/
 secret/sandbox/log integration (AVUI-DAT-016/017/019/020; **M4 ACTIVE**).
+M4k-28 completes the native push/append `CommandStreamProvider`: point-of-use
+resolution and incremental parsing stay on a bounded worker, stdout is never
+retained, records flush at 512 or 50 ms, all four bounded-buffer policies are
+implemented with source-pausing `block`, and generation-safe lane-2 delivery,
+retry, rebind, cancellation, counters, and registry construction are complete.
+`command` and `command-stream` are now registered under their stable names
+(command-stream portion of AVUI-DAT-010/013/016/017/022/023/025/027/040;
+**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6213,6 +6221,57 @@ M3e-6 implementation decisions:
   runtime behavior; then finish file/system/channel/combined and live binding
   integration.
 
+### M4k-28 — AVUI/Python bounded push CommandStreamProvider (COMPLETE, 1127 CTest / 718 Python tests green; M4 ACTIVE)
+
+- Added `run_command_stream` and a dedicated bounded `CommandStreamExecutor`.
+  Point-of-use parameter/secret resolution, sandbox wrapping, incremental
+  hostile-byte sanitization/parsing, explicit-value redaction, and batch
+  construction all stay off the UI writer. The real process path now supports
+  callback-driven idle ticks while retaining no stdout bytes, without weakening
+  the cumulative `max_output` limit or process-tree truncation behavior.
+- Added exact stage-1 stream batching: at most 512 parsed records or 50
+  monotonic milliseconds, whichever occurs first, plus one final tail flush.
+  Parser malformed/skipped/short-row deltas travel with the batch; resolved
+  values are redacted across arbitrary stdout and logged-stderr chunk
+  boundaries before any caller sees them. Faulty execution, clock, parser,
+  batch, and log seams are contained as typed run failures.
+- Added the real push/append `CommandStreamProvider`. Its condition-protected
+  `RecordBuffer` enforces `drop-oldest`, `drop-newest`, `summarize`, and exact
+  source-pausing `block`; blocked readers post a drain before waiting and wake
+  on consumption, rebind, or stop. One coalesced internal lane-2 flush drains
+  the whole bounded batch, while manager sample delivery remains append/every-
+  sample so record batches are never overwritten. Cumulative buffer drops,
+  ingestion, parser counters, batch reasons, queue/executor rejection, rebind,
+  and active-run gauges remain observable through defensive snapshots.
+- Lifecycle ownership now covers clean interval restart, virtual-time failure
+  backoff/slow probes, cancellation-neutral teardown, immediate parameter
+  rebind after the old worker releases a bounded slot, and generation isolation
+  across rebind and stop/restart. Stop cancels and forgets every owned
+  generation and wakes a reader paused by backpressure, without retaining stale
+  task objects. Explicit zero executor limits and falsey invalid factory
+  services are rejected rather than silently replaced by defaults.
+- Added injectable `ProviderFactoryServices`, complete schema-aligned command
+  declaration factories, and stable native registrations for `command` and
+  `command-stream`; neither name was exposed until both factories constructed
+  their full runtime behavior. The existing command `stderr: log` path was
+  hardened to redact resolved values incrementally before invoking its sink.
+- Fourteen command-stream tests plus one command redaction regression cover
+  size/time/final batching, real pre-exit 50 ms delivery, missing secrets,
+  strict parse failure, cumulative truncation, cross-chunk stdout/stderr
+  redaction, inert construction, registry services, bounded firehose/drop
+  accounting, all buffer retention behavior inherited from `RecordBuffer`,
+  exact block-policy draining, stop wakeup, executor rejection, retry, rebind,
+  and late-generation isolation. The 14-test stream file passed 20 consecutive
+  randomized-hash stress runs. Final gates are green: warning-clean build; all
+  1127 CTest registrations and 718 Python tests; repository Ruff; strict mypy
+  over 118 package files; generated-schema drift, new-provider unfinished-code,
+  and `git diff --check` scans.
+- This closes the command-stream source/buffer/lane-2 portion of Table 7.16;
+  AVUI-DAT-027 remains open until the bounded per-binding and render-cap stages
+  are proven through the native live binding path. Next: implement the native
+  file read/tail provider over these parser/executor/buffer primitives, then
+  system, channel, combined, and full live binding integration.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6326,9 +6385,12 @@ M3e-6 implementation decisions:
   use secrets plus non-recursive command parameter resolution, sandbox/parse/
   result integration, and whole-operation worker ownership; M4k-27 adds the
   real managed pull CommandProvider with complete scheduling, overlap,
-  rebinding, lifecycle-isolation, and manager delivery. Command-stream, the
-  remaining provider matrix, and live binding integration are next; direct
-  VT/Windows remains staged.
+  rebinding, lifecycle-isolation, and manager delivery; M4k-28 adds the real
+  bounded push/append CommandStreamProvider, exact 512-record/50-ms batching,
+  source-pausing buffer backpressure, stream retry/rebind/generation ownership,
+  and stable command/command-stream factories. File read/tail, system, channel,
+  combined, and full live binding integration are next; direct VT/Windows
+  remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.

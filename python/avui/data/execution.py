@@ -342,6 +342,7 @@ class ProcessCancellation:
 
 
 OutputChunkSink = Callable[[bytes], None]
+OutputIdleSink = Callable[[], None]
 StderrLogSink = Callable[[bytes], None]
 
 
@@ -385,6 +386,9 @@ def run_process(
     cancellation: ProcessCancellation | None = None,
     on_stdout_chunk: OutputChunkSink | None = None,
     stderr_log: StderrLogSink | None = None,
+    *,
+    on_output_idle: OutputIdleSink | None = None,
+    retain_stdout: bool = True,
 ) -> ExecResult:
     """Synchronously supervise one process tree; call from a worker thread."""
 
@@ -394,8 +398,12 @@ def run_process(
         raise TypeError("execution cancellation token has the wrong type")
     if on_stdout_chunk is not None and not callable(on_stdout_chunk):
         raise TypeError("stdout chunk sink must be callable")
+    if on_output_idle is not None and not callable(on_output_idle):
+        raise TypeError("output idle sink must be callable")
     if stderr_log is not None and not callable(stderr_log):
         raise TypeError("stderr log sink must be callable")
+    if type(retain_stdout) is not bool:
+        raise TypeError("retain_stdout must be a boolean")
     start_ns = time.monotonic_ns()
     cancel = cancellation or ProcessCancellation()
     if cancel.requested:
@@ -441,6 +449,7 @@ def run_process(
     if stderr_stream is not None:
         selector.register(stderr_stream.fileno(), selectors.EVENT_READ, "stderr")
     stdout = bytearray()
+    stdout_seen = 0
     stderr_head = bytearray()
     outcome = ExecOutcome.EXITED
     error = ""
@@ -491,10 +500,12 @@ def run_process(
                     if room > 0:
                         stderr_head.extend(chunk[:room])
                     continue
-                room = spec.max_output - len(stdout)
+                room = spec.max_output - stdout_seen
                 delivered = chunk[:room]
                 if delivered:
-                    stdout.extend(delivered)
+                    stdout_seen += len(delivered)
+                    if retain_stdout:
+                        stdout.extend(delivered)
                     if on_stdout_chunk is not None:
                         try:
                             on_stdout_chunk(delivered)
@@ -514,6 +525,17 @@ def run_process(
                     break
             if killed:
                 break
+            if on_output_idle is not None:
+                try:
+                    on_output_idle()
+                except BaseException:
+                    outcome = ExecOutcome.SPAWN_FAILED
+                    error = "output idle sink failed: internal"
+                    _kill_process_group(
+                        process, spec.kill_signal, spec.kill_grace_ms
+                    )
+                    killed = True
+                    break
     finally:
         selector.close()
         process.stdout.close()
@@ -625,8 +647,12 @@ class ProcessExecutor:
         max_workers: int | None = None,
         max_pending: int | None = None,
     ) -> None:
-        workers = max_workers or min(32, max(1, (os.cpu_count() or 1) * 2))
-        pending = max_pending or workers * 4
+        workers = (
+            min(32, max(1, (os.cpu_count() or 1) * 2))
+            if max_workers is None
+            else max_workers
+        )
+        pending = workers * 4 if max_pending is None else max_pending
         if type(workers) is not int or workers <= 0:
             raise ValueError("process executor max_workers must be positive")
         if type(pending) is not int or pending < workers:
@@ -703,6 +729,7 @@ __all__ = [
     "ExecOutcome",
     "ExecResult",
     "ExecSpec",
+    "OutputIdleSink",
     "OutputChunkSink",
     "ProcessCancellation",
     "ProcessExecutor",

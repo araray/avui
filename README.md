@@ -146,9 +146,15 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   parser/result projection, and its own bounded worker. The real pull
   CommandProvider now adds manager-owned async lifecycle, monotonic scheduling/
   retries, all bounded overlap policies and counters, exact rebind cancellation
-  and immediate rerun, plus generation-safe lane-2 completion delivery.
-  Command-stream and the remaining core provider types are the next dependency-
-  complete data slice.
+  and immediate rerun, plus generation-safe lane-2 completion delivery. The
+  bounded push/append CommandStreamProvider is native too: it performs
+  non-retaining incremental execution/parsing off the writer, exact 512-record-
+  or-50-ms batching, all four bounded retention policies including source-
+  pausing block, observable drop/parser accounting, retry/rebind/cancellation,
+  and generation-safe lane-2 delivery. `command` and `command-stream` now have
+  complete stable-name factories; file read/tail, system, channel, combined,
+  and full live binding integration are the next dependency-complete data
+  slices.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

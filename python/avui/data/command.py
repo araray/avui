@@ -548,14 +548,54 @@ def run_command(
                 ),
                 outcome=ExecOutcome.SPAWN_FAILED,
             )
+    try:
+        stream_redactor = ExplicitValueStreamRedactor(
+            resolved.redaction, encoding=spec.encoding
+        )
+        stderr_stream_redactor = (
+            ExplicitValueStreamRedactor(
+                resolved.redaction, encoding=spec.encoding
+            )
+            if stderr_log is not None
+            else None
+        )
+    except ValueError:
+        return CommandRunResult(
+            PollResult.failure(
+                "resolved values are not encodable under parser policy"
+            )
+        )
+
+    def safe_stderr_log(chunk: bytes) -> None:
+        assert stderr_log is not None and stderr_stream_redactor is not None
+        selected = stderr_stream_redactor.push(chunk)
+        if selected:
+            stderr_log(selected)
+
     selected_execute = execute or run_process
     try:
-        raw_result = selected_execute(execution, token, None, stderr_log)
+        raw_result = selected_execute(
+            execution,
+            token,
+            None,
+            safe_stderr_log if stderr_log is not None else None,
+        )
     except BaseException:
         raw_result = ExecResult(
             ExecOutcome.SPAWN_FAILED,
             error="process execution callback failed: internal",
         )
+    if stderr_log is not None and stderr_stream_redactor is not None:
+        try:
+            tail = stderr_stream_redactor.finish()
+            if tail:
+                stderr_log(tail)
+        except BaseException:
+            raw_result = ExecResult(
+                ExecOutcome.SPAWN_FAILED,
+                duration_ms=raw_result.duration_ms,
+                error="stderr log sink failed: internal",
+            )
     if not isinstance(raw_result, ExecResult):
         raw_result = ExecResult(
             ExecOutcome.SPAWN_FAILED,
@@ -576,17 +616,9 @@ def run_command(
             error="execution cancelled",
         )
 
-    try:
-        stream_redactor = ExplicitValueStreamRedactor(
-            resolved.redaction, encoding=spec.encoding
-        )
-        stdout = stream_redactor.push(raw_result.stdout_bytes)
-        stdout += stream_redactor.finish()
-    except ValueError:
-        stdout = b""
-        parse_error = "resolved values are not encodable under parser policy"
-    else:
-        parse_error = ""
+    stdout = stream_redactor.push(raw_result.stdout_bytes)
+    stdout += stream_redactor.finish()
+    parse_error = ""
     pipeline = ParserPipeline(
         spec.parser,
         encoding=spec.encoding,
