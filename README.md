@@ -104,10 +104,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   correlated async busy state, modal confirmation, and lifecycle cleanup,
   followed by the grapheme-safe native TextInput with controlled editing,
   validation, clipboard injection, cursor/scroll behavior, and password-safe
-  records.
+  records, then the bounded multiline TextBuffer with stable identities,
+  incremental UTF-8/escape filtering, grapheme-safe replacement, retention,
+  and revision-keyed wrap caching.
   Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
   selector, and style-consumer corpora, remain green. Baseline Python controls
-  continue next with the bounded multiline TextBuffer/TextView substrate.
+  continue next with native TextView over that completed substrate.
   Python direct
   VT/Windows is staged;
   several persistence/control surfaces are gated on the undrafted spec files

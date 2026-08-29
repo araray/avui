@@ -191,6 +191,12 @@ semantic commands, controlled mode, bounded/sanitized insertion, validation,
 password non-disclosure, cursor/scroll/rendering, persistence rules,
 accessibility, inspection, focus/input routing, teardown, and schema-backed
 registration now match the C++ baseline (AVUI-WID-015; **M4 ACTIVE**).
+M4k-15 completes the shared native Python bounded multiline text substrate.
+Stable line identities/revisions, cumulative retention/decode/truncation
+accounting, incremental UTF-8 and terminal-escape filtering, grapheme-domain
+multiline replacement, and revision-keyed none/character/word wrap caching now
+match the C++ foundation without a quadratic large-line append path
+(AVUI-WID-015, AVUI-TXT-005/006; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -5531,6 +5537,62 @@ M3e-6 implementation decisions:
   Preserve the C++ retention/sanitization/search/highlight/edit contracts and
   reuse the completed clipboard, text, render, focus, command, and router seams.
 
+### M4k-15 — AVUI/Python bounded text substrate (COMPLETE, 1124 CTest / 466 Python tests green; M4 ACTIVE)
+
+- Added immutable public `TextBufferConfig`, `TextLine`, `TextBufferPoint`,
+  `TextBufferChange`, `WrappedTextRow`, and cache-stat records plus closed
+  `TextWrap`, `TextAlign`, and change-kind enums. Configuration enforces a
+  positive signed-64-bit line bound and enough per-line bytes for the visible
+  truncation marker; public positions and identities remain explicitly
+  non-negative and records cannot mutate behind a cache key.
+- Added `TextBuffer` as the shared bounded multiline store. It retains 10,000
+  stable monotonic line IDs by default, preserves unaffected identities and
+  revisions, exposes exact cumulative dropped/truncated/replacement/NUL
+  accounting, supports explicit whole-line front consumption, and publishes
+  deterministic reset/mutate/append/insert/erase/evict notifications with
+  detachable snapshot observers.
+- Arbitrarily split raw bytes pass through the existing incremental UTF-8
+  decoder. Split code points and CRLF are joined correctly, incomplete input
+  produces one visible replacement on finish, NUL is replaced and counted,
+  and every line remains byte-bounded at the 64 KiB default with a
+  grapheme-safe visible marker.
+- The incremental terminal-data filter retains only complete SGR sequences for
+  a future explicitly designated view. OSC/DCS/SOS/PM/APC, non-SGR CSI,
+  character-set controls, oversized sequences, and incomplete escape tails are
+  dropped across arbitrary chunks and embedded newlines; the ordinary plain
+  projection strips even retained SGR and sanitizes remaining controls.
+- Grapheme-domain `replace` handles reversed/clamped ranges and sanitized
+  multiline insertion, preserves every unaffected line exactly, reports
+  structural changes in order, respects both retention and byte limits, and
+  returns a stable insertion-end point or a deterministic retained clamp when
+  the result itself is evicted.
+- Added `TextWrapCache` for none/character/word wrapping in pinned Unicode
+  grapheme/cell space. One active `(wrap, content_width)` layout is cached by
+  stable line ID + revision; unrelated line entries survive, actual layout or
+  explicit line invalidation is counted, wide graphemes make progress in a
+  one-cell viewport, and cached rows are immutable.
+- Python's immutable public records initially made per-code-point append
+  quadratic. The final path batches accepted data in bounded 4 KiB fragments,
+  maintains retained byte lengths separately, and still flushes exactly at
+  line/escape boundaries. A 1 MiB hostile single-line probe completes while
+  retaining exactly one bounded, marked line instead of growing memory.
+- Exported the complete substrate from `avui.widgets`. Sixteen focused tests
+  cover decode chunking/accounting, newline normalization, grapheme-safe hard
+  truncation, retention and stable IDs, observer snapshot/detach behavior,
+  all wrap modes and cache invalidation, hostile incremental terminal data,
+  stable single/multiline replacement, no-op/reversed/stale ranges, immutable
+  records, closed enums, and invalid bounds.
+- Final verification is warning-clean: native build, all 1124 CTest
+  registrations, and 466/466 Python tests with RuntimeWarnings as errors.
+  Repository-wide Ruff, strict mypy over all 96 Python package files,
+  generated-schema drift, the Python terminal-API boundary scan, and
+  `git diff --check` are clean.
+- Next: implement native Python `TextView` over this exact substrate, including
+  stable scroll/follow anchoring, bounded search, highlights, selection/copy,
+  SGR opt-in styling, presentation states, commands, accessibility,
+  persistence, rendering, and lifecycle teardown. Port `TextArea` only after
+  that read-only consumer proves the shared view/navigation seams.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -5621,9 +5683,10 @@ M3e-6 implementation decisions:
   wiring complete the shared interaction substrate; M4k-13 adds the complete
   native Button, correlated async/confirmation lifecycle, and seventh baseline
   registration; M4k-14 adds the complete grapheme-safe, privacy-preserving
-  TextInput plus runtime validator/clipboard seams and eighth registration.
-  The next Python slice is the bounded multiline TextBuffer substrate followed
-  by TextView/TextArea; direct VT/Windows remains staged.
+  TextInput plus runtime validator/clipboard seams and eighth registration;
+  M4k-15 adds the complete bounded multiline TextBuffer and revision-keyed wrap
+  cache. The next Python slice is TextView over that substrate, followed by
+  TextArea; direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -5686,9 +5749,9 @@ M3e-6 implementation decisions:
   Stack/Dock/Overlay/ScrollView widget wrappers, the registered-name transform
   service and built-ins, native ProgressBar, canonical key identity, layered
   Keymap, semantic CommandRegistry, central FocusManager, two-phase EventRouter,
-  concrete WidgetTree interaction wiring, native Button, and native TextInput
-  with validator/clipboard injection are complete. Continue dependency-first
-  with the bounded multiline TextBuffer/wrap-cache substrate, then TextView and
+  concrete WidgetTree interaction wiring, native Button, native TextInput with
+  validator/clipboard injection, and the bounded multiline TextBuffer/wrap-
+  cache substrate are complete. Continue dependency-first with TextView, then
   TextArea. Keep direct VT/Windows staged behind AVUI-BCK-014 and do not invent
   missing-file persistence/control formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
