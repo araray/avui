@@ -6,16 +6,19 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Iterable, Iterator, Mapping
+from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping
 
 from avui.config_schema import app_schema, lint_catalog, profile_matrix
 from avui.registry import (
-    WidgetRegistration,
+    WidgetRegistration as DeclarativeWidgetRegistration,
     builtin_command_registrations,
     builtin_transform_registrations,
     core_provider_registrations,
     core_widget_registrations,
 )
+
+if TYPE_CHECKING:
+    from avui.widget.registry import WidgetRegistry as RuntimeWidgetRegistry
 
 from .composition import CompositionOptions
 from .source import (
@@ -124,12 +127,33 @@ def core_declarative_catalog() -> DeclarativeCatalog:
 
 
 def declarative_catalog(
-    registrations: Iterable[WidgetRegistration],
+    registrations: Iterable[DeclarativeWidgetRegistration] | RuntimeWidgetRegistry,
 ) -> DeclarativeCatalog:
-    """Snapshot an exact widget registry without executing widget code."""
+    """Snapshot exact inert or live widget metadata without invoking factories."""
+
+    from avui.widget.registry import WidgetRegistry as RuntimeWidgetRegistry
 
     core = core_declarative_catalog()
-    widgets = tuple(registrations)
+    if isinstance(registrations, RuntimeWidgetRegistry):
+        runtime_widgets = []
+        for name in registrations.names:
+            registration = registrations.lookup(name)
+            if registration is None:  # Registry names/lookup share one map.
+                raise RuntimeError(
+                    f"widget registry snapshot lost registration {name!r}"
+                )
+            runtime_widgets.append(
+                DeclarativeWidgetRegistration(
+                    registration.name,
+                    child_container=registration.child_container,
+                    focusable=registration.focusable,
+                    slots=frozenset(registration.slots),
+                    config_schema=registration.config_schema_document,
+                )
+            )
+        widgets = tuple(runtime_widgets)
+    else:
+        widgets = tuple(registrations)
     names = frozenset(item.name for item in widgets)
     return DeclarativeCatalog(
         widget_types=names,

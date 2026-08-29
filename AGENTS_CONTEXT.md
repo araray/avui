@@ -373,6 +373,14 @@ diagnostics, presentation and inspection state, and lifecycle cleanup. A
 separate schema-backed factory/config/binding/headless-pipeline path leaves the
 twelve-name baseline unchanged (AVUI-REN-004, AVUI-WID-026/032/034/035;
 **M4/M5 ACTIVE**).
+M4k-46 closes the remaining Python custom-widget registry/catalog seam. An
+exact live `WidgetRegistry` now projects directly into the inert declarative
+catalog without invoking factories, preserving schema documents, child/focus/
+slot metadata, exact membership, and profile-independent custom names. The
+idiomatic decorator path is proven through inert validation/default planning
+and explicit config-aware materialization; null schema documents remain valid
+only for in-code registration and fail declarative planning (AVUI-WID-032/035;
+**M4/M5 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -7020,6 +7028,36 @@ M3e-6 implementation decisions:
   M5b-7, then continue the remaining published Python staged-widget gaps
   dependency-first.
 
+### M4k-46 — AVUI/Python live custom-registry declarative bridge (COMPLETE, 1127 CTest / 978 Python tests green; M4/M5 ACTIVE)
+
+- Audited the already complete bounded Python registration envelope and inert
+  metadata catalog against C++ M5b-7. The missing seam was exact projection:
+  declarative callers could only duplicate an executable registration into a
+  second metadata record by hand.
+- `config.declarative_catalog` now accepts either the existing inert metadata
+  iterable or a live typed `WidgetRegistry`. Live snapshots enumerate exact
+  sorted membership and copy only stable declarative metadata—name, schema
+  document, child-container/focus flags, and named slots. Factory/callback
+  members are neither read nor invoked, so stages 6–10 remain off-terminal and
+  side-effect free.
+- The idiomatic `@register` custom-widget path is covered end-to-end with the
+  shared sparkline schema and capability declarations. Tests prove profile-
+  independent validation, focus and slot planning, schema default material-
+  ization, zero factory calls through planning, explicit config-aware factory
+  construction, live property assignment, and declarative rejection of a
+  registered type whose schema document is intentionally null.
+- Capability declaration evaluation/fallback dispatch remains gated because
+  file 05 defines no capability-name mapping API. Snapshot migration (file
+  13), error boundaries (file 14), worker qualified-name policy (file 11), and
+  the formal custom conformance harness (file 15) remain outside this locally
+  specified bridge.
+- The focused custom bridge passed all 25 randomized hash seeds. Final gates
+  are green: the unchanged warning-clean C++ build and all 1127 CTests; all 978
+  Python tests; repository Ruff; strict mypy over 135 package files; generated-
+  schema drift and diff checks. Next: port the native Python Flex/Grid widget
+  wrappers and their separate staged factory/config/binding/headless-pipeline
+  integration over the already complete layout policies (M5c-1).
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -7167,7 +7205,9 @@ M3e-6 implementation decisions:
   binding, and real headless-pipeline parity; M4k-45 completes native Canvas,
   typed registered/in-code renderer execution, immutable context, local
   bounded Painter auditing, staged factory/config/binding, and headless frame-
-  metric parity.
+  metric parity; M4k-46 connects exact live custom-widget registries directly
+  to inert declarative catalogs without factory execution and proves explicit
+  config-aware materialization.
   Direct VT/Windows remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
@@ -7284,9 +7324,10 @@ M3e-6 implementation decisions:
   registry are complete with runtime-only callbacks, immutable resolved-style
   context, local bounded Painter enforcement, strict/production fault policy,
   staged factory/config/binding proof, and headless-pipeline drop accounting.
-  Audit and port the executable custom-widget registration/inert-catalog path
-  next, then continue the remaining published Python staged-widget gaps
-  dependency-first.
+  The executable custom-widget registration/inert-catalog bridge is complete.
+  Port native Python Flex/Grid widgets over the existing layout policies next,
+  then continue the remaining published Python staged-widget gaps dependency-
+  first.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

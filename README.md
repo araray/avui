@@ -129,6 +129,9 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   Byte-identical C++ golden artifact and frame-stream parity, plus shared tag,
   selector, and style-consumer corpora, remain green. Baseline Python controls
   are now all implemented, schema-backed, and production-pipeline integrated.
+  Live Python custom-widget registries now snapshot directly into exact inert
+  stage 6–10 catalogs, preserving schemas and structural metadata without
+  factory execution; explicit registry creation remains the behavior boundary.
   The staged Python catalog now also includes native Checkbox/RadioGroup/
   Toggle, TreeView, Select/Menu/CommandPalette, Dialog, StatusBar/
   NotificationCenter, and CanvasWidget factory sets.

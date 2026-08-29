@@ -18,8 +18,18 @@ from avui.config import (
     declarative_catalog,
     load_fully_validated_app,
     parse_app_source,
+    validate_app_registry,
 )
 from avui.registry import WidgetRegistration
+from avui.widget import (
+    InvalidationClass,
+    Property,
+    PropertyDeclaration,
+    Widget,
+    WidgetConfig,
+    WidgetRegistry,
+    register,
+)
 
 
 def construct(
@@ -268,6 +278,115 @@ views: {main: {children: [{type: sparkline, id: chart, max_points: 1}]}}
         ConstructionPlanOptions(catalog=catalog),
     )
     assert diagnostic_count(invalid, "AVC-STRUCTURE-RANGE") == 1
+
+
+def test_live_custom_registry_snapshots_inertly_then_materializes_factory() -> None:
+    schema = {
+        "$id": "avui.widget/sparkline.config/v1",
+        "type": "object",
+        "required": ["type", "id"],
+        "additionalProperties": False,
+        "properties": {
+            "type": {"const": "sparkline"},
+            "id": {"type": "string"},
+            "max_points": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 1024,
+                "default": 64,
+            },
+        },
+    }
+    registry = WidgetRegistry()
+    factory_calls = 0
+
+    @register(
+        "sparkline",
+        config_schema="avui.widget/sparkline.config/v1",
+        config_schema_document=schema,
+        state_version=1,
+        capabilities={"unicode": "preferred", "unicode_fallback": "ascii"},
+        focusable=True,
+        slots=("plot",),
+        origin="app:test",
+        registry=registry,
+    )
+    class SparklineProbe(Widget):
+        def __init__(self, config: WidgetConfig) -> None:
+            nonlocal factory_calls
+            factory_calls += 1
+            super().__init__(config)
+            self.max_points_property = Property(
+                self.properties,
+                "max_points",
+                PropertyDeclaration(
+                    int,
+                    2,
+                    invalidation=InvalidationClass.MEASURE,
+                    config_eligible=True,
+                ),
+            )
+
+    catalog = declarative_catalog(registry)
+    assert catalog.widget_types == {"sparkline"}
+    assert catalog.focusable_widget_types == {"sparkline"}
+    assert catalog.profile_independent_widget_types == {"sparkline"}
+    assert catalog.widget_slots == {"sparkline": frozenset({"plot"})}
+    assert catalog.widget_config_schemas["sparkline"]["$id"] == schema["$id"]
+    assert factory_calls == 0
+
+    source = """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views:
+  main:
+    focus: chart
+    children: [{type: sparkline, id: chart}]
+"""
+    parsed = parse_app_source(source, "custom-widget.yaml")
+    assert parsed.document is not None
+    validated = validate_app_registry(
+        parsed.document, RegistryValidationOptions(catalog=catalog)
+    )
+    assert validated.ok and factory_calls == 0
+
+    result = construct(
+        source,
+        ConstructionPlanOptions(catalog=catalog),
+    )
+    assert result.ok and factory_calls == 0
+    chart = planned_widget(result, "chart")
+    assert chart["focusable"] is True
+    chart_config = chart["config"]
+    assert isinstance(chart_config, dict)
+    max_points = chart_config["max_points"]
+    assert type(max_points) is int and max_points == 64
+
+    created = registry.create(
+        "sparkline",
+        WidgetConfig("chart", focusable=bool(chart["focusable"])),
+    )
+    assert isinstance(created, SparklineProbe)
+    assert factory_calls == 1
+    created.properties.assign_config("max_points", max_points)
+    assert created.max_points_property.get() == 64
+
+    stored = registry.lookup("sparkline")
+    assert stored is not None
+    schema_less = WidgetRegistry()
+    assert schema_less.add(
+        replace(stored, config_schema_document=None)
+    ).ok
+    missing_schema = construct(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+views: {main: {children: [{type: sparkline, id: chart}]}}
+""",
+        ConstructionPlanOptions(catalog=declarative_catalog(schema_less)),
+    )
+    assert diagnostic_count(missing_schema, "AVC-PLAN-WIDGET-SCHEMA") == 1
+    assert factory_calls == 1
 
 
 def test_dialog_body_is_planned_as_a_recursive_named_relation() -> None:

@@ -9,6 +9,8 @@ Grid/Frame/ViewStack/SplitPane policy set are also native. Remaining staged
 platform and framework surfaces are tracked in ``AGENTS_CONTEXT.md``. The
 typed reactive-property system, common Widget dual interface, owned lifecycle
 tree, data presentation states, and stable-name widget registry are complete;
+live custom registries can also project exact inert declarative catalogs
+without invoking their factories;
 the native Label/Text control and Stack/Dock/Overlay/ScrollView widget wrappers
 are complete. The registered-name transform service and native ProgressBar are
 also complete, followed by canonical key identity, the layered Keymap, and the
