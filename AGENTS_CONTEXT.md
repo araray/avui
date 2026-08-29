@@ -286,6 +286,14 @@ input containment, retry/self-healing through the ordinary pull lifecycle, and
 a stable registry factory. The broader cross-platform counter record shape is
 still not pinned by the draft (system portion of AVUI-DAT-010/017/021…023;
 **M4 ACTIVE**).
+M4k-31 completes lifecycle-scoped typed channels and the bounded native
+`channel` provider; M4k-32 completes push/pull latest-all/latest-any combined
+providers and the ten-name core provider matrix; M4k-33 adds the bounded
+per-binding queue with every declared update/overflow mode; M4k-34 publishes
+the canonical `avui.binding/v1` declaration/reference/error contract and the
+explicit bindable-widget property adapter registry. Live resolution and
+delivery remain the next Python binding slice (AVUI-EVT-013,
+AVUI-DAT-010/028/032/037; **M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6437,6 +6445,37 @@ M3e-6 implementation decisions:
   Next: build the live declaration/reference/endpoint layer over this queue,
   then complete transforms, error policies, freshness, directions, and scopes.
 
+### M4k-34 — AVUI/Python binding declaration and widget endpoint contract (COMPLETE, 1127 CTest / 787 Python tests green; M4 ACTIVE)
+
+- Added the canonical typed `avui.binding/v1` declaration surface: all three
+  directions, null/error policies (with no silent-drop spelling), transform
+  chain, optional record merge/freshness/validation/location, and the exact
+  bounded queue/update configuration. Parsing applies defaults and rejects
+  wrong schemas, shapes, enums, non-finite/zero bounds, and fallback policies
+  without a declared fallback before runtime construction.
+- A dedicated sentinel distinguishes an omitted fallback from an explicitly
+  declared JSON null. Declaration inputs and canonical outputs are defensive
+  exact-JSON copies; canonical output includes `$schema`, stable defaults, and
+  round-trips without semantic drift. `SourceLocation`, closed provider/model/
+  widget references, and structured `BindingErrorRecord` projections complete
+  the AVUI-DAT-032/037 inert diagnostic contract.
+- Added the type-erased `PropertyAdapter` over the real Python `PropertyBase`
+  seam. Assignment retains typed decode/normalization/validation, observer
+  notification, and invalidation behavior. `WidgetBindingRegistry` explicitly
+  exposes only selected adapters, resolves ordinary/DataWidget identities,
+  returns sorted IDs, and erases all endpoint authority on unregister.
+- Twenty-six focused cases cover canonical/full/default/null round-trips,
+  malformed declarations, references, complete/partial error records, real
+  Label assignment/invalidation/observation, DataWidget lookup, exposure and
+  teardown, adapter invariants, and defensive copy behavior. They passed 25
+  consecutive randomized-hash runs.
+- Final gates are green: warning-clean build; all 1127 CTest registrations and
+  787 Python tests; repository Ruff; strict mypy over 125 package files;
+  generated-schema drift, focused formatting, unfinished-code, and diff checks.
+  Next: resolve provider/model/widget endpoints and transforms against live
+  registries, then add scoped delivery, failure policies, freshness, and
+  one-way/to-source/two-way behavior over the existing bounded queue.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6557,9 +6596,10 @@ M3e-6 implementation decisions:
   file read/tail, M4k-30 adds the closed Linux system-provider surface, and
   M4k-31 completes lifecycle-scoped typed channels plus their bounded provider;
   M4k-32 completes the native core provider matrix with combined derivations;
-  M4k-33 adds the missing per-binding bounded-queue stage.
-  Channel, combined, and full live binding integration are next; direct VT/Windows
-  remains staged.
+  M4k-33 adds the missing per-binding bounded-queue stage, and M4k-34 adds the
+  canonical binding declaration/reference/error and widget endpoint contract.
+  Live binding resolution and delivery are next; direct VT/Windows remains
+  staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6646,7 +6686,10 @@ M3e-6 implementation decisions:
   closed Linux system surface, and lifecycle-scoped typed channels with their
   bounded provider are complete. The combined provider now closes the ten core
   stable names, and the per-binding bounded queue closes the backpressure
-  substrate. Continue with full live binding integration.
+  substrate. The canonical declaration/reference/error records and explicit
+  widget-property adapter registry now close the inert binding endpoint
+  contract. Continue with live resolution and scoped delivery, then error
+  policies, freshness, and reverse directions.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

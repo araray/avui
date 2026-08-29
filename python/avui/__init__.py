@@ -56,7 +56,10 @@ pull latest-all/latest-any snapshots, transactional member subscriptions,
 declared merge behavior, and bounded rejection of underspecified joins.
 The per-binding bounded queue is native as well, including every update mode,
 overflow policy, window aggregation, and exact overload accounting required by
-the end-to-end backpressure chain.
+the end-to-end backpressure chain. The canonical ``avui.binding/v1``
+declaration, namespaced references, structured error records, and explicit
+widget-property adapter registry now provide the inert endpoint contract for
+the live binding engine as well.
 """
 
 __version__ = "0.0.0"
