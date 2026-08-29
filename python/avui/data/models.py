@@ -197,7 +197,9 @@ def json_type_name(value: object) -> str:
     return "object"
 
 
-def _split_path(path: str) -> tuple[str | int, ...]:
+def split_model_path(path: str) -> tuple[str | int, ...]:
+    """Parse the shared dotted/bracket model path into segments."""
+
     if not isinstance(path, str):
         raise TypeError("model path must be a string")
     if not path:
@@ -352,7 +354,7 @@ class Model(ABC):
 
     def value_at(self, path: str) -> JsonValue:
         projection = self.to_json()
-        found = _path_get(projection, _split_path(path))
+        found = _path_get(projection, split_model_path(path))
         return None if found is _MISSING else deepcopy(cast(JsonValue, found))
 
     def set_value_at(self, path: str, value: object) -> bool:
@@ -481,12 +483,12 @@ class ScalarModel(Model):
         return deepcopy(self._value)
 
     def value_at(self, path: str) -> JsonValue:
-        found = _path_get(self._value, _split_path(path))
+        found = _path_get(self._value, split_model_path(path))
         return None if found is _MISSING else deepcopy(cast(JsonValue, found))
 
     def set_value_at(self, path: str, value: object) -> bool:
         candidate = _json(value, context=f"scalar model {self.id!r} assignment")
-        success, updated = _path_set(self._value, _split_path(path), candidate)
+        success, updated = _path_set(self._value, split_model_path(path), candidate)
         if not success:
             raise ModelError(f"scalar model {self.id!r}: cannot set path {path!r}")
         return self.set(updated)
@@ -539,12 +541,12 @@ class ObjectModel(Model):
         return deepcopy(self._object)
 
     def value_at(self, path: str) -> JsonValue:
-        found = _path_get(self._object, _split_path(path))
+        found = _path_get(self._object, split_model_path(path))
         return None if found is _MISSING else deepcopy(cast(JsonValue, found))
 
     def set_value_at(self, path: str, value: builtins.object) -> bool:
         candidate = _json(value, context=f"object model {self.id!r} assignment")
-        segments = _split_path(path)
+        segments = split_model_path(path)
         if not segments:
             if not isinstance(candidate, dict):
                 raise ModelError(

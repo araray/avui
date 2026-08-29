@@ -132,7 +132,7 @@ def test_binding_reference_parsing_and_canonical_node() -> None:
     assert reference.node() == "provider:cpu_load.value.percent"
     assert parse_binding_ref("widget:w.text").kind is BindingRefKind.WIDGET
     assert parse_binding_ref("model:m").path == ""
-    for invalid in ("cpu.value", "thing:x", "model:"):
+    for invalid in ("cpu.value", "thing:x", "model:", "model:m."):
         with pytest.raises(BindingError):
             parse_binding_ref(invalid)
 

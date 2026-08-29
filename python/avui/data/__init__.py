@@ -67,6 +67,7 @@ from .models import (
     TableModel,
     json_type_matches,
     json_type_name,
+    split_model_path,
 )
 from .sample import Sample, SampleError, SampleQuality, valid_provider_address
 from .provider import (
@@ -243,11 +244,26 @@ from .transforms import (
     TransformResult,
     json_display,
 )
+from .transform_expression import (
+    TRANSFORM_FUNCTIONS,
+    TransformCompileError,
+    TransformExpression,
+    TransformGrammarLimits,
+    compile_transform_expression,
+    eval_transform_expression,
+)
+from .binding_resolution import (
+    BindingContext,
+    CompiledTransform,
+    ResolvedBinding,
+    resolve_binding,
+)
 
 __all__ = [
     "BINDING_SCHEMA",
     "BackoffKind",
     "BindingOverflow",
+    "BindingContext",
     "BindingDeclaration",
     "BindingDirection",
     "BindingError",
@@ -268,6 +284,7 @@ __all__ = [
     "ColumnMeta",
     "CombinedProvider",
     "CombinedSyncPolicy",
+    "CompiledTransform",
     "CommandErrorKind",
     "CommandExecFn",
     "CommandExecutor",
@@ -378,6 +395,7 @@ __all__ = [
     "RedactionPolicy",
     "Redactor",
     "ResolvedCommand",
+    "ResolvedBinding",
     "RegexCompileError",
     "RegexMatch",
     "RetryConfig",
@@ -415,9 +433,13 @@ __all__ = [
     "TimerProvider",
     "TokenizeError",
     "TransformError",
+    "TransformCompileError",
+    "TransformExpression",
     "TransformFn",
+    "TransformGrammarLimits",
     "TransformRegistry",
     "TransformResult",
+    "TRANSFORM_FUNCTIONS",
     "NullPolicy",
     "UpdateMode",
     "WidgetBindingRegistry",
@@ -426,8 +448,10 @@ __all__ = [
     "default_command_stream_executor",
     "default_file_executor",
     "collect_system_metric",
+    "compile_transform_expression",
     "evaluate_freshness",
     "evaluate_provider_freshness",
+    "eval_transform_expression",
     "is_parser_kind",
     "is_summary_marker",
     "json_display",
@@ -443,6 +467,7 @@ __all__ = [
     "register_native_providers",
     "parse_binding_ref",
     "resolve_command",
+    "resolve_binding",
     "run_command",
     "run_command_stream",
     "run_file_read",
@@ -450,6 +475,7 @@ __all__ = [
     "sanitize_for_parsing",
     "shlex_quote",
     "shlex_split",
+    "split_model_path",
     "valid_provider_address",
     "valid_provider_type_name",
 ]

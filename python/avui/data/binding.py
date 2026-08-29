@@ -426,6 +426,8 @@ def parse_binding_ref(text: str) -> BindingRef:
     identifier, dot, path = remainder.partition(".")
     if not identifier:
         raise BindingError(f"binding reference {text!r}: empty object id")
+    if dot and not path:
+        raise BindingError(f"binding reference {text!r}: empty property path")
     return BindingRef(kind, identifier, path if dot else "")
 
 

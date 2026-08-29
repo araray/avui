@@ -291,9 +291,11 @@ M4k-31 completes lifecycle-scoped typed channels and the bounded native
 providers and the ten-name core provider matrix; M4k-33 adds the bounded
 per-binding queue with every declared update/overflow mode; M4k-34 publishes
 the canonical `avui.binding/v1` declaration/reference/error contract and the
-explicit bindable-widget property adapter registry. Live resolution and
-delivery remain the next Python binding slice (AVUI-EVT-013,
-AVUI-DAT-010/028/032/037; **M4 ACTIVE**).
+explicit bindable-widget property adapter registry; M4k-35 adds executable
+bounded restricted-expression transforms plus side-effect-free live provider/
+model/widget resolution and validation. Scoped delivery remains the next
+Python binding slice (AVUI-EVT-013, AVUI-DAT-010/028/032/033/035…037;
+**M4 ACTIVE**).
 M5a-1 begins the staged surface with Application-scoped named live/frozen
 selection sets, exact `avui.selection/v1` serialization, generation/revision
 tracking, dangling detection, document ranks, and deterministic membership
@@ -6476,6 +6478,40 @@ M3e-6 implementation decisions:
   registries, then add scoped delivery, failure policies, freshness, and
   one-way/to-source/two-way behavior over the existing bounded queue.
 
+### M4k-35 — AVUI/Python live binding resolution and restricted transforms (COMPLETE, 1127 CTest / 851 Python tests green; M4 ACTIVE)
+
+- Added the side-effect-free `resolve_binding` pass over typed optional
+  provider/model/widget services. It uses longest declared-ID matching so
+  dotted IDs remain addressable, parses the remaining source path once,
+  resolves concrete provider/model/property/DataWidget endpoints, derives an
+  omitted expected type from widget properties, and leaves subscriptions and
+  values untouched.
+- Resolution now rejects absent services and objects, provider targets,
+  malformed source/target paths, missing widget properties, read-only model
+  targets/sources, non-observable reverse widget targets, inapplicable scalar
+  or keyed-list merges, and keyless upserts before runtime installation. All
+  diagnostics name the binding and endpoint. Binding references also reject a
+  trailing empty property path instead of silently treating it as the object.
+- Promoted the closed value-transform grammar from a config-only recognizer to
+  an executable immutable AST with the C++ limits: 512 source characters, 64
+  parse nodes, 256 evaluation steps, and a separately bounded 10,000-step
+  `match` regex. JSON literals/paths, total comparisons, short-circuit boolean
+  logic, and the seven pure functions execute without Python `eval`, ambient
+  names, or host access; type/arity/budget/regex failures remain values.
+- Config validation now delegates to that shared compiler, removing its
+  duplicate 300-line parser. `CompiledTransform` resolves each chain entry to
+  either the live registered service or an immutable expression and preserves
+  total transform-result behavior. All 44 shared C++ accept/reject/evaluation
+  corpus rows now run in Python, including errors and hostile spellings.
+- Seventeen focused resolution cases plus 47 executable-expression cases join
+  the 26 declaration cases; the combined 90-case binding corpus passed 25
+  randomized-hash runs. Final gates are green: warning-clean build; all 1127
+  CTest registrations and 851 Python tests; repository Ruff; strict mypy over
+  127 package files; schema drift, focused formatting, unfinished-code, and
+  diff checks. Next: install per-binding scopes/subscriptions and lane-2 queue
+  pumps, then complete null/error policies, freshness, graph cycles, and
+  one-way/to-source/two-way delivery.
+
 ### Backlog (milestone order, from spec staging labels)
 
 - **M1** (COMPLETE): backend interface + headless backend + capability profile
@@ -6597,9 +6633,10 @@ M3e-6 implementation decisions:
   M4k-31 completes lifecycle-scoped typed channels plus their bounded provider;
   M4k-32 completes the native core provider matrix with combined derivations;
   M4k-33 adds the missing per-binding bounded-queue stage, and M4k-34 adds the
-  canonical binding declaration/reference/error and widget endpoint contract.
-  Live binding resolution and delivery are next; direct VT/Windows remains
-  staged.
+  canonical binding declaration/reference/error and widget endpoint contract;
+  M4k-35 adds live endpoint/transform resolution and executable bounded
+  restricted expressions. Scoped binding delivery is next; direct VT/Windows
+  remains staged.
   The remaining-CLI audit is complete: `config migrate` is gated because the
   only published version is v1 and no transform chain or output destination is
   specified; an identity migration is forbidden.
@@ -6688,8 +6725,9 @@ M3e-6 implementation decisions:
   stable names, and the per-binding bounded queue closes the backpressure
   substrate. The canonical declaration/reference/error records and explicit
   widget-property adapter registry now close the inert binding endpoint
-  contract. Continue with live resolution and scoped delivery, then error
-  policies, freshness, and reverse directions.
+  contract. Live endpoint resolution and both registered/restricted transform
+  paths are complete too. Continue with scoped queued delivery, then error
+  policies, freshness, graph cycles, and reverse directions.
   Keep direct
   VT/Windows staged behind
   AVUI-BCK-014 and do

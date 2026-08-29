@@ -59,7 +59,9 @@ overflow policy, window aggregation, and exact overload accounting required by
 the end-to-end backpressure chain. The canonical ``avui.binding/v1``
 declaration, namespaced references, structured error records, and explicit
 widget-property adapter registry now provide the inert endpoint contract for
-the live binding engine as well.
+the live binding engine as well. Live provider/model/widget endpoint resolution
+and mixed registered/restricted-expression transform compilation are now
+side-effect-free native Python services too.
 """
 
 __version__ = "0.0.0"
