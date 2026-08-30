@@ -75,23 +75,25 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commits: `a9b53be` (`fix(widget): complete owned
-  overlay teardown`) and `d7c4411` (`fix(widget): close owned overlays topmost
-  first`). Framework-owned overlays implicitly closed with their owner now stay
-  alive inside the asynchronous hook batch until unmount and recursive
-  child-first disposal finish.
-- Throwing unmount/dispose callbacks cannot strand an implicitly owned overlay:
-  every widget scope is cancelled/torn down, all failures are aggregated, and
-  the requested owner's public ownership return remains unchanged. Multiple
-  dependents close deterministically from topmost to lowest while the owner is
-  still mounted for focus restoration. Python unmanaged `close()` now returns
-  every live root, including owned overlays, rather than silently losing one.
-- Current full gates: warning-clean build; **1386/1386 CTest**; **1414 Python
+- Latest implementation commit: `f8084ad` (`fix(widget): retain hook batches
+  through shutdown`). Every accepted or recovery-pending lifecycle batch now
+  remains tree-owned until delivery, drop, or finalization; discarding an
+  accepted Internal-lane message can no longer lose a retired dependent
+  overlay before its unmount/dispose lifecycle completes.
+- Managed shutdown cancels the hook-recovery timer, synchronously drains every
+  retained unmount delivery while widget/View scopes are live, drops obsolete
+  non-unmount deliveries with accounting, finalizes retired roots, and only
+  then closes still-mounted roots. Shutdown-admission rejection drops
+  immediately in both runtimes, including from the recovery callback, without
+  arming work against a closed queue. The bounded 512-batch overflow path also
+  finalizes framework-owned roots immediately.
+- Current full gates: warning-clean build; **1390/1390 CTest**; **1418 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
-- CI/workflow changes remain explicitly out of scope. The next concrete local
-  audit target is retained-overlay finalization through Internal-lane
-  rejection, scheduled recovery, shutdown admission, and bounded-backlog drop.
+- CI/workflow changes remain explicitly out of scope. Next: continue the
+  concrete non-spec-gated runtime audit at other queue-mediated ownership
+  handoffs; do not revisit completed lifecycle-hook recovery unless a new
+  reproducible defect appears.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -10955,3 +10957,35 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: exercise retained-overlay finalization through Internal-lane rejection,
   scheduler recovery, shutdown admission, and bounded-backlog drop before
   returning to the next broader ungated code audit.
+
+### M5b-60 — lifecycle batches survive queue discard and pressure (COMPLETE AVUI-WID-003, AVUI-RUN-030/031 HARDENING)
+
+- Accepted lifecycle messages previously held the only strong reference to
+  their hook batch. Application shutdown closes ordinary admission and clears
+  Internal-lane messages before the declarative host unmounts its tree, so an
+  accepted-but-discarded batch could destroy a retired dependent overlay
+  without delivering `on_unmount`, `on_dispose`, or complete scope teardown.
+  Recovery-pending batches had the same risk when their View scope cancelled
+  the retry timer.
+- C++ and Python WidgetTree now track every live hook batch from first post
+  until finalization. Managed shutdown cancels recovery, snapshots that owned
+  set, runs only still-relevant unmount hooks with full error aggregation,
+  counts obsolete mount/show/etc. deliveries as dropped, finalizes all retired
+  roots, and then synchronously unmounts/disposes the remaining mounted roots.
+  Stale queue messages are harmless because their finalized batch has no
+  remaining delivery.
+- Shutdown-admission rejection now drops a batch immediately in both the
+  original post and scheduled recovery paths. It never arms another retry
+  against the closed queue. The fixed 512-batch recovery bound remains hard;
+  overflow drops hook delivery with accounting but immediately disposes any
+  framework-owned retired overlay, so bounded pressure cannot strand scope or
+  ownership.
+- Mirrored native/Python regressions cover accepted-message discard, hostile
+  cleanup aggregation, recovery-pending shutdown with timer cancellation,
+  direct shutdown-admission rejection, and recovery-backlog overflow.
+  Verification is green: warning-clean full native build; full **1390/1390
+  CTest**; full **1418 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue the broader code-local audit for concrete, non-spec-gated
+  queue-mediated ownership gaps. CI remains deferred by explicit request.
