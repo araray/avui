@@ -196,7 +196,8 @@ std::set<std::string> type_members(std::string_view type) {
         return {"value"};
     }
     if (type == "file") {
-        return {"max_bytes", "mode", "path"};
+        return {"buffer", "encoding", "errors", "max_bytes", "mode",
+                "parser", "path"};
     }
     if (type == "command" || type == "command-stream") {
         std::set<std::string> members = {

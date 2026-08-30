@@ -13,6 +13,7 @@ import time
 import pytest
 
 from avui.data import (
+    CoalesceMode,
     EvictionPolicy,
     FileExecutor,
     FileMode,
@@ -149,7 +150,7 @@ def test_file_spec_executor_and_registry_are_closed_and_typed(
     assert read.mode.value == "pull" and read.config.default_merge == "replace"
     assert isinstance(tail, FileProvider)
     assert tail.mode.value == "push" and tail.config.default_merge == "append"
-    assert tail.config.coalesce.value == "none"
+    assert tail.config.coalesce is CoalesceMode.APPEND_CONCAT
     assert tail.buffer.capacity == 7
     assert tail.buffer.policy is EvictionPolicy.BLOCK
     with pytest.raises(ProviderError, match=r"read\|tail"):

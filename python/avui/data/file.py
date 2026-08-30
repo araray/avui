@@ -754,6 +754,12 @@ class FileProvider(Provider):
             )
         if spec.mode is FileMode.TAIL and config.interval_ms is None:
             config = replace(config, interval_ms=DEFAULT_TAIL_INTERVAL_MS)
+        coalesce = config.coalesce
+        if (
+            spec.mode is FileMode.TAIL
+            and coalesce is CoalesceMode.LATEST_VALUE
+        ):
+            coalesce = CoalesceMode.APPEND_CONCAT
         super().__init__(
             replace(
                 config,
@@ -765,7 +771,7 @@ class FileProvider(Provider):
                 coalesce=(
                     CoalesceMode.LATEST_VALUE
                     if spec.mode is FileMode.READ
-                    else CoalesceMode.NONE
+                    else coalesce
                 ),
                 default_merge=("replace" if spec.mode is FileMode.READ else "append"),
             )

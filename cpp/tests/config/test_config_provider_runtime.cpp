@@ -198,6 +198,38 @@ views: {}
                  ProviderConstructionError);
 }
 
+TEST(ConfigProviderRuntime, ConstructsParsedBoundedFileTail) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  log:
+    type: file
+    path: /tmp/avui-not-opened-during-construction.log
+    mode: tail
+    interval: 0.25
+    encoding: utf-8
+    errors: strict
+    parser: {kind: lines, strip: true, skip_empty: true}
+    buffer: {capacity: 7, eviction: block}
+    coalesce: append-concat
+views: {}
+)");
+    VirtualClock clock;
+    Application application("file-config", clock);
+    auto graph = instantiate_provider_graph(plan, application);
+    auto* file = dynamic_cast<data::FileProvider*>(graph->find("log"));
+    ASSERT_NE(file, nullptr);
+    EXPECT_EQ(file->file_mode(), data::FileMode::Tail);
+    EXPECT_EQ(file->file_spec().encoding, "utf-8");
+    EXPECT_EQ(file->file_spec().errors, "strict");
+    EXPECT_EQ(file->file_spec().parser.kind, "lines");
+    EXPECT_EQ(file->file_spec().parser.options.at("strip"), true);
+    EXPECT_EQ(file->buffer().capacity(), 7u);
+    EXPECT_EQ(file->buffer().policy(), data::EvictionPolicy::Block);
+    EXPECT_EQ(file->config().coalesce, data::CoalesceMode::AppendConcat);
+}
+
 TEST(ConfigProviderRuntime, ResolvesTrustedCallableByDeclarationId) {
     const ConstructionPlan plan = plan_from(R"(
 schema: avui.app/v1

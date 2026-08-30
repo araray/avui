@@ -126,6 +126,34 @@ TestStep::Kind test_step_kind_from_string(const std::string& s,
                         type);
 }
 
+ParserSpec parser_spec_from_provider_config(const nlohmann::json& tc) {
+    ParserSpec spec;
+    const auto parser = tc.find("parser");
+    if (parser == tc.end()) {
+        return spec;
+    }
+    if (!parser->is_object()) {
+        throw ProviderError("-", "configure ('parser' must be an object)",
+                            "provider");
+    }
+    spec.kind = parser->contains("kind") && parser->at("kind").is_string()
+                    ? parser->at("kind").get<std::string>()
+                    : "raw";
+    spec.options = *parser;
+    spec.options.erase("kind");
+    if (const auto keep_raw = parser->find("keep_raw");
+        keep_raw != parser->end()) {
+        if (!keep_raw->is_boolean()) {
+            throw ProviderError(
+                "-", "configure ('parser.keep_raw' must be boolean)",
+                "provider");
+        }
+        spec.keep_raw = keep_raw->get<bool>();
+        spec.options.erase("keep_raw");
+    }
+    return spec;
+}
+
 // Provisional command-spec parsing (the M4 loader owns the real
 // `avui.provider/command.config/v1` schema, file 07). The three execution
 // forms of §7.3.1: argv list (default), cmd string (shlex tokenized at
@@ -244,20 +272,7 @@ CommandSpec command_spec_from_provider_config(const nlohmann::json& tc,
         it != tc.end() && it->is_string()) {
         spec.sandbox_hook = it->get<std::string>();
     }
-    // §7.4.1 parser declaration: {"kind": ..., ...options, keep_raw}.
-    if (const auto it = tc.find("parser"); it != tc.end() && it->is_object()) {
-        spec.parser.kind =
-            it->contains("kind") && it->at("kind").is_string()
-                ? it->at("kind").get<std::string>()
-                : "raw";
-        spec.parser.options = *it;
-        spec.parser.options.erase("kind");
-        if (const auto kr = it->find("keep_raw");
-            kr != it->end() && kr->is_boolean()) {
-            spec.parser.keep_raw = kr->get<bool>();
-            spec.parser.options.erase("keep_raw");
-        }
-    }
+    spec.parser = parser_spec_from_provider_config(tc);
     return spec;
 }
 
@@ -299,30 +314,52 @@ ProviderRegistry make_core_provider_registry() {
         "implemented",
         [](ProviderConfig config, const nlohmann::json& tc,
            ProviderFactoryServices services) {
-            const std::string path =
-                require_config_string(tc, "path", "file");
+            FileSpec spec;
+            spec.path = require_config_string(tc, "path", "file");
             const std::string mode =
                 tc.contains("mode") ? require_config_string(tc, "mode", "file")
                                     : "read";
-            std::uint64_t max_bytes = FileProvider::kDefaultMaxBytes;
+            spec.mode = mode == "tail" ? FileMode::Tail : FileMode::Read;
+            if (mode != "read" && mode != "tail") {
+                throw ProviderError(
+                    "-", "configure (file mode must be 'read' or 'tail')",
+                    "file");
+            }
             if (const auto it = tc.find("max_bytes");
                 it != tc.end() &&
                 (it->is_number_unsigned() || it->is_number_integer())) {
-                max_bytes = it->get<std::uint64_t>();
+                spec.max_bytes = it->get<std::uint64_t>();
             }
-            if (mode == "read") {
-                return std::make_unique<FileProvider>(
-                    std::move(config), path, FileProvider::Mode::Read,
-                    max_bytes, std::move(services.secrets));
+            spec.parser = parser_spec_from_provider_config(tc);
+            if (const auto it = tc.find("encoding"); it != tc.end()) {
+                spec.encoding = require_config_string(tc, "encoding", "file");
             }
-            if (mode == "tail") {
-                return std::make_unique<FileProvider>(
-                    std::move(config), path, FileProvider::Mode::Tail,
-                    max_bytes, std::move(services.secrets));
+            if (const auto it = tc.find("errors"); it != tc.end()) {
+                spec.errors = require_config_string(tc, "errors", "file");
             }
-            throw ProviderError(
-                "-", "configure (file mode must be 'read' or 'tail')",
-                "file");
+            std::size_t capacity = RecordBuffer::kDefaultCapacity;
+            EvictionPolicy eviction = EvictionPolicy::DropOldest;
+            if (const auto buffer = tc.find("buffer"); buffer != tc.end()) {
+                if (!buffer->is_object()) {
+                    throw ProviderError(
+                        "-", "configure ('buffer' must be an object)", "file");
+                }
+                if (const auto item = buffer->find("capacity");
+                    item != buffer->end()) {
+                    capacity = item->get<std::size_t>();
+                }
+                if (const auto item = buffer->find("eviction");
+                    item != buffer->end() &&
+                    !eviction_policy_from_string(item->get<std::string>(),
+                                                 eviction)) {
+                    throw ProviderError(
+                        "-", "configure (unknown buffer eviction policy)",
+                        "file");
+                }
+            }
+            return std::make_unique<FileProvider>(
+                std::move(config), std::move(spec), capacity, eviction,
+                std::move(services.secrets));
         }});
 
     add(ProviderRegistration{

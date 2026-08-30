@@ -9915,3 +9915,39 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   sources; schema drift and diff checks. No CI or workflow file was touched.
 - Continue auditing provider type construction and cross-runtime output-shape
   parity, especially file-tail parsing and declared merge/coalescing defaults.
+
+### M5b-24 — parsed native file read/tail parity (COMPLETE AVUI-DAT-010/021…027 HARDENING)
+
+- The C++ `file` provider no longer returns raw strings while Python returns
+  record arrays. A typed `FileSpec` now carries path, read/tail mode, byte
+  bound, parser declaration, UTF-8 encoding, and strict/replace/ignore decode
+  policy; the legacy constructor remains as a source-compatible delegating
+  overload.
+- Whole-file reads are chunked under the byte ceiling, reject growth races
+  beyond the limit, apply exact-value secret redaction, sanitize ANSI/OSC,
+  execute the declared Table 7.12 parser, and emit replace record batches with
+  parse counters. Unsupported non-UTF-8 encodings fail at inert construction
+  instead of being silently misdecoded.
+- Tail sweeps retain at most three undecoded UTF-8 bytes plus one bounded
+  incomplete logical record, so split multibyte sequences and partial lines
+  survive sweep boundaries. Inode replacement and size shrink
+  finish the old parser identity before resetting; stop/restart resets offset,
+  identity, parser, and retained records for a fresh acquisition cycle.
+- Tail records traverse the declared bounded `RecordBuffer`. Drop-oldest,
+  drop-newest, and summarize apply their exact retention/accounting policies;
+  block avoids loss by draining bounded chunks into the same byte-bounded
+  sweep result. Buffer counters are surfaced in envelope metadata. Both C++
+  and Python file tails now default to the real append-concat mode, while
+  explicit `none` remains representable.
+- Native declarative construction now consumes and verifies the schema's
+  `file` fields `parser`, `buffer`, `encoding`, and `errors` rather than
+  rejecting validated documents as having no live adapter. The shared command
+  parser-declaration adapter was factored once so command and file options
+  cannot drift.
+- Focused evidence is green: 11 native file/declarative tests, the broader 51
+  native provider/registry/parser tests, 32 Python file/provider tests, a
+  warning-clean native build, focused Ruff and strict mypy, and diff checks.
+  No CI or workflow file was touched.
+- Next: move the C++ file acquisition/sanitization work onto a bounded
+  executor and add overlap/executor-saturation accounting to match Python's
+  writer-safe realization.

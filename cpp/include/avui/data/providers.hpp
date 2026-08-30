@@ -15,10 +15,13 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include <avui/data/buffers.hpp>
 #include <avui/data/manager.hpp>
+#include <avui/data/parsers.hpp>
 #include <avui/data/provider.hpp>
 #include <avui/events/channels.hpp>
 #include <avui/secrets/provider.hpp>
@@ -70,18 +73,33 @@ class TimerProvider final : public Provider {
 };
 
 // --- file (Table 7.7: pull read / push tail) ---
-// Read mode: whole-file reads with a size bound (max_bytes), value = the
-// decoded content, merge replace. Tail mode: polls mtime/size on the
-// scheduler, emits appended bytes as append samples; size shrink means
-// truncation/rotation and the offset resets to 0 (the declared rotation
-// policy field is accepted; the M3b behavior is restart-from-zero).
+// Read mode: whole-file reads with a size bound (max_bytes), sanitization,
+// and the declared Table 7.12 parser, merge replace. Tail mode: polls
+// identity/size on the scheduler and incrementally parses appended bytes into
+// append record batches; size shrink or identity replacement resets to zero.
 // A ${secret:provider/path} path template resolves only for each read/tail
 // sweep; diagnostics and metadata retain the reference spelling, never the
 // resolved path (AVUI-CFG-020).
-// Parsers/sanitization of the content are M3c (§7.4.1 pipeline).
+enum class FileMode : std::uint8_t { Read, Tail };
+
+struct FileSpec {
+    std::string path;
+    FileMode mode = FileMode::Read;
+    std::uint64_t max_bytes = 8u * 1024u * 1024u;
+    ParserSpec parser;
+    std::string encoding = "utf-8";
+    std::string errors = "replace";
+};
+
 class FileProvider final : public Provider {
   public:
-    enum class Mode : std::uint8_t { Read, Tail };
+    using Mode = FileMode;
+
+    FileProvider(
+        ProviderConfig config, FileSpec spec,
+        std::size_t buffer_capacity = RecordBuffer::kDefaultCapacity,
+        EvictionPolicy eviction = EvictionPolicy::DropOldest,
+        std::shared_ptr<secrets::SecretProvider> secrets = nullptr);
 
     // Read mode: pull; interval optional (absent = one-shot read).
     // Tail mode: push; interval_ms is the mtime/size poll period.
@@ -91,8 +109,10 @@ class FileProvider final : public Provider {
 
     static constexpr std::uint64_t kDefaultMaxBytes = 8u * 1024u * 1024u;
 
-    const std::string& path() const { return path_; }
-    Mode file_mode() const { return file_mode_; }
+    const FileSpec& file_spec() const { return spec_; }
+    const std::string& path() const { return spec_.path; }
+    Mode file_mode() const { return spec_.mode; }
+    const RecordBuffer& buffer() const { return buffer_; }
 
     PollResult poll() override; // read mode (and the tail sweep)
 
@@ -100,18 +120,25 @@ class FileProvider final : public Provider {
     void on_start() override;
     void on_stop() override;
     // Tail mode registers its own sweep timer (Table 7.7 push mode).
-    bool self_scheduled() const override { return file_mode_ == Mode::Tail; }
+    bool self_scheduled() const override { return spec_.mode == Mode::Tail; }
 
   private:
-    std::string path_;
-    Mode file_mode_;
-    std::uint64_t max_bytes_;
+    void reset_tail_parser();
+
+    FileSpec spec_;
     std::shared_ptr<secrets::SecretProvider> secrets_;
+    RecordBuffer buffer_;
     std::uint64_t tail_offset_ = 0;
     std::uint64_t tail_device_ = 0;
     std::uint64_t tail_inode_ = 0;
     bool tail_identity_known_ = false;
     Scheduler::TimerId tail_timer_ = 0;
+    std::unique_ptr<RecordParser> tail_parser_;
+    std::string tail_decode_pending_;
+    std::string tail_decoded_pending_;
+    std::uint64_t tail_counted_malformed_ = 0;
+    std::uint64_t tail_counted_skipped_ = 0;
+    std::uint64_t tail_counted_short_rows_ = 0;
 };
 
 // --- test (Table 7.7: the conformance instrument, AVUI-DAT-011) ---

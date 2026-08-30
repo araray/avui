@@ -204,7 +204,9 @@ TEST_F(ProvidersFixture, FileReadOneShot) {
     manager.start("f");
     pump();
     ASSERT_EQ(got->size(), 1u);
-    EXPECT_EQ(got->at(0).value, "line1\nline2\n");
+    EXPECT_EQ(got->at(0).value,
+              nlohmann::json::array(
+                  {{{"line", "line1"}}, {{"line", "line2"}}}));
     EXPECT_EQ(got->at(0).metadata.at("bytes"), 12);
     EXPECT_EQ(got->at(0).metadata.at("path"), file.path());
 }
@@ -225,7 +227,7 @@ TEST_F(ProvidersFixture, FilePathSecretResolvesOnlyForTheReadAndIsRedacted) {
     EXPECT_EQ(provider->path(), reference);
     EXPECT_EQ(secrets->calls, 1);
     EXPECT_EQ(got->front().metadata.at("path"), reference);
-    const std::string value = got->front().value;
+    const std::string value = got->front().value.at(0).at("line");
     EXPECT_EQ(value.find(file.path()), std::string::npos);
     EXPECT_NE(value.find("***REDACTED***"), std::string::npos);
 }
@@ -256,7 +258,8 @@ TEST_F(ProvidersFixture, SecretBackedTailKeepsIdentityAcrossTransientFailure) {
 
     PollResult initial = provider.poll();
     ASSERT_TRUE(initial.ok);
-    EXPECT_EQ(initial.value, "a\n");
+    EXPECT_EQ(initial.value,
+              nlohmann::json::array({{{"line", "a"}}}));
 
     secrets->set_value(first.path() + ".missing");
     EXPECT_FALSE(provider.poll().ok);
@@ -264,7 +267,8 @@ TEST_F(ProvidersFixture, SecretBackedTailKeepsIdentityAcrossTransientFailure) {
     secrets->set_value(second.path());
     PollResult recovered = provider.poll();
     ASSERT_TRUE(recovered.ok);
-    EXPECT_EQ(recovered.value, "second\n");
+    EXPECT_EQ(recovered.value,
+              nlohmann::json::array({{{"line", "second"}}}));
     EXPECT_EQ(recovered.metadata.at("offset_before"), 0);
     EXPECT_TRUE(recovered.metadata.at("rotated"));
 }
@@ -314,7 +318,8 @@ TEST_F(ProvidersFixture, FileReadSelfHealsWhenTheFileAppears) {
     advance_to(5000); // probe at retry.cap
     EXPECT_EQ(manager.lookup("drop")->state(), ProviderState::READY);
     ASSERT_EQ(got->size(), 2u); // the error sample + the recovery sample
-    EXPECT_EQ(got->at(1).value, "arrived");
+    EXPECT_EQ(got->at(1).value,
+              nlohmann::json::array({{{"line", "arrived"}}}));
     EXPECT_EQ(got->at(1).quality, SampleQuality::Good);
     std::filesystem::remove(path, ec);
 }
@@ -332,26 +337,110 @@ TEST_F(ProvidersFixture, FileTailAppendsAndDetectsRotation) {
 
     advance_to(500); // first sweep picks up the initial content
     ASSERT_EQ(got->size(), 1u);
-    EXPECT_EQ(got->at(0).value, "a\n");
+    EXPECT_EQ(got->at(0).value,
+              nlohmann::json::array({{{"line", "a"}}}));
     EXPECT_EQ(got->at(0).metadata.at("offset_before"), 0);
 
     file.append("b\n");
     advance_to(1000);
     ASSERT_EQ(got->size(), 2u);
-    EXPECT_EQ(got->at(1).value, "b\n");
+    EXPECT_EQ(got->at(1).value,
+              nlohmann::json::array({{{"line", "b"}}}));
     EXPECT_EQ(got->at(1).metadata.at("offset_before"), 2);
 
     advance_to(1500); // quiet sweep: no new bytes, no envelope
     EXPECT_EQ(got->size(), 2u);
 
-    file.write("x"); // truncate/replace: size shrink → rotation
+    file.write("x\n"); // truncate/replace: size shrink → rotation
     advance_to(2000);
     ASSERT_EQ(got->size(), 3u);
-    EXPECT_EQ(got->at(2).value, "x");
+    EXPECT_EQ(got->at(2).value,
+              nlohmann::json::array({{{"line", "x"}}}));
     EXPECT_TRUE(got->at(2).metadata.at("rotated").get<bool>());
     // Append stream: sequences strictly monotonic, nothing coalesced.
     EXPECT_EQ(got->at(0).sequence, 1u);
     EXPECT_EQ(got->at(2).sequence, 3u);
+}
+
+TEST_F(ProvidersFixture, FileReadSanitizesAndParsesDeclaredJsonl) {
+    TempFile file(
+        "{\"id\":1}\n\x1b]52;c;SGFja2Vk\x07{\"id\":2}\n");
+    FileSpec spec;
+    spec.path = file.path();
+    spec.parser.kind = "jsonl";
+    manager.add(std::make_unique<FileProvider>(base_config("parsed-file"),
+                                               std::move(spec)));
+    auto* got = watch("parsed-file");
+    manager.start("parsed-file");
+    pump();
+
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().value,
+              nlohmann::json::array({{{"id", 1}}, {{"id", 2}}}));
+    EXPECT_EQ(got->front().metadata.at("records"), 2);
+}
+
+TEST_F(ProvidersFixture, FileReadHonorsUtf8ErrorPolicies) {
+    std::string bytes = "a";
+    bytes.push_back(static_cast<char>(0xFF));
+    bytes += "b\n";
+    TempFile file(bytes);
+
+    const auto poll_with = [&](std::string errors) {
+        FileSpec spec;
+        spec.path = file.path();
+        spec.errors = std::move(errors);
+        FileProvider provider(base_config("decode"), std::move(spec));
+        return provider.poll();
+    };
+    const PollResult strict = poll_with("strict");
+    EXPECT_FALSE(strict.ok);
+    EXPECT_NE(strict.error.find("invalid UTF-8"), std::string::npos);
+    const PollResult replace = poll_with("replace");
+    ASSERT_TRUE(replace.ok);
+    EXPECT_EQ(replace.value.at(0).at("line"), "a\xEF\xBF\xBD" "b");
+    const PollResult ignore = poll_with("ignore");
+    ASSERT_TRUE(ignore.ok);
+    EXPECT_EQ(ignore.value.at(0).at("line"), "ab");
+}
+
+TEST_F(ProvidersFixture, FileTailPreservesSplitUtf8AndBoundsItsBuffer) {
+    std::string prefix = "price=";
+    prefix.push_back(static_cast<char>(0xE2));
+    prefix.push_back(static_cast<char>(0x82));
+    TempFile split(prefix);
+    FileSpec split_spec;
+    split_spec.path = split.path();
+    split_spec.mode = FileMode::Tail;
+    split_spec.parser.kind = "lines";
+    FileProvider split_provider(base_config("split"), std::move(split_spec));
+    const PollResult partial = split_provider.poll();
+    EXPECT_TRUE(partial.ok);
+    EXPECT_TRUE(partial.no_sample);
+    std::string suffix;
+    suffix.push_back(static_cast<char>(0xAC));
+    suffix.push_back('\n');
+    split.append(suffix);
+    const PollResult completed = split_provider.poll();
+    ASSERT_TRUE(completed.ok);
+    EXPECT_EQ(completed.value.at(0).at("line"), "price=€");
+
+    TempFile flood("0\n1\n2\n3\n4\n");
+    FileSpec flood_spec;
+    flood_spec.path = flood.path();
+    flood_spec.mode = FileMode::Tail;
+    flood_spec.parser.kind = "lines";
+    FileProvider bounded(base_config("bounded"), std::move(flood_spec), 2,
+                         EvictionPolicy::DropOldest);
+    const PollResult retained = bounded.poll();
+    ASSERT_TRUE(retained.ok);
+    EXPECT_EQ(retained.value,
+              nlohmann::json::array(
+                  {{{"line", "3"}}, {{"line", "4"}}}));
+    EXPECT_EQ(bounded.buffer().capacity(), 2u);
+    EXPECT_EQ(bounded.buffer().dropped(), 3u);
+    EXPECT_EQ(bounded.buffer().ingested(), 5u);
+    EXPECT_EQ(bounded.config().coalesce, CoalesceMode::AppendConcat);
 }
 
 // --- channel ---

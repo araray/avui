@@ -6,7 +6,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fstream>
-#include <sstream>
+#include <iterator>
 #include <sys/stat.h>
 #include <utility>
 
@@ -29,6 +29,83 @@ Redactor operation_redactor(
     RedactionPolicy policy;
     policy.secret_values = resolved_values;
     return Redactor(std::move(policy));
+}
+
+FileSpec legacy_file_spec(std::string path, FileMode mode,
+                          std::uint64_t max_bytes) {
+    FileSpec spec;
+    spec.path = std::move(path);
+    spec.mode = mode;
+    spec.max_bytes = max_bytes;
+    return spec;
+}
+
+bool decode_utf8(std::string_view bytes, std::string_view errors,
+                 std::string& pending, bool finish, std::string& output,
+                 std::string& error) {
+    std::string input = std::move(pending);
+    pending.clear();
+    input.append(bytes.data(), bytes.size());
+    std::size_t offset = 0;
+    while (offset < input.size()) {
+        const text::DecodeResult decoded = text::decode_one(input, offset);
+        if (decoded.status == text::DecodeStatus::Ok) {
+            output.append(input, offset, decoded.length);
+            offset += decoded.length;
+            continue;
+        }
+        if (decoded.status == text::DecodeStatus::Truncated && !finish) {
+            pending.assign(input, offset, std::string::npos);
+            break;
+        }
+        if (errors == "strict") {
+            error = "invalid UTF-8 under strict decoding policy";
+            return false;
+        }
+        if (errors == "replace") {
+            text::encode_one(text::kReplacementChar, output);
+        }
+        offset += decoded.status == text::DecodeStatus::Invalid
+                      ? decoded.length
+                      : input.size() - offset;
+    }
+    return true;
+}
+
+void redact_records(std::vector<nlohmann::json>& records,
+                    const Redactor& redactor) {
+    for (auto& record : records) {
+        redactor.redact_explicit_values(record);
+    }
+}
+
+void append_buffer_records(RecordBuffer& buffer,
+                           std::vector<nlohmann::json>& output) {
+    output.reserve(output.size() + buffer.size());
+    for (std::size_t index = 0; index < buffer.size(); ++index) {
+        output.push_back(buffer.at(index).record);
+    }
+    buffer.consume_oldest(buffer.size());
+}
+
+std::vector<nlohmann::json>
+retain_tail_records(RecordBuffer& buffer,
+                    std::vector<nlohmann::json> records) {
+    std::vector<nlohmann::json> output;
+    for (auto& record : records) {
+        if (buffer.policy() == EvictionPolicy::Block &&
+            buffer.size() == buffer.capacity()) {
+            // The synchronous provider cannot park the writer. Drain one
+            // bounded chunk into this envelope, then resume ingestion; the
+            // complete envelope remains bounded by the per-sweep byte cap.
+            append_buffer_records(buffer, output);
+        }
+        if (buffer.ingest(std::move(record)) == IngestResult::WouldBlock) {
+            throw ProviderError("READY", "drain blocked file buffer", "file");
+        }
+    }
+    append_buffer_records(buffer, output);
+    return output;
 }
 
 } // namespace
@@ -101,31 +178,69 @@ void TimerProvider::on_stop() {
 
 // --- file ---
 
-FileProvider::FileProvider(ProviderConfig config, std::string path, Mode mode,
-                           std::uint64_t max_bytes,
-                           std::shared_ptr<secrets::SecretProvider> secrets)
-    : Provider(std::move(config)), path_(std::move(path)), file_mode_(mode),
-      max_bytes_(max_bytes), secrets_(std::move(secrets)) {
-    if (path_.empty()) {
+FileProvider::FileProvider(
+    ProviderConfig config, FileSpec spec, std::size_t buffer_capacity,
+    EvictionPolicy eviction,
+    std::shared_ptr<secrets::SecretProvider> secrets)
+    : Provider(std::move(config)), spec_(std::move(spec)),
+      secrets_(std::move(secrets)), buffer_(buffer_capacity, eviction) {
+    if (spec_.path.empty() || spec_.path.find('\0') != std::string::npos) {
         throw ProviderError("CREATED", "configure (empty file path)",
                             mutable_config().id);
     }
-    if (file_mode_ == Mode::Read) {
+    if (spec_.max_bytes == 0 || spec_.max_bytes > 0x7FFF'FFFFu) {
+        throw ProviderError("CREATED", "configure (max_bytes out of range)",
+                            mutable_config().id);
+    }
+    if (spec_.encoding != "utf-8" && spec_.encoding != "utf8") {
+        throw ProviderError("CREATED",
+                            "configure (only UTF-8 file decoding is supported)",
+                            mutable_config().id);
+    }
+    if (spec_.errors != "strict" && spec_.errors != "replace" &&
+        spec_.errors != "ignore") {
+        throw ProviderError(
+            "CREATED", "configure (errors must be strict|replace|ignore)",
+            mutable_config().id);
+    }
+    (void)RecordParser::create(spec_.parser);
+    if (spec_.mode == Mode::Read) {
         mutable_config().mode = ProviderMode::Pull;   // Table 7.7
         mutable_config().default_merge = "replace";
     } else {
         mutable_config().mode = ProviderMode::Push;   // follow mode
         mutable_config().default_merge = "append";
-        mutable_config().coalesce = CoalesceMode::None; // append streams never coalesce
+        if (mutable_config().coalesce == CoalesceMode::LatestValue) {
+            mutable_config().coalesce = CoalesceMode::AppendConcat;
+        }
         if (!mutable_config().interval_ms.has_value()) {
             // The tail sweep polls mtime/size (bounded, scheduler-driven).
             mutable_config().interval_ms = 1000;
         }
+        reset_tail_parser();
     }
 }
 
+FileProvider::FileProvider(
+    ProviderConfig config, std::string path, Mode mode,
+    std::uint64_t max_bytes,
+    std::shared_ptr<secrets::SecretProvider> secrets)
+    : FileProvider(std::move(config),
+                   legacy_file_spec(std::move(path), mode, max_bytes),
+                   RecordBuffer::kDefaultCapacity,
+                   EvictionPolicy::DropOldest, std::move(secrets)) {}
+
+void FileProvider::reset_tail_parser() {
+    tail_parser_ = RecordParser::create(spec_.parser);
+    tail_decode_pending_.clear();
+    tail_decoded_pending_.clear();
+    tail_counted_malformed_ = 0;
+    tail_counted_skipped_ = 0;
+    tail_counted_short_rows_ = 0;
+}
+
 void FileProvider::on_start() {
-    if (file_mode_ == Mode::Tail) {
+    if (spec_.mode == Mode::Tail) {
         // Tail mode's periodic sweep IS its subscription and its
         // self-healing probe: it keeps polling mtime/size through DEGRADED
         // and FAILED, so a recreated file recovers without a restart
@@ -145,9 +260,17 @@ void FileProvider::on_start() {
 }
 
 void FileProvider::on_stop() {
-    if (file_mode_ == Mode::Tail && tail_timer_ != 0) {
+    if (spec_.mode == Mode::Tail && tail_timer_ != 0) {
         scheduler().cancel(tail_timer_);
         tail_timer_ = 0;
+    }
+    if (spec_.mode == Mode::Tail) {
+        tail_offset_ = 0;
+        tail_device_ = 0;
+        tail_inode_ = 0;
+        tail_identity_known_ = false;
+        buffer_.clear();
+        reset_tail_parser();
     }
 }
 
@@ -155,51 +278,92 @@ PollResult FileProvider::poll() {
     secrets::SecretResolver resolver(secrets_);
     secrets::SecretResolutionError resolution_error;
     std::string resolved_path;
-    if (!resolver.resolve_text(path_, resolved_path, resolution_error)) {
+    if (!resolver.resolve_text(spec_.path, resolved_path, resolution_error)) {
         PollResult result = PollResult::failure(
             secrets::resolution_error_message(resolution_error));
         result.metadata["secret_error"] =
             secrets::to_string(resolution_error.kind);
-        result.metadata["path"] = path_;
+        result.metadata["path"] = spec_.path;
         return result;
     }
     const Redactor redactor = operation_redactor(resolver.resolved_values());
     struct stat st {};
     if (::stat(resolved_path.c_str(), &st) != 0) {
-        return file_open_failure(path_, errno);
+        return file_open_failure(spec_.path, errno);
+    }
+    if (st.st_size < 0) {
+        return file_open_failure(spec_.path, EIO);
     }
     const auto size = static_cast<std::uint64_t>(st.st_size);
 
-    if (file_mode_ == Mode::Read) {
+    if (spec_.mode == Mode::Read) {
         // Whole-file read with a size bound (Table 7.7); exceeding the
         // bound is a truncation error, not unbounded memory (DS:DATA-011).
-        if (size > max_bytes_) {
+        if (size > spec_.max_bytes) {
             PollResult r =
-                PollResult::failure("file '" + path_ + "' size " +
+                PollResult::failure("file '" + spec_.path + "' size " +
                                     std::to_string(size) +
                                     " exceeds max_bytes " +
-                                    std::to_string(max_bytes_));
+                                    std::to_string(spec_.max_bytes));
             r.metadata["truncated"] = true;
             r.metadata["bytes"] = size;
+            r.metadata["path"] = spec_.path;
             return r;
         }
         std::ifstream in(resolved_path, std::ios::binary);
         if (!in.good()) {
-            return file_open_failure(path_, errno);
+            return file_open_failure(spec_.path, errno);
         }
-        std::ostringstream buf;
-        buf << in.rdbuf();
-        std::string content = buf.str();
-        // Decode errors follow the strict default errors policy of §7.4.1
-        // step 1 (the full sanitization/parse pipeline is M3c).
-        if (!text::is_valid_utf8(content)) {
-            return PollResult::failure("file '" + path_ +
-                                       "' is not valid UTF-8");
+        std::string content;
+        content.reserve(static_cast<std::size_t>(size));
+        char chunk[64 * 1024];
+        while (in.good()) {
+            const std::uint64_t room = spec_.max_bytes - content.size();
+            const std::size_t request = static_cast<std::size_t>(
+                std::min<std::uint64_t>(sizeof(chunk), room + 1));
+            in.read(chunk, static_cast<std::streamsize>(request));
+            content.append(chunk, static_cast<std::size_t>(in.gcount()));
+            if (content.size() > spec_.max_bytes) {
+                PollResult r = PollResult::failure(
+                    "file '" + spec_.path + "' exceeds max_bytes " +
+                    std::to_string(spec_.max_bytes));
+                r.metadata["truncated"] = true;
+                r.metadata["bytes"] = content.size();
+                r.metadata["path"] = spec_.path;
+                return r;
+            }
         }
-        content = redactor.redact_explicit_values(content);
-        PollResult r = PollResult::good(std::move(content));
-        r.metadata["path"] = path_;
-        r.metadata["bytes"] = size;
+        std::string decoded;
+        std::string decode_pending;
+        std::string decode_error;
+        if (!decode_utf8(content, spec_.errors, decode_pending, true, decoded,
+                         decode_error)) {
+            PollResult r = PollResult::failure(decode_error);
+            r.metadata["path"] = spec_.path;
+            r.metadata["bytes"] = content.size();
+            return r;
+        }
+        auto parser = RecordParser::create(spec_.parser);
+        parser->feed(sanitize_for_parsing(
+            redactor.redact_explicit_values(decoded)));
+        ParseOutcome parsed = parser->finish();
+        redact_records(parsed.records, redactor);
+        const std::size_t record_count = parsed.records.size();
+        PollResult r;
+        r.ok = !parsed.run_error;
+        r.value = parsed.run_error ? nlohmann::json(nullptr)
+                                   : nlohmann::json(std::move(parsed.records));
+        r.error = parsed.run_error ? redactor.redact_text(parsed.error) : "";
+        r.malformed = parsed.malformed;
+        r.metadata["path"] = spec_.path;
+        r.metadata["bytes"] = content.size();
+        r.metadata["records"] = record_count;
+        if (parsed.skipped > 0) {
+            r.metadata["skipped"] = parsed.skipped;
+        }
+        if (parsed.short_rows > 0) {
+            r.metadata["short_rows"] = parsed.short_rows;
+        }
         return r;
     }
 
@@ -221,18 +385,93 @@ PollResult FileProvider::poll() {
         tail_offset_ = 0;
         rotated = true;
     }
+    std::vector<nlohmann::json> records;
+    std::uint64_t malformed = 0;
+    std::uint64_t skipped = 0;
+    std::uint64_t short_rows = 0;
+    std::string parse_error;
+
+    const auto collect_incremental = [&] {
+        std::vector<nlohmann::json> ready = tail_parser_->take_records();
+        records.insert(records.end(),
+                       std::make_move_iterator(ready.begin()),
+                       std::make_move_iterator(ready.end()));
+        malformed += tail_parser_->malformed() - tail_counted_malformed_;
+        skipped += tail_parser_->skipped() - tail_counted_skipped_;
+        short_rows += tail_parser_->short_rows() - tail_counted_short_rows_;
+        tail_counted_malformed_ = tail_parser_->malformed();
+        tail_counted_skipped_ = tail_parser_->skipped();
+        tail_counted_short_rows_ = tail_parser_->short_rows();
+    };
+
+    if (rotated) {
+        std::string decoded_tail;
+        std::string decode_error;
+        if (!decode_utf8({}, spec_.errors, tail_decode_pending_, true,
+                         decoded_tail, decode_error)) {
+            parse_error = std::move(decode_error);
+        } else {
+            tail_decoded_pending_ += decoded_tail;
+            tail_parser_->feed(sanitize_for_parsing(
+                redactor.redact_explicit_values(
+                    std::string_view(tail_decoded_pending_))));
+            ParseOutcome finished = tail_parser_->finish();
+            records.insert(records.end(),
+                           std::make_move_iterator(finished.records.begin()),
+                           std::make_move_iterator(finished.records.end()));
+            malformed += finished.malformed - tail_counted_malformed_;
+            skipped += finished.skipped - tail_counted_skipped_;
+            short_rows += finished.short_rows - tail_counted_short_rows_;
+            if (finished.run_error) {
+                parse_error = redactor.redact_text(finished.error);
+            }
+        }
+        reset_tail_parser();
+    }
+
+    if (!parse_error.empty()) {
+        redact_records(records, redactor);
+        PollResult failure = PollResult::failure(parse_error);
+        failure.value = retain_tail_records(buffer_, std::move(records));
+        failure.replace = false;
+        failure.malformed = malformed;
+        failure.metadata["path"] = spec_.path;
+        failure.metadata["offset_before"] = 0;
+        failure.metadata["bytes"] = 0;
+        failure.metadata["rotated"] = true;
+        return failure;
+    }
+
     if (size == tail_offset_) {
-        // No appended bytes: successful contact, nothing to emit.
-        PollResult r;
-        r.no_sample = true;
-        return r;
+        if (records.empty() && malformed == 0 && skipped == 0 &&
+            short_rows == 0) {
+            PollResult quiet;
+            quiet.no_sample = true;
+            return quiet;
+        }
+        redact_records(records, redactor);
+        PollResult completed = PollResult::good(
+            retain_tail_records(buffer_, std::move(records)), false);
+        completed.malformed = malformed;
+        completed.metadata["path"] = spec_.path;
+        completed.metadata["offset_before"] = 0;
+        completed.metadata["bytes"] = 0;
+        completed.metadata["rotated"] = rotated;
+        completed.metadata["records"] = completed.value.size();
+        if (skipped > 0) {
+            completed.metadata["skipped"] = skipped;
+        }
+        if (short_rows > 0) {
+            completed.metadata["short_rows"] = short_rows;
+        }
+        return completed;
     }
     const std::uint64_t wanted = size - tail_offset_;
     const std::uint64_t grant =
-        wanted > max_bytes_ ? max_bytes_ : wanted; // bounded reads
+        wanted > spec_.max_bytes ? spec_.max_bytes : wanted; // bounded reads
     std::ifstream in(resolved_path, std::ios::binary);
     if (!in.good()) {
-        return file_open_failure(path_, errno);
+        return file_open_failure(spec_.path, errno);
     }
     in.seekg(static_cast<std::streamoff>(tail_offset_));
     std::string content(static_cast<std::size_t>(grant), '\0');
@@ -241,17 +480,66 @@ PollResult FileProvider::poll() {
     const std::uint64_t offset_before = tail_offset_;
     tail_offset_ += content.size();
     const std::size_t read_bytes = content.size();
-    if (!text::is_valid_utf8(content)) {
-        return PollResult::failure("appended bytes of '" + path_ +
-                                   "' are not valid UTF-8");
+    std::string decoded;
+    std::string decode_error;
+    if (!decode_utf8(content, spec_.errors, tail_decode_pending_, false,
+                     decoded, decode_error)) {
+        reset_tail_parser();
+        PollResult failure = PollResult::failure(decode_error);
+        failure.metadata["path"] = spec_.path;
+        failure.metadata["offset_before"] = offset_before;
+        failure.metadata["bytes"] = read_bytes;
+        failure.metadata["rotated"] = rotated;
+        return failure;
     }
-    content = redactor.redact_explicit_values(content);
-    PollResult r = PollResult::good(std::move(content), /*replace=*/false);
-    r.metadata["path"] = path_;
+    tail_decoded_pending_ += decoded;
+    if (tail_decoded_pending_.size() > spec_.max_bytes) {
+        reset_tail_parser();
+        PollResult failure = PollResult::failure(
+            "file tail parser input exceeded max_bytes " +
+            std::to_string(spec_.max_bytes));
+        failure.metadata["path"] = spec_.path;
+        failure.metadata["offset_before"] = offset_before;
+        failure.metadata["bytes"] = read_bytes;
+        return failure;
+    }
+    const std::size_t newline = tail_decoded_pending_.rfind('\n');
+    if (newline != std::string::npos) {
+        std::string complete = tail_decoded_pending_.substr(0, newline + 1);
+        tail_decoded_pending_.erase(0, newline + 1);
+        tail_parser_->feed(sanitize_for_parsing(
+            redactor.redact_explicit_values(std::string_view(complete))));
+    }
+    collect_incremental();
+    if (tail_parser_->has_run_error()) {
+        parse_error = redactor.redact_text(tail_parser_->error());
+        reset_tail_parser();
+    }
+    redact_records(records, redactor);
+    std::vector<nlohmann::json> retained =
+        retain_tail_records(buffer_, std::move(records));
+    PollResult r;
+    r.ok = parse_error.empty();
+    r.error = std::move(parse_error);
+    r.value = std::move(retained);
+    r.replace = false;
+    r.no_sample = r.ok && r.value.empty() && malformed == 0 && skipped == 0 &&
+                  short_rows == 0;
+    r.malformed = malformed;
+    r.metadata["path"] = spec_.path;
     r.metadata["offset_before"] = offset_before;
     r.metadata["bytes"] = read_bytes;
     r.metadata["rotated"] = rotated;
     r.metadata["truncated"] = wanted > grant;
+    r.metadata["records"] = r.value.size();
+    r.metadata["buffer_dropped"] = buffer_.dropped();
+    r.metadata["buffer_ingested"] = buffer_.ingested();
+    if (skipped > 0) {
+        r.metadata["skipped"] = skipped;
+    }
+    if (short_rows > 0) {
+        r.metadata["short_rows"] = short_rows;
+    }
     return r;
 }
 

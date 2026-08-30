@@ -105,6 +105,8 @@ class RecordParser {
     std::uint64_t skipped() const { return skipped_; }
     std::uint64_t malformed() const { return malformed_; }
     std::uint64_t short_rows() const { return short_rows_; }
+    bool has_run_error() const { return run_error_; }
+    const std::string& error() const { return run_error_message_; }
 
     // Flush the partial tail and report the final outcome.
     ParseOutcome finish();
