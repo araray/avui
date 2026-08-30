@@ -101,8 +101,10 @@ TEST(WidgetWorker, RegistryRequiresQualifiedFreeFunctionsAndBothOrigins) {
 
 TEST(WidgetWorker, WorkRunsOffWriterAndCompletionReturnsThroughLaneTwo) {
     Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
     auto executor = std::make_shared<ThreadExecutor>(1, 4);
-    WidgetWorkerFacility facility(queue, executor);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
     ASSERT_TRUE(facility.registry()
                     .add<double_payload>("test::double_payload", "test")
                     .ok);
@@ -133,8 +135,10 @@ TEST(WidgetWorker, WorkRunsOffWriterAndCompletionReturnsThroughLaneTwo) {
 
 TEST(WidgetWorker, FailuresAreTypedAndCancelledScopesSuppressDelivery) {
     Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
     auto executor = std::make_shared<ThreadExecutor>(1, 4);
-    WidgetWorkerFacility facility(queue, executor);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
     ASSERT_TRUE(facility.registry()
                     .add<throwing_payload>("test::throwing_payload", "test")
                     .ok);
@@ -187,8 +191,10 @@ TEST(WidgetWorker, FailuresAreTypedAndCancelledScopesSuppressDelivery) {
 TEST(WidgetWorker, SubmissionIsBoundedAndApplicationOwnsShutdown) {
     reset_blocker();
     Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
     auto executor = std::make_shared<ThreadExecutor>(1, 1);
-    WidgetWorkerFacility facility(queue, executor);
+    WidgetWorkerFacility facility(queue, scheduler, executor);
     ASSERT_TRUE(facility.registry()
                     .add<blocking_payload>("test::blocking_payload", "test")
                     .ok);
@@ -219,6 +225,50 @@ TEST(WidgetWorker, SubmissionIsBoundedAndApplicationOwnsShutdown) {
     EXPECT_FALSE(app.widget_workers().closed());
     app.run_shutdown("not started");
     EXPECT_TRUE(app.widget_workers().closed());
+}
+
+TEST(WidgetWorker, EvictedCompletionDeliversTypedTimeoutAndClearsTask) {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    auto executor = std::make_shared<ThreadExecutor>(1, 2);
+    WidgetWorkerFacility facility(queue, scheduler, executor, 0, 2, 25);
+    ASSERT_TRUE(facility.registry()
+                    .add<double_payload>("test::double_payload", "test")
+                    .ok);
+    std::vector<WidgetWorkerCompletion> completions;
+    const WidgetWorkerSubmission submission = facility.submit(
+        "test::double_payload", {{"value", 21}},
+        [&](const WidgetWorkerCompletion& completion) {
+            completions.push_back(completion);
+        });
+    ASSERT_TRUE(submission.accepted);
+    ASSERT_TRUE(wait_for_provider_depth(queue, 1));
+
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        Message filler;
+        filler.lane = Lane::Provider;
+        filler.coalesce_key =
+            "evict-worker-completion:" + std::to_string(index);
+        filler.fn = [] {};
+        EXPECT_NE(queue.post(std::move(filler)), PostResult::Rejected);
+    }
+    EXPECT_TRUE(completions.empty());
+
+    clock.advance_ms(25);
+    scheduler.run_due();
+    queue.drain();
+    ASSERT_EQ(completions.size(), 1u);
+    EXPECT_FALSE(completions[0].ok);
+    EXPECT_EQ(completions[0].error,
+              WidgetWorkerErrorCode::CompletionTimeout);
+    EXPECT_EQ(facility.counters().timed_out, 1u);
+    EXPECT_EQ(facility.counters().late_discarded, 1u);
+    EXPECT_EQ(facility.counters().delivered, 1u);
+    EXPECT_EQ(facility.counters().outstanding, 0u);
+    facility.close();
+    executor->shutdown();
 }
 
 } // namespace

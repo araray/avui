@@ -126,9 +126,12 @@ class Application:
         self._sequence = 0
         self._sequence_lock = Lock()
         self._queue = RuntimeQueue(self.next_sequence)
-        self._widget_workers = WidgetWorkerFacility(self._queue)
         self._root_scope = Scope(ScopeKind.APPLICATION, app_id)
         self._scheduler = Scheduler(self._clock, self._queue, self._root_scope)
+        self._widget_workers = WidgetWorkerFacility(
+            self._queue,
+            self._scheduler,
+        )
         self._views = ViewRegistry(
             app_id,
             self._scheduler,

@@ -165,9 +165,9 @@ private:
     SystemClock owned_clock_;
     Clock& clock_;
     Queue queue_;
-    WidgetWorkerFacility widget_workers_;
     Scope root_scope_;
     Scheduler scheduler_;
+    WidgetWorkerFacility widget_workers_;
     ViewRegistry views_;
 
     std::vector<LifecycleObserver> observers_;

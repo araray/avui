@@ -10,13 +10,17 @@ import time
 from avui.runtime import (
     Application,
     Lane,
+    Message,
     RuntimeQueue,
+    Scheduler,
     Scope,
     ScopeKind,
+    VirtualClock,
     WidgetWorkerCompletion,
     WidgetWorkerErrorCode,
     WidgetWorkerFacility,
     invoke_qualified_widget_worker,
+    lane_capacity,
     qualified_widget_worker_name,
 )
 from avui.widget import WidgetTree, WidgetTreeConfig
@@ -61,7 +65,8 @@ def _wait_for_provider_depth(queue: RuntimeQueue, depth: int) -> None:
 
 
 def test_registry_requires_importable_functions_and_both_origins() -> None:
-    facility = WidgetWorkerFacility(RuntimeQueue())
+    queue = RuntimeQueue()
+    facility = WidgetWorkerFacility(queue, Scheduler(VirtualClock(), queue))
     name = qualified_widget_worker_name(_double_payload)
     assert name.endswith("test_widget_worker._double_payload")
     assert facility.registry.add(_double_payload, "first").ok
@@ -106,7 +111,12 @@ def test_qualified_invocation_is_spawn_compatible_without_callable_payload() -> 
 
 def test_work_runs_off_writer_and_completion_returns_through_lane_two() -> None:
     queue = RuntimeQueue()
-    facility = WidgetWorkerFacility(queue, max_workers=1, max_pending=4)
+    facility = WidgetWorkerFacility(
+        queue,
+        Scheduler(VirtualClock(), queue),
+        max_workers=1,
+        max_pending=4,
+    )
     assert facility.registry.add(_double_payload, "test").ok
     writer = get_ident()
     completions: list[WidgetWorkerCompletion] = []
@@ -139,7 +149,12 @@ def test_work_runs_off_writer_and_completion_returns_through_lane_two() -> None:
 
 def test_failures_are_typed_and_cancelled_scope_suppresses_delivery() -> None:
     queue = RuntimeQueue()
-    facility = WidgetWorkerFacility(queue, max_workers=1, max_pending=4)
+    facility = WidgetWorkerFacility(
+        queue,
+        Scheduler(VirtualClock(), queue),
+        max_workers=1,
+        max_pending=4,
+    )
     assert facility.registry.add(_throwing_payload, "test").ok
     assert facility.registry.add(_invalid_payload, "test").ok
     assert facility.registry.add(_blocking_payload, "test").ok
@@ -189,7 +204,12 @@ def test_failures_are_typed_and_cancelled_scope_suppresses_delivery() -> None:
 def test_submission_is_bounded_and_application_owns_shutdown() -> None:
     _reset_blocker()
     queue = RuntimeQueue()
-    facility = WidgetWorkerFacility(queue, max_workers=1, max_pending=2)
+    facility = WidgetWorkerFacility(
+        queue,
+        Scheduler(VirtualClock(), queue),
+        max_workers=1,
+        max_pending=2,
+    )
     assert facility.registry.add(_blocking_payload, "test").ok
     name = qualified_widget_worker_name(_blocking_payload)
     first = facility.submit(name, None, lambda _completion: None)
@@ -219,7 +239,8 @@ def test_submission_is_bounded_and_application_owns_shutdown() -> None:
 
 
 def test_invalid_json_and_unknown_names_fail_before_submission() -> None:
-    facility = WidgetWorkerFacility(RuntimeQueue())
+    queue = RuntimeQueue()
+    facility = WidgetWorkerFacility(queue, Scheduler(VirtualClock(), queue))
     assert facility.registry.add(_double_payload, "test").ok
     name = qualified_widget_worker_name(_double_payload)
     invalid = facility.submit(name, {"bad": {1, 2}}, lambda _value: None)
@@ -230,4 +251,48 @@ def test_invalid_json_and_unknown_names_fail_before_submission() -> None:
     )
     assert not unknown.accepted
     assert unknown.error is WidgetWorkerErrorCode.UNKNOWN_FUNCTION
+    facility.close()
+
+
+def test_evicted_completion_delivers_typed_timeout_and_clears_task() -> None:
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    facility = WidgetWorkerFacility(
+        queue,
+        scheduler,
+        max_workers=1,
+        max_pending=2,
+        completion_timeout_ms=25,
+    )
+    assert facility.registry.add(_double_payload, "test").ok
+    completions: list[WidgetWorkerCompletion] = []
+    submission = facility.submit(
+        qualified_widget_worker_name(_double_payload),
+        {"value": 21},
+        completions.append,
+    )
+    assert submission.accepted
+    _wait_for_provider_depth(queue, 1)
+
+    for index in range(lane_capacity(Lane.PROVIDER)):
+        queue.post(
+            Message(
+                Lane.PROVIDER,
+                lambda: None,
+                coalesce_key=f"evict-worker-completion:{index}",
+            )
+        )
+    assert not completions
+
+    clock.advance_ms(25)
+    scheduler.run_due()
+    queue.drain()
+    assert len(completions) == 1
+    assert not completions[0].ok
+    assert completions[0].error is WidgetWorkerErrorCode.COMPLETION_TIMEOUT
+    assert facility.counters.timed_out == 1
+    assert facility.counters.late_discarded == 1
+    assert facility.counters.delivered == 1
+    assert facility.counters.outstanding == 0
     facility.close()

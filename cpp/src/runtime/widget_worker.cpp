@@ -6,6 +6,7 @@
 #include <exception>
 #include <mutex>
 #include <set>
+#include <stdexcept>
 #include <utility>
 
 namespace avui {
@@ -157,30 +158,42 @@ const char* to_string(WidgetWorkerErrorCode code) noexcept {
     case WidgetWorkerErrorCode::Closed:          return "closed";
     case WidgetWorkerErrorCode::FunctionFailure: return "function-failure";
     case WidgetWorkerErrorCode::InvalidResult:   return "invalid-result";
+    case WidgetWorkerErrorCode::CompletionTimeout:
+        return "completion-timeout";
     }
     return "unknown";
 }
 
 struct WidgetWorkerFacility::State {
-    explicit State(Queue& selected_queue) : queue(&selected_queue) {}
+    State(Queue& selected_queue, Scheduler& selected_scheduler)
+        : queue(&selected_queue), scheduler(&selected_scheduler) {}
 
     Queue* queue;
+    Scheduler* scheduler;
     mutable std::mutex mutex;
     WidgetWorkerCounters counters;
-    std::set<std::uint64_t> cancelled;
     std::set<std::uint64_t> outstanding;
+    std::map<std::uint64_t, Scheduler::TimerId> deadlines;
     std::uint64_t next_task_id = 0;
     bool active = true;
 };
 
 WidgetWorkerFacility::WidgetWorkerFacility(
-    Queue& queue, std::shared_ptr<ThreadExecutor> executor,
-    std::size_t default_threads, std::size_t default_queue_capacity)
-    : state_(std::make_shared<State>(queue)), executor_(std::move(executor)),
+    Queue& queue, Scheduler& scheduler,
+    std::shared_ptr<ThreadExecutor> executor, std::size_t default_threads,
+    std::size_t default_queue_capacity, std::int64_t completion_timeout_ms)
+    : state_(std::make_shared<State>(queue, scheduler)),
+      executor_(std::move(executor)),
       default_threads_(default_threads),
       default_queue_capacity_(default_queue_capacity == 0
                                   ? ThreadExecutor::kDefaultQueueCapacity
-                                  : default_queue_capacity) {}
+                                  : default_queue_capacity),
+      completion_timeout_ms_(completion_timeout_ms) {
+    if (completion_timeout_ms_ <= 0) {
+        throw std::invalid_argument(
+            "widget worker completion timeout must be positive");
+    }
+}
 
 WidgetWorkerFacility::~WidgetWorkerFacility() { close(); }
 
@@ -260,6 +273,7 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
     const std::weak_ptr<const void> scope_lifetime =
         scope == nullptr ? std::weak_ptr<const void>{} : scope->lifetime();
     const bool scoped = scope != nullptr;
+    CompletionCallback timeout_callback = callback;
 
     auto task = [weak_state, task_id, function_name, function,
                  input = std::move(input), callback = std::move(callback),
@@ -293,9 +307,7 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
                        WidgetWorkerErrorCode::InvalidResult) {
                 ++state->counters.invalid_results;
             }
-            if (!state->active || state->cancelled.erase(task_id) != 0) {
-                state->outstanding.erase(task_id);
-                ++state->counters.cancelled;
+            if (!state->active || state->outstanding.count(task_id) == 0) {
                 return;
             }
         }
@@ -309,18 +321,32 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
             if (!delivery_state) {
                 return;
             }
+            Scheduler::TimerId deadline = 0;
             {
                 std::lock_guard<std::mutex> lock(delivery_state->mutex);
                 const bool scope_gone = scoped && scope_lifetime.expired();
                 const bool scope_cancelled =
                     scoped && !scope_gone && scope->cancel_requested();
-                if (!delivery_state->active || scope_gone || scope_cancelled ||
-                    delivery_state->cancelled.erase(task_id) != 0) {
-                    delivery_state->outstanding.erase(task_id);
-                    ++delivery_state->counters.cancelled;
+                const auto timer = delivery_state->deadlines.find(task_id);
+                if (timer != delivery_state->deadlines.end()) {
+                    deadline = timer->second;
+                    delivery_state->deadlines.erase(timer);
+                }
+                const bool was_outstanding =
+                    delivery_state->outstanding.erase(task_id) != 0;
+                if (!was_outstanding || !delivery_state->active || scope_gone ||
+                    scope_cancelled) {
+                    if (scope_gone || scope_cancelled) {
+                        ++delivery_state->counters.cancelled;
+                    }
+                    if (deadline != 0) {
+                        delivery_state->scheduler->cancel(deadline);
+                    }
                     return;
                 }
-                delivery_state->outstanding.erase(task_id);
+            }
+            if (deadline != 0) {
+                delivery_state->scheduler->cancel(deadline);
             }
             try {
                 callback(completion);
@@ -333,7 +359,6 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
         };
         if (state->queue->post(std::move(message)) == PostResult::Rejected) {
             std::lock_guard<std::mutex> lock(state->mutex);
-            state->outstanding.erase(task_id);
             ++state->counters.queue_rejected;
         }
     };
@@ -354,6 +379,57 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
         }
         ++state_->counters.submitted;
     }
+    const Scheduler::TimerId deadline = state_->scheduler->call_later(
+        completion_timeout_ms_,
+        [weak_state, task_id, function_name,
+         callback = std::move(timeout_callback), scope, scope_lifetime,
+         scoped]() mutable {
+            const auto state = weak_state.lock();
+            if (!state) {
+                return;
+            }
+            bool deliver_timeout = false;
+            {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                state->deadlines.erase(task_id);
+                if (!state->active || state->outstanding.erase(task_id) == 0) {
+                    return;
+                }
+                const bool scope_gone = scoped && scope_lifetime.expired();
+                const bool scope_cancelled =
+                    scoped && !scope_gone && scope->cancel_requested();
+                if (scope_gone || scope_cancelled) {
+                    ++state->counters.cancelled;
+                    return;
+                }
+                ++state->counters.timed_out;
+                ++state->counters.late_discarded;
+                deliver_timeout = true;
+            }
+            if (!deliver_timeout) {
+                return;
+            }
+            WidgetWorkerCompletion completion;
+            completion.task_id = task_id;
+            completion.function_name = function_name;
+            completion.error = WidgetWorkerErrorCode::CompletionTimeout;
+            try {
+                callback(completion);
+                std::lock_guard<std::mutex> lock(state->mutex);
+                ++state->counters.delivered;
+            } catch (...) {
+                std::lock_guard<std::mutex> lock(state->mutex);
+                ++state->counters.callback_failures;
+            }
+        });
+    {
+        std::lock_guard<std::mutex> lock(state_->mutex);
+        if (state_->active && state_->outstanding.count(task_id) != 0) {
+            state_->deadlines.emplace(task_id, deadline);
+        } else {
+            state_->scheduler->cancel(deadline);
+        }
+    }
     return {true, task_id, WidgetWorkerErrorCode::None, {}};
 }
 
@@ -361,20 +437,43 @@ bool WidgetWorkerFacility::cancel(std::uint64_t task_id) {
     if (task_id == 0) {
         return false;
     }
-    std::lock_guard<std::mutex> lock(state_->mutex);
-    if (!state_->active || state_->outstanding.count(task_id) == 0) {
-        return false;
+    Scheduler::TimerId deadline = 0;
+    {
+        std::lock_guard<std::mutex> lock(state_->mutex);
+        if (!state_->active || state_->outstanding.erase(task_id) == 0) {
+            return false;
+        }
+        const auto timer = state_->deadlines.find(task_id);
+        if (timer != state_->deadlines.end()) {
+            deadline = timer->second;
+            state_->deadlines.erase(timer);
+        }
+        ++state_->counters.cancelled;
     }
-    return state_->cancelled.insert(task_id).second;
+    if (deadline != 0) {
+        state_->scheduler->cancel(deadline);
+    }
+    return true;
 }
 
 void WidgetWorkerFacility::close() {
+    std::vector<Scheduler::TimerId> deadlines;
     {
         std::lock_guard<std::mutex> lock(state_->mutex);
         if (!state_->active) {
             return;
         }
         state_->active = false;
+        state_->counters.cancelled += state_->outstanding.size();
+        state_->outstanding.clear();
+        deadlines.reserve(state_->deadlines.size());
+        for (const auto& entry : state_->deadlines) {
+            deadlines.push_back(entry.second);
+        }
+        state_->deadlines.clear();
+    }
+    for (const Scheduler::TimerId deadline : deadlines) {
+        state_->scheduler->cancel(deadline);
     }
     if (owns_executor_ && executor_) {
         executor_->shutdown();
@@ -388,7 +487,9 @@ bool WidgetWorkerFacility::closed() const {
 
 WidgetWorkerCounters WidgetWorkerFacility::counters() const {
     std::lock_guard<std::mutex> lock(state_->mutex);
-    return state_->counters;
+    WidgetWorkerCounters selected = state_->counters;
+    selected.outstanding = state_->outstanding.size();
+    return selected;
 }
 
 nlohmann::json WidgetWorkerFacility::inspect() const {
@@ -403,7 +504,11 @@ nlohmann::json WidgetWorkerFacility::inspect() const {
             {"invalid_results", selected.invalid_results},
             {"queue_rejected", selected.queue_rejected},
             {"cancelled", selected.cancelled},
-            {"callback_failures", selected.callback_failures}};
+            {"callback_failures", selected.callback_failures},
+            {"timed_out", selected.timed_out},
+            {"late_discarded", selected.late_discarded},
+            {"outstanding", selected.outstanding},
+            {"completion_timeout_ms", completion_timeout_ms_}};
 }
 
 } // namespace avui

@@ -115,6 +115,7 @@ from .view import (
     ViewTransition,
 )
 from .widget_worker import (
+    WIDGET_WORKER_DEFAULT_COMPLETION_TIMEOUT_MS,
     WIDGET_WORKER_MAX_DEPTH,
     WIDGET_WORKER_MAX_NAME_BYTES,
     WIDGET_WORKER_MAX_NODES,
@@ -260,6 +261,7 @@ __all__ = [
     "WindowsWorkerRead",
     "WindowsWorkerReadStatus",
     "WIDGET_WORKER_MAX_DEPTH",
+    "WIDGET_WORKER_DEFAULT_COMPLETION_TIMEOUT_MS",
     "WIDGET_WORKER_MAX_NAME_BYTES",
     "WIDGET_WORKER_MAX_NODES",
     "WIDGET_WORKER_MAX_VALUE_BYTES",

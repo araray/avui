@@ -19,6 +19,7 @@
 
 #include <avui/runtime/executor.hpp>
 #include <avui/runtime/queue.hpp>
+#include <avui/runtime/scheduler.hpp>
 #include <avui/runtime/scope.hpp>
 
 namespace avui {
@@ -26,6 +27,7 @@ namespace avui {
 constexpr std::size_t kWidgetWorkerMaxValueBytes = 1024 * 1024;
 constexpr std::size_t kWidgetWorkerMaxNodes = 100'000;
 constexpr std::size_t kWidgetWorkerMaxDepth = 64;
+constexpr std::int64_t kWidgetWorkerDefaultCompletionTimeoutMs = 30000;
 
 using WidgetWorkerFunction =
     nlohmann::json (*)(const nlohmann::json& input);
@@ -99,6 +101,7 @@ enum class WidgetWorkerErrorCode : std::uint8_t {
     Closed,
     FunctionFailure,
     InvalidResult,
+    CompletionTimeout,
 };
 
 const char* to_string(WidgetWorkerErrorCode code) noexcept;
@@ -128,6 +131,9 @@ struct WidgetWorkerCounters {
     std::uint64_t queue_rejected = 0;
     std::uint64_t cancelled = 0;
     std::uint64_t callback_failures = 0;
+    std::uint64_t timed_out = 0;
+    std::uint64_t late_discarded = 0;
+    std::uint64_t outstanding = 0;
 };
 
 // Application-owned and inert until the first accepted submission. A supplied
@@ -140,10 +146,13 @@ class WidgetWorkerFacility {
         std::function<void(const WidgetWorkerCompletion&)>;
 
     explicit WidgetWorkerFacility(
-        Queue& queue, std::shared_ptr<ThreadExecutor> executor = nullptr,
+        Queue& queue, Scheduler& scheduler,
+        std::shared_ptr<ThreadExecutor> executor = nullptr,
         std::size_t default_threads = 0,
         std::size_t default_queue_capacity =
-            ThreadExecutor::kDefaultQueueCapacity);
+            ThreadExecutor::kDefaultQueueCapacity,
+        std::int64_t completion_timeout_ms =
+            kWidgetWorkerDefaultCompletionTimeoutMs);
     ~WidgetWorkerFacility();
 
     WidgetWorkerFacility(const WidgetWorkerFacility&) = delete;
@@ -173,6 +182,7 @@ class WidgetWorkerFacility {
     std::shared_ptr<ThreadExecutor> executor_;
     std::size_t default_threads_;
     std::size_t default_queue_capacity_;
+    std::int64_t completion_timeout_ms_;
     bool owns_executor_ = false;
 };
 
