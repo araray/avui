@@ -10547,3 +10547,30 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   package files; and clean diff checks. No CI or workflow file was touched.
 - Next: continue only with locally reproducible implementation gaps. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-45 — closed, failure-aggregating scope teardown (COMPLETE AVUI-RUN-031/035/036 HARDENING)
+
+- Native `Scope` previously accepted children and cleanup callbacks after
+  teardown, did not propagate an already-requested cancellation to a child
+  created before teardown, and stopped unwinding at the first thrown cleanup.
+  The last case could leave sibling scopes and parent cleanup obligations
+  untouched. Python already closed post-teardown registration and aggregated
+  cleanup errors, but both runtimes allowed a cleanup callback to mutate the
+  ownership lists reentrantly while teardown was iterating them.
+- Both runtimes now expose a closing state. Child creation, cleanup
+  registration, and cleanup removal are rejected during unwind; reentrant
+  teardown is harmless; and late children of a cancelled scope begin
+  cancelled. Native scope ownership is also closed permanently after teardown
+  and exposes removable cleanup handles matching Python.
+- Native teardown catches every child and callback failure, finishes the full
+  child-first/reverse-registration unwind, marks the scope torn down, and then
+  raises `ScopeCleanupError` with the complete `exception_ptr` set. Mirrored
+  tests cover removal, cancellation inheritance, closed ownership, and
+  reentrant mutation; native tests additionally prove two failures aggregate
+  without suppressing later cleanup.
+- Verification is green: warning-clean full native build; full **1350/1350
+  CTest**; full **1390 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
