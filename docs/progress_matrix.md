@@ -148,7 +148,7 @@ requirement applies to both.
 | AVUI-AGT-018…020 | Agent session persistence, sensitivity, and exact resume | Spec-gated | Spec-gated | Composer history/draft fields are declared sensitive and bounded, but snapshot storage, atomic retention, audit, redaction-before-write, and resume mechanics are owned by missing file 13; grant revalidation also needs files 10/14. |
 | AVUI-AGT-021 | Shared bounded streaming chain for transcript and tool calls | Done | Done | Transcript tokens and tool lifecycle objects exclusively traverse the generic bounded token/event adapters and sequencers. Both surface gaps; the inspector additionally presents adapter overflow, malformed input, missing sequence, and late-drop accounting as a visible loss row, with no private streaming fast path. |
 | AVUI-AGT-022 | Optional registered REPL adapters with graceful failure | Partial | Partial | Completion adapters, sanitized one-way history import, generic line/token/event bridges, and the tool lifecycle event bridge are optional typed runtime seams with no core dependency and diagnostic degradation. Package/plugin discovery and trust enforcement remain gated by missing file 13. |
-| AVUI-AGT-023 | Safe cross-object operations palette | Partial | Partial | C++ and Python now provide the same bounded operations catalog over registered commands/aliases, live providers, and mounted widgets. It projects into the ordinary keyed-list/CommandPalette substrate, filters every object through the shared file-08 predicate matcher, preserves tag/ID provenance, keeps disabled objects visible with exact non-executing reasons, exposes typed command argument metadata, and orders a bounded recent-command slice first. The interactive typed argument-entry/validation form remains; approval/audit routing is gated by files 10/13/14. |
+| AVUI-AGT-023 | Safe cross-object operations palette | Partial | Partial | The locally specified C++/Python surface is complete: one bounded live binding projects registered commands/aliases, providers, and mounted widgets into the ordinary CommandPalette; every interactive query runs through the shared file-08 matcher; ID/type/tag/provenance and recent-action search are covered; disabled rows retain exact non-executing reasons; and typed commands open a bounded keyboard/pointer argument form that parses all seven argument kinds, validates through the command registry before invocation, keeps errors visible, and redacts sensitive entry from paint, inspection, command events, and the input journal. Alias chains carry their merged fixed defaults and final schema. Declared-capability search plus approval/audit routing remain gated by files 10/13/14, so the normative row stays Partial. |
 | AVUI-AGT-024 | Restore-first panic reporting and static safe mode | Partial | Partial | Runtime/backend tests cover restoration on normal, cancellation, failure, and partial-startup paths. Crash-report path output and the provider/plugin/transport/command-inert `--safe-mode` UI require file 13’s report format and remaining CLI work. |
 
 ## Missing normative chapters
@@ -177,9 +177,8 @@ requirement applies to both.
 
 ## Current implementation queue
 
-1. Complete the locally specified portion of AVUI-AGT-023: add the interactive typed argument-entry/validation form to the now-unified command/provider/widget operations catalog. Keep approval and audit routing gated by files 10/13/14.
-2. Audit and close remaining locally specified CLI/runtime gaps that do not depend on missing chapters; keep `agent-approval`, control, persistence, and security-owned behavior spec-gated.
-3. Resume snapshots, control protocols, IPC/host, bindings, and observability when their owning specifications exist.
+1. Audit and close remaining locally specified CLI/runtime gaps that do not depend on missing chapters; keep `agent-approval`, control, persistence, and security-owned behavior spec-gated.
+2. Resume snapshots, control protocols, IPC/host, bindings, and observability when their owning specifications exist.
 
 Native-platform CI proof remains a known AVUI-PORT-001 gap but is explicitly
 outside the current work queue at the owner's request.

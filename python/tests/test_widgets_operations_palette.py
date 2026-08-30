@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from avui.commands import (
     ArgField,
     ArgKind,
@@ -17,8 +19,9 @@ from avui.data import KeyedListModel, ProviderConfig, ProviderManager, StaticPro
 from avui.runtime import Application, EventEmitter, VirtualClock
 from avui.tags import Provenance
 from avui.widget import WidgetConfig, WidgetTree, WidgetTreeConfig
-from avui.widgets import Label
+from avui.widgets import CommandPalette, Label
 from avui.widgets.operations_palette import (
+    OperationsPaletteBinding,
     OperationsPaletteCatalog,
     OperationsPaletteOptions,
 )
@@ -60,6 +63,7 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
     assert commands.register_alias(
         "run-now",
         "app.run",
+        {"count": 2},
         title="Run now",
         description="configured shortcut",
     )
@@ -101,6 +105,10 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
             "sensitive": False,
         }
     ]
+    alias = _record(commands_only.records, "command:run-now")
+    assert alias is not None
+    assert alias["argument_schema"][0]["kind"] == "integer"
+    assert alias["command_args"] == {"count": 2}
 
     provider = catalog.project("#metrics", context)
     assert provider.ok
@@ -135,6 +143,28 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
     assert model.size == 1
     assert model.at(0)["id"] == "provider:metrics"
 
+    palette = CommandPalette(WidgetConfig("operations-palette"))
+    binding = OperationsPaletteBinding(catalog, palette, lambda: context)
+    palette.set_filter("#metrics")
+    assert binding.last_projection.ok
+    assert palette.model_pre_filtered
+    assert palette.visible_item_count == 1
+    assert palette.model.at(0)["id"] == "provider:metrics"
+    palette.set_filter("operation:command")
+    assert palette.visible_item_count == 3
+    palette.set_filter("(")
+    assert not binding.last_projection.ok
+    assert palette.visible_item_count == 0
+
+    failed_palette = CommandPalette(WidgetConfig("failed-operations-palette"))
+
+    def unavailable_context() -> CommandContext:
+        raise RuntimeError("context unavailable")
+
+    with pytest.raises(RuntimeError, match="context unavailable"):
+        OperationsPaletteBinding(catalog, failed_palette, unavailable_context)
+    assert not failed_palette.model_pre_filtered
+
     bounded = OperationsPaletteCatalog(
         commands,
         providers,
@@ -145,5 +175,6 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
     assert len(limited.records) == 2
     assert limited.truncated
 
+    binding.close()
     bounded.close()
     catalog.close()

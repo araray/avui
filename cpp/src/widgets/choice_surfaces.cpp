@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <exception>
 #include <functional>
 #include <map>
 #include <set>
@@ -24,6 +25,80 @@ constexpr std::size_t kMaxMenuDepth = 8;
 constexpr std::size_t kPopupWidthSample = 1000;
 constexpr std::int32_t kMaxPopupRows = 12;
 constexpr std::int64_t kTypeaheadResetMs = 1000;
+
+std::optional<commands::ArgKind> argument_kind(std::string_view value) {
+    if (value == "string") {
+        return commands::ArgKind::String;
+    }
+    if (value == "integer") {
+        return commands::ArgKind::Integer;
+    }
+    if (value == "number") {
+        return commands::ArgKind::Number;
+    }
+    if (value == "boolean") {
+        return commands::ArgKind::Boolean;
+    }
+    if (value == "object") {
+        return commands::ArgKind::Object;
+    }
+    if (value == "array") {
+        return commands::ArgKind::Array;
+    }
+    if (value == "any") {
+        return commands::ArgKind::Any;
+    }
+    return std::nullopt;
+}
+
+const char* argument_kind_name(commands::ArgKind kind) noexcept {
+    switch (kind) {
+    case commands::ArgKind::String: return "string";
+    case commands::ArgKind::Integer: return "integer";
+    case commands::ArgKind::Number: return "number";
+    case commands::ArgKind::Boolean: return "boolean";
+    case commands::ArgKind::Object: return "object";
+    case commands::ArgKind::Array: return "array";
+    case commands::ArgKind::Any: return "json";
+    }
+    return "json";
+}
+
+std::string argument_text(const nlohmann::json& value, commands::ArgKind kind) {
+    if (kind == commands::ArgKind::String && value.is_string()) {
+        return value.get<std::string>();
+    }
+    return value.dump();
+}
+
+bool parse_argument_value(const commands::ArgField& field,
+                          std::string_view text_value, nlohmann::json& output,
+                          std::string& error) {
+    if (field.kind == commands::ArgKind::String) {
+        output = std::string(text_value);
+        return true;
+    }
+    try {
+        output = nlohmann::json::parse(text_value);
+    } catch (const nlohmann::json::exception&) {
+        error = "argument '" + field.name + "' must be valid " +
+                argument_kind_name(field.kind);
+        return false;
+    }
+    const bool valid =
+        field.kind == commands::ArgKind::Any ||
+        (field.kind == commands::ArgKind::Integer &&
+         output.is_number_integer()) ||
+        (field.kind == commands::ArgKind::Number && output.is_number()) ||
+        (field.kind == commands::ArgKind::Boolean && output.is_boolean()) ||
+        (field.kind == commands::ArgKind::Object && output.is_object()) ||
+        (field.kind == commands::ArgKind::Array && output.is_array());
+    if (!valid) {
+        error = "argument '" + field.name + "' expected " +
+                argument_kind_name(field.kind);
+    }
+    return valid;
+}
 
 bool usable_key(const nlohmann::json& value) {
     return value.is_string() || value.is_boolean() || value.is_number();
@@ -123,6 +198,10 @@ class ChoicePopupPanel final : public Widget {
         owner_.paint_popup(painter, content_rect());
     }
 
+    bool redacts_text_input() const override {
+        return owner_.active_argument_sensitive();
+    }
+
     void on_mount() override {
         router_ = tree() != nullptr ? tree()->router() : nullptr;
         if (router_ == nullptr) {
@@ -140,7 +219,37 @@ class ChoicePopupPanel final : public Widget {
                 const bool repeat =
                     context.event().payload.value("repeat", false);
                 bool handled = true;
-                if (key == "Up") {
+                if (owner_.argument_item_.has_value()) {
+                    if (key == "Up" || key == "Shift+Tab") {
+                        owner_.move_argument_field(-1);
+                    } else if (key == "Down" || key == "Tab") {
+                        owner_.move_argument_field(1);
+                    } else if (key == "Home") {
+                        owner_.argument_index_ = 0;
+                        owner_.argument_error_.clear();
+                        owner_.mark_invalidated(InvalidationClass::Paint);
+                    } else if (key == "End") {
+                        owner_.argument_index_ =
+                            owner_.argument_inputs_.empty()
+                                ? 0
+                                : owner_.argument_inputs_.size() - 1;
+                        owner_.argument_error_.clear();
+                        owner_.mark_invalidated(InvalidationClass::Paint);
+                    } else if (key == "Space") {
+                        handled = owner_.toggle_argument_boolean();
+                    } else if (key == "Enter") {
+                        if (!repeat) {
+                            owner_.invoker_trace_id_ = context.event().trace_id;
+                            owner_.submit_argument_entry();
+                        }
+                    } else if (key == "Escape") {
+                        owner_.clear_argument_entry();
+                    } else if (key == "Backspace") {
+                        owner_.erase_argument_cluster();
+                    } else {
+                        handled = false;
+                    }
+                } else if (key == "Up") {
                     owner_.move_cursor(-1);
                 } else if (key == "Down") {
                     owner_.move_cursor(1);
@@ -181,10 +290,12 @@ class ChoicePopupPanel final : public Widget {
                 }
                 const std::string value =
                     context.event().payload.value("text", "");
-                const bool changed = owner_.kind() == ChoiceSurfaceKind::Menu
-                                         ? owner_.menu_typeahead(value)
-                                         : (owner_.append_filter(value),
-                                            !value.empty());
+                const bool changed =
+                    owner_.argument_item_.has_value()
+                        ? owner_.append_argument_text(value)
+                    : owner_.kind() == ChoiceSurfaceKind::Menu
+                        ? owner_.menu_typeahead(value)
+                        : (owner_.append_filter(value), !value.empty());
                 if (changed) {
                     context.mark_handled();
                 }
@@ -395,6 +506,74 @@ CommandPalette::CommandPalette(WidgetConfig config,
     : ChoiceSurface(std::move(config), model,
                     ChoiceSurfaceKind::CommandPalette) {}
 
+bool CommandPalette::set_argument_value(std::string_view name,
+                                        std::string value) {
+    if (!argument_item_.has_value()) {
+        return false;
+    }
+    const auto found =
+        std::find_if(argument_inputs_.begin(), argument_inputs_.end(),
+                     [name](const ArgumentInput& input) {
+                         return input.field.name == name;
+                     });
+    if (found == argument_inputs_.end() ||
+        value.size() > kMaxPaletteArgumentValueBytes) {
+        return false;
+    }
+    std::size_t total = value.size();
+    for (const ArgumentInput& input : argument_inputs_) {
+        if (&input != &*found) {
+            total += input.text.size();
+        }
+    }
+    if (total > kMaxPaletteArgumentTotalBytes) {
+        return false;
+    }
+    found->text = safe_line(value, kMaxPaletteArgumentValueBytes);
+    found->present = true;
+    argument_index_ = static_cast<std::size_t>(
+        std::distance(argument_inputs_.begin(), found));
+    argument_error_.clear();
+    mark_invalidated(InvalidationClass::Paint);
+    return true;
+}
+
+bool ChoiceSurface::submit_argument_entry() {
+    if (!argument_item_.has_value()) {
+        return false;
+    }
+    nlohmann::json values;
+    std::string error;
+    if (!build_argument_values(values, error)) {
+        argument_error_ = safe_line(error, 1024);
+        mark_invalidated(InvalidationClass::Paint);
+        return false;
+    }
+    const Item item = *argument_item_;
+    return invoke_item(item, std::move(values));
+}
+
+bool CommandPalette::submit_arguments() { return submit_argument_entry(); }
+
+bool CommandPalette::cancel_argument_entry() {
+    if (!argument_item_.has_value()) {
+        return false;
+    }
+    clear_argument_entry();
+    return true;
+}
+
+void CommandPalette::set_model_pre_filtered(bool value) {
+    if (model_pre_filtered_ == value) {
+        return;
+    }
+    model_pre_filtered_ = value;
+    rebuild_projection();
+    reconcile_cursor(cursor_key_);
+    keep_cursor_visible();
+    mark_invalidated(InvalidationClass::Measure);
+}
+
 bool ChoiceSurface::build_items(std::vector<Item>& output,
                                 std::string& error) const {
     output.clear();
@@ -433,6 +612,54 @@ bool ChoiceSurface::build_items(std::vector<Item>& output,
                 return false;
             }
             item.command_args = record.at("command_args");
+        }
+        if (record.contains("argument_schema")) {
+            const nlohmann::json& schema = record.at("argument_schema");
+            if (!schema.is_array() ||
+                schema.size() > kMaxPaletteArgumentFields) {
+                error =
+                    std::string(where) +
+                    " argument_schema must be an array of at most 64 fields";
+                return false;
+            }
+            std::set<std::string> names;
+            for (std::size_t index = 0; index < schema.size(); ++index) {
+                const nlohmann::json& field = schema.at(index);
+                if (!field.is_object() || !field.contains("name") ||
+                    !field.at("name").is_string() ||
+                    field.at("name").get_ref<const std::string&>().empty() ||
+                    !field.contains("kind") || !field.at("kind").is_string() ||
+                    (field.contains("required") &&
+                     !field.at("required").is_boolean()) ||
+                    (field.contains("sensitive") &&
+                     !field.at("sensitive").is_boolean())) {
+                    error = std::string(where) + " argument_schema field " +
+                            std::to_string(index) + " is malformed";
+                    return false;
+                }
+                const std::string name = field.at("name");
+                const auto kind =
+                    argument_kind(field.at("kind").get<std::string>());
+                if (!kind.has_value()) {
+                    error = std::string(where) + " argument_schema field '" +
+                            name + "' has unknown kind";
+                    return false;
+                }
+                if (!names.insert(name).second) {
+                    error = std::string(where) +
+                            " argument_schema has duplicate field '" + name +
+                            "'";
+                    return false;
+                }
+                item.argument_schema.push_back(commands::ArgField{
+                    name, *kind, field.value("required", false),
+                    field.value("sensitive", false)});
+            }
+            if (!item.argument_schema.empty() && item.command.empty()) {
+                error =
+                    std::string(where) + " argument_schema requires a command";
+                return false;
+            }
         }
         if (record.contains("disabled") &&
             !record.at("disabled").is_boolean()) {
@@ -573,6 +800,9 @@ bool ChoiceSurface::build_items(std::vector<Item>& output,
 }
 
 void ChoiceSurface::rebuild_items(bool diagnose_failure) {
+    if (argument_item_.has_value()) {
+        clear_argument_entry();
+    }
     const std::optional<nlohmann::json> previous = cursor_key_;
     std::vector<Item> next;
     std::string error;
@@ -621,7 +851,10 @@ void ChoiceSurface::rebuild_projection() {
     root_projection_.clear();
     const std::string query = ascii_fold(filter_.get());
     for (std::size_t index = 0; index < items_.size(); ++index) {
-        if (kind_ == ChoiceSurfaceKind::Menu || query.empty() ||
+        if (kind_ == ChoiceSurfaceKind::Menu ||
+            (kind_ == ChoiceSurfaceKind::CommandPalette &&
+             model_pre_filtered_) ||
+            query.empty() ||
             ascii_fold(items_[index].label).find(query) != std::string::npos) {
             root_projection_.push_back(index);
         }
@@ -922,7 +1155,7 @@ bool ChoiceSurface::close_submenu() {
     return true;
 }
 
-bool ChoiceSurface::choose(const Item& item) {
+bool ChoiceSurface::invoke_item(const Item& item, nlohmann::json arguments) {
     std::string reason;
     if (!selectable(item, &reason)) {
         diagnose(std::string(kind_name(kind_)) + " '" + std::string(id()) +
@@ -935,12 +1168,21 @@ bool ChoiceSurface::choose(const Item& item) {
         if (commands_ == nullptr) {
             return false;
         }
+        std::string validation_error;
+        if (!commands_->validate_invocation(item.command, arguments,
+                                            validation_error)) {
+            argument_error_ = safe_line(validation_error, 1024);
+            diagnose(std::string(kind_name(kind_)) + " '" + std::string(id()) +
+                     "' kept its popup open: " + argument_error_);
+            mark_invalidated(InvalidationClass::Paint);
+            return false;
+        }
         commands::CommandContext context;
         context.target = this;
         context.view_id = invoker_view_id_;
         context.scope_id = invoker_scope_id_;
         context.trace_id = invoker_trace_id_;
-        result = commands_->invoke(item.command, item.command_args,
+        result = commands_->invoke(item.command, std::move(arguments),
                                    std::move(context));
         if (!accepted(result)) {
             diagnose(std::string(kind_name(kind_)) + " '" +
@@ -968,6 +1210,166 @@ bool ChoiceSurface::choose(const Item& item) {
     return true;
 }
 
+bool ChoiceSurface::choose(const Item& item) {
+    if (kind_ == ChoiceSurfaceKind::CommandPalette &&
+        !item.argument_schema.empty()) {
+        return begin_argument_entry(item);
+    }
+    return invoke_item(item, item.command_args);
+}
+
+bool ChoiceSurface::begin_argument_entry(const Item& item) {
+    if (kind_ != ChoiceSurfaceKind::CommandPalette ||
+        item.argument_schema.empty() || !item.command_args.is_object()) {
+        return false;
+    }
+    std::vector<ArgumentInput> inputs;
+    inputs.reserve(item.argument_schema.size());
+    std::size_t total = 0;
+    for (const commands::ArgField& field : item.argument_schema) {
+        ArgumentInput input;
+        input.field = field;
+        const auto initial = item.command_args.find(field.name);
+        if (initial != item.command_args.end()) {
+            input.text = argument_text(*initial, field.kind);
+            input.present = true;
+            total += input.text.size();
+            if (input.text.size() > kMaxPaletteArgumentValueBytes ||
+                total > kMaxPaletteArgumentTotalBytes) {
+                diagnose(std::string(kind_name(kind_)) + " '" +
+                         std::string(id()) +
+                         "' rejected oversized prefilled arguments");
+                return false;
+            }
+        }
+        inputs.push_back(std::move(input));
+    }
+    argument_item_ = item;
+    argument_inputs_ = std::move(inputs);
+    argument_index_ = 0;
+    argument_error_.clear();
+    mark_invalidated(InvalidationClass::Measure);
+    return true;
+}
+
+void ChoiceSurface::clear_argument_entry() {
+    argument_item_.reset();
+    argument_inputs_.clear();
+    argument_index_ = 0;
+    argument_error_.clear();
+    mark_invalidated(InvalidationClass::Measure);
+}
+
+bool ChoiceSurface::append_argument_text(std::string value) {
+    if (!argument_item_.has_value() ||
+        argument_index_ >= argument_inputs_.size() || value.empty()) {
+        return false;
+    }
+    ArgumentInput& input = argument_inputs_[argument_index_];
+    if (input.field.kind == commands::ArgKind::Boolean && value == " ") {
+        return true;
+    }
+    value = safe_line(value, kMaxPaletteArgumentValueBytes);
+    std::size_t total = value.size();
+    for (const ArgumentInput& existing : argument_inputs_) {
+        total += existing.text.size();
+    }
+    if (input.text.size() + value.size() > kMaxPaletteArgumentValueBytes ||
+        total > kMaxPaletteArgumentTotalBytes) {
+        argument_error_ = "argument input exceeds its bounded size";
+        mark_invalidated(InvalidationClass::Paint);
+        return true;
+    }
+    input.text += value;
+    input.present = true;
+    argument_error_.clear();
+    mark_invalidated(InvalidationClass::Paint);
+    return true;
+}
+
+bool ChoiceSurface::erase_argument_cluster() {
+    if (!argument_item_.has_value() ||
+        argument_index_ >= argument_inputs_.size()) {
+        return false;
+    }
+    ArgumentInput& input = argument_inputs_[argument_index_];
+    const auto clusters = text::grapheme_clusters(input.text);
+    if (clusters.empty()) {
+        input.present = false;
+    } else {
+        input.text.resize(clusters.back().byte_offset);
+        input.present = true;
+    }
+    argument_error_.clear();
+    mark_invalidated(InvalidationClass::Paint);
+    return true;
+}
+
+bool ChoiceSurface::move_argument_field(std::int64_t delta) {
+    if (!argument_item_.has_value() || argument_inputs_.empty() || delta == 0) {
+        return false;
+    }
+    const std::int64_t count =
+        static_cast<std::int64_t>(argument_inputs_.size());
+    std::int64_t next =
+        static_cast<std::int64_t>(argument_index_) + (delta < 0 ? -1 : 1);
+    if (next < 0) {
+        next = count - 1;
+    } else if (next >= count) {
+        next = 0;
+    }
+    argument_index_ = static_cast<std::size_t>(next);
+    argument_error_.clear();
+    mark_invalidated(InvalidationClass::Paint);
+    return true;
+}
+
+bool ChoiceSurface::toggle_argument_boolean() {
+    if (!argument_item_.has_value() ||
+        argument_index_ >= argument_inputs_.size() ||
+        argument_inputs_[argument_index_].field.kind !=
+            commands::ArgKind::Boolean) {
+        return false;
+    }
+    ArgumentInput& input = argument_inputs_[argument_index_];
+    input.text =
+        input.present && ascii_fold(input.text) == "true" ? "false" : "true";
+    input.present = true;
+    argument_error_.clear();
+    mark_invalidated(InvalidationClass::Paint);
+    return true;
+}
+
+bool ChoiceSurface::active_argument_sensitive() const noexcept {
+    return argument_item_.has_value() &&
+           argument_index_ < argument_inputs_.size() &&
+           argument_inputs_[argument_index_].field.sensitive;
+}
+
+bool ChoiceSurface::build_argument_values(nlohmann::json& output,
+                                          std::string& error) const {
+    if (!argument_item_.has_value()) {
+        error = "no command argument form is open";
+        return false;
+    }
+    output = argument_item_->command_args;
+    for (const ArgumentInput& input : argument_inputs_) {
+        if (!input.present) {
+            if (input.field.required && !output.contains(input.field.name)) {
+                error = "argument '" + input.field.name + "' is required";
+                return false;
+            }
+            continue;
+        }
+        nlohmann::json value;
+        if (!parse_argument_value(input.field, input.text, value, error)) {
+            return false;
+        }
+        output[input.field.name] = std::move(value);
+    }
+    return true;
+}
+
 bool ChoiceSurface::choose_cursor() {
     const Item* item = current_item();
     if (item == nullptr) {
@@ -991,6 +1393,15 @@ bool ChoiceSurface::open_popup() {
         diagnose(std::string(kind_name(kind_)) + " '" + std::string(id()) +
                  "' cannot open without mounted overlay/focus services");
         return false;
+    }
+    if (kind_ == ChoiceSurfaceKind::CommandPalette && model_refresh_) {
+        try {
+            model_refresh_();
+        } catch (const std::exception& error) {
+            diagnose(std::string(kind_name(kind_)) + " '" + std::string(id()) +
+                     "' could not refresh its model: " + error.what());
+            return false;
+        }
     }
     if (const focus::ScopeConfig* active = focus_->active_scope()) {
         invoker_scope_id_ = active->id;
@@ -1105,6 +1516,7 @@ bool ChoiceSurface::dismiss_popup() {
     }
     remove_popup_visual();
     popup_open_ = false;
+    clear_argument_entry();
     open_path_.clear();
     scroll_rows_.assign(1, 0);
     set_interaction("open", "closed");
@@ -1118,6 +1530,7 @@ void ChoiceSurface::outside_dismissed() {
     }
     remove_popup_visual();
     popup_open_ = false;
+    clear_argument_entry();
     open_path_.clear();
     scroll_rows_.assign(1, 0);
     set_interaction("open", "closed");
@@ -1247,6 +1660,11 @@ std::int32_t ChoiceSurface::popup_header_rows() const {
 }
 
 std::int32_t ChoiceSurface::popup_row_count(std::size_t depth) const {
+    if (argument_item_.has_value()) {
+        return static_cast<std::int32_t>(std::min<std::size_t>(
+            kMaxPopupRows,
+            std::max<std::size_t>(1, argument_inputs_.size() + 1)));
+    }
     const std::size_t count = indices_at_depth(depth).size();
     return static_cast<std::int32_t>(
         std::min<std::size_t>(kMaxPopupRows, std::max<std::size_t>(1, count)));
@@ -1254,6 +1672,10 @@ std::int32_t ChoiceSurface::popup_row_count(std::size_t depth) const {
 
 std::vector<std::int32_t>
 ChoiceSurface::popup_column_widths(std::int32_t available) const {
+    if (argument_item_.has_value()) {
+        return {
+            std::max<std::int32_t>(1, std::min<std::int32_t>(60, available))};
+    }
     const std::size_t columns = open_path_.size() + 1;
     std::vector<std::int32_t> desired(columns, 12);
     for (std::size_t depth = 0; depth < columns; ++depth) {
@@ -1343,11 +1765,79 @@ void ChoiceSurface::arrange_popup_panel(Widget& panel,
     panel.arrange(context, popup_rect(viewport));
 }
 
+std::size_t ChoiceSurface::argument_scroll_row(std::size_t visible_rows) const {
+    if (visible_rows == 0 || argument_inputs_.size() <= visible_rows ||
+        argument_index_ < visible_rows) {
+        return 0;
+    }
+    return std::min(argument_index_ - visible_rows + 1,
+                    argument_inputs_.size() - visible_rows);
+}
+
+void ChoiceSurface::paint_argument_form(Painter& painter, Rect panel) const {
+    if (!argument_item_.has_value() || panel.empty()) {
+        return;
+    }
+    const std::string title = "Arguments · " + argument_item_->command;
+    painter.write_text(
+        panel.origin,
+        ellipsize(title, panel.size.width, layout::EllipsisPlacement::End),
+        resolved_part_style("match"));
+    if (panel.size.height <= 1) {
+        return;
+    }
+    const std::size_t body_rows =
+        static_cast<std::size_t>(panel.size.height - 1);
+    const std::size_t visible_fields = body_rows > 0 ? body_rows - 1 : 0;
+    const std::size_t first = argument_scroll_row(visible_fields);
+    for (std::size_t row = 0; row < visible_fields; ++row) {
+        const std::size_t index = first + row;
+        if (index >= argument_inputs_.size()) {
+            break;
+        }
+        const ArgumentInput& input = argument_inputs_[index];
+        std::string shown;
+        if (!input.present) {
+            shown = "<unset>";
+        } else if (input.field.sensitive) {
+            shown = "[REDACTED]";
+        } else {
+            shown = input.text;
+        }
+        const std::string required = input.field.required ? "*" : "";
+        const std::string line = (index == argument_index_ ? "> " : "  ") +
+                                 input.field.name + required + " [" +
+                                 argument_kind_name(input.field.kind) +
+                                 "]: " + shown;
+        Style style = resolved_part_style("item");
+        if (index == argument_index_) {
+            style.attrs = style.attrs | Attr::Reverse | Attr::Underline;
+        }
+        painter.write_text(
+            Point{panel.origin.x,
+                  panel.origin.y + 1 + static_cast<std::int32_t>(row)},
+            ellipsize(line, panel.size.width, layout::EllipsisPlacement::End),
+            style);
+    }
+    const std::string footer = argument_error_.empty()
+                                   ? "Enter: run  Tab: next  Esc: back"
+                                   : "Error: " + argument_error_;
+    painter.write_text(
+        Point{panel.origin.x, panel.bottom() - 1},
+        ellipsize(footer, panel.size.width, layout::EllipsisPlacement::End),
+        argument_error_.empty() ? resolved_part_style("match")
+                                : resolved_part_style("disabled"));
+}
+
 void ChoiceSurface::paint_popup(Painter& painter, Rect panel) const {
     if (panel.empty()) {
         return;
     }
     painter.fill(panel, resolved_style());
+    if (argument_item_.has_value()) {
+        paint_argument_form(painter, panel);
+        return;
+    }
     const std::vector<std::int32_t> widths =
         popup_column_widths(panel.size.width);
     std::int32_t x = panel.origin.x;
@@ -1450,6 +1940,27 @@ bool ChoiceSurface::popup_pointer(Point point, bool choose_item,
         return false;
     }
     const Rect panel = panel_widget->content_rect();
+    if (argument_item_.has_value()) {
+        if (point.y <= panel.origin.y || argument_inputs_.empty()) {
+            return true;
+        }
+        const std::size_t body_rows = static_cast<std::size_t>(
+            std::max<std::int32_t>(0, panel.size.height - popup_header_rows()));
+        const std::size_t visible_fields = body_rows > 0 ? body_rows - 1 : 0;
+        const std::size_t row =
+            static_cast<std::size_t>(point.y - panel.origin.y - 1);
+        if (row < visible_fields) {
+            const std::size_t field = argument_scroll_row(visible_fields) + row;
+            if (field < argument_inputs_.size()) {
+                argument_index_ = field;
+                argument_error_.clear();
+                mark_invalidated(InvalidationClass::Paint);
+            }
+        }
+        (void)choose_item;
+        (void)hover_only;
+        return true;
+    }
     if (point.y < panel.origin.y + popup_header_rows()) {
         return true;
     }
@@ -1611,6 +2122,7 @@ void ChoiceSurface::on_mount() {
 void ChoiceSurface::on_unmount() {
     popup_open_ = false;
     opening_pending_ = false;
+    clear_argument_entry();
     set_interaction("open", "closed");
     detach_runtime_services();
 }
@@ -1689,26 +2201,60 @@ nlohmann::json ChoiceSurface::inspect() const {
         {"open", popup_open_},
         {"filter", filter_.get()},
         {"visible_items", root_projection_.size()},
-        {"cursor_key", cursor_key_.has_value() ? *cursor_key_
-                                                : nlohmann::json(nullptr)},
-        {"selected_key", selected_key_.has_value() ? *selected_key_
-                                                    : nlohmann::json(nullptr)},
+        {"model_pre_filtered", model_pre_filtered_},
+        {"cursor_key",
+         cursor_key_.has_value() ? *cursor_key_ : nlohmann::json(nullptr)},
+        {"selected_key",
+         selected_key_.has_value() ? *selected_key_ : nlohmann::json(nullptr)},
         {"submenu_depth", open_path_.size()},
         {"structure_error", structure_error_.empty()
                                 ? nlohmann::json(nullptr)
                                 : nlohmann::json(structure_error_)},
     };
+    nlohmann::json argument_fields = nlohmann::json::array();
+    for (std::size_t index = 0; index < argument_inputs_.size(); ++index) {
+        const ArgumentInput& input = argument_inputs_[index];
+        argument_fields.push_back(
+            {{"name", input.field.name},
+             {"kind", argument_kind_name(input.field.kind)},
+             {"required", input.field.required},
+             {"sensitive", input.field.sensitive},
+             {"present", input.present},
+             {"value", !input.present          ? nlohmann::json(nullptr)
+                       : input.field.sensitive ? nlohmann::json("[REDACTED]")
+                                               : nlohmann::json(input.text)},
+             {"active", index == argument_index_}});
+    }
+    out["choice"]["argument_entry"] = {
+        {"active", argument_item_.has_value()},
+        {"command", argument_item_.has_value()
+                        ? nlohmann::json(argument_item_->command)
+                        : nlohmann::json(nullptr)},
+        {"field_index", argument_item_.has_value()
+                            ? nlohmann::json(argument_index_)
+                            : nlohmann::json(nullptr)},
+        {"error", argument_error_.empty() ? nlohmann::json(nullptr)
+                                          : nlohmann::json(argument_error_)},
+        {"fields", argument_fields},
+    };
     out["accessibility"] = {
         {"role", role},
         {"expanded", popup_open_},
         {"invoker", address()},
-        {"popup_role", kind_ == ChoiceSurfaceKind::Select
-                           ? "listbox"
+        {"popup_role", kind_ == ChoiceSurfaceKind::Select ? "listbox"
                        : kind_ == ChoiceSurfaceKind::Menu ? "menu"
-                                                         : "dialog"},
+                                                          : "dialog"},
         {"outside_press", "dismiss"},
         {"set_size", root_projection_.size()},
         {"items", std::move(accessible_items)},
+        {"argument_form",
+         argument_item_.has_value()
+             ? nlohmann::json{{"role", "form"},
+                              {"fields", argument_fields},
+                              {"error", argument_error_.empty()
+                                            ? nlohmann::json(nullptr)
+                                            : nlohmann::json(argument_error_)}}
+             : nlohmann::json(nullptr)},
     };
     return out;
 }

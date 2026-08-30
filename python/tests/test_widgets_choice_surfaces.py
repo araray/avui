@@ -9,6 +9,8 @@ import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.commands import (
+    ArgField,
+    ArgKind,
     CommandContext,
     CommandRegistry,
     CommandResult,
@@ -49,6 +51,8 @@ from avui.widgets import (
     CHOICE_SURFACE_WIDGET_NAMES,
     CommandPalette,
     Menu,
+    OperationsPaletteBinding,
+    OperationsPaletteCatalog,
     Select,
     choice_surface_widget_registrations,
     register_baseline_widgets,
@@ -402,6 +406,139 @@ def test_palette_invokes_command_and_owner_bound_overlay_cannot_leak() -> None:
     assert removed is palette
     assert not harness.tree.roots
     assert harness.focus.trap_state is TrapState.UNTRAPPED
+
+
+def test_palette_validates_typed_arguments_and_redacts_sensitive_input() -> None:
+    received: dict[str, Any] | None = None
+
+    def configure(commands: CommandRegistry) -> None:
+        assert commands.register_command(
+            "app.run",
+            "Run",
+            (
+                ArgField("count", ArgKind.INTEGER, required=True),
+                ArgField("verbose", ArgKind.BOOLEAN),
+                ArgField("token", ArgKind.STRING, sensitive=True),
+            ),
+        )
+
+        def run(context: CommandContext) -> CommandResult:
+            nonlocal received
+            received = dict(context.args)
+            return CommandResult.completed()
+
+        commands.add_handler(
+            "app.run", HandlerTier.APPLICATION, "", None, run
+        )
+
+    model = keyed_model(
+        "typed-commands",
+        [
+            {
+                "id": "run",
+                "label": "Run command",
+                "command": "app.run",
+                "command_args": {},
+                "argument_schema": [
+                    {
+                        "name": "count",
+                        "kind": "integer",
+                        "required": True,
+                        "sensitive": False,
+                    },
+                    {
+                        "name": "verbose",
+                        "kind": "boolean",
+                        "required": False,
+                        "sensitive": False,
+                    },
+                    {
+                        "name": "token",
+                        "kind": "string",
+                        "required": False,
+                        "sensitive": True,
+                    },
+                ],
+            }
+        ],
+    )
+    palette = CommandPalette(WidgetConfig("typed"), model)
+    harness = mounted(palette, configure_commands=configure)
+    journal: list[Event] = []
+    harness.router.set_journal(journal.append)
+
+    harness.open_with_keyboard()
+    harness.router.dispatch_input(harness.key("Enter"))
+    assert palette.argument_entry_open
+    assert received is None
+    assert not palette.submit_arguments()
+    assert "required" in palette.argument_error
+
+    harness.router.dispatch_input(harness.text("oops"))
+    assert not palette.submit_arguments()
+    assert "integer" in palette.argument_error
+    assert palette.set_argument_value("count", "3")
+    harness.router.dispatch_input(harness.key("Tab"))
+    harness.router.dispatch_input(harness.key("Space"))
+    harness.router.dispatch_input(harness.key("Tab"))
+    harness.router.dispatch_input(harness.text("secret-value"))
+    assert journal[-1].payload["text"] == "[REDACTED]"
+
+    inspected = palette.inspect()
+    fields = inspected["choice"]["argument_entry"]["fields"]
+    assert fields[2]["value"] == "[REDACTED]"
+    assert "secret-value" not in repr(inspected)
+    harness.drain_and_arrange()
+    assert "[REDACTED]" in "\n".join(harness.paint_rows())
+
+    harness.router.dispatch_input(harness.key("Enter"))
+    assert not palette.popup_open
+    assert not palette.argument_entry_open
+    assert received == {
+        "count": 3,
+        "verbose": True,
+        "token": "secret-value",
+    }
+
+
+def test_bound_operations_palette_refreshes_recent_state_before_open() -> None:
+    def configure(commands: CommandRegistry) -> None:
+        assert commands.register_command("app.run", "Run")
+        commands.add_handler(
+            "app.run",
+            HandlerTier.APPLICATION,
+            "",
+            None,
+            lambda _context: CommandResult.completed(),
+        )
+
+    palette = CommandPalette(WidgetConfig("operations"))
+    harness = mounted(palette, configure_commands=configure)
+    catalog = OperationsPaletteCatalog(
+        harness.commands,
+        widgets=harness.tree,
+    )
+    binding = OperationsPaletteBinding(
+        catalog,
+        palette,
+        lambda: CommandContext(
+            target=palette,
+            view_id="main",
+            scope_id="main",
+        ),
+    )
+
+    assert harness.commands.invoke("app.run").status is CommandStatus.COMPLETED
+    harness.open_with_keyboard()
+    run = next(
+        row
+        for row in (palette.model.at(index) for index in range(palette.model.size))
+        if row["id"] == "command:app.run"
+    )
+    assert run["recent"] is True
+
+    binding.close()
+    catalog.close()
 
 
 def test_failed_item_command_keeps_popup_open_with_bounded_diagnostic() -> None:

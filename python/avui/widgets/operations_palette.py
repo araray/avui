@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
@@ -28,6 +28,8 @@ from avui.tags import (
     compile_widget_targeting,
 )
 from avui.widget import Widget, WidgetTree
+
+from .choice_surfaces import CommandPalette
 
 DEFAULT_OPERATIONS_RECENT_CAPACITY = 20
 MAX_OPERATIONS_RECENT_CAPACITY = 256
@@ -279,6 +281,7 @@ class OperationsPaletteCatalog:
             title: str,
             description: str,
             fields: Sequence[ArgField],
+            initial_args: dict[str, Any],
             provenance: Provenance,
         ) -> None:
             assignments: list[TagAssignment] = []
@@ -304,7 +307,7 @@ class OperationsPaletteCatalog:
                         "name": name,
                         "label": f"Command · {name} [{command_id}]",
                         "command": command_id,
-                        "command_args": {},
+                        "command_args": deepcopy(initial_args),
                         "argument_schema": _argument_schema(fields),
                         "disabled": not enablement.enabled,
                         "disabled_reason": (
@@ -323,15 +326,34 @@ class OperationsPaletteCatalog:
                 metadata.title,
                 "",
                 metadata.arg_schema,
+                {},
                 Provenance.CODE,
             )
-        for alias in self._commands.aliases:
-            target = self._commands.lookup(alias.target)
+        aliases = self._commands.aliases
+        by_alias = {item.id: item for item in aliases}
+        for alias in aliases:
+            chain = []
+            visited: set[str] = set()
+            target_id = alias.id
+            cycle = False
+            while target_id in by_alias:
+                if target_id in visited:
+                    cycle = True
+                    break
+                visited.add(target_id)
+                selected = by_alias[target_id]
+                chain.append(selected)
+                target_id = selected.target
+            target = None if cycle else self._commands.lookup(target_id)
+            initial_args: dict[str, Any] = {}
+            for selected in reversed(chain):
+                initial_args.update(deepcopy(selected.fixed_args))
             add_command(
                 alias.id,
                 alias.title,
                 alias.description,
                 () if target is None else target.arg_schema,
+                initial_args,
                 Provenance.CONFIG,
             )
         projection.command_count = len(commands)
@@ -456,6 +478,76 @@ class OperationsPaletteCatalog:
         return projection
 
 
+class OperationsPaletteBinding:
+    """Keep a CommandPalette projected through the shared operations query."""
+
+    def __init__(
+        self,
+        catalog: OperationsPaletteCatalog,
+        palette: CommandPalette,
+        context: Callable[[], CommandContext] | None = None,
+    ) -> None:
+        if not isinstance(catalog, OperationsPaletteCatalog):
+            raise TypeError("operations binding requires a typed catalog")
+        if not isinstance(palette, CommandPalette):
+            raise TypeError("operations binding requires a CommandPalette")
+        if context is not None and not callable(context):
+            raise TypeError("operations binding context must be callable or None")
+        if palette.model_pre_filtered:
+            raise ValueError("command palette already has a projector")
+        self._catalog = catalog
+        self._palette = palette
+        self._context = context
+        self._closed = False
+        self._last_projection = OperationsPaletteProjection()
+        self._filter_observer = 0
+        palette.set_model_pre_filtered(True)
+
+        def refresh_before_open() -> None:
+            self.refresh()
+
+        try:
+            palette.set_model_refresh(refresh_before_open)
+            self._filter_observer = palette.filter_property.add_observer(
+                self._filter_changed
+            )
+            self.refresh()
+        except Exception:
+            if self._filter_observer:
+                palette.filter_property.remove_observer(self._filter_observer)
+                self._filter_observer = 0
+            palette.set_model_refresh(None)
+            palette.set_model_pre_filtered(False)
+            self._closed = True
+            raise
+
+    def _filter_changed(self, _old: str, _new: str) -> None:
+        self.refresh()
+
+    @property
+    def last_projection(self) -> OperationsPaletteProjection:
+        return deepcopy(self._last_projection)
+
+    def refresh(self) -> OperationsPaletteProjection:
+        if self._closed:
+            raise RuntimeError("operations palette binding is closed")
+        context = None if self._context is None else self._context()
+        self._last_projection = self._catalog.populate(
+            self._palette.model,
+            self._palette.filter,
+            context,
+        )
+        return deepcopy(self._last_projection)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._palette.filter_property.remove_observer(self._filter_observer)
+        self._palette.set_model_pre_filtered(False)
+        self._palette.set_model_refresh(None)
+        self._closed = True
+
+
 __all__ = [
     "DEFAULT_OPERATIONS_CATALOG_ITEMS",
     "DEFAULT_OPERATIONS_RECENT_CAPACITY",
@@ -463,6 +555,7 @@ __all__ = [
     "MAX_OPERATIONS_RECENT_CAPACITY",
     "OperationObjectKind",
     "OperationsPaletteCatalog",
+    "OperationsPaletteBinding",
     "OperationsPaletteOptions",
     "OperationsPaletteProjection",
 ]

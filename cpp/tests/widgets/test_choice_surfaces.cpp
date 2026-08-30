@@ -2,6 +2,7 @@
 // AVUI-WID-024/036.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <utility>
@@ -12,6 +13,7 @@
 #include <avui/runtime/scheduler.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/choice_surfaces.hpp>
+#include <avui/widgets/operations_palette.hpp>
 
 namespace avui::widgets::test {
 namespace {
@@ -358,6 +360,106 @@ TEST_F(ChoiceFixture, PaletteInvokesCommandAndOwnerBoundOverlayCannotLeak) {
     EXPECT_NE(removed, nullptr);
     EXPECT_EQ(tree->roots().size(), 0u); // owner removed its dependent popup
     EXPECT_EQ(focus.trap_state(), focus::TrapState::UNTRAPPED);
+}
+
+TEST_F(ChoiceFixture,
+       PaletteValidatesInteractiveTypedArgumentsAndRedactsSensitiveInput) {
+    ASSERT_TRUE(commands.register_command(
+        "app.run", "Run",
+        {commands::ArgField{"count", commands::ArgKind::Integer, true},
+         commands::ArgField{"verbose", commands::ArgKind::Boolean, false},
+         commands::ArgField{"token", commands::ArgKind::String, false, true}}));
+    nlohmann::json received;
+    commands.add_handler("app.run", commands::HandlerTier::Application, "",
+                         nullptr, [&](const commands::CommandContext& context) {
+                             received = context.args;
+                             return commands::CommandResult::completed();
+                         });
+    nlohmann::json record = item("run", "Run command", "app.run");
+    record["command_args"] = nlohmann::json::object();
+    record["argument_schema"] = nlohmann::json::array({{{"name", "count"},
+                                                        {"kind", "integer"},
+                                                        {"required", true},
+                                                        {"sensitive", false}},
+                                                       {{"name", "verbose"},
+                                                        {"kind", "boolean"},
+                                                        {"required", false},
+                                                        {"sensitive", false}},
+                                                       {{"name", "token"},
+                                                        {"kind", "string"},
+                                                        {"required", false},
+                                                        {"sensitive", true}}});
+    data::KeyedListModel& model = keyed_model("typed-commands", {record});
+    auto owner = std::make_unique<CommandPalette>(config("typed"), model);
+    CommandPalette& palette = mount(std::move(owner));
+    std::vector<Event> journal;
+    router.set_journal([&](const Event& event) { journal.push_back(event); });
+
+    open_with_keyboard();
+    router.dispatch_input(key("Enter"));
+    EXPECT_TRUE(palette.argument_entry_open());
+    EXPECT_TRUE(received.is_null());
+    EXPECT_FALSE(palette.submit_arguments());
+    EXPECT_NE(palette.argument_error().find("required"), std::string::npos);
+
+    router.dispatch_input(text("oops"));
+    EXPECT_FALSE(palette.submit_arguments());
+    EXPECT_NE(palette.argument_error().find("integer"), std::string::npos);
+    EXPECT_TRUE(palette.set_argument_value("count", "3"));
+    router.dispatch_input(key("Tab"));
+    router.dispatch_input(key("Space"));
+    router.dispatch_input(key("Tab"));
+    router.dispatch_input(text("secret-value"));
+    ASSERT_FALSE(journal.empty());
+    EXPECT_EQ(journal.back().payload.at("text"), "[REDACTED]");
+
+    const nlohmann::json inspected = palette.inspect();
+    EXPECT_EQ(inspected["choice"]["argument_entry"]["fields"][2]["value"],
+              "[REDACTED]");
+    EXPECT_EQ(inspected.dump().find("secret-value"), std::string::npos);
+    drain_and_arrange();
+    const std::vector<std::string> rows = canvas_rows(paint_composed());
+    EXPECT_TRUE(
+        std::any_of(rows.begin(), rows.end(), [](const std::string& row) {
+            return row.find("[REDACTED]") != std::string::npos;
+        }));
+
+    router.dispatch_input(key("Enter"));
+    EXPECT_FALSE(palette.popup_open());
+    EXPECT_FALSE(palette.argument_entry_open());
+    EXPECT_EQ(received, nlohmann::json({{"count", 3},
+                                        {"verbose", true},
+                                        {"token", "secret-value"}}));
+}
+
+TEST_F(ChoiceFixture, BoundOperationsPaletteRefreshesRecentStateBeforeOpen) {
+    ASSERT_TRUE(commands.register_command("app.run", "Run"));
+    commands.add_handler("app.run", commands::HandlerTier::Application, "",
+                         nullptr, [](const commands::CommandContext&) {
+                             return commands::CommandResult::completed();
+                         });
+    auto owner = std::make_unique<CommandPalette>(config("operations"));
+    CommandPalette& palette = mount(std::move(owner));
+    OperationsPaletteCatalog catalog(commands, nullptr, tree.get());
+    OperationsPaletteBinding binding(catalog, palette, [&] {
+        commands::CommandContext context;
+        context.target = &palette;
+        context.scope_id = "main";
+        context.view_id = "main";
+        return context;
+    });
+
+    EXPECT_EQ(commands.invoke("app.run", nlohmann::json::object(), {}).status,
+              commands::CommandStatus::Completed);
+    open_with_keyboard();
+    bool found_recent = false;
+    for (std::size_t index = 0; index < palette.model().size(); ++index) {
+        const nlohmann::json& row = palette.model().at(index);
+        if (row.value("id", "") == "command:app.run") {
+            found_recent = row.value("recent", false);
+        }
+    }
+    EXPECT_TRUE(found_recent);
 }
 
 TEST(ChoiceSurfaces, SubmenuValidationIsAtomicAndBounded) {

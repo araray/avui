@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,6 +22,10 @@ namespace avui::widgets {
 
 class ChoicePopupLayer;
 class ChoicePopupPanel;
+
+inline constexpr std::size_t kMaxPaletteArgumentFields = 64;
+inline constexpr std::size_t kMaxPaletteArgumentValueBytes = 16 * 1024;
+inline constexpr std::size_t kMaxPaletteArgumentTotalBytes = 64 * 1024;
 
 enum class ChoiceSurfaceKind : std::uint8_t { Select, Menu, CommandPalette };
 
@@ -89,12 +94,14 @@ class ChoiceSurface : public DataWidget {
   private:
     friend class ChoicePopupLayer;
     friend class ChoicePopupPanel;
+    friend class CommandPalette;
 
     struct Item {
         nlohmann::json key;
         std::string label;
         std::string command;
         nlohmann::json command_args = nlohmann::json::object();
+        std::vector<commands::ArgField> argument_schema;
         bool separator = false;
         bool explicit_disabled = false;
         std::string disabled_reason;
@@ -117,11 +124,24 @@ class ChoiceSurface : public DataWidget {
     const Item* current_item() const;
     std::optional<std::size_t> current_projected_row() const;
     bool selectable(const Item& item, std::string* reason = nullptr) const;
+    bool invoke_item(const Item& item, nlohmann::json arguments);
     void keep_cursor_visible();
     void reset_to_first_selectable();
     bool set_cursor_at(std::size_t depth, std::size_t projected_row,
                        bool pointer_hover);
     bool choose(const Item& item);
+    bool begin_argument_entry(const Item& item);
+    bool append_argument_text(std::string value);
+    bool erase_argument_cluster();
+    bool move_argument_field(std::int64_t delta);
+    bool toggle_argument_boolean();
+    bool active_argument_sensitive() const noexcept;
+    bool build_argument_values(nlohmann::json& output,
+                               std::string& error) const;
+    bool submit_argument_entry();
+    void clear_argument_entry();
+    std::size_t argument_scroll_row(std::size_t visible_rows) const;
+    void paint_argument_form(Painter& painter, Rect panel) const;
     void append_filter(std::string text);
     void erase_filter_cluster();
     bool menu_typeahead(std::string text);
@@ -152,6 +172,8 @@ class ChoiceSurface : public DataWidget {
     std::uint64_t model_subscription_ = 0;
     std::vector<Item> items_;
     std::vector<std::size_t> root_projection_;
+    bool model_pre_filtered_ = false;
+    std::function<void()> model_refresh_;
     std::vector<nlohmann::json> separator_keys_;
     nlohmann::json submenu_defs_ = nlohmann::json::array();
     std::string structure_error_;
@@ -165,6 +187,16 @@ class ChoiceSurface : public DataWidget {
     std::string invoker_view_id_;
     std::string invoker_scope_id_;
     std::string invoker_trace_id_;
+
+    struct ArgumentInput {
+        commands::ArgField field;
+        std::string text;
+        bool present = false;
+    };
+    std::optional<Item> argument_item_;
+    std::vector<ArgumentInput> argument_inputs_;
+    std::size_t argument_index_ = 0;
+    std::string argument_error_;
 
     std::string typeahead_;
     std::optional<Scheduler::TimerId> typeahead_timer_;
@@ -207,6 +239,24 @@ class CommandPalette final : public ChoiceSurface {
   public:
     explicit CommandPalette(WidgetConfig config);
     CommandPalette(WidgetConfig config, data::KeyedListModel& model);
+
+    bool argument_entry_open() const noexcept {
+        return argument_item_.has_value();
+    }
+    std::size_t argument_field_index() const noexcept {
+        return argument_index_;
+    }
+    const std::string& argument_error() const noexcept {
+        return argument_error_;
+    }
+    bool set_argument_value(std::string_view name, std::string value);
+    bool submit_arguments();
+    bool cancel_argument_entry();
+    bool model_pre_filtered() const noexcept { return model_pre_filtered_; }
+    void set_model_pre_filtered(bool value);
+    void set_model_refresh(std::function<void()> refresh) {
+        model_refresh_ = std::move(refresh);
+    }
 };
 
 } // namespace avui::widgets

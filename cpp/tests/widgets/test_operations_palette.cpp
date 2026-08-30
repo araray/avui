@@ -3,11 +3,13 @@
 
 #include <algorithm>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include <avui/data/manager.hpp>
 #include <avui/data/providers.hpp>
 #include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/choice_surfaces.hpp>
 #include <avui/widgets/label.hpp>
 #include <avui/widgets/operations_palette.hpp>
 
@@ -48,8 +50,8 @@ TEST(OperationsPalette,
         [](const commands::CommandContext&) {
             return "missing capability process.execute";
         });
-    ASSERT_TRUE(commands.register_alias("run-now", "app.run", {}, {}, "Run now",
-                                        "configured shortcut"));
+    ASSERT_TRUE(commands.register_alias("run-now", "app.run", {{"count", 2}},
+                                        {}, "Run now", "configured shortcut"));
 
     data::ProviderManager providers(application);
     data::ProviderConfig provider_config;
@@ -90,6 +92,10 @@ TEST(OperationsPalette,
     ASSERT_NE(run, nullptr);
     EXPECT_EQ(run->at("argument_schema").at(0).at("kind"), "integer");
     EXPECT_EQ(run->at("argument_schema").at(0).at("required"), true);
+    const nlohmann::json* alias = record(commands_only, "command:run-now");
+    ASSERT_NE(alias, nullptr);
+    EXPECT_EQ(alias->at("argument_schema").at(0).at("kind"), "integer");
+    EXPECT_EQ(alias->at("command_args").at("count"), 2);
 
     const OperationsPaletteProjection provider =
         catalog.project("#metrics", context);
@@ -129,6 +135,32 @@ TEST(OperationsPalette,
     ASSERT_TRUE(populated.ok());
     EXPECT_EQ(model.size(), 1u);
     EXPECT_EQ(model.at(0).at("id"), "provider:metrics");
+
+    WidgetConfig palette_config;
+    palette_config.id = "operations-palette";
+    CommandPalette palette(palette_config);
+    OperationsPaletteBinding binding(catalog, palette, [&] { return context; });
+    palette.set_filter("#metrics");
+    ASSERT_TRUE(binding.last_projection().ok());
+    EXPECT_TRUE(palette.model_pre_filtered());
+    EXPECT_EQ(palette.visible_item_count(), 1u);
+    EXPECT_EQ(palette.model().at(0).at("id"), "provider:metrics");
+    palette.set_filter("operation:command");
+    EXPECT_EQ(palette.visible_item_count(), 3u);
+    palette.set_filter("(");
+    EXPECT_FALSE(binding.last_projection().ok());
+    EXPECT_EQ(palette.visible_item_count(), 0u);
+
+    WidgetConfig failed_palette_config;
+    failed_palette_config.id = "failed-operations-palette";
+    CommandPalette failed_palette(failed_palette_config);
+    EXPECT_THROW(OperationsPaletteBinding failed_binding(
+                     catalog, failed_palette,
+                     []() -> commands::CommandContext {
+                         throw std::runtime_error("context unavailable");
+                     }),
+                 std::runtime_error);
+    EXPECT_FALSE(failed_palette.model_pre_filtered());
 
     OperationsPaletteCatalog bounded(commands, &providers, &tree,
                                      OperationsPaletteOptions{0, 2});

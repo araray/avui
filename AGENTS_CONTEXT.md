@@ -8851,3 +8851,53 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   invoking command records. Approval/audit behavior stays behind the host seams
   until files 10/13/14 define it. CI work is explicitly outside the current
   queue at the owner's request.
+
+### M4k-81 — live operations palette and typed argument form (locally COMPLETE AVUI-AGT-023; 1207 CTest / 1246 Python tests green with 5 native-Windows skips; M4 ACTIVE)
+
+- The ordinary C++ and Python `CommandPalette` now owns a bounded typed-
+  argument entry state instead of invoking a typed command immediately. Its
+  model accepts at most 64 typed fields; each value is capped at 16 KiB and the
+  form at 64 KiB. Up/Down or Tab selects fields, text edits the active value,
+  Space toggles booleans, Enter validates/submits, and Escape returns to search.
+  The public set/submit/cancel API gives embedders the same path without
+  synthesizing input events.
+- All seven `ArgKind` values are parsed deterministically: strings remain raw
+  text, integers/numbers/booleans/objects/arrays use exact JSON types, and
+  `any` accepts one exact JSON value. Required fields and local parse errors are
+  shown in the open form; the completed object then passes through
+  `CommandRegistry::validate_invocation`/`validate_invocation` before the
+  handler can run. A failed validation or command keeps the popup open.
+- Sensitive arguments are never projected in clear text: paint and inspection
+  use a fixed redaction marker, accessibility contains the same marker, the
+  focused popup panel dynamically requests input-text journal redaction, and
+  the existing command registry redacts the final `command.invoked` argument.
+  Focused tests prove the handler still receives the original value while no
+  inspection or journal record does.
+- `OperationsPaletteBinding` connects a catalog to the ordinary palette's
+  filter property. Bound palettes declare their keyed model pre-filtered, so a
+  query such as `operation:command`, `#metrics`, `user:critical`, or
+  `type:Label` is evaluated only by the shared file-08 predicate core rather
+  than being incorrectly filtered a second time as a label substring. Binding
+  refresh is automatic on filter mutation and immediately before every open,
+  so recent commands plus provider/widget state cannot remain stale between
+  palette uses; it also exposes the last structured query diagnostics.
+  Binding construction is rollback-safe in both runtimes: if initial context
+  acquisition or projection fails, the filter observer, refresh callback, and
+  pre-filtered mode are removed before the exception escapes, leaving the
+  palette reusable and no callback pointing at a failed binding.
+- Alias projection now resolves bounded chains without executing target
+  resolvers, publishes the final semantic argument schema, and merges inner-to-
+  outer fixed defaults exactly like invocation; the argument form therefore
+  validates alias commands honestly. Tests cover automatic live re-projection,
+  invalid-query empty state, fixed alias defaults, all cross-object selectors,
+  recent ordering, typed parsing/error retention, boolean interaction,
+  sensitive journal/paint/inspection redaction, and successful invocation.
+- Final local gates: warning-clean native build; 1207/1207 CTest; 1246 Python
+  tests passed with the existing 3 ConPTY and 2 Job Object native-Windows
+  skips; repository Ruff; strict mypy over 160 package files; package/test/
+  example byte compilation; generated-schema drift and diff checks. The local
+  AVUI-AGT-023 work is complete. Declared-capability metadata/search and actual
+  approval/audit routing remain spec-gated by missing files 10/13/14, so the
+  matrix remains Partial. Next product work is a fresh audit of remaining
+  locally specified runtime/CLI gaps. CI remains outside the work queue at the
+  owner's request.

@@ -11,6 +11,7 @@
 #include <avui/data/provider.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/choice_surfaces.hpp>
 
 namespace avui::widgets {
 namespace {
@@ -242,59 +243,83 @@ OperationsPaletteProjection OperationsPaletteCatalog::project(
     }
 
     std::vector<Candidate> command_candidates;
-    const auto make_command = [&](std::string id, std::string title,
-                                  std::string description,
-                                  const std::vector<commands::ArgField>& fields,
-                                  tags::Provenance provenance) {
-        std::vector<tags::TagAssignment> assignments;
-        add_tag(assignments, "operation:command", provenance);
-        add_search_words(assignments, id, provenance);
-        add_search_words(assignments, title, provenance);
-        add_search_words(assignments, description, provenance);
-        const commands::EnablementResult enabled =
-            commands_.query_enablement(id, context);
-        CatalogNode node(id, "Command", assignments);
-        if (!enabled.enabled) {
-            node.add_state("disabled");
-        }
-        nlohmann::json tags_json = nlohmann::json::array();
-        for (const auto& assignment : assignments) {
-            tags_json.push_back(assignment.tag.text());
-        }
-        nlohmann::json record = {
-            {"id", "command:" + id},
-            {"kind", "command"},
-            {"object_id", id},
-            {"name", title.empty() ? id : title},
-            {"label",
-             "Command · " + (title.empty() ? id : title) + " [" + id + "]"},
-            {"command", id},
-            {"command_args", nlohmann::json::object()},
-            {"argument_schema", argument_schema(fields)},
-            {"disabled", !enabled.enabled},
-            {"disabled_reason",
-             enabled.enabled ? std::string{} : enabled.reason},
-            {"tags", std::move(tags_json)},
-            {"provenance", tags::to_string(provenance)},
-            {"recent", false},
+    const auto make_command =
+        [&](std::string id, std::string title, std::string description,
+            const std::vector<commands::ArgField>& fields,
+            nlohmann::json initial_args, tags::Provenance provenance) {
+            std::vector<tags::TagAssignment> assignments;
+            add_tag(assignments, "operation:command", provenance);
+            add_search_words(assignments, id, provenance);
+            add_search_words(assignments, title, provenance);
+            add_search_words(assignments, description, provenance);
+            const commands::EnablementResult enabled =
+                commands_.query_enablement(id, context);
+            CatalogNode node(id, "Command", assignments);
+            if (!enabled.enabled) {
+                node.add_state("disabled");
+            }
+            nlohmann::json tags_json = nlohmann::json::array();
+            for (const auto& assignment : assignments) {
+                tags_json.push_back(assignment.tag.text());
+            }
+            nlohmann::json record = {
+                {"id", "command:" + id},
+                {"kind", "command"},
+                {"object_id", id},
+                {"name", title.empty() ? id : title},
+                {"label",
+                 "Command · " + (title.empty() ? id : title) + " [" + id + "]"},
+                {"command", id},
+                {"command_args", std::move(initial_args)},
+                {"argument_schema", argument_schema(fields)},
+                {"disabled", !enabled.enabled},
+                {"disabled_reason",
+                 enabled.enabled ? std::string{} : enabled.reason},
+                {"tags", std::move(tags_json)},
+                {"provenance", tags::to_string(provenance)},
+                {"recent", false},
+            };
+            command_candidates.push_back(
+                Candidate{std::move(id), std::move(node), std::move(record)});
         };
-        command_candidates.push_back(
-            Candidate{std::move(id), std::move(node), std::move(record)});
-    };
 
     for (const commands::CommandRegistry::Metadata& metadata :
          commands_.metadata()) {
         make_command(metadata.id, metadata.title, {}, metadata.arg_schema,
-                     tags::Provenance::Code);
+                     nlohmann::json::object(), tags::Provenance::Code);
     }
-    for (const commands::CommandRegistry::AliasMetadata& alias :
-         commands_.alias_metadata()) {
+    const std::vector<commands::CommandRegistry::AliasMetadata> aliases =
+        commands_.alias_metadata();
+    for (const commands::CommandRegistry::AliasMetadata& alias : aliases) {
+        std::vector<const commands::CommandRegistry::AliasMetadata*> chain;
+        std::set<std::string> visited;
+        std::string target_id = alias.id;
+        bool cycle = false;
+        while (true) {
+            if (!visited.insert(target_id).second) {
+                cycle = true;
+                break;
+            }
+            const auto found = std::find_if(
+                aliases.begin(), aliases.end(), [&](const auto& candidate) {
+                    return candidate.id == target_id;
+                });
+            if (found == aliases.end()) {
+                break;
+            }
+            chain.push_back(&*found);
+            target_id = found->target;
+        }
         const commands::CommandRegistry::Metadata* target =
-            commands_.lookup(alias.target);
+            cycle ? nullptr : commands_.lookup(target_id);
+        nlohmann::json initial_args = nlohmann::json::object();
+        for (auto item = chain.rbegin(); item != chain.rend(); ++item) {
+            initial_args.update((*item)->fixed_args);
+        }
         static const std::vector<commands::ArgField> empty_fields;
         make_command(alias.id, alias.title, alias.description,
                      target == nullptr ? empty_fields : target->arg_schema,
-                     tags::Provenance::Config);
+                     std::move(initial_args), tags::Provenance::Config);
     }
     projection.command_count = command_candidates.size();
 
@@ -421,6 +446,48 @@ OperationsPaletteProjection OperationsPaletteCatalog::populate(
     OperationsPaletteProjection projection = project(query, context);
     model.replace_all(projection.records);
     return projection;
+}
+
+OperationsPaletteBinding::OperationsPaletteBinding(
+    OperationsPaletteCatalog& catalog, CommandPalette& palette,
+    ContextProvider context)
+    : catalog_(catalog), palette_(palette), context_(std::move(context)) {
+    if (palette_.model_pre_filtered()) {
+        throw std::invalid_argument("command palette already has a projector");
+    }
+    palette_.set_model_pre_filtered(true);
+    try {
+        palette_.set_model_refresh([this] { refresh(); });
+        filter_observer_ = palette_.filter_property().add_observer(
+            [this](const std::string&, const std::string&) { refresh(); });
+        refresh();
+    } catch (...) {
+        if (filter_observer_ != 0) {
+            palette_.filter_property().remove_observer(filter_observer_);
+            filter_observer_ = 0;
+        }
+        palette_.set_model_refresh({});
+        palette_.set_model_pre_filtered(false);
+        throw;
+    }
+}
+
+OperationsPaletteBinding::~OperationsPaletteBinding() {
+    if (filter_observer_ != 0) {
+        palette_.filter_property().remove_observer(filter_observer_);
+    }
+    palette_.set_model_pre_filtered(false);
+    palette_.set_model_refresh({});
+}
+
+const OperationsPaletteProjection& OperationsPaletteBinding::refresh() {
+    commands::CommandContext context;
+    if (context_) {
+        context = context_();
+    }
+    last_projection_ =
+        catalog_.populate(palette_.model(), palette_.filter(), context);
+    return last_projection_;
 }
 
 } // namespace avui::widgets

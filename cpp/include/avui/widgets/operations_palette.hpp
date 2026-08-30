@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,8 @@ namespace data {
 class ProviderManager;
 }
 namespace widgets {
+
+class CommandPalette;
 
 inline constexpr std::size_t kDefaultOperationsRecentCapacity = 20;
 inline constexpr std::size_t kMaxOperationsRecentCapacity = 256;
@@ -96,6 +99,33 @@ class OperationsPaletteCatalog {
     OperationsPaletteOptions options_;
     std::uint64_t observer_id_ = 0;
     std::vector<std::string> recent_commands_; // newest first, bounded
+};
+
+class OperationsPaletteBinding {
+  public:
+    using ContextProvider = std::function<commands::CommandContext()>;
+
+    // Catalog and palette are non-owning and must outlive this binding.
+    OperationsPaletteBinding(OperationsPaletteCatalog& catalog,
+                             CommandPalette& palette,
+                             ContextProvider context = {});
+    ~OperationsPaletteBinding();
+
+    OperationsPaletteBinding(const OperationsPaletteBinding&) = delete;
+    OperationsPaletteBinding&
+    operator=(const OperationsPaletteBinding&) = delete;
+
+    const OperationsPaletteProjection& refresh();
+    const OperationsPaletteProjection& last_projection() const noexcept {
+        return last_projection_;
+    }
+
+  private:
+    OperationsPaletteCatalog& catalog_;
+    CommandPalette& palette_;
+    ContextProvider context_;
+    std::uint64_t filter_observer_ = 0;
+    OperationsPaletteProjection last_projection_;
 };
 
 } // namespace widgets

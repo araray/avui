@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import Enum
 import json
+import math
 from typing import Any, cast
 import weakref
 
 from avui.commands import (
+    ArgField,
+    ArgKind,
     CommandContext,
     CommandRegistry,
     CommandResult,
@@ -54,6 +57,9 @@ MAX_POPUP_ROWS = 12
 MENU_TYPEAHEAD_RESET_MS = 1000
 MAX_CHOICE_LABEL_BYTES = 64 * 1024
 MAX_DISABLED_REASON_BYTES = 1024
+MAX_PALETTE_ARGUMENT_FIELDS = 64
+MAX_PALETTE_ARGUMENT_VALUE_BYTES = 16 * 1024
+MAX_PALETTE_ARGUMENT_TOTAL_BYTES = 64 * 1024
 
 
 class ChoiceSurfaceKind(str, Enum):
@@ -170,16 +176,73 @@ def _command_failure(result: CommandResult) -> str:
     }.get(result.status, "")
 
 
+def _argument_text(value: Any, kind: ArgKind) -> str:
+    if kind is ArgKind.STRING and isinstance(value, str):
+        return value
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    )
+
+
+def _parse_argument_value(
+    field: ArgField, text: str
+) -> tuple[bool, Any, str]:
+    if field.kind is ArgKind.STRING:
+        return True, text, ""
+
+    def reject_constant(_value: str) -> None:
+        raise ValueError("non-finite JSON number")
+
+    try:
+        value = json.loads(text, parse_constant=reject_constant)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return (
+            False,
+            None,
+            f"argument {field.name!r} must be valid {field.kind.value}",
+        )
+    valid = (
+        field.kind is ArgKind.ANY
+        or (field.kind is ArgKind.INTEGER and type(value) is int)
+        or (
+            field.kind is ArgKind.NUMBER
+            and type(value) in {int, float}
+            and math.isfinite(float(value))
+        )
+        or (field.kind is ArgKind.BOOLEAN and type(value) is bool)
+        or (field.kind is ArgKind.OBJECT and isinstance(value, dict))
+        or (field.kind is ArgKind.ARRAY and isinstance(value, list))
+    )
+    if not valid:
+        return (
+            False,
+            None,
+            f"argument {field.name!r} expected {field.kind.value}",
+        )
+    return True, value, ""
+
+
 @dataclass(slots=True)
 class _ChoiceItem:
     key: StableKey
     label: str
     command: str = ""
     command_args: dict[str, Any] = field(default_factory=dict)
+    argument_schema: tuple[ArgField, ...] = ()
     separator: bool = False
     explicit_disabled: bool = False
     disabled_reason: str = ""
     children: list[_ChoiceItem] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class _ArgumentInput:
+    field: ArgField
+    text: str = ""
+    present: bool = False
 
 
 class _ChoicePopupPanel(Widget):
@@ -204,6 +267,11 @@ class _ChoicePopupPanel(Widget):
         if owner is not None:
             owner._paint_popup(painter, self.content_rect)
 
+    @property
+    def redacts_text_input(self) -> bool:
+        owner = self._owner()
+        return owner is not None and owner._active_argument_sensitive()
+
     def on_mount(self) -> None:
         owner = self._owner()
         self._router = None if self.tree is None else self.tree.router
@@ -218,7 +286,34 @@ class _ChoicePopupPanel(Widget):
             key = _payload_string(context, "key")
             repeat = _payload_bool(context, "repeat")
             handled = True
-            if key == "Up":
+            if surface._argument_item is not None:
+                if key in {"Up", "Shift+Tab"}:
+                    surface._move_argument_field(-1)
+                elif key in {"Down", "Tab"}:
+                    surface._move_argument_field(1)
+                elif key == "Home":
+                    surface._argument_index = 0
+                    surface._argument_error = ""
+                    surface.mark_invalidated(InvalidationClass.PAINT)
+                elif key == "End":
+                    surface._argument_index = max(
+                        0, len(surface._argument_inputs) - 1
+                    )
+                    surface._argument_error = ""
+                    surface.mark_invalidated(InvalidationClass.PAINT)
+                elif key == "Space":
+                    handled = surface._toggle_argument_boolean()
+                elif key == "Enter":
+                    if not repeat:
+                        surface._invoker_trace_id = context.event.trace_id
+                        surface._submit_argument_entry()
+                elif key == "Escape":
+                    surface._clear_argument_entry()
+                elif key == "Backspace":
+                    surface._erase_argument_cluster()
+                else:
+                    handled = False
+            elif key == "Up":
                 surface.move_cursor(-1)
             elif key == "Down":
                 surface.move_cursor(1)
@@ -253,7 +348,9 @@ class _ChoicePopupPanel(Widget):
                 return
             value = _payload_string(context, "text")
             changed = (
-                surface._menu_typeahead(value)
+                surface._append_argument_text(value)
+                if surface._argument_item is not None
+                else surface._menu_typeahead(value)
                 if surface.kind is ChoiceSurfaceKind.MENU
                 else surface._append_filter(value)
             )
@@ -356,6 +453,8 @@ class ChoiceSurface(DataWidget):
         )
         self._items: list[_ChoiceItem] = []
         self._root_projection: list[int] = []
+        self._model_pre_filtered = False
+        self._model_refresh: Callable[[], None] | None = None
         self._separator_keys: list[StableKey] = []
         self._submenu_defs: list[dict[str, Any]] = []
         self._structure_error = ""
@@ -368,6 +467,10 @@ class ChoiceSurface(DataWidget):
         self._invoker_view_id = ""
         self._invoker_scope_id = ""
         self._invoker_trace_id = ""
+        self._argument_item: _ChoiceItem | None = None
+        self._argument_inputs: list[_ArgumentInput] = []
+        self._argument_index = 0
+        self._argument_error = ""
         self._typeahead = ""
         self._typeahead_timer: int | None = None
         self._scheduler: Scheduler | None = None
@@ -513,6 +616,50 @@ class ChoiceSurface(DataWidget):
         command_args = record.get("command_args", {})
         if not isinstance(command_args, Mapping):
             raise ValueError(f"{where} command_args must be an object")
+        schema_value = record.get("argument_schema", ())
+        if (
+            isinstance(schema_value, (str, bytes, bytearray))
+            or not isinstance(schema_value, Sequence)
+            or len(schema_value) > MAX_PALETTE_ARGUMENT_FIELDS
+        ):
+            raise ValueError(
+                f"{where} argument_schema must contain at most 64 fields"
+            )
+        argument_schema: list[ArgField] = []
+        names: set[str] = set()
+        for index, schema_field in enumerate(schema_value):
+            if not isinstance(schema_field, Mapping):
+                raise ValueError(
+                    f"{where} argument_schema field {index} is malformed"
+                )
+            name = schema_field.get("name")
+            kind_value = schema_field.get("kind")
+            required = schema_field.get("required", False)
+            sensitive = schema_field.get("sensitive", False)
+            if (
+                not isinstance(name, str)
+                or not name
+                or not isinstance(kind_value, str)
+                or type(required) is not bool
+                or type(sensitive) is not bool
+            ):
+                raise ValueError(
+                    f"{where} argument_schema field {index} is malformed"
+                )
+            try:
+                kind = ArgKind(kind_value)
+            except ValueError as error:
+                raise ValueError(
+                    f"{where} argument_schema field {name!r} has unknown kind"
+                ) from error
+            if name in names:
+                raise ValueError(
+                    f"{where} argument_schema has duplicate field {name!r}"
+                )
+            names.add(name)
+            argument_schema.append(ArgField(name, kind, required, sensitive))
+        if argument_schema and not command:
+            raise ValueError(f"{where} argument_schema requires a command")
         disabled = record.get("disabled", False)
         if type(disabled) is not bool:
             raise ValueError(f"{where} disabled must be a boolean")
@@ -520,14 +667,19 @@ class ChoiceSurface(DataWidget):
         if not isinstance(disabled_reason, str):
             raise ValueError(f"{where} disabled_reason must be a string")
         return _ChoiceItem(
-            stable_key,
-            _safe_line(label_value, MAX_CHOICE_LABEL_BYTES),
-            command,
-            deepcopy(dict(command_args)),
-            self._kind is ChoiceSurfaceKind.MENU
-            and _key_token(stable_key) in separator_tokens,
-            disabled,
-            _safe_line(disabled_reason, MAX_DISABLED_REASON_BYTES),
+            key=stable_key,
+            label=_safe_line(label_value, MAX_CHOICE_LABEL_BYTES),
+            command=command,
+            command_args=deepcopy(dict(command_args)),
+            argument_schema=tuple(argument_schema),
+            separator=(
+                self._kind is ChoiceSurfaceKind.MENU
+                and _key_token(stable_key) in separator_tokens
+            ),
+            explicit_disabled=disabled,
+            disabled_reason=_safe_line(
+                disabled_reason, MAX_DISABLED_REASON_BYTES
+            ),
         )
 
     def _build_items(self) -> list[_ChoiceItem]:
@@ -630,6 +782,8 @@ class ChoiceSurface(DataWidget):
         return output
 
     def _rebuild_items(self, diagnose_failure: bool = True) -> None:
+        if self._argument_item is not None:
+            self._clear_argument_entry()
         previous = self._cursor_key
         try:
             next_items = self._build_items()
@@ -682,6 +836,10 @@ class ChoiceSurface(DataWidget):
             index
             for index, item in enumerate(self._items)
             if self._kind is ChoiceSurfaceKind.MENU
+            or (
+                self._kind is ChoiceSurfaceKind.COMMAND_PALETTE
+                and self._model_pre_filtered
+            )
             or not query
             or query in _ascii_fold(item.label)
         ]
@@ -910,7 +1068,7 @@ class ChoiceSurface(DataWidget):
         self.mark_invalidated(InvalidationClass.ARRANGE)
         return True
 
-    def _choose(self, item: _ChoiceItem) -> bool:
+    def _invoke_item(self, item: _ChoiceItem, arguments: dict[str, Any]) -> bool:
         selectable, reason = self._selectable(item)
         if not selectable:
             self._diagnose(
@@ -922,8 +1080,21 @@ class ChoiceSurface(DataWidget):
         if item.command:
             if self._commands is None:
                 return False
+            valid, validation_error = self._commands.validate_invocation(
+                item.command, arguments
+            )
+            if not valid:
+                self._argument_error = _safe_line(
+                    validation_error, MAX_DISABLED_REASON_BYTES
+                )
+                self._diagnose(
+                    f"{self._kind.value} {self.identifier!r} kept its popup "
+                    f"open: {self._argument_error}"
+                )
+                self.mark_invalidated(InvalidationClass.PAINT)
+                return False
             result = self._commands.invoke(
-                item.command, item.command_args, self._command_context()
+                item.command, arguments, self._command_context()
             )
             if not _accepted(result):
                 self._diagnose(
@@ -947,6 +1118,163 @@ class ChoiceSurface(DataWidget):
         self.mark_invalidated(InvalidationClass.PAINT)
         return True
 
+    def _choose(self, item: _ChoiceItem) -> bool:
+        if (
+            self._kind is ChoiceSurfaceKind.COMMAND_PALETTE
+            and item.argument_schema
+        ):
+            return self._begin_argument_entry(item)
+        return self._invoke_item(item, deepcopy(item.command_args))
+
+    def _begin_argument_entry(self, item: _ChoiceItem) -> bool:
+        if (
+            self._kind is not ChoiceSurfaceKind.COMMAND_PALETTE
+            or not item.argument_schema
+        ):
+            return False
+        inputs: list[_ArgumentInput] = []
+        total = 0
+        for schema_field in item.argument_schema:
+            value = item.command_args.get(schema_field.name)
+            present = schema_field.name in item.command_args
+            text = _argument_text(value, schema_field.kind) if present else ""
+            total += len(text.encode("utf-8"))
+            if (
+                len(text.encode("utf-8")) > MAX_PALETTE_ARGUMENT_VALUE_BYTES
+                or total > MAX_PALETTE_ARGUMENT_TOTAL_BYTES
+            ):
+                self._diagnose(
+                    f"{self._kind.value} {self.identifier!r} rejected "
+                    "oversized prefilled arguments"
+                )
+                return False
+            inputs.append(_ArgumentInput(schema_field, text, present))
+        self._argument_item = deepcopy(item)
+        self._argument_inputs = inputs
+        self._argument_index = 0
+        self._argument_error = ""
+        self.mark_invalidated(InvalidationClass.MEASURE)
+        return True
+
+    def _clear_argument_entry(self) -> None:
+        self._argument_item = None
+        self._argument_inputs.clear()
+        self._argument_index = 0
+        self._argument_error = ""
+        self.mark_invalidated(InvalidationClass.MEASURE)
+
+    def _append_argument_text(self, value: str) -> bool:
+        if (
+            self._argument_item is None
+            or self._argument_index >= len(self._argument_inputs)
+            or not value
+        ):
+            return False
+        selected = self._argument_inputs[self._argument_index]
+        if selected.field.kind is ArgKind.BOOLEAN and value == " ":
+            return True
+        value = _safe_line(value, MAX_PALETTE_ARGUMENT_VALUE_BYTES)
+        field_bytes = len(selected.text.encode("utf-8")) + len(
+            value.encode("utf-8")
+        )
+        total = sum(
+            len(item.text.encode("utf-8")) for item in self._argument_inputs
+        ) + len(value.encode("utf-8"))
+        if (
+            field_bytes > MAX_PALETTE_ARGUMENT_VALUE_BYTES
+            or total > MAX_PALETTE_ARGUMENT_TOTAL_BYTES
+        ):
+            self._argument_error = "argument input exceeds its bounded size"
+            self.mark_invalidated(InvalidationClass.PAINT)
+            return True
+        selected.text += value
+        selected.present = True
+        self._argument_error = ""
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return True
+
+    def _erase_argument_cluster(self) -> bool:
+        if (
+            self._argument_item is None
+            or self._argument_index >= len(self._argument_inputs)
+        ):
+            return False
+        selected = self._argument_inputs[self._argument_index]
+        clusters = graphemes(selected.text)
+        if clusters:
+            selected.text = "".join(clusters[:-1])
+            selected.present = True
+        else:
+            selected.present = False
+        self._argument_error = ""
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return True
+
+    def _move_argument_field(self, delta: int) -> bool:
+        if self._argument_item is None or not self._argument_inputs or not delta:
+            return False
+        step = -1 if delta < 0 else 1
+        self._argument_index = (
+            self._argument_index + step
+        ) % len(self._argument_inputs)
+        self._argument_error = ""
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return True
+
+    def _toggle_argument_boolean(self) -> bool:
+        if (
+            self._argument_item is None
+            or self._argument_index >= len(self._argument_inputs)
+        ):
+            return False
+        selected = self._argument_inputs[self._argument_index]
+        if selected.field.kind is not ArgKind.BOOLEAN:
+            return False
+        selected.text = (
+            "false"
+            if selected.present and _ascii_fold(selected.text) == "true"
+            else "true"
+        )
+        selected.present = True
+        self._argument_error = ""
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return True
+
+    def _active_argument_sensitive(self) -> bool:
+        return (
+            self._argument_item is not None
+            and self._argument_index < len(self._argument_inputs)
+            and self._argument_inputs[self._argument_index].field.sensitive
+        )
+
+    def _build_argument_values(self) -> tuple[dict[str, Any] | None, str]:
+        if self._argument_item is None:
+            return None, "no command argument form is open"
+        output = deepcopy(self._argument_item.command_args)
+        for selected in self._argument_inputs:
+            if not selected.present:
+                if selected.field.required and selected.field.name not in output:
+                    return None, f"argument {selected.field.name!r} is required"
+                continue
+            valid, value, error = _parse_argument_value(
+                selected.field, selected.text
+            )
+            if not valid:
+                return None, error
+            output[selected.field.name] = value
+        return output, ""
+
+    def _submit_argument_entry(self) -> bool:
+        if self._argument_item is None:
+            return False
+        values, error = self._build_argument_values()
+        if values is None:
+            self._argument_error = _safe_line(error, MAX_DISABLED_REASON_BYTES)
+            self.mark_invalidated(InvalidationClass.PAINT)
+            return False
+        item = deepcopy(self._argument_item)
+        return self._invoke_item(item, values)
+
     def choose_cursor(self) -> bool:
         item = self._current_item()
         if item is None:
@@ -964,6 +1292,18 @@ class ChoiceSurface(DataWidget):
                 "mounted overlay/focus services"
             )
             return False
+        if (
+            self._kind is ChoiceSurfaceKind.COMMAND_PALETTE
+            and self._model_refresh is not None
+        ):
+            try:
+                self._model_refresh()
+            except Exception as error:
+                self._diagnose(
+                    f"{self._kind.value} {self.identifier!r} could not "
+                    f"refresh its model: {error}"
+                )
+                return False
         active = self._focus.active_scope
         if active is not None:
             self._invoker_scope_id = active.id
@@ -1068,6 +1408,7 @@ class ChoiceSurface(DataWidget):
                 self._focus.pop_scope("choice-popup-dismissed")
         self._remove_popup_visual()
         self._popup_open = False
+        self._clear_argument_entry()
         self._open_path.clear()
         self._scroll_rows = [0]
         self.set_interaction("open", "closed")
@@ -1079,6 +1420,7 @@ class ChoiceSurface(DataWidget):
             return
         self._remove_popup_visual()
         self._popup_open = False
+        self._clear_argument_entry()
         self._open_path.clear()
         self._scroll_rows = [0]
         self.set_interaction("open", "closed")
@@ -1162,9 +1504,16 @@ class ChoiceSurface(DataWidget):
         return 0 if self._kind is ChoiceSurfaceKind.MENU else 1
 
     def _popup_row_count(self, depth: int) -> int:
+        if self._argument_item is not None:
+            return min(
+                MAX_POPUP_ROWS,
+                max(1, len(self._argument_inputs) + 1),
+            )
         return min(MAX_POPUP_ROWS, max(1, len(self._indices_at_depth(depth))))
 
     def _popup_column_widths(self, available: int) -> list[int]:
+        if self._argument_item is not None:
+            return [max(1, min(60, available))]
         columns = len(self._open_path) + 1
         desired = [12] * columns
         for depth in range(columns):
@@ -1226,10 +1575,85 @@ class ChoiceSurface(DataWidget):
         panel._measure_layout(context, viewport.size)
         panel._arrange_layout(context, self._popup_rect(viewport))
 
+    def _argument_scroll_row(self, visible_rows: int) -> int:
+        if (
+            visible_rows <= 0
+            or len(self._argument_inputs) <= visible_rows
+            or self._argument_index < visible_rows
+        ):
+            return 0
+        return min(
+            self._argument_index - visible_rows + 1,
+            len(self._argument_inputs) - visible_rows,
+        )
+
+    def _paint_argument_form(self, painter: Painter, panel: Rect) -> None:
+        if self._argument_item is None or panel.empty:
+            return
+        painter.write_text(
+            panel.origin,
+            ellipsize(
+                f"Arguments · {self._argument_item.command}",
+                panel.size.width,
+                EllipsisPlacement.END,
+            ),
+            self.resolved_part_style("match"),
+        )
+        if panel.size.height <= 1:
+            return
+        body_rows = panel.size.height - 1
+        visible_fields = max(0, body_rows - 1)
+        first = self._argument_scroll_row(visible_fields)
+        for row in range(visible_fields):
+            index = first + row
+            if index >= len(self._argument_inputs):
+                break
+            selected = self._argument_inputs[index]
+            shown = (
+                "<unset>"
+                if not selected.present
+                else "[REDACTED]"
+                if selected.field.sensitive
+                else selected.text
+            )
+            required = "*" if selected.field.required else ""
+            line = (
+                ("> " if index == self._argument_index else "  ")
+                + selected.field.name
+                + required
+                + f" [{selected.field.kind.value}]: {shown}"
+            )
+            style = self.resolved_part_style("item")
+            if index == self._argument_index:
+                style = replace(
+                    style,
+                    attrs=style.attrs | Attr.REVERSE | Attr.UNDERLINE,
+                )
+            painter.write_text(
+                Point(panel.origin.x, panel.origin.y + 1 + row),
+                ellipsize(line, panel.size.width, EllipsisPlacement.END),
+                style,
+            )
+        footer = (
+            f"Error: {self._argument_error}"
+            if self._argument_error
+            else "Enter: run  Tab: next  Esc: back"
+        )
+        painter.write_text(
+            Point(panel.origin.x, panel.bottom - 1),
+            ellipsize(footer, panel.size.width, EllipsisPlacement.END),
+            self.resolved_part_style(
+                "disabled" if self._argument_error else "match"
+            ),
+        )
+
     def _paint_popup(self, painter: Painter, panel: Rect) -> None:
         if panel.empty:
             return
         painter.fill(panel, self.resolved_style())
+        if self._argument_item is not None:
+            self._paint_argument_form(painter, panel)
+            return
         widths = self._popup_column_widths(panel.size.width)
         x = panel.origin.x
         if self._popup_header_rows() != 0:
@@ -1321,6 +1745,19 @@ class ChoiceSurface(DataWidget):
         if panel_widget is None or not panel_widget.content_rect.contains_point(point):
             return False
         panel = panel_widget.content_rect
+        if self._argument_item is not None:
+            if point.y <= panel.origin.y or not self._argument_inputs:
+                return True
+            body_rows = max(0, panel.size.height - self._popup_header_rows())
+            visible_fields = max(0, body_rows - 1)
+            row = point.y - panel.origin.y - 1
+            if row < visible_fields:
+                field = self._argument_scroll_row(visible_fields) + row
+                if field < len(self._argument_inputs):
+                    self._argument_index = field
+                    self._argument_error = ""
+                    self.mark_invalidated(InvalidationClass.PAINT)
+            return True
         if point.y < panel.origin.y + self._popup_header_rows():
             return True
         widths = self._popup_column_widths(panel.size.width)
@@ -1492,6 +1929,7 @@ class ChoiceSurface(DataWidget):
     def on_unmount(self) -> None:
         self._popup_open = False
         self._opening_pending = False
+        self._clear_argument_entry()
         self.set_interaction("open", "closed")
         self._detach_runtime_services()
 
@@ -1545,10 +1983,41 @@ class ChoiceSurface(DataWidget):
             "open": self._popup_open,
             "filter": self.filter,
             "visible_items": len(self._root_projection),
+            "model_pre_filtered": self._model_pre_filtered,
             "cursor_key": deepcopy(self._cursor_key),
             "selected_key": deepcopy(self._selected_key),
             "submenu_depth": len(self._open_path),
             "structure_error": self._structure_error or None,
+        }
+        argument_fields = [
+            {
+                "name": item.field.name,
+                "kind": item.field.kind.value,
+                "required": item.field.required,
+                "sensitive": item.field.sensitive,
+                "present": item.present,
+                "value": (
+                    None
+                    if not item.present
+                    else "[REDACTED]"
+                    if item.field.sensitive
+                    else item.text
+                ),
+                "active": index == self._argument_index,
+            }
+            for index, item in enumerate(self._argument_inputs)
+        ]
+        choice_inspection = cast(dict[str, Any], output["choice"])
+        choice_inspection["argument_entry"] = {
+            "active": self._argument_item is not None,
+            "command": (
+                None if self._argument_item is None else self._argument_item.command
+            ),
+            "field_index": (
+                None if self._argument_item is None else self._argument_index
+            ),
+            "error": self._argument_error or None,
+            "fields": deepcopy(argument_fields),
         }
         output["accessibility"] = {
             "role": _STYLE_ROLES[self._kind],
@@ -1562,6 +2031,15 @@ class ChoiceSurface(DataWidget):
             "outside_press": "dismiss",
             "set_size": len(self._root_projection),
             "items": accessible_items,
+            "argument_form": (
+                None
+                if self._argument_item is None
+                else {
+                    "role": "form",
+                    "fields": argument_fields,
+                    "error": self._argument_error or None,
+                }
+            ),
         }
         return output
 
@@ -1638,6 +2116,82 @@ class CommandPalette(ChoiceSurface):
     ) -> None:
         super().__init__(config, model, ChoiceSurfaceKind.COMMAND_PALETTE)
 
+    @property
+    def argument_entry_open(self) -> bool:
+        return self._argument_item is not None
+
+    @property
+    def argument_field_index(self) -> int:
+        return self._argument_index
+
+    @property
+    def argument_error(self) -> str:
+        return self._argument_error
+
+    @property
+    def model_pre_filtered(self) -> bool:
+        return self._model_pre_filtered
+
+    def set_model_pre_filtered(self, value: bool) -> bool:
+        if type(value) is not bool:
+            raise TypeError("palette pre-filtered mode must be a boolean")
+        if self._model_pre_filtered == value:
+            return False
+        self._model_pre_filtered = value
+        self._rebuild_projection()
+        self._reconcile_cursor(self._cursor_key)
+        self._keep_cursor_visible()
+        self.mark_invalidated(InvalidationClass.MEASURE)
+        return True
+
+    def set_model_refresh(self, refresh: Callable[[], None] | None) -> None:
+        if refresh is not None and not callable(refresh):
+            raise TypeError("palette model refresh must be callable or None")
+        self._model_refresh = refresh
+
+    def set_argument_value(self, name: str, value: str) -> bool:
+        if not isinstance(name, str) or not isinstance(value, str):
+            raise TypeError("palette argument name and value must be strings")
+        if self._argument_item is None:
+            return False
+        selected = next(
+            (
+                (index, item)
+                for index, item in enumerate(self._argument_inputs)
+                if item.field.name == name
+            ),
+            None,
+        )
+        if selected is None:
+            return False
+        index, item = selected
+        encoded = len(value.encode("utf-8"))
+        total = encoded + sum(
+            len(current.text.encode("utf-8"))
+            for current in self._argument_inputs
+            if current is not item
+        )
+        if (
+            encoded > MAX_PALETTE_ARGUMENT_VALUE_BYTES
+            or total > MAX_PALETTE_ARGUMENT_TOTAL_BYTES
+        ):
+            return False
+        item.text = _safe_line(value, MAX_PALETTE_ARGUMENT_VALUE_BYTES)
+        item.present = True
+        self._argument_index = index
+        self._argument_error = ""
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return True
+
+    def submit_arguments(self) -> bool:
+        return self._submit_argument_entry()
+
+    def cancel_argument_entry(self) -> bool:
+        if self._argument_item is None:
+            return False
+        self._clear_argument_entry()
+        return True
+
 
 __all__ = [
     "ChoiceSurface",
@@ -1646,6 +2200,9 @@ __all__ = [
     "MAX_CHOICE_FILTER_BYTES",
     "MAX_CHOICE_LABEL_BYTES",
     "MAX_DISABLED_REASON_BYTES",
+    "MAX_PALETTE_ARGUMENT_FIELDS",
+    "MAX_PALETTE_ARGUMENT_TOTAL_BYTES",
+    "MAX_PALETTE_ARGUMENT_VALUE_BYTES",
     "MAX_MENU_DEPTH",
     "MAX_MENU_TYPEAHEAD_BYTES",
     "MAX_POPUP_ROWS",
