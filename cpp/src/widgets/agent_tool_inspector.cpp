@@ -799,7 +799,7 @@ void AgentToolInspector::on_mount() {
                       })) {
         rebuild_projection();
       }
-    });
+    }, widget_scope());
   }
   rebuild_projection();
 }

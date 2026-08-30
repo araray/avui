@@ -833,7 +833,7 @@ bool ListView::type_ahead(std::string inserted) {
                 if (!guard.expired()) {
                     reset_typeahead();
                 }
-            });
+            }, widget_scope());
     }
     const std::string query = ascii_fold(typeahead_);
     for (std::size_t step = 1; step <= indices_.size(); ++step) {

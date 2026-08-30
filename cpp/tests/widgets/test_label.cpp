@@ -151,5 +151,40 @@ TEST(Label, ReducedMotionUsesStaticEllipsisAndNeverArmsTimer) {
     EXPECT_EQ(scheduler.pending_count(), 0u);
 }
 
+TEST(Label, WidgetScopeCancellationSuppressesAndTeardownRemovesMarqueeTimer) {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    Scope view_scope(ScopeKind::View, "view:main");
+    WidgetTree::Config tree_config;
+    tree_config.queue = &queue;
+    tree_config.scheduler = &scheduler;
+    tree_config.parent_scope = &view_scope;
+    WidgetTree tree(tree_config);
+
+    auto owner = std::make_unique<Label>(config("scoped-ticker"));
+    owner->set_text("abcdef");
+    owner->set_marquee(true);
+    Label& label = static_cast<Label&>(tree.mount_root(std::move(owner)));
+    layout::LayoutContext ctx;
+    label.measure(ctx, Size{3, 1});
+    label.arrange(ctx, Rect{0, 0, 3, 1});
+    queue.drain();
+    ASSERT_TRUE(label.marquee_armed());
+    ASSERT_EQ(scheduler.pending_count(), 1u);
+    Scope* widget_scope = label.widget_scope();
+    ASSERT_NE(widget_scope, nullptr);
+
+    widget_scope->cancel();
+    clock.advance_ms(label.marquee_interval_ms());
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    queue.drain();
+    EXPECT_EQ(label.marquee_offset(), 0u);
+    EXPECT_EQ(scheduler.pending_count(), 1u);
+
+    widget_scope->teardown();
+    EXPECT_EQ(scheduler.pending_count(), 0u);
+}
+
 } // namespace
 } // namespace avui::widgets::test

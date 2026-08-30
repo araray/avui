@@ -273,7 +273,7 @@ void Label::update_marquee_timer() {
                 return; // widget destroyed before the tick drained
             }
             marquee_tick();
-        });
+        }, widget_scope());
     } else if (!want && marquee_timer_ != 0) {
         cancel_marquee_timer();
     }

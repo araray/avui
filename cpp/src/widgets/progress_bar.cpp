@@ -349,7 +349,7 @@ void ProgressBar::update_animation_timer() {
             if (!guard.expired()) {
                 animation_tick();
             }
-        });
+        }, widget_scope());
     } else if (!want && animation_timer_ != 0) {
         cancel_animation_timer();
     }

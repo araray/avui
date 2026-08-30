@@ -421,7 +421,7 @@ WidgetWorkerSubmission WidgetWorkerFacility::submit(
                 std::lock_guard<std::mutex> lock(state->mutex);
                 ++state->counters.callback_failures;
             }
-        });
+        }, scope);
     {
         std::lock_guard<std::mutex> lock(state_->mutex);
         if (state_->active && state_->outstanding.count(task_id) != 0) {

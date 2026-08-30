@@ -1181,7 +1181,7 @@ bool Table::submit_sort(std::uint64_t generation, bool announce_sort_change) {
             if (!guard.expired()) {
                 owner->on_sort_timeout(generation);
             }
-        });
+        }, widget_scope());
     return true;
 }
 
@@ -2009,7 +2009,7 @@ void Table::schedule_overflow_autowidth() {
             widths_dirty_ = true;
             resolve_widths(true);
             mark_invalidated(InvalidationClass::Measure);
-        });
+        }, widget_scope());
 }
 
 void Table::note_visible_overflow() {

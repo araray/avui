@@ -754,7 +754,7 @@ bool AgentComposer::request_completion() {
             finish_completion(request_id,
                               AgentCompletionResult::failure("request timed out"));
         }
-    });
+    }, widget_scope());
     Queue* queue = &tree()->queue();
     const std::string coalesce_key =
         "agent-composer-completion:" + std::string(id());
@@ -956,7 +956,7 @@ bool AgentComposer::submit() {
                 submission_cancel_ = {};
             }
             finish_submission(request_id, false, "submission timed out");
-        });
+        }, widget_scope());
     try {
         submission_cancel_ = submission_handler_(
             draft, [this, guard, queue, request_id,

@@ -177,7 +177,9 @@ TEST(WidgetWorker, FailuresAreTypedAndCancelledScopesSuppressDelivery) {
                             &widget_scope)
                     .accepted);
     ASSERT_TRUE(wait_for_blocker());
-    widget_scope.cancel();
+    ASSERT_EQ(scheduler.pending_count(), 1u);
+    widget_scope.teardown();
+    EXPECT_EQ(scheduler.pending_count(), 0u);
     release_blocker();
     executor->shutdown();
     queue.drain();

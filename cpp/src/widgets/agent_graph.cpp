@@ -1322,7 +1322,7 @@ void AgentGraph::on_mount() {
                             })) {
                 rebuild_detail();
             }
-        });
+        }, widget_scope());
     }
     reconcile_targets();
     rebuild_detail();

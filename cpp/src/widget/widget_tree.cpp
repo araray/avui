@@ -623,7 +623,7 @@ void WidgetTree::arm_hook_recovery() {
             if (!guard.expired()) {
                 recover_hook_batch();
             }
-        });
+        }, config_.parent_scope);
 }
 
 void WidgetTree::recover_hook_batch() {

@@ -403,7 +403,7 @@ void Button::arm_confirmation_watchdog(
                 mailbox->load(std::memory_order_acquire) >= 0) {
                 consume_confirmation_resolution(generation, mailbox, true);
             }
-        });
+        }, widget_scope());
 }
 
 void Button::cancel_confirmation_watchdog() {
@@ -468,7 +468,7 @@ void Button::arm_busy_warning() {
                              std::string(id()) + "'");
             warning_timer_ = 0;
             warning_scheduler_ = nullptr;
-        });
+        }, widget_scope());
 }
 
 void Button::cancel_busy_warning() {

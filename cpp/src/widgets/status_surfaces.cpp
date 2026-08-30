@@ -1040,11 +1040,14 @@ void NotificationCenter::schedule_expiry(Active& entry) {
                                    std::numeric_limits<std::int64_t>::max()))));
     const std::string notification_id = entry.record.id;
     std::weak_ptr<int> guard = alive_;
-    entry.timer = scheduler_->call_later(delay, [this, guard, notification_id] {
-        if (!guard.expired()) {
-            expire(notification_id);
-        }
-    });
+    entry.timer = scheduler_->call_later(
+        delay,
+        [this, guard, notification_id] {
+            if (!guard.expired()) {
+                expire(notification_id);
+            }
+        },
+        widget_scope());
 }
 
 void NotificationCenter::cancel_expiry(Active& entry) {

@@ -1588,7 +1588,7 @@ bool ChoiceSurface::menu_typeahead(std::string value) {
                 if (!guard.expired()) {
                     reset_typeahead();
                 }
-            });
+            }, widget_scope());
     }
     return true;
 }
