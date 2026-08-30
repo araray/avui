@@ -10845,3 +10845,33 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   terminate/kill grace timers must remain live until process reaping even when
   presentation scope teardown has begun, so they must not be mechanically tied
   to the same cancellation boundary.
+
+### M5b-57 — View activity and worker reaping use separate scopes (COMPLETE AVUI-RUN-017/027/035 HARDENING)
+
+- Every registered View now owns a real presentation child scope in both C++
+  and Python. Application registries create those scopes beneath the root;
+  standalone registries retain an internal application owner. View WIP timers
+  use the presentation scope, termination cancels it immediately, and
+  end-of-frame removal tears it down while still aggregating cleanup failures.
+- Worker supervision deliberately splits ownership at the process boundary.
+  Handshake deadlines, heartbeat ticks, and restart backoff use the affected
+  View's presentation scope. A View-scope cleanup stops the worker, cancels
+  pending restart activity, and is lifetime-safe if the supervisor closes
+  first.
+- CONTROL/terminate/kill watchdogs use separate supervisor-owned per-worker
+  reaping scopes. They therefore remain live after View teardown and even after
+  the application presentation scope is cancelled, preserving the mandatory
+  graceful-exit → terminate → kill escalation instead of stranding a child.
+  Supervisor close cancels those timers, force-closes remaining transports, and
+  tears down the reaping tree.
+- Mirrored regressions prove that a cancelled View scope suppresses an already
+  due callback, end-of-frame teardown removes pending View/restart timers,
+  worker backoff cannot respawn after View removal, and terminate/kill grace
+  timers survive presentation-scope teardown through exit delivery.
+- Verification is green: warning-clean full native build; full **1382/1382
+  CTest**; full **1408 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: leave the live-theme watcher on the application root because it is
+  genuinely application-wide, then return to the next non-spec-gated runtime
+  or provider gap identified by the progress matrix.
