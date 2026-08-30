@@ -143,7 +143,7 @@ std::vector<nlohmann::json> StreamSequencer::finish() {
 std::size_t LineStreamAdapter::feed(std::string_view bytes) {
     // Incremental UTF-8 across chunk boundaries (§7.5.3), then the §7.4.1
     // sanitization stage before any downstream parser (AVUI-DAT-023).
-    pending_ += sanitize_for_parsing(decoder_.feed(bytes));
+    pending_ += sanitizer_.feed(decoder_.feed(bytes));
     std::size_t ingested = 0;
     std::size_t start = 0;
     for (;;) {
@@ -164,7 +164,8 @@ std::size_t LineStreamAdapter::feed(std::string_view bytes) {
 }
 
 void LineStreamAdapter::finish() {
-    pending_ += sanitize_for_parsing(decoder_.finish());
+    pending_ += sanitizer_.feed(decoder_.finish());
+    pending_ += sanitizer_.finish();
     if (!pending_.empty()) {
         std::string tail = std::move(pending_);
         pending_.clear();

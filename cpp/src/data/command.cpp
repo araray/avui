@@ -1000,6 +1000,7 @@ void CommandStreamProvider::spawn() {
                 }
             }
             auto parser = RecordParser::create(declaration.parser);
+            IncrementalParserSanitizer sanitizer;
             // Stage-1 batching state (Table 7.16: 512 lines / 50 ms).
             std::uint64_t batch_lines = 0;
             std::int64_t batch_start = steady_ms();
@@ -1055,7 +1056,7 @@ void CommandStreamProvider::spawn() {
                         shared->cancel->request();
                         return;
                     }
-                    parser->feed(sanitize_for_parsing(decoded));
+                    parser->feed(sanitizer.feed(decoded));
                     std::vector<nlohmann::json> recs = parser->take_records();
                     batch_lines += recs.size();
                     for (auto& rec : recs) {
@@ -1092,8 +1093,9 @@ void CommandStreamProvider::spawn() {
                     decode_failed = true;
                 }
                 if (!decoded_tail.empty()) {
-                    parser->feed(sanitize_for_parsing(decoded_tail));
+                    parser->feed(sanitizer.feed(decoded_tail));
                 }
+                parser->feed(sanitizer.finish());
                 // Final flush of the parser tail.
                 ParseOutcome tail = parser->finish();
                 shared->malformed_pending += tail.malformed - counted_malformed;

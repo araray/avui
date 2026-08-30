@@ -856,6 +856,29 @@ TEST_F(CommandFixture, CommandStreamDecodesSplitUtf8Incrementally) {
     EXPECT_EQ(manager.lookup("split-stream")->counters().failures, 0u);
 }
 
+TEST_F(CommandFixture, CommandStreamSanitizesSplitControlStringsIncrementally) {
+    CommandSpec spec = argv_spec({"/fake-stream"});
+    spec.parser = ParserSpec{"jsonl", nlohmann::json::object(), std::nullopt};
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink& sink) {
+        sink("\x1b");
+        sink("]52;c;hidden\nclipboard\x1b");
+        sink("\\{\"safe\":true}\n");
+        return exited(0);
+    };
+    manager.add(std::make_unique<CommandStreamProvider>(
+        base_config("split-control-stream"), std::move(spec), exec, fn));
+    auto* got = watch("split-control-stream");
+    manager.start("split-control-stream");
+    pump();
+
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().value,
+              nlohmann::json::array({{{"safe", true}}}));
+    EXPECT_EQ(got->front().metadata.value("malformed", 0u), 0u);
+}
+
 TEST_F(CommandFixture, CommandStreamStrictDecodeFailureIsTyped) {
     CommandSpec spec = argv_spec({"/fake-stream"});
     spec.errors = "strict";

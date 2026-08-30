@@ -6,8 +6,8 @@
 #include <algorithm>
 #include <utility>
 
-#include <avui/text/sanitize.hpp>
 #include <avui/text/utf8.hpp>
+#include <avui/text/width.hpp>
 
 namespace avui::data {
 
@@ -66,12 +66,140 @@ bool decode_utf8(std::string_view bytes, std::string_view errors,
     return true;
 }
 
+IncrementalParserSanitizer::IncrementalParserSanitizer(
+    std::uint8_t tab_width, bool preserve_tabs)
+    : tab_width_(tab_width == 0 ? 1 : tab_width),
+      preserve_tabs_(preserve_tabs) {}
+
+std::string IncrementalParserSanitizer::feed(std::string_view input) {
+    if (finished_) {
+        throw ParserError("cannot feed a finished parser sanitizer");
+    }
+    std::string output;
+    output.reserve(input.size());
+    std::size_t offset = 0;
+    while (offset < input.size()) {
+        const text::DecodeResult decoded = text::decode_one(input, offset);
+        const char32_t code_point =
+            decoded.status == text::DecodeStatus::Ok
+                ? decoded.code_point
+                : text::kReplacementChar;
+        const std::size_t length =
+            decoded.status == text::DecodeStatus::Ok
+                ? decoded.length
+                : (decoded.status == text::DecodeStatus::Invalid
+                       ? decoded.length
+                       : std::size_t{1});
+        bool consume = true;
+        switch (state_) {
+        case State::Normal:
+            if (code_point == 0x1B) {
+                state_ = State::Escape;
+            } else if (code_point == '\t' && preserve_tabs_) {
+                output.push_back('\t');
+                ++column_;
+            } else if (code_point == '\t') {
+                const std::uint32_t spaces =
+                    tab_width_ - (column_ % tab_width_);
+                output.append(spaces, ' ');
+                column_ += spaces;
+            } else if (code_point == '\n') {
+                output.push_back('\n');
+                column_ = 0;
+            } else if (code_point < 0x20 || code_point == 0x7F ||
+                       (code_point >= 0x80 && code_point <= 0x9F) ||
+                       (code_point >= 0xD800 && code_point <= 0xDFFF)) {
+                text::encode_one(text::kReplacementChar, output);
+                ++column_;
+            } else {
+                text::encode_one(code_point, output);
+                column_ += text::code_point_width(code_point);
+            }
+            break;
+        case State::Escape:
+            if (code_point == '[') {
+                state_ = State::Csi;
+            } else if (code_point == ']') {
+                state_ = State::Osc;
+            } else if (code_point == 'P' || code_point == 'X' ||
+                       code_point == '^' || code_point == '_') {
+                state_ = State::String;
+            } else if (code_point >= 0x20 && code_point <= 0x2F) {
+                state_ = State::EscapeIntermediate;
+            } else if (code_point >= 0x30 && code_point <= 0x7E) {
+                state_ = State::Normal;
+            } else {
+                state_ = State::Normal;
+                consume = false;
+            }
+            break;
+        case State::Csi:
+            if (code_point >= 0x40 && code_point <= 0x7E) {
+                state_ = State::Normal;
+            }
+            break;
+        case State::Osc:
+            if (code_point == 0x07) {
+                state_ = State::Normal;
+            } else if (code_point == 0x1B) {
+                state_ = State::OscEscape;
+            }
+            break;
+        case State::OscEscape:
+            if (code_point == '\\') {
+                state_ = State::Normal;
+            } else if (code_point != 0x1B) {
+                state_ = State::Osc;
+            }
+            break;
+        case State::String:
+            if (code_point == 0x1B) {
+                state_ = State::StringEscape;
+            }
+            break;
+        case State::StringEscape:
+            if (code_point == '\\') {
+                state_ = State::Normal;
+            } else if (code_point != 0x1B) {
+                state_ = State::String;
+            }
+            break;
+        case State::EscapeIntermediate:
+            if (code_point >= 0x30 && code_point <= 0x7E) {
+                state_ = State::Normal;
+            }
+            break;
+        }
+        if (consume) {
+            offset += length;
+        }
+    }
+    return output;
+}
+
+std::string IncrementalParserSanitizer::finish() {
+    if (finished_) {
+        return {};
+    }
+    finished_ = true;
+    state_ = State::Normal;
+    return {};
+}
+
+void IncrementalParserSanitizer::reset() {
+    column_ = 0;
+    state_ = State::Normal;
+    finished_ = false;
+}
+
 std::string sanitize_for_parsing(std::string_view bytes) {
     // The §7.4.1 fixed order (AVUI-DAT-023): incremental UTF-8 decode,
     // ANSI/CSI strip with OSC ALWAYS stripped and never interpreted
-    // (DS:SEC-011), tab expansion at decode time — text::sanitize is
-    // exactly those stages.
-    return text::sanitize(bytes);
+    // (DS:SEC-011), then display-cell-aware tab expansion.
+    IncrementalParserSanitizer sanitizer;
+    std::string output = sanitizer.feed(bytes);
+    output += sanitizer.finish();
+    return output;
 }
 
 nlohmann::json make_error_record(std::string message, std::string raw) {

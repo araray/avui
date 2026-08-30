@@ -124,6 +124,22 @@ TEST(Parsers, SanitizeBeforeParsingStripsOscAlways) {
     EXPECT_EQ(o2.records[0].at("a"), 1);
 }
 
+TEST(Parsers, IncrementalSanitizerCarriesEscapeStateAcrossChunks) {
+    IncrementalParserSanitizer sanitizer;
+    EXPECT_EQ(sanitizer.feed("safe\x1b"), "safe");
+    EXPECT_EQ(sanitizer.feed("]52;c;hidden\nclipboard\x1b"), "");
+    EXPECT_EQ(sanitizer.feed("\\after\t"), "after       ");
+    EXPECT_EQ(sanitizer.feed("\x1b[3"), "");
+    EXPECT_EQ(sanitizer.feed("1mred\x1bPprivate\x1b"), "red");
+    EXPECT_EQ(sanitizer.feed("\\visible"), "visible");
+    EXPECT_EQ(sanitizer.finish(), "");
+    EXPECT_EQ(sanitizer.finish(), "");
+    EXPECT_THROW(sanitizer.feed("late"), ParserError);
+
+    sanitizer.reset();
+    EXPECT_EQ(sanitizer.feed("again"), "again");
+}
+
 TEST(Parsers, IncrementalFeedAcrossChunks) {
     ParserSpec spec;
     spec.kind = "jsonl";

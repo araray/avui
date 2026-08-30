@@ -684,6 +684,25 @@ TEST_F(ProvidersFixture, FileTailPreservesSplitUtf8AndBoundsItsBuffer) {
     EXPECT_EQ(bounded.config().coalesce, CoalesceMode::AppendConcat);
 }
 
+TEST_F(ProvidersFixture, FileTailSanitizesControlStringsAcrossSweeps) {
+    TempFile file("before\x1b]52;c;hidden\n");
+    FileSpec spec;
+    spec.path = file.path();
+    spec.mode = FileMode::Tail;
+    spec.parser.kind = "lines";
+    FileProvider provider(base_config("split-control-tail"), std::move(spec));
+
+    const PollResult partial = provider.poll();
+    EXPECT_TRUE(partial.ok);
+    EXPECT_TRUE(partial.no_sample);
+
+    file.append("clipboard\x1b\\after\n");
+    const PollResult completed = provider.poll();
+    ASSERT_TRUE(completed.ok) << completed.error;
+    ASSERT_EQ(completed.value.size(), 1u);
+    EXPECT_EQ(completed.value.at(0).at("line"), "beforeafter");
+}
+
 // --- channel ---
 
 TEST_F(ProvidersFixture, ChannelNormalizesChannelRecords) {

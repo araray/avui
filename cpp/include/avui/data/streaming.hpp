@@ -32,6 +32,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/data/buffers.hpp>
+#include <avui/data/parsers.hpp>
 #include <avui/text/utf8.hpp>
 
 namespace avui::data {
@@ -97,10 +98,8 @@ class StreamSequencer {
 
 // Line adapter: newline-delimited records with incremental UTF-8 decoding
 // across chunk boundaries. Each chunk passes the §7.4.1 sanitization stage
-// before line extraction (AVUI-DAT-023). Caveat: an ANSI escape sequence
-// split across feed() chunk boundaries is stripped at the chunk end
-// (one-shot sanitize semantics); the command-stream provider batches reads
-// so splits are rare in practice.
+// before line extraction (AVUI-DAT-023). Decoder and escape/control-string
+// state both span arbitrary feed() boundaries.
 class LineStreamAdapter {
   public:
     explicit LineStreamAdapter(RecordBuffer buffer)
@@ -120,6 +119,7 @@ class LineStreamAdapter {
 
     RecordBuffer buffer_;
     text::Utf8Decoder decoder_;
+    IncrementalParserSanitizer sanitizer_;
     std::string pending_;
 };
 

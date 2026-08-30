@@ -38,6 +38,16 @@ TEST(LineAdapter, SanitizesAndBuffers) {
     EXPECT_EQ(a.buffer().dropped(), 1u);
 }
 
+TEST(LineAdapter, SplitControlStringsNeverExposeTheirPayload) {
+    LineStreamAdapter a(big_buffer());
+    a.feed("before\x1b");
+    a.feed("]52;c;hidden\nclipboard\x1b");
+    a.feed("\\after\n");
+    a.finish();
+    ASSERT_EQ(a.buffer().size(), 1u);
+    EXPECT_EQ(a.buffer().front().record.at("line"), "beforeafter");
+}
+
 // --- token adapter ---
 
 TEST(TokenAdapter, CoalescesToFrameCadence) {

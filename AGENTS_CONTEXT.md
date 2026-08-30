@@ -10044,3 +10044,29 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   tests**, and diff checks are green. No CI or workflow file was touched.
 - Next: continue the provider preprocessing audit, especially incremental
   sanitization across arbitrary command-stream and file-tail chunk boundaries.
+
+### M5b-28 — incremental native provider sanitization (COMPLETE AVUI-DAT-023/029 HARDENING)
+
+- Added a native `IncrementalParserSanitizer` matching the established Python
+  parser pipeline. It carries ANSI CSI, OSC, DCS/SOS/PM/APC, escape-
+  intermediate, tab-column, and completion state across arbitrary decoded
+  text chunks while retaining no escape payload bytes. Unterminated control
+  strings therefore remain O(1) state and are discarded at source completion.
+- The shared line-stream adapter now keeps both UTF-8 decoder and sanitizer
+  state across `feed()` calls; the previous documented one-shot caveat is
+  removed. Split OSC payload newlines cannot become record boundaries.
+- Native command streams now use one sanitizer per process run after
+  incremental strict/replace/ignore decoding and before the declared parser.
+  Native file tails preserve the same sanitizer state across filesystem
+  sweeps and finish it on rotation before resetting parser identity.
+- One-shot `sanitize_for_parsing` is implemented through the same state
+  machine, preventing batch and streaming sanitization semantics from
+  drifting. Display-cell tab expansion and replacement of non-structural
+  controls remain unchanged.
+- Adversarial tests split OSC/CSI/DCS introductions, payloads, terminators,
+  and payload newlines across parser, line-adapter, command-stream, and
+  file-tail boundaries. The warning-clean build, full **1294/1294 CTest**
+  gate, mirrored **84 Python parser/stream/file tests**, and diff checks are
+  green. No CI or workflow file was touched.
+- Next: continue provider parity review for declarations or acquisition work
+  still accepted by the schema/API but not consumed by the native runtime.

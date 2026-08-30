@@ -62,9 +62,43 @@ bool decode_utf8(std::string_view bytes, std::string_view errors,
                  std::string& pending, bool finish, std::string& output,
                  std::string& error);
 
+// Stateful escape stripping and display-cell tab expansion for decoded
+// provider text. Escape/control-string state spans feed() calls, so splitting
+// OSC/CSI/DCS at an arbitrary source boundary cannot expose its payload.
+// Unterminated control strings retain only this fixed state, never payload
+// bytes. Instances are single-context and not thread-safe.
+class IncrementalParserSanitizer {
+  public:
+    explicit IncrementalParserSanitizer(std::uint8_t tab_width = 8,
+                                        bool preserve_tabs = false);
+
+    std::string feed(std::string_view text);
+    // Drops any incomplete escape sequence. Idempotent.
+    std::string finish();
+    void reset();
+
+  private:
+    enum class State : std::uint8_t {
+        Normal,
+        Escape,
+        Csi,
+        Osc,
+        OscEscape,
+        String,
+        StringEscape,
+        EscapeIntermediate,
+    };
+
+    std::uint8_t tab_width_ = 8;
+    bool preserve_tabs_ = false;
+    std::uint32_t column_ = 0;
+    State state_ = State::Normal;
+    bool finished_ = false;
+};
+
 // The §7.4.1 sanitization stage applied before parsing (AVUI-DAT-023):
 // incremental-safe UTF-8 + ANSI/CSI strip + OSC always stripped + tab
-// expansion (text/sanitize).
+// expansion under the same state machine used by streaming providers.
 std::string sanitize_for_parsing(std::string_view bytes);
 
 // A completed parse: records plus the first-class counters. `run_error`

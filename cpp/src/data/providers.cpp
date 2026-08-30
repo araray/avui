@@ -116,6 +116,7 @@ struct FileAcquisition {
     std::uint64_t tail_inode_ = 0;
     bool tail_identity_known_ = false;
     std::unique_ptr<RecordParser> tail_parser_;
+    IncrementalParserSanitizer tail_sanitizer_;
     std::string tail_decode_pending_;
     std::string tail_decoded_pending_;
     std::uint64_t tail_counted_malformed_ = 0;
@@ -291,6 +292,7 @@ FileProvider::FileProvider(
 
 void FileAcquisition::reset_tail_parser() {
     tail_parser_ = RecordParser::create(spec_.parser);
+    tail_sanitizer_.reset();
     tail_decode_pending_.clear();
     tail_decoded_pending_.clear();
     tail_counted_malformed_ = 0;
@@ -749,10 +751,10 @@ PollResult FileAcquisition::poll(const std::atomic<bool>* run_cancel) {
                          decoded_tail, decode_error)) {
             parse_error = std::move(decode_error);
         } else {
-            tail_decoded_pending_ += decoded_tail;
-            tail_parser_->feed(sanitize_for_parsing(
-                redactor.redact_explicit_values(
-                    std::string_view(tail_decoded_pending_))));
+            tail_decoded_pending_ += tail_sanitizer_.feed(
+                redactor.redact_explicit_values(decoded_tail));
+            tail_decoded_pending_ += tail_sanitizer_.finish();
+            tail_parser_->feed(tail_decoded_pending_);
             ParseOutcome finished = tail_parser_->finish();
             records.insert(records.end(),
                            std::make_move_iterator(finished.records.begin()),
@@ -835,7 +837,8 @@ PollResult FileAcquisition::poll(const std::atomic<bool>* run_cancel) {
         failure.metadata["rotated"] = rotated;
         return failure;
     }
-    tail_decoded_pending_ += decoded;
+    tail_decoded_pending_ += tail_sanitizer_.feed(
+        redactor.redact_explicit_values(decoded));
     if (tail_decoded_pending_.size() > spec_.max_bytes) {
         reset_tail_parser();
         PollResult failure = PollResult::failure(
@@ -850,8 +853,7 @@ PollResult FileAcquisition::poll(const std::atomic<bool>* run_cancel) {
     if (newline != std::string::npos) {
         std::string complete = tail_decoded_pending_.substr(0, newline + 1);
         tail_decoded_pending_.erase(0, newline + 1);
-        tail_parser_->feed(sanitize_for_parsing(
-            redactor.redact_explicit_values(std::string_view(complete))));
+        tail_parser_->feed(complete);
     }
     collect_incremental();
     if (tail_parser_->has_run_error()) {
