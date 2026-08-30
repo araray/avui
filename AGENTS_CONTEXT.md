@@ -9770,3 +9770,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   open evidence is native non-Linux execution, deliberately deferred with CI.
   Continue from the product-local example/defect queue in
   `docs/progress_matrix.md`. No CI or workflow file was touched.
+
+### M5b-18 — portable Python distribution metadata (COMPLETE)
+
+- The Python wheel still declared `confy @ file:../vendor/confy` even though no
+  AVUI Python production or test module imports `confy`. The generated wheel
+  therefore embedded a source-tree-relative direct requirement that an
+  installer could not resolve from a copied wheel.
+- The unused local-path requirement is removed. AVUI/Python's source-aware
+  YAML 1.2/JSON configuration pipeline remains self-contained; the remaining
+  runtime requirements are ordinary portable package requirements. The root
+  dependency documentation now distinguishes that native Python pipeline from
+  the retained `confy` reference checkout and C++ `confy-cpp` integration.
+- `python/tests/test_packaging.py` reads the authoritative project metadata and
+  rejects any runtime requirement containing a `file:` URL. A clean wheel was
+  built, installed outside the checkout into an isolated virtual environment,
+  and successfully ran `python -m avui version --format json`; its wheel
+  metadata contains only the expected registry-resolvable dependencies.
+- Focused evidence is green: 5 packaging/example tests, Ruff, strict mypy over
+  the package plus the new regression test, clean wheel construction,
+  out-of-tree wheel invocation, and diff checks. The progress matrix's public
+  API example count was also corrected to ten Python and two C++ examples. No
+  CI or workflow file was touched.

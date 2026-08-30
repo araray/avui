@@ -10,10 +10,7 @@ name = "avui"
 version = "0.0.0"
 description = "AVUI — a general-purpose terminal user interface framework (Python realization)"
 requires-python = ">=3.11"
-# confy 0.4.x is not on PyPI; consume the vendored submodule checkout.
-# Provisional: relative path deps are not portable across sdist/wheel builds.
 dependencies = [
-    "confy @ file:../vendor/confy",
     "jsonschema>=4.20",
     "PyYAML>=6.0",
     # Exact shared UCD used by the C++ generated tables (D-22, AVUI-TXT-001).

@@ -26,11 +26,13 @@ ratified decision log (`D-01..D-34`) and correction register (`C-01..C-12`) in
 | Submodule | Used for | Consumed by |
 |---|---|---|
 | `vendor/confy-cpp` | Configuration management (JSON/TOML layering, dot-path access) | AVUI/C++ |
-| `vendor/confy` | Configuration management | AVUI/Python |
+| `vendor/confy` | Standalone Python configuration reference checkout | Development reference; not required by the AVUI/Python package |
 | `vendor/cmcpd` (`libcmcp`) | Optional MCP server/client support (MCP spec 2026-07-28) | AVUI/C++, behind `-DAVUI_ENABLE_MCP=ON` |
 
-YAML 1.2 parsing and `avui.app/v1` schema validation live in the AVUI layer on
-top of confy (confy is deliberately JSON/TOML-only). Clone with submodules:
+The source-aware YAML 1.2/JSON `avui.app/v1` pipeline is implemented directly
+in AVUI. The C++ build retains its `confy-cpp` integration for JSON/TOML
+configuration utilities; the Python wheel has no local-path dependency. Clone
+with submodules:
 
 ```sh
 git clone --recurse-submodules <this-repo>   # or, after the fact:
