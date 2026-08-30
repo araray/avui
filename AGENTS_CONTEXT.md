@@ -9874,3 +9874,16 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   touched.
 - Continue with product-local contract and branch-coverage audits. Keep native
   non-Linux execution and all CI work deferred unless the owner changes scope.
+
+### M5b-22 — provider scheduling schema bounds (COMPLETE AVUI-DAT-017 HARDENING)
+
+- The generated provider schema no longer admits zero values that both runtime
+  configurations reject: `interval`, `timeout`, `stale_after`, `retry.max`,
+  `retry.base`, and `retry.cap` are positive. `initial_delay` remains correctly
+  non-negative.
+- Mirrored schema regression tests cover every corrected field, and the
+  generated source/Python schema copies are synchronized. Focused evidence is
+  green: 8 Python schema tests, the matching native schema test, Ruff, schema
+  drift, and diff checks. No CI or workflow file was touched.
+- Continue the provider lane audit by realizing the published
+  `coalesce: append-concat` mode instead of mapping it to non-coalescing.

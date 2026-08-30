@@ -74,6 +74,33 @@ def test_binding_update_schema_matches_the_runtime_contract() -> None:
     assert tuple(validator.iter_errors({**base, "stale_after": 0}))
 
 
+def test_provider_scheduling_schema_matches_the_runtime_contract() -> None:
+    provider = app_schema()["$defs"]["provider"]
+    validator = Draft202012Validator(provider)
+    retry: dict[str, object] = {
+        "max": 1,
+        "base": 0.001,
+        "cap": 0.001,
+    }
+    valid = {
+        "type": "command",
+        "interval": 0.001,
+        "initial_delay": 0,
+        "timeout": 0.001,
+        "stale_after": 0.001,
+        "retry": retry,
+    }
+    assert not tuple(validator.iter_errors(valid))
+    for path in ("interval", "timeout", "stale_after"):
+        assert tuple(validator.iter_errors({**valid, path: 0}))
+    for path in ("max", "base", "cap"):
+        assert tuple(
+            validator.iter_errors(
+                {**valid, "retry": {**retry, path: 0}}
+            )
+        )
+
+
 def test_interrupt_policy_schema_is_closed_typed_and_bounded() -> None:
     settings = app_schema()["$defs"]["settings"]
     validator = Draft202012Validator(settings)

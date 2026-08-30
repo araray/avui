@@ -92,10 +92,10 @@ def generated_schema() -> Json:
 
     retry = strict_object(
         {
-            "max": {"type": "integer", "minimum": 0},
+            "max": positive_integer,
             "backoff": {"enum": ["exponential", "fixed"]},
-            "base": nonnegative_number,
-            "cap": nonnegative_number,
+            "base": positive_number,
+            "cap": positive_number,
         }
     )
     buffer = strict_object(
@@ -193,14 +193,14 @@ def generated_schema() -> Json:
             "encoding": string(minimum=1),
             "errors": {"enum": ["strict", "replace", "ignore"]},
             "kill_grace_ms": {"type": "integer", "minimum": 0},
-            "interval": nonnegative_number,
+            "interval": positive_number,
             "interval_from": {"enum": ["completion", "start"]},
             "initial_delay": nonnegative_number,
             "run_on_start": {"type": "boolean"},
-            "timeout": nonnegative_number,
+            "timeout": positive_number,
             "jitter": {"type": "number", "minimum": 0, "maximum": 1},
             "retry": retry,
-            "stale_after": nonnegative_number,
+            "stale_after": positive_number,
             "overlap": {"enum": ["skip", "queue", "parallel", "kill"]},
             "max_parallel": positive_integer,
             "coalesce": {"enum": ["latest-value", "append-concat", "none"]},

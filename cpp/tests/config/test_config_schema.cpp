@@ -212,6 +212,29 @@ x-acme-runbook: {url: "https://example.invalid/runbook"}
     EXPECT_TRUE(result.document->value.contains("x-acme-runbook"));
 }
 
+TEST(ConfigSchema, ProviderSchedulingRejectsZeroRuntimeDurations) {
+    for (const std::string field : {"interval", "timeout", "stale_after"}) {
+        const SourceResult result = structurally_validate(
+            "schema: avui.app/v1\n"
+            "application: {name: Demo, id: com.example.demo, profile: core}\n"
+            "providers:\n"
+            "  source: {type: command, argv: [/bin/true], " + field +
+            ": 0}\n"
+            "views: {}\n");
+        EXPECT_FALSE(result.ok()) << field;
+    }
+    for (const std::string field : {"max", "base", "cap"}) {
+        const SourceResult result = structurally_validate(
+            "schema: avui.app/v1\n"
+            "application: {name: Demo, id: com.example.demo, profile: core}\n"
+            "providers:\n"
+            "  source: {type: command, argv: [/bin/true], retry: {" + field +
+            ": 0}}\n"
+            "views: {}\n");
+        EXPECT_FALSE(result.ok()) << field;
+    }
+}
+
 TEST(ConfigSchema, TypeRequiredEnumPatternAndRangeErrorsAccumulate) {
     const SourceResult result = structurally_validate(R"(
 schema: avui.app/v1

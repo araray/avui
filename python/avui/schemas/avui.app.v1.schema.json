@@ -573,7 +573,7 @@
           "type": "number"
         },
         "interval": {
-          "minimum": 0,
+          "exclusiveMinimum": 0,
           "type": "number"
         },
         "interval_from": {
@@ -785,15 +785,15 @@
               ]
             },
             "base": {
-              "minimum": 0,
+              "exclusiveMinimum": 0,
               "type": "number"
             },
             "cap": {
-              "minimum": 0,
+              "exclusiveMinimum": 0,
               "type": "number"
             },
             "max": {
-              "minimum": 0,
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -821,7 +821,7 @@
           "type": "array"
         },
         "stale_after": {
-          "minimum": 0,
+          "exclusiveMinimum": 0,
           "type": "number"
         },
         "stderr": {
@@ -880,7 +880,7 @@
           ]
         },
         "timeout": {
-          "minimum": 0,
+          "exclusiveMinimum": 0,
           "type": "number"
         },
         "type": {
