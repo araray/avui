@@ -261,7 +261,7 @@ void AgentTranscriptModel::notify(TranscriptChange change) {
 std::uint64_t AgentTranscriptModel::append_block(
     TranscriptRole role, std::string content, std::int64_t timestamp_ms,
     TranscriptStatus status, std::string tool_name, std::string call_id,
-    std::string error_digest) {
+    std::string error_digest, std::string trace_id) {
     if (timestamp_ms < 0) {
         throw std::invalid_argument(
             "agent transcript timestamp must be non-negative");
@@ -277,7 +277,9 @@ std::uint64_t AgentTranscriptModel::append_block(
     if (role == TranscriptRole::Tool) {
         tool_name = bounded_metadata(tool_name, 256, "tool name", false);
         call_id = bounded_metadata(call_id, 256, "tool call ID", false);
-    } else if (!tool_name.empty() || !call_id.empty()) {
+        trace_id =
+            bounded_metadata(trace_id, 256, "tool trace ID");
+    } else if (!tool_name.empty() || !call_id.empty() || !trace_id.empty()) {
         throw std::invalid_argument(
             "only tool transcript blocks may carry tool metadata");
     }
@@ -297,6 +299,7 @@ std::uint64_t AgentTranscriptModel::append_block(
                                       bounded.truncated,
                                       std::move(tool_name),
                                       std::move(call_id),
+                                      std::move(trace_id),
                                       std::move(error_digest),
                                       std::nullopt,
                                       std::nullopt});
@@ -349,6 +352,7 @@ std::uint64_t AgentTranscriptModel::append_gap(
                                       TranscriptStatus::InterruptedGap,
                                       false,
                                       bounded.truncated,
+                                      {},
                                       {},
                                       {},
                                       {},
@@ -495,6 +499,7 @@ nlohmann::json AgentTranscriptModel::inspect() const {
             {"truncated", selected.truncated},
             {"tool_name", selected.tool_name},
             {"call_id", selected.call_id},
+            {"trace_id", selected.trace_id},
             {"error_digest", selected.error_digest},
             {"gap_from", selected.gap_from.has_value()
                              ? nlohmann::json(*selected.gap_from)
@@ -520,9 +525,11 @@ nlohmann::json AgentTranscriptModel::inspect() const {
 AgentTranscriptStream::AgentTranscriptStream(
     AgentTranscriptModel& model, TranscriptRole role,
     std::int64_t timestamp_ms, std::string tool_name, std::string call_id,
-    std::int64_t frame_ms, data::StreamSequencer::Config sequencer)
+    std::int64_t frame_ms, data::StreamSequencer::Config sequencer,
+    std::string trace_id)
     : model_(model), role_(role), timestamp_ms_(timestamp_ms),
       tool_name_(std::move(tool_name)), call_id_(std::move(call_id)),
+      trace_id_(std::move(trace_id)),
       tokens_(data::RecordBuffer(64), frame_ms), sequencer_(sequencer) {
     if (role_ != TranscriptRole::Assistant && role_ != TranscriptRole::Tool) {
         throw std::invalid_argument(
@@ -530,7 +537,7 @@ AgentTranscriptStream::AgentTranscriptStream(
     }
     active_block_id_ = model_.append_block(
         role_, {}, timestamp_ms_, TranscriptStatus::Streaming, tool_name_,
-        call_id_);
+        call_id_, {}, trace_id_);
 }
 
 void AgentTranscriptStream::drain_batches() {
@@ -554,7 +561,7 @@ void AgentTranscriptStream::split_for_gap(const nlohmann::json& marker,
                       marker.at("to").get<std::uint64_t>(), timestamp_ms_);
     active_block_id_ = model_.append_block(
         role_, {}, timestamp_ms_, TranscriptStatus::Streaming, tool_name_,
-        call_id_);
+        call_id_, {}, trace_id_);
 }
 
 void AgentTranscriptStream::process(std::vector<nlohmann::json> records,
@@ -732,6 +739,9 @@ std::string AgentTranscript::render_header(const TranscriptBlock& block) const {
                          to_string(block.role);
     if (block.role == TranscriptRole::Tool) {
         header += " " + block.tool_name + "#" + block.call_id;
+        if (!block.trace_id.empty()) {
+            header += " trace=" + block.trace_id;
+        }
     }
     header += " [" + status_label(block.status) + "] " +
               render_timestamp(block.timestamp_ms, timestamp_mode(), origin);

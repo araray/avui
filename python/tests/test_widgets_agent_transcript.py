@@ -53,6 +53,7 @@ def test_model_enforces_metadata_status_retention_and_sanitization() -> None:
         TranscriptStatus.COMPLETE,
         "shell",
         "call-1",
+        trace_id="trace-tool-1",
     )
 
     assert model.size == 2
@@ -61,6 +62,8 @@ def test_model_enforces_metadata_status_retention_and_sanitization() -> None:
     assert model.block(second).content == "answer"  # type: ignore[union-attr]
     assert model.block(third) is not None
     assert model.block(third).tool_name == "shell"  # type: ignore[union-attr]
+    assert model.block(third).trace_id == "trace-tool-1"  # type: ignore[union-attr]
+    assert model.inspect()["blocks"][1]["trace_id"] == "trace-tool-1"
     assert model.dropped_blocks == 1
     assert changes[-1].kind is TranscriptChangeKind.BLOCK_APPENDED
     assert changes[-1].evicted_block_ids == (first,)
@@ -102,17 +105,27 @@ def test_widget_projects_collapse_timestamps_and_accessibility() -> None:
     assistant = model.append_block(
         TranscriptRole.ASSISTANT, "answer", 1250, TranscriptStatus.COMPLETE
     )
+    model.append_block(
+        TranscriptRole.TOOL,
+        "done",
+        1300,
+        TranscriptStatus.COMPLETE,
+        "shell",
+        "call-9",
+        trace_id="trace-9",
+    )
     view = AgentTranscript(WidgetConfig("transcript"), model)
 
     assert view.following
     assert "user [COMPLETE]" in view.export_text
     assert "assistant [COMPLETE]" in view.export_text
+    assert "trace=trace-9" in view.export_text
     assert model.toggle_collapsed(assistant)
     assert "collapsed (6 bytes, 1 lines)" in view.export_text
     assert view.set_timestamp_mode(TranscriptTimestampMode.RELATIVE)
     assert "+250ms" in view.export_text
     inspected = view.inspect()
-    assert inspected["agent_transcript"]["size"] == 2
+    assert inspected["agent_transcript"]["size"] == 3
     assert inspected["accessibility"]["role"] == "log"
     assert inspected["accessibility"]["blocks"][0]["block_id"] == user
     assert "status-cancelled" in view.style_parts

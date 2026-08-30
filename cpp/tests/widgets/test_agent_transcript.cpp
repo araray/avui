@@ -42,7 +42,7 @@ TEST(AgentTranscriptModel, EnforcesMetadataStatusAndBlockRetention) {
     EXPECT_TRUE(model.set_status(second, TranscriptStatus::Complete));
     const std::uint64_t third = model.append_block(
         TranscriptRole::Tool, "result", 1020, TranscriptStatus::Complete,
-        "shell", "call-1");
+        "shell", "call-1", {}, "trace-tool-1");
 
     EXPECT_EQ(model.size(), 2u);
     EXPECT_EQ(model.block(first), nullptr);
@@ -50,6 +50,8 @@ TEST(AgentTranscriptModel, EnforcesMetadataStatusAndBlockRetention) {
     EXPECT_EQ(model.block(second)->content, "answer");
     ASSERT_NE(model.block(third), nullptr);
     EXPECT_EQ(model.block(third)->tool_name, "shell");
+    EXPECT_EQ(model.block(third)->trace_id, "trace-tool-1");
+    EXPECT_EQ(model.inspect()["blocks"][1]["trace_id"], "trace-tool-1");
     EXPECT_EQ(model.dropped_blocks(), 1u);
     ASSERT_FALSE(changes.empty());
     EXPECT_EQ(changes.back().evicted_block_ids,
@@ -93,19 +95,23 @@ TEST(AgentTranscript, ProjectsStatusesCollapseTimestampsAndAccessibility) {
     const std::uint64_t assistant = model.append_block(
         TranscriptRole::Assistant, "answer", 1250,
         TranscriptStatus::Complete);
+    model.append_block(TranscriptRole::Tool, "done", 1300,
+                       TranscriptStatus::Complete, "shell", "call-9", {},
+                       "trace-9");
     AgentTranscript view(config("transcript"), model);
 
     EXPECT_TRUE(view.following());
     EXPECT_NE(view.export_text().find("user [COMPLETE]"), std::string::npos);
     EXPECT_NE(view.export_text().find("assistant [COMPLETE]"),
               std::string::npos);
+    EXPECT_NE(view.export_text().find("trace=trace-9"), std::string::npos);
     EXPECT_TRUE(model.toggle_collapsed(assistant));
     EXPECT_NE(view.export_text().find("collapsed (6 bytes, 1 lines)"),
               std::string::npos);
     view.set_timestamp_mode(TranscriptTimestampMode::Relative);
     EXPECT_NE(view.export_text().find("+250ms"), std::string::npos);
     const nlohmann::json inspected = view.inspect();
-    EXPECT_EQ(inspected["agent_transcript"]["size"], 2);
+    EXPECT_EQ(inspected["agent_transcript"]["size"], 3);
     EXPECT_EQ(inspected["accessibility"]["role"], "log");
     EXPECT_EQ(inspected["accessibility"]["blocks"][0]["block_id"], user);
     const std::vector<std::string> parts = view.style_parts();

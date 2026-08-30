@@ -8463,8 +8463,9 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - `AgentTranscript` specializes the ordinary virtualized `TextView`: it keeps
   stable projected line identities, inherits follow/pause/search/grapheme
   selection/copy and bounded Painter behavior, adds visible role/status text,
-  collapse/timestamp commands, tool/error qualifiers, and per-block semantic
-  accessibility records. The committed
+  collapse/timestamp commands, tool/error qualifiers, optional tool trace IDs
+  for inspector/transcript correlation, and per-block semantic accessibility
+  records. The committed
   `m4_agent_transcript_statuses.jsonl` headless golden contains PENDING,
   STREAMING, COMPLETE, FAILED, CANCELLED, and INTERRUPTED-GAP rows, proving
   non-color-distinct rendering through the full display-list pipeline.

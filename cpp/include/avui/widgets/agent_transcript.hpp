@@ -67,6 +67,7 @@ struct TranscriptBlock {
     bool truncated = false;
     std::string tool_name;
     std::string call_id;
+    std::string trace_id;
     std::string error_digest;
     std::optional<std::uint64_t> gap_from;
     std::optional<std::uint64_t> gap_to;
@@ -117,7 +118,8 @@ class AgentTranscriptModel {
                                    TranscriptStatus::Complete,
                                std::string tool_name = {},
                                std::string call_id = {},
-                               std::string error_digest = {});
+                               std::string error_digest = {},
+                               std::string trace_id = {});
     std::uint64_t append_gap(std::uint64_t from_sequence,
                              std::uint64_t to_sequence,
                              std::int64_t timestamp_ms);
@@ -179,7 +181,8 @@ class AgentTranscriptStream {
                           std::string call_id = {},
                           std::int64_t frame_ms =
                               data::TokenStreamAdapter::kDefaultFrameMs,
-                          data::StreamSequencer::Config sequencer = {});
+                          data::StreamSequencer::Config sequencer = {},
+                          std::string trace_id = {});
 
     void feed(std::string_view chunk, std::uint64_t sequence,
               std::int64_t now_ms);
@@ -206,6 +209,7 @@ class AgentTranscriptStream {
     std::int64_t timestamp_ms_;
     std::string tool_name_;
     std::string call_id_;
+    std::string trace_id_;
     data::TokenStreamAdapter tokens_;
     data::StreamSequencer sequencer_;
     std::uint64_t active_block_id_ = 0;

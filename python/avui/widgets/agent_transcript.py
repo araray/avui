@@ -116,6 +116,7 @@ class TranscriptBlock:
     truncated: bool = False
     tool_name: str = ""
     call_id: str = ""
+    trace_id: str = ""
     error_digest: str = ""
     gap_from: int | None = None
     gap_to: int | None = None
@@ -327,6 +328,7 @@ class AgentTranscriptModel:
         tool_name: str = "",
         call_id: str = "",
         error_digest: str = "",
+        trace_id: str = "",
     ) -> int:
         if not isinstance(role, TranscriptRole) or not isinstance(
             status, TranscriptStatus
@@ -343,7 +345,8 @@ class AgentTranscriptModel:
         if role is TranscriptRole.TOOL:
             tool_name = _metadata(tool_name, 256, "tool name", allow_empty=False)
             call_id = _metadata(call_id, 256, "tool call ID", allow_empty=False)
-        elif tool_name or call_id:
+            trace_id = _metadata(trace_id, 256, "tool trace ID")
+        elif tool_name or call_id or trace_id:
             raise ValueError("only tool transcript blocks may carry tool metadata")
         error_digest = _metadata(
             error_digest, _MAX_METADATA_BYTES, "transcript error digest"
@@ -359,6 +362,7 @@ class AgentTranscriptModel:
             truncated=truncated,
             tool_name=tool_name,
             call_id=call_id,
+            trace_id=trace_id,
             error_digest=error_digest,
         )
         self._blocks.append(block)
@@ -559,6 +563,7 @@ class AgentTranscriptModel:
                     "truncated": item.truncated,
                     "tool_name": item.tool_name,
                     "call_id": item.call_id,
+                    "trace_id": item.trace_id,
                     "error_digest": item.error_digest,
                     "gap_from": item.gap_from,
                     "gap_to": item.gap_to,
@@ -580,6 +585,7 @@ class AgentTranscriptStream:
         call_id: str = "",
         frame_ms: int = TokenStreamAdapter.DEFAULT_FRAME_MS,
         sequencer_config: StreamSequencerConfig | None = None,
+        trace_id: str = "",
     ) -> None:
         if not isinstance(model, AgentTranscriptModel):
             raise TypeError("agent transcript stream requires a transcript model")
@@ -590,6 +596,7 @@ class AgentTranscriptStream:
         self._timestamp_ms = timestamp_ms
         self._tool_name = tool_name
         self._call_id = call_id
+        self._trace_id = trace_id
         self._tokens = TokenStreamAdapter(streaming_buffer(64), frame_ms)
         self._sequencer = StreamSequencer(sequencer_config)
         self._active_block_id = model.append_block(
@@ -599,6 +606,7 @@ class AgentTranscriptStream:
             TranscriptStatus.STREAMING,
             tool_name,
             call_id,
+            trace_id=trace_id,
         )
         self._finished = False
 
@@ -638,6 +646,7 @@ class AgentTranscriptStream:
             TranscriptStatus.STREAMING,
             self._tool_name,
             self._call_id,
+            trace_id=self._trace_id,
         )
 
     def _process(self, records: list[dict[str, Any]], now_ms: int) -> None:
@@ -796,6 +805,8 @@ class AgentTranscript(TextView):
         header = f"[{block.id}] {block.role.value}"
         if block.role is TranscriptRole.TOOL:
             header += f" {block.tool_name}#{block.call_id}"
+            if block.trace_id:
+                header += f" trace={block.trace_id}"
         header += f" [{block.status.value}] {self._render_timestamp(block.timestamp_ms, self.timestamp_mode, origin)}"
         if block.error_digest:
             header += f" — {block.error_digest}"
