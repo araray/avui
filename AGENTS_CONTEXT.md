@@ -75,15 +75,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `92c6d74` (`feat(cli): add inert safe mode`).
-  Native `avui-run` and Python `avui run` now expose `--safe-mode`: the full
+- Latest implementation commit: `ffe0187` (`fix(cli): keep plain-text rendering
+  provider-inert`). Explicit `--render-once` and automatic `TERM=dumb` output
+  now preserve the documented no-provider-execution contract, with a command
+  marker regression for both entry paths.
+- The preceding `92c6d74` slice added native and Python `--safe-mode`: the full
   canonical validation/construction-plan pipeline runs under inspect-only
-  authority, then a bounded static recovery report is emitted before any
-  backend, runtime host, provider, command, plugin, or control transport can
-  start.
-- The preceding `82f01b0` slice made provider/widget factories, transforms,
-  validators, renderers, and composer completion adapters retain their active
-  callable through self-removal or replacement.
+  authority, then emits a bounded static recovery report before any backend,
+  runtime host, provider, command, plugin, or control transport can start.
 - Current full gates: warning-clean build; **1406/1406 CTest**; **1430 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
@@ -11109,3 +11108,17 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   checks. No CI or workflow file was touched.
 - Remaining AVUI-AGT-024 work is the restore-first crash-report path and its
   redacted report/export contract, still owned by missing file 13.
+
+### M5b-66 — provider-inert plain-text rendering (COMPLETE AVUI-BCK-010 HARDENING)
+
+- `avui-run` previously activated providers in explicit `--render-once` and
+  automatic `TERM=dumb` runs despite the documented provider-inert contract.
+- Runtime-host construction now disables provider activation for both
+  plain-text entry paths while retaining the same validated construction and
+  initial frame pipeline.
+- Acceptance coverage declares an executable command provider and proves it
+  cannot create its marker in either mode, alongside the existing frame,
+  ASCII, and terminal-escape assertions.
+- Verification is green: full **1406/1406 CTest**; full **1430 Python tests
+  passed with 18 existing platform skips**; focused Ruff; and clean diff
+  checks. No CI or workflow file was touched.
