@@ -4,8 +4,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <fstream>
 #include <spawn.h>
@@ -24,8 +24,7 @@ namespace {
 
 template <typename Predicate>
 bool wait_until(avui::Application& app, Predicate predicate,
-                std::chrono::milliseconds timeout =
-                    std::chrono::seconds(5)) {
+                std::chrono::milliseconds timeout = std::chrono::seconds(5)) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (std::chrono::steady_clock::now() < deadline) {
         (void)app.drain(4096);
@@ -76,10 +75,42 @@ TEST(WorkerProcess, RealHandshakeRedirectedStdioAndGracefulExit) {
 
     supervisor.stop("metrics", "test complete");
     ASSERT_TRUE(wait_until(app, [&] {
-        return supervisor.status("metrics") ==
-               avui::ViewWorkerStatus::Stopped;
+        return supervisor.status("metrics") == avui::ViewWorkerStatus::Stopped;
     }));
     EXPECT_EQ(supervisor.inspect()["workers"][0]["pid"], nullptr);
+}
+
+TEST(WorkerProcess, FinalFrameIsDeliveredBeforeUnexpectedExit) {
+    avui::VirtualClock clock;
+    avui::Application app("final-frame", clock);
+    app.views().set_mode(avui::ViewLifecycleMode::IsolationWarmth);
+    app.views().add("metrics");
+    avui::ViewWorkerSupervisor supervisor(
+        app.views(), app.scheduler(), clock, "run-final-frame",
+        avui::make_posix_view_worker_spawner(app.queue()));
+    std::vector<avui::IpcFrame> observed;
+    supervisor.add_frame_observer(
+        [&observed](std::string_view, const avui::IpcFrame& frame) {
+            observed.push_back(frame);
+        });
+    avui::ViewWorkerConfig config;
+    config.view_id = "metrics";
+    config.peer_id = "view:metrics";
+    config.argv = {AVUI_VIEW_WORKER_PROCESS_HELPER, "exit-after-welcome"};
+    config.theme_digest = "sha256:theme";
+    config.restart_max_attempts = 0;
+    supervisor.add(std::move(config));
+    supervisor.start("metrics");
+
+    ASSERT_TRUE(wait_until(app, [&] {
+        return supervisor.status("metrics") ==
+                   avui::ViewWorkerStatus::Exhausted &&
+               std::any_of(observed.begin(), observed.end(),
+                           [](const avui::IpcFrame& frame) {
+                               return frame.type ==
+                                      avui::IpcMessageType::Metric;
+                           });
+    }));
 }
 
 #ifdef __linux__
@@ -104,7 +135,7 @@ TEST(WorkerProcess, AbruptParentDeathKillsWorker) {
     argv.push_back(nullptr);
     pid_t harness = -1;
     ASSERT_EQ(::posix_spawnp(&harness, storage[0].c_str(), nullptr, nullptr,
-                            argv.data(), environ),
+                             argv.data(), environ),
               0);
     int harness_status = 0;
     ASSERT_EQ(::waitpid(harness, &harness_status, 0), harness);
@@ -115,8 +146,8 @@ TEST(WorkerProcess, AbruptParentDeathKillsWorker) {
     pid_t worker = -1;
     ASSERT_TRUE(pid_file >> worker);
     ASSERT_GT(worker, 0);
-    const auto deadline = std::chrono::steady_clock::now() +
-                          std::chrono::seconds(5);
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (::kill(worker, 0) == 0 &&
            std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));

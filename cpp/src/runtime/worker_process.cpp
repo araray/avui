@@ -166,8 +166,7 @@ void validate_options(const ViewWorkerProcessOptions& options) {
     (void)IpcFrameDecoder(options.max_frame);
     (void)IpcDeliveryQueue(options.outbound_capacity, options.max_frame);
     if (options.read_chunk_bytes == 0 ||
-        options.read_chunk_bytes >
-            std::min(kMaxReadChunk, options.max_frame)) {
+        options.read_chunk_bytes > std::min(kMaxReadChunk, options.max_frame)) {
         throw ViewWorkerProcessError("invalid worker read chunk bound");
     }
 }
@@ -248,8 +247,8 @@ public:
         if (closing_) {
             return IpcEnqueueResult::Backpressure;
         }
-        IpcEnqueueResult result = outbound_.enqueue(
-            {std::move(frame), IpcCoalescing::None, {}});
+        IpcEnqueueResult result =
+            outbound_.enqueue({std::move(frame), IpcCoalescing::None, {}});
         if (result != IpcEnqueueResult::Backpressure) {
             condition_.notify_one();
         }
@@ -286,8 +285,7 @@ private:
 
     bool post(Message message) {
         const PostResult result = queue_.post(std::move(message));
-        if (result == PostResult::Accepted ||
-            result == PostResult::Coalesced) {
+        if (result == PostResult::Accepted || result == PostResult::Coalesced) {
             return true;
         }
         force_kill();
@@ -319,6 +317,10 @@ private:
     }
 
     void read_loop() noexcept {
+        struct Completion {
+            PosixViewWorkerTransport* owner;
+            ~Completion() { owner->mark_reader_done(); }
+        } completion{this};
         try {
             std::vector<char> buffer(read_chunk_bytes_);
             while (true) {
@@ -348,6 +350,12 @@ private:
         }
     }
 
+    void mark_reader_done() noexcept {
+        std::lock_guard<std::mutex> lock(mutex_);
+        reader_done_ = true;
+        condition_.notify_all();
+    }
+
     void write_loop() noexcept {
         try {
             while (true) {
@@ -355,9 +363,10 @@ private:
                 {
                     std::unique_lock<std::mutex> lock(mutex_);
                     condition_.wait(lock, [this] {
-                        return closing_ || outbound_.size() != 0;
+                        return closing_ || process_done_ ||
+                               outbound_.size() != 0;
                     });
-                    if (closing_) {
+                    if (closing_ || process_done_) {
                         return;
                     }
                     queued = outbound_.take();
@@ -369,9 +378,9 @@ private:
                     encode_ipc_frame(queued->frame, max_frame_);
                 std::size_t offset = 0;
                 while (offset < encoded.size()) {
-                    const ssize_t written = ::send(
-                        descriptor_, encoded.data() + offset,
-                        encoded.size() - offset, kSendFlags);
+                    const ssize_t written =
+                        ::send(descriptor_, encoded.data() + offset,
+                               encoded.size() - offset, kSendFlags);
                     if (written < 0 && errno == EINTR) {
                         continue;
                     }
@@ -393,6 +402,15 @@ private:
         do {
             waited = ::waitpid(process_id_, &status, 0);
         } while (waited < 0 && errno == EINTR);
+        // Kill any descendants still holding the inherited socket, then let
+        // the reader drain every kernel-buffered frame before exit delivery.
+        signal_group(SIGKILL);
+        {
+            std::unique_lock<std::mutex> lock(mutex_);
+            process_done_ = true;
+            condition_.notify_all();
+            condition_.wait(lock, [this] { return reader_done_; });
+        }
         begin_close();
         ViewWorkerExit exit;
         if (waited == process_id_) {
@@ -405,10 +423,7 @@ private:
         Message message;
         const auto callback = callbacks_.on_exit;
         message.fn = [callback, exit] { callback(exit); };
-        message.lane = Lane::Lifecycle;
-        message.coalesce_key = "worker-exit:" +
-                               std::to_string(process_id_);
-        message.emergency = true;
+        message.lane = Lane::Provider;
         (void)post(std::move(message));
     }
 
@@ -439,6 +454,8 @@ private:
     std::mutex mutex_;
     std::condition_variable condition_;
     bool closing_ = false;
+    bool process_done_ = false;
+    bool reader_done_ = false;
     std::thread reader_;
     std::thread writer_;
     std::thread waiter_;
@@ -474,24 +491,22 @@ spawn_posix_worker(Queue& queue, const ViewWorkerProcessOptions& options,
         actions.get(), STDERR_FILENO, "/dev/null", O_WRONLY, 0));
     require_spawn_action(::posix_spawn_file_actions_adddup2(
         actions.get(), sockets.child(), kViewWorkerIpcFd));
-    require_spawn_action(
-        ::posix_spawn_file_actions_addclosefrom_np(actions.get(),
-                                                   kViewWorkerIpcFd + 1));
+    require_spawn_action(::posix_spawn_file_actions_addclosefrom_np(
+        actions.get(), kViewWorkerIpcFd + 1));
     if (!config.cwd.empty()) {
         require_spawn_action(::posix_spawn_file_actions_addchdir_np(
             actions.get(), config.cwd.c_str()));
     }
 
     SpawnAttributes attributes;
+    require_spawn_action(::posix_spawnattr_setpgroup(attributes.get(), 0));
     require_spawn_action(
-        ::posix_spawnattr_setpgroup(attributes.get(), 0));
-    require_spawn_action(::posix_spawnattr_setflags(
-        attributes.get(), POSIX_SPAWN_SETPGROUP));
+        ::posix_spawnattr_setflags(attributes.get(), POSIX_SPAWN_SETPGROUP));
 
     pid_t process_id = -1;
-    const int error = ::posix_spawnp(
-        &process_id, config.argv.front().c_str(), actions.get(),
-        attributes.get(), argv.data(), envp.data());
+    const int error =
+        ::posix_spawnp(&process_id, config.argv.front().c_str(), actions.get(),
+                       attributes.get(), argv.data(), envp.data());
     if (error != 0) {
         throw ViewWorkerProcessError("worker posix_spawnp failed");
     }
@@ -537,25 +552,25 @@ std::string require_environment_text(const char* name) {
 } // namespace
 
 ViewWorkerSupervisor::Spawner
-make_posix_view_worker_spawner(Queue& queue,
-                               ViewWorkerProcessOptions options) {
+make_posix_view_worker_spawner(Queue& queue, ViewWorkerProcessOptions options) {
     validate_options(options);
     return [&queue, options](const ViewWorkerConfig& config,
                              ViewWorkerTransportCallbacks callbacks) {
-        return spawn_posix_worker(queue, options, config,
-                                  std::move(callbacks));
+        return spawn_posix_worker(queue, options, config, std::move(callbacks));
     };
 }
 
-ViewWorkerChildConnection::ViewWorkerChildConnection(
-    int descriptor, std::int64_t parent_pid, std::string view_id,
-    std::string peer_id, std::size_t max_frame)
+ViewWorkerChildConnection::ViewWorkerChildConnection(int descriptor,
+                                                     std::int64_t parent_pid,
+                                                     std::string view_id,
+                                                     std::string peer_id,
+                                                     std::size_t max_frame)
     : descriptor_(descriptor), parent_pid_(parent_pid),
       view_id_(std::move(view_id)), peer_id_(std::move(peer_id)),
       max_frame_(max_frame), decoder_(max_frame) {}
 
-ViewWorkerChildConnection ViewWorkerChildConnection::from_environment(
-    std::size_t max_frame) {
+ViewWorkerChildConnection
+ViewWorkerChildConnection::from_environment(std::size_t max_frame) {
     (void)IpcFrameDecoder(max_frame);
     const std::int64_t descriptor_value =
         parse_positive_environment_integer(kViewWorkerIpcFdEnv);
@@ -577,8 +592,7 @@ ViewWorkerChildConnection ViewWorkerChildConnection::from_environment(
     }
 #endif
     return ViewWorkerChildConnection(
-        descriptor, parent_pid,
-        require_environment_text(kViewWorkerViewIdEnv),
+        descriptor, parent_pid, require_environment_text(kViewWorkerViewIdEnv),
         require_environment_text(kViewWorkerPeerIdEnv), max_frame);
 }
 
@@ -587,9 +601,8 @@ ViewWorkerChildConnection::~ViewWorkerChildConnection() { close(); }
 ViewWorkerChildConnection::ViewWorkerChildConnection(
     ViewWorkerChildConnection&& other) noexcept
     : descriptor_(other.descriptor_), parent_pid_(other.parent_pid_),
-      view_id_(std::move(other.view_id_)),
-      peer_id_(std::move(other.peer_id_)), max_frame_(other.max_frame_),
-      decoder_(std::move(other.decoder_)) {
+      view_id_(std::move(other.view_id_)), peer_id_(std::move(other.peer_id_)),
+      max_frame_(other.max_frame_), decoder_(std::move(other.decoder_)) {
     other.descriptor_ = -1;
 }
 
@@ -616,9 +629,8 @@ void ViewWorkerChildConnection::send(IpcFrame frame) {
         encode_ipc_frame(frame, max_frame_);
     std::size_t offset = 0;
     while (offset < encoded.size()) {
-        const ssize_t written =
-            ::send(descriptor_, encoded.data() + offset,
-                   encoded.size() - offset, kSendFlags);
+        const ssize_t written = ::send(descriptor_, encoded.data() + offset,
+                                       encoded.size() - offset, kSendFlags);
         if (written < 0 && errno == EINTR) {
             continue;
         }

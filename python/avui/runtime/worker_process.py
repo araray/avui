@@ -1,16 +1,19 @@
-"""POSIX isolated-View process transport (AVUI-RUN-017/018/022/023)."""
+"""POSIX and Windows isolated-View transports (RUN-017/018/022/023)."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import errno
+from enum import Enum
 from functools import partial
 import os
 import signal
 import socket
 import sys
 import threading
+import time
+from typing import Protocol, cast
 
 from .ipc import (
     DEFAULT_MAX_FRAME,
@@ -99,6 +102,8 @@ class PosixViewWorkerTransport(ViewWorkerTransport):
         self._condition = threading.Condition()
         self._closing = False
         self._closed = False
+        self._process_done = False
+        self._reader_done = False
         self._reader = threading.Thread(
             target=self._read_loop,
             name=f"avui-worker-read-{process_id}",
@@ -229,14 +234,22 @@ class PosixViewWorkerTransport(ViewWorkerTransport):
                     return
         except BaseException:
             self.force_kill()
+        finally:
+            with self._condition:
+                self._reader_done = True
+                self._condition.notify_all()
 
     def _write_loop(self) -> None:
         try:
             while True:
                 with self._condition:
-                    while not self._closing and self._outbound.size == 0:
+                    while (
+                        not self._closing
+                        and not self._process_done
+                        and self._outbound.size == 0
+                    ):
                         self._condition.wait()
-                    if self._closing:
+                    if self._closing or self._process_done:
                         return
                     queued = self._outbound.take()
                 if queued is None:
@@ -263,6 +276,14 @@ class PosixViewWorkerTransport(ViewWorkerTransport):
                 waited = self._pid
                 status = 0
             break
+        # Reap the complete group, but preserve already-buffered IPC until the
+        # reader observes EOF and has posted every final frame in order.
+        self._signal_process_group(signal.SIGKILL)
+        with self._condition:
+            self._process_done = True
+            self._condition.notify_all()
+            while not self._reader_done:
+                self._condition.wait()
         self._begin_close()
         exit_code = -1
         term_signal = 0
@@ -274,10 +295,8 @@ class PosixViewWorkerTransport(ViewWorkerTransport):
         callback = self._callbacks.on_exit
         self._post(
             Message(
-                Lane.LIFECYCLE,
+                Lane.PROVIDER,
                 lambda: callback(ViewWorkerExit(exit_code, term_signal)),
-                coalesce_key=f"worker-exit:{self._pid}",
-                emergency=True,
             )
         )
 
@@ -528,10 +547,341 @@ class ViewWorkerChildConnection:
         self.close()
 
 
+class WindowsWorkerReadStatus(str, Enum):
+    DATA = "data"
+    WOULD_BLOCK = "would-block"
+    END_OF_STREAM = "end-of-stream"
+
+
+@dataclass(frozen=True, slots=True)
+class WindowsWorkerRead:
+    status: WindowsWorkerReadStatus
+    data: bytes = b""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.status, WindowsWorkerReadStatus):
+            raise TypeError("Windows worker read status must be typed")
+        if not isinstance(self.data, bytes):
+            raise TypeError("Windows worker read data must be bytes")
+        if (self.status is WindowsWorkerReadStatus.DATA) != bool(self.data):
+            raise ValueError("only data reads may carry a payload")
+
+
+class WindowsViewWorkerOwnedProcess(Protocol):
+    @property
+    def pid(self) -> int: ...
+
+    def read(self, max_bytes: int) -> WindowsWorkerRead: ...
+
+    def write(self, data: bytes) -> None: ...
+
+    def wait(self, timeout_ms: int) -> bool: ...
+
+    def exit_code(self) -> int: ...
+
+    def terminate_process(self) -> None: ...
+
+    def terminate_job(self) -> None: ...
+
+    def close(self) -> None: ...
+
+
+WindowsViewWorkerLauncher = Callable[
+    [ViewWorkerConfig], WindowsViewWorkerOwnedProcess
+]
+
+
+class WindowsViewWorkerTransport(ViewWorkerTransport):
+    """Bounded framed transport over one owned Win32 worker process."""
+
+    def __init__(
+        self,
+        runtime_queue: RuntimeQueue,
+        process: WindowsViewWorkerOwnedProcess,
+        callbacks: ViewWorkerTransportCallbacks,
+        options: ViewWorkerProcessOptions,
+    ) -> None:
+        if not isinstance(process.pid, int) or process.pid <= 0:
+            raise ViewWorkerProcessError("invalid Windows worker process")
+        self._queue = runtime_queue
+        self._process = process
+        self._callbacks = callbacks
+        self._decoder = IpcFrameDecoder(options.max_frame)
+        self._outbound = IpcDeliveryQueue(
+            options.outbound_capacity, options.max_frame
+        )
+        self._max_frame = options.max_frame
+        self._read_chunk_bytes = options.read_chunk_bytes
+        self._condition = threading.Condition()
+        self._closing = False
+        self._closed = False
+        self._process_done = False
+        self._reader_done = False
+        self._job_terminated = False
+        self._reader = threading.Thread(
+            target=self._read_loop,
+            name=f"avui-worker-read-{process.pid}",
+        )
+        self._writer = threading.Thread(
+            target=self._write_loop,
+            name=f"avui-worker-write-{process.pid}",
+        )
+        self._waiter = threading.Thread(
+            target=self._wait_loop,
+            name=f"avui-worker-wait-{process.pid}",
+        )
+        started: list[threading.Thread] = []
+        try:
+            for thread in (self._reader, self._writer, self._waiter):
+                thread.start()
+                started.append(thread)
+        except BaseException:
+            self._begin_close()
+            try:
+                self._process.terminate_job()
+            except BaseException:
+                pass
+            for thread in started:
+                thread.join()
+            self._process.close()
+            self._closed = True
+            raise
+
+    @property
+    def pid(self) -> int:
+        return self._process.pid
+
+    def send(self, frame: IpcFrame) -> IpcEnqueueResult:
+        with self._condition:
+            if self._closing or self._process_done:
+                return IpcEnqueueResult.BACKPRESSURE
+            result = self._outbound.enqueue(IpcQueuedFrame(frame))
+            if result is not IpcEnqueueResult.BACKPRESSURE:
+                self._condition.notify()
+            return result
+
+    def request_terminate(self) -> None:
+        try:
+            self._process.terminate_process()
+        except BaseException:
+            pass
+
+    def force_kill(self) -> None:
+        with self._condition:
+            terminate = not self._process_done and not self._job_terminated
+            self._job_terminated = self._job_terminated or terminate
+            if not self._closing:
+                self._closing = True
+                self._condition.notify_all()
+        if not terminate:
+            return
+        try:
+            self._process.terminate_job()
+        except BaseException:
+            pass
+
+    def _begin_close(self) -> None:
+        with self._condition:
+            if self._closing:
+                return
+            self._closing = True
+            self._condition.notify_all()
+
+    def _post(self, message: Message) -> bool:
+        result = self._queue.post(message)
+        if result in {PostResult.ACCEPTED, PostResult.COALESCED}:
+            return True
+        self.force_kill()
+        return False
+
+    def _post_batch(self, batch: IpcDecodeBatch) -> bool:
+        for error in batch.errors:
+            if not self._post(
+                Message(
+                    Lane.PROVIDER,
+                    partial(self._callbacks.on_decode_error, error),
+                )
+            ):
+                return False
+        for frame in batch.frames:
+            if not self._post(
+                Message(
+                    Lane.PROVIDER,
+                    partial(self._callbacks.on_frame, frame),
+                )
+            ):
+                return False
+        return True
+
+    def _read_loop(self) -> None:
+        try:
+            while True:
+                with self._condition:
+                    if self._closing:
+                        return
+                selected = self._process.read(self._read_chunk_bytes)
+                if selected.status is WindowsWorkerReadStatus.WOULD_BLOCK:
+                    time.sleep(0.001)
+                    continue
+                if selected.status is WindowsWorkerReadStatus.END_OF_STREAM:
+                    self.force_kill()
+                    return
+                batch = self._decoder.feed(selected.data)
+                if not self._post_batch(batch) or self._decoder.fatal:
+                    return
+        except BaseException:
+            self.force_kill()
+        finally:
+            with self._condition:
+                self._reader_done = True
+                self._condition.notify_all()
+
+    def _write_loop(self) -> None:
+        try:
+            while True:
+                with self._condition:
+                    while (
+                        not self._closing
+                        and not self._process_done
+                        and self._outbound.size == 0
+                    ):
+                        self._condition.wait()
+                    if self._closing or self._process_done:
+                        return
+                    queued = self._outbound.take()
+                if queued is None:
+                    continue
+                self._process.write(
+                    encode_ipc_frame(
+                        queued.frame, max_frame=self._max_frame
+                    )
+                )
+        except BaseException:
+            self.force_kill()
+
+    def _wait_loop(self) -> None:
+        exit_code = -1
+        try:
+            while not self._process.wait(100):
+                continue
+            exit_code = self._process.exit_code()
+            # Close the kill-on-close Job to remove descendants which survived
+            # their leader, then preserve pipe data until the reader sees EOF.
+            self._terminate_job_once()
+        except BaseException:
+            self.force_kill()
+        with self._condition:
+            self._process_done = True
+            self._condition.notify_all()
+            while not self._reader_done:
+                self._condition.wait()
+        self._begin_close()
+        callback = self._callbacks.on_exit
+        self._post(
+            Message(
+                Lane.PROVIDER,
+                lambda: callback(ViewWorkerExit(exit_code, 0)),
+            )
+        )
+
+    def _terminate_job_once(self) -> None:
+        with self._condition:
+            terminate = not self._job_terminated
+            self._job_terminated = True
+        if terminate:
+            self._process.terminate_job()
+
+    def close(self) -> None:
+        with self._condition:
+            if self._closed:
+                return
+        self.force_kill()
+        current = threading.current_thread()
+        for thread in (self._reader, self._writer, self._waiter):
+            if thread is not current:
+                thread.join()
+        try:
+            self._process.close()
+        except BaseException:
+            pass
+        with self._condition:
+            self._closed = True
+
+
+def make_windows_view_worker_spawner(
+    runtime_queue: RuntimeQueue,
+    options: ViewWorkerProcessOptions | None = None,
+    launcher: WindowsViewWorkerLauncher | None = None,
+) -> ViewWorkerSpawner:
+    """Create a Windows supervisor spawner with an injectable native seam."""
+
+    if not isinstance(runtime_queue, RuntimeQueue):
+        raise TypeError("worker process spawner requires a RuntimeQueue")
+    selected_options = options or ViewWorkerProcessOptions()
+    if not isinstance(selected_options, ViewWorkerProcessOptions):
+        raise TypeError("invalid worker process options")
+    selected_launcher = launcher
+    if selected_launcher is None:
+        from ._win32_worker_process import make_windows_worker_launcher
+
+        selected_launcher = make_windows_worker_launcher()
+    if not callable(selected_launcher):
+        raise TypeError("Windows worker launcher must be callable")
+
+    def spawn(
+        config: ViewWorkerConfig, callbacks: ViewWorkerTransportCallbacks
+    ) -> ViewWorkerTransport:
+        process = _require_windows_worker_process(selected_launcher(config))
+        try:
+            return WindowsViewWorkerTransport(
+                runtime_queue,
+                process,
+                callbacks,
+                selected_options,
+            )
+        except BaseException:
+            try:
+                process.terminate_job()
+            except BaseException:
+                pass
+            try:
+                process.close()
+            except BaseException:
+                pass
+            raise
+
+    return spawn
+
+
+def _require_windows_worker_process(
+    value: object,
+) -> WindowsViewWorkerOwnedProcess:
+    if not isinstance(getattr(value, "pid", None), int) or any(
+        not callable(getattr(value, name, None))
+        for name in (
+            "read",
+            "write",
+            "wait",
+            "exit_code",
+            "terminate_process",
+            "terminate_job",
+            "close",
+        )
+    ):
+        raise ViewWorkerProcessError("invalid Windows worker process adapter")
+    return cast(WindowsViewWorkerOwnedProcess, value)
+
+
 __all__ = [
     "PosixViewWorkerTransport",
     "ViewWorkerChildConnection",
     "ViewWorkerProcessError",
     "ViewWorkerProcessOptions",
+    "WindowsViewWorkerLauncher",
+    "WindowsViewWorkerOwnedProcess",
+    "WindowsViewWorkerTransport",
+    "WindowsWorkerRead",
+    "WindowsWorkerReadStatus",
     "make_posix_view_worker_spawner",
+    "make_windows_view_worker_spawner",
 ]

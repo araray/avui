@@ -12,6 +12,7 @@ from avui.runtime import (
     IpcMessageType,
     IpcPeerRole,
     ViewWorkerChildConnection,
+    WindowsViewWorkerChildConnection,
     decode_ipc_json,
     encode_ipc_json,
     ipc_hello_to_json,
@@ -21,7 +22,12 @@ from avui.runtime import (
 def main() -> int:
     mode = sys.argv[1] if len(sys.argv) > 1 else "healthy"
     ready_path = Path(sys.argv[2]) if len(sys.argv) > 2 else None
-    with ViewWorkerChildConnection.from_environment() as connection:
+    connection_type = (
+        WindowsViewWorkerChildConnection
+        if os.name == "nt"
+        else ViewWorkerChildConnection
+    )
+    with connection_type.from_environment() as connection:
         connection.send(
             IpcFrame(
                 IpcMessageType.HELLO,

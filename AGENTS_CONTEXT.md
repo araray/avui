@@ -621,6 +621,14 @@ parent-channel EOF, Linux `PR_SET_PDEATHSIG`, worker-side endpoints, and
 runtime-writer callback delivery are implemented and exercised against real
 children (AVUI-RUN-017 partial; AVUI-RUN-030/031 advanced). The native Windows
 CreateProcess/Job Object transport is next; **M6 PARTIAL**.
+M6a-6 completes the matching native Windows isolated-View transport in C++ and
+Python: suspended `CreateProcessW`, an exact inherited-handle allowlist, two
+anonymous IPC pipes, `NUL` standard streams, assign-before-resume kill-on-close
+Job ownership, bounded framed reader/writer/reaper coordination, worker-side
+endpoints, and final-frame-before-exit ordering are implemented. Portable seam
+tests, native-Windows conditional integration tests, and strict MinGW
+cross-compilation cover the platform code without adding CI work. AVUI-RUN-017
+is complete; revisioned View-model transfer is next (**M6 PARTIAL**).
 
 ## 1. What AVUI is
 
@@ -9297,3 +9305,51 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `/dev/null` equivalents, kill-on-close Job Object ownership, bounded framed
   pipe I/O, writer-queue delivery, and real Windows-capable unit seams. Native
   Windows execution proof is deliberately not being pursued through CI now.
+
+### M6a-6 — native Windows isolated-View process transport (COMPLETE AVUI-RUN-017; M6 PARTIAL)
+
+- C++ and Python now expose matching Windows worker spawners beneath the
+  M6a-4 supervisor. Both call suspended `CreateProcessW` with a mutable quoted
+  command line, a case-insensitive UTF-16 environment block, explicit cwd,
+  `CREATE_NO_WINDOW`, and no shell. The process is assigned to a
+  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` Job before its primary thread resumes.
+- Each worker gets two one-way anonymous pipes for a full-duplex Schema 4.1
+  channel. `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` admits only the child read/write
+  pipe ends and inheritable `NUL` standard handles; the parent ends, process,
+  thread, Job, terminal, and unrelated handles never cross the boundary.
+  Numeric child handles plus parent pid/View/peer identity are injected through
+  reserved environment fields which callers cannot override, including under
+  Windows' case-insensitive environment semantics.
+- Native owned-process adapters implement bounded nonblocking parent reads with
+  `PeekNamedPipe`/`ReadFile`, complete writes, typed waits/exit status, leader
+  termination, whole-Job termination, and exactly-owned handle closure.
+  Worker-side `WindowsViewWorkerChildConnection` endpoints validate inherited
+  handles as pipes and provide the same blocking framed send/receive contract
+  as POSIX.
+- The shared Windows transport core has dedicated reader, writer, and waiter
+  threads, the existing bounded outbound queue/decoder, runtime-writer lane-2
+  callback delivery, queue-rejection fail-closed behavior, graceful leader
+  termination followed by whole-Job escalation, and joined teardown. Pipe EOF
+  kills a worker that abandoned its channel. Job termination is idempotent.
+- The POSIX reaper and the new Windows reaper now both drain every
+  kernel-buffered frame before posting exit, and frame/error/exit callbacks use
+  the same provider lane so FIFO order is preserved. New real-POSIX and
+  portable-Windows regressions prove a final metric written immediately before
+  exit is observed before the supervisor reaches `Exhausted`.
+- Portable injected-process tests cover Win32 handshake/chunking, WELCOME and
+  CONTROL writes, final-frame ordering, leader-then-Job shutdown escalation,
+  typed read states, argv/environment behavior, and ctypes ABI layouts. Native
+  integration tests are conditionally available on Windows for both C++ and
+  Python and exercise the real child endpoint, redirected non-terminal stdio,
+  cwd (Python), metric delivery, and clean shutdown. The native C++ sources and
+  portable helper pass strict `x86_64-w64-mingw32-g++-posix` syntax compilation.
+- Final local gates: warning-clean native build; 1241/1241 CTest; 1282 Python
+  tests passed with 6 native-Windows skips; repository Ruff; strict mypy;
+  package/test/example/script byte compilation; generated-schema drift;
+  terminal-boundary, unfinished-code, and diff checks. No CI or workflow file
+  was touched, per the owner's explicit instruction.
+- AVUI-RUN-017 is now complete in both realizations. The next self-contained M6
+  slice is AVUI-RUN-021: revisioned `VM_FULL`/`VM_DELTA` arbitration and
+  `VM_REQUEST(desync)` recovery over this completed connection. Native Windows
+  execution in a Windows environment remains tracked as AVUI-PORT-001 evidence,
+  not as missing transport implementation, and CI remains deferred.

@@ -4,16 +4,39 @@
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#ifdef _WIN32
+#include <io.h>
+#include <process.h>
+#else
 #include <unistd.h>
+#endif
+
+namespace {
+
+#ifdef _WIN32
+using WorkerConnection = avui::WindowsViewWorkerChildConnection;
+int process_id() { return ::_getpid(); }
+bool descriptor_is_terminal(int descriptor) {
+    return ::_isatty(descriptor) != 0;
+}
+#else
+using WorkerConnection = avui::ViewWorkerChildConnection;
+int process_id() { return ::getpid(); }
+bool descriptor_is_terminal(int descriptor) {
+    return ::isatty(descriptor) != 0;
+}
+#endif
+
+} // namespace
 
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "healthy";
     try {
-        auto connection = avui::ViewWorkerChildConnection::from_environment();
+        auto connection = WorkerConnection::from_environment();
         avui::IpcHello hello;
         hello.role = avui::IpcPeerRole::ViewWorker;
         hello.peer_id = connection.peer_id();
-        hello.pid = ::getpid();
+        hello.pid = process_id();
         hello.protocol = {1, 0};
         hello.capabilities = {"codec:json", "heartbeat"};
         connection.send(
@@ -21,7 +44,7 @@ int main(int argc, char** argv) {
              avui::encode_ipc_json(avui::ipc_hello_to_json(hello))});
         if (argc > 2) {
             std::ofstream ready(argv[2]);
-            ready << ::getpid();
+            ready << process_id();
         }
         while (true) {
             auto batch = connection.receive();
@@ -38,9 +61,9 @@ int main(int argc, char** argv) {
                          avui::encode_ipc_json(
                              {{"$schema", "avui.test.worker-metric/v1"},
                               {"stdio_isatty",
-                               {::isatty(STDIN_FILENO) != 0,
-                                ::isatty(STDOUT_FILENO) != 0,
-                                ::isatty(STDERR_FILENO) != 0}},
+                               {descriptor_is_terminal(0),
+                                descriptor_is_terminal(1),
+                                descriptor_is_terminal(2)}},
                               {"view", connection.view_id()}})});
                     if (mode == "exit-after-welcome") {
                         return 7;
@@ -49,10 +72,9 @@ int main(int argc, char** argv) {
                     const auto payload = avui::decode_ipc_json(frame.payload);
                     connection.send(
                         {0, avui::IpcMessageType::Pong,
-                         avui::encode_ipc_json(
-                             {{"$schema", "avui.ipc.pong/v1"},
-                              {"nonce", payload["nonce"]},
-                              {"ts_ms", payload["ts_ms"]}})});
+                         avui::encode_ipc_json({{"$schema", "avui.ipc.pong/v1"},
+                                                {"nonce", payload["nonce"]},
+                                                {"ts_ms", payload["ts_ms"]}})});
                 } else if (frame.type == avui::IpcMessageType::Control) {
                     const auto payload = avui::decode_ipc_json(frame.payload);
                     if (payload.value("operation", "") == "shutdown") {

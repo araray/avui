@@ -101,6 +101,44 @@ def test_real_worker_handshake_redirected_stdio_and_graceful_exit(
     supervisor.close()
 
 
+def test_final_frame_is_delivered_before_unexpected_exit() -> None:
+    clock = VirtualClock()
+    application = Application("final-frame", clock)
+    application.views.set_mode(ViewLifecycleMode.ISOLATION_WARMTH)
+    application.views.add("metrics")
+    supervisor = ViewWorkerSupervisor(
+        application.views,
+        application.scheduler,
+        clock,
+        "run-final-frame",
+        make_posix_view_worker_spawner(application.queue),
+    )
+    observed: list[IpcFrame] = []
+    supervisor.add_frame_observer(
+        lambda _view_id, frame: observed.append(frame)
+    )
+    supervisor.add(
+        ViewWorkerConfig(
+            "metrics",
+            "view:metrics",
+            (sys.executable, str(_WORKER), "exit-after-welcome"),
+            "sha256:theme",
+            env={"PYTHONPATH": str(Path(__file__).parents[1])},
+            restart_max_attempts=0,
+        )
+    )
+    supervisor.start("metrics")
+    _wait_until(
+        application,
+        lambda: supervisor.status("metrics") is ViewWorkerStatus.EXHAUSTED
+        and any(
+            frame.message_type is IpcMessageType.METRIC
+            for frame in observed
+        ),
+    )
+    supervisor.close()
+
+
 def _process_exists(process_id: int) -> bool:
     try:
         os.kill(process_id, 0)
