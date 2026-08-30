@@ -653,7 +653,8 @@ bool CommandProvider::start_run() {
                             decode_pending, true, decoded, decode_error);
             ParseOutcome parsed;
             if (decoded_ok) {
-                parser->feed(sanitize_for_parsing(decoded));
+                parser->feed(
+                    sanitize_for_parsing(decoded, declaration.parser));
                 parsed = parser->finish();
             } else {
                 parsed.run_error = true;
@@ -1000,7 +1001,8 @@ void CommandStreamProvider::spawn() {
                 }
             }
             auto parser = RecordParser::create(declaration.parser);
-            IncrementalParserSanitizer sanitizer;
+            IncrementalParserSanitizer sanitizer(
+                8, parser_preserves_lexical_tabs(declaration.parser));
             // Stage-1 batching state (Table 7.16: 512 lines / 50 ms).
             std::uint64_t batch_lines = 0;
             std::int64_t batch_start = steady_ms();

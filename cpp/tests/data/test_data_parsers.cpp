@@ -140,6 +140,33 @@ TEST(Parsers, IncrementalSanitizerCarriesEscapeStateAcrossChunks) {
     EXPECT_EQ(sanitizer.feed("again"), "again");
 }
 
+TEST(Parsers, ParserAwareSanitizerPreservesOnlyLexicalTabs) {
+    ParserSpec raw;
+    raw.kind = "raw";
+    EXPECT_EQ(sanitize_for_parsing("a\tb\n", raw), "a       b\n");
+
+    ParserSpec tsv;
+    tsv.kind = "tsv";
+    EXPECT_TRUE(parser_preserves_lexical_tabs(tsv));
+    EXPECT_EQ(sanitize_for_parsing("a\tb\n", tsv), "a\tb\n");
+
+    ParserSpec columns;
+    columns.kind = "columns";
+    columns.options = {{"sep", "\t"}};
+    EXPECT_TRUE(parser_preserves_lexical_tabs(columns));
+    EXPECT_EQ(sanitize_for_parsing("a\tb\n", columns), "a\tb\n");
+
+    ParserSpec csv;
+    csv.kind = "csv";
+    csv.options = {{"delimiter", "\t"}};
+    EXPECT_TRUE(parser_preserves_lexical_tabs(csv));
+
+    ParserSpec kv;
+    kv.kind = "kv";
+    kv.options = {{"pair_sep", "\t"}};
+    EXPECT_TRUE(parser_preserves_lexical_tabs(kv));
+}
+
 TEST(Parsers, IncrementalFeedAcrossChunks) {
     ParserSpec spec;
     spec.kind = "jsonl";

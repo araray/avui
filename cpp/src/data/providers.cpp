@@ -94,7 +94,8 @@ struct FileAcquisition {
                     EvictionPolicy eviction,
                     std::shared_ptr<secrets::SecretProvider> secrets)
         : spec_(std::move(spec)), secrets_(std::move(secrets)),
-          buffer_(capacity, eviction) {
+          buffer_(capacity, eviction),
+          tail_sanitizer_(8, parser_preserves_lexical_tabs(spec_.parser)) {
         if (spec_.mode == FileMode::Tail) {
             reset_tail_parser();
         }
@@ -678,7 +679,7 @@ PollResult FileAcquisition::poll(const std::atomic<bool>* run_cancel) {
         }
         auto parser = RecordParser::create(spec_.parser);
         parser->feed(sanitize_for_parsing(
-            redactor.redact_explicit_values(decoded)));
+            redactor.redact_explicit_values(decoded), spec_.parser));
         ParseOutcome parsed = parser->finish();
         redact_records(parsed.records, redactor);
         const std::size_t record_count = parsed.records.size();

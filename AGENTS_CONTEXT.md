@@ -10070,3 +10070,28 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   green. No CI or workflow file was touched.
 - Next: continue provider parity review for declarations or acquisition work
   still accepted by the schema/API but not consumed by the native runtime.
+
+### M5b-29 — parser-aware lexical-tab sanitization (COMPLETE AVUI-DAT-021/023 HARDENING)
+
+- A cross-runtime parser audit found that the native provider preprocessing
+  path expanded every tab before parsing. This made the declared `tsv` parser
+  and explicit tab delimiters for `csv`, `columns`, and `kv` unusable through
+  command/file providers even though direct parser-corpus tests were green.
+- Added one shared `parser_preserves_lexical_tabs()` rule matching Python:
+  TSV always preserves tabs; CSV `delimiter`, columns `sep`, and KV
+  `sep`/`pair_sep` preserve them only when explicitly set to a literal tab.
+  Raw/lines and other parser declarations continue expanding content tabs to
+  display-cell stops before parsing.
+- Batch `sanitize_for_parsing` now has a parser-aware overload. Snapshot
+  commands and whole-file reads use it, while command streams and file tails
+  construct their incremental sanitizer with the same parser-specific mode.
+  File-tail resets preserve the chosen mode across rotation/restart.
+- Provider-level regressions prove TSV headers and rows through snapshot
+  command, command-stream, file-read, and file-tail acquisition, plus unit
+  coverage for all supported lexical-tab declaration forms and ordinary raw
+  tab expansion.
+- The warning-clean native build, full **1299/1299 CTest** gate, mirrored
+  **93 Python parser/command-stream/command-provider/file/streaming tests**,
+  and diff checks are green. No CI or workflow file was touched.
+- Next: continue auditing bounded parser-work parity and native code-level
+  command/file declaration controls not represented in the shared schema.

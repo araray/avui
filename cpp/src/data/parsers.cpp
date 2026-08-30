@@ -30,6 +30,24 @@ bool default_keep_raw(std::string_view kind) {
     return kind == "raw" || kind == "lines";
 }
 
+bool parser_preserves_lexical_tabs(const ParserSpec& spec) {
+    if (spec.kind == "tsv") {
+        return true;
+    }
+    if (!spec.options.is_object()) {
+        return false;
+    }
+    const auto option_is_tab = [&spec](const char* name) {
+        const auto it = spec.options.find(name);
+        return it != spec.options.end() && it->is_string() &&
+               it->get_ref<const std::string&>() == "\t";
+    };
+    return (spec.kind == "csv" && option_is_tab("delimiter")) ||
+           (spec.kind == "columns" && option_is_tab("sep")) ||
+           (spec.kind == "kv" &&
+            (option_is_tab("sep") || option_is_tab("pair_sep")));
+}
+
 bool decode_utf8(std::string_view bytes, std::string_view errors,
                  std::string& pending, bool finish, std::string& output,
                  std::string& error) {
@@ -197,6 +215,16 @@ std::string sanitize_for_parsing(std::string_view bytes) {
     // ANSI/CSI strip with OSC ALWAYS stripped and never interpreted
     // (DS:SEC-011), then display-cell-aware tab expansion.
     IncrementalParserSanitizer sanitizer;
+    std::string output = sanitizer.feed(bytes);
+    output += sanitizer.finish();
+    return output;
+}
+
+std::string sanitize_for_parsing(std::string_view bytes,
+                                 const ParserSpec& spec,
+                                 std::uint8_t tab_width) {
+    IncrementalParserSanitizer sanitizer(
+        tab_width, parser_preserves_lexical_tabs(spec));
     std::string output = sanitizer.feed(bytes);
     output += sanitizer.finish();
     return output;

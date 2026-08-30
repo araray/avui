@@ -225,6 +225,26 @@ TEST_F(CommandFixture, CommandHonorsDeclaredUtf8ErrorPolicies) {
     EXPECT_EQ(ignore->front().value.at(0).at("line"), "ab");
 }
 
+TEST_F(CommandFixture, CommandPreservesTsvDelimitersThroughSanitization) {
+    CommandSpec spec = argv_spec({"/fake"});
+    spec.parser = ParserSpec{"tsv", {{"header", true}}, std::nullopt};
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink&) {
+        return exited(0, "name\tvalue\ncpu\t42\n");
+    };
+    manager.add(std::make_unique<CommandProvider>(
+        base_config("command-tsv"), std::move(spec), exec, fn));
+    auto* got = watch("command-tsv");
+    manager.start("command-tsv");
+    pump();
+
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().value,
+              nlohmann::json::array(
+                  {{{"name", "cpu"}, {"value", "42"}}}));
+}
+
 TEST_F(CommandFixture, CommandFailureIsDegradedThenFailed) {
     CommandSpec spec = argv_spec({"/fake"});
     ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
@@ -877,6 +897,28 @@ TEST_F(CommandFixture, CommandStreamSanitizesSplitControlStringsIncrementally) {
     EXPECT_EQ(got->front().value,
               nlohmann::json::array({{{"safe", true}}}));
     EXPECT_EQ(got->front().metadata.value("malformed", 0u), 0u);
+}
+
+TEST_F(CommandFixture, CommandStreamPreservesTsvDelimiters) {
+    CommandSpec spec = argv_spec({"/fake-stream"});
+    spec.parser = ParserSpec{"tsv", {{"header", true}}, std::nullopt};
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink& sink) {
+        sink("name\tvalue\n");
+        sink("cpu\t42\n");
+        return exited(0);
+    };
+    manager.add(std::make_unique<CommandStreamProvider>(
+        base_config("stream-tsv"), std::move(spec), exec, fn));
+    auto* got = watch("stream-tsv");
+    manager.start("stream-tsv");
+    pump();
+
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().value,
+              nlohmann::json::array(
+                  {{{"name", "cpu"}, {"value", "42"}}}));
 }
 
 TEST_F(CommandFixture, CommandStreamStrictDecodeFailureIsTyped) {

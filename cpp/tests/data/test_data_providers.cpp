@@ -621,6 +621,20 @@ TEST_F(ProvidersFixture, FileReadSanitizesAndParsesDeclaredJsonl) {
     EXPECT_EQ(got->front().metadata.at("records"), 2);
 }
 
+TEST_F(ProvidersFixture, FileReadPreservesTsvDelimiters) {
+    TempFile file("name\tvalue\ncpu\t42\n");
+    FileSpec spec;
+    spec.path = file.path();
+    spec.parser = ParserSpec{"tsv", {{"header", true}}, std::nullopt};
+    FileProvider provider(base_config("file-tsv"), std::move(spec));
+
+    const PollResult result = provider.poll();
+    ASSERT_TRUE(result.ok) << result.error;
+    EXPECT_EQ(result.value,
+              nlohmann::json::array(
+                  {{{"name", "cpu"}, {"value", "42"}}}));
+}
+
 TEST_F(ProvidersFixture, FileReadHonorsUtf8ErrorPolicies) {
     std::string bytes = "a";
     bytes.push_back(static_cast<char>(0xFF));
@@ -701,6 +715,26 @@ TEST_F(ProvidersFixture, FileTailSanitizesControlStringsAcrossSweeps) {
     ASSERT_TRUE(completed.ok) << completed.error;
     ASSERT_EQ(completed.value.size(), 1u);
     EXPECT_EQ(completed.value.at(0).at("line"), "beforeafter");
+}
+
+TEST_F(ProvidersFixture, FileTailPreservesTsvDelimitersAcrossSweeps) {
+    TempFile file("name\tvalue\n");
+    FileSpec spec;
+    spec.path = file.path();
+    spec.mode = FileMode::Tail;
+    spec.parser = ParserSpec{"tsv", {{"header", true}}, std::nullopt};
+    FileProvider provider(base_config("tail-tsv"), std::move(spec));
+
+    const PollResult header = provider.poll();
+    EXPECT_TRUE(header.ok);
+    EXPECT_TRUE(header.no_sample);
+
+    file.append("cpu\t42\n");
+    const PollResult row = provider.poll();
+    ASSERT_TRUE(row.ok) << row.error;
+    EXPECT_EQ(row.value,
+              nlohmann::json::array(
+                  {{{"name", "cpu"}, {"value", "42"}}}));
 }
 
 // --- channel ---

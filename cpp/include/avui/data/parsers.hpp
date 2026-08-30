@@ -50,6 +50,11 @@ struct ParserSpec {
     std::optional<bool> keep_raw;
 };
 
+// True when parser syntax itself uses a literal tab delimiter. The fixed
+// sanitizer must preserve those tabs until the parser consumes them; tabs in
+// ordinary record content are still expanded before parsing.
+bool parser_preserves_lexical_tabs(const ParserSpec& spec);
+
 // The eleven Table 7.12 parser kinds.
 bool is_parser_kind(std::string_view kind) noexcept;
 // keep_raw defaults (DS:DATA-050): true for raw/lines, false otherwise.
@@ -100,6 +105,9 @@ class IncrementalParserSanitizer {
 // incremental-safe UTF-8 + ANSI/CSI strip + OSC always stripped + tab
 // expansion under the same state machine used by streaming providers.
 std::string sanitize_for_parsing(std::string_view bytes);
+std::string sanitize_for_parsing(std::string_view bytes,
+                                 const ParserSpec& spec,
+                                 std::uint8_t tab_width = 8);
 
 // A completed parse: records plus the first-class counters. `run_error`
 // marks a run-level failure (undecodable json document, jsonl strict bad
