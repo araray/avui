@@ -60,10 +60,17 @@ std::string exception_message(const std::exception_ptr& error) {
     }
 }
 
+std::string require_app_id(std::string app_id) {
+    if (app_id.empty()) {
+        throw std::invalid_argument("application id must not be empty");
+    }
+    return app_id;
+}
+
 } // namespace
 
 Application::Application(std::string app_id)
-    : app_id_(std::move(app_id)),
+    : app_id_(require_app_id(std::move(app_id))),
       clock_(owned_clock_),
       queue_([this] { return next_sequence(); }),
       root_scope_(ScopeKind::Application, app_id_),
@@ -73,7 +80,7 @@ Application::Application(std::string app_id)
              [this] { return next_sequence(); }) {}
 
 Application::Application(std::string app_id, Clock& clock)
-    : app_id_(std::move(app_id)),
+    : app_id_(require_app_id(std::move(app_id))),
       clock_(clock),
       queue_([this] { return next_sequence(); }),
       root_scope_(ScopeKind::Application, app_id_),
@@ -106,12 +113,17 @@ void Application::transition(AppState to, std::string reason) {
     }
     const LifecycleNotification note{from, to, std::move(reason),
                                      next_sequence()};
-    for (const auto& observer : observers_) {
+    const auto observers = observers_;
+    for (const auto& observer : observers) {
         observer(note);
     }
 }
 
 void Application::add_lifecycle_observer(LifecycleObserver observer) {
+    if (!observer) {
+        throw std::invalid_argument(
+            "lifecycle observer must be callable");
+    }
     observers_.push_back(std::move(observer));
 }
 
@@ -151,6 +163,12 @@ const std::vector<std::string>& Application::shutdown_step_names() {
 
 Application::StepHookId Application::set_step_hook(std::string step_name,
                                                    StepHook hook) {
+    if (step_name.empty()) {
+        throw std::invalid_argument("step name must not be empty");
+    }
+    if (!hook) {
+        throw std::invalid_argument("step hook must be callable");
+    }
     const StepHookId id = ++next_step_hook_id_;
     step_hooks_[std::move(step_name)].push_back(
         StepHookEntry{id, std::move(hook)});
@@ -210,7 +228,8 @@ void Application::run_step(
     }
     const auto it = step_hooks_.find(name);
     if (it != step_hooks_.end()) {
-        for (const auto& entry : it->second) {
+        const auto entries = it->second;
+        for (const auto& entry : entries) {
             entry.hook(*this);
         }
     }

@@ -38,6 +38,67 @@ def test_construction_is_inert_and_startup_order_is_fixed() -> None:
     assert application.executed_steps == STARTUP_STEPS
 
 
+def test_construction_and_callbacks_reject_empty_inputs() -> None:
+    with pytest.raises(ValueError, match="must not be empty"):
+        Application("")
+    application = Application("test-app")
+    with pytest.raises(TypeError, match="observer must be callable"):
+        application.add_lifecycle_observer(None)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="non-empty"):
+        application.set_step_hook("", lambda _owner: None)
+    with pytest.raises(TypeError, match="hook must be callable"):
+        application.set_step_hook("validate_config", None)  # type: ignore[arg-type]
+
+
+def test_lifecycle_observer_registration_uses_a_stable_snapshot() -> None:
+    application = Application("test-app")
+    late_calls = 0
+    installed = False
+
+    def late(_note: LifecycleNotification) -> None:
+        nonlocal late_calls
+        late_calls += 1
+
+    def first(_note: LifecycleNotification) -> None:
+        nonlocal installed
+        if not installed:
+            installed = True
+            application.add_lifecycle_observer(late)
+
+    application.add_lifecycle_observer(first)
+    application.transition(AppState.VALIDATING, "validate")
+    assert late_calls == 0
+    application.transition(AppState.STARTING, "validated")
+    assert late_calls == 1
+
+
+def test_step_hook_mutation_uses_a_stable_snapshot() -> None:
+    application = Application("test-app")
+    removed_calls = 0
+    late_calls = 0
+    removed = 0
+
+    def late(_owner: Application) -> None:
+        nonlocal late_calls
+        late_calls += 1
+
+    def first(owner: Application) -> None:
+        assert owner.remove_step_hook(removed)
+        owner.set_step_hook("validate_config", late)
+
+    def second(_owner: Application) -> None:
+        nonlocal removed_calls
+        removed_calls += 1
+
+    application.set_step_hook("validate_config", first)
+    removed = application.set_step_hook("validate_config", second)
+    enable_first_frame(application)
+    application.run_startup()
+    assert removed_calls == 1
+    assert late_calls == 0
+    application.run_shutdown("done")
+
+
 def test_running_is_guarded_by_first_successful_frame() -> None:
     application = Application("test-app")
     with pytest.raises(LifecycleError):

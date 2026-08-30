@@ -22,6 +22,58 @@ TEST(Application, ConstructionTouchesNoTerminal) {
     EXPECT_EQ(app.app_id(), "test-app");
 }
 
+TEST(Application, ConstructionAndCallbacksRejectEmptyInputs) {
+    EXPECT_THROW(avui::Application(""), std::invalid_argument);
+    avui::VirtualClock clock;
+    EXPECT_THROW(avui::Application("", clock), std::invalid_argument);
+
+    avui::Application app("test-app");
+    EXPECT_THROW(app.add_lifecycle_observer({}), std::invalid_argument);
+    EXPECT_THROW(app.set_step_hook("", [](avui::Application&) {}),
+                 std::invalid_argument);
+    EXPECT_THROW(app.set_step_hook("validate_config", {}),
+                 std::invalid_argument);
+}
+
+TEST(Application, LifecycleObserverRegistrationUsesAStableSnapshot) {
+    avui::Application app("test-app");
+    int late_calls = 0;
+    bool installed = false;
+    app.add_lifecycle_observer(
+        [&](const avui::LifecycleNotification&) {
+            if (!installed) {
+                installed = true;
+                app.add_lifecycle_observer(
+                    [&](const avui::LifecycleNotification&) { ++late_calls; });
+            }
+        });
+
+    app.transition(avui::AppState::VALIDATING, "validate");
+    EXPECT_EQ(late_calls, 0);
+    app.transition(avui::AppState::STARTING, "validated");
+    EXPECT_EQ(late_calls, 1);
+}
+
+TEST(Application, StepHookMutationUsesAStableSnapshot) {
+    avui::Application app("test-app");
+    int removed_calls = 0;
+    int late_calls = 0;
+    avui::Application::StepHookId removed = 0;
+    app.set_step_hook("validate_config", [&](avui::Application& owner) {
+        EXPECT_TRUE(owner.remove_step_hook(removed));
+        owner.set_step_hook("validate_config",
+                            [&](avui::Application&) { ++late_calls; });
+    });
+    removed = app.set_step_hook(
+        "validate_config", [&](avui::Application&) { ++removed_calls; });
+    confirm_first_frame(app);
+
+    app.run_startup();
+    EXPECT_EQ(removed_calls, 1);
+    EXPECT_EQ(late_calls, 0);
+    app.run_shutdown("done");
+}
+
 TEST(Application, StartupRunsStepsInSpecOrder) {
     avui::Application app("test-app");
     confirm_first_frame(app);
