@@ -584,6 +584,12 @@ neighbor resizing, exact dragged ratios persist across frames and are declared
 for snapshots, and C++/Python declarative/runtime/binding/profile parity plus a
 two-frame headless golden complete the staged Table 5.6 container set
 (AVUI-LAY-011; **M5 ACTIVE**).
+M4k-85 completes the optional derived-tag capability in both runtimes:
+applications and widget types register a normalized read-only tag over exact
+reactive-property dependencies, dependency changes recompute membership on the
+single writer, live indexes and styles update only when membership flips, and
+inspection exposes provenance/dependencies/activity/evaluation accounting
+(AVUI-TAG-006; **M4 PARTIAL / SPEC-GATED**).
 
 ## 1. What AVUI is
 
@@ -9015,3 +9021,41 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   package files plus every Python library example; package/test/example byte
   compilation; generated-schema drift; standalone tag-query execution; and
   diff checks. CI remains explicitly untouched.
+
+### M4k-85 — dependency-driven derived tags (COMPLETE optional capability; AVUI-TAG-006; M4 PARTIAL / SPEC-GATED)
+
+- C++ and Python `Widget` now expose the optional AVUI-TAG-006 capability.
+  A registered normalized tag is the derivation's stable name, retains the
+  registering `config`/`code`/`theme`/`plugin` provenance, declares at least
+  one existing reactive property, and receives an object containing only
+  those declared property values. Unknown, empty, duplicate, and directly
+  pre-assigned registrations fail before installing observers.
+- Registration evaluates once, then installs observers only on the declared
+  properties. Equal assignments, unrelated properties, and predicate-stable
+  changes do not churn the live tag index; a membership edge updates the
+  widget assignment, mounted `TagIndex`, style cache, and repaint request in
+  the same single-writer step. Direct assignment or removal of the registered
+  derived tag throws the typed `DerivedTagReadOnly` error.
+- Widget inspection now reports each derivation's tag, provenance, exact
+  dependency list, active state, evaluation/failure counts, and last error.
+  Recomputations run only on the coordinator's successful post-observer
+  invalidation edge, so an ordinary observer fault that rolls a property back
+  cannot strand inconsistent derived membership; a later derivation fault is
+  contained, recorded as a fixed non-disclosing error code, and fails
+  membership closed. C++/Python integration
+  tests cover initial evaluation, registration validation, dependency-only
+  recomputation, observer rollback, index generation behavior, both membership
+  edges, and read-only enforcement.
+- `examples/python/tag_queries.py` is no longer a detached leaf-protocol mock.
+  It builds a real `WidgetTree`, mounts multiple typed/tagged widgets, reuses
+  compiled selectors through the live query planner, drives a reactive load
+  property across a derived `health:hot` threshold, and prints the changing
+  indexed matches and inspection record. The examples README documents this
+  expanded public-API scenario.
+- Final local verification is green: warning-clean native build; 1215/1215
+  CTest; 1253 Python tests passed with the existing 3 ConPTY and 2 Job Object
+  native-Windows skips; repository Ruff; strict mypy over all 160 package
+  files plus all seven Python library examples (167 sources total);
+  package/test/example/script byte compilation; generated-schema drift;
+  standalone tag-query execution; and diff checks. CI remains explicitly
+  untouched.

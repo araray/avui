@@ -451,7 +451,18 @@ class Property final : public PropertyBase {
         // The committed value is already stored; a cycle/depth rejection
         // here cannot roll back sibling commits, so the notification is
         // skipped with a diagnostic but the value stands (documented).
-        (void)notify(old, value_);
+        try {
+            (void)notify(old, value_);
+        } catch (...) {
+            // Transactions do not roll back committed values. Even when an
+            // observer faults, route the committed invalidation before the
+            // exception escapes so rendering and derived dependencies cannot
+            // retain the pre-transaction projection.
+            if (host() != nullptr) {
+                host()->mark_invalidated(invalidation(), *this);
+            }
+            throw;
+        }
         if (host() != nullptr) {
             host()->mark_invalidated(invalidation(), *this);
         }

@@ -32,6 +32,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -151,6 +152,24 @@ class Widget : public tags::TaggableNode,
         assign_tag(tags::Tag::parse(raw), provenance);
     }
     bool unassign_tag(const tags::Tag& tag, tags::Provenance provenance);
+
+    // Optional derived-tag capability (AVUI-TAG-006). The normalized tag is
+    // the registered derivation name. Every dependency names a reactive
+    // property on this widget; the predicate is evaluated once at
+    // registration and thereafter only when one of those properties changes.
+    // Derived tags are read-only through assign_tag()/unassign_tag().
+    void register_derived_tag(
+        tags::Tag tag, tags::Provenance provenance,
+        std::vector<std::string> dependencies,
+        std::function<bool(const nlohmann::json&)> derivation);
+    void register_derived_tag(
+        std::string_view raw, tags::Provenance provenance,
+        std::vector<std::string> dependencies,
+        std::function<bool(const nlohmann::json&)> derivation) {
+        register_derived_tag(tags::Tag::parse(raw), provenance,
+                             std::move(dependencies), std::move(derivation));
+    }
+    bool is_derived_tag(const tags::Tag& tag) const noexcept;
 
     // --- orthogonal state dimensions (Table 3.7, AVUI-STA-001) ---
     Lifecycle lifecycle() const noexcept { return lifecycle_; }
@@ -380,11 +399,28 @@ class Widget : public tags::TaggableNode,
     void attach_tree(WidgetTree* tree);
     void detach_tree();
 
+    struct DerivedTagEntry {
+        tags::Tag tag;
+        tags::Provenance provenance;
+        std::vector<std::string> dependencies;
+        std::function<bool(const nlohmann::json&)> derivation;
+        std::uint64_t evaluations = 0;
+        std::uint64_t failures = 0;
+        std::string last_error;
+        bool active = false;
+    };
+    void handle_property_invalidation(InvalidationClass invalidation,
+                                      const PropertyBase& property);
+    void recompute_derived_tag(std::string_view normalized_tag);
+    bool evaluate_derived_tag(const DerivedTagEntry& entry) const;
+    void apply_derived_tag(std::size_t index, bool active);
+
     std::string id_;
     tags::Provenance id_provenance_;
     std::string type_name_;
     std::string style_role_;
     std::vector<tags::TagAssignment> tags_;
+    std::vector<DerivedTagEntry> derived_tags_;
 
     Lifecycle lifecycle_ = Lifecycle::UNMOUNTED;
     bool created_ = false;

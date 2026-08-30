@@ -548,7 +548,15 @@ class Property(PropertyBase, Generic[T]):
         self._has_pre_transaction = False
         if self._equal(old, self._value):
             return
-        self._notify(old, self._value)
+        try:
+            self._notify(old, self._value)
+        except Exception:
+            # Transactions do not roll back committed values. Route the
+            # invalidation before propagating an observer fault so rendering
+            # and derived dependencies cannot retain the old projection.
+            if self.host is not None:
+                self.host.mark_invalidated(self.invalidation, self)
+            raise
         if self.host is not None:
             self.host.mark_invalidated(self.invalidation, self)
 

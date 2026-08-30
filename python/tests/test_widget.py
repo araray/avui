@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import cast
 
 import pytest
 
@@ -11,7 +12,7 @@ from avui.core import Availability, Lifecycle, Point, Rect, Size, Visibility
 from avui.layout import LayoutContext, LayoutEngine, LayoutEngineConfig, StackLayout
 from avui.render import Canvas, FramePipeline, Painter, RunOp
 from avui.runtime import Event, Lane, RuntimeQueue, VirtualClock
-from avui.tags import Provenance, Tag, TagIndex
+from avui.tags import Provenance, Tag, TagError, TagErrorReason, TagIndex
 from avui.widget import (
     DEGRADED_MARKER,
     DENIED_MARKER,
@@ -25,6 +26,8 @@ from avui.widget import (
     Freshness,
     InvalidationClass,
     PersistenceField,
+    Property,
+    PropertyDeclaration,
     PresentationState,
     Sensitivity,
     Widget,
@@ -112,6 +115,34 @@ class TextWidget(RecordingWidget):
 
     def on_paint(self, painter: Painter) -> None:
         painter.write_text(self.content_rect.origin, self.text, self.resolved_style())
+
+
+class DerivedTagWidget(Widget):
+    def __init__(self, identifier: str) -> None:
+        super().__init__(WidgetConfig(identifier, type_name="View"))
+        self.load = Property(
+            self.properties,
+            "load",
+            PropertyDeclaration(int, 0),
+        )
+        self.unrelated = Property(
+            self.properties,
+            "unrelated",
+            PropertyDeclaration(int, 0),
+        )
+        self.register_derived_tag(
+            "health:hot",
+            Provenance.CODE,
+            ("load",),
+            self._derive_hot,
+        )
+
+    @staticmethod
+    def _derive_hot(values: dict[str, JsonValue]) -> bool:
+        load = cast(int, values["load"])
+        if load == 99:
+            raise RuntimeError("derivation failed")
+        return load >= 80
 
 
 class TextDataWidget(DataWidget):
@@ -404,6 +435,112 @@ def test_tags_state_interactions_inspection_persistence_and_address() -> None:
         }
     ]
     assert widget.address == "avui://app/myapp/view/main/widget/title%20space"
+
+
+def test_derived_tags_follow_only_declared_dependencies_and_are_read_only() -> None:
+    queue = RuntimeQueue()
+    tags = TagIndex()
+    owner = tree(queue, tag_index=tags)
+    widget = cast(DerivedTagWidget, owner.mount_root(DerivedTagWidget("health")))
+    hot = Tag.parse("health:hot")
+
+    assert widget.is_derived_tag(hot)
+    assert tags.tag_cardinality(hot.text) == 0
+    assert widget.inspect()["derived_tags"] == [
+        {
+            "tag": "health:hot",
+            "provenance": "code",
+            "dependencies": ["load"],
+            "active": False,
+            "evaluations": 1,
+            "failures": 0,
+            "last_error": "",
+        }
+    ]
+    with pytest.raises(WidgetError, match="duplicate derivation"):
+        widget.register_derived_tag(
+            hot,
+            Provenance.CODE,
+            ("load",),
+            lambda _values: False,
+        )
+    with pytest.raises(WidgetError, match="unknown property dependency"):
+        widget.register_derived_tag(
+            "health:missing",
+            Provenance.CODE,
+            ("missing",),
+            lambda _values: False,
+        )
+    with pytest.raises(WidgetError, match="at least one property dependency"):
+        widget.register_derived_tag(
+            "health:empty",
+            Provenance.CODE,
+            (),
+            lambda _values: False,
+        )
+    with pytest.raises(TypeError, match="must return a boolean"):
+        widget.register_derived_tag(
+            "health:invalid",
+            Provenance.CODE,
+            ("load",),
+            lambda _values: cast(bool, "yes"),
+        )
+
+    initial_generation = tags.generation
+    assert widget.unrelated.set(1)
+    assert not widget.load.set(0)
+    assert widget.inspect()["derived_tags"][0]["evaluations"] == 1
+    assert tags.generation == initial_generation
+
+    def fail_observer(_old: int, _new: int) -> None:
+        raise RuntimeError("downstream observer failed")
+
+    failing_observer = widget.load.add_observer(fail_observer)
+    with pytest.raises(RuntimeError, match="downstream observer failed"):
+        widget.load.set(90)
+    assert widget.load.get() == 0
+    assert widget.inspect()["derived_tags"][0]["evaluations"] == 1
+    assert tags.generation == initial_generation
+    assert widget.load.remove_observer(failing_observer)
+
+    assert widget.load.set(90)
+    assert widget.inspect()["derived_tags"][0]["evaluations"] == 2
+    assert widget.inspect()["derived_tags"][0]["active"] is True
+    assert tags.tag_cardinality(hot.text) == 1
+    active_generation = tags.generation
+
+    assert widget.load.set(95)
+    assert widget.inspect()["derived_tags"][0]["evaluations"] == 3
+    assert tags.generation == active_generation
+
+    assert widget.load.set(99)
+    assert widget.inspect()["derived_tags"][0]["evaluations"] == 4
+    assert widget.inspect()["derived_tags"][0]["failures"] == 1
+    assert (
+        widget.inspect()["derived_tags"][0]["last_error"]
+        == "derived-tag.derivation-failed"
+    )
+    assert widget.inspect()["derived_tags"][0]["active"] is False
+    assert tags.tag_cardinality(hot.text) == 0
+
+    assert widget.load.set(90)
+    assert widget.inspect()["derived_tags"][0]["evaluations"] == 5
+    assert widget.inspect()["derived_tags"][0]["failures"] == 1
+    assert widget.inspect()["derived_tags"][0]["last_error"] == ""
+    assert widget.inspect()["derived_tags"][0]["active"] is True
+    assert tags.tag_cardinality(hot.text) == 1
+
+    with pytest.raises(TagError) as assignment:
+        widget.assign_tag(hot, Provenance.PLUGIN)
+    assert assignment.value.reason is TagErrorReason.DERIVED_TAG_READ_ONLY
+    with pytest.raises(TagError) as removal:
+        widget.unassign_tag(hot, Provenance.CODE)
+    assert removal.value.reason is TagErrorReason.DERIVED_TAG_READ_ONLY
+
+    assert widget.load.set(10)
+    assert widget.inspect()["derived_tags"][0]["evaluations"] == 6
+    assert widget.inspect()["derived_tags"][0]["active"] is False
+    assert tags.tag_cardinality(hot.text) == 0
 
 
 def test_layout_adapter_measure_arrange_paint_and_collapse() -> None:

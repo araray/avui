@@ -27,6 +27,45 @@
 namespace avui::widget::test {
 namespace {
 
+class DerivedTagWidget final : public Widget {
+  public:
+    explicit DerivedTagWidget(std::string id)
+        : Widget(make_config(std::move(id))),
+          load_(&properties(), "load", integer_declaration()),
+          unrelated_(&properties(), "unrelated", integer_declaration()) {
+        register_derived_tag(
+            "health:hot", tags::Provenance::Code, {"load"},
+            [](const nlohmann::json& values) {
+                const auto load = values.at("load").get<std::int64_t>();
+                if (load == 99) {
+                    throw std::runtime_error("derivation failed");
+                }
+                return load >= 80;
+            });
+    }
+
+    Property<std::int64_t>& load() { return load_; }
+    Property<std::int64_t>& unrelated() { return unrelated_; }
+
+  private:
+    static WidgetConfig make_config(std::string id) {
+        WidgetConfig config;
+        config.id = std::move(id);
+        config.type_name = "View";
+        config.style_role = "view";
+        return config;
+    }
+
+    static PropertyDeclaration<std::int64_t> integer_declaration() {
+        PropertyDeclaration<std::int64_t> declaration;
+        declaration.initial = 0;
+        return declaration;
+    }
+
+    Property<std::int64_t> load_;
+    Property<std::int64_t> unrelated_;
+};
+
 struct WidgetIntegrationFixture : ::testing::Test {
     VirtualClock clock;
     backend::HeadlessBackend backend{backend::HeadlessBackend::Config{{40, 6}}};
@@ -149,6 +188,96 @@ TEST_F(WidgetIntegrationFixture, EnginesOperateOnRealWidgetTree) {
     tree->note_frame_committed();
     app.drain(64);
     EXPECT_EQ(std::count(log.begin(), log.end(), "ready:first"), 1);
+}
+
+TEST_F(WidgetIntegrationFixture,
+       DerivedTagsTrackOnlyDeclaredDependenciesAndStayReadOnly) {
+    auto widget = std::make_unique<DerivedTagWidget>("health");
+    DerivedTagWidget& mounted = static_cast<DerivedTagWidget&>(
+        tree->mount_root(std::move(widget)));
+    const tags::Tag hot = tags::Tag::parse("health:hot");
+
+    EXPECT_TRUE(mounted.is_derived_tag(hot));
+    EXPECT_EQ(tag_index.tag_cardinality(hot.text()), 0u);
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["evaluations"], 1);
+    EXPECT_FALSE(mounted.inspect()["derived_tags"][0]["active"]);
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["failures"], 0);
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["last_error"], "");
+
+    EXPECT_THROW(
+        mounted.register_derived_tag(
+            "health:hot", tags::Provenance::Code, {"load"},
+            [](const nlohmann::json&) { return false; }),
+        WidgetError);
+    EXPECT_THROW(
+        mounted.register_derived_tag(
+            "health:missing", tags::Provenance::Code, {"missing"},
+            [](const nlohmann::json&) { return false; }),
+        WidgetError);
+    EXPECT_THROW(
+        mounted.register_derived_tag(
+            "health:empty", tags::Provenance::Code, {},
+            [](const nlohmann::json&) { return false; }),
+        WidgetError);
+
+    const std::uint64_t initial_generation = tag_index.generation();
+    EXPECT_TRUE(mounted.unrelated().set(1));
+    EXPECT_FALSE(mounted.load().set(0));
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["evaluations"], 1);
+    EXPECT_EQ(tag_index.generation(), initial_generation);
+
+    const auto failing_observer = mounted.load().add_observer(
+        [](const std::int64_t&, const std::int64_t&) {
+            throw std::runtime_error("downstream observer failed");
+        });
+    EXPECT_THROW(mounted.load().set(90), std::runtime_error);
+    EXPECT_EQ(mounted.load().get(), 0);
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["evaluations"], 1);
+    EXPECT_EQ(tag_index.generation(), initial_generation);
+    EXPECT_TRUE(mounted.load().remove_observer(failing_observer));
+
+    EXPECT_TRUE(mounted.load().set(90));
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["evaluations"], 2);
+    EXPECT_TRUE(mounted.inspect()["derived_tags"][0]["active"]);
+    EXPECT_EQ(tag_index.tag_cardinality(hot.text()), 1u);
+    const std::uint64_t active_generation = tag_index.generation();
+
+    EXPECT_TRUE(mounted.load().set(95));
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["evaluations"], 3);
+    EXPECT_EQ(tag_index.generation(), active_generation);
+
+    EXPECT_TRUE(mounted.load().set(99));
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["evaluations"], 4);
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["failures"], 1);
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["last_error"],
+              "derived-tag.derivation-failed");
+    EXPECT_FALSE(mounted.inspect()["derived_tags"][0]["active"]);
+    EXPECT_EQ(tag_index.tag_cardinality(hot.text()), 0u);
+
+    EXPECT_TRUE(mounted.load().set(90));
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["evaluations"], 5);
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["failures"], 1);
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["last_error"], "");
+    EXPECT_TRUE(mounted.inspect()["derived_tags"][0]["active"]);
+    EXPECT_EQ(tag_index.tag_cardinality(hot.text()), 1u);
+
+    try {
+        mounted.assign_tag(hot, tags::Provenance::Plugin);
+        FAIL() << "direct derived-tag assignment must be rejected";
+    } catch (const tags::TagError& error) {
+        EXPECT_EQ(error.reason(), tags::TagError::Reason::DerivedTagReadOnly);
+    }
+    try {
+        (void)mounted.unassign_tag(hot, tags::Provenance::Code);
+        FAIL() << "direct derived-tag removal must be rejected";
+    } catch (const tags::TagError& error) {
+        EXPECT_EQ(error.reason(), tags::TagError::Reason::DerivedTagReadOnly);
+    }
+
+    EXPECT_TRUE(mounted.load().set(10));
+    EXPECT_EQ(mounted.inspect()["derived_tags"][0]["evaluations"], 6);
+    EXPECT_FALSE(mounted.inspect()["derived_tags"][0]["active"]);
+    EXPECT_EQ(tag_index.tag_cardinality(hot.text()), 0u);
 }
 
 TEST_F(WidgetIntegrationFixture, ReducedMotionPreferencePropagatesAndDetaches) {

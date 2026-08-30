@@ -126,7 +126,7 @@ requirement applies to both.
 
 | Requirement IDs | Work item | C++ | Python | Current evidence / remaining work |
 |---|---|---:|---:|---|
-| AVUI-TAG-001…021 | Canonical tags, selectors, index, selections, group results and state operations | Done | Done | Shared selector corpus plus live/frozen selection and group-operation suites are green. |
+| AVUI-TAG-001…021 | Canonical tags, selectors, index, selections, group results and state operations | Done | Done | Shared selector corpus plus live/frozen selection and group-operation suites are green. The optional AVUI-TAG-006 capability is now supported by the common Widget API: registered normalized tag names carry provenance, receive only their exact declared reactive-property values, recompute only on successful dependency invalidations, update the live index/style projection when membership flips, fail derivation faults closed with inspection accounting, and reject direct assignment/removal. |
 | AVUI-TAG-022 | Group semantic-command invocation | Partial | Partial | Local invocation with per-member context/outcome isolation exists; externally initiated capability checks depend on file 10. |
 | AVUI-TAG-023 | Style/export/snapshot group operations | Partial | Partial | Style-class mutation is complete; shared export and snapshot portions depend on file 13. |
 | AVUI-TAG-024 | Transitive bound-provider refresh | Done | Done | Lifecycle-aware deduplicated refresh and exact result aggregation are implemented. |

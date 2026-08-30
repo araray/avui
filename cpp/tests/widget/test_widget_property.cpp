@@ -331,6 +331,25 @@ TEST_F(PropertyFixture, ObserverExceptionRollsBackAndRestoresNotifyStack) {
     EXPECT_EQ(invalidations[0].second, "value");
 }
 
+TEST_F(PropertyFixture,
+       TransactionObserverExceptionKeepsValueAndRoutesInvalidation) {
+    Property<int> value(&host, "value");
+    value.add_observer([](const int&, const int&) {
+        throw std::runtime_error("transaction observer fault");
+    });
+
+    EXPECT_THROW(
+        {
+            PropertyTransaction transaction(host);
+            EXPECT_TRUE(value.set(4));
+            transaction.commit();
+        },
+        std::runtime_error);
+    EXPECT_EQ(value.get(), 4);
+    ASSERT_EQ(invalidations.size(), 1u);
+    EXPECT_EQ(invalidations[0].second, "value");
+}
+
 TEST_F(PropertyFixture, PropertyLifetimeMaintainsCoordinatorRegistry) {
     EXPECT_TRUE(host.property_names().empty());
     {

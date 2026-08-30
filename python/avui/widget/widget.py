@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
@@ -21,9 +21,16 @@ from avui.layout import (
 )
 from avui.render import Cursor, Paintable, Painter, Style, style_to_json
 from avui.runtime import Scope
-from avui.tags import Provenance, Tag, TagAssignment, validate_assignment
+from avui.tags import (
+    Provenance,
+    Tag,
+    TagAssignment,
+    TagError,
+    TagErrorReason,
+    validate_assignment,
+)
 
-from .property import InvalidationClass, JsonValue, PropertyCoordinator
+from .property import InvalidationClass, JsonValue, PropertyBase, PropertyCoordinator
 
 if TYPE_CHECKING:
     from .tree import WidgetTree
@@ -181,6 +188,18 @@ class _WidgetLayoutNode(LayoutNode):
         return self._widget.source_location
 
 
+@dataclass(slots=True)
+class _DerivedTagEntry:
+    tag: Tag
+    provenance: Provenance
+    dependencies: tuple[str, ...]
+    derivation: Callable[[dict[str, JsonValue]], bool]
+    evaluations: int = 0
+    failures: int = 0
+    last_error: str = ""
+    active: bool = False
+
+
 class Widget(Paintable):
     """Stable widget identity, state, layout, paint, and lifecycle surface."""
 
@@ -193,6 +212,7 @@ class Widget(Paintable):
         self._style_role = config.style_role or config.type_name.lower()
         role = Tag.parse(self._style_role, "widget.style-role")
         self._tags: list[TagAssignment] = [TagAssignment(role, Provenance.CODE)]
+        self._derived_tags: list[_DerivedTagEntry] = []
 
         self._lifecycle = Lifecycle.UNMOUNTED
         self._created = False
@@ -229,9 +249,7 @@ class Widget(Paintable):
         self._stale = False
 
         self._properties = PropertyCoordinator()
-        self._properties.set_invalidation_sink(
-            lambda invalidation, _property: self.mark_invalidated(invalidation)
-        )
+        self._properties.set_invalidation_sink(self._handle_property_invalidation)
         self._persistence_fields: list[PersistenceField] = []
         self._dropped_hooks = 0
         self._dropped_events = 0
@@ -361,6 +379,7 @@ class Widget(Paintable):
 
     def assign_tag(self, tag: Tag | str, provenance: Provenance) -> bool:
         parsed = Tag.parse(tag) if isinstance(tag, str) else tag
+        self._ensure_tag_mutable(parsed)
         validate_assignment(parsed, provenance)
         assignment = TagAssignment(parsed, provenance)
         if assignment in self._tags:
@@ -374,6 +393,7 @@ class Widget(Paintable):
 
     def unassign_tag(self, tag: Tag | str, provenance: Provenance) -> bool:
         parsed = Tag.parse(tag) if isinstance(tag, str) else tag
+        self._ensure_tag_mutable(parsed)
         assignment = TagAssignment(parsed, provenance)
         try:
             self._tags.remove(assignment)
@@ -384,6 +404,151 @@ class Widget(Paintable):
                 self._tree.tag_index.notify_tag_removed(self, parsed, provenance)
             self._invalidate_style()
         return True
+
+    def is_derived_tag(self, tag: Tag | str) -> bool:
+        parsed = Tag.parse(tag) if isinstance(tag, str) else tag
+        if not isinstance(parsed, Tag):
+            raise TypeError("derived tag lookup requires a Tag or string")
+        return any(entry.tag == parsed for entry in self._derived_tags)
+
+    def register_derived_tag(
+        self,
+        tag: Tag | str,
+        provenance: Provenance,
+        dependencies: Sequence[str],
+        derivation: Callable[[dict[str, JsonValue]], bool],
+    ) -> None:
+        """Register a read-only tag derived from exact reactive dependencies."""
+
+        parsed = Tag.parse(tag) if isinstance(tag, str) else tag
+        if not isinstance(parsed, Tag):
+            raise TypeError("derived tag must be a Tag or string")
+        validate_assignment(parsed, provenance)
+        if isinstance(dependencies, (str, bytes)) or not isinstance(
+            dependencies, Sequence
+        ):
+            raise TypeError("derived tag dependencies must be a sequence of strings")
+        declared = tuple(dependencies)
+        if not declared:
+            raise WidgetError(
+                f"widget.derived-tag: tag {parsed.text!r} must declare at least "
+                "one property dependency"
+            )
+        if any(not isinstance(dependency, str) for dependency in declared):
+            raise TypeError("derived tag dependencies must be strings")
+        if any(not dependency for dependency in declared):
+            raise WidgetError(
+                "widget.derived-tag: property dependency must be non-empty"
+            )
+        if len(set(declared)) != len(declared):
+            raise WidgetError("widget.derived-tag: duplicate property dependency")
+        if not callable(derivation):
+            raise TypeError("derived tag derivation must be callable")
+        if self.is_derived_tag(parsed):
+            raise WidgetError(
+                f"widget.derived-tag: duplicate derivation for tag {parsed.text!r}"
+            )
+        if any(assignment.tag == parsed for assignment in self._tags):
+            raise WidgetError(
+                f"widget.derived-tag: tag {parsed.text!r} already has a direct "
+                "assignment"
+            )
+
+        for dependency in declared:
+            if self._properties.find(dependency) is None:
+                raise WidgetError(
+                    f"widget.derived-tag: unknown property dependency {dependency!r}"
+                )
+
+        entry = _DerivedTagEntry(parsed, provenance, declared, derivation, 1)
+        active = self._evaluate_derived_tag(entry)
+        self._derived_tags.append(entry)
+        self._apply_derived_tag(entry, active)
+
+    def _handle_property_invalidation(
+        self,
+        invalidation: InvalidationClass,
+        property: PropertyBase,
+    ) -> None:
+        affected = tuple(
+            entry.tag.text
+            for entry in self._derived_tags
+            if property.name in entry.dependencies
+        )
+        for tag_name in affected:
+            self._recompute_derived_tag(tag_name)
+        self.mark_invalidated(invalidation)
+
+    def _ensure_tag_mutable(self, tag: Tag) -> None:
+        if self.is_derived_tag(tag):
+            raise TagError(
+                TagErrorReason.DERIVED_TAG_READ_ONLY,
+                tag.text,
+                detail=(
+                    "registered derived tags are read-only and change only "
+                    "when a declared property dependency invalidates "
+                    "(AVUI-TAG-006)"
+                ),
+            )
+
+    def _evaluate_derived_tag(self, entry: _DerivedTagEntry) -> bool:
+        values: dict[str, JsonValue] = {}
+        for dependency in entry.dependencies:
+            property = self._properties.find(dependency)
+            if property is None:
+                raise WidgetError(
+                    "widget.derived-tag: property dependency "
+                    f"{dependency!r} is no longer registered"
+                )
+            values[dependency] = property.value_json()
+        active = entry.derivation(values)
+        if type(active) is not bool:
+            raise TypeError("derived tag derivation must return a boolean")
+        return active
+
+    def _recompute_derived_tag(self, normalized_tag: str) -> None:
+        entry = next(
+            (
+                candidate
+                for candidate in self._derived_tags
+                if candidate.tag.text == normalized_tag
+            ),
+            None,
+        )
+        if entry is None:
+            return
+        entry.evaluations += 1
+        active = False
+        try:
+            active = self._evaluate_derived_tag(entry)
+            entry.last_error = ""
+        except Exception:
+            entry.failures += 1
+            entry.last_error = "derived-tag.derivation-failed"
+        self._apply_derived_tag(entry, active)
+
+    def _apply_derived_tag(self, entry: _DerivedTagEntry, active: bool) -> None:
+        if entry.active == active:
+            return
+        assignment = TagAssignment(entry.tag, entry.provenance)
+        if active:
+            self._tags.append(assignment)
+        else:
+            try:
+                self._tags.remove(assignment)
+            except ValueError:
+                pass
+        entry.active = active
+        if self._tree is None:
+            return
+        if self.mounted and self._tree.tag_index is not None:
+            if active:
+                self._tree.tag_index.notify_tag_added(self, entry.tag, entry.provenance)
+            else:
+                self._tree.tag_index.notify_tag_removed(
+                    self, entry.tag, entry.provenance
+                )
+        self._invalidate_style()
 
     def set_visibility(self, visibility: Visibility) -> bool:
         if not isinstance(visibility, Visibility):
@@ -772,6 +937,18 @@ class Widget(Paintable):
             "tags": [
                 {"tag": assignment.tag.text, "provenance": assignment.provenance.value}
                 for assignment in self._tags
+            ],
+            "derived_tags": [
+                {
+                    "tag": entry.tag.text,
+                    "provenance": entry.provenance.value,
+                    "dependencies": list(entry.dependencies),
+                    "active": entry.active,
+                    "evaluations": entry.evaluations,
+                    "failures": entry.failures,
+                    "last_error": entry.last_error,
+                }
+                for entry in self._derived_tags
             ],
             "lifecycle": self._lifecycle.value,
             "visibility": self._visibility.value,

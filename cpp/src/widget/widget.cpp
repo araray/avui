@@ -81,8 +81,8 @@ Widget::Widget(WidgetConfig config)
     // Property invalidation routes through the tree once mounted; the
     // coordinator always counts (AVUI-STA-006 accounting).
     property_host_.set_invalidation_sink(
-        [this](InvalidationClass ic, const PropertyBase&) {
-            mark_invalidated(ic);
+        [this](InvalidationClass ic, const PropertyBase& property) {
+            handle_property_invalidation(ic, property);
         });
 }
 
@@ -97,7 +97,28 @@ Widget::~Widget() {
 
 // --- tags (AVUI-TAG-002/005/013) ---
 
+bool Widget::is_derived_tag(const tags::Tag& tag) const noexcept {
+    return std::any_of(derived_tags_.begin(), derived_tags_.end(),
+                       [&tag](const DerivedTagEntry& entry) {
+                           return entry.tag == tag;
+                       });
+}
+
+namespace {
+
+[[noreturn]] void throw_derived_tag_read_only(const tags::Tag& tag) {
+    throw tags::TagError(
+        tags::TagError::Reason::DerivedTagReadOnly, tag.text(), {},
+        "registered derived tags are read-only and change only when a "
+        "declared property dependency invalidates (AVUI-TAG-006)");
+}
+
+} // namespace
+
 void Widget::assign_tag(tags::Tag tag, tags::Provenance provenance) {
+    if (is_derived_tag(tag)) {
+        throw_derived_tag_read_only(tag);
+    }
     tags::validate_assignment(tag, provenance);
     const tags::TagAssignment assignment{tag, provenance};
     if (std::find(tags_.begin(), tags_.end(), assignment) != tags_.end()) {
@@ -119,6 +140,9 @@ void Widget::assign_tag(tags::Tag tag, tags::Provenance provenance) {
 }
 
 bool Widget::unassign_tag(const tags::Tag& tag, tags::Provenance provenance) {
+    if (is_derived_tag(tag)) {
+        throw_derived_tag_read_only(tag);
+    }
     // AVUI-TAG-005: removal by one authority removes only its own assignment.
     const auto it = std::find(tags_.begin(), tags_.end(),
                               tags::TagAssignment{tag, provenance});
@@ -136,6 +160,143 @@ bool Widget::unassign_tag(const tags::Tag& tag, tags::Provenance provenance) {
         mark_invalidated(InvalidationClass::Style);
     }
     return true;
+}
+
+void Widget::register_derived_tag(
+    tags::Tag tag, tags::Provenance provenance,
+    std::vector<std::string> dependencies,
+    std::function<bool(const nlohmann::json&)> derivation) {
+    tags::validate_assignment(tag, provenance);
+    if (!derivation) {
+        throw WidgetError(
+            "widget.derived-tag: derivation callback must be callable");
+    }
+    if (dependencies.empty()) {
+        throw WidgetError("widget.derived-tag: tag '" + tag.text() +
+                          "' must declare at least one property dependency");
+    }
+    if (is_derived_tag(tag)) {
+        throw WidgetError("widget.derived-tag: duplicate derivation for tag '" +
+                          tag.text() + "'");
+    }
+    if (std::any_of(tags_.begin(), tags_.end(), [&tag](const auto& assignment) {
+            return assignment.tag == tag;
+        })) {
+        throw WidgetError("widget.derived-tag: tag '" + tag.text() +
+                          "' already has a direct assignment");
+    }
+
+    for (const std::string& dependency : dependencies) {
+        if (dependency.empty()) {
+            throw WidgetError(
+                "widget.derived-tag: property dependency must be non-empty");
+        }
+        if (std::count(dependencies.begin(), dependencies.end(), dependency) >
+            1) {
+            throw WidgetError("widget.derived-tag: duplicate property "
+                              "dependency '" +
+                              dependency + "'");
+        }
+        if (property_host_.find(dependency) == nullptr) {
+            throw WidgetError("widget.derived-tag: unknown property dependency '" +
+                              dependency + "'");
+        }
+    }
+
+    DerivedTagEntry entry{
+        std::move(tag), provenance, std::move(dependencies),
+        std::move(derivation), 1, 0, {}, false};
+    const bool active = evaluate_derived_tag(entry);
+    derived_tags_.push_back(std::move(entry));
+    apply_derived_tag(derived_tags_.size() - 1, active);
+}
+
+void Widget::handle_property_invalidation(InvalidationClass invalidation,
+                                          const PropertyBase& property) {
+    std::vector<std::string> affected;
+    for (const DerivedTagEntry& entry : derived_tags_) {
+        if (std::find(entry.dependencies.begin(), entry.dependencies.end(),
+                      property.name()) != entry.dependencies.end()) {
+            affected.push_back(entry.tag.text());
+        }
+    }
+    for (const std::string& tag : affected) {
+        recompute_derived_tag(tag);
+    }
+    mark_invalidated(invalidation);
+}
+
+void Widget::recompute_derived_tag(std::string_view normalized_tag) {
+    const auto found = std::find_if(
+        derived_tags_.begin(), derived_tags_.end(),
+        [normalized_tag](const DerivedTagEntry& entry) {
+            return entry.tag.text() == normalized_tag;
+        });
+    if (found == derived_tags_.end()) {
+        return;
+    }
+    ++found->evaluations;
+    bool active = false;
+    try {
+        active = evaluate_derived_tag(*found);
+        found->last_error.clear();
+    } catch (const std::exception&) {
+        ++found->failures;
+        found->last_error = "derived-tag.derivation-failed";
+    } catch (...) {
+        ++found->failures;
+        found->last_error = "derived-tag.derivation-failed";
+    }
+    apply_derived_tag(
+        static_cast<std::size_t>(std::distance(derived_tags_.begin(), found)),
+        active);
+}
+
+bool Widget::evaluate_derived_tag(const DerivedTagEntry& entry) const {
+    nlohmann::json values = nlohmann::json::object();
+    for (const std::string& dependency : entry.dependencies) {
+        const PropertyBase* property = property_host_.find(dependency);
+        if (property == nullptr) {
+            throw WidgetError("widget.derived-tag: property dependency '" +
+                              dependency + "' is no longer registered");
+        }
+        values[dependency] = property->value_json();
+    }
+    return entry.derivation(values);
+}
+
+void Widget::apply_derived_tag(std::size_t index, bool active) {
+    DerivedTagEntry& entry = derived_tags_.at(index);
+    if (entry.active == active) {
+        return;
+    }
+    const tags::TagAssignment assignment{entry.tag, entry.provenance};
+    if (active) {
+        tags_.push_back(assignment);
+    } else {
+        const auto found = std::find(tags_.begin(), tags_.end(), assignment);
+        if (found != tags_.end()) {
+            tags_.erase(found);
+        }
+    }
+    entry.active = active;
+
+    if (tree_ == nullptr) {
+        return;
+    }
+    if (tree_->tag_index() != nullptr && lifecycle_ == Lifecycle::MOUNTED) {
+        if (active) {
+            tree_->tag_index()->notify_tag_added(*this, entry.tag,
+                                                 entry.provenance);
+        } else {
+            tree_->tag_index()->notify_tag_removed(*this, entry.tag,
+                                                   entry.provenance);
+        }
+    }
+    if (tree_->style_engine() != nullptr) {
+        tree_->style_engine()->invalidate_state(*this);
+    }
+    mark_invalidated(InvalidationClass::Style);
 }
 
 // --- state dimensions (Table 3.7) ---
@@ -532,11 +693,23 @@ nlohmann::json Widget::inspect() const {
     for (const auto& p : style_parts()) {
         parts.push_back(p);
     }
+    nlohmann::json derived_tags = nlohmann::json::array();
+    for (const auto& entry : derived_tags_) {
+        derived_tags.push_back(
+            {{"tag", entry.tag.text()},
+             {"provenance", tags::to_string(entry.provenance)},
+             {"dependencies", entry.dependencies},
+             {"active", entry.active},
+             {"evaluations", entry.evaluations},
+             {"failures", entry.failures},
+             {"last_error", entry.last_error}});
+    }
     return {
         {"id", id_},
         {"type", type_name_},
         {"id_provenance", tags::to_string(id_provenance_)},
         {"tags", std::move(tags)},
+        {"derived_tags", std::move(derived_tags)},
         {"lifecycle", to_string(lifecycle_)},
         {"visibility", to_string(visibility_)},
         {"enablement", to_string(enablement_)},

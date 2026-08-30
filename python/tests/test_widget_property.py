@@ -306,6 +306,21 @@ def test_observer_exception_rolls_back_and_restores_notification_stack() -> None
     assert invalidations == [(InvalidationClass.PAINT, "value")]
 
 
+def test_transaction_observer_exception_keeps_value_and_routes_invalidation() -> None:
+    host, invalidations, _diagnostics = fixture()
+    value = Property(host, "value", declaration())
+
+    def observer(_old: int, _new: int) -> None:
+        raise RuntimeError("transaction observer fault")
+
+    value.add_observer(observer)
+    with pytest.raises(RuntimeError, match="transaction observer fault"):
+        with PropertyTransaction(host):
+            assert value.set(4)
+    assert value.get() == 4
+    assert invalidations == [(InvalidationClass.PAINT, "value")]
+
+
 def test_property_lifetime_registry_hostless_and_closed_contracts() -> None:
     host = PropertyCoordinator()
     value = Property(host, "value", declaration())

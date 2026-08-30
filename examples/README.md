@@ -71,7 +71,7 @@ Press `Ctrl-X` to quit any interactive example.
 | [`python/headless_backend.py`](python/headless_backend.py) | Transactional headless rendering and frame inspection |
 | [`python/provider_fanout.py`](python/provider_fanout.py) | Providers, subscriptions, application queue, and virtual time |
 | [`python/command_registry.py`](python/command_registry.py) | Typed semantic commands, handlers, invocation, and correlation |
-| [`python/tag_queries.py`](python/tag_queries.py) | Type registry, compiled tag selectors, and reusable matching |
+| [`python/tag_queries.py`](python/tag_queries.py) | Live widget index, query planning, compiled selectors, and dependency-driven read-only derived tags |
 | [`python/agent_diff_review.py`](python/agent_diff_review.py) | Bounded unified-diff model, inline/side projections, changed spans, and inspection |
 | [`python/agent_task_graph.py`](python/agent_task_graph.py) | Headless graph/detail rendering, task dependencies and states, semantic navigation, frozen tag selection, capability-checked batch retry, and inspection |
 | [`python/operations_palette.py`](python/operations_palette.py) | One live shared-query catalog over commands, aliases, providers, and widgets; disabled reasons, typed argument entry, sensitive-input redaction, headless painting, invocation, and recent actions |

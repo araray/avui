@@ -54,7 +54,7 @@ public:
         InvalidCharacter,   // character outside ALPHA/DIGIT/'-'/'_'/'.'
         InvalidUtf8,        // input is not well-formed UTF-8
         ReservedNamespace,  // sys/avui assignment by a non-framework authority
-        DerivedTagReadOnly, // TODO(AVUI-TAG-006, staged): derived-tag registry
+        DerivedTagReadOnly, // direct mutation of a registered derived tag
     };
 
     TagError(Reason reason, std::string value, std::string source,
@@ -126,9 +126,5 @@ struct TagAssignment {
         return tag == o.tag && provenance == o.provenance;
     }
 };
-
-// TODO(AVUI-TAG-006, staged optional-capability): derived tags — registered
-// named derivations over declared property dependencies, read-only,
-// recomputed only on dependency invalidation. Not part of milestone M2a.
 
 } // namespace avui::tags
