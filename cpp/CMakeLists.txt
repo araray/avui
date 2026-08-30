@@ -80,6 +80,7 @@ add_library(avui_core
     src/runtime/worker_process.cpp
     src/runtime/worker_process_windows_core.cpp
     src/runtime/worker_process_windows.cpp
+    src/runtime/widget_worker.cpp
     src/tags/tag.cpp
     src/tags/predicate.cpp
     src/tags/index.cpp

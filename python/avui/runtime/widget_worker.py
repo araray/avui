@@ -1,0 +1,624 @@
+"""Qualified-name custom-widget work delegation (AVUI-WID-034)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+from enum import Enum
+import importlib
+import inspect
+import json
+import math
+import os
+from threading import Lock
+from types import FunctionType
+from typing import Final, cast
+import weakref
+
+from .queue import Lane, Message, PostResult, RuntimeQueue
+from .scope import Scope
+
+
+WIDGET_WORKER_MAX_VALUE_BYTES: Final = 1024 * 1024
+WIDGET_WORKER_MAX_NODES: Final = 100_000
+WIDGET_WORKER_MAX_DEPTH: Final = 64
+WIDGET_WORKER_MAX_NAME_BYTES: Final = 256
+
+WidgetWorkerFunction = Callable[[object], object]
+WidgetWorkerCompletionCallback = Callable[["WidgetWorkerCompletion"], None]
+
+
+class WidgetWorkerRegistrationError(ValueError):
+    """A callable cannot cross the worker boundary by qualified name."""
+
+
+def _ascii_identifier(value: str) -> bool:
+    if not value:
+        return False
+    first = value[0]
+    if not ("a" <= first <= "z" or "A" <= first <= "Z" or first == "_"):
+        return False
+    return all(
+        "a" <= character <= "z"
+        or "A" <= character <= "Z"
+        or "0" <= character <= "9"
+        or character == "_"
+        for character in value[1:]
+    )
+
+
+def _qualified_name_shape(value: object) -> str:
+    if (
+        not isinstance(value, str)
+        or not value
+        or "\x00" in value
+        or len(value.encode("utf-8")) > WIDGET_WORKER_MAX_NAME_BYTES
+    ):
+        raise WidgetWorkerRegistrationError(
+            "widget worker function name must be bounded text"
+        )
+    parts = value.split(".")
+    if len(parts) < 2 or any(not _ascii_identifier(part) for part in parts):
+        raise WidgetWorkerRegistrationError(
+            "widget worker function must use an importable qualified name"
+        )
+    return value
+
+
+def _resolve_qualified_name(value: str) -> WidgetWorkerFunction:
+    selected = _qualified_name_shape(value)
+    parts = selected.split(".")
+    resolved: object | None = None
+    for module_end in range(len(parts) - 1, 0, -1):
+        module_name = ".".join(parts[:module_end])
+        try:
+            resolved = importlib.import_module(module_name)
+        except ImportError:
+            continue
+        try:
+            for attribute in parts[module_end:]:
+                resolved = getattr(resolved, attribute)
+        except AttributeError as error:
+            raise WidgetWorkerRegistrationError(
+                f"widget worker function {selected!r} cannot be imported"
+            ) from error
+        break
+    if not isinstance(resolved, FunctionType):
+        raise WidgetWorkerRegistrationError(
+            f"widget worker function {selected!r} is not an importable function"
+        )
+    if resolved.__closure__ is not None:
+        raise WidgetWorkerRegistrationError(
+            "widget worker closures are not accepted; register an importable "
+            "module or static function"
+        )
+    return cast(WidgetWorkerFunction, resolved)
+
+
+def qualified_widget_worker_name(function: object) -> str:
+    """Return an importable stable name, rejecting lambdas and closures."""
+
+    if not isinstance(function, FunctionType):
+        raise WidgetWorkerRegistrationError(
+            "widget worker requires an importable function; callable objects "
+            "and bound methods are not accepted"
+        )
+    module = function.__module__
+    qualname = function.__qualname__
+    if (
+        not module
+        or module == "__main__"
+        or "<locals>" in qualname
+        or "<lambda>" in qualname
+        or function.__closure__ is not None
+    ):
+        raise WidgetWorkerRegistrationError(
+            "widget worker closures and lambdas are not accepted; use an "
+            "importable module or static function"
+        )
+    selected = _qualified_name_shape(f"{module}.{qualname}")
+    if _resolve_qualified_name(selected) is not function:
+        raise WidgetWorkerRegistrationError(
+            "widget worker function is not reachable by its qualified name"
+        )
+    try:
+        inspect.signature(function).bind({})
+    except (TypeError, ValueError) as error:
+        raise WidgetWorkerRegistrationError(
+            "widget worker function must accept one JSON argument"
+        ) from error
+    return selected
+
+
+def _validate_json(
+    value: object,
+    depth: int,
+    nodes: list[int],
+) -> None:
+    nodes[0] += 1
+    if nodes[0] > WIDGET_WORKER_MAX_NODES or depth > WIDGET_WORKER_MAX_DEPTH:
+        raise ValueError("widget worker JSON exceeds structural bounds")
+    if value is None or type(value) in {bool, str}:
+        return
+    if type(value) is int:
+        if not -(2**63) <= value <= 2**64 - 1:
+            raise ValueError("widget worker JSON integer is out of range")
+        return
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("widget worker JSON number must be finite")
+        return
+    if isinstance(value, list):
+        for item in value:
+            _validate_json(item, depth + 1, nodes)
+        return
+    if isinstance(value, dict):
+        if any(not isinstance(key, str) for key in value):
+            raise ValueError("widget worker JSON object keys must be strings")
+        for item in value.values():
+            _validate_json(item, depth + 1, nodes)
+        return
+    raise ValueError("widget worker values must be exact JSON")
+
+
+def _copy_exact_json(value: object) -> object:
+    _validate_json(value, 0, [0])
+    try:
+        encoded = json.dumps(
+            value,
+            allow_nan=False,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError) as error:
+        raise ValueError("widget worker value cannot be serialized") from error
+    if len(encoded) > WIDGET_WORKER_MAX_VALUE_BYTES:
+        raise ValueError("widget worker JSON exceeds the one MiB bound")
+    return cast(object, json.loads(encoded))
+
+
+def invoke_qualified_widget_worker(function_name: str, payload: object) -> object:
+    """Invoke one named function using only isolated exact-JSON values.
+
+    This top-level function and its arguments are spawn-compatible: process
+    executors receive only the qualified name and JSON value, never a callable.
+    """
+
+    function = _resolve_qualified_name(function_name)
+    selected = _copy_exact_json(payload)
+    return _copy_exact_json(function(selected))
+
+
+@dataclass(frozen=True, slots=True)
+class WidgetWorkerRegistration:
+    name: str
+    origin: str
+
+
+@dataclass(frozen=True, slots=True)
+class WidgetWorkerRegistrationResult:
+    ok: bool = False
+    diagnostic: str = ""
+
+
+class WidgetWorkerRegistry:
+    """Stable-name registry containing no serialized callable objects."""
+
+    def __init__(self) -> None:
+        self._functions: dict[str, WidgetWorkerRegistration] = {}
+
+    def add(
+        self,
+        function: object,
+        origin: str,
+        *,
+        override_existing: bool = False,
+    ) -> WidgetWorkerRegistrationResult:
+        if not isinstance(origin, str) or not origin or len(origin) > 4096:
+            return WidgetWorkerRegistrationResult(
+                False, "widget worker function must declare a bounded origin"
+            )
+        if type(override_existing) is not bool:
+            raise TypeError("widget worker override flag must be a boolean")
+        try:
+            name = qualified_widget_worker_name(function)
+        except WidgetWorkerRegistrationError as error:
+            return WidgetWorkerRegistrationResult(False, str(error))
+        existing = self._functions.get(name)
+        if existing is not None:
+            both = (
+                f"existing origin {existing.origin!r}, incoming origin "
+                f"{origin!r}"
+            )
+            if not override_existing:
+                return WidgetWorkerRegistrationResult(
+                    False,
+                    f"widget.worker.duplicate: {name!r} is already registered "
+                    f"({both})",
+                )
+            self._functions[name] = WidgetWorkerRegistration(name, origin)
+            return WidgetWorkerRegistrationResult(
+                True,
+                f"widget.worker.override: {name!r} registration replaced "
+                f"({both})",
+            )
+        self._functions[name] = WidgetWorkerRegistration(name, origin)
+        return WidgetWorkerRegistrationResult(True)
+
+    def lookup(self, name: str) -> WidgetWorkerRegistration | None:
+        if not isinstance(name, str):
+            raise TypeError("widget worker lookup name must be a string")
+        return self._functions.get(name)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(sorted(self._functions))
+
+    @property
+    def size(self) -> int:
+        return len(self._functions)
+
+
+class WidgetWorkerErrorCode(str, Enum):
+    NONE = "none"
+    INVALID_FUNCTION = "invalid-function"
+    UNKNOWN_FUNCTION = "unknown-function"
+    INVALID_PAYLOAD = "invalid-payload"
+    SATURATED = "saturated"
+    CLOSED = "closed"
+    FUNCTION_FAILURE = "function-failure"
+    INVALID_RESULT = "invalid-result"
+
+
+@dataclass(frozen=True, slots=True)
+class WidgetWorkerSubmission:
+    accepted: bool = False
+    task_id: int = 0
+    error: WidgetWorkerErrorCode = WidgetWorkerErrorCode.NONE
+    diagnostic: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class WidgetWorkerCompletion:
+    task_id: int
+    function_name: str
+    ok: bool
+    result: object = None
+    error: WidgetWorkerErrorCode = WidgetWorkerErrorCode.NONE
+
+
+@dataclass(frozen=True, slots=True)
+class WidgetWorkerCounters:
+    submitted: int = 0
+    rejected: int = 0
+    completed: int = 0
+    delivered: int = 0
+    function_failures: int = 0
+    invalid_results: int = 0
+    queue_rejected: int = 0
+    cancelled: int = 0
+    callback_failures: int = 0
+
+
+class _BoundedExecutor:
+    def __init__(self, max_workers: int, max_pending: int) -> None:
+        self._max_pending = max_pending
+        self._pool = ThreadPoolExecutor(
+            max_workers=max_workers,
+            thread_name_prefix="avui-widget-worker",
+        )
+        self._lock = Lock()
+        self._futures: set[Future[None]] = set()
+        self._closed = False
+
+    def submit(self, task: Callable[[], None]) -> bool:
+        with self._lock:
+            if self._closed or len(self._futures) >= self._max_pending:
+                return False
+            try:
+                future = self._pool.submit(task)
+            except RuntimeError:
+                return False
+            self._futures.add(future)
+        future.add_done_callback(self._complete)
+        return True
+
+    def _complete(self, future: Future[None]) -> None:
+        with self._lock:
+            self._futures.discard(future)
+
+    def shutdown(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+        self._pool.shutdown(wait=True, cancel_futures=True)
+
+
+class _WorkerState:
+    def __init__(self, queue: RuntimeQueue) -> None:
+        self.queue = queue
+        self.lock = Lock()
+        self.active = True
+        self.next_task_id = 0
+        self.outstanding: set[int] = set()
+        self.cancelled_ids: set[int] = set()
+        self.submitted = 0
+        self.rejected = 0
+        self.completed = 0
+        self.delivered = 0
+        self.function_failures = 0
+        self.invalid_results = 0
+        self.queue_rejected = 0
+        self.cancelled = 0
+        self.callback_failures = 0
+
+
+class WidgetWorkerFacility:
+    """Application-owned bounded worker facility, inert until first use."""
+
+    def __init__(
+        self,
+        queue: RuntimeQueue,
+        *,
+        max_workers: int | None = None,
+        max_pending: int = 256,
+    ) -> None:
+        if not isinstance(queue, RuntimeQueue):
+            raise TypeError("widget worker facility requires a RuntimeQueue")
+        workers = (
+            min(32, max(1, (os.cpu_count() or 1) * 2))
+            if max_workers is None
+            else max_workers
+        )
+        if type(workers) is not int or workers <= 0:
+            raise ValueError("widget worker max_workers must be positive")
+        if type(max_pending) is not int or max_pending <= 0:
+            raise ValueError("widget worker max_pending must be positive")
+        self.registry = WidgetWorkerRegistry()
+        self._state = _WorkerState(queue)
+        self._max_workers = workers
+        self._max_pending = max_pending
+        self._executor: _BoundedExecutor | None = None
+
+    def _ensure_executor(self) -> _BoundedExecutor:
+        if self._executor is None:
+            self._executor = _BoundedExecutor(
+                self._max_workers, self._max_pending
+            )
+        return self._executor
+
+    def _reject(
+        self, error: WidgetWorkerErrorCode, diagnostic: str
+    ) -> WidgetWorkerSubmission:
+        with self._state.lock:
+            self._state.rejected += 1
+        return WidgetWorkerSubmission(False, 0, error, diagnostic)
+
+    def submit(
+        self,
+        function_name: str,
+        payload: object,
+        callback: WidgetWorkerCompletionCallback,
+        *,
+        scope: Scope | None = None,
+    ) -> WidgetWorkerSubmission:
+        if not callable(callback):
+            raise TypeError("widget worker completion callback must be callable")
+        try:
+            selected_name = _qualified_name_shape(function_name)
+        except WidgetWorkerRegistrationError as error:
+            return self._reject(
+                WidgetWorkerErrorCode.INVALID_FUNCTION,
+                f"{error}; closures and callable objects are not accepted",
+            )
+        if self.registry.lookup(selected_name) is None:
+            return self._reject(
+                WidgetWorkerErrorCode.UNKNOWN_FUNCTION,
+                f"unknown widget worker function {selected_name!r}",
+            )
+        try:
+            selected_payload = _copy_exact_json(payload)
+        except ValueError:
+            return self._reject(
+                WidgetWorkerErrorCode.INVALID_PAYLOAD,
+                "widget worker input must be bounded exact JSON",
+            )
+        if scope is not None and not isinstance(scope, Scope):
+            raise TypeError("widget worker scope must be a Scope or None")
+        if scope is not None and (scope.cancel_requested or scope.torn_down):
+            return self._reject(
+                WidgetWorkerErrorCode.CLOSED,
+                "widget worker scope is already cancelled",
+            )
+        with self._state.lock:
+            if not self._state.active:
+                self._state.rejected += 1
+                return WidgetWorkerSubmission(
+                    False,
+                    0,
+                    WidgetWorkerErrorCode.CLOSED,
+                    "widget worker facility is closed",
+                )
+            self._state.next_task_id += 1
+            task_id = self._state.next_task_id
+            self._state.outstanding.add(task_id)
+        state_ref = weakref.ref(self._state)
+        scope_ref = None if scope is None else weakref.ref(scope)
+
+        def run() -> None:
+            state = state_ref()
+            if state is None:
+                return
+            try:
+                function = _resolve_qualified_name(selected_name)
+                try:
+                    raw_result = function(selected_payload)
+                except BaseException:
+                    completion = WidgetWorkerCompletion(
+                        task_id,
+                        selected_name,
+                        False,
+                        None,
+                        WidgetWorkerErrorCode.FUNCTION_FAILURE,
+                    )
+                else:
+                    try:
+                        result = _copy_exact_json(raw_result)
+                    except ValueError:
+                        completion = WidgetWorkerCompletion(
+                            task_id,
+                            selected_name,
+                            False,
+                            None,
+                            WidgetWorkerErrorCode.INVALID_RESULT,
+                        )
+                    else:
+                        completion = WidgetWorkerCompletion(
+                            task_id, selected_name, True, result
+                        )
+            except WidgetWorkerRegistrationError:
+                completion = WidgetWorkerCompletion(
+                    task_id,
+                    selected_name,
+                    False,
+                    None,
+                    WidgetWorkerErrorCode.FUNCTION_FAILURE,
+                )
+            with state.lock:
+                state.completed += 1
+                if completion.error is WidgetWorkerErrorCode.FUNCTION_FAILURE:
+                    state.function_failures += 1
+                elif completion.error is WidgetWorkerErrorCode.INVALID_RESULT:
+                    state.invalid_results += 1
+                if not state.active or task_id in state.cancelled_ids:
+                    state.cancelled_ids.discard(task_id)
+                    state.outstanding.discard(task_id)
+                    state.cancelled += 1
+                    return
+
+            def deliver() -> None:
+                delivery_state = state_ref()
+                if delivery_state is None:
+                    return
+                selected_scope = None if scope_ref is None else scope_ref()
+                with delivery_state.lock:
+                    if (
+                        not delivery_state.active
+                        or scope_ref is not None
+                        and (
+                            selected_scope is None
+                            or selected_scope.cancel_requested
+                        )
+                        or task_id in delivery_state.cancelled_ids
+                    ):
+                        delivery_state.cancelled_ids.discard(task_id)
+                        delivery_state.outstanding.discard(task_id)
+                        delivery_state.cancelled += 1
+                        return
+                    delivery_state.outstanding.discard(task_id)
+                try:
+                    callback(completion)
+                except BaseException:
+                    with delivery_state.lock:
+                        delivery_state.callback_failures += 1
+                else:
+                    with delivery_state.lock:
+                        delivery_state.delivered += 1
+
+            if state.queue.post(Message(Lane.PROVIDER, deliver)) is PostResult.REJECTED:
+                with state.lock:
+                    state.outstanding.discard(task_id)
+                    state.queue_rejected += 1
+
+        accepted = self._ensure_executor().submit(run)
+        with self._state.lock:
+            if not accepted:
+                self._state.outstanding.discard(task_id)
+                self._state.rejected += 1
+                return WidgetWorkerSubmission(
+                    False,
+                    0,
+                    WidgetWorkerErrorCode.SATURATED,
+                    "widget worker executor is saturated or stopping",
+                )
+            self._state.submitted += 1
+        return WidgetWorkerSubmission(True, task_id)
+
+    def cancel(self, task_id: int) -> bool:
+        if type(task_id) is not int or task_id <= 0:
+            return False
+        with self._state.lock:
+            if not self._state.active or task_id not in self._state.outstanding:
+                return False
+            if task_id in self._state.cancelled_ids:
+                return False
+            self._state.cancelled_ids.add(task_id)
+            return True
+
+    def close(self) -> None:
+        with self._state.lock:
+            if not self._state.active:
+                return
+            self._state.active = False
+        if self._executor is not None:
+            self._executor.shutdown()
+
+    @property
+    def closed(self) -> bool:
+        with self._state.lock:
+            return not self._state.active
+
+    @property
+    def counters(self) -> WidgetWorkerCounters:
+        with self._state.lock:
+            return WidgetWorkerCounters(
+                self._state.submitted,
+                self._state.rejected,
+                self._state.completed,
+                self._state.delivered,
+                self._state.function_failures,
+                self._state.invalid_results,
+                self._state.queue_rejected,
+                self._state.cancelled,
+                self._state.callback_failures,
+            )
+
+    def inspect(self) -> dict[str, object]:
+        counters = self.counters
+        return {
+            "closed": self.closed,
+            "registered_functions": self.registry.names,
+            "submitted": counters.submitted,
+            "rejected": counters.rejected,
+            "completed": counters.completed,
+            "delivered": counters.delivered,
+            "function_failures": counters.function_failures,
+            "invalid_results": counters.invalid_results,
+            "queue_rejected": counters.queue_rejected,
+            "cancelled": counters.cancelled,
+            "callback_failures": counters.callback_failures,
+        }
+
+
+__all__ = [
+    "WIDGET_WORKER_MAX_DEPTH",
+    "WIDGET_WORKER_MAX_NAME_BYTES",
+    "WIDGET_WORKER_MAX_NODES",
+    "WIDGET_WORKER_MAX_VALUE_BYTES",
+    "WidgetWorkerCompletion",
+    "WidgetWorkerCompletionCallback",
+    "WidgetWorkerCounters",
+    "WidgetWorkerErrorCode",
+    "WidgetWorkerFacility",
+    "WidgetWorkerFunction",
+    "WidgetWorkerRegistration",
+    "WidgetWorkerRegistrationError",
+    "WidgetWorkerRegistrationResult",
+    "WidgetWorkerRegistry",
+    "WidgetWorkerSubmission",
+    "invoke_qualified_widget_worker",
+    "qualified_widget_worker_name",
+]

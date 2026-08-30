@@ -76,6 +76,7 @@ Press `Ctrl-X` to quit any interactive example.
 | [`python/agent_task_graph.py`](python/agent_task_graph.py) | Headless graph/detail rendering, task dependencies and states, semantic navigation, frozen tag selection, capability-checked batch retry, and inspection |
 | [`python/operations_palette.py`](python/operations_palette.py) | One live shared-query catalog over commands, aliases, providers, and widgets; disabled reasons, typed argument entry, sensitive-input redaction, headless painting, invocation, and recent actions |
 | [`python/view_lifecycle.py`](python/view_lifecycle.py) | Full six-state View lifecycle, atomic switching, guarded WIP timeout, worker-death projection, retained focus/scroll/selection/filter state, event history, and inspection |
+| [`python/widget_worker_dashboard.py`](python/widget_worker_dashboard.py) | Qualified-name custom-widget work, exact bounded JSON, concurrent off-writer summaries, lane-2 delivery, counters, and headless dashboard rendering |
 
 Run any script against the source checkout:
 
@@ -88,6 +89,7 @@ PYTHONPATH=python python examples/python/agent_diff_review.py
 PYTHONPATH=python python examples/python/agent_task_graph.py
 PYTHONPATH=python python examples/python/operations_palette.py
 PYTHONPATH=python python examples/python/view_lifecycle.py
+PYTHONPATH=python python examples/python/widget_worker_dashboard.py
 ```
 
 ## C++ library examples

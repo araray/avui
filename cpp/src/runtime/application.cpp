@@ -56,6 +56,7 @@ Application::Application(std::string app_id)
     : app_id_(std::move(app_id)),
       clock_(owned_clock_),
       queue_([this] { return next_sequence(); }),
+      widget_workers_(queue_),
       root_scope_(ScopeKind::Application, app_id_),
       scheduler_(clock_, queue_),
       views_(app_id_, scheduler_, clock_,
@@ -65,6 +66,7 @@ Application::Application(std::string app_id, Clock& clock)
     : app_id_(std::move(app_id)),
       clock_(clock),
       queue_([this] { return next_sequence(); }),
+      widget_workers_(queue_),
       root_scope_(ScopeKind::Application, app_id_),
       scheduler_(clock_, queue_),
       views_(app_id_, scheduler_, clock_,
@@ -291,6 +293,7 @@ const std::function<void(Application&)>& default_shutdown_action(
             // Step 4: cancel providers/workers within the grace limit.
             {"cancel_providers_workers", [](Application& app) {
                  app.root_scope().cancel();
+                 app.widget_workers().close();
                  (void)app.queue().discard_non_lifecycle();
              }},
             // Step 5: unmount overlays and the root tree, child-first.
@@ -335,6 +338,7 @@ void Application::run_shutdown(std::string reason) {
     if (state_ == AppState::CREATED || state_ == AppState::VALIDATING) {
         run_step("record_shutdown_reason", default_shutdown_action(
                                                "record_shutdown_reason"));
+        widget_workers_.close();
         views_.terminate_all(shutdown_reason_);
         views_.end_frame();
         transition(AppState::TERMINATED, shutdown_reason_);

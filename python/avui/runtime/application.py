@@ -12,6 +12,7 @@ from .queue import DRAIN_CYCLE_BUDGET, RuntimeQueue
 from .scheduler import Scheduler
 from .scope import Scope, ScopeKind
 from .view import ViewRegistry
+from .widget_worker import WidgetWorkerFacility
 
 SHUTDOWN_GRACE_MS = 3000
 
@@ -125,6 +126,7 @@ class Application:
         self._sequence = 0
         self._sequence_lock = Lock()
         self._queue = RuntimeQueue(self.next_sequence)
+        self._widget_workers = WidgetWorkerFacility(self._queue)
         self._root_scope = Scope(ScopeKind.APPLICATION, app_id)
         self._scheduler = Scheduler(self._clock, self._queue, self._root_scope)
         self._views = ViewRegistry(
@@ -161,6 +163,10 @@ class Application:
     @property
     def queue(self) -> RuntimeQueue:
         return self._queue
+
+    @property
+    def widget_workers(self) -> WidgetWorkerFacility:
+        return self._widget_workers
 
     @property
     def root_scope(self) -> Scope:
@@ -333,6 +339,7 @@ class Application:
             self._queue.set_shutdown_admission(True)
         elif name == "cancel_providers_workers":
             self._root_scope.cancel()
+            self._widget_workers.close()
             self._queue.discard_non_lifecycle()
         elif name == "unmount_tree":
             self._views.terminate_all("application shutdown")
@@ -352,6 +359,7 @@ class Application:
 
         if self._state in {AppState.CREATED, AppState.VALIDATING}:
             self._run_step("record_shutdown_reason")
+            self._widget_workers.close()
             self._views.terminate_all(self._shutdown_reason)
             self._views.end_frame()
             self.transition(AppState.TERMINATED, self._shutdown_reason)

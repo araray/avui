@@ -24,6 +24,7 @@ from avui.runtime import (
     Scheduler,
     Scope,
     ScopeKind,
+    WidgetWorkerFacility,
 )
 from avui.tags import Provenance, TagIndex
 
@@ -86,6 +87,7 @@ class WidgetTreeConfig:
     clipboard_service: ClipboardService | None = None
     item_renderer_registry: ItemRendererRegistry | None = None
     canvas_renderer_registry: CanvasRendererRegistry | None = None
+    widget_workers: WidgetWorkerFacility | None = None
     binding_engine: BindingEngine | None = None
     provider_manager: ProviderManager | None = None
     agent_completion_registry: AgentCompletionRegistry | None = None
@@ -118,6 +120,12 @@ class WidgetTreeConfig:
             raise TypeError("widget tree focus manager must be a FocusManager or None")
         if self.router is not None and not isinstance(self.router, EventRouter):
             raise TypeError("widget tree router must be an EventRouter or None")
+        if self.widget_workers is not None and not isinstance(
+            self.widget_workers, WidgetWorkerFacility
+        ):
+            raise TypeError(
+                "widget tree workers must be a WidgetWorkerFacility or None"
+            )
         if self.confirmation_service is not None and not isinstance(
             self.confirmation_service, ModalConfirmationService
         ):
@@ -341,6 +349,10 @@ class WidgetTree:
     @property
     def queue(self) -> RuntimeQueue:
         return self._config.queue
+
+    @property
+    def widget_workers(self) -> WidgetWorkerFacility | None:
+        return self._config.widget_workers
 
     @property
     def scheduler(self) -> Scheduler | None:

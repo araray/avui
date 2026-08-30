@@ -115,6 +115,7 @@ add_executable(avui_tests
     data/test_data_transforms.cpp
     data/test_data_binding.cpp
     test_executor.cpp
+    test_widget_worker.cpp
     golden/test_golden_scenarios.cpp
     golden/test_golden_m2d.cpp
     golden/test_golden_m3a.cpp

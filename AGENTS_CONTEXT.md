@@ -559,6 +559,12 @@ registration metadata is enforced, exact registry snapshots feed inert
 declarative stages 6–10 without factory execution, registered custom schemas,
 defaults, focus metadata, and live factories work end-to-end, and the inert
 Python catalog has matching behavior (AVUI-WID-032/035; **M5 ACTIVE**).
+M5b-8 completes qualified-name custom-widget worker delegation: the
+application owns a lazy bounded facility, C++ admits only registered free
+functions and Python only identity-verified importable module functions, exact
+bounded JSON crosses the seam, results return through runtime lane 2, and
+cancellation, saturation, failure, shutdown, and inspection behavior match
+(AVUI-WID-034; **M5 ACTIVE**).
 M5c-1 replaces the staged Flex/Grid layout stubs with complete deterministic
 policies and real container widgets, including alignment, weighted growth and
 shrink, explicit/implicit grid tracks and spans, inspection, live bindings,
@@ -9402,3 +9408,42 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   completed capabilities exercised through substantial runnable examples and
   close concrete local defects. The remaining ABI/host/control/persistence/
   security work stays gated by missing files 10–14; CI remains deferred.
+
+### M5b-8 — qualified-name custom-widget worker delegation (COMPLETE AVUI-WID-034; M5 PARTIAL / SPEC-GATED)
+
+- C++ and Python applications now lazily own a bounded
+  `WidgetWorkerFacility`; no executor thread starts during inert application
+  construction. `WidgetTree` exposes the same facility to embedded consumers,
+  and the C++ declarative runtime host wires the application-owned instance
+  into its tree. Application shutdown closes owned workers deterministically.
+- The registry seam is data-only and spawn-compatible. C++ registration uses a
+  non-type template parameter that accepts a free-function address, so closures
+  and callable objects cannot enter the API. Python requires an ordinary
+  module-level function whose module and qualified name can be imported back to
+  the identical object; closures, lambdas, local functions, `__main__`, and
+  replacement objects fail with typed diagnostics. Names use a bounded portable
+  identifier grammar and both implementation/application origins retain clear
+  override diagnostics.
+- Inputs and results use exact bounded JSON: at most 1 MiB, depth 64, 100,000
+  nodes, finite numbers, and the shared 64-bit integer domain. A Python
+  `spawn`-context process-executor regression proves that invocation transfers
+  only a qualified-name string and JSON value, never a serialized callable.
+- Work executes off the writer on a lazily created bounded pool. Completion is
+  posted through runtime provider lane 2; callbacks are contained, task
+  cancellation and optional widget scopes suppress late delivery, saturation
+  is nonblocking, failures are typed, and inspection reports exact submitted,
+  completed, rejected, failed, cancelled, and suppressed counters.
+- `examples/python/widget_worker_dashboard.py` is a substantive consumer: it
+  concurrently derives CPU, memory, and latency summaries through three
+  registered worker commands, drains lane-2 completions, and headlessly renders
+  their status, counters, and sparklines. The functions live in an importable
+  companion package, so the example uses the same portable qualified-name seam
+  as a process executor.
+- Final local verification is green: warning-clean native build; 1248/1248
+  CTest; 1291 Python tests passed with 6 native-Windows skips; repository Ruff;
+  strict mypy over all 178 package/example sources; package/test/example/script
+  byte compilation; generated-schema drift; unfinished-code and diff checks.
+  No CI or workflow file was touched, per the owner's explicit instruction.
+- AVUI-WID-034 is complete. AVUI-WID-035 remains partial only for persisted
+  custom-widget state migration, whose format and compatibility contract are
+  owned by missing file 13; that contract has not been guessed.

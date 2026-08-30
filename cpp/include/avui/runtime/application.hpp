@@ -21,6 +21,7 @@
 #include <avui/runtime/scheduler.hpp>
 #include <avui/runtime/scope.hpp>
 #include <avui/runtime/view.hpp>
+#include <avui/runtime/widget_worker.hpp>
 
 namespace avui {
 
@@ -81,6 +82,10 @@ public:
     AppState state() const { return state_; }
 
     Queue& queue() { return queue_; }
+    WidgetWorkerFacility& widget_workers() { return widget_workers_; }
+    const WidgetWorkerFacility& widget_workers() const {
+        return widget_workers_;
+    }
     Scope& root_scope() { return root_scope_; }
     Scheduler& scheduler() { return scheduler_; }
     ViewRegistry& views() { return views_; }
@@ -160,6 +165,7 @@ private:
     SystemClock owned_clock_;
     Clock& clock_;
     Queue queue_;
+    WidgetWorkerFacility widget_workers_;
     Scope root_scope_;
     Scheduler scheduler_;
     ViewRegistry views_;

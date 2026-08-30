@@ -45,6 +45,7 @@
 namespace avui {
 
 class WidgetRegistry; // registry.hpp
+class WidgetWorkerFacility;
 namespace data {
 class BindingEngine;
 class ProviderManager;
@@ -102,6 +103,9 @@ class WidgetTree {
         // Registered-only bounded renderers for Canvas. The registry is
         // non-owning and must outlive the tree.
         widgets::CanvasRendererRegistry* canvas_renderers = nullptr;
+        // Application-owned qualified-name worker delegation for custom
+        // widgets. Results return through this tree's runtime queue.
+        WidgetWorkerFacility* widget_workers = nullptr;
         // Safe registered transforms used by value-formatting widgets such as
         // ProgressBar (AVUI-WID-016/AVUI-DAT-035).
         const data::TransformRegistry* transforms = nullptr;
@@ -172,6 +176,9 @@ class WidgetTree {
     }
     widgets::CanvasRendererRegistry* canvas_renderer_registry() const {
         return config_.canvas_renderers;
+    }
+    WidgetWorkerFacility* widget_worker_facility() const {
+        return config_.widget_workers;
     }
     const data::TransformRegistry* transform_registry() const {
         return config_.transforms;

@@ -563,6 +563,7 @@ class DeclarativeRuntimeHost::Impl {
 
         WidgetTree::Config tree_config;
         tree_config.queue = &app_.queue();
+        tree_config.widget_workers = &app_.widget_workers();
         tree_config.tag_index = &tag_index_;
         tree_config.style_engine = style_engine_.get();
         tree_config.focus = &focus_;
