@@ -544,7 +544,8 @@ class ProviderManager:
         entry = self._entries.get(provider_id)
         if entry is None:
             return
-        if entry.pending is not None:
+        if entry.provider.flow_paused or entry.pending is not None:
+            self._maybe_cancel_fanout_recovery(entry)
             return
         if not recovered and (
             not entry.ordered_samples
@@ -556,10 +557,11 @@ class ProviderManager:
             if recovered
             else 1
         )
-        samples = tuple(entry.ordered_samples.popleft() for _index in range(take))
-        if recovered and samples:
-            self._bump("sample_recovered")
-        for sample in samples:
+        delivered = False
+        for _index in range(take):
+            if entry.provider.flow_paused:
+                break
+            sample = entry.ordered_samples.popleft()
             if entry.provider.state in {
                 ProviderState.STOPPING,
                 ProviderState.STOPPED,
@@ -568,11 +570,17 @@ class ProviderManager:
                 continue
             entry.provider._note_sample_posted()
             self._fanout_sample(entry, sample)
+            delivered = True
+        if recovered and delivered:
+            self._bump("sample_recovered")
         self._maybe_cancel_fanout_recovery(entry)
 
     def _deliver_pending_sample(self, provider_id: str, *, recovered: bool) -> None:
         entry = self._entries.get(provider_id)
         if entry is None or entry.pending is None:
+            return
+        if entry.provider.flow_paused:
+            self._maybe_cancel_fanout_recovery(entry)
             return
         sample = entry.pending
         entry.pending = None
@@ -624,11 +632,49 @@ class ProviderManager:
             and entry.provider.resume_flow()
         ):
             self._bump("flow_resumes")
+            self._post_resumed_fanout(entry.provider.id)
+
+    def _post_resumed_fanout(self, provider_id: str) -> None:
+        entry = self._entry(provider_id)
+        if entry.pending is None and not entry.ordered_samples:
+            return
+
+        def deliver_resumed(selected_id: str = provider_id) -> None:
+            if self._alive:
+                self._deliver_resumed_fanout(selected_id)
+
+        posted = self.queue.post(
+            Message(
+                Lane.PROVIDER,
+                deliver_resumed,
+                coalesce_key=f"provider-resumed:{provider_id}",
+            )
+        )
+        if posted is PostResult.REJECTED:
+            self._bump("sample_queue_rejected")
+        self._arm_fanout_recovery(provider_id)
+
+    def _deliver_resumed_fanout(self, provider_id: str) -> None:
+        entry = self._entries.get(provider_id)
+        if entry is None or entry.provider.flow_paused:
+            return
+        if entry.pending is not None:
+            self._deliver_pending_sample(provider_id, recovered=True)
+        if (
+            not entry.provider.flow_paused
+            and entry.ordered_samples
+            and entry.pending is None
+        ):
+            self._deliver_ordered_fanout(provider_id, recovered=True)
+        self._arm_fanout_recovery(provider_id)
 
     def _arm_fanout_recovery(self, provider_id: str) -> None:
         entry = self._entry(provider_id)
+        samples_recoverable = not entry.provider.flow_paused and (
+            entry.pending is not None or entry.ordered_samples
+        )
         if entry.fanout_timer is not None or not (
-            entry.pending is not None or entry.ordered_samples or entry.pending_states
+            samples_recoverable or entry.pending_states
         ):
             return
 
@@ -641,9 +687,10 @@ class ProviderManager:
         )
 
     def _maybe_cancel_fanout_recovery(self, entry: _Entry) -> None:
-        if entry.fanout_timer is None or (
-            entry.pending is not None or entry.ordered_samples or entry.pending_states
-        ):
+        samples_recoverable = not entry.provider.flow_paused and (
+            entry.pending is not None or entry.ordered_samples
+        )
+        if entry.fanout_timer is None or samples_recoverable or entry.pending_states:
             return
         if self.scheduler.cancel(entry.fanout_timer):
             entry.fanout_timer = None
@@ -655,9 +702,13 @@ class ProviderManager:
         entry.fanout_timer = None
         if entry.pending_states:
             self._deliver_state_fanout(provider_id, recovered=True)
-        if entry.pending is not None:
+        if not entry.provider.flow_paused and entry.pending is not None:
             self._deliver_pending_sample(provider_id, recovered=True)
-        if entry.ordered_samples and entry.pending is None:
+        if (
+            not entry.provider.flow_paused
+            and entry.ordered_samples
+            and entry.pending is None
+        ):
             self._deliver_ordered_fanout(provider_id, recovered=True)
         self._arm_fanout_recovery(provider_id)
 

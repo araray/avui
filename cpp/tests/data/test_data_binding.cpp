@@ -1388,19 +1388,21 @@ TEST_F(BindingFixture, PauseUpstreamDefersAndResumesWithoutLoss) {
     Binding& binding = engine.add(std::move(d));
 
     manager.start("flow");
-    ASSERT_TRUE(raw->emit(1));
-    ASSERT_TRUE(raw->emit(2));
+    for (int value = 1; value <= 5; ++value) {
+        ASSERT_TRUE(raw->emit(value));
+    }
     pump();
 
-    EXPECT_EQ(target.value_at("v"), 2);
-    EXPECT_EQ(binding.queue_counters().pause_requests, 1u);
-    EXPECT_EQ(binding.queue_counters().delivered, 2u);
-    EXPECT_EQ(raw->pauses(), 1u);
-    EXPECT_EQ(raw->resumes(), 1u);
+    EXPECT_EQ(target.value_at("v"), 5);
+    EXPECT_EQ(binding.queue_counters().pause_requests, 2u);
+    EXPECT_EQ(binding.queue_counters().delivered, 5u);
+    EXPECT_EQ(raw->pauses(), 2u);
+    EXPECT_EQ(raw->resumes(), 2u);
     EXPECT_FALSE(raw->flow_paused());
-    EXPECT_EQ(manager.counters().flow_deferred, 1u);
-    EXPECT_EQ(manager.counters().flow_pauses, 1u);
-    EXPECT_EQ(manager.counters().flow_resumes, 1u);
+    EXPECT_EQ(manager.counters().flow_deferred, 2u);
+    EXPECT_EQ(manager.counters().flow_pauses, 2u);
+    EXPECT_EQ(manager.counters().flow_resumes, 2u);
+    EXPECT_EQ(raw->counters().dropped, 0u);
 }
 
 TEST_F(QueueFixture, AppendMergeUpgradesToEverySample) {

@@ -492,7 +492,8 @@ void ProviderManager::deliver_ordered_fanout(std::string_view provider_id,
         return;
     }
     Entry& entry = found->second;
-    if (entry.pending.has_value()) {
+    if (entry.provider->flow_paused() || entry.pending.has_value()) {
+        maybe_cancel_fanout_recovery(entry);
         return;
     }
     if (!recovered &&
@@ -501,19 +502,16 @@ void ProviderManager::deliver_ordered_fanout(std::string_view provider_id,
         return;
     }
 
-    std::vector<Sample> samples;
     const std::size_t take = recovered ? std::min(kProviderOrderedFanoutBatch,
                                                   entry.ordered_samples.size())
                                        : std::size_t{1};
-    samples.reserve(take);
+    bool delivered = false;
     for (std::size_t index = 0; index < take; ++index) {
-        samples.push_back(std::move(entry.ordered_samples.front()));
+        if (entry.provider->flow_paused()) {
+            break;
+        }
+        Sample sample = std::move(entry.ordered_samples.front());
         entry.ordered_samples.pop_front();
-    }
-    if (recovered && !samples.empty()) {
-        ++counters_.sample_recovered;
-    }
-    for (const Sample& sample : samples) {
         if (entry.provider->state() == ProviderState::STOPPING ||
             entry.provider->state() == ProviderState::STOPPED) {
             entry.provider->note_dropped_post();
@@ -521,6 +519,10 @@ void ProviderManager::deliver_ordered_fanout(std::string_view provider_id,
         }
         entry.provider->note_sample_posted();
         fanout_sample(entry, sample);
+        delivered = true;
+    }
+    if (recovered && delivered) {
+        ++counters_.sample_recovered;
     }
     maybe_cancel_fanout_recovery(entry);
 }
@@ -532,6 +534,10 @@ void ProviderManager::deliver_pending_sample(std::string_view provider_id,
         return;
     }
     Entry& entry = found->second;
+    if (entry.provider->flow_paused()) {
+        maybe_cancel_fanout_recovery(entry);
+        return;
+    }
     Sample sample = std::move(*entry.pending);
     entry.pending.reset();
     entry.append_concat_sealed = false;
@@ -597,14 +603,55 @@ void ProviderManager::resume_provider_if_clear(Entry& entry) {
     if (!blocked && entry.provider->flow_paused() &&
         entry.provider->resume_flow()) {
         ++counters_.flow_resumes;
+        post_resumed_fanout(entry.provider->id());
     }
+}
+
+void ProviderManager::post_resumed_fanout(std::string_view provider_id) {
+    Entry& entry = entry_of(provider_id);
+    if (!entry.pending.has_value() && entry.ordered_samples.empty()) {
+        return;
+    }
+    const std::string id(provider_id);
+    std::weak_ptr<bool> alive(alive_);
+    Message message;
+    message.lane = Lane::Provider;
+    message.coalesce_key = "provider-resumed:" + id;
+    message.fn = [this, alive, id] {
+        auto keep = alive.lock();
+        if (keep && *keep) {
+            deliver_resumed_fanout(id);
+        }
+    };
+    if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
+        ++counters_.sample_queue_rejected;
+    }
+    arm_fanout_recovery(id);
+}
+
+void ProviderManager::deliver_resumed_fanout(std::string_view provider_id) {
+    auto found = providers_.find(std::string(provider_id));
+    if (found == providers_.end() || found->second.provider->flow_paused()) {
+        return;
+    }
+    Entry& entry = found->second;
+    if (entry.pending.has_value()) {
+        deliver_pending_sample(provider_id, true);
+    }
+    if (!entry.provider->flow_paused() && !entry.ordered_samples.empty() &&
+        !entry.pending.has_value()) {
+        deliver_ordered_fanout(provider_id, true);
+    }
+    arm_fanout_recovery(provider_id);
 }
 
 void ProviderManager::arm_fanout_recovery(std::string_view provider_id) {
     Entry& entry = entry_of(provider_id);
+    const bool samples_recoverable =
+        !entry.provider->flow_paused() &&
+        (entry.pending.has_value() || !entry.ordered_samples.empty());
     if (entry.fanout_timer != 0 ||
-        (!entry.pending.has_value() && entry.ordered_samples.empty() &&
-         entry.pending_states.empty())) {
+        (!samples_recoverable && entry.pending_states.empty())) {
         return;
     }
     const std::string id(provider_id);
@@ -619,8 +666,11 @@ void ProviderManager::arm_fanout_recovery(std::string_view provider_id) {
 }
 
 void ProviderManager::maybe_cancel_fanout_recovery(Entry& entry) {
-    if (entry.fanout_timer == 0 || entry.pending.has_value() ||
-        !entry.ordered_samples.empty() || !entry.pending_states.empty()) {
+    const bool samples_recoverable =
+        !entry.provider->flow_paused() &&
+        (entry.pending.has_value() || !entry.ordered_samples.empty());
+    if (entry.fanout_timer == 0 || samples_recoverable ||
+        !entry.pending_states.empty()) {
         return;
     }
     // Once a due timer has moved to lane 3 it can no longer be cancelled.
@@ -641,10 +691,11 @@ void ProviderManager::recover_fanout(std::string_view provider_id) {
     if (!entry.pending_states.empty()) {
         deliver_state_fanout(provider_id, true);
     }
-    if (entry.pending.has_value()) {
+    if (!entry.provider->flow_paused() && entry.pending.has_value()) {
         deliver_pending_sample(provider_id, true);
     }
-    if (!entry.ordered_samples.empty() && !entry.pending.has_value()) {
+    if (!entry.provider->flow_paused() && !entry.ordered_samples.empty() &&
+        !entry.pending.has_value()) {
         deliver_ordered_fanout(provider_id, true);
     }
     arm_fanout_recovery(provider_id);

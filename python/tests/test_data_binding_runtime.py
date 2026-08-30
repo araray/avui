@@ -210,19 +210,20 @@ def test_pause_upstream_defers_and_resumes_without_loss() -> None:
     )
 
     fixture.providers.start("flow")
-    assert provider.emit(1)
-    assert provider.emit(2)
+    for value in range(1, 6):
+        assert provider.emit(value)
     fixture.drain()
 
-    assert target.value_at("v") == 2
-    assert binding.queue_counters.pause_requests == 1
-    assert binding.queue_counters.delivered == 2
-    assert provider.pauses == 1
-    assert provider.resumes == 1
+    assert target.value_at("v") == 5
+    assert binding.queue_counters.pause_requests == 2
+    assert binding.queue_counters.delivered == 5
+    assert provider.pauses == 2
+    assert provider.resumes == 2
     assert not provider.flow_paused
-    assert fixture.providers.counters.flow_deferred == 1
-    assert fixture.providers.counters.flow_pauses == 1
-    assert fixture.providers.counters.flow_resumes == 1
+    assert fixture.providers.counters.flow_deferred == 2
+    assert fixture.providers.counters.flow_pauses == 2
+    assert fixture.providers.counters.flow_resumes == 2
+    assert provider.counters.dropped == 0
 
 
 def test_pause_upstream_rejects_non_provider_source() -> None:

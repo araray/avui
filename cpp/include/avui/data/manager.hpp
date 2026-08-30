@@ -172,6 +172,8 @@ class ProviderManager {
     void deliver_ordered_fanout(std::string_view provider_id, bool recovered,
                                 std::uint64_t expected_sequence = 0);
     void deliver_pending_sample(std::string_view provider_id, bool recovered);
+    void post_resumed_fanout(std::string_view provider_id);
+    void deliver_resumed_fanout(std::string_view provider_id);
     void arm_fanout_recovery(std::string_view provider_id);
     void maybe_cancel_fanout_recovery(Entry& entry);
     void recover_fanout(std::string_view provider_id);
