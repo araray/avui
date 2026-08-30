@@ -42,7 +42,9 @@ full Table 8.8 pipeline has cross-runtime parity; the Python `avui` entry point
 now exposes full-pipeline `validate`/`check`, canonical `config normalize`,
 generated-artifact `schema`, tool/artifact/ABI-status `version`, resolved,
 redacted, provenance-rich `inspect`, and a stable bridge from `avui run` to
-the native ANSI/VT runtime; M4g-1 completes the backend-neutral typed
+the native ANSI/VT runtime, while `avui doctor` now performs its complete
+read-only environment inspection inside the pure-Python package; M4g-1
+completes the backend-neutral typed
 capability-discovery contract, deterministic layered merge, and hardened
 `TERM=dumb` posture; M4g-2 adds the separate warning-clean ANSI/VT target and
 its production POSIX terminal-session/restoration substrate; M4g-3 completes
@@ -75,15 +77,18 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `48e6549` (`feat(cli): retain runner without
-  terminal backend`). `AVUI_BUILD_ANSI_VT=OFF` now removes only interactive
-  acquisition; the native runner retains every backend-neutral CLI mode and
-  reports the missing interactive backend without touching a terminal.
+- Latest implementation commit: `142863b` (`feat(cli): run doctor in pure
+  Python`). The Python CLI no longer needs or launches `avui-run` for doctor;
+  it owns read-only terminal/backend/path/plugin/secrets checks and stable
+  text/JSON output. `run` and `explain-layout` still use the native runner and
+  are the remaining CLI bridge work under AVUI-PY-001.
+- `48e6549` made the native runner survive `AVUI_BUILD_ANSI_VT=OFF`, retaining
+  every backend-neutral mode and rejecting only interactive acquisition.
 - The preceding `827b3ef` and `fe1fbc2` slices removed the unused confy link
   path and the unimplemented MCP adapter stub.
-- Current full gates: warning-clean build; **1409/1409 CTest**; **1434 Python
+- Current full gates: warning-clean build; **1409/1409 CTest**; **1435 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
-  `examples`; strict mypy over 167 package files; clean diff checks.
+  `examples`; strict mypy over 168 package files; clean diff checks.
 - CI/workflow changes remain explicitly out of scope. Next: continue with
   user-visible, locally specified slices; the crash-report/export half of safe
   mode remains gated by file 13.
@@ -11264,3 +11269,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   with 18 existing platform skips**; Ruff over project Python/examples; strict
   mypy over 167 package files; and clean diff checks. No CI or workflow file
   was touched.
+
+### M5b-75 — pure-Python doctor execution (AVUI-PY-001, AVUI-CLI-009 HARDENING)
+
+- `avui doctor` previously found and launched the C++ `avui-run` executable,
+  so a pure-Python installation could not use this otherwise backend-neutral
+  diagnostic command.
+- The Python package now owns the full read-only doctor report: passive
+  terminal capabilities, platform backend availability, config/state path
+  permissions and ownership, plugin-path hygiene, and standalone secret-
+  integration readiness. Stable text and `avui.doctor/v1` JSON output require
+  no native executable.
+- Tests cover direct CLI operation without a runner, plugin-path ordering,
+  degraded `TERM=dumb` reporting, unsafe and missing paths, escape-free output,
+  and byte/mode snapshots proving the inspection creates or changes nothing.
+- Verification is green: full **1435 Python tests passed with 18 expected
+  platform skips**; Ruff over project Python/examples; strict mypy over 168
+  package files; and clean diff checks. The native suite was unaffected. No CI
+  or workflow file was touched.
