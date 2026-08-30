@@ -24,6 +24,7 @@ from .provider import (
 
 CHANNEL_BUFFER_CAPACITY = 1024
 CHANNEL_DRAIN_RECORDS = 128
+CHANNEL_FLUSH_RECOVERY_MS = 50
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +32,7 @@ class ChannelProviderCounters:
     received: int = 0
     source_dropped: int = 0
     queue_rejected: int = 0
+    flush_recovered: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +80,7 @@ class ChannelProvider(Provider):
         self._accounted_drops = 0
         self._generation = 0
         self._flush_posted = False
+        self._flush_watchdog = 0
         self._lock = RLock()
 
     @property
@@ -117,8 +120,17 @@ class ChannelProvider(Provider):
         if not result.ok:
             why = "; ".join(item.message for item in result.diagnostics)
             self.start_failed(f"channel selector rejected: {why}")
+            return
+        self._flush_watchdog = self.provider_scheduler.call_every(
+            CHANNEL_FLUSH_RECOVERY_MS,
+            lambda: self._recover_flush(generation),
+            self.provider_scope,
+        )
 
     def on_stop(self) -> None:
+        if self._flush_watchdog:
+            self.provider_scheduler.cancel(self._flush_watchdog)
+            self._flush_watchdog = 0
         with self._lock:
             self._generation += 1
             self._buffer.clear()
@@ -176,6 +188,16 @@ class ChannelProvider(Provider):
                         queue_rejected=self._channel_counters.queue_rejected + 1,
                     )
 
+    def _recover_flush(self, generation: int) -> None:
+        with self._lock:
+            if generation != self._generation or self._buffer.empty:
+                return
+            self._channel_counters = replace(
+                self._channel_counters,
+                flush_recovered=self._channel_counters.flush_recovered + 1,
+            )
+        self._drain_records(generation)
+
     def _drain_records(self, generation: int) -> None:
         with self._lock:
             if generation != self._generation:
@@ -207,4 +229,5 @@ __all__ = [
     "ChannelBufferSnapshot",
     "ChannelProvider",
     "ChannelProviderCounters",
+    "CHANNEL_FLUSH_RECOVERY_MS",
 ]

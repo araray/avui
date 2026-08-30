@@ -1163,6 +1163,69 @@ TEST_F(ProvidersFixture, ChannelNormalizesChannelRecords) {
     EXPECT_EQ(got->at(0).quality, SampleQuality::Good);
 }
 
+TEST_F(ProvidersFixture, ChannelEvictedOffWriterFlushRecoversOnDeadline) {
+    auto* provider = new ChannelProvider(base_config("feed"), channels,
+                                         "user.metrics");
+    manager.add(std::unique_ptr<ChannelProvider>(provider));
+    auto* got = watch("feed");
+    manager.start("feed");
+    pump();
+
+    EventEmitter emitter{[this] { return app.next_sequence(); }, clock,
+                         "test:channel", EventEmitterOrigin::Application};
+    const Event event = emitter.emit("user.metrics", {{"cpu", 42}});
+    std::thread publisher([&] { channels.publish(event, nullptr); });
+    publisher.join();
+    EXPECT_TRUE(got->empty());
+    EXPECT_EQ(provider->buffer().size(), 1u);
+
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        Message filler;
+        filler.lane = Lane::Provider;
+        filler.coalesce_key =
+            "evict-channel-flush:" + std::to_string(index);
+        filler.fn = [] {};
+        EXPECT_NE(app.queue().post(std::move(filler)), PostResult::Rejected);
+    }
+
+    clock.advance_ms(kChannelFlushRecoveryMs);
+    pump();
+
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().value.at("payload").at("cpu"), 42);
+    EXPECT_EQ(provider->buffer().size(), 0u);
+    const ChannelProviderCounters counters = provider->channel_counters();
+    EXPECT_EQ(counters.received, 1u);
+    EXPECT_EQ(counters.queue_rejected, 0u);
+    EXPECT_EQ(counters.flush_recovered, 1u);
+}
+
+TEST_F(ProvidersFixture, ChannelBurstIsBoundedAndAccountsSourceLoss) {
+    auto* provider = new ChannelProvider(base_config("feed"), channels,
+                                         "user.tick");
+    manager.add(std::unique_ptr<ChannelProvider>(provider));
+    auto* got = watch("feed");
+    manager.start("feed");
+    pump();
+
+    EventEmitter emitter{[this] { return app.next_sequence(); }, clock,
+                         "test:channel", EventEmitterOrigin::Application};
+    for (std::size_t index = 0; index < kChannelBufferCapacity + 3; ++index) {
+        channels.publish(emitter.emit("user.tick", {{"index", index}}),
+                         nullptr);
+    }
+    EXPECT_EQ(provider->buffer().size(), kChannelBufferCapacity);
+    EXPECT_EQ(provider->channel_counters().source_dropped, 3u);
+
+    app.drain(10000);
+    ASSERT_EQ(got->size(), kChannelBufferCapacity);
+    EXPECT_EQ(got->front().value.at("payload").at("index"), 3);
+    EXPECT_EQ(got->back().value.at("payload").at("index"),
+              kChannelBufferCapacity + 2);
+    EXPECT_EQ(provider->counters().dropped, 3u);
+}
+
 TEST_F(ProvidersFixture, ChannelSelectorErrorsFailStart) {
     // Keyboard-category patterns are refused (D01:EVT-022): the provider
     // surfaces that as an initialization error (STARTING → FAILED).

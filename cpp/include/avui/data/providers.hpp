@@ -19,6 +19,7 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -322,6 +323,19 @@ class TestProvider final : public Provider {
 // typed-channel feeds never depend on the optional stream-socket provider.
 // The subscription is lifecycle-scoped to the provider scope
 // (AVUI-EVT-013): it cancels with the provider.
+inline constexpr std::size_t kChannelBufferCapacity = 1024;
+inline constexpr std::size_t kChannelDrainRecords = 128;
+inline constexpr std::int64_t kChannelFlushRecoveryMs = 50;
+
+struct ChannelProviderCounters {
+    std::uint64_t received = 0;
+    std::uint64_t source_dropped = 0;
+    std::uint64_t queue_rejected = 0;
+    std::uint64_t flush_recovered = 0;
+
+    nlohmann::json to_json() const;
+};
+
 class ChannelProvider final : public Provider {
   public:
     // `selector_text` is the combined `event-pattern @ tag-query` selector
@@ -330,13 +344,31 @@ class ChannelProvider final : public Provider {
                     std::string selector_text,
                     const tags::TypeRegistry* types = nullptr);
 
+    const std::string& selector_text() const { return selector_text_; }
+    RecordBuffer buffer() const;
+    ChannelProviderCounters channel_counters() const;
+
   protected:
     void on_start() override;
+    void on_stop() override;
 
   private:
+    void accept_event(std::uint64_t generation, const Event& event);
+    void post_flush(std::uint64_t generation);
+    void drain_records(std::uint64_t generation, bool recovered = false);
+    void recover_flush(std::uint64_t generation);
+
     events::ChannelHub* hub_;
     std::string selector_text_;
     const tags::TypeRegistry* types_;
+    mutable std::mutex channel_mutex_;
+    RecordBuffer buffer_{kChannelBufferCapacity};
+    ChannelProviderCounters channel_counters_;
+    std::uint64_t accounted_drops_ = 0;
+    std::uint64_t generation_ = 0;
+    bool flush_posted_ = false;
+    Queue* channel_queue_ = nullptr;
+    Scheduler::TimerId flush_watchdog_ = 0;
 };
 
 // --- combined (Table 7.7: pull or push; merge declared per instance) ---

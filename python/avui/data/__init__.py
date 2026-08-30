@@ -39,6 +39,7 @@ from .buffers import (
     make_summary_marker,
 )
 from .channel import (
+    CHANNEL_FLUSH_RECOVERY_MS,
     ChannelBufferSnapshot,
     ChannelProvider,
     ChannelProviderCounters,
@@ -319,6 +320,7 @@ __all__ = [
     "CallableProviderCounters",
     "CallableTask",
     "ChannelBufferSnapshot",
+    "CHANNEL_FLUSH_RECOVERY_MS",
     "ChannelProvider",
     "ChannelProviderCounters",
     "CoalesceMode",

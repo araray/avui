@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from threading import Thread
 
 import pytest
 
 from avui.data import (
+    CHANNEL_FLUSH_RECOVERY_MS,
     ChannelProvider,
     ProviderConfig,
     ProviderError,
@@ -18,7 +20,17 @@ from avui.data import (
     register_native_providers,
 )
 from avui.events import ChannelHub
-from avui.runtime import Application, Event, Scope, ScopeKind, VirtualClock
+from avui.runtime import (
+    Application,
+    Event,
+    Lane,
+    Message,
+    PostResult,
+    Scope,
+    ScopeKind,
+    VirtualClock,
+    lane_capacity,
+)
 from avui.tags import Provenance, Tag, TagAssignment, TypeRegistry
 
 
@@ -193,6 +205,43 @@ def test_channel_provider_bounds_burst_and_accounts_source_loss() -> None:
     assert samples[0].metadata["channel_seq"] == 4
     assert samples[-1].metadata["channel_seq"] == capacity + 3
     assert provider.counters.dropped == 3
+
+
+def test_channel_provider_recovers_an_evicted_off_writer_flush() -> None:
+    clock = VirtualClock()
+    application = Application("recovery", clock)
+    manager = ProviderManager(application)
+    hub = ChannelHub()
+    provider = ChannelProvider(ProviderConfig("feed"), hub, "user.tick")
+    samples: list[Sample] = []
+    manager.add(provider)
+    manager.subscribe("feed", samples.append)
+    manager.start("feed")
+
+    event = Event("user.tick", seq=1, payload={"value": 42})
+    publisher = Thread(target=lambda: hub.publish(event), daemon=False)
+    publisher.start()
+    publisher.join()
+    assert samples == [] and provider.buffer.size == 1
+
+    for index in range(lane_capacity(Lane.PROVIDER)):
+        assert application.queue.post(
+            Message(
+                Lane.PROVIDER,
+                lambda: None,
+                coalesce_key=f"evict-channel-flush:{index}",
+            )
+        ) is not PostResult.REJECTED
+
+    clock.advance_ms(CHANNEL_FLUSH_RECOVERY_MS)
+    application.drain(10_000)
+
+    assert len(samples) == 1
+    assert samples[0].value["payload"]["value"] == 42
+    assert provider.buffer.size == 0
+    assert provider.channel_counters.received == 1
+    assert provider.channel_counters.queue_rejected == 0
+    assert provider.channel_counters.flush_recovered == 1
 
 
 def test_channel_registry_factory_requires_typed_services_and_selector() -> None:

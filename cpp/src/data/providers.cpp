@@ -1393,6 +1393,13 @@ void TestProvider::execute_step(std::size_t index) {
 
 // --- channel ---
 
+nlohmann::json ChannelProviderCounters::to_json() const {
+    return {{"received", received},
+            {"source_dropped", source_dropped},
+            {"queue_rejected", queue_rejected},
+            {"flush_recovered", flush_recovered}};
+}
+
 ChannelProvider::ChannelProvider(ProviderConfig config,
                                  events::ChannelHub& hub,
                                  std::string selector_text,
@@ -1404,30 +1411,45 @@ ChannelProvider::ChannelProvider(ProviderConfig config,
     mutable_config().coalesce = CoalesceMode::None; // append streams never coalesce
 }
 
+RecordBuffer ChannelProvider::buffer() const {
+    std::lock_guard<std::mutex> lock(channel_mutex_);
+    return buffer_;
+}
+
+ChannelProviderCounters ChannelProvider::channel_counters() const {
+    std::lock_guard<std::mutex> lock(channel_mutex_);
+    return channel_counters_;
+}
+
 void ChannelProvider::on_start() {
+    std::uint64_t generation = 0;
+    {
+        std::lock_guard<std::mutex> lock(channel_mutex_);
+        generation = ++generation_;
+        buffer_.clear();
+        flush_posted_ = false;
+        accounted_drops_ = buffer_.dropped();
+        channel_queue_ = ctx()->queue;
+    }
     // The subscription is lifecycle-scoped to the provider scope
     // (AVUI-EVT-013): it cancels when the scope tears down.
     std::weak_ptr<bool> alive = alive_token();
     auto result = hub_->subscribe(
         *ctx()->scope, selector_text_, types_,
-        [this, alive](const Event& event, const tags::TaggableNode*) {
+        [this, alive, generation](const Event& event,
+                                  const tags::TaggableNode*) {
             auto keep = alive.lock();
             if (!keep || !*keep) {
                 return;
             }
-            // Normalize the channel record into the envelope stream
-            // (Table 7.7): the event becomes the sample value.
-            PollResult r = PollResult::good(
-                {{"type", event.type},
-                 {"payload", event.payload},
-                 {"seq", event.seq},
-                 {"ts_ms", event.ts_ms},
-                 {"source", event.source}},
-                /*replace=*/false);
-            r.metadata["channel_seq"] = event.seq;
-            deliver(std::move(r));
+            accept_event(generation, event);
         });
     if (!result.ok()) {
+        {
+            std::lock_guard<std::mutex> lock(channel_mutex_);
+            ++generation_;
+            channel_queue_ = nullptr;
+        }
         std::string why;
         for (const auto& d : result.diagnostics) {
             if (!why.empty()) {
@@ -1436,7 +1458,127 @@ void ChannelProvider::on_start() {
             why += d.message;
         }
         start_failed("channel selector rejected: " + why);
+        return;
     }
+    std::weak_ptr<bool> watchdog_alive = alive_token();
+    flush_watchdog_ = scheduler().call_every(
+        kChannelFlushRecoveryMs,
+        [this, watchdog_alive = std::move(watchdog_alive), generation] {
+            auto keep = watchdog_alive.lock();
+            if (keep && *keep) {
+                recover_flush(generation);
+            }
+        });
+}
+
+void ChannelProvider::on_stop() {
+    if (flush_watchdog_ != 0) {
+        scheduler().cancel(flush_watchdog_);
+        flush_watchdog_ = 0;
+    }
+    std::lock_guard<std::mutex> lock(channel_mutex_);
+    ++generation_;
+    buffer_.clear();
+    flush_posted_ = false;
+    channel_queue_ = nullptr;
+}
+
+void ChannelProvider::accept_event(std::uint64_t generation,
+                                   const Event& event) {
+    {
+        std::lock_guard<std::mutex> lock(channel_mutex_);
+        if (generation != generation_ || channel_queue_ == nullptr) {
+            return;
+        }
+        buffer_.ingest({{"type", event.type},
+                        {"payload", event.payload},
+                        {"seq", event.seq},
+                        {"ts_ms", event.ts_ms},
+                        {"source", event.source}});
+        ++channel_counters_.received;
+        channel_counters_.source_dropped = buffer_.dropped();
+    }
+    post_flush(generation);
+}
+
+void ChannelProvider::post_flush(std::uint64_t generation) {
+    Queue* queue = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(channel_mutex_);
+        if (generation != generation_ || channel_queue_ == nullptr ||
+            flush_posted_ || buffer_.empty()) {
+            return;
+        }
+        flush_posted_ = true;
+        queue = channel_queue_;
+    }
+    std::weak_ptr<bool> alive = alive_token();
+    Message message;
+    message.lane = Lane::Provider;
+    message.coalesce_key =
+        "channel-flush:" + id() + ":" + std::to_string(generation);
+    message.replace_on_coalesce = true;
+    message.fn = [this, alive, generation] {
+        auto keep = alive.lock();
+        if (keep && *keep) {
+            drain_records(generation);
+        }
+    };
+    if (queue->post(std::move(message)) == PostResult::Rejected) {
+        std::lock_guard<std::mutex> lock(channel_mutex_);
+        if (generation == generation_) {
+            flush_posted_ = false;
+            ++channel_counters_.queue_rejected;
+        }
+    }
+}
+
+void ChannelProvider::drain_records(std::uint64_t generation,
+                                    bool recovered) {
+    std::vector<nlohmann::json> records;
+    std::uint64_t dropped = 0;
+    bool has_more = false;
+    {
+        std::lock_guard<std::mutex> lock(channel_mutex_);
+        if (generation != generation_) {
+            return;
+        }
+        const std::size_t take =
+            std::min(kChannelDrainRecords, buffer_.size());
+        records.reserve(take);
+        for (std::size_t index = 0; index < take; ++index) {
+            records.push_back(buffer_.at(index).record);
+        }
+        buffer_.consume_oldest(take);
+        flush_posted_ = false;
+        dropped = buffer_.dropped() - accounted_drops_;
+        accounted_drops_ = buffer_.dropped();
+        has_more = !buffer_.empty();
+        if (recovered && !records.empty()) {
+            ++channel_counters_.flush_recovered;
+        }
+    }
+    for (std::uint64_t index = 0; index < dropped; ++index) {
+        note_dropped_post();
+    }
+    for (nlohmann::json& record : records) {
+        PollResult result = PollResult::good(record, /*replace=*/false);
+        result.metadata["channel_seq"] = record.at("seq");
+        deliver(std::move(result));
+    }
+    if (has_more) {
+        post_flush(generation);
+    }
+}
+
+void ChannelProvider::recover_flush(std::uint64_t generation) {
+    {
+        std::lock_guard<std::mutex> lock(channel_mutex_);
+        if (generation != generation_ || buffer_.empty()) {
+            return;
+        }
+    }
+    drain_records(generation, true);
 }
 
 // --- combined ---

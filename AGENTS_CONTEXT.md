@@ -10306,3 +10306,28 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: recover admitted-then-evicted buffered channel-provider flushes and
   align the native channel path with the bounded Python handoff. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-36 — bounded channel-provider handoff recovery (COMPLETE AVUI-DAT-025 HARDENING)
+
+- Native `channel` no longer calls provider lifecycle/delivery code directly
+  from a publisher thread. Both runtimes now normalize each accepted event
+  into a generation-scoped, mutex-protected 1,024-record drop-oldest buffer,
+  then perform provider delivery only on the writer through lane 2.
+- Each flush drains at most 128 records. A single 50 ms provider-scheduler
+  watchdog observes the buffer without touching an empty stream; if the
+  ordinary coalescible flush was rejected, evicted, or starved past its lane
+  batch, the timer drains the same generation and leaves any stale queued
+  callback harmless. Stop/restart clears buffered records and cancels the
+  watchdog before releasing runtime services.
+- Native now exposes the same thread-safe buffer snapshot and channel-specific
+  counters as Python: received events, source drops, queue rejection, and
+  recovered flushes. Source eviction also feeds the ordinary provider dropped
+  counter before retained records are delivered.
+- Mirrored regressions publish off-writer, explicitly evict an admitted flush,
+  advance virtual time, and prove exact delivery. Native additionally proves
+  burst retention is capped, oldest loss is visible, and retained ordering is
+  exact. Focused channel suites, Ruff, and strict mypy are green. No CI or
+  workflow file was touched.
+- Next: audit the provider manager's own pending/coalesced sample and state
+  fan-out for discard recovery, then run the combined full verification gate.
+  CI remains explicitly out of scope at the owner's request.
