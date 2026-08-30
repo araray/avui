@@ -13,6 +13,22 @@
 
 #include <avui/text/utf8.hpp>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0601
+#endif
+#include <windows.h>
+#include <iphlpapi.h>
+#include <psapi.h>
+#include <tlhelp32.h>
+#ifndef WC_ERR_INVALID_CHARS
+#define WC_ERR_INVALID_CHARS 0x00000080
+#endif
+#endif
+
 #ifdef __linux__
 #include <sys/resource.h>
 #include <sys/statvfs.h>
@@ -593,6 +609,266 @@ PollResult collect_network() {
 
 #endif
 
+#ifdef _WIN32
+
+std::uint64_t filetime_ticks(const FILETIME& value) {
+    return (static_cast<std::uint64_t>(value.dwHighDateTime) << 32) |
+           value.dwLowDateTime;
+}
+
+bool wide_to_utf8(std::wstring_view value, std::string& output) {
+    output.clear();
+    if (value.empty()) {
+        return false;
+    }
+    if (value.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        return false;
+    }
+    const int needed = ::WideCharToMultiByte(
+        CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+        static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+    if (needed <= 0 ||
+        static_cast<std::size_t>(needed) > kMaxInterfaceNameBytes) {
+        return false;
+    }
+    output.resize(static_cast<std::size_t>(needed));
+    return ::WideCharToMultiByte(
+               CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+               static_cast<int>(value.size()), output.data(), needed, nullptr,
+               nullptr) == needed;
+}
+
+bool utf8_to_wide(std::string_view value, std::wstring& output) {
+    output.clear();
+    if (value.empty() ||
+        value.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        return false;
+    }
+    const int needed = ::MultiByteToWideChar(
+        CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
+        static_cast<int>(value.size()), nullptr, 0);
+    if (needed <= 0) {
+        return false;
+    }
+    output.resize(static_cast<std::size_t>(needed));
+    return ::MultiByteToWideChar(
+               CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
+               static_cast<int>(value.size()), output.data(), needed) == needed;
+}
+
+PollResult collect_windows_cpu() {
+    FILETIME idle_time{};
+    FILETIME kernel_time{};
+    FILETIME user_time{};
+    if (!::GetSystemTimes(&idle_time, &kernel_time, &user_time)) {
+        return system_failure(SystemMetric::Cpu,
+                              "system: CPU counter query failed");
+    }
+    const std::uint64_t idle = filetime_ticks(idle_time);
+    const std::uint64_t kernel = filetime_ticks(kernel_time);
+    const std::uint64_t user = filetime_ticks(user_time);
+    if (kernel < idle) {
+        return system_failure(SystemMetric::Cpu,
+                              "system: malformed CPU counters");
+    }
+    const std::uint64_t system = kernel - idle;
+    std::uint64_t total = 0;
+    if (!add_to(user, total) || !add_to(system, total) ||
+        !add_to(idle, total)) {
+        return system_failure(SystemMetric::Cpu,
+                              "system: CPU counters overflow");
+    }
+    SYSTEM_INFO info{};
+    ::GetNativeSystemInfo(&info);
+    const DWORD processors = info.dwNumberOfProcessors;
+    if (processors == 0) {
+        return system_failure(SystemMetric::Cpu,
+                              "system: CPU topology unavailable");
+    }
+    return system_good(
+        SystemMetric::Cpu,
+        nlohmann::json{{"logical_count", processors},
+                       {"tick_hz", UINT64_C(10000000)},
+                       {"user_ticks", user},
+                       {"system_ticks", system},
+                       {"idle_ticks", idle},
+                       {"other_ticks", 0},
+                       {"total_ticks", total}});
+}
+
+PollResult collect_windows_memory() {
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof(status);
+    if (!::GlobalMemoryStatusEx(&status) || status.ullAvailPhys > status.ullTotalPhys) {
+        return system_failure(SystemMetric::Memory,
+                              "system: memory counter query failed");
+    }
+    const std::uint64_t swap_total =
+        status.ullTotalPageFile > status.ullTotalPhys
+            ? status.ullTotalPageFile - status.ullTotalPhys
+            : 0;
+    const std::uint64_t swap_free =
+        status.ullAvailPageFile > status.ullAvailPhys
+            ? status.ullAvailPageFile - status.ullAvailPhys
+            : 0;
+    return system_good(
+        SystemMetric::Memory,
+        nlohmann::json{{"total_bytes", status.ullTotalPhys},
+                       {"available_bytes", status.ullAvailPhys},
+                       {"used_bytes", status.ullTotalPhys - status.ullAvailPhys},
+                       {"free_bytes", status.ullAvailPhys},
+                       {"cached_bytes", 0},
+                       {"swap_total_bytes", swap_total},
+                       {"swap_free_bytes", std::min(swap_free, swap_total)}});
+}
+
+PollResult collect_windows_process() {
+    const HANDLE process = ::GetCurrentProcess();
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    memory.cb = sizeof(memory);
+    if (!::GetProcessMemoryInfo(
+            process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),
+            sizeof(memory))) {
+        return system_failure(SystemMetric::Process,
+                              "system: process memory query failed");
+    }
+    FILETIME created{};
+    FILETIME exited{};
+    FILETIME kernel{};
+    FILETIME user{};
+    if (!::GetProcessTimes(process, &created, &exited, &kernel, &user)) {
+        return system_failure(SystemMetric::Process,
+                              "system: process CPU query failed");
+    }
+    const DWORD pid = ::GetCurrentProcessId();
+    DWORD parent_pid = 0;
+    DWORD thread_count = 0;
+    const HANDLE snapshot =
+        ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        return system_failure(SystemMetric::Process,
+                              "system: process topology query failed");
+    }
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    if (::Process32FirstW(snapshot, &entry)) {
+        do {
+            if (entry.th32ProcessID == pid) {
+                parent_pid = entry.th32ParentProcessID;
+                thread_count = entry.cntThreads;
+                break;
+            }
+        } while (::Process32NextW(snapshot, &entry));
+    }
+    ::CloseHandle(snapshot);
+    if (thread_count == 0) {
+        return system_failure(SystemMetric::Process,
+                              "system: current process not enumerated");
+    }
+    return system_good(
+        SystemMetric::Process,
+        nlohmann::json{
+            {"pid", pid},
+            {"parent_pid", parent_pid},
+            {"resident_bytes", memory.WorkingSetSize},
+            {"virtual_bytes", memory.PrivateUsage},
+            {"thread_count", thread_count},
+            {"user_cpu_ms", filetime_ticks(user) / UINT64_C(10000)},
+            {"system_cpu_ms", filetime_ticks(kernel) / UINT64_C(10000)}});
+}
+
+PollResult collect_windows_filesystem(const SystemSpec& spec) {
+    std::wstring path;
+    if (!utf8_to_wide(spec.path, path)) {
+        return system_failure(SystemMetric::Filesystem,
+                              "system: filesystem path conversion failed");
+    }
+    ULARGE_INTEGER available{};
+    ULARGE_INTEGER total{};
+    ULARGE_INTEGER free{};
+    if (!::GetDiskFreeSpaceExW(path.c_str(), &available, &total, &free) ||
+        free.QuadPart > total.QuadPart ||
+        available.QuadPart > total.QuadPart) {
+        return system_failure(SystemMetric::Filesystem,
+                              "system: filesystem counter query failed");
+    }
+    wchar_t volume_path[MAX_PATH]{};
+    DWORD flags = 0;
+    if (!::GetVolumePathNameW(path.c_str(), volume_path, MAX_PATH) ||
+        !::GetVolumeInformationW(volume_path, nullptr, 0, nullptr, nullptr,
+                                 &flags, nullptr, 0)) {
+        return system_failure(SystemMetric::Filesystem,
+                              "system: filesystem attribute query failed");
+    }
+    PollResult result = system_good(
+        SystemMetric::Filesystem,
+        nlohmann::json{{"path", spec.path},
+                       {"total_bytes", total.QuadPart},
+                       {"used_bytes", total.QuadPart - free.QuadPart},
+                       {"free_bytes", free.QuadPart},
+                       {"available_bytes", available.QuadPart},
+                       {"readonly", (flags & FILE_READ_ONLY_VOLUME) != 0}});
+    result.metadata["path"] = spec.path;
+    return result;
+}
+
+PollResult collect_windows_network() {
+    ULONG bytes = 0;
+    const DWORD initial = ::GetIfTable(nullptr, &bytes, FALSE);
+    if (initial != ERROR_INSUFFICIENT_BUFFER || bytes < sizeof(MIB_IFTABLE)) {
+        return system_failure(SystemMetric::Network,
+                              "system: network counter sizing failed");
+    }
+    std::vector<std::uint64_t> storage(
+        (static_cast<std::size_t>(bytes) + sizeof(std::uint64_t) - 1) /
+        sizeof(std::uint64_t));
+    auto* table = reinterpret_cast<MIB_IFTABLE*>(storage.data());
+    if (::GetIfTable(table, &bytes, FALSE) != NO_ERROR ||
+        table->dwNumEntries > kMaxInterfaces) {
+        return system_failure(SystemMetric::Network,
+                              "system: network counter query failed");
+    }
+    std::vector<nlohmann::json> rows;
+    rows.reserve(table->dwNumEntries);
+    std::uint64_t receive_total = 0;
+    std::uint64_t transmit_total = 0;
+    for (DWORD index = 0; index < table->dwNumEntries; ++index) {
+        const MIB_IFROW& row = table->table[index];
+        std::size_t name_length = 0;
+        while (name_length < MAX_INTERFACE_NAME_LEN &&
+               row.wszName[name_length] != L'\0') {
+            ++name_length;
+        }
+        std::string name;
+        if (!wide_to_utf8(std::wstring_view(row.wszName, name_length), name) ||
+            !add_to(row.dwInOctets, receive_total) ||
+            !add_to(row.dwOutOctets, transmit_total)) {
+            return system_failure(SystemMetric::Network,
+                                  "system: malformed network counters");
+        }
+        rows.push_back(nlohmann::json{{"name", std::move(name)},
+                                      {"rx_bytes", row.dwInOctets},
+                                      {"tx_bytes", row.dwOutOctets}});
+    }
+    if (rows.empty()) {
+        return system_failure(SystemMetric::Network,
+                              "system: no network interfaces reported");
+    }
+    std::sort(rows.begin(), rows.end(), [](const nlohmann::json& left,
+                                           const nlohmann::json& right) {
+        return left.at("name").get_ref<const std::string&>() <
+               right.at("name").get_ref<const std::string&>();
+    });
+    return system_good(
+        SystemMetric::Network,
+        nlohmann::json{{"interface_count", rows.size()},
+                       {"rx_bytes", receive_total},
+                       {"tx_bytes", transmit_total},
+                       {"interfaces", std::move(rows)}});
+}
+
+#endif
+
 } // namespace
 
 const char* to_string(SystemMetric metric) {
@@ -655,6 +931,19 @@ PollResult SystemProvider::poll() {
     case SystemMetric::Process: return collect_process();
     case SystemMetric::Filesystem: return collect_filesystem(spec_);
     case SystemMetric::Network: return collect_network();
+    }
+#elif defined(_WIN32)
+    switch (spec_.metric) {
+    case SystemMetric::Cpu: return collect_windows_cpu();
+    case SystemMetric::Memory: return collect_windows_memory();
+    case SystemMetric::Process: return collect_windows_process();
+    case SystemMetric::Filesystem: return collect_windows_filesystem(spec_);
+    case SystemMetric::Network: return collect_windows_network();
+    case SystemMetric::LoadAverage:
+    case SystemMetric::MemoryInfo:
+        return system_failure(
+            spec_.metric,
+            "system: legacy Linux metric is unavailable on Windows");
     }
 #else
     return system_failure(

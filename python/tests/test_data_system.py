@@ -70,7 +70,7 @@ def _raw_records(*lines: str) -> list[dict[str, str]]:
 
 
 def test_system_declarations_are_closed_and_typed() -> None:
-    assert SystemSpec().metric is SystemMetric.LOADAVG
+    assert SystemSpec().metric is SystemMetric.CPU
     with pytest.raises(TypeError, match="SystemMetric"):
         SystemSpec("loadavg")  # type: ignore[arg-type]
     assert SystemSpec(SystemMetric.FILESYSTEM).path == os.path.abspath(os.sep)
@@ -83,11 +83,12 @@ def test_system_declarations_are_closed_and_typed() -> None:
 
     provider = SystemProvider(
         ProviderConfig("system"),
+        SystemSpec(SystemMetric.LOADAVG),
         read_file=lambda _spec: _read_result(_loadavg_record()),
     )
     assert provider.mode is ProviderMode.PULL
     assert provider.config.default_merge == "replace"
-    assert provider.system_spec == SystemSpec()
+    assert provider.system_spec == SystemSpec(SystemMetric.LOADAVG)
 
 
 def test_loadavg_is_typed_and_malformed_input_fails_closed() -> None:
@@ -97,7 +98,9 @@ def test_loadavg_is_typed_and_malformed_input_fails_closed() -> None:
         observed.append(spec)
         return _read_result(_loadavg_record(), bytes_read=28)
 
-    result = collect_system_metric(SystemSpec(), read_file=read_file)
+    result = collect_system_metric(
+        SystemSpec(SystemMetric.LOADAVG), read_file=read_file
+    )
     assert result.ok
     assert result.value == {
         "load1": 0.25,
@@ -120,7 +123,9 @@ def test_loadavg_is_typed_and_malformed_input_fails_closed() -> None:
         def read_malformed(_spec: FileSpec) -> FileRunResult:
             return _read_result(record)
 
-        failed = collect_system_metric(SystemSpec(), read_file=read_malformed)
+        failed = collect_system_metric(
+            SystemSpec(SystemMetric.LOADAVG), read_file=read_malformed
+        )
         assert not failed.ok
         assert failed.error == "system: malformed /proc/loadavg"
         assert failed.metadata == {"metric": "loadavg"}
@@ -284,6 +289,7 @@ def test_reader_faults_are_contained_and_provider_self_heals() -> None:
             jitter=0.0,
             retry=RetryConfig(base_ms=100, cap_ms=100),
         ),
+        SystemSpec(SystemMetric.LOADAVG),
         read_file=read_file,
     )
     samples: list[Sample] = []
@@ -314,7 +320,7 @@ def test_system_registry_factory_is_stable_and_rejects_unknown_metrics() -> None
         {"metric": "filesystem", "path": os.path.abspath(os.sep)},
     )
     assert isinstance(default, SystemProvider)
-    assert default.system_spec.metric is SystemMetric.LOADAVG
+    assert default.system_spec.metric is SystemMetric.CPU
     assert isinstance(meminfo, SystemProvider)
     assert meminfo.system_spec.metric is SystemMetric.MEMINFO
     assert isinstance(cpu, SystemProvider)
@@ -337,7 +343,7 @@ def test_invalid_reader_results_and_exceptions_are_typed_failures() -> None:
     )
     for reader in readers:
         result = collect_system_metric(
-            SystemSpec(),
+            SystemSpec(SystemMetric.LOADAVG),
             read_file=reader,  # type: ignore[arg-type]
         )
         assert not result.ok

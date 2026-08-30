@@ -9677,3 +9677,28 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   bounded snapshot shapes through native macOS and Windows APIs, add portable
   seam/compile coverage, then restore AVUI-DAT-010/M3 to Done. CI remains
   separately deferred by the owner.
+
+### M5b-14 — native Windows system-provider categories (AVUI-DAT-010 PARTIAL; M3 ACTIVE)
+
+- C++ and Python now implement the same `cpu`, `memory`, `process`,
+  `filesystem`, and `network` snapshot shapes through native Windows APIs.
+  CPU sampling uses cumulative system times; physical/page-file memory uses
+  the extended memory status; current-process memory, CPU time, parent PID,
+  and thread count come from the process APIs; volume capacity/read-only facts
+  use wide-character filesystem APIs; and a byte-bounded interface table is
+  converted to sorted UTF-8 rows with checked aggregate counters.
+- The portable system-provider default is now `cpu`; Linux-only `loadavg` and
+  raw `meminfo` remain explicit compatible views and fail closed on Windows.
+  Both registries and declaration tests pin that default.
+- Windows libraries are linked only under the existing `WIN32` product build
+  branch. Native-conditional C++ and Python integration tests assert snapshot
+  conservation and stable fields; the production C++ collector also passes a
+  warning-as-error MinGW syntax build from Linux.
+- Focused local evidence is green: warning-clean native build; 11 native
+  system/registry tests; 15 Python system tests with 6 expected Windows-only
+  skips on Linux; focused Ruff and strict mypy; and strict MinGW compilation.
+  No CI or workflow file was touched.
+- Native macOS collectors are the only remaining AVUI-DAT-010 product gap.
+  Implement them against Mach/libproc/statvfs/getifaddrs, add conditional live
+  tests plus non-macOS compile/seam evidence where practical, then restore
+  AVUI-DAT-010/M3 to Done. CI remains explicitly out of scope.

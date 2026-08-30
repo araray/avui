@@ -239,7 +239,7 @@ const char* to_string(SystemMetric metric);
 bool system_metric_from_string(std::string_view value, SystemMetric& out);
 
 struct SystemSpec {
-    SystemMetric metric = SystemMetric::LoadAverage;
+    SystemMetric metric = SystemMetric::Cpu;
     // Valid only for Filesystem. Empty selects the current platform root.
     std::string path;
 };

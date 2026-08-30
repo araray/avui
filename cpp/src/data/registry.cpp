@@ -383,8 +383,8 @@ ProviderRegistry make_core_provider_registry() {
             const std::string metric_name =
                 tc.contains("metric")
                     ? require_config_string(tc, "metric", "system")
-                    : "loadavg";
-            SystemMetric metric = SystemMetric::LoadAverage;
+                    : "cpu";
+            SystemMetric metric = SystemMetric::Cpu;
             if (!system_metric_from_string(metric_name, metric)) {
                 throw ProviderError(
                     "-",

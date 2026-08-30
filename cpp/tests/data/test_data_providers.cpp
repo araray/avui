@@ -603,7 +603,8 @@ TEST(ProviderRegistry, ProcessLayerTypesAreRealFactories) {
     EXPECT_THROW(reg.create("command", [] { ProviderConfig c; c.id = "x"; return c; }(),
                             {{"cmd", "ls | grep x"}}),
                  ProviderError);
-    // system: stable legacy default plus the complete bounded metric surface.
+    // system: portable CPU default plus compatible legacy views and the
+    // complete bounded metric surface.
     ProviderConfig c3;
     c3.id = "sys";
     auto sys = reg.create("system", std::move(c3), nlohmann::json::object());

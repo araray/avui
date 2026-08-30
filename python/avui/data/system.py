@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import ctypes
+from ctypes import wintypes
 from dataclasses import dataclass, replace
 from enum import Enum
 import math
 import os
 import sys
+from typing import Any
 
 from .file import FileRunResult, FileSpec, run_file_read
 from .parsers import ParserSpec
@@ -27,6 +30,8 @@ PROCESS_STATUS_PATH = "/proc/self/status"
 NETWORK_DEV_PATH = "/proc/net/dev"
 MAX_SYSTEM_FILE_BYTES = 1024 * 1024
 _UINT64_MAX = (1 << 64) - 1
+_MAX_INTERFACES = 1024
+_MAX_INTERFACE_NAME_BYTES = 256
 
 
 class SystemMetric(str, Enum):
@@ -41,7 +46,7 @@ class SystemMetric(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class SystemSpec:
-    metric: SystemMetric = SystemMetric.LOADAVG
+    metric: SystemMetric = SystemMetric.CPU
     path: str | None = None
 
     def __post_init__(self) -> None:
@@ -401,6 +406,335 @@ def _collect_linux_network(read_file: SystemFileRead) -> PollResult:
     )
 
 
+class _MemoryStatusEx(ctypes.Structure):
+    _fields_ = [
+        ("dwLength", wintypes.DWORD),
+        ("dwMemoryLoad", wintypes.DWORD),
+        ("ullTotalPhys", ctypes.c_ulonglong),
+        ("ullAvailPhys", ctypes.c_ulonglong),
+        ("ullTotalPageFile", ctypes.c_ulonglong),
+        ("ullAvailPageFile", ctypes.c_ulonglong),
+        ("ullTotalVirtual", ctypes.c_ulonglong),
+        ("ullAvailVirtual", ctypes.c_ulonglong),
+        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+    ]
+
+
+class _ProcessMemoryCountersEx(ctypes.Structure):
+    _fields_ = [
+        ("cb", wintypes.DWORD),
+        ("PageFaultCount", wintypes.DWORD),
+        ("PeakWorkingSetSize", ctypes.c_size_t),
+        ("WorkingSetSize", ctypes.c_size_t),
+        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+        ("PagefileUsage", ctypes.c_size_t),
+        ("PeakPagefileUsage", ctypes.c_size_t),
+        ("PrivateUsage", ctypes.c_size_t),
+    ]
+
+
+class _ProcessEntry32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", wintypes.LONG),
+        ("dwFlags", wintypes.DWORD),
+        ("szExeFile", wintypes.WCHAR * 260),
+    ]
+
+
+class _MibIfRow(ctypes.Structure):
+    _fields_ = [
+        ("wszName", wintypes.WCHAR * 256),
+        ("dwIndex", wintypes.DWORD),
+        ("dwType", wintypes.DWORD),
+        ("dwMtu", wintypes.DWORD),
+        ("dwSpeed", wintypes.DWORD),
+        ("dwPhysAddrLen", wintypes.DWORD),
+        ("bPhysAddr", wintypes.BYTE * 8),
+        ("dwAdminStatus", wintypes.DWORD),
+        ("dwOperStatus", wintypes.DWORD),
+        ("dwLastChange", wintypes.DWORD),
+        ("dwInOctets", wintypes.DWORD),
+        ("dwInUcastPkts", wintypes.DWORD),
+        ("dwInNUcastPkts", wintypes.DWORD),
+        ("dwInDiscards", wintypes.DWORD),
+        ("dwInErrors", wintypes.DWORD),
+        ("dwInUnknownProtos", wintypes.DWORD),
+        ("dwOutOctets", wintypes.DWORD),
+        ("dwOutUcastPkts", wintypes.DWORD),
+        ("dwOutNUcastPkts", wintypes.DWORD),
+        ("dwOutDiscards", wintypes.DWORD),
+        ("dwOutErrors", wintypes.DWORD),
+        ("dwOutQLen", wintypes.DWORD),
+        ("dwDescrLen", wintypes.DWORD),
+        ("bDescr", wintypes.BYTE * 256),
+    ]
+
+
+def _filetime_ticks(value: wintypes.FILETIME) -> int:
+    return (int(value.dwHighDateTime) << 32) | int(value.dwLowDateTime)
+
+
+def _windows_library(name: str) -> Any:
+    try:
+        factory = getattr(ctypes, "WinDLL")
+        return factory(name, use_last_error=True)
+    except (AttributeError, OSError, TypeError) as error:
+        raise OSError("Windows system library unavailable") from error
+
+
+def _collect_windows_cpu() -> PollResult:
+    metric = SystemMetric.CPU
+    try:
+        kernel32 = _windows_library("kernel32")
+        get_times = kernel32.GetSystemTimes
+        get_times.argtypes = [
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+        ]
+        get_times.restype = wintypes.BOOL
+        idle = wintypes.FILETIME()
+        kernel = wintypes.FILETIME()
+        user = wintypes.FILETIME()
+        if not get_times(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            raise OSError("GetSystemTimes")
+        idle_ticks = _filetime_ticks(idle)
+        kernel_ticks = _filetime_ticks(kernel)
+        user_ticks = _filetime_ticks(user)
+        if kernel_ticks < idle_ticks:
+            raise ValueError("kernel below idle")
+        system_ticks = kernel_ticks - idle_ticks
+        total_ticks = _checked_add(user_ticks, system_ticks, idle_ticks)
+        logical_count = os.cpu_count()
+        if type(logical_count) is not int or logical_count <= 0:
+            raise ValueError("invalid CPU topology")
+        value = {
+            "logical_count": logical_count,
+            "tick_hz": 10_000_000,
+            "user_ticks": user_ticks,
+            "system_ticks": system_ticks,
+            "idle_ticks": idle_ticks,
+            "other_ticks": 0,
+            "total_ticks": total_ticks,
+        }
+    except (OSError, ValueError):
+        return _failure(metric, "system: CPU counter query failed")
+    return PollResult(value=value, metadata=_metadata(metric))
+
+
+def _collect_windows_memory() -> PollResult:
+    metric = SystemMetric.MEMORY
+    try:
+        kernel32 = _windows_library("kernel32")
+        query = kernel32.GlobalMemoryStatusEx
+        query.argtypes = [ctypes.POINTER(_MemoryStatusEx)]
+        query.restype = wintypes.BOOL
+        status = _MemoryStatusEx()
+        status.dwLength = ctypes.sizeof(status)
+        if not query(ctypes.byref(status)) or status.ullAvailPhys > status.ullTotalPhys:
+            raise OSError("GlobalMemoryStatusEx")
+        swap_total = max(0, status.ullTotalPageFile - status.ullTotalPhys)
+        swap_free = min(
+            swap_total,
+            max(0, status.ullAvailPageFile - status.ullAvailPhys),
+        )
+        value = {
+            "total_bytes": status.ullTotalPhys,
+            "available_bytes": status.ullAvailPhys,
+            "used_bytes": status.ullTotalPhys - status.ullAvailPhys,
+            "free_bytes": status.ullAvailPhys,
+            "cached_bytes": 0,
+            "swap_total_bytes": swap_total,
+            "swap_free_bytes": swap_free,
+        }
+    except OSError:
+        return _failure(metric, "system: memory counter query failed")
+    return PollResult(value=value, metadata=_metadata(metric))
+
+
+def _collect_windows_process() -> PollResult:
+    metric = SystemMetric.PROCESS
+    snapshot: int | None = None
+    try:
+        kernel32 = _windows_library("kernel32")
+        psapi = _windows_library("psapi")
+        get_current_process = kernel32.GetCurrentProcess
+        get_current_process.restype = wintypes.HANDLE
+        process = get_current_process()
+        memory = _ProcessMemoryCountersEx()
+        memory.cb = ctypes.sizeof(memory)
+        get_memory = psapi.GetProcessMemoryInfo
+        get_memory.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(_ProcessMemoryCountersEx),
+            wintypes.DWORD,
+        ]
+        get_memory.restype = wintypes.BOOL
+        if not get_memory(process, ctypes.byref(memory), ctypes.sizeof(memory)):
+            raise OSError("GetProcessMemoryInfo")
+
+        get_times = kernel32.GetProcessTimes
+        get_times.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+        ]
+        get_times.restype = wintypes.BOOL
+        created = wintypes.FILETIME()
+        exited = wintypes.FILETIME()
+        kernel = wintypes.FILETIME()
+        user = wintypes.FILETIME()
+        if not get_times(
+            process,
+            ctypes.byref(created),
+            ctypes.byref(exited),
+            ctypes.byref(kernel),
+            ctypes.byref(user),
+        ):
+            raise OSError("GetProcessTimes")
+
+        create_snapshot = kernel32.CreateToolhelp32Snapshot
+        create_snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        create_snapshot.restype = wintypes.HANDLE
+        snapshot = create_snapshot(0x00000002, 0)
+        invalid_handle = ctypes.c_void_p(-1).value
+        if snapshot == invalid_handle:
+            raise OSError("CreateToolhelp32Snapshot")
+        first = kernel32.Process32FirstW
+        next_entry = kernel32.Process32NextW
+        first.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry32W)]
+        next_entry.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry32W)]
+        first.restype = next_entry.restype = wintypes.BOOL
+        pid = os.getpid()
+        parent_pid = 0
+        thread_count = 0
+        entry = _ProcessEntry32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        present = bool(first(snapshot, ctypes.byref(entry)))
+        while present:
+            if entry.th32ProcessID == pid:
+                parent_pid = int(entry.th32ParentProcessID)
+                thread_count = int(entry.cntThreads)
+                break
+            present = bool(next_entry(snapshot, ctypes.byref(entry)))
+        if thread_count <= 0:
+            raise OSError("current process not enumerated")
+        value = {
+            "pid": pid,
+            "parent_pid": parent_pid,
+            "resident_bytes": memory.WorkingSetSize,
+            "virtual_bytes": memory.PrivateUsage,
+            "thread_count": thread_count,
+            "user_cpu_ms": _filetime_ticks(user) // 10_000,
+            "system_cpu_ms": _filetime_ticks(kernel) // 10_000,
+        }
+    except (OSError, ValueError):
+        return _failure(metric, "system: process counter query failed")
+    finally:
+        if snapshot not in {None, ctypes.c_void_p(-1).value}:
+            try:
+                kernel32.CloseHandle(snapshot)
+            except (NameError, OSError):
+                pass
+    return PollResult(value=value, metadata=_metadata(metric))
+
+
+def _collect_windows_filesystem(spec: SystemSpec) -> PollResult:
+    metric = SystemMetric.FILESYSTEM
+    assert spec.path is not None
+    try:
+        kernel32 = _windows_library("kernel32")
+        query = kernel32.GetDiskFreeSpaceExW
+        query.argtypes = [
+            wintypes.LPCWSTR,
+            ctypes.POINTER(ctypes.c_ulonglong),
+            ctypes.POINTER(ctypes.c_ulonglong),
+            ctypes.POINTER(ctypes.c_ulonglong),
+        ]
+        query.restype = wintypes.BOOL
+        available = ctypes.c_ulonglong()
+        total = ctypes.c_ulonglong()
+        free = ctypes.c_ulonglong()
+        if not query(
+            spec.path,
+            ctypes.byref(available),
+            ctypes.byref(total),
+            ctypes.byref(free),
+        ) or free.value > total.value or available.value > total.value:
+            raise OSError("GetDiskFreeSpaceExW")
+        value = {
+            "path": spec.path,
+            "total_bytes": total.value,
+            "used_bytes": total.value - free.value,
+            "free_bytes": free.value,
+            "available_bytes": available.value,
+            "readonly": not os.access(spec.path, os.W_OK),
+        }
+    except (OSError, ValueError):
+        return _failure(metric, "system: filesystem counter query failed")
+    return PollResult(value=value, metadata=_metadata(metric, path=spec.path))
+
+
+def _collect_windows_network() -> PollResult:
+    metric = SystemMetric.NETWORK
+    try:
+        iphlpapi = _windows_library("iphlpapi")
+        query = iphlpapi.GetIfTable
+        query.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.ULONG), wintypes.BOOL]
+        query.restype = wintypes.DWORD
+        size = wintypes.ULONG()
+        if query(None, ctypes.byref(size), False) != 122 or size.value < 4:
+            raise OSError("GetIfTable sizing")
+        storage = ctypes.create_string_buffer(size.value)
+        if query(storage, ctypes.byref(size), False) != 0:
+            raise OSError("GetIfTable")
+        count = wintypes.DWORD.from_buffer(storage).value
+        if not 0 < count <= _MAX_INTERFACES:
+            raise ValueError("invalid interface count")
+        row_size = ctypes.sizeof(_MibIfRow)
+        if 4 + count * row_size > size.value:
+            raise ValueError("truncated interface table")
+        interfaces: list[dict[str, object]] = []
+        rx_total = 0
+        tx_total = 0
+        for index in range(count):
+            row = _MibIfRow.from_buffer(storage, 4 + index * row_size)
+            name = str(row.wszName)
+            if not name or len(name.encode("utf-8")) > _MAX_INTERFACE_NAME_BYTES:
+                raise ValueError("invalid interface name")
+            rx_total = _checked_add(rx_total, int(row.dwInOctets))
+            tx_total = _checked_add(tx_total, int(row.dwOutOctets))
+            interfaces.append(
+                {
+                    "name": name,
+                    "rx_bytes": int(row.dwInOctets),
+                    "tx_bytes": int(row.dwOutOctets),
+                }
+            )
+        interfaces.sort(key=lambda row: str(row["name"]))
+        value = {
+            "interface_count": len(interfaces),
+            "rx_bytes": rx_total,
+            "tx_bytes": tx_total,
+            "interfaces": interfaces,
+        }
+    except (OSError, UnicodeEncodeError, ValueError):
+        return _failure(metric, "system: network counter query failed")
+    return PollResult(value=value, metadata=_metadata(metric))
+
+
 def collect_system_metric(
     spec: SystemSpec,
     *,
@@ -412,6 +746,21 @@ def collect_system_metric(
         raise TypeError("system collection requires a SystemSpec")
     if not callable(read_file):
         raise TypeError("system file reader must be callable")
+    if sys.platform == "win32":
+        if spec.metric is SystemMetric.CPU:
+            return _collect_windows_cpu()
+        if spec.metric is SystemMetric.MEMORY:
+            return _collect_windows_memory()
+        if spec.metric is SystemMetric.PROCESS:
+            return _collect_windows_process()
+        if spec.metric is SystemMetric.FILESYSTEM:
+            return _collect_windows_filesystem(spec)
+        if spec.metric is SystemMetric.NETWORK:
+            return _collect_windows_network()
+        return _failure(
+            spec.metric,
+            "system: legacy Linux metric is unavailable on Windows",
+        )
     if spec.metric is SystemMetric.FILESYSTEM:
         return _collect_filesystem(spec)
     if sys.platform != "linux":

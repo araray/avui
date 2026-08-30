@@ -548,7 +548,7 @@ def _system_factory(
     type_config: dict[str, Any],
     _services: ProviderFactoryServices,
 ) -> Provider:
-    metric_value = type_config.get("metric", SystemMetric.LOADAVG.value)
+    metric_value = type_config.get("metric", SystemMetric.CPU.value)
     try:
         metric = SystemMetric(metric_value)
     except (TypeError, ValueError) as error:
