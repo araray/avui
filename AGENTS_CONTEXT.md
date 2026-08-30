@@ -10642,3 +10642,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue only with locally reproducible implementation gaps. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-49 — stable command and routed-event callbacks (COMPLETE AVUI-CMD-001…004, AVUI-EVT-006 HARDENING)
+
+- Native command lifecycle observers and routed event handlers were still
+  delivered from live vectors. A callback could add or remove a registration
+  while that vector was being traversed, invalidating native iteration. Python
+  already used snapshot delivery in both paths.
+- Command events now copy the current observer batch before fan-out. Routed
+  events copy the handler batch at each capture node, target phase, and bubble
+  node, matching Python's phase-local semantics: removals cannot suppress a
+  callback already in the current phase, while mutations affect the next phase
+  or event.
+- Native command observers now reject empty callbacks. Native event handler
+  registration rejects empty patterns and callbacks before allocating an ID,
+  matching Python. Mirrored regressions mutate registrations during delivery
+  and prove exact current-versus-next-event behavior.
+- Verification is green: warning-clean full native build; full **1358/1358
+  CTest**; full **1397 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
