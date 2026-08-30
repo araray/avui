@@ -75,16 +75,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `f49ddc8` (`fix(widgets): retain active
-  extension callbacks`). Native Canvas measure/paint and AgentComposer
-  submission delivery now copy the selected extension callable before
-  invoking user code, so in-code callbacks may clear or replace themselves
-  without invalidating their active storage.
-- The preceding `d62589b` slice applies the same per-delivery ownership rule to
-  provider state observers, View full-damage sinks, managed-suspension hooks,
-  CommandPalette model refresh, and Table binding-filter observers. Python
-  explicitly snapshots every corresponding replaceable slot.
-- Current full gates: warning-clean build; **1400/1400 CTest**; **1425 Python
+- Latest implementation commit: `82f01b0` (`fix(registries): retain active
+  callbacks across replacement`). Provider and widget factories, registered
+  transforms, text validators, list/table item renderers, and AgentComposer
+  completion adapters now retain the selected callable through invocation;
+  self-removal or override affects only the next lookup.
+- The preceding `f49ddc8` and `d62589b` slices apply the same per-delivery
+  ownership rule to Canvas and composer extensions, provider/View/runtime
+  observers and hooks, CommandPalette refresh, and Table filter observers.
+- Current full gates: warning-clean build; **1406/1406 CTest**; **1428 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
 - CI/workflow changes remain explicitly out of scope. Next: continue only with
@@ -11065,3 +11064,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue only with concrete, reproducible, non-spec-gated product
   defects; new extension callback seams must own their active delivery.
+
+### M5b-64 — replaceable registries retain active callbacks (COMPLETE AVUI-API-001/002, AVUI-WID-001…032, AVUI-DAT-001…035, AVUI-AGT-006 HARDENING)
+
+- Native provider/widget factories, transforms, text validators, list/table
+  renderers, and composer completion adapters previously invoked a callable
+  through mutable registry storage. An active callable could override or
+  remove its own registration and destroy that storage before returning.
+- Every affected native call site now copies the selected callable before
+  invocation. Python uses the same explicit selection rule where the registry
+  object was previously dereferenced at the call expression. Mutation is
+  visible on the next lookup and never changes the in-flight result.
+- Direct regressions cover zero-argument and configured widget factories,
+  provider factories, transforms, validators, list renderers, both Table
+  renderer paths, and self-removing completion adapters.
+- Verification is green: warning-clean full native build; full **1406/1406
+  CTest**; full **1428 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: prioritize whole user-visible capability slices and only take further
+  hardening work when backed by a concrete reproduction.
