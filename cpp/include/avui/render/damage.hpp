@@ -11,6 +11,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <avui/core/geometry.hpp>
@@ -25,6 +26,10 @@ public:
     // 100 * damaged > 60 * viewport.
 
     explicit DamageSet(Size viewport);
+    DamageSet(const DamageSet& other);
+    DamageSet& operator=(const DamageSet& other);
+    DamageSet(DamageSet&& other) noexcept;
+    DamageSet& operator=(DamageSet&& other) noexcept;
 
     Size viewport() const { return viewport_; }
 
@@ -48,10 +53,16 @@ public:
 
     void reset();
 
+    // Lifetime-only token for queue callbacks that receive a non-owning
+    // DamageSet pointer. Copies and moves get distinct object identities;
+    // assignment preserves the target object's identity.
+    std::weak_ptr<int> lifetime_token() const noexcept { return alive_; }
+
 private:
     Size viewport_;
     std::vector<Rect> rects_;
     bool full_ = false;
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 
 } // namespace avui

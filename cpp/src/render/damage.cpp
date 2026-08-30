@@ -1,6 +1,8 @@
 // DamageSet coalescing (AVUI-REN-010; worked example in spec §5.2.6).
 #include <avui/render/damage.hpp>
 
+#include <utility>
+
 namespace avui {
 namespace {
 
@@ -28,6 +30,31 @@ bool mergeable(const Rect& a, const Rect& b) {
 } // namespace
 
 DamageSet::DamageSet(Size viewport) : viewport_(viewport) {}
+
+DamageSet::DamageSet(const DamageSet& other)
+    : viewport_(other.viewport_), rects_(other.rects_), full_(other.full_) {}
+
+DamageSet& DamageSet::operator=(const DamageSet& other) {
+    if (this != &other) {
+        viewport_ = other.viewport_;
+        rects_ = other.rects_;
+        full_ = other.full_;
+    }
+    return *this;
+}
+
+DamageSet::DamageSet(DamageSet&& other) noexcept
+    : viewport_(other.viewport_), rects_(std::move(other.rects_)),
+      full_(other.full_) {}
+
+DamageSet& DamageSet::operator=(DamageSet&& other) noexcept {
+    if (this != &other) {
+        viewport_ = other.viewport_;
+        rects_ = std::move(other.rects_);
+        full_ = other.full_;
+    }
+    return *this;
+}
 
 void DamageSet::add(Rect r) {
     if (full_) {

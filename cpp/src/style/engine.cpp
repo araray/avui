@@ -94,10 +94,18 @@ void StyleEngine::apply_theme_change(CompiledTheme theme, DamageSet* damage) {
 
 PostResult StyleEngine::post_theme_change(Queue& queue, CompiledTheme theme,
                                           DamageSet* damage) {
+    std::weak_ptr<int> alive = alive_;
+    const std::weak_ptr<int> damage_alive =
+        damage != nullptr ? damage->lifetime_token() : std::weak_ptr<int>{};
     Message m;
     m.lane = Lane::Internal;
-    m.fn = [this, theme = std::move(theme), damage]() mutable {
-        apply_theme_change(std::move(theme), damage);
+    m.fn = [this, alive = std::move(alive), theme = std::move(theme),
+            damage, damage_alive]() mutable {
+        if (alive.lock()) {
+            DamageSet* live_damage =
+                damage != nullptr && !damage_alive.lock() ? nullptr : damage;
+            apply_theme_change(std::move(theme), live_damage);
+        }
     };
     return queue.post(std::move(m));
 }

@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -37,6 +38,11 @@ namespace avui::style {
 class StyleEngine {
 public:
     StyleEngine(CompiledTheme theme, backend::CapabilityProfile caps);
+
+    StyleEngine(const StyleEngine&) = delete;
+    StyleEngine& operator=(const StyleEngine&) = delete;
+    StyleEngine(StyleEngine&&) = delete;
+    StyleEngine& operator=(StyleEngine&&) = delete;
 
     const CompiledTheme& theme() const noexcept { return theme_; }
     const backend::CapabilityProfile& capabilities() const noexcept {
@@ -70,7 +76,9 @@ public:
     // force (AVUI-CFG-022 analogue).
     void apply_theme_change(CompiledTheme theme, DamageSet* damage);
     // The same as one runtime-queue transaction (Lane::Internal) — the
-    // production path (single-writer discipline, P-1).
+    // production path (single-writer discipline, P-1). Destroying this
+    // engine makes an accepted callback inert; a destroyed optional damage
+    // target is skipped while the theme still applies to a live engine.
     PostResult post_theme_change(Queue& queue, CompiledTheme theme,
                                  DamageSet* damage);
 
@@ -113,6 +121,9 @@ private:
     std::uint64_t theme_epoch_ = 0;
     std::unordered_map<const tags::TaggableNode*, CacheEntry> cache_;
     CacheStats stats_;
+    // Queue callbacks must become inert before any other member is destroyed.
+    // Declared last so its weak observers expire first during destruction.
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 
 } // namespace avui::style

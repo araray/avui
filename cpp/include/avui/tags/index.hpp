@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -58,6 +59,11 @@ class TagIndex {
 public:
     TagIndex() = default;
 
+    TagIndex(const TagIndex&) = delete;
+    TagIndex& operator=(const TagIndex&) = delete;
+    TagIndex(TagIndex&&) = delete;
+    TagIndex& operator=(TagIndex&&) = delete;
+
     // The type registry type atoms resolve against (file 05 stand-in).
     TypeRegistry& types() noexcept { return types_; }
     const TypeRegistry& types() const noexcept { return types_; }
@@ -78,7 +84,8 @@ public:
 
     // Queue-facing helpers: post the notify to Lane::Internal so the index
     // update applies under the runtime-queue transaction discipline of
-    // AVUI-TAG-013. The referenced node must outlive the drain.
+    // AVUI-TAG-013. The referenced node must outlive the drain; destruction
+    // of the index itself makes an already-queued callback inert.
     PostResult post_mounted(Queue& q, const TaggableNode& root);
     PostResult post_unmounted(Queue& q, const TaggableNode& root);
     PostResult post_tag_added(Queue& q, const TaggableNode& node, Tag tag,
@@ -138,6 +145,9 @@ private:
     mutable bool order_dirty_ = true;
     mutable std::vector<const TaggableNode*> doc_order_;
     mutable std::unordered_map<const TaggableNode*, std::size_t> rank_;
+    // Queue callbacks must become inert before any other member is destroyed.
+    // Declared last so its weak observers expire first during destruction.
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 
 } // namespace avui::tags

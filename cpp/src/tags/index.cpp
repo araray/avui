@@ -176,24 +176,42 @@ PostResult post_notify(Queue& q, std::function<void()> fn) {
 } // namespace
 
 PostResult TagIndex::post_mounted(Queue& q, const TaggableNode& root) {
-    return post_notify(q, [this, &root] { notify_mounted(root); });
+    std::weak_ptr<int> alive = alive_;
+    return post_notify(q, [this, alive = std::move(alive), &root] {
+        if (alive.lock()) {
+            notify_mounted(root);
+        }
+    });
 }
 
 PostResult TagIndex::post_unmounted(Queue& q, const TaggableNode& root) {
-    return post_notify(q, [this, &root] { notify_unmounted(root); });
+    std::weak_ptr<int> alive = alive_;
+    return post_notify(q, [this, alive = std::move(alive), &root] {
+        if (alive.lock()) {
+            notify_unmounted(root);
+        }
+    });
 }
 
 PostResult TagIndex::post_tag_added(Queue& q, const TaggableNode& node,
                                     Tag tag, Provenance provenance) {
-    return post_notify(q, [this, &node, tag = std::move(tag), provenance] {
-        notify_tag_added(node, tag, provenance);
+    std::weak_ptr<int> alive = alive_;
+    return post_notify(q, [this, alive = std::move(alive), &node,
+                           tag = std::move(tag), provenance] {
+        if (alive.lock()) {
+            notify_tag_added(node, tag, provenance);
+        }
     });
 }
 
 PostResult TagIndex::post_tag_removed(Queue& q, const TaggableNode& node,
                                       Tag tag, Provenance provenance) {
-    return post_notify(q, [this, &node, tag = std::move(tag), provenance] {
-        notify_tag_removed(node, tag, provenance);
+    std::weak_ptr<int> alive = alive_;
+    return post_notify(q, [this, alive = std::move(alive), &node,
+                           tag = std::move(tag), provenance] {
+        if (alive.lock()) {
+            notify_tag_removed(node, tag, provenance);
+        }
     });
 }
 

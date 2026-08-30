@@ -3,6 +3,8 @@
 // plan diagnostics (AVUI-TAG-015), and document-order determinism
 // (AVUI-DOM-008). Uses the shared mock tree from mock_node.hpp.
 
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -38,6 +40,51 @@ std::vector<std::string> ids(const avui::tags::QueryResult& r) {
     return r.ids();
 }
 
+class DrainPoisonNode final : public avui::tags::TaggableNode {
+  public:
+    void poison() { poisoned_ = true; }
+
+    std::string_view id() const override {
+        check();
+        return "poison";
+    }
+    std::string_view type_name() const override {
+        check();
+        return "View";
+    }
+    const std::vector<avui::tags::TagAssignment>&
+    tag_assignments() const override {
+        check();
+        return assignments_;
+    }
+    bool pseudo_state(std::string_view) const override {
+        check();
+        return false;
+    }
+    const avui::tags::TaggableNode* parent() const override {
+        check();
+        return nullptr;
+    }
+    std::size_t child_count() const override {
+        check();
+        return 0;
+    }
+    const avui::tags::TaggableNode* child(std::size_t) const override {
+        check();
+        return nullptr;
+    }
+
+  private:
+    void check() const {
+        if (poisoned_) {
+            throw std::runtime_error("destroyed index touched queued node");
+        }
+    }
+
+    bool poisoned_ = false;
+    std::vector<avui::tags::TagAssignment> assignments_;
+};
+
 TEST(TagIndex, MountThroughQueueVisibleAfterDrain) {
     Fixture f = make_fixture();
     Queue q;
@@ -56,6 +103,19 @@ TEST(TagIndex, MountThroughQueueVisibleAfterDrain) {
     auto r = index.query(must_compile(f, "prod"));
     EXPECT_EQ(ids(r), (std::vector<std::string>{"header", "metrics", "alerts",
                                                  "refresh", "confirm"}));
+}
+
+TEST(TagIndex, QueuedNotificationIsInertAfterIndexDestruction) {
+    Queue queue;
+    DrainPoisonNode node;
+    {
+        auto index = std::make_unique<TagIndex>();
+        ASSERT_EQ(index->post_mounted(queue, node),
+                  avui::PostResult::Accepted);
+    }
+    node.poison();
+
+    EXPECT_NO_THROW(queue.drain());
 }
 
 TEST(TagIndex, IncrementalTagUpdatesVisibleAfterDrain) {

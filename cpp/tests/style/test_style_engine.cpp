@@ -133,6 +133,48 @@ TEST(StyleEngine, AtomicThemeChangeViaQueue_STY007) {
     EXPECT_EQ(e.resolve(*node).fg, Color::named(5)); // new theme resolves
 }
 
+TEST(StyleEngine, QueuedThemeChangeIsInertAfterEngineDestruction) {
+    EngineFixture f;
+    Theme changed = f.theme;
+    changed.name = "engine-destroyed";
+    ThemeCompileResult compiled = compile_theme(changed, &f.types);
+    ASSERT_TRUE(compiled.ok());
+
+    Queue queue;
+    DamageSet damage(Size{80, 24});
+    {
+        auto engine = std::make_unique<StyleEngine>(
+            f.compiled(), caps(ColorLevel::TrueColor));
+        ASSERT_EQ(engine->post_theme_change(
+                      queue, std::move(*compiled.theme), &damage),
+                  PostResult::Accepted);
+    }
+
+    EXPECT_NO_THROW(queue.drain());
+    EXPECT_FALSE(damage.full());
+}
+
+TEST(StyleEngine, QueuedThemeChangeSkipsDestroyedDamageTarget) {
+    EngineFixture f;
+    Theme changed = f.theme;
+    changed.name = "engine-live-damage-destroyed";
+    ThemeCompileResult compiled = compile_theme(changed, &f.types);
+    ASSERT_TRUE(compiled.ok());
+
+    Queue queue;
+    StyleEngine engine(f.compiled(), caps(ColorLevel::TrueColor));
+    {
+        auto damage = std::make_unique<DamageSet>(Size{80, 24});
+        ASSERT_EQ(engine.post_theme_change(
+                      queue, std::move(*compiled.theme), damage.get()),
+                  PostResult::Accepted);
+    }
+
+    EXPECT_NO_THROW(queue.drain());
+    EXPECT_EQ(engine.theme().name, "engine-live-damage-destroyed");
+    EXPECT_EQ(engine.theme_epoch(), 1u);
+}
+
 TEST(StyleEngine, DegradationLadderApplied_STY004) {
     EngineFixture f; // defaults fg = rgb(255,0,0)
     auto node = std::make_unique<MockWidget>("v", "View");
