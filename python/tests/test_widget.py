@@ -25,7 +25,16 @@ from avui.render import (
     PainterMode,
     RunOp,
 )
-from avui.runtime import Event, Lane, RuntimeQueue, VirtualClock
+from avui.runtime import (
+    Event,
+    Lane,
+    Message,
+    PostResult,
+    RuntimeQueue,
+    Scheduler,
+    VirtualClock,
+    lane_capacity,
+)
 from avui.tags import Provenance, Tag, TagError, TagErrorReason, TagIndex
 from avui.widget import (
     DEGRADED_MARKER,
@@ -35,6 +44,7 @@ from avui.widget import (
     LOADING_PLACEHOLDER,
     STALE_MARKER,
     UNAVAILABLE_MARKER,
+    WIDGET_HOOK_RECOVERY_MS,
     DataWidget,
     DuplicateIdError,
     Freshness,
@@ -291,6 +301,30 @@ def test_subtree_hooks_are_preorder_and_large_batches_are_lossless() -> None:
     assert sum(item.startswith("mount:") for item in log) == 600
     assert sum(item.startswith("show:") for item in log) == 600
     assert all(widget.dropped_hooks == 0 for widget in owner.preorder())
+
+
+def test_rejected_hook_batch_recovers_without_dropping_hooks() -> None:
+    queue = RuntimeQueue()
+    clock = VirtualClock()
+    scheduler = Scheduler(clock, queue)
+    owner = WidgetTree(WidgetTreeConfig(queue, scheduler=scheduler))
+    for _index in range(lane_capacity(Lane.INTERNAL)):
+        assert queue.post(Message(Lane.INTERNAL, lambda: None)) is PostResult.ACCEPTED
+
+    log: list[str] = []
+    mounted = owner.mount_root(RecordingWidget("root", log))
+    assert owner.hook_queue_rejected == 1
+    assert log == ["create:root"]
+
+    while queue.depth(Lane.INTERNAL):
+        queue.drain(4096)
+    clock.advance_ms(WIDGET_HOOK_RECOVERY_MS)
+    assert scheduler.run_due() == 1
+    queue.drain(4096)
+
+    assert log == ["create:root", "mount:root", "show:root"]
+    assert owner.hook_batches_recovered == 1
+    assert mounted.dropped_hooks == 0
 
 
 def test_mount_validation_duplicate_ids_and_construction_failure_are_atomic() -> None:

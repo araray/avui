@@ -48,7 +48,7 @@ from .services import (
     TextValidator,
     TextValidatorRegistry,
 )
-from .tree import WidgetTree, WidgetTreeConfig
+from .tree import WIDGET_HOOK_RECOVERY_MS, WidgetTree, WidgetTreeConfig
 from .widget import (
     DuplicateIdError,
     PersistenceField,
@@ -101,6 +101,7 @@ __all__ = [
     "WidgetRegistry",
     "WidgetTree",
     "WidgetTreeConfig",
+    "WIDGET_HOOK_RECOVERY_MS",
     "default_widget_registry",
     "presentation_for_freshness",
     "register",

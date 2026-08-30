@@ -71,6 +71,14 @@ WidgetTree::~WidgetTree() {
             reduced_motion_observer_);
         reduced_motion_observer_ = 0;
     }
+    if (config_.scheduler != nullptr && hook_recovery_timer_ != 0) {
+        config_.scheduler->cancel(hook_recovery_timer_);
+        hook_recovery_timer_ = 0;
+    }
+    for (const auto& batch : pending_hook_batches_) {
+        drop_hook_batch(batch);
+    }
+    pending_hook_batches_.clear();
     alive_.reset();
     // Drop every external observer before destroying the roots. Non-owning
     // pipeline entries disappear synchronously; their queued damage records
@@ -543,6 +551,19 @@ void WidgetTree::post_hooks(
 }
 
 void WidgetTree::post_hook_batch(const std::shared_ptr<HookBatch>& batch) {
+    if (try_post_hook_batch(batch)) {
+        return;
+    }
+    ++hook_queue_rejected_;
+    if (config_.scheduler != nullptr) {
+        queue_hook_batch_recovery(batch);
+        return;
+    }
+    drop_hook_batch(batch);
+}
+
+bool WidgetTree::try_post_hook_batch(
+    const std::shared_ptr<HookBatch>& batch) {
     // Each queue message remains bounded while the continuation keeps only
     // one lifecycle message resident. Posting the continuation before
     // invoking hooks preserves the old ordering relative to work enqueued by
@@ -570,9 +591,51 @@ void WidgetTree::post_hook_batch(const std::shared_ptr<HookBatch>& batch) {
         }
     };
     const PostResult result = config_.queue->post(std::move(message));
-    if (result == PostResult::Accepted || result == PostResult::Coalesced) {
+    return result == PostResult::Accepted ||
+           result == PostResult::Coalesced;
+}
+
+void WidgetTree::queue_hook_batch_recovery(
+    const std::shared_ptr<HookBatch>& batch) {
+    if (pending_hook_batches_.size() >= kWidgetHookRecoveryBacklog) {
+        drop_hook_batch(batch);
         return;
     }
+    pending_hook_batches_.push_back(batch);
+    arm_hook_recovery();
+}
+
+void WidgetTree::arm_hook_recovery() {
+    if (config_.scheduler == nullptr || hook_recovery_timer_ != 0 ||
+        pending_hook_batches_.empty()) {
+        return;
+    }
+    std::weak_ptr<int> guard = alive_;
+    hook_recovery_timer_ = config_.scheduler->call_later(
+        kWidgetHookRecoveryMs, [this, guard] {
+            if (!guard.expired()) {
+                recover_hook_batch();
+            }
+        });
+}
+
+void WidgetTree::recover_hook_batch() {
+    hook_recovery_timer_ = 0;
+    if (pending_hook_batches_.empty()) {
+        return;
+    }
+    const auto batch = pending_hook_batches_.front();
+    pending_hook_batches_.pop_front();
+    if (try_post_hook_batch(batch)) {
+        ++hook_batches_recovered_;
+    } else {
+        ++hook_queue_rejected_;
+        pending_hook_batches_.push_front(batch);
+    }
+    arm_hook_recovery();
+}
+
+void WidgetTree::drop_hook_batch(const std::shared_ptr<HookBatch>& batch) {
     for (std::size_t index = batch->next;
          index < batch->deliveries.size(); ++index) {
         HookDelivery& delivery = batch->deliveries[index];

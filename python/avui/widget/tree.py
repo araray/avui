@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
@@ -58,6 +59,10 @@ FocusedWidgetProvider = Callable[[], Widget | None]
 FocusReevaluator = Callable[[str], None]
 RouterRootsSink = Callable[[tuple[Widget, ...]], None]
 DiagnosticSink = Callable[[str], None]
+WIDGET_HOOK_RECOVERY_MS = 50
+_WIDGET_HOOK_RECOVERY_BACKLOG = 512
+HookDelivery = tuple[weakref.ReferenceType[Widget], str]
+HookBatch = tuple[list[HookDelivery], int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,6 +295,10 @@ class WidgetTree:
         self._id_index: dict[str, tuple[Widget, Provenance]] = {}
         self._closed = False
         self._reduced_motion_observer = 0
+        self._pending_hook_batches: deque[HookBatch] = deque()
+        self._hook_recovery_timer = 0
+        self._hook_queue_rejected = 0
+        self._hook_batches_recovered = 0
         if config.pipeline is not None and config.style_engine is not None:
             config.pipeline.set_style_engine(config.style_engine)
         focus_manager = config.focus_manager or (
@@ -475,6 +484,14 @@ class WidgetTree:
             raise TypeError("widget diagnostic must be a string")
         if self._config.diagnostic_sink is not None:
             self._config.diagnostic_sink(message)
+
+    @property
+    def hook_queue_rejected(self) -> int:
+        return self._hook_queue_rejected
+
+    @property
+    def hook_batches_recovered(self) -> int:
+        return self._hook_batches_recovered
 
     def defer_internal(
         self, callback: Callable[[], None], coalesce_key: str = ""
@@ -888,10 +905,23 @@ class WidgetTree:
             self._post_hook_batch(deliveries, 0)
 
     def _post_hook_batch(
-        self,
-        deliveries: list[tuple[weakref.ReferenceType[Widget], str]],
-        start: int,
+        self, deliveries: list[HookDelivery], start: int
     ) -> None:
+        if self._try_post_hook_batch(deliveries, start):
+            return
+        self._hook_queue_rejected += 1
+        if self._config.scheduler is not None:
+            if len(self._pending_hook_batches) >= _WIDGET_HOOK_RECOVERY_BACKLOG:
+                self._drop_hook_batch(deliveries, start)
+                return
+            self._pending_hook_batches.append((deliveries, start))
+            self._arm_hook_recovery()
+            return
+        self._drop_hook_batch(deliveries, start)
+
+    def _try_post_hook_batch(
+        self, deliveries: list[HookDelivery], start: int
+    ) -> bool:
         tree = weakref.ref(self)
 
         def deliver() -> None:
@@ -907,8 +937,43 @@ class WidgetTree:
                     widget._run_hook(kind)
 
         result = self.queue.post(Message(Lane.INTERNAL, deliver))
-        if result in {PostResult.ACCEPTED, PostResult.COALESCED}:
+        return result in {PostResult.ACCEPTED, PostResult.COALESCED}
+
+    def _arm_hook_recovery(self) -> None:
+        scheduler = self._config.scheduler
+        if (
+            scheduler is None
+            or self._hook_recovery_timer
+            or not self._pending_hook_batches
+        ):
             return
+        tree = weakref.ref(self)
+
+        def recover() -> None:
+            owner = tree()
+            if owner is not None and not owner._closed:
+                owner._recover_hook_batch()
+
+        self._hook_recovery_timer = scheduler.call_later(
+            WIDGET_HOOK_RECOVERY_MS,
+            recover,
+            self._parent_scope,
+        )
+
+    def _recover_hook_batch(self) -> None:
+        self._hook_recovery_timer = 0
+        if not self._pending_hook_batches:
+            return
+        deliveries, start = self._pending_hook_batches.popleft()
+        if self._try_post_hook_batch(deliveries, start):
+            self._hook_batches_recovered += 1
+        else:
+            self._hook_queue_rejected += 1
+            self._pending_hook_batches.appendleft((deliveries, start))
+        self._arm_hook_recovery()
+
+    @staticmethod
+    def _drop_hook_batch(deliveries: list[HookDelivery], start: int) -> None:
         for reference, _kind in deliveries[start:]:
             widget = reference()
             if widget is not None:
@@ -1044,5 +1109,10 @@ class WidgetTree:
             owned = self.unmount(root.identifier)
             if owned is not None:
                 detached.append(owned)
+        if self._config.scheduler is not None and self._hook_recovery_timer:
+            self._config.scheduler.cancel(self._hook_recovery_timer)
+            self._hook_recovery_timer = 0
+        while self._pending_hook_batches:
+            self._drop_hook_batch(*self._pending_hook_batches.popleft())
         self._closed = True
         return tuple(detached)

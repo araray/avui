@@ -16,6 +16,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -43,6 +44,9 @@
 #include <avui/widget/widget.hpp>
 
 namespace avui {
+
+inline constexpr std::int64_t kWidgetHookRecoveryMs = 50;
+inline constexpr std::size_t kWidgetHookRecoveryBacklog = 512;
 
 class WidgetRegistry; // registry.hpp
 class WidgetWorkerFacility;
@@ -218,6 +222,13 @@ class WidgetTree {
     bool defer_internal(std::function<void()> callback,
                         std::string coalesce_key = {});
 
+    std::uint64_t hook_queue_rejected() const noexcept {
+        return hook_queue_rejected_;
+    }
+    std::uint64_t hook_batches_recovered() const noexcept {
+        return hook_batches_recovered_;
+    }
+
     // --- mounting (UNMOUNTED → MOUNTED, AVUI-WID-003) ---
     // Runs on_create (once, synchronously, before insertion), rejects
     // multi-mount and duplicate IDs (AVUI-DOM-006 — the diagnostic names
@@ -329,6 +340,11 @@ class WidgetTree {
     void post_hooks(
         const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks);
     void post_hook_batch(const std::shared_ptr<HookBatch>& batch);
+    bool try_post_hook_batch(const std::shared_ptr<HookBatch>& batch);
+    void queue_hook_batch_recovery(const std::shared_ptr<HookBatch>& batch);
+    void arm_hook_recovery();
+    void recover_hook_batch();
+    static void drop_hook_batch(const std::shared_ptr<HookBatch>& batch);
     void run_hooks_now(Widget::HookKind kind);
     void post_visibility_edges(
         Widget& subtree_root,
@@ -345,6 +361,10 @@ class WidgetTree {
     // before the runtime queue drains.
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     Scheduler::ReducedMotionObserverId reduced_motion_observer_ = 0;
+    std::deque<std::shared_ptr<HookBatch>> pending_hook_batches_;
+    Scheduler::TimerId hook_recovery_timer_ = 0;
+    std::uint64_t hook_queue_rejected_ = 0;
+    std::uint64_t hook_batches_recovered_ = 0;
 };
 
 } // namespace avui

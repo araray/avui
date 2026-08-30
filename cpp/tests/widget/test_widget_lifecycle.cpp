@@ -156,6 +156,39 @@ TEST_F(LifecycleFixture, LargeSubtreeLifecycleUsesBoundedLosslessBatches) {
     EXPECT_EQ(mounted.lifecycle(), Lifecycle::MOUNTED);
 }
 
+TEST_F(LifecycleFixture, RejectedHookBatchRecoversWithoutDroppingHooks) {
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    WidgetTree::Config config = queue_only(queue);
+    config.scheduler = &scheduler;
+    WidgetTree tree(config);
+    for (std::size_t index = 0; index < lane_capacity(Lane::Internal);
+         ++index) {
+        Message filler;
+        filler.lane = Lane::Internal;
+        filler.fn = [] {};
+        ASSERT_EQ(queue.post(std::move(filler)), PostResult::Accepted);
+    }
+
+    std::vector<std::string> log;
+    Widget& mounted = tree.mount_root(
+        std::make_unique<RecordingWidget>("root", log, "View"));
+    EXPECT_EQ(tree.hook_queue_rejected(), 1u);
+    EXPECT_EQ(log, (std::vector<std::string>{"create:root"}));
+
+    while (queue.depth(Lane::Internal) != 0) {
+        queue.drain(4096);
+    }
+    clock.advance_ms(kWidgetHookRecoveryMs);
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    queue.drain(4096);
+
+    EXPECT_EQ(log, (std::vector<std::string>{"create:root", "mount:root",
+                                             "show:root"}));
+    EXPECT_EQ(tree.hook_batches_recovered(), 1u);
+    EXPECT_EQ(mounted.dropped_hooks(), 0u);
+}
+
 TEST_F(LifecycleFixture, MultiMountIsRejected) {
     // AVUI-WID-003: exactly one parent, single mount; the lifecycle gate
     // rejects every re-insertion path.
