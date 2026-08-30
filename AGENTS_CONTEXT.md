@@ -10326,8 +10326,10 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Mirrored regressions publish off-writer, explicitly evict an admitted flush,
   advance virtual time, and prove exact delivery. Native additionally proves
   burst retention is capped, oldest loss is visible, and retained ordering is
-  exact. Focused channel suites, Ruff, and strict mypy are green. No CI or
-  workflow file was touched.
+  exact. Verification is green: warning-clean full native build; full
+  **1331/1331 CTest**; full **1374 Python tests passed with 18 existing
+  platform skips**; repository Ruff; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
 - Next: audit the provider manager's own pending/coalesced sample and state
   fan-out for discard recovery, then run the combined full verification gate.
   CI remains explicitly out of scope at the owner's request.
