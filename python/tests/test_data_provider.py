@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import asyncio
+from collections.abc import Callable, Sequence
 from dataclasses import replace
+import threading
+import time
 
 import pytest
 
 from avui.data import (
     BackoffKind,
+    CallableCancellation,
+    CallableExecutor,
+    CallableProvider,
     CoalesceMode,
     FreshnessEvaluation,
     PollResult,
+    OverlapPolicy,
     Provider,
     ProviderConfig,
     ProviderError,
@@ -35,7 +42,12 @@ from avui.data import (
     presentation_for_evaluation,
     register_native_providers,
 )
-from avui.runtime import Application, Event, Lane, VirtualClock
+from avui.runtime import (
+    Application,
+    Event,
+    Lane,
+    VirtualClock,
+)
 from avui.widget import PresentationState
 
 
@@ -65,8 +77,267 @@ def settle(application: Application) -> int:
     return application.drain(4096)
 
 
+def wait_until(
+    application: Application,
+    predicate: Callable[[], bool],
+    timeout: float = 2.0,
+) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        settle(application)
+        if predicate():
+            return True
+        time.sleep(0.001)
+    settle(application)
+    return bool(predicate())
+
+
 def assert_state(provider: Provider, expected: ProviderState) -> None:
     assert provider.state is expected
+
+
+def test_callable_runs_off_writer_and_supports_async_functions() -> None:
+    application = Application("callable-async", VirtualClock())
+    manager = ProviderManager(application)
+    writer = threading.get_ident()
+    callback_thread = 0
+
+    async def acquire() -> PollResult:
+        nonlocal callback_thread
+        callback_thread = threading.get_ident()
+        await asyncio.sleep(0.01)
+        return PollResult.good({"ready": True})
+
+    provider = CallableProvider(ProviderConfig("async"), acquire)
+    received: list[Sample] = []
+    manager.add(provider)
+    manager.subscribe("async", received.append)
+    manager.start("async")
+
+    assert wait_until(application, lambda: len(received) == 1)
+    assert callback_thread != writer
+    assert received[0].value == {"ready": True}
+    assert provider.callable_counters.completed == 1
+    assert provider.callable_counters.active == 0
+
+
+def test_callable_stop_requests_cooperative_cancellation_and_discards_result() -> None:
+    application = Application("callable-cancel", VirtualClock())
+    manager = ProviderManager(application)
+    entered = threading.Event()
+    observed = threading.Event()
+
+    def acquire(cancellation: CallableCancellation) -> PollResult:
+        entered.set()
+        while not cancellation.requested:
+            time.sleep(0.001)
+        observed.set()
+        return PollResult.good("too late")
+
+    provider = CallableProvider(ProviderConfig("cancelled"), acquire)
+    received: list[Sample] = []
+    manager.add(provider)
+    manager.subscribe("cancelled", received.append)
+    manager.start("cancelled")
+    assert wait_until(application, entered.is_set)
+
+    manager.stop("cancelled")
+    assert observed.wait(2.0)
+    settle(application)
+    assert received == []
+    assert provider.state is ProviderState.STOPPED
+    assert provider.callable_counters.late_discarded == 1
+
+
+def test_callable_queue_overlap_collapses_to_one_successor() -> None:
+    clock = VirtualClock()
+    application = Application("callable-queue", clock)
+    manager = ProviderManager(application)
+    release_first = threading.Event()
+    calls = 0
+
+    def acquire() -> PollResult:
+        nonlocal calls
+        calls += 1
+        selected = calls
+        if selected == 1:
+            release_first.wait(2.0)
+        return PollResult.good(selected)
+
+    provider = CallableProvider(
+        ProviderConfig(
+            "queued",
+            interval_ms=10,
+            interval_from_start=True,
+            jitter=0.0,
+            overlap=OverlapPolicy.QUEUE,
+        ),
+        acquire,
+    )
+    received: list[Sample] = []
+    manager.add(provider)
+    manager.subscribe("queued", received.append)
+    manager.start("queued")
+    assert wait_until(application, lambda: calls == 1)
+
+    clock.set(10)
+    settle(application)
+    clock.set(20)
+    settle(application)
+    assert provider.callable_counters.queued == 1
+    assert provider.callable_counters.collapsed == 1
+
+    release_first.set()
+    assert wait_until(application, lambda: calls == 2 and len(received) == 2)
+    assert [sample.value for sample in received] == [1, 2]
+
+
+def test_callable_kill_overlap_cancels_old_run_and_parallel_requires_cap() -> None:
+    invalid = ProviderConfig("parallel-invalid", overlap=OverlapPolicy.PARALLEL)
+    with pytest.raises(ProviderError, match="max_parallel"):
+        CallableProvider(invalid, lambda: PollResult.good(1))
+
+    application = Application("callable-kill", VirtualClock())
+    manager = ProviderManager(application)
+    first_entered = threading.Event()
+    calls = 0
+
+    def acquire(cancellation: CallableCancellation) -> PollResult:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            first_entered.set()
+            while not cancellation.requested:
+                time.sleep(0.001)
+            return PollResult.good("cancelled-old")
+        return PollResult.good("replacement")
+
+    provider = CallableProvider(
+        ProviderConfig("kill", overlap=OverlapPolicy.KILL), acquire
+    )
+    received: list[Sample] = []
+    manager.add(provider)
+    manager.subscribe("kill", received.append)
+    manager.start("kill")
+    assert wait_until(application, first_entered.is_set)
+
+    assert provider.request_refresh().status is ProviderRefreshStatus.ACCEPTED
+    assert wait_until(application, lambda: len(received) == 1)
+    assert received[0].value == "replacement"
+    assert provider.callable_counters.killed_overlap == 1
+    assert provider.callable_counters.late_discarded >= 1
+
+
+def test_callable_parallel_overlap_honors_cap() -> None:
+    application = Application("callable-parallel", VirtualClock())
+    manager = ProviderManager(application)
+    release = threading.Event()
+    calls = 0
+
+    def acquire() -> PollResult:
+        nonlocal calls
+        calls += 1
+        release.wait(2.0)
+        return PollResult.good(calls)
+
+    provider = CallableProvider(
+        ProviderConfig("parallel", overlap=OverlapPolicy.PARALLEL),
+        acquire,
+        max_parallel=2,
+    )
+    received: list[Sample] = []
+    manager.add(provider)
+    manager.subscribe("parallel", received.append)
+    manager.start("parallel")
+    assert wait_until(application, lambda: calls == 1)
+    assert provider.request_refresh().status is ProviderRefreshStatus.ACCEPTED
+    assert wait_until(application, lambda: calls == 2)
+    assert provider.request_refresh().status is ProviderRefreshStatus.SKIPPED
+    assert provider.callable_counters.skipped == 1
+
+    release.set()
+    assert wait_until(
+        application, lambda: provider.callable_counters.completed == 2
+    )
+    assert received
+
+
+def test_callable_executor_saturation_is_typed_and_counted() -> None:
+    application = Application("callable-saturated", VirtualClock())
+    manager = ProviderManager(application)
+    executor = CallableExecutor(max_workers=1, max_pending=1)
+    entered = threading.Event()
+    release = threading.Event()
+
+    def occupy() -> PollResult:
+        entered.set()
+        release.wait(2.0)
+        return PollResult.good(None)
+
+    assert executor.submit(occupy) is not None
+    assert entered.wait(2.0)
+    provider = CallableProvider(
+        ProviderConfig("saturated"),
+        lambda: PollResult.good(1),
+        executor=executor,
+    )
+    received: list[Sample] = []
+    manager.add(provider)
+    manager.subscribe("saturated", received.append)
+    manager.start("saturated")
+    assert wait_until(
+        application,
+        lambda: provider.callable_counters.executor_rejected == 1,
+    )
+    assert len(received) == 1
+    assert received[0].quality is SampleQuality.ERROR
+    assert provider.state is ProviderState.DEGRADED
+
+    manager.stop("saturated")
+    release.set()
+    executor.shutdown()
+
+
+def test_callable_timeout_cancels_run_and_enters_retry_lifecycle() -> None:
+    clock = VirtualClock()
+    application = Application("callable-timeout", clock)
+    manager = ProviderManager(application)
+    entered = threading.Event()
+    observed = threading.Event()
+
+    def acquire(cancellation: CallableCancellation) -> PollResult:
+        entered.set()
+        while not cancellation.requested:
+            time.sleep(0.001)
+        observed.set()
+        return PollResult.good("too late")
+
+    provider = CallableProvider(
+        ProviderConfig(
+            "timeout",
+            timeout_ms=50,
+            retry=RetryConfig(base_ms=1_000, cap_ms=1_000),
+        ),
+        acquire,
+    )
+    received: list[Sample] = []
+    manager.add(provider)
+    manager.subscribe("timeout", received.append)
+    manager.start("timeout")
+    assert wait_until(application, entered.is_set)
+
+    clock.set(50)
+    settle(application)
+    assert len(received) == 1
+    assert received[0].quality is SampleQuality.ERROR
+    assert received[0].metadata["timeout"] is True
+    assert provider.state is ProviderState.DEGRADED
+    assert provider.callable_counters.timed_out == 1
+    assert provider.callable_counters.late_discarded == 1
+    assert provider.callable_counters.active == 0
+    assert observed.wait(2.0)
+    settle(application)
+    assert len(received) == 1
 
 
 def test_legal_transition_matrix_is_exactly_table_73() -> None:

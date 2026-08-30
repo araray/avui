@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import time
 
 import pytest
 
@@ -65,6 +66,21 @@ from avui.widget import (
     WidgetTree,
     WidgetTreeConfig,
 )
+
+
+def wait_until(
+    application: Application,
+    predicate: Callable[[], bool],
+    timeout: float = 2.0,
+) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        application.drain(4096)
+        if predicate():
+            return True
+        time.sleep(0.001)
+    application.drain(4096)
+    return predicate()
 
 
 def make_widget(
@@ -949,16 +965,23 @@ def test_provider_refresh_uses_bindings_lifecycle_and_failure_isolation() -> Non
 
     assert (result.requested, result.applied, result.skipped, result.failed) == (
         5,
-        2,
+        3,
         1,
-        2,
+        1,
     )
     assert result.fully_accounted
     assert result.records[0].status is GroupTargetStatus.APPLIED
     assert result.records[1].status is GroupTargetStatus.APPLIED
-    assert result.records[2].code == "tag.group.provider_refresh_failed"
+    assert result.records[2].status is GroupTargetStatus.APPLIED
     assert result.records[3].code == "tag.group.provider_refresh_failed"
     assert result.records[4].code == "tag.group.provider_missing"
+    assert wait_until(
+        application,
+        lambda: (
+            good_provider.callable_counters.completed == 1
+            and failed_provider.callable_counters.completed == 1
+        ),
+    )
     assert good_polls == 1
     assert failed_polls == 1
 
@@ -968,9 +991,16 @@ def test_provider_refresh_uses_bindings_lifecycle_and_failure_isolation() -> Non
         selection_result = groups.refresh_providers(
             selections.freeze("refresh", "batch")
         )
-    assert (selection_result.requested, selection_result.applied) == (5, 2)
-    assert (selection_result.skipped, selection_result.failed) == (1, 2)
+    assert (selection_result.requested, selection_result.applied) == (5, 3)
+    assert (selection_result.skipped, selection_result.failed) == (1, 1)
     assert selection_result.fully_accounted
+    assert wait_until(
+        application,
+        lambda: (
+            good_provider.callable_counters.completed == 2
+            and failed_provider.callable_counters.completed == 2
+        ),
+    )
     assert good_polls == 2
     assert failed_polls == 2
     assert good_provider.counters.restarts == 1

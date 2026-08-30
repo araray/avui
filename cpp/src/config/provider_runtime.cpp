@@ -195,6 +195,9 @@ std::set<std::string> type_members(std::string_view type) {
     if (type == "static") {
         return {"value"};
     }
+    if (type == "callable") {
+        return {"max_parallel"};
+    }
     if (type == "file") {
         return {"buffer", "encoding", "errors", "max_bytes", "mode",
                 "max_parallel", "parser", "path"};
@@ -289,16 +292,58 @@ std::unique_ptr<data::Provider> construct_provider(
     }
     reject_unconsumed(declaration, type, id, object_path);
     if (type == "callable") {
-        data::CallableProvider::Fn fn =
-            services.callable
-                ? services.callable(id, declaration, services.secrets)
-                              : data::CallableProvider::Fn{};
-        if (!fn) {
+        const unsigned resolver_count =
+            static_cast<unsigned>(static_cast<bool>(services.callable)) +
+            static_cast<unsigned>(static_cast<bool>(services.scoped_callable)) +
+            static_cast<unsigned>(static_cast<bool>(services.async_callable)) +
+            static_cast<unsigned>(
+                static_cast<bool>(services.scoped_async_callable));
+        if (resolver_count > 1) {
             fail(id, object_path,
-                 "no trusted callable is registered for this provider ID");
+                 "multiple trusted callable resolvers were configured");
         }
-        return std::make_unique<data::CallableProvider>(std::move(config),
-                                                        std::move(fn));
+        std::optional<std::uint32_t> max_parallel;
+        if (declaration.contains("max_parallel")) {
+            max_parallel = uint32_field(
+                declaration.at("max_parallel"), id,
+                field_path(object_path, "max_parallel"), true);
+        }
+        if (services.callable) {
+            data::CallableProvider::Fn fn =
+                services.callable(id, declaration, services.secrets);
+            if (fn) {
+                return std::make_unique<data::CallableProvider>(
+                    std::move(config), std::move(fn), max_parallel,
+                    services.callable_executor);
+            }
+        } else if (services.scoped_callable) {
+            data::CallableProvider::ScopedFn fn =
+                services.scoped_callable(id, declaration, services.secrets);
+            if (fn) {
+                return std::make_unique<data::CallableProvider>(
+                    std::move(config), std::move(fn), max_parallel,
+                    services.callable_executor);
+            }
+        } else if (services.async_callable) {
+            data::CallableProvider::AsyncFn fn =
+                services.async_callable(id, declaration, services.secrets);
+            if (fn) {
+                return std::make_unique<data::CallableProvider>(
+                    std::move(config), std::move(fn), max_parallel,
+                    services.callable_executor);
+            }
+        } else if (services.scoped_async_callable) {
+            data::CallableProvider::ScopedAsyncFn fn =
+                services.scoped_async_callable(
+                    id, declaration, services.secrets);
+            if (fn) {
+                return std::make_unique<data::CallableProvider>(
+                    std::move(config), std::move(fn), max_parallel,
+                    services.callable_executor);
+            }
+        }
+        fail(id, object_path,
+             "no trusted callable is registered for this provider ID");
     }
     if (type == "channel") {
         if (services.channels == nullptr) {

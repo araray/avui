@@ -104,9 +104,11 @@ TEST_F(ProvidersFixture, CallablePollsOnTheScheduler) {
         std::move(config), [&calls] { return PollResult::good(++calls); }));
     auto* got = watch("cb");
     manager.start("cb");
-    pump(); // run_on_start: immediate first run at t=0
+    ASSERT_TRUE(wait_until([&] { return got->size() == 1; }));
     advance_to(1000);
+    ASSERT_TRUE(wait_until([&] { return got->size() == 2; }));
     advance_to(2000);
+    ASSERT_TRUE(wait_until([&] { return got->size() == 3; }));
     ASSERT_EQ(got->size(), 3u); // t = 0, 1000, 2000 (from completion)
     EXPECT_EQ(got->at(0).value, 1);
     EXPECT_EQ(got->at(2).value, 3);
@@ -122,9 +124,14 @@ TEST_F(ProvidersFixture, CallableThrowingIsContained) {
         std::move(config), []() -> PollResult { throw std::runtime_error("kaput"); }));
     auto* got = watch("throws");
     manager.start("throws");
-    pump();
+    ASSERT_TRUE(wait_until([&] {
+        return manager.lookup("throws")->state() == ProviderState::DEGRADED;
+    }));
     EXPECT_EQ(manager.lookup("throws")->state(), ProviderState::DEGRADED);
     advance_to(100); // retry budget exhausted
+    ASSERT_TRUE(wait_until([&] {
+        return manager.lookup("throws")->state() == ProviderState::FAILED;
+    }));
     EXPECT_EQ(manager.lookup("throws")->state(), ProviderState::FAILED);
     ASSERT_GE(got->size(), 1u);
     EXPECT_EQ(got->at(0).quality, SampleQuality::Error);
@@ -136,6 +143,270 @@ TEST_F(ProvidersFixture, CallableRejectsEmptyFunction) {
     // No serialized or empty callables, ever (AVUI-DAT-010).
     EXPECT_THROW(CallableProvider(base_config("empty"), CallableProvider::Fn{}),
                  ProviderError);
+}
+
+TEST_F(ProvidersFixture, CallableRunsOffWriterAndAwaitsFutureResults) {
+    const std::thread::id writer = std::this_thread::get_id();
+    std::atomic<bool> invoked{false};
+    std::thread::id callback_thread;
+    std::promise<PollResult> result_promise;
+
+    CallableProvider::AsyncFn callback = [&] {
+        callback_thread = std::this_thread::get_id();
+        invoked = true;
+        return result_promise.get_future();
+    };
+    auto* provider = new CallableProvider(base_config("async"), callback);
+    manager.add(std::unique_ptr<CallableProvider>(provider));
+    auto* got = watch("async");
+    manager.start("async");
+
+    ASSERT_TRUE(wait_until([&] { return invoked.load(); }));
+    EXPECT_NE(callback_thread, writer);
+    EXPECT_TRUE(got->empty());
+    EXPECT_EQ(provider->callable_counters().active, 1u);
+
+    result_promise.set_value(PollResult::good({{"ready", true}}));
+    ASSERT_TRUE(wait_until([&] { return got->size() == 1; }));
+    EXPECT_TRUE(got->front().value.at("ready"));
+    EXPECT_EQ(provider->callable_counters().completed, 1u);
+    EXPECT_EQ(provider->callable_counters().active, 0u);
+}
+
+TEST_F(ProvidersFixture, CallableScopeStopCooperativelyCancelsAndDiscards) {
+    std::atomic<bool> entered{false};
+    std::atomic<bool> observed_cancel{false};
+    CallableProvider::ScopedFn callback =
+        [&](CallableProvider::Cancellation cancel) {
+            entered = true;
+            while (!cancel->load()) {
+                std::this_thread::sleep_for(1ms);
+            }
+            observed_cancel = true;
+            return PollResult::good("too late");
+        };
+    auto* provider = new CallableProvider(base_config("cancelled"), callback);
+    manager.add(std::unique_ptr<CallableProvider>(provider));
+    auto* got = watch("cancelled");
+    manager.start("cancelled");
+    ASSERT_TRUE(wait_until([&] { return entered.load(); }));
+
+    manager.stop("cancelled");
+    ASSERT_TRUE(wait_until([&] { return observed_cancel.load(); }));
+    ASSERT_TRUE(wait_until([&] {
+        return provider->callable_counters().late_discarded == 1;
+    }));
+    EXPECT_TRUE(got->empty());
+    EXPECT_EQ(provider->state(), ProviderState::STOPPED);
+}
+
+TEST_F(ProvidersFixture, CallableQueueOverlapRunsOneCollapsedSuccessor) {
+    std::atomic<int> calls{0};
+    std::atomic<bool> release_first{false};
+    ProviderConfig config = base_config("queued");
+    config.interval_ms = 10;
+    config.interval_from_start = true;
+    config.overlap = OverlapPolicy::Queue;
+    auto* provider = new CallableProvider(
+        std::move(config), [&] {
+            const int call = ++calls;
+            if (call == 1) {
+                while (!release_first.load()) {
+                    std::this_thread::sleep_for(1ms);
+                }
+            }
+            return PollResult::good(call);
+        });
+    manager.add(std::unique_ptr<CallableProvider>(provider));
+    auto* got = watch("queued");
+    manager.start("queued");
+    ASSERT_TRUE(wait_until([&] { return calls.load() == 1; }));
+
+    advance_to(10);
+    advance_to(20);
+    EXPECT_EQ(provider->callable_counters().queued, 1u);
+    EXPECT_EQ(provider->callable_counters().collapsed, 1u);
+
+    release_first = true;
+    ASSERT_TRUE(wait_until([&] {
+        return calls.load() == 2 && got->size() == 2;
+    }));
+    EXPECT_EQ(got->at(0).value, 1);
+    EXPECT_EQ(got->at(1).value, 2);
+}
+
+TEST_F(ProvidersFixture, CallableKillOverlapCancelsOldRunAndPublishesNewRun) {
+    std::atomic<int> calls{0};
+    std::atomic<bool> first_entered{false};
+    ProviderConfig config = base_config("kill");
+    config.overlap = OverlapPolicy::Kill;
+    auto* provider = new CallableProvider(
+        std::move(config), CallableProvider::ScopedFn(
+            [&](CallableProvider::Cancellation cancel) {
+                const int call = ++calls;
+                if (call == 1) {
+                    first_entered = true;
+                    while (!cancel->load()) {
+                        std::this_thread::sleep_for(1ms);
+                    }
+                    return PollResult::good("cancelled-old");
+                }
+                return PollResult::good("replacement");
+            }));
+    manager.add(std::unique_ptr<CallableProvider>(provider));
+    auto* got = watch("kill");
+    manager.start("kill");
+    ASSERT_TRUE(wait_until([&] { return first_entered.load(); }));
+
+    EXPECT_EQ(provider->request_refresh().status,
+              ProviderRefreshStatus::Accepted);
+    ASSERT_TRUE(wait_until([&] { return got->size() == 1; }));
+    EXPECT_EQ(got->front().value, "replacement");
+    EXPECT_EQ(provider->callable_counters().killed_overlap, 1u);
+    EXPECT_GE(provider->callable_counters().late_discarded, 1u);
+}
+
+TEST_F(ProvidersFixture, CallableParallelOverlapRequiresAndHonorsCap) {
+    ProviderConfig invalid = base_config("parallel-invalid");
+    invalid.overlap = OverlapPolicy::Parallel;
+    EXPECT_THROW(CallableProvider(std::move(invalid),
+                                  [] { return PollResult::good(1); }),
+                 ProviderError);
+
+    ProviderConfig config = base_config("parallel");
+    config.overlap = OverlapPolicy::Parallel;
+    std::atomic<int> calls{0};
+    std::atomic<bool> release{false};
+    auto* provider = new CallableProvider(
+        std::move(config),
+        [&] {
+            ++calls;
+            while (!release.load()) {
+                std::this_thread::sleep_for(1ms);
+            }
+            return PollResult::good(calls.load());
+        },
+        2);
+    manager.add(std::unique_ptr<CallableProvider>(provider));
+    auto* got = watch("parallel");
+    manager.start("parallel");
+    ASSERT_TRUE(wait_until([&] { return calls.load() == 1; }));
+    EXPECT_EQ(provider->request_refresh().status,
+              ProviderRefreshStatus::Accepted);
+    ASSERT_TRUE(wait_until([&] { return calls.load() == 2; }));
+    EXPECT_EQ(provider->request_refresh().status,
+              ProviderRefreshStatus::Skipped);
+    EXPECT_EQ(provider->callable_counters().skipped, 1u);
+
+    release = true;
+    ASSERT_TRUE(wait_until([&] {
+        return provider->callable_counters().completed == 2;
+    }));
+    EXPECT_FALSE(got->empty()); // latest-value fan-out may coalesce completions
+}
+
+TEST_F(ProvidersFixture, CallableExecutorSaturationIsTypedAndCounted) {
+    auto executor = std::make_shared<ThreadExecutor>(1, 1);
+    std::atomic<bool> entered{false};
+    std::atomic<bool> release{false};
+    ASSERT_TRUE(executor->try_submit([&] {
+        entered = true;
+        while (!release.load()) {
+            std::this_thread::sleep_for(1ms);
+        }
+    }));
+    ASSERT_TRUE(wait_until([&] { return entered.load(); }));
+    ASSERT_TRUE(executor->try_submit([] {})); // fill the one queued slot
+
+    auto* provider = new CallableProvider(
+        base_config("saturated"), [] { return PollResult::good(1); },
+        std::nullopt, executor);
+    manager.add(std::unique_ptr<CallableProvider>(provider));
+    auto* got = watch("saturated");
+    manager.start("saturated");
+    ASSERT_TRUE(wait_until([&] {
+        return provider->callable_counters().executor_rejected == 1;
+    }));
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().quality, SampleQuality::Error);
+    EXPECT_EQ(provider->state(), ProviderState::DEGRADED);
+
+    release = true;
+    executor->shutdown();
+}
+
+TEST_F(ProvidersFixture, CallableTimeoutCancelsRunAndEntersRetryLifecycle) {
+    std::atomic<bool> entered{false};
+    std::atomic<bool> observed_cancel{false};
+    ProviderConfig config = base_config("timeout");
+    config.timeout_ms = 50;
+    config.retry.base_ms = 1000;
+    config.retry.cap_ms = 1000;
+    auto* provider = new CallableProvider(
+        std::move(config), CallableProvider::ScopedFn(
+            [&](CallableProvider::Cancellation cancel) {
+                entered = true;
+                while (!cancel->load()) {
+                    std::this_thread::sleep_for(1ms);
+                }
+                observed_cancel = true;
+                return PollResult::good("too late");
+            }));
+    manager.add(std::unique_ptr<CallableProvider>(provider));
+    auto* got = watch("timeout");
+    manager.start("timeout");
+    ASSERT_TRUE(wait_until([&] { return entered.load(); }));
+
+    advance_to(50);
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().quality, SampleQuality::Error);
+    EXPECT_TRUE(got->front().metadata.at("timeout"));
+    EXPECT_EQ(provider->state(), ProviderState::DEGRADED);
+    EXPECT_EQ(provider->callable_counters().timed_out, 1u);
+    EXPECT_EQ(provider->callable_counters().late_discarded, 1u);
+    EXPECT_EQ(provider->callable_counters().active, 0u);
+    ASSERT_TRUE(wait_until([&] { return observed_cancel.load(); }));
+    EXPECT_EQ(got->size(), 1u);
+}
+
+TEST_F(ProvidersFixture, CallableLaneRejectionRecoversAtRunDeadline) {
+    std::atomic<bool> entered{false};
+    std::atomic<bool> release{false};
+    ProviderConfig config = base_config("lane-full");
+    config.timeout_ms = 50;
+    config.retry.base_ms = 1000;
+    config.retry.cap_ms = 1000;
+    auto* provider = new CallableProvider(std::move(config), [&] {
+        entered = true;
+        while (!release.load()) {
+            std::this_thread::sleep_for(1ms);
+        }
+        return PollResult::good("undeliverable");
+    });
+    manager.add(std::unique_ptr<CallableProvider>(provider));
+    auto* got = watch("lane-full");
+    manager.start("lane-full");
+    ASSERT_TRUE(wait_until([&] { return entered.load(); }));
+
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        ASSERT_EQ(app.queue().post(Message{[] {}, Lane::Provider, "", false, 0}),
+                  PostResult::Accepted);
+    }
+    release = true;
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (provider->callable_counters().queue_rejected == 0 &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    ASSERT_EQ(provider->callable_counters().queue_rejected, 1u);
+    EXPECT_EQ(provider->callable_counters().active, 1u);
+
+    advance_to(50);
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_TRUE(got->front().metadata.at("timeout"));
+    EXPECT_EQ(provider->callable_counters().active, 0u);
+    EXPECT_EQ(provider->callable_counters().timed_out, 1u);
 }
 
 // --- timer ---
@@ -815,6 +1086,8 @@ TEST_F(ProvidersFixture, CombinedLatestAnyEmitsOnFirstMember) {
     EXPECT_EQ(got->at(0).value.at("fast"), 1);
     EXPECT_TRUE(got->at(0).value.at("slow").is_null());
     advance_to(10000); // the slow member catches up
+    ASSERT_TRUE(wait_until(
+        [&] { return !got->back().value.at("slow").is_null(); }));
     EXPECT_EQ(got->back().value.at("slow"), 2);
 }
 

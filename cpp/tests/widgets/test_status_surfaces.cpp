@@ -19,6 +19,8 @@
 #include <avui/widgets/dialog.hpp>
 #include <avui/widgets/status_surfaces.hpp>
 
+#include "../test_async.hpp"
+
 namespace avui::widgets::test {
 namespace {
 
@@ -311,8 +313,10 @@ TEST(StatusBar, RefreshCommandTraversesBindingGraphIntoProviderManager) {
     EXPECT_EQ(result.value["accepted"], 1);
     EXPECT_EQ(result.value["failed"], 0);
     EXPECT_EQ(result.value["providers"][0]["id"], "status-feed");
-    EXPECT_EQ(polls, 1);
-    application.drain(4096);
+    ASSERT_TRUE(test_support::wait_until(
+        application, [&] { return polls == 1; }));
+    ASSERT_TRUE(test_support::wait_until(
+        application, [&] { return status->field_specs().size() == 1; }));
     ASSERT_EQ(status->field_specs().size(), 1u);
     EXPECT_EQ(status->field_specs()[0].text, "ready");
 }

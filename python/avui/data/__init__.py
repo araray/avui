@@ -94,12 +94,17 @@ from .provider import (
 )
 from .manager import ProviderManager
 from .providers import (
+    CallableCancellation,
+    CallableExecutor,
     CallableProvider,
+    CallableProviderCounters,
+    CallableTask,
     StaticProvider,
     TestProvider,
     TestStep,
     TestStepKind,
     TimerProvider,
+    default_callable_executor,
 )
 from .provider_registry import (
     NATIVE_PROVIDER_NAMES,
@@ -308,7 +313,11 @@ __all__ = [
     "BindingServices",
     "BudgetRegex",
     "BufferedRecord",
+    "CallableCancellation",
+    "CallableExecutor",
     "CallableProvider",
+    "CallableProviderCounters",
+    "CallableTask",
     "ChannelBufferSnapshot",
     "ChannelProvider",
     "ChannelProviderCounters",
@@ -508,6 +517,7 @@ __all__ = [
     "json_type_matches",
     "json_type_name",
     "legal_provider_transition",
+    "default_callable_executor",
     "make_error_record",
     "make_summary_marker",
     "make_gap_marker",

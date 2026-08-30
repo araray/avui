@@ -13,6 +13,8 @@
 #include <avui/data/providers.hpp>
 #include <avui/runtime/application.hpp>
 
+#include "../test_async.hpp"
+
 namespace avui::data::test {
 namespace {
 
@@ -192,7 +194,8 @@ TEST_F(FsmFixture, StaleAfterCrossingAndRecovery) {
     manager.add(std::make_unique<CallableProvider>(
         std::move(config), [] { return PollResult::good(1); }));
     manager.start("met");
-    pump();
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] { return manager.lookup("met")->has_good_sample(); }));
     ASSERT_EQ(manager.lookup("met")->state(), ProviderState::READY);
 
     advance_to(4999);
@@ -204,6 +207,10 @@ TEST_F(FsmFixture, StaleAfterCrossingAndRecovery) {
 
     // Next scheduled poll at 10000 (from completion) delivers a good sample.
     advance_to(10001);
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] {
+            return manager.lookup("met")->state() == ProviderState::READY;
+        }));
     EXPECT_EQ(manager.lookup("met")->state(), ProviderState::READY);
 
     const auto t = transitions();
@@ -228,13 +235,20 @@ TEST_F(FsmFixture, ManualRefreshStartsRestartsAndReportsPullOutcome) {
 
     ProviderRefreshResult first = manager.request_refresh("manual");
     EXPECT_EQ(first.status, ProviderRefreshStatus::Accepted);
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] { return manager.lookup("manual")->has_good_sample(); }));
     EXPECT_EQ(polls, 1);
     EXPECT_EQ(manager.lookup("manual")->state(), ProviderState::READY);
 
     manager.stop("manual");
     ProviderRefreshResult second = manager.request_refresh("manual");
-    EXPECT_EQ(second.status, ProviderRefreshStatus::Failed);
-    EXPECT_EQ(second.message, "manual failure");
+    EXPECT_EQ(second.status, ProviderRefreshStatus::Accepted);
+    EXPECT_EQ(second.message, "provider 'manual' refresh accepted");
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] {
+            return manager.lookup("manual")->state() ==
+                   ProviderState::DEGRADED;
+        }));
     EXPECT_EQ(polls, 2);
     EXPECT_EQ(manager.lookup("manual")->state(), ProviderState::DEGRADED);
     EXPECT_EQ(manager.lookup("manual")->counters().restarts, 1u);

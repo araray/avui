@@ -32,8 +32,10 @@ Redactor operation_redactor(
     return Redactor(std::move(policy));
 }
 
-std::shared_ptr<ThreadExecutor> default_file_executor() {
+std::shared_ptr<ThreadExecutor> default_provider_executor() {
     static std::weak_ptr<ThreadExecutor> weak;
+    static std::mutex mutex;
+    std::lock_guard<std::mutex> lock(mutex);
     std::shared_ptr<ThreadExecutor> shared = weak.lock();
     if (!shared) {
         shared = std::make_shared<ThreadExecutor>();
@@ -157,18 +159,380 @@ PollResult StaticProvider::poll() {
 
 // --- callable ---
 
-CallableProvider::CallableProvider(ProviderConfig config, Fn fn)
-    : Provider(std::move(config)), fn_(std::move(fn)) {
+CallableProvider::CallableProvider(
+    ProviderConfig config, Fn fn,
+    std::optional<std::uint32_t> max_parallel,
+    std::shared_ptr<ThreadExecutor> executor)
+    : CallableProvider(
+          std::move(config),
+          fn ? WorkFn([selected = std::move(fn)](Cancellation) {
+              return selected();
+          }) : WorkFn{},
+          max_parallel, std::move(executor), PrivateTag{}) {}
+
+CallableProvider::CallableProvider(
+    ProviderConfig config, ScopedFn fn,
+    std::optional<std::uint32_t> max_parallel,
+    std::shared_ptr<ThreadExecutor> executor)
+    : CallableProvider(std::move(config), WorkFn(std::move(fn)), max_parallel,
+                       std::move(executor), PrivateTag{}) {}
+
+CallableProvider::CallableProvider(
+    ProviderConfig config, AsyncFn fn,
+    std::optional<std::uint32_t> max_parallel,
+    std::shared_ptr<ThreadExecutor> executor)
+    : CallableProvider(
+          std::move(config),
+          fn ? WorkFn([selected = std::move(fn)](Cancellation) {
+              return selected().get();
+          }) : WorkFn{},
+          max_parallel, std::move(executor), PrivateTag{}) {}
+
+CallableProvider::CallableProvider(
+    ProviderConfig config, ScopedAsyncFn fn,
+    std::optional<std::uint32_t> max_parallel,
+    std::shared_ptr<ThreadExecutor> executor)
+    : CallableProvider(
+          std::move(config),
+          fn ? WorkFn([selected = std::move(fn)](Cancellation cancel) {
+              return selected(std::move(cancel)).get();
+          }) : WorkFn{},
+          max_parallel, std::move(executor), PrivateTag{}) {}
+
+CallableProvider::CallableProvider(
+    ProviderConfig config, WorkFn work,
+    std::optional<std::uint32_t> max_parallel,
+    std::shared_ptr<ThreadExecutor> executor, PrivateTag)
+    : Provider(std::move(config)), work_(std::move(work)),
+      max_parallel_(max_parallel), executor_(std::move(executor)),
+      queue_rejected_(std::make_shared<std::atomic<std::uint64_t>>(0)) {
     mutable_config().mode = ProviderMode::Pull;
     mutable_config().default_merge = "replace";
-    if (!fn_) {
+    if (!work_) {
         throw ProviderError("CREATED", "configure (empty callable)",
                             mutable_config().id);
+    }
+    if (max_parallel_.has_value() && *max_parallel_ == 0) {
+        throw ProviderError("CREATED",
+                            "configure (max_parallel must be positive)",
+                            mutable_config().id);
+    }
+    if (mutable_config().overlap == OverlapPolicy::Parallel &&
+        !max_parallel_.has_value()) {
+        throw ProviderError(
+            "CREATED", "configure (parallel overlap requires max_parallel)",
+            mutable_config().id);
+    }
+    if (!executor_) {
+        executor_ = default_provider_executor();
     }
 }
 
 PollResult CallableProvider::poll() {
-    return fn_(); // exceptions are contained by the base (AVUI-DAT-005)
+    return work_(std::make_shared<std::atomic<bool>>(false));
+}
+
+nlohmann::json CallableProviderCounters::to_json() const {
+    return {{"completed", completed},
+            {"skipped", skipped},
+            {"queued", queued},
+            {"collapsed", collapsed},
+            {"killed_overlap", killed_overlap},
+            {"executor_rejected", executor_rejected},
+            {"queue_rejected", queue_rejected},
+            {"timed_out", timed_out},
+            {"late_discarded", late_discarded},
+            {"active", active}};
+}
+
+CallableProviderCounters CallableProvider::callable_counters() const {
+    CallableProviderCounters counters = callable_counters_;
+    counters.queue_rejected = queue_rejected_->load();
+    return counters;
+}
+
+void CallableProvider::on_start() {
+    queued_run_ = false;
+    const std::int64_t delay = config().run_on_start
+                                   ? 0
+                                   : config().initial_delay_ms;
+    std::weak_ptr<bool> alive = alive_token();
+    poll_timer_slot() = scheduler().call_later(
+        delay, [this, alive = std::move(alive)] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                (void)run_due();
+            }
+        });
+}
+
+void CallableProvider::on_stop() {
+    for (auto& [run_id, run] : runs_) {
+        (void)run_id;
+        run.cancel->store(true);
+        if (run.timeout_timer != 0) {
+            scheduler().cancel(run.timeout_timer);
+        }
+    }
+    callable_counters_.late_discarded += runs_.size();
+    runs_.clear();
+    queued_run_ = false;
+    callable_counters_.active = 0;
+}
+
+ProviderRefreshResult CallableProvider::request_refresh() {
+    if (state() != ProviderState::READY && state() != ProviderState::STALE &&
+        state() != ProviderState::DEGRADED &&
+        state() != ProviderState::FAILED) {
+        return ProviderRefreshResult::failed(
+            "provider '" + id() + "' cannot refresh from state " +
+            to_string(state()));
+    }
+    Scheduler::TimerId& slot = poll_timer_slot();
+    if (slot != 0) {
+        scheduler().cancel(slot);
+        slot = 0;
+    }
+    return run_due();
+}
+
+ProviderRefreshResult CallableProvider::run_due() {
+    poll_timer_slot() = 0;
+    if (state() == ProviderState::FAILED) {
+        note_probe_entered();
+    }
+    if (state() != ProviderState::READY && state() != ProviderState::STALE &&
+        state() != ProviderState::DEGRADED) {
+        return ProviderRefreshResult::failed(
+            "provider '" + id() + "' is not in a refreshable state");
+    }
+    arm_periodic_from_start();
+    if (!runs_.empty()) {
+        switch (config().overlap) {
+        case OverlapPolicy::Skip:
+            ++callable_counters_.skipped;
+            return ProviderRefreshResult::skipped(
+                "provider '" + id() +
+                "' refresh skipped by overlap policy");
+        case OverlapPolicy::Queue:
+            if (queued_run_) {
+                ++callable_counters_.collapsed;
+            } else {
+                queued_run_ = true;
+                ++callable_counters_.queued;
+            }
+            return ProviderRefreshResult::accepted(
+                "provider '" + id() +
+                "' refresh queued by overlap policy");
+        case OverlapPolicy::Parallel:
+            if (runs_.size() >= *max_parallel_) {
+                ++callable_counters_.skipped;
+                return ProviderRefreshResult::skipped(
+                    "provider '" + id() +
+                    "' refresh skipped at parallel overlap cap");
+            }
+            break;
+        case OverlapPolicy::Kill:
+            for (auto& [run_id, run] : runs_) {
+                (void)run_id;
+                if (!run.cancel->exchange(true)) {
+                    ++callable_counters_.killed_overlap;
+                }
+                if (run.timeout_timer != 0) {
+                    scheduler().cancel(run.timeout_timer);
+                }
+            }
+            callable_counters_.late_discarded += runs_.size();
+            runs_.clear();
+            callable_counters_.active = 0;
+            break;
+        }
+    }
+    return start_run()
+               ? ProviderRefreshResult::accepted("provider '" + id() +
+                                                 "' refresh accepted")
+               : ProviderRefreshResult::failed(
+                     "provider '" + id() +
+                     "' refresh rejected by the bounded executor");
+}
+
+bool CallableProvider::start_run() {
+    const std::uint64_t run_id = next_run_id_++;
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    runs_.emplace(run_id, RunState{cancel, 0});
+    callable_counters_.active = static_cast<std::uint32_t>(runs_.size());
+    note_poll_started();
+
+    const std::int64_t started_ms = now_ms();
+    WorkFn work = work_;
+    const std::shared_ptr<std::atomic<std::uint64_t>> queue_rejected =
+        queue_rejected_;
+    Queue* queue = ctx()->queue;
+    std::weak_ptr<bool> alive = alive_token();
+    const bool submitted = executor_->try_submit(
+        [work = std::move(work), cancel, queue_rejected, queue,
+         alive = std::move(alive), this, run_id, started_ms]() mutable {
+            PollResult result;
+            try {
+                if (cancel->load()) {
+                    result.no_sample = true;
+                } else {
+                    result = work(cancel);
+                }
+            } catch (const std::exception& error) {
+                result = PollResult::failure(error.what());
+            } catch (...) {
+                result = PollResult::failure(
+                    "callable worker failed: unknown exception");
+            }
+            const PostResult posted = queue->post(Message{
+                [alive, this, run_id, started_ms,
+                 result = std::move(result)]() mutable {
+                    auto keep = alive.lock();
+                    if (!keep || !*keep) {
+                        return;
+                    }
+                    result.duration_ms = now_ms() - started_ms;
+                    on_run_complete(run_id, std::move(result));
+                },
+                Lane::Provider, "", false, 0});
+            if (posted == PostResult::Rejected) {
+                ++*queue_rejected;
+            }
+        });
+    if (!submitted) {
+        ++callable_counters_.executor_rejected;
+        runs_.erase(run_id);
+        callable_counters_.active =
+            static_cast<std::uint32_t>(runs_.size());
+        deliver(PollResult::failure(
+            "executor submission queue full (AVUI-RUN-040 bounded skip)"));
+        schedule_after_run(false);
+        return false;
+    }
+    std::weak_ptr<bool> timeout_alive = alive_token();
+    runs_.at(run_id).timeout_timer = scheduler().call_later(
+        config().timeout_ms,
+        [this, timeout_alive = std::move(timeout_alive), run_id] {
+            if (auto keep = timeout_alive.lock(); keep && *keep) {
+                on_run_timeout(run_id);
+            }
+        });
+    return true;
+}
+
+void CallableProvider::on_run_timeout(std::uint64_t run_id) {
+    const auto found = runs_.find(run_id);
+    if (found == runs_.end()) {
+        return;
+    }
+    found->second.cancel->store(true);
+    found->second.timeout_timer = 0;
+    runs_.erase(found);
+    callable_counters_.active = static_cast<std::uint32_t>(runs_.size());
+    ++callable_counters_.timed_out;
+    ++callable_counters_.late_discarded;
+
+    PollResult failure = PollResult::failure(
+        "callable timed out after " + std::to_string(config().timeout_ms) +
+        " ms");
+    failure.metadata["timeout"] = true;
+    deliver(std::move(failure));
+    schedule_after_run(false);
+}
+
+void CallableProvider::on_run_complete(std::uint64_t run_id,
+                                       PollResult result) {
+    const auto found = runs_.find(run_id);
+    if (found == runs_.end()) {
+        return;
+    }
+    if (found->second.timeout_timer != 0) {
+        scheduler().cancel(found->second.timeout_timer);
+    }
+    const bool cancelled = found->second.cancel->load();
+    runs_.erase(found);
+    callable_counters_.active = static_cast<std::uint32_t>(runs_.size());
+    if (state() == ProviderState::STOPPING ||
+        state() == ProviderState::STOPPED) {
+        ++callable_counters_.late_discarded;
+        return;
+    }
+    if (cancelled) {
+        ++callable_counters_.late_discarded;
+        if (queued_run_ && runs_.empty()) {
+            queued_run_ = false;
+            (void)start_run();
+        }
+        return;
+    }
+
+    ++callable_counters_.completed;
+    const bool ok = result.ok;
+    deliver(std::move(result));
+    schedule_after_run(ok);
+}
+
+void CallableProvider::arm_periodic_from_start() {
+    if (!config().interval_from_start || !config().interval_ms.has_value()) {
+        return;
+    }
+    Scheduler::TimerId& slot = poll_timer_slot();
+    if (slot != 0) {
+        scheduler().cancel(slot);
+    }
+    std::weak_ptr<bool> alive = alive_token();
+    slot = scheduler().call_later(
+        jittered_interval_ms(), [this, alive = std::move(alive)] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                (void)run_due();
+            }
+        });
+}
+
+void CallableProvider::schedule_after_run(bool ok) {
+    const auto cancel_armed = [this] {
+        Scheduler::TimerId& slot = poll_timer_slot();
+        if (slot != 0) {
+            scheduler().cancel(slot);
+            slot = 0;
+        }
+    };
+    if (queued_run_) {
+        queued_run_ = false;
+        cancel_armed();
+        std::weak_ptr<bool> alive = alive_token();
+        poll_timer_slot() = scheduler().call_later(
+            0, [this, alive = std::move(alive)] {
+                if (auto keep = alive.lock(); keep && *keep) {
+                    (void)run_due();
+                }
+            });
+        return;
+    }
+    if (!config().interval_ms.has_value() && state() != ProviderState::FAILED &&
+        state() != ProviderState::DEGRADED) {
+        return;
+    }
+    std::int64_t delay;
+    if (state() == ProviderState::FAILED) {
+        delay = config().retry.cap_ms;
+        cancel_armed();
+    } else if (!ok) {
+        delay = backoff_delay_ms();
+        cancel_armed();
+    } else {
+        if (config().interval_from_start) {
+            return;
+        }
+        delay = jittered_interval_ms();
+    }
+    std::weak_ptr<bool> alive = alive_token();
+    poll_timer_slot() = scheduler().call_later(
+        delay, [this, alive = std::move(alive)] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                (void)run_due();
+            }
+        });
 }
 
 // --- timer ---
@@ -277,7 +641,7 @@ FileProvider::FileProvider(
         }
     }
     if (!executor_) {
-        executor_ = default_file_executor();
+        executor_ = default_provider_executor();
     }
     reset_acquisition();
 }

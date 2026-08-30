@@ -21,6 +21,7 @@
 #include <avui/widget/widget_tree.hpp>
 
 #include "../widget/test_widgets.hpp"
+#include "../test_async.hpp"
 #include "golden_harness.hpp"
 
 namespace avui::golden {
@@ -162,7 +163,9 @@ TEST(GoldenM3d, BindingDeliveryAndFreshnessCrossing) {
     // pump → percent transform → property assignment → paint invalidation).
     manager.start("cpu");
     h.advance_ms(40); // the pipeline rate-caps back-to-back frames
-    h.app().drain(64);
+    ASSERT_TRUE(test_support::wait_until(
+        h.app(), [&] { return manager.lookup("cpu")->has_good_sample(); }));
+    h.app().drain(4096);
     ASSERT_TRUE(h.render());
     tree.note_frame_committed();
 

@@ -26,6 +26,8 @@
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
 
+#include "../test_async.hpp"
+
 namespace {
 
 using avui::Application;
@@ -890,16 +892,18 @@ TEST(GroupOperations, ProviderRefreshUsesBindingsLifecycleAndFailureIsolation) {
     GroupResult result = groups.refresh_providers("batch");
 
     EXPECT_EQ(result.requested, 5u);
-    EXPECT_EQ(result.applied, 2u);
+    EXPECT_EQ(result.applied, 3u);
     EXPECT_EQ(result.skipped, 1u);
-    EXPECT_EQ(result.failed, 2u);
+    EXPECT_EQ(result.failed, 1u);
     EXPECT_TRUE(result.fully_accounted());
     ASSERT_EQ(result.records.size(), 5u);
     EXPECT_EQ(result.records[0].status, GroupTargetStatus::Applied);
     EXPECT_EQ(result.records[1].status, GroupTargetStatus::Applied);
-    EXPECT_EQ(result.records[2].code, "tag.group.provider_refresh_failed");
+    EXPECT_EQ(result.records[2].status, GroupTargetStatus::Applied);
     EXPECT_EQ(result.records[3].code, "tag.group.provider_refresh_failed");
     EXPECT_EQ(result.records[4].code, "tag.group.provider_missing");
+    ASSERT_TRUE(avui::test_support::wait_until(
+        app, [&] { return good_polls == 1 && failed_polls == 1; }));
     EXPECT_EQ(good_polls, 1); // shared provider refreshed once per request
     EXPECT_EQ(failed_polls, 1);
 
@@ -907,10 +911,12 @@ TEST(GroupOperations, ProviderRefreshUsesBindingsLifecycleAndFailureIsolation) {
     SelectionSet& frozen = selections.freeze("refresh", "batch");
     GroupResult selection_result = groups.refresh_providers(frozen);
     EXPECT_EQ(selection_result.requested, 5u);
-    EXPECT_EQ(selection_result.applied, 2u);
+    EXPECT_EQ(selection_result.applied, 3u);
     EXPECT_EQ(selection_result.skipped, 1u);
-    EXPECT_EQ(selection_result.failed, 2u);
+    EXPECT_EQ(selection_result.failed, 1u);
     EXPECT_TRUE(selection_result.fully_accounted());
+    ASSERT_TRUE(avui::test_support::wait_until(
+        app, [&] { return good_polls == 2 && failed_polls == 2; }));
     EXPECT_EQ(good_polls, 2);
     EXPECT_EQ(failed_polls, 2);
 

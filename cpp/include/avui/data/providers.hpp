@@ -16,8 +16,10 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -45,16 +47,93 @@ class StaticProvider final : public Provider {
 
 // --- callable (Table 7.7: pull; merge replace) ---
 // Invokes a registered, trusted std::function within the provider scope.
-// Serialized callables are NEVER accepted (the type registry factory
-// rejects config-driven construction, §7.1/AVUI-DAT-010).
+// Serialized callables are NEVER accepted: declarative construction can only
+// ask the embedding's trusted resolver for a function registered under that
+// provider ID (§7.1/AVUI-DAT-010). Runtime-managed calls always execute on a
+// bounded worker pool; sync and future-returning callables therefore never
+// block the single writer (AVUI-DAT-001/003).
+struct CallableProviderCounters {
+    std::uint64_t completed = 0;
+    std::uint64_t skipped = 0;
+    std::uint64_t queued = 0;
+    std::uint64_t collapsed = 0;
+    std::uint64_t killed_overlap = 0;
+    std::uint64_t executor_rejected = 0;
+    std::uint64_t queue_rejected = 0;
+    std::uint64_t timed_out = 0;
+    std::uint64_t late_discarded = 0;
+    std::uint32_t active = 0;
+
+    nlohmann::json to_json() const;
+};
+
 class CallableProvider final : public Provider {
   public:
+    using Cancellation = std::shared_ptr<std::atomic<bool>>;
     using Fn = std::function<PollResult()>;
-    CallableProvider(ProviderConfig config, Fn fn);
+    using ScopedFn = std::function<PollResult(Cancellation)>;
+    using AsyncFn = std::function<std::future<PollResult>()>;
+    using ScopedAsyncFn =
+        std::function<std::future<PollResult>(Cancellation)>;
+
+    CallableProvider(
+        ProviderConfig config, Fn fn,
+        std::optional<std::uint32_t> max_parallel = std::nullopt,
+        std::shared_ptr<ThreadExecutor> executor = nullptr);
+    CallableProvider(
+        ProviderConfig config, ScopedFn fn,
+        std::optional<std::uint32_t> max_parallel = std::nullopt,
+        std::shared_ptr<ThreadExecutor> executor = nullptr);
+    CallableProvider(
+        ProviderConfig config, AsyncFn fn,
+        std::optional<std::uint32_t> max_parallel = std::nullopt,
+        std::shared_ptr<ThreadExecutor> executor = nullptr);
+    CallableProvider(
+        ProviderConfig config, ScopedAsyncFn fn,
+        std::optional<std::uint32_t> max_parallel = std::nullopt,
+        std::shared_ptr<ThreadExecutor> executor = nullptr);
+
+    // Direct code-level invocation remains available for embeddings. The
+    // provider lifecycle never calls this method on the writer thread.
     PollResult poll() override;
+    bool supports_manual_refresh() const override { return true; }
+    ProviderRefreshResult request_refresh() override;
+    CallableProviderCounters callable_counters() const;
+    const std::optional<std::uint32_t>& max_parallel() const {
+        return max_parallel_;
+    }
+
+  protected:
+    void on_start() override;
+    void on_stop() override;
+    bool self_scheduled() const override { return true; }
 
   private:
-    Fn fn_;
+    using WorkFn = std::function<PollResult(Cancellation)>;
+    struct PrivateTag {};
+    struct RunState {
+        Cancellation cancel;
+        Scheduler::TimerId timeout_timer = 0;
+    };
+
+    CallableProvider(ProviderConfig config, WorkFn work,
+                     std::optional<std::uint32_t> max_parallel,
+                     std::shared_ptr<ThreadExecutor> executor, PrivateTag);
+    ProviderRefreshResult run_due();
+    bool start_run();
+    void on_run_timeout(std::uint64_t run_id);
+    void on_run_complete(std::uint64_t run_id, PollResult result);
+    void schedule_after_run(bool ok);
+    void arm_periodic_from_start();
+
+    WorkFn work_;
+    std::optional<std::uint32_t> max_parallel_;
+    std::shared_ptr<ThreadExecutor> executor_;
+    CallableProviderCounters callable_counters_;
+    std::shared_ptr<std::atomic<std::uint64_t>> queue_rejected_;
+    std::map<std::uint64_t, RunState> runs_;
+    std::uint64_t next_run_id_ = 1;
+    bool queued_run_ = false;
 };
 
 // --- timer (Table 7.7: push; merge replace) ---

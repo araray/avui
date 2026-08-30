@@ -12,6 +12,8 @@
 #include <avui/runtime/scheduler.hpp>
 #include <avui/widgets/builtins.hpp>
 
+#include "../test_async.hpp"
+
 namespace avui::config::test {
 namespace {
 
@@ -266,7 +268,8 @@ views: {}
         "snapshot",
         [&](const data::Sample& sample) { samples.push_back(sample); });
     graph->start();
-    application.drain(4096);
+    ASSERT_TRUE(test_support::wait_until(
+        application, [&] { return samples.size() == 1; }));
     ASSERT_EQ(samples.size(), 1u);
     EXPECT_EQ(samples.front().quality, data::SampleQuality::Error);
     EXPECT_EQ(file->file_counters().executor_rejected, 1u);
@@ -315,9 +318,52 @@ views: {}
             samples.push_back(sample);
         });
     graph->start();
-    application.drain(4096);
+    ASSERT_TRUE(test_support::wait_until(
+        application, [&] { return samples.size() == 1; }));
     ASSERT_EQ(samples.size(), 1u);
     EXPECT_EQ(samples[0].value, 42);
+}
+
+TEST(ConfigProviderRuntime, ResolvesAsyncCallableAndConsumesParallelBound) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  computed:
+    type: callable
+    overlap: parallel
+    max_parallel: 2
+views: {}
+)");
+    VirtualClock clock;
+    Application application("async-callable", clock);
+    RuntimeProviderServices services;
+    services.async_callable =
+        [](std::string_view id, const nlohmann::json&,
+           std::shared_ptr<secrets::SecretProvider>) {
+            return id == "computed"
+                       ? data::CallableProvider::AsyncFn([] {
+                             return std::async(std::launch::deferred, [] {
+                                 return data::PollResult::good("async");
+                             });
+                         })
+                       : data::CallableProvider::AsyncFn{};
+        };
+    auto graph = instantiate_provider_graph(plan, application, services);
+    auto* callable =
+        dynamic_cast<data::CallableProvider*>(graph->find("computed"));
+    ASSERT_NE(callable, nullptr);
+    ASSERT_TRUE(callable->max_parallel().has_value());
+    EXPECT_EQ(*callable->max_parallel(), 2u);
+
+    std::vector<data::Sample> samples;
+    graph->manager().subscribe(
+        "computed",
+        [&](const data::Sample& sample) { samples.push_back(sample); });
+    graph->start();
+    ASSERT_TRUE(test_support::wait_until(
+        application, [&] { return samples.size() == 1; }));
+    EXPECT_EQ(samples.front().value, "async");
 }
 
 TEST(ConfigProviderRuntime, PluginFactoriesReceiveTheInjectedSecretService) {

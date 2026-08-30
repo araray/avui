@@ -10095,3 +10095,46 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   and diff checks are green. No CI or workflow file was touched.
 - Next: continue auditing bounded parser-work parity and native code-level
   command/file declaration controls not represented in the shared schema.
+
+### M5b-30 — bounded sync/async callable providers (COMPLETE AVUI-DAT-001/003/010 HARDENING)
+
+- A provider-contract audit found that both callable providers invoked their
+  registered callback directly from the runtime writer. A slow trusted
+  callback could therefore freeze input/rendering, Python accepted no
+  awaitable result, and neither realization applied the declared overlap
+  policy to an in-flight callable run.
+- Runtime-managed callable acquisition now always uses a bounded worker
+  executor and returns immutable completion results through provider lane 2.
+  The direct `poll()` surface remains available only as an explicit embedding
+  call; provider lifecycle scheduling never invokes it on the writer.
+- C++ accepts ordinary, cooperatively cancellable, future-returning, and
+  cancellable-future functions. Python accepts ordinary or awaitable functions
+  with zero arguments or one required `CallableCancellation` argument; an
+  awaitable is driven entirely within its worker thread. Scope stop requests
+  cancellation and generation/run identity discards late results without
+  changing lifecycle state or publishing a sample.
+- Callable scheduling now has the same bounded skip, depth-one queue with
+  collapse, explicit-cap parallel, and cooperative kill behavior as the other
+  asynchronous pull providers. The per-run `timeout` deadline requests
+  cooperative cancellation, publishes a typed timeout failure immediately,
+  discards any eventual late value, and enters ordinary retry/probe scheduling.
+  Completion, timeout, skip/queue/collapse/kill, executor/lane rejection,
+  late-discard, and active-run counters are exposed in both APIs. Executor
+  saturation is likewise a typed provider failure.
+- Native declarative construction can resolve trusted sync, scoped,
+  future-returning, or scoped-future registrations by provider ID. It consumes
+  the validated positive `max_parallel` declaration and accepts an injected
+  callable executor; multiple resolver services fail closed. Serialized
+  callables remain impossible. Python exports its callable executor,
+  cancellation, task, counters, and default-executor surfaces as library APIs.
+- Existing binding, freshness, status, group-operation, combined-provider, and
+  golden tests now wait for the real completion boundary. Manual/group refresh
+  correctly reports submission acceptance; a later callback failure is
+  delivered through the provider lifecycle instead of pretending to be a
+  synchronous command result.
+- Verification is green: warning-clean native build; full **1308/1308 CTest**;
+  full **1360 Python tests passed with 18 existing platform skips**; repository
+  Ruff; strict mypy over 167 package files; and clean diff checks. No CI or
+  workflow file was touched.
+- Next: continue the product-local audit for concrete non-spec-gated gaps; CI
+  remains explicitly out of scope at the owner's request.

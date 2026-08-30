@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 import math
 import threading
+import time
 from typing import Any
 
 import pytest
@@ -109,6 +110,18 @@ class Fixture:
 
     def drain(self) -> int:
         return self.application.drain(4096)
+
+    def wait_until(
+        self, predicate: Callable[[], bool], timeout: float = 2.0
+    ) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.drain()
+            if predicate():
+                return True
+            time.sleep(0.001)
+        self.drain()
+        return predicate()
 
 
 def assert_presentation(widget: ProgressBar, expected: PresentationState) -> None:
@@ -291,18 +304,20 @@ def test_degraded_provider_retains_last_good_and_good_recovery_clears_marker() -
         BindingDeclaration("freshness", "provider:metrics", "widget:gauge.value")
     )
     fixture.providers.start("metrics")
-    fixture.drain()
+    assert fixture.wait_until(lambda: gauge.value == 5.0)
     assert gauge.value == 5.0
 
     fixture.providers.request_refresh("metrics")
-    fixture.drain()
+    assert fixture.wait_until(
+        lambda: gauge.presentation_state is PresentationState.DEGRADED
+    )
     assert gauge.value == 5.0
     assert_presentation(gauge, PresentationState.DEGRADED)
     assert gauge.presentation.message == "partial data"
     assert binding.counters.error_samples == 1
 
     fixture.providers.request_refresh("metrics")
-    fixture.drain()
+    assert fixture.wait_until(lambda: gauge.value == 7.0)
     assert gauge.value == 7.0
     assert_presentation(gauge, PresentationState.NORMAL)
     assert gauge.presentation.message == ""
@@ -324,7 +339,9 @@ def test_failed_provider_projects_error_message_without_assigning_sample() -> No
     )
 
     fixture.providers.start("bad")
-    fixture.drain()
+    assert fixture.wait_until(
+        lambda: gauge.presentation_state is PresentationState.ERROR
+    )
 
     assert gauge.value == 0.0
     assert_presentation(gauge, PresentationState.ERROR)

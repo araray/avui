@@ -26,6 +26,8 @@
 #include <avui/runtime/application.hpp>
 #include <avui/widget/presentation.hpp>
 
+#include "../test_async.hpp"
+
 namespace avui::data::test {
 namespace {
 
@@ -296,7 +298,8 @@ TEST_F(BindingFixture, OneWayProviderToWidgetScalar) {
     EXPECT_EQ(b.address(), "avui://app/bind/binding/b-cpu");
 
     manager.start("cpu");
-    pump();
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] { return b.counters().updates == 1; }));
     EXPECT_DOUBLE_EQ(w.value().get(), 63.0);
     EXPECT_GT(w.properties().invalidation_count(),
               invalidations_before); // AVUI-STA-003 through the seam
@@ -899,7 +902,8 @@ TEST_F(BindingFixture, ProviderBatchUpsertMergesIntoTableModel) {
     d.merge = MergePolicy::Upsert;
     Binding& b = engine.add(std::move(d));
     manager.start("feed");
-    pump();
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] { return b.counters().updates == 1; }));
     ASSERT_EQ(t.row_count(), 2u);
     EXPECT_EQ(b.counters().updates, 1u);
     const BufferedRecord* web = t.find_by_key("web");
@@ -912,6 +916,8 @@ TEST_F(BindingFixture, ProviderBatchUpsertMergesIntoTableModel) {
     *batch = json::array({json{{"container", "web"}, {"cpu_pct", 90.0}},
                           json{{"container", "cache"}, {"cpu_pct", 3.0}}});
     advance_to(60001); // the 60s polling interval elapses
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] { return b.counters().updates == 2; }));
     ASSERT_EQ(t.row_count(), 3u);
     web = t.find_by_key("web");
     ASSERT_NE(web, nullptr);
@@ -961,7 +967,10 @@ TEST_F(BindingFixture, BindingStaleAfterOverridesProviderWindow) {
     d.stale_after = 2.0; // seconds (Schema 7.2); takes precedence
     engine.add(std::move(d));
     manager.start("metrics");
-    pump();
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] {
+            return w.presentation_state() == PresentationState::Normal;
+        }));
     ASSERT_EQ(w.presentation_state(), PresentationState::Normal);
 
     advance_to(1999);
@@ -982,7 +991,10 @@ TEST_F(BindingFixture, ProviderFailureProjectsErrorThroughBinding) {
     BoundPanel& w = panel("w");
     Binding& b = engine.add(decl("b", "provider:bad", "widget:w.value"));
     manager.start("bad");
-    pump();
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] {
+            return w.presentation_state() == PresentationState::Error;
+        }));
     EXPECT_EQ(w.presentation_state(), PresentationState::Error);
     EXPECT_EQ(w.availability(), Availability::ERROR);
     // Non-good envelopes are counted, never assigned (Table 7.20).

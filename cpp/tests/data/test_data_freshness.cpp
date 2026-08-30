@@ -15,6 +15,7 @@
 #include <avui/runtime/application.hpp>
 
 #include "../widget/test_widgets.hpp"
+#include "../test_async.hpp"
 
 namespace avui::data::test {
 namespace {
@@ -159,7 +160,10 @@ TEST_F(FreshnessFixture, DataWidgetFollowsProviderFreshnessLifecycle) {
     EXPECT_EQ(paint_row0(widget), "loading\xE2\x80\xA6");
 
     manager.start("metrics");
-    pump(); // the good sample + state events arrive over lane 2
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] {
+            return widget.presentation_state() == PresentationState::Normal;
+        }));
     EXPECT_EQ(widget.presentation_state(), PresentationState::Normal);
     EXPECT_EQ(paint_row0(widget), "rows-here");
     EXPECT_FALSE(widget.stale());
@@ -190,7 +194,10 @@ TEST_F(FreshnessFixture, BindingOverrideStalesWidgetWhileProviderStaysReady) {
     FreshnessAttachment attach(manager, "feed", widget,
                                /*binding_stale_after_ms=*/2000);
     manager.start("feed");
-    pump();
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] {
+            return widget.presentation_state() == PresentationState::Normal;
+        }));
     ASSERT_EQ(widget.presentation_state(), PresentationState::Normal);
 
     advance_to(2001); // binding window crossed; provider window is 10000
@@ -213,7 +220,10 @@ TEST_F(FreshnessFixture, ErrorPresentationCarriesDisplaySafeSummary) {
     TestData widget("panel", "rows-here");
     FreshnessAttachment attach(manager, "bad", widget);
     manager.start("bad");
-    pump();
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&] {
+            return widget.presentation_state() == PresentationState::Error;
+        }));
     EXPECT_EQ(widget.presentation_state(), PresentationState::Error);
     EXPECT_EQ(paint_row0(widget), "(error) connection refused");
     EXPECT_EQ(widget.availability(), Availability::ERROR);

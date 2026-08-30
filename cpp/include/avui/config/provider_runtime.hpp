@@ -47,6 +47,7 @@ struct RuntimeProviderServices {
     data::SandboxHookRegistry* sandbox_hooks = nullptr;
     std::shared_ptr<ThreadExecutor> command_executor;
     std::shared_ptr<ThreadExecutor> file_executor;
+    std::shared_ptr<ThreadExecutor> callable_executor;
     data::ExecFn command_exec;
     data::ShellWarningSink shell_warning;
     // Shared ownership keeps the injected integration alive for asynchronous
@@ -59,6 +60,18 @@ struct RuntimeProviderServices {
         std::string_view, const nlohmann::json&,
         std::shared_ptr<secrets::SecretProvider>)>
         callable;
+    std::function<data::CallableProvider::ScopedFn(
+        std::string_view, const nlohmann::json&,
+        std::shared_ptr<secrets::SecretProvider>)>
+        scoped_callable;
+    std::function<data::CallableProvider::AsyncFn(
+        std::string_view, const nlohmann::json&,
+        std::shared_ptr<secrets::SecretProvider>)>
+        async_callable;
+    std::function<data::CallableProvider::ScopedAsyncFn(
+        std::string_view, const nlohmann::json&,
+        std::shared_ptr<secrets::SecretProvider>)>
+        scoped_async_callable;
 };
 
 class RuntimeProviderGraph {
