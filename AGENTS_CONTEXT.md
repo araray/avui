@@ -10598,3 +10598,26 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue only with locally reproducible implementation gaps. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-47 — early termination releases runtime ownership (COMPLETE AVUI-RUN-025/026/030/035 HARDENING)
+
+- The direct `CREATED`/`VALIDATING → TERMINATED` path correctly skipped
+  terminal restoration, but both runtimes also skipped queue shutdown
+  admission and root-scope teardown. A pre-start scoped cleanup could remain
+  live after the absorbing state, queued input/provider work remained
+  drainable, and new ordinary messages were still accepted by a terminated
+  application.
+- Early shutdown now records its reason, rejects and discards ordinary work,
+  cancels the root, closes widget workers, terminates/removes constructed
+  Views, and tears down all scoped ownership before publishing `TERMINATED`.
+  It still executes no terminal restoration step because acquisition never
+  happened. Failures in reason hooks, View cleanup, scope cleanup, or the
+  final observer are recorded without suppressing the remaining release path.
+- Mirrored tests cover both pre-start states, root cleanup execution, closed
+  scope ownership, admitted-work discard, and rejection after termination.
+  Verification is green: warning-clean full native build; full **1353/1353
+  CTest**; full **1392 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
