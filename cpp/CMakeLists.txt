@@ -14,7 +14,14 @@ option(AVUI_BUILD_TESTS "Build AVUI/C++ tests" ON)
 option(AVUI_BUILD_EXAMPLES "Build AVUI/C++ library examples" ON)
 option(AVUI_BUILD_ANSI_VT "Build the direct native ANSI/VT backend" ON)
 option(AVUI_ENABLE_CONFY "Wire confy-cpp for configuration management" ON)
-option(AVUI_ENABLE_MCP "Build the optional MCP adapter module (D-27: disabled by default, independently removable)" OFF)
+
+# The protocol-neutral control contract is owned by missing specification file
+# 10. Do not expose a link-only target as an AVUI adapter in the meantime.
+if(AVUI_ENABLE_MCP)
+    message(FATAL_ERROR
+        "AVUI_ENABLE_MCP is unavailable: the AVUI control adapter is not specified or implemented")
+endif()
+unset(AVUI_ENABLE_MCP CACHE)
 
 # Safe YAML 1.2 syntax front end for the declarative source model
 # (AVUI-CFG-003/005). AVUI performs its own closed-tag/core-schema conversion;
@@ -250,21 +257,6 @@ if(AVUI_BUILD_EXAMPLES)
         ../examples/cpp/declarative_host.cpp)
     target_link_libraries(avui-example-declarative-host PRIVATE avui_core)
     avui_set_warnings(avui-example-declarative-host)
-endif()
-
-# --- cmcpd/libcmcp (optional MCP support, spec 2026-07-28) ---
-if(AVUI_ENABLE_MCP)
-    # cmcpd is C11; enable C in this scope so its PUBLIC c_std_11 feature
-    # propagates cleanly to our own targets that link CMCP::core.
-    enable_language(C)
-    set(CMCP_ENABLE_STDIO ON CACHE BOOL "" FORCE)
-    set(CMCP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    set(CMCP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-    set(CMCP_BUILD_DAEMON OFF CACHE BOOL "" FORCE)
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../vendor/cmcpd" "${CMAKE_BINARY_DIR}/vendor/cmcpd")
-    # Stub module target; the real adapter lands with spec file 10.
-    add_library(avui_mcp INTERFACE)
-    target_link_libraries(avui_mcp INTERFACE CMCP::core CMCP::stdio)
 endif()
 
 # --- tests ---

@@ -218,11 +218,3 @@ if(TARGET avui_backend_ansi_vt)
     avui_set_warnings(avui_ansi_vt_tests)
     gtest_discover_tests(avui_ansi_vt_tests)
 endif()
-
-# Optional MCP adapter link smoke test (D-27: independently removable).
-if(AVUI_ENABLE_MCP)
-    add_executable(avui_mcp_smoke test_cmcp_smoke.cpp)
-    target_link_libraries(avui_mcp_smoke PRIVATE avui_mcp GTest::gtest_main)
-    avui_set_warnings(avui_mcp_smoke)
-    gtest_discover_tests(avui_mcp_smoke)
-endif()
