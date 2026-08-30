@@ -72,6 +72,8 @@ struct CommandSpec {
     std::int64_t kill_grace_ms = 2000; // TERM → grace → KILL (AVUI-DAT-014)
 
     ParserSpec parser;               // default: raw
+    std::string encoding = "utf-8";  // native core currently supports UTF-8
+    std::string errors = "replace";  // strict | replace | ignore
     std::string sandbox_hook;        // optional (§7.3.6); must be registered
     RedactionPolicy redaction;       // AVUI-DAT-040
 

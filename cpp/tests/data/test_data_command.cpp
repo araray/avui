@@ -188,6 +188,42 @@ TEST_F(CommandFixture, CommandParsesJsonlIntoReplaceEnvelope) {
     EXPECT_EQ(got->size(), 1u);
 }
 
+TEST_F(CommandFixture, CommandHonorsDeclaredUtf8ErrorPolicies) {
+    std::string bytes = "a";
+    bytes.push_back(static_cast<char>(0xFF));
+    bytes += "b\n";
+    const auto add = [&](std::string id, std::string errors) {
+        CommandSpec spec = argv_spec({"/fake"});
+        spec.errors = std::move(errors);
+        ExecFn fn = [bytes](const ExecSpec&,
+                            std::shared_ptr<ProcessCancellation>,
+                            const OutputChunkSink&) { return exited(0, bytes); };
+        manager.add(std::make_unique<CommandProvider>(
+            base_config(id), std::move(spec), exec, std::move(fn)));
+        auto* samples = watch(id);
+        manager.start(id);
+        pump();
+        EXPECT_TRUE(wait_until([&] { return !samples->empty(); }));
+        return samples;
+    };
+
+    auto* strict = add("decode-strict", "strict");
+    ASSERT_EQ(strict->size(), 1u);
+    EXPECT_EQ(strict->front().quality, SampleQuality::Error);
+    EXPECT_NE(strict->front().metadata.at("error").get<std::string>().find(
+                  "invalid UTF-8"),
+              std::string::npos);
+
+    auto* replace = add("decode-replace", "replace");
+    ASSERT_EQ(replace->size(), 1u);
+    EXPECT_EQ(replace->front().value.at(0).at("line"),
+              "a\xEF\xBF\xBD" "b");
+
+    auto* ignore = add("decode-ignore", "ignore");
+    ASSERT_EQ(ignore->size(), 1u);
+    EXPECT_EQ(ignore->front().value.at(0).at("line"), "ab");
+}
+
 TEST_F(CommandFixture, CommandFailureIsDegradedThenFailed) {
     CommandSpec spec = argv_spec({"/fake"});
     ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
@@ -680,6 +716,21 @@ TEST(CommandStreamProviderConfig, SandboxHookMustBeRegistered) {
     EXPECT_EQ(ok.command_spec().sandbox_hook, "bwrap");
 }
 
+TEST(CommandProviderConfig, DecodingDeclarationIsClosedAndValidated) {
+    ProviderConfig command_config;
+    command_config.id = "command-decode";
+    CommandSpec command_spec = argv_spec({"/fake"});
+    command_spec.encoding = "latin-1";
+    EXPECT_THROW(CommandProvider(command_config, command_spec), ProviderError);
+
+    ProviderConfig stream_config;
+    stream_config.id = "stream-decode";
+    CommandSpec stream_spec = argv_spec({"/fake"});
+    stream_spec.errors = "surrogateescape";
+    EXPECT_THROW(CommandStreamProvider(stream_config, stream_spec),
+                 ProviderError);
+}
+
 // --- command-stream ---
 
 TEST_F(CommandFixture, CommandStreamAppendsParsedRecords) {
@@ -709,6 +760,61 @@ TEST_F(CommandFixture, CommandStreamAppendsParsedRecords) {
     EXPECT_EQ(values, (std::vector<int>{1, 2, 3}));
     // Clean exit without an interval: the stream completes, no restart.
     EXPECT_EQ(manager.lookup("cs")->counters().failures, 0u);
+}
+
+TEST_F(CommandFixture, CommandStreamDecodesSplitUtf8Incrementally) {
+    CommandSpec spec = argv_spec({"/fake-stream"});
+    spec.errors = "strict";
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink& sink) {
+        std::string first = "price=";
+        first.push_back(static_cast<char>(0xE2));
+        first.push_back(static_cast<char>(0x82));
+        sink(first);
+        std::string second;
+        second.push_back(static_cast<char>(0xAC));
+        second.push_back('\n');
+        sink(second);
+        return exited(0);
+    };
+    manager.add(std::make_unique<CommandStreamProvider>(
+        base_config("split-stream"), std::move(spec), exec, fn));
+    auto* got = watch("split-stream");
+    manager.start("split-stream");
+    pump();
+
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().value.at(0).at("line"), "price=€");
+    EXPECT_EQ(manager.lookup("split-stream")->counters().failures, 0u);
+}
+
+TEST_F(CommandFixture, CommandStreamStrictDecodeFailureIsTyped) {
+    CommandSpec spec = argv_spec({"/fake-stream"});
+    spec.errors = "strict";
+    ExecFn fn = [](const ExecSpec&,
+                   std::shared_ptr<ProcessCancellation> cancel,
+                   const OutputChunkSink& sink) {
+        std::string invalid(1, static_cast<char>(0xFF));
+        sink(invalid);
+        ExecResult result;
+        result.outcome = cancel->requested() ? ExecOutcome::Cancelled
+                                              : ExecOutcome::Exited;
+        return result;
+    };
+    manager.add(std::make_unique<CommandStreamProvider>(
+        base_config("strict-stream"), std::move(spec), exec, fn));
+    auto* got = watch("strict-stream");
+    manager.start("strict-stream");
+    pump();
+
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_EQ(got->front().quality, SampleQuality::Error);
+    EXPECT_NE(got->front().metadata.at("error").get<std::string>().find(
+                  "invalid UTF-8"),
+              std::string::npos);
+    EXPECT_EQ(manager.lookup("strict-stream")->state(),
+              ProviderState::DEGRADED);
 }
 
 TEST_F(CommandFixture, CommandStreamFailureIsCountedAndRetried) {

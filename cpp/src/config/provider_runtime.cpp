@@ -202,9 +202,10 @@ std::set<std::string> type_members(std::string_view type) {
     if (type == "command" || type == "command-stream") {
         std::set<std::string> members = {
             "argv",          "buffer",       "cmd",          "command",
-            "cwd",           "env",          "env_clear",    "kill_grace_ms",
-            "max_output",    "max_parallel", "ok_exit_codes", "parser",
-            "sandbox_hook",  "shell",        "stderr"};
+            "cwd",           "encoding",     "env",          "env_clear",
+            "errors",        "kill_grace_ms", "max_output",   "max_parallel",
+            "ok_exit_codes", "parser",       "sandbox_hook", "shell",
+            "stderr"};
         if (type == "command") {
             members.erase("buffer");
         }

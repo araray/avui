@@ -7,6 +7,7 @@
 #include <utility>
 
 #include <avui/text/sanitize.hpp>
+#include <avui/text/utf8.hpp>
 
 namespace avui::data {
 
@@ -27,6 +28,42 @@ bool default_keep_raw(std::string_view kind) {
     // DS:DATA-050: keep_raw doubles memory; true only where the raw line IS
     // the content.
     return kind == "raw" || kind == "lines";
+}
+
+bool decode_utf8(std::string_view bytes, std::string_view errors,
+                 std::string& pending, bool finish, std::string& output,
+                 std::string& error) {
+    if (errors != "strict" && errors != "replace" && errors != "ignore") {
+        error = "unsupported UTF-8 decoding error policy";
+        return false;
+    }
+    std::string input = std::move(pending);
+    pending.clear();
+    input.append(bytes.data(), bytes.size());
+    std::size_t offset = 0;
+    while (offset < input.size()) {
+        const text::DecodeResult decoded = text::decode_one(input, offset);
+        if (decoded.status == text::DecodeStatus::Ok) {
+            output.append(input, offset, decoded.length);
+            offset += decoded.length;
+            continue;
+        }
+        if (decoded.status == text::DecodeStatus::Truncated && !finish) {
+            pending.assign(input, offset, std::string::npos);
+            break;
+        }
+        if (errors == "strict") {
+            error = "invalid UTF-8 under strict decoding policy";
+            return false;
+        }
+        if (errors == "replace") {
+            text::encode_one(text::kReplacementChar, output);
+        }
+        offset += decoded.status == text::DecodeStatus::Invalid
+                      ? decoded.length
+                      : input.size() - offset;
+    }
+    return true;
 }
 
 std::string sanitize_for_parsing(std::string_view bytes) {

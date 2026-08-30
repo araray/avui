@@ -55,6 +55,13 @@ bool is_parser_kind(std::string_view kind) noexcept;
 // keep_raw defaults (DS:DATA-050): true for raw/lines, false otherwise.
 bool default_keep_raw(std::string_view kind);
 
+// Incremental UTF-8 decoding under the closed provider `errors` policies.
+// `pending` retains at most three bytes between calls. On strict failure the
+// function returns false with a display-safe error and emits no replacement.
+bool decode_utf8(std::string_view bytes, std::string_view errors,
+                 std::string& pending, bool finish, std::string& output,
+                 std::string& error);
+
 // The §7.4.1 sanitization stage applied before parsing (AVUI-DAT-023):
 // incremental-safe UTF-8 + ANSI/CSI strip + OSC always stripped + tab
 // expansion (text/sanitize).

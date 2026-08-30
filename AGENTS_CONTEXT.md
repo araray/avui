@@ -9985,3 +9985,36 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   Python file/provider tests, and a warning-clean native rebuild are green.
   Diff checks are clean. No CI or workflow file was touched.
 - Next: commit this slice, then continue the product-local provider audit.
+
+### M5b-26 — declared native command decoding policies (COMPLETE AVUI-DAT-013/021/023 HARDENING)
+
+- A provider-contract audit found that Python command and command-stream specs
+  consumed the schema's `encoding` and `errors` fields, while native runtime
+  construction rejected those validated keys and both native acquisition paths
+  silently used replacement decoding.
+- Native `CommandSpec` now carries `encoding` and `errors`. Declarative command
+  and command-stream construction consumes both fields; the native core
+  accepts the explicit `utf-8`/`utf8` spellings and fails inertly for unsupported
+  encodings or error-policy names instead of silently misdecoding bytes.
+- The UTF-8 strict/replace/ignore decoder is now a shared incremental parser
+  primitive used by file and command providers. Snapshot commands decode the
+  complete bounded output before sanitization/parsing. Command streams retain
+  at most three incomplete bytes across source chunks, so a multibyte scalar
+  split at arbitrary read boundaries is reconstructed exactly.
+- Strict snapshot decode faults become run-level error samples. A strict
+  streaming fault cooperatively cancels the process acquisition but retains
+  its typed decode error, so stream completion follows ordinary provider
+  failure/retry accounting rather than being mistaken for an external
+  cancellation. Replace and ignore remain total.
+- Captured stderr and provider diagnostic text are independently replacement-
+  decoded and sanitized before metadata recording, preserving valid display-
+  safe UTF-8 even when a failing child emits hostile bytes or terminal control
+  sequences.
+- Regression coverage proves snapshot strict/replace/ignore behavior, split
+  streaming UTF-8, strict stream failure classification, closed direct API
+  validation, and declarative field consumption. The focused 39 native
+  command/parser/config tests, full **1287/1287 CTest** gate, and mirrored 77
+  Python command/stream/parser tests are green. Diff checks are clean. No CI or
+  workflow file was touched.
+- Next: commit this slice and continue auditing cross-runtime provider
+  construction and preprocessing behavior.

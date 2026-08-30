@@ -130,6 +130,8 @@ providers:
     retry: {max: 4, backoff: fixed, base: 0.2, cap: 2}
     overlap: parallel
     max_parallel: 2
+    encoding: utf-8
+    errors: strict
 views: {}
 )");
     VirtualClock clock;
@@ -151,6 +153,8 @@ views: {}
     EXPECT_EQ(config.retry.cap_ms, 2000);
     EXPECT_EQ(config.overlap, data::OverlapPolicy::Parallel);
     EXPECT_EQ(command->command_spec().max_parallel, 2u);
+    EXPECT_EQ(command->command_spec().encoding, "utf-8");
+    EXPECT_EQ(command->command_spec().errors, "strict");
     EXPECT_EQ(command->counters().polls, 0u);
 }
 
@@ -508,6 +512,17 @@ views: {}
 )");
     EXPECT_THROW(instantiate_provider_graph(unsupported, application),
                  ProviderConstructionError);
+
+    const ConstructionPlan unsupported_command = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  command: {type: command, argv: [/bin/true], encoding: latin-1}
+views: {}
+)");
+    EXPECT_THROW(
+        instantiate_provider_graph(unsupported_command, application),
+        ProviderConstructionError);
 
     const ConstructionPlan no_callable = plan_from(R"(
 schema: avui.app/v1

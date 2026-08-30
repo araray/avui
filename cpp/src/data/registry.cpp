@@ -247,6 +247,12 @@ CommandSpec command_spec_from_provider_config(const nlohmann::json& tc,
         it != tc.end() && it->is_number_integer()) {
         spec.kill_grace_ms = it->get<std::int64_t>();
     }
+    if (const auto it = tc.find("encoding"); it != tc.end()) {
+        spec.encoding = require_config_string(tc, "encoding", type);
+    }
+    if (const auto it = tc.find("errors"); it != tc.end()) {
+        spec.errors = require_config_string(tc, "errors", type);
+    }
     if (const auto it = tc.find("overlap");
         it != tc.end() && it->is_string()) {
         const std::string o = it->get<std::string>();

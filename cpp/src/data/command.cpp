@@ -32,6 +32,25 @@ std::shared_ptr<ThreadExecutor> default_process_executor() {
     return shared;
 }
 
+std::string command_decoding_error(const CommandSpec& spec) {
+    if (spec.encoding != "utf-8" && spec.encoding != "utf8") {
+        return "encoding must be utf-8 in the native core";
+    }
+    if (spec.errors != "strict" && spec.errors != "replace" &&
+        spec.errors != "ignore") {
+        return "errors must be strict, replace, or ignore";
+    }
+    return {};
+}
+
+std::string safe_diagnostic_text(std::string_view bytes) {
+    std::string decoded;
+    std::string pending;
+    std::string error;
+    (void)decode_utf8(bytes, "replace", pending, true, decoded, error);
+    return sanitize_for_parsing(decoded);
+}
+
 bool append_bounded(std::string_view value, std::size_t limit,
                     std::string& output) {
     if (value.size() > limit || output.size() > limit - value.size()) {
@@ -261,6 +280,10 @@ CommandProvider::CommandProvider(ProviderConfig config, CommandSpec spec,
         !spec_.max_parallel.has_value()) {
         // Table 7.10: parallel REQUIRES an explicit cap declaration.
         reject("overlap parallel requires an explicit max_parallel cap");
+    }
+    if (const std::string decoding_error = command_decoding_error(spec_);
+        !decoding_error.empty()) {
+        reject(decoding_error);
     }
     if (spec_.shell && shell_warning) {
         // AVUI-CFG-002 warning half: a shell: true declaration produces a
@@ -509,13 +532,31 @@ bool CommandProvider::start_run() {
                 result.outcome = ExecOutcome::SpawnFailed;
                 result.error = "process execution callback failed: internal";
             }
-            // §7.4.1: sanitize → parse (AVUI-DAT-021/023).
-            std::string sanitized = sanitize_for_parsing(
-                redactor.redact_explicit_values(result.stdout_bytes));
+            result.stderr_head = safe_diagnostic_text(
+                redactor.redact_text(result.stderr_head));
+            result.error =
+                safe_diagnostic_text(redactor.redact_text(result.error));
+            // §7.4.1: declared decode policy → sanitize → parse
+            // (AVUI-DAT-021/023). Invalid UTF-8 under strict policy is a
+            // run-level data failure; replacement/ignore remain total.
+            const std::string redacted_bytes =
+                redactor.redact_explicit_values(result.stdout_bytes);
             result.stdout_bytes.clear();
             auto parser = RecordParser::create(declaration.parser);
-            parser->feed(sanitized);
-            ParseOutcome parsed = parser->finish();
+            std::string decoded;
+            std::string decode_pending;
+            std::string decode_error;
+            const bool decoded_ok =
+                decode_utf8(redacted_bytes, declaration.errors,
+                            decode_pending, true, decoded, decode_error);
+            ParseOutcome parsed;
+            if (decoded_ok) {
+                parser->feed(sanitize_for_parsing(decoded));
+                parsed = parser->finish();
+            } else {
+                parsed.run_error = true;
+                parsed.error = std::move(decode_error);
+            }
 
             PollResult out;
             out.duration_ms = result.duration_ms;
@@ -722,6 +763,10 @@ CommandStreamProvider::CommandStreamProvider(
     if (spec_.shell && shell_warning) {
         shell_warning(id());
     }
+    if (const std::string decoding_error = command_decoding_error(spec_);
+        !decoding_error.empty()) {
+        reject(decoding_error);
+    }
     mutable_config().mode = ProviderMode::Push;
     // Record batches concatenate in the provider lane before saturation.
     // Explicit `none` remains available for embeddings that need envelope-
@@ -863,6 +908,9 @@ void CommandStreamProvider::spawn() {
             std::uint64_t batch_lines = 0;
             std::int64_t batch_start = steady_ms();
             std::uint64_t counted_malformed = 0;
+            std::string decode_pending;
+            std::string decode_error;
+            bool decode_failed = false;
 
             const auto ingest = [&](nlohmann::json& rec) {
                 // The §7.5.1 bounded buffer; the block policy applies
@@ -897,9 +945,21 @@ void CommandStreamProvider::spawn() {
 
             OutputChunkSink sink =
                 [&](std::string_view chunk) {
-                    // §7.4.1 sanitize → parse, worker-side (AVUI-DAT-023).
+                    // §7.4.1 declared incremental decode → sanitize → parse,
+                    // worker-side (AVUI-DAT-023).
+                    if (decode_failed) {
+                        return;
+                    }
                     const std::string safe = stream_redactor.push(chunk);
-                    parser->feed(sanitize_for_parsing(safe));
+                    std::string decoded;
+                    if (!decode_utf8(safe, declaration.errors,
+                                     decode_pending, false, decoded,
+                                     decode_error)) {
+                        decode_failed = true;
+                        shared->cancel->request();
+                        return;
+                    }
+                    parser->feed(sanitize_for_parsing(decoded));
                     std::vector<nlohmann::json> recs = parser->take_records();
                     batch_lines += recs.size();
                     for (auto& rec : recs) {
@@ -927,8 +987,17 @@ void CommandStreamProvider::spawn() {
                 result.error = "process execution callback failed: internal";
             }
             {
-                parser->feed(
-                    sanitize_for_parsing(stream_redactor.finish()));
+                std::string decoded_tail;
+                const std::string redacted_tail = stream_redactor.finish();
+                if (!decode_failed &&
+                    !decode_utf8(redacted_tail, declaration.errors,
+                                 decode_pending, true, decoded_tail,
+                                 decode_error)) {
+                    decode_failed = true;
+                }
+                if (!decoded_tail.empty()) {
+                    parser->feed(sanitize_for_parsing(decoded_tail));
+                }
                 // Final flush of the parser tail.
                 ParseOutcome tail = parser->finish();
                 shared->malformed_pending += tail.malformed - counted_malformed;
@@ -936,7 +1005,9 @@ void CommandStreamProvider::spawn() {
                     redactor.redact_explicit_values(rec);
                     ingest(rec);
                 }
-                if (tail.run_error) {
+                if (decode_failed) {
+                    result.error = decode_error;
+                } else if (tail.run_error) {
                     // Run-level parse failure (jsonl strict, budget):
                     // surfaced as the stream's error (redacted at the
                     // recording boundary in on_stream_end, AVUI-DAT-040).
@@ -944,8 +1015,10 @@ void CommandStreamProvider::spawn() {
                 }
             }
             result.stdout_bytes.clear();
-            result.stderr_head = redactor.redact_text(result.stderr_head);
-            result.error = redactor.redact_text(result.error);
+            result.stderr_head = safe_diagnostic_text(
+                redactor.redact_text(result.stderr_head));
+            result.error =
+                safe_diagnostic_text(redactor.redact_text(result.error));
             ++shared->batches;
             post_flush();
             post_end(std::move(result));
@@ -988,7 +1061,7 @@ void CommandStreamProvider::on_stream_end(ExecResult result) {
     if (state() == ProviderState::STOPPING || state() == ProviderState::STOPPED) {
         return;
     }
-    if (result.outcome == ExecOutcome::Cancelled) {
+    if (result.outcome == ExecOutcome::Cancelled && result.error.empty()) {
         return; // cancellation, not failure (AVUI-RUN-036)
     }
     const bool ok = result.outcome == ExecOutcome::Exited &&
