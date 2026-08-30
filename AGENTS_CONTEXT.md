@@ -75,13 +75,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `74eced2` (`fix(data): harden sandbox hook
-  registry`). Native sandbox-hook registration now matches the closed Python
-  contract, and active wrappers survive explicit self-replacement through
-  delivery.
-- The preceding `ffe0187` and `92c6d74` slices made plain-text rendering
-  provider-inert and added native/Python static safe mode.
-- Current full gates: warning-clean build; **1407/1407 CTest**; **1430 Python
+- Latest implementation commit: `88d0682` (`fix(data): retain resolved widget
+  binding adapters`). Native bindings now own both resolved widget endpoint
+  adapters, so registry replacement/removal cannot redirect or invalidate an
+  established forward, observer, detach, or write-back path.
+- The preceding `74eced2` slice closed and hardened the sandbox-hook registry;
+  `ffe0187` and `92c6d74` made plain-text rendering provider-inert and added
+  native/Python static safe mode.
+- Current full gates: warning-clean build; **1408/1408 CTest**; **1431 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
 - CI/workflow changes remain explicitly out of scope. Next: continue with
@@ -11137,5 +11138,24 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   delivery order.
 - Verification is green: warning-clean full native build; full **1407/1407
   CTest**; full **1430 Python tests passed with 18 existing platform skips**;
+  repository Ruff; strict mypy over 167 package files; and clean diff checks.
+  No CI or workflow file was touched.
+
+### M5b-68 — binding-owned widget endpoint adapters (COMPLETE AVUI-DAT-032/033 HARDENING)
+
+- Native `ResolvedBinding` kept widget-source adapters as pointers into the
+  mutable `WidgetBindingRegistry`, while only target adapters were copied.
+  Re-exposing the source property could redirect an already active binding;
+  unregistering it could leave the observer and write-back paths dangling.
+- Each native `Binding` now owns both source and target adapters and rewires
+  its resolved endpoints to that stable storage before subscribing. Registry
+  mutation affects only bindings resolved afterward, matching Python object
+  retention.
+- Mirrored C++/Python regressions establish a two-way widget binding, replace
+  the registry's source adapter with a different widget, and prove both the
+  forward update and reverse write-back remain attached to the original
+  endpoints without touching the replacement.
+- Verification is green: warning-clean full native build; full **1408/1408
+  CTest**; full **1431 Python tests passed with 18 existing platform skips**;
   repository Ruff; strict mypy over 167 package files; and clean diff checks.
   No CI or workflow file was touched.
