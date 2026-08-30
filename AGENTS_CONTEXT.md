@@ -10367,3 +10367,29 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: continue the product-local audit at remaining queue-mediated
   notification and subscriber handoffs, taking only concrete reproducible
   gaps. CI remains explicitly out of scope at the owner's request.
+
+### M5b-38 — loss-aware model notifications (COMPLETE AVUI-DAT-030 HARDENING)
+
+- Registry-attached observable models in both runtimes now retain a pending
+  notification until an observer callback actually consumes the latest model
+  version. The existing per-model lane-2 coalescing remains unchanged; normal
+  observers still re-read one latest-value snapshot after a mutation burst.
+- Every registered model receives the application scheduler and owns one
+  bounded 50 ms recovery timer while a notification is pending. Queue
+  rejection leaves the pending state intact, and an admitted callback later
+  evicted by provider-lane pressure is recovered by the timer. A stale queued
+  callback is harmless, while a mutation made reentrantly by an observer arms
+  an independent follow-up notification instead of being cleared by the
+  current delivery.
+- Native and Python APIs expose matching notification rejection/recovery
+  counters. Mirrored deterministic tests cover shutdown-admission rejection,
+  explicit eviction of an already-admitted notification, latest-version
+  observation, and reentrant mutation delivery.
+- Verification is green: warning-clean full native build; full **1338/1338
+  CTest**; full **1381 Python tests passed with 18 existing platform skips**;
+  repository Ruff; strict mypy over 167 package files; and clean diff checks.
+  No CI or workflow file was touched.
+- Next: audit the remaining Internal-lane widget-tree, tag-index, and style
+  invalidation posts for rejected-final-state recovery. Internal messages are
+  not evicted, so only concrete rejection paths need changes. CI remains
+  explicitly out of scope at the owner's request.
