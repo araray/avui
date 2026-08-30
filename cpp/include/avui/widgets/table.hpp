@@ -19,6 +19,7 @@
 #include <avui/data/regex_lite.hpp>
 #include <avui/events/router.hpp>
 #include <avui/layout/units.hpp>
+#include <avui/runtime/executor.hpp>
 #include <avui/runtime/scheduler.hpp>
 #include <avui/widget/presentation.hpp>
 #include <avui/widgets/virtualization.hpp>
@@ -129,6 +130,9 @@ class Table final : public DataWidget {
     const std::vector<TableSortDescriptor>& sorting() const { return sorting_; }
     bool set_sort(std::vector<TableSortDescriptor> sorting,
                   bool announce = true);
+    // Runtime-only worker override for deterministic embeddings/tests. The
+    // shared bounded default is selected on mount when this is null.
+    void set_sort_executor(std::shared_ptr<ThreadExecutor> executor);
     bool cycle_sort(std::string_view column, bool multi = false);
 
     const std::map<std::string, std::string>& column_filters() const {
@@ -147,6 +151,7 @@ class Table final : public DataWidget {
     void set_filter(std::string pattern) { filter_.set(std::move(pattern)); }
     void set_filter_mode(TableFilterMode mode);
     const std::string& filter_error() const { return filter_error_; }
+    const std::string& sort_error() const { return sort_error_; }
 
     TableSelectionMode selection_mode() const { return selection_mode_value_; }
     void set_selection_mode(TableSelectionMode mode);
@@ -247,6 +252,10 @@ class Table final : public DataWidget {
     void rebuild_index(bool announce_filter = false,
                        bool announce_sort = false);
     int compare_rows(std::size_t left, std::size_t right) const;
+    bool submit_sort(std::uint64_t generation, bool announce_sort);
+    void finish_sorted_index(std::uint64_t generation,
+                             std::vector<std::size_t> candidate,
+                             bool announce_sort, std::string error = {});
     void reconcile_identity();
     void keep_cursor_visible();
 
@@ -305,6 +314,7 @@ class Table final : public DataWidget {
     TableFilterMode filter_mode_value_ = TableFilterMode::Substring;
     TableExtraCellPolicy extra_cells_value_ = TableExtraCellPolicy::Ignore;
     std::string filter_error_;
+    std::string sort_error_;
     bool renderer_configuration_error_ = false;
     bool sorting_active_ = false;
     std::uint64_t sort_generation_ = 0;
@@ -324,6 +334,7 @@ class Table final : public DataWidget {
     std::int32_t resize_start_width_ = 0;
 
     Scheduler* scheduler_ = nullptr;
+    std::shared_ptr<ThreadExecutor> sort_executor_;
     std::optional<Scheduler::TimerId> overflow_timer_;
     ItemRendererRegistry* renderers_ = nullptr;
     commands::CommandRegistry* commands_ = nullptr;

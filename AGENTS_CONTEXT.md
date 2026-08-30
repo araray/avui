@@ -2204,10 +2204,13 @@ M3e-6 implementation decisions:
 - The existing registered record-to-text service is reused instead of adding
   an executable renderer surface. Cell renderers receive a fixed JSON context;
   declarative configuration still names registered functions only.
-- Deferred sorting uses the existing bounded/coalescing runtime queue rather
-  than creating widget-owned threads. Input/lifecycle lanes retain priority,
-  work is generation-guarded, and the UI can render the explicit sorting state
-  before the provider-lane computation runs.
+- Mounted sorting copies only the requested sort keys into an immutable
+  snapshot on the writer, computes the stable index on a process-shared bounded
+  worker, then returns generation-guarded completion through provider lane 2.
+  Input/lifecycle work remains responsive while `SORTING` is visible; a full
+  worker queue reports `sort_error` and preserves the unsorted index instead of
+  falling back to CPU-heavy writer execution. Unmounted tables retain the
+  deterministic inline path for inert library use.
 
 ### M3e-7 — Built-in registry + baseline golden integration (COMPLETE, 748/748 tests green)
 
@@ -6146,10 +6149,13 @@ M3e-6 implementation decisions:
   and the fixed per-row budget. Registered row/cell renderers remain the only
   callback seam, and missing/invalid renderer configuration stays an inline
   presentation error rather than executing declarative code.
-- Stable multi-key sorting implements explicit direction and null policy and
-  runs through the provider lane with generation cancellation, coalescing,
-  sorting-state projection, and correlated command completion. Filtered/sorted
-  export remains pure data and performs no file I/O.
+- Stable multi-key sorting implements explicit direction and null policy. A
+  mounted table copies only the requested key values into an immutable snapshot,
+  orders that snapshot on a process-shared bounded worker, and reconciles the
+  generation-safe result through provider lane 2 with sorting-state projection
+  and correlated command completion. Saturation is explicit and never falls
+  back to the UI writer. Filtered/sorted export remains pure data and performs
+  no file I/O.
 - Column layout implements fixed/percent/auto/fr/fill/minmax tracks, a visible-
   first uniform sample capped at 1,000 by default, sticky sampled widths,
   debounced visible-overflow recomputation, manual resize/autowidth, deterministic
@@ -8933,3 +8939,41 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   regression tests pass; repository Ruff passes; strict mypy passes over the
   160 package files plus the new consumer; package/test/example byte
   compilation, generated-schema drift, and diff checks are clean.
+
+### M4k-83 — worker-backed Table sorting audit (COMPLETE locally; AVUI-WID-019; M4 PARTIAL / SPEC-GATED)
+
+- A requirement-level audit found that mounted Table sorting was merely posted
+  to provider lane 2 and still executed `stable_sort`/`list.sort` on the UI
+  writer. That contradicted AVUI-WID-019 and the 100,000-row worked example,
+  both of which require index computation in a worker while interaction remains
+  live. This was a real implementation gap even though the grouped matrix row
+  had been marked Done.
+- C++ and Python Tables now copy only the requested sort-key values and source
+  indices into an immutable snapshot, submit stable multi-key ordering to one
+  process-shared bounded worker, and return the candidate index through a
+  uniquely keyed provider-lane completion. Generation checks discard stale
+  results after replacement, a subsequent filter/sort, or detach; successful
+  completion reconciles cursor/selection identity and completes correlated
+  commands on the writer.
+- Embedders and deterministic tests can inject a bounded executor before mount.
+  Saturation is a visible, inspectable `sort_error`: the requested descriptors
+  are cleared, the current unsorted/filtered index is retained, a diagnostic is
+  emitted, and CPU-heavy work is never run inline as a fallback. The public
+  setter returns failure and `table.sort` reports the worker-busy reason rather
+  than mislabeling it as an invalid column. The header renders `SORT ERROR`;
+  unmounted inert-library Tables keep their synchronous deterministic behavior
+  because no UI writer exists yet.
+- Native and Python regression tests block the injected worker, prove an
+  independent writer message still runs while `sorting_active` remains true,
+  release the worker and verify stable output, and separately fill the worker
+  queue to prove saturation preserves the unsorted index. Existing sort/event/
+  accessibility/command tests now wait for actual asynchronous completion.
+- Final verification is green: warning-clean native build; 17 focused C++ Table
+  tests; 20 focused Python Table tests; 1209/1209 CTest; 1248 Python tests passed
+  with the existing 3 ConPTY and 2 Job Object native-Windows skips; repository
+  Ruff; strict mypy over all 160 package files and the changed Table tests;
+  package/test/example byte compilation; generated-schema drift; changed-hunk
+  C++ formatting; and diff checks. A separate all-examples mypy probe still
+  finds the pre-existing `examples/python/tag_queries.py` protocol mismatch;
+  this slice did not alter that unrelated example. CI files and workflows
+  remain untouched at the owner's explicit request.

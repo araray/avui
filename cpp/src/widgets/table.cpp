@@ -27,6 +27,70 @@ constexpr std::size_t kRegexProbeBound = 256;
 constexpr std::int64_t kOverflowDebounceMs = 120;
 constexpr std::int32_t kOverflowSlack = 2;
 constexpr const char* kCellErrorGlyph = "!";
+constexpr std::size_t kTableSortWorkerQueue = 64;
+
+struct SortSnapshotRow {
+    std::size_t index = 0;
+    std::vector<nlohmann::json> values;
+};
+
+std::shared_ptr<ThreadExecutor> default_table_sort_executor() {
+    static std::weak_ptr<ThreadExecutor> weak;
+    std::shared_ptr<ThreadExecutor> shared = weak.lock();
+    if (!shared) {
+        // Sorting is CPU-heavy but independently ordered per table. One
+        // shared worker keeps it off the writer without oversubscribing the
+        // process; submissions remain bounded and non-blocking.
+        shared = std::make_shared<ThreadExecutor>(1, kTableSortWorkerQueue);
+        weak = shared;
+    }
+    return shared;
+}
+
+int compare_sort_values(const nlohmann::json& left, const nlohmann::json& right,
+                        const TableSortDescriptor& descriptor) {
+    const bool left_null = left.is_null();
+    const bool right_null = right.is_null();
+    if (left_null || right_null) {
+        if (left_null != right_null) {
+            const int order = descriptor.nulls == TableNulls::First ? -1 : 1;
+            return left_null ? order : -order;
+        }
+        return 0;
+    }
+
+    int order = 0;
+    if (left.is_number() && right.is_number()) {
+        const double first = left.get<double>();
+        const double second = right.get<double>();
+        order = first < second ? -1 : first > second ? 1 : 0;
+    } else if (left.is_string() && right.is_string()) {
+        const std::string& first = left.get_ref<const std::string&>();
+        const std::string& second = right.get_ref<const std::string&>();
+        order = first < second ? -1 : first > second ? 1 : 0;
+    } else if (left.is_boolean() && right.is_boolean()) {
+        const bool first = left.get<bool>();
+        const bool second = right.get<bool>();
+        order = first == second ? 0 : first ? 1 : -1;
+    } else {
+        const std::string first = left.dump();
+        const std::string second = right.dump();
+        order = first < second ? -1 : first > second ? 1 : 0;
+    }
+    return descriptor.direction == TableSortDirection::Desc ? -order : order;
+}
+
+int compare_sort_rows(const SortSnapshotRow& left, const SortSnapshotRow& right,
+                      const std::vector<TableSortDescriptor>& sorting) {
+    for (std::size_t index = 0; index < sorting.size(); ++index) {
+        const int order = compare_sort_values(
+            left.values[index], right.values[index], sorting[index]);
+        if (order != 0) {
+            return order;
+        }
+    }
+    return 0;
+}
 
 std::string safe_line(std::string_view value, std::size_t max_bytes) {
     std::string out = text::sanitize(value);
@@ -924,7 +988,15 @@ bool Table::set_sort(std::vector<TableSortDescriptor> sorting, bool announce) {
     }
     sorting_ = std::move(sorting);
     rebuild_index(false, announce);
-    return true;
+    return sort_error_.empty();
+}
+
+void Table::set_sort_executor(std::shared_ptr<ThreadExecutor> executor) {
+    if (mounted()) {
+        throw WidgetError(
+            "table.sort: worker executor must be selected before mount");
+    }
+    sort_executor_ = std::move(executor);
 }
 
 bool Table::cycle_sort(std::string_view column, bool multi) {
@@ -1003,6 +1075,131 @@ int Table::compare_rows(std::size_t left_index, std::size_t right_index) const {
     return 0;
 }
 
+bool Table::submit_sort(std::uint64_t generation, bool announce_sort_change) {
+    if (sort_executor_ == nullptr || tree() == nullptr) {
+        sort_error_ = "sort worker is unavailable";
+        return false;
+    }
+
+    std::vector<SortSnapshotRow> snapshot;
+    snapshot.reserve(indices_.size());
+    for (const RowIndex row_index : indices_) {
+        const nlohmann::json& record = model_.buffer().at(row_index).record;
+        SortSnapshotRow row;
+        row.index = row_index;
+        row.values.reserve(sorting_.size());
+        for (const TableSortDescriptor& descriptor : sorting_) {
+            if (record.is_object()) {
+                const auto found = record.find(descriptor.column);
+                if (found != record.end()) {
+                    row.values.push_back(*found);
+                    continue;
+                }
+            }
+            row.values.push_back(nullptr);
+        }
+        snapshot.push_back(std::move(row));
+    }
+
+    const std::vector<TableSortDescriptor> sorting = sorting_;
+    Queue* completion_queue = &tree()->queue();
+    const std::string widget_id(id());
+    std::weak_ptr<int> guard = alive_;
+    Table* owner = this;
+    const bool accepted = sort_executor_->try_submit(
+        [snapshot = std::move(snapshot), sorting, completion_queue, guard,
+         owner, widget_id, generation, announce_sort_change]() mutable {
+            std::string error;
+            try {
+                std::stable_sort(snapshot.begin(), snapshot.end(),
+                                 [&sorting](const SortSnapshotRow& left,
+                                            const SortSnapshotRow& right) {
+                                     return compare_sort_rows(left, right,
+                                                              sorting) < 0;
+                                 });
+            } catch (const std::exception& exception) {
+                error =
+                    "sort worker failed: " + safe_line(exception.what(), 512);
+            } catch (...) {
+                error = "sort worker failed";
+            }
+
+            std::vector<std::size_t> candidate;
+            if (error.empty()) {
+                candidate.reserve(snapshot.size());
+                for (const SortSnapshotRow& row : snapshot) {
+                    candidate.push_back(row.index);
+                }
+            }
+            Message completion;
+            completion.lane = Lane::Provider;
+            completion.coalesce_key = "table-sort-complete:" + widget_id + ":" +
+                                      std::to_string(generation);
+            completion.fn = [owner, guard, generation,
+                             candidate = std::move(candidate),
+                             announce_sort_change,
+                             error = std::move(error)]() mutable {
+                if (!guard.expired()) {
+                    owner->finish_sorted_index(generation, std::move(candidate),
+                                               announce_sort_change,
+                                               std::move(error));
+                }
+            };
+            (void)completion_queue->post(std::move(completion));
+        });
+    if (!accepted) {
+        sort_error_ = "sort worker is busy; order remains unsorted";
+        return false;
+    }
+    return true;
+}
+
+void Table::finish_sorted_index(std::uint64_t generation,
+                                std::vector<std::size_t> candidate,
+                                bool announce_sort_change, std::string error) {
+    if (generation != sort_generation_ || !mounted()) {
+        return;
+    }
+    sorting_active_ = false;
+    set_interaction("sorting", "idle");
+    if (!error.empty()) {
+        sort_error_ = safe_line(error, 1024);
+        sorting_.clear();
+        diagnose(command_error("sort", sort_error_));
+        if (pending_sort_command_.has_value() && commands_ != nullptr &&
+            pending_sort_command_->first == generation) {
+            const std::string correlation = pending_sort_command_->second;
+            pending_sort_command_.reset();
+            commands_->complete(correlation,
+                                commands::CommandResult::failed(
+                                    command_error("sort", sort_error_)));
+        }
+        mark_invalidated(InvalidationClass::Paint);
+        return;
+    }
+
+    sort_error_.clear();
+    indices_ = std::move(candidate);
+    reconcile_identity();
+    if (indices_.empty()) {
+        set_presentation_state(PresentationState::Empty);
+    } else {
+        set_presentation_state(PresentationState::Normal);
+    }
+    if (announce_sort_change) {
+        announce_sort();
+    }
+    if (pending_sort_command_.has_value() && commands_ != nullptr &&
+        pending_sort_command_->first == generation) {
+        const std::string correlation = pending_sort_command_->second;
+        pending_sort_command_.reset();
+        commands_->complete(correlation,
+                            commands::CommandResult::completed(
+                                {{"sort", sort_to_json(sorting_)}}));
+    }
+    mark_invalidated(InvalidationClass::Measure);
+}
+
 void Table::rebuild_index(bool announce_filter_change,
                           bool announce_sort_change) {
     if (pending_sort_command_.has_value() && commands_ != nullptr) {
@@ -1017,6 +1214,7 @@ void Table::rebuild_index(bool announce_filter_change,
     indices_.clear();
     renderer_configuration_error_ = false;
     filter_error_.clear();
+    sort_error_.clear();
 
     if (mounted()) {
         const auto registered = [this](const std::string& name) {
@@ -1082,46 +1280,7 @@ void Table::rebuild_index(bool announce_filter_change,
         set_interaction("sorting", "active");
         mark_invalidated(InvalidationClass::Paint);
         if (mounted() && tree() != nullptr) {
-            std::vector<std::size_t> candidate = indices_;
-            std::weak_ptr<int> guard = alive_;
-            Message message;
-            message.lane = Lane::Provider;
-            message.coalesce_key = "table-sort:" + std::string(id());
-            message.fn = [this, guard, generation,
-                          candidate = std::move(candidate),
-                          announce_sort_change]() mutable {
-                if (guard.expired() || generation != sort_generation_) {
-                    return;
-                }
-                std::stable_sort(candidate.begin(), candidate.end(),
-                                 [this](std::size_t left, std::size_t right) {
-                                     return compare_rows(left, right) < 0;
-                                 });
-                indices_ = std::move(candidate);
-                sorting_active_ = false;
-                set_interaction("sorting", "idle");
-                reconcile_identity();
-                if (indices_.empty()) {
-                    set_presentation_state(PresentationState::Empty);
-                } else {
-                    set_presentation_state(PresentationState::Normal);
-                }
-                if (announce_sort_change) {
-                    announce_sort();
-                }
-                if (pending_sort_command_.has_value() && commands_ != nullptr &&
-                    pending_sort_command_->first == generation) {
-                    const std::string correlation =
-                        pending_sort_command_->second;
-                    pending_sort_command_.reset();
-                    commands_->complete(
-                        correlation, commands::CommandResult::completed(
-                                         {{"sort", sort_to_json(sorting_)}}));
-                }
-                mark_invalidated(InvalidationClass::Measure);
-            };
-            const PostResult posted = tree()->queue().post(std::move(message));
-            if (posted != PostResult::Rejected) {
+            if (submit_sort(generation, announce_sort_change)) {
                 reconcile_identity();
                 if (indices_.empty()) {
                     set_presentation_state(PresentationState::Empty);
@@ -1134,15 +1293,19 @@ void Table::rebuild_index(bool announce_filter_change,
                 mark_invalidated(InvalidationClass::Measure);
                 return;
             }
-            diagnose(
-                command_error("sort", "runtime queue full; sorting inline"));
+            sorting_active_ = false;
+            set_interaction("sorting", "idle");
+            sorting_.clear();
+            diagnose(command_error("sort", sort_error_));
+            announce_sort_change = false;
+        } else {
+            std::stable_sort(indices_.begin(), indices_.end(),
+                             [this](std::size_t left, std::size_t right) {
+                                 return compare_rows(left, right) < 0;
+                             });
+            sorting_active_ = false;
+            set_interaction("sorting", "idle");
         }
-        std::stable_sort(indices_.begin(), indices_.end(),
-                         [this](std::size_t left, std::size_t right) {
-                             return compare_rows(left, right) < 0;
-                         });
-        sorting_active_ = false;
-        set_interaction("sorting", "idle");
     }
 
     reconcile_identity();
@@ -1897,6 +2060,8 @@ void Table::paint_content(Painter& painter) const {
             }
             if (sorting_active_) {
                 label += " SORTING";
+            } else if (!sort_error_.empty()) {
+                label += " SORT ERROR";
             }
             Painter clipped = painter.sub_painter(cell.clip);
             clipped.fill(Rect{cell.x, content.origin.y, cell.width, 1},
@@ -2217,8 +2382,9 @@ void Table::register_commands() {
         const bool multi = context.args.value("multi", false);
         if (direction == "cycle") {
             if (!cycle_sort(column, multi)) {
-                return commands::CommandResult::failed(
-                    command_error("sort", "column is not sortable"));
+                return commands::CommandResult::failed(command_error(
+                    "sort", sort_error_.empty() ? "column is not sortable"
+                                                : sort_error_));
             }
         } else {
             if (direction != "asc" && direction != "desc" &&
@@ -2246,8 +2412,9 @@ void Table::register_commands() {
                      nulls == "first" ? TableNulls::First : TableNulls::Last});
             }
             if (!set_sort(std::move(next), true)) {
-                return commands::CommandResult::failed(
-                    command_error("sort", "column is not sortable"));
+                return commands::CommandResult::failed(command_error(
+                    "sort", sort_error_.empty() ? "column is not sortable"
+                                                : sort_error_));
             }
         }
         if (sorting_active_) {
@@ -2449,6 +2616,9 @@ void Table::register_input_handlers() {
 
 void Table::on_mount() {
     scheduler_ = tree() != nullptr ? tree()->scheduler() : nullptr;
+    if (sort_executor_ == nullptr) {
+        sort_executor_ = default_table_sort_executor();
+    }
     renderers_ = tree() != nullptr ? tree()->item_renderer_registry() : nullptr;
     commands_ = tree() != nullptr ? tree()->command_registry() : nullptr;
     router_ = tree() != nullptr ? tree()->router() : nullptr;
@@ -2481,6 +2651,9 @@ void Table::detach_runtime_services() {
     }
     overflow_timer_.reset();
     overflow_recompute_pending_ = false;
+    ++sort_generation_;
+    sorting_active_ = false;
+    set_interaction("sorting", "idle");
     resizing_column_.reset();
     command_handlers_.clear();
     router_handlers_.clear();
@@ -2605,6 +2778,8 @@ nlohmann::json Table::inspect() const {
         {"selection_mode", selection_mode_.get()},
         {"sort", sort_to_json(sorting_)},
         {"sorting_active", sorting_active_},
+        {"sort_error", sort_error_.empty() ? nlohmann::json(nullptr)
+                                           : nlohmann::json(sort_error_)},
         {"filter", filter_.get()},
         {"filter_mode", filter_mode_.get()},
         {"column_filters", column_filters_},
@@ -2615,8 +2790,8 @@ nlohmann::json Table::inspect() const {
         {"show_counts", show_counts_.get()},
         {"row_renderer", row_renderer_.get()},
         {"extra_cells", extra_cells_.get()},
-        {"cursor_key",
-         logical_cursor.has_value() ? *logical_cursor : nlohmann::json(nullptr)},
+        {"cursor_key", logical_cursor.has_value() ? *logical_cursor
+                                                  : nlohmann::json(nullptr)},
         {"cursor_visible_key",
          cursor_.key().has_value() ? *cursor_.key() : nlohmann::json(nullptr)},
         {"cursor_row", cursor_.row()},

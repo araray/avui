@@ -2,9 +2,13 @@
 // (AVUI-WID-020/021).
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <condition_variable>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -61,6 +65,21 @@ std::vector<std::string> paint_rows(Table& table, std::int32_t width,
         out.push_back(std::move(text));
     }
     return out;
+}
+
+template <typename Predicate>
+bool drain_until(Queue& queue, Predicate predicate) {
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    do {
+        queue.drain();
+        if (predicate()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } while (std::chrono::steady_clock::now() < deadline);
+    queue.drain();
+    return predicate();
 }
 
 struct TableFixture : ::testing::Test {
@@ -171,7 +190,9 @@ TEST_F(TableFixture, MultiKeySortNullPolicyAndSelectionUseStableRowKeys) {
         {{"score", TableSortDirection::Asc, TableNulls::Last},
          {"name", TableSortDirection::Desc, TableNulls::Last}}));
     EXPECT_TRUE(mounted.inspect()["table"]["sorting_active"]);
-    queue.drain();
+    EXPECT_TRUE(drain_until(queue, [&mounted] {
+        return !mounted.inspect()["table"]["sorting_active"].get<bool>();
+    }));
     EXPECT_FALSE(mounted.inspect()["table"]["sorting_active"]);
     EXPECT_EQ(model->buffer().at(mounted.index_vector()[0]).record["id"], "d");
     EXPECT_EQ(model->buffer().at(mounted.index_vector()[1]).record["id"], "c");
@@ -180,6 +201,120 @@ TEST_F(TableFixture, MultiKeySortNullPolicyAndSelectionUseStableRowKeys) {
     EXPECT_TRUE(mounted.row_selection().contains("b"));
     ASSERT_FALSE(widget_events.empty());
     EXPECT_EQ(widget_events.back().type, "table.sort_changed");
+}
+
+TEST_F(TableFixture, SortingRunsOffWriterAndCompletesAsynchronously) {
+    auto executor = std::make_shared<ThreadExecutor>(1, 2);
+    std::mutex mutex;
+    std::condition_variable condition;
+    bool worker_entered = false;
+    bool release_worker = false;
+    ASSERT_TRUE(executor->try_submit([&] {
+        std::unique_lock lock(mutex);
+        worker_entered = true;
+        condition.notify_all();
+        condition.wait(lock, [&] { return release_worker; });
+    }));
+    {
+        std::unique_lock lock(mutex);
+        if (!condition.wait_for(lock, std::chrono::seconds(2),
+                                [&] { return worker_entered; })) {
+            release_worker = true;
+            lock.unlock();
+            condition.notify_all();
+            executor->shutdown();
+            FAIL() << "sort worker did not enter its blocking probe";
+        }
+    }
+
+    Table& mounted =
+        mount([executor](Table& value) { value.set_sort_executor(executor); });
+    EXPECT_TRUE(mounted.set_sort(
+        {{"name", TableSortDirection::Desc, TableNulls::Last}}));
+    EXPECT_TRUE(mounted.inspect()["table"]["sorting_active"]);
+
+    bool writer_message_ran = false;
+    Message message;
+    message.lane = Lane::Internal;
+    message.fn = [&] { writer_message_ran = true; };
+    queue.post(std::move(message));
+    queue.drain();
+    EXPECT_TRUE(writer_message_ran);
+    EXPECT_TRUE(mounted.inspect()["table"]["sorting_active"]);
+
+    {
+        std::lock_guard lock(mutex);
+        release_worker = true;
+    }
+    condition.notify_all();
+    EXPECT_TRUE(drain_until(queue, [&mounted] {
+        return !mounted.inspect()["table"]["sorting_active"].get<bool>();
+    }));
+    executor->shutdown();
+
+    EXPECT_EQ(model->buffer().at(mounted.index_vector()[0]).record["id"], "d");
+    EXPECT_EQ(model->buffer().at(mounted.index_vector()[1]).record["id"], "c");
+    EXPECT_EQ(model->buffer().at(mounted.index_vector()[2]).record["id"], "b");
+    EXPECT_EQ(model->buffer().at(mounted.index_vector()[3]).record["id"], "a");
+}
+
+TEST_F(TableFixture, SortWorkerSaturationNeverFallsBackToWriter) {
+    auto executor = std::make_shared<ThreadExecutor>(1, 1);
+    std::mutex mutex;
+    std::condition_variable condition;
+    bool worker_entered = false;
+    bool release_worker = false;
+    ASSERT_TRUE(executor->try_submit([&] {
+        std::unique_lock lock(mutex);
+        worker_entered = true;
+        condition.notify_all();
+        condition.wait(lock, [&] { return release_worker; });
+    }));
+    {
+        std::unique_lock lock(mutex);
+        if (!condition.wait_for(lock, std::chrono::seconds(2),
+                                [&] { return worker_entered; })) {
+            release_worker = true;
+            lock.unlock();
+            condition.notify_all();
+            executor->shutdown();
+            FAIL() << "sort worker did not enter its saturation probe";
+        }
+    }
+    bool filler_ran = false;
+    if (!executor->try_submit([&] { filler_ran = true; })) {
+        {
+            std::lock_guard lock(mutex);
+            release_worker = true;
+        }
+        condition.notify_all();
+        executor->shutdown();
+        FAIL() << "sort worker queue could not be saturated";
+    }
+
+    Table& mounted =
+        mount([executor](Table& value) { value.set_sort_executor(executor); });
+    const std::vector<std::size_t> before = mounted.index_vector();
+    EXPECT_FALSE(mounted.set_sort(
+        {{"name", TableSortDirection::Desc, TableNulls::Last}}));
+    EXPECT_EQ(mounted.index_vector(), before);
+    EXPECT_FALSE(mounted.inspect()["table"]["sorting_active"]);
+    EXPECT_TRUE(mounted.sorting().empty());
+    EXPECT_NE(mounted.sort_error().find("busy"), std::string::npos);
+    commands::CommandContext context;
+    context.target = &mounted;
+    const commands::CommandResult rejected = commands.invoke(
+        "table.sort", {{"column", "name"}, {"direction", "desc"}}, context);
+    EXPECT_EQ(rejected.status, commands::CommandStatus::Failed);
+    EXPECT_NE(rejected.error.find("busy"), std::string::npos);
+
+    {
+        std::lock_guard lock(mutex);
+        release_worker = true;
+    }
+    condition.notify_all();
+    executor->shutdown();
+    EXPECT_TRUE(filler_ran);
 }
 
 TEST_F(TableFixture, GlobalAndColumnFiltersAndRegexErrorsStayInline) {
@@ -222,7 +357,9 @@ TEST_F(TableFixture,
 
     router.dispatch_input(mouse("input.mouse.pressed", 5, 0));
     EXPECT_TRUE(mounted.inspect()["table"]["sorting_active"]);
-    queue.drain();
+    EXPECT_TRUE(drain_until(queue, [&mounted] {
+        return !mounted.inspect()["table"]["sorting_active"].get<bool>();
+    }));
     EXPECT_EQ(widget_events.back().type, "table.sort_changed");
     router.dispatch_input(mouse("input.mouse.pressed", 12, 2));
     EXPECT_EQ(mounted.cursor_column(), "score");
@@ -363,7 +500,8 @@ TEST_F(TableFixture, ResizeAutowidthExportAndHandlersDetachCleanly) {
         "table.sort", {{"column", "name"}, {"direction", "desc"}}, context);
     ASSERT_EQ(sorting.status, commands::CommandStatus::Pending);
     EXPECT_EQ(commands.pending_count(), 1u);
-    queue.drain();
+    EXPECT_TRUE(
+        drain_until(queue, [this] { return commands.pending_count() == 0; }));
     EXPECT_EQ(commands.pending_count(), 0u);
     const commands::CommandResult result =
         commands.invoke("model.export", nlohmann::json::object(), context);
@@ -383,7 +521,9 @@ TEST_F(TableFixture, AccessibilityUsesLogicalPositionsAndSortMetadata) {
     Table& mounted = mount(nullptr, 16, 3);
     ASSERT_TRUE(mounted.set_sort(
         {{"name", TableSortDirection::Asc, TableNulls::Last}}));
-    queue.drain();
+    EXPECT_TRUE(drain_until(queue, [&mounted] {
+        return !mounted.inspect()["table"]["sorting_active"].get<bool>();
+    }));
     mounted.move_cursor_edge(true, true);
     const nlohmann::json inspected = mounted.inspect();
     EXPECT_EQ(inspected["accessibility"]["role"], "grid");

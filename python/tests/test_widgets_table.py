@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
+import threading
+import time
 from typing import cast
 
 import pytest
 
 from avui.commands import CommandContext, CommandRegistry, CommandStatus
 from avui.core import Point, Rect, Size
-from avui.data import ColumnMeta, MergePolicy, TableModel
+from avui.data import ColumnMeta, MergePolicy, TableModel, TransformExecutor
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
 from avui.layout import Length
@@ -17,6 +20,8 @@ from avui.render import Attr, Canvas, Painter, Style
 from avui.runtime import (
     Event,
     EventEmitter,
+    Lane,
+    Message,
     RuntimeQueue,
     Scheduler,
     VirtualClock,
@@ -182,6 +187,22 @@ def paint(table: Table, width: int, height: int) -> tuple[list[str], Canvas]:
     )
 
 
+def drain_until(
+    runtime: Harness,
+    predicate: Callable[[], bool],
+    *,
+    timeout: float = 2.0,
+) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        runtime.queue.drain()
+        if predicate():
+            return
+        time.sleep(0.001)
+    runtime.queue.drain()
+    assert predicate()
+
+
 def test_defaults_validation_owned_model_and_registration() -> None:
     table = Table(WidgetConfig("table"))
     assert table.type_name == "Table"
@@ -266,7 +287,7 @@ def test_multikey_sort_null_policy_and_selection_use_stable_keys() -> None:
         )
     )
     assert table.sorting_active
-    runtime.queue.drain()
+    drain_until(runtime, lambda: not table.sorting_active)
     assert not table.sorting_active
     assert [
         cast(dict[str, object], source._record_ref(index))["id"]
@@ -279,6 +300,85 @@ def test_multikey_sort_null_policy_and_selection_use_stable_keys() -> None:
     ]
     assert table.row_selection == ("b",)
     assert runtime.events[-1].type == "table.sort_changed"
+
+
+def test_sorting_runs_off_writer_and_completes_asynchronously() -> None:
+    source = table_model()
+    runtime = harness()
+    executor = TransformExecutor(max_workers=1, max_pending=2)
+    worker_entered = threading.Event()
+    release_worker = threading.Event()
+
+    def block_worker() -> None:
+        worker_entered.set()
+        release_worker.wait(timeout=2.0)
+
+    assert executor.submit(block_worker)
+    assert worker_entered.wait(timeout=2.0)
+    try:
+        table = Table(WidgetConfig("table"), source)
+        table.set_sort_executor(executor)
+        runtime.mount(table)
+        assert table.set_sort((TableSortDescriptor("name", TableSortDirection.DESC),))
+        assert table.sorting_active
+
+        writer_message_ran = False
+
+        def mark_writer_message() -> None:
+            nonlocal writer_message_ran
+            writer_message_ran = True
+
+        runtime.queue.post(Message(Lane.INTERNAL, mark_writer_message))
+        runtime.queue.drain()
+        assert writer_message_ran
+        assert table.sorting_active
+
+        release_worker.set()
+        drain_until(runtime, lambda: not table.sorting_active)
+        assert [
+            cast(dict[str, object], source._record_ref(index))["id"]
+            for index in table.index_vector
+        ] == ["d", "c", "b", "a"]
+    finally:
+        release_worker.set()
+        executor.shutdown()
+
+
+def test_sort_worker_saturation_never_falls_back_to_writer() -> None:
+    source = table_model()
+    runtime = harness()
+    executor = TransformExecutor(max_workers=1, max_pending=1)
+    worker_entered = threading.Event()
+    release_worker = threading.Event()
+
+    def block_worker() -> None:
+        worker_entered.set()
+        release_worker.wait(timeout=2.0)
+
+    assert executor.submit(block_worker)
+    assert worker_entered.wait(timeout=2.0)
+    try:
+        table = Table(WidgetConfig("table"), source)
+        table.set_sort_executor(executor)
+        runtime.mount(table)
+        before = table.index_vector
+        assert not table.set_sort(
+            (TableSortDescriptor("name", TableSortDirection.DESC),)
+        )
+        assert table.index_vector == before
+        assert not table.sorting_active
+        assert table.sorting == ()
+        assert "busy" in table.sort_error
+        rejected = runtime.commands.invoke(
+            "table.sort",
+            {"column": "name", "direction": "desc"},
+            CommandContext(target=table),
+        )
+        assert rejected.status is CommandStatus.FAILED
+        assert "busy" in rejected.error
+    finally:
+        release_worker.set()
+        executor.shutdown()
 
 
 def test_global_column_filters_negation_and_regex_errors_stay_inline() -> None:
@@ -344,7 +444,7 @@ def test_two_dimensional_keyboard_pointer_selection_and_activation_converge() ->
 
     runtime.router.dispatch_input(runtime.mouse("input.mouse.pressed", 5, 0))
     assert table.sorting_active
-    runtime.queue.drain()
+    drain_until(runtime, lambda: not table.sorting_active)
     assert runtime.events[-1].type == "table.sort_changed"
     runtime.router.dispatch_input(runtime.mouse("input.mouse.pressed", 12, 2))
     assert table.cursor_column == "score"
@@ -525,7 +625,7 @@ def test_resize_autowidth_export_and_handlers_detach_cleanly() -> None:
     )
     assert sorting.status is CommandStatus.PENDING
     assert runtime.commands.pending_count == 1
-    runtime.queue.drain()
+    drain_until(runtime, lambda: runtime.commands.pending_count == 0)
     assert runtime.commands.pending_count == 0
     result = runtime.commands.invoke("model.export", {}, context)
     assert result.status is CommandStatus.COMPLETED
@@ -546,7 +646,7 @@ def test_accessibility_uses_logical_positions_and_sort_metadata() -> None:
     runtime = harness()
     table = runtime.mount(Table(WidgetConfig("table"), source), 16, 3)
     assert table.set_sort((TableSortDescriptor("name"),))
-    runtime.queue.drain()
+    drain_until(runtime, lambda: not table.sorting_active)
     table.move_cursor_edge(True, True)
     inspected = table.inspect()
     accessibility = inspected["accessibility"]

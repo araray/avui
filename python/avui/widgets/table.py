@@ -28,6 +28,7 @@ from avui.data import (
     JsonValue,
     StableKey,
     TableModel,
+    TransformExecutor,
     json_type_matches,
 )
 from avui.events import EventContext, EventRouter
@@ -44,7 +45,7 @@ from avui.layout import (
     resolve_bound,
 )
 from avui.render import Attr, Painter, Style
-from avui.runtime import Lane, Message, PostResult, Scheduler
+from avui.runtime import Lane, Message, Scheduler
 from avui.text import graphemes, sanitize, text_width
 from avui.widget import (
     DataWidget,
@@ -80,6 +81,7 @@ MAX_TABLE_COLUMNS = 256
 MAX_SORT_COLUMNS = 16
 MAX_PIN_COLUMNS = 4096
 MAX_CONDITIONAL_RULES = 256
+TABLE_SORT_WORKER_QUEUE = 64
 CELL_ERROR_GLYPH = "!"
 _WHEEL_ROWS = 3
 _MISSING = object()
@@ -138,6 +140,82 @@ class TableSortDescriptor:
             raise TypeError("table sort direction must be a TableSortDirection")
         if not isinstance(self.nulls, TableNulls):
             raise TypeError("table null policy must be a TableNulls")
+
+
+@dataclass(frozen=True, slots=True)
+class _SortSnapshotRow:
+    index: int
+    values: tuple[object, ...]
+
+
+_DEFAULT_SORT_EXECUTOR: TransformExecutor | None = None
+
+
+def _default_sort_executor() -> TransformExecutor:
+    global _DEFAULT_SORT_EXECUTOR
+    if _DEFAULT_SORT_EXECUTOR is None:
+        # One shared worker keeps CPU-heavy ordering off the UI writer while
+        # preserving bounded, deterministic submission order across tables.
+        _DEFAULT_SORT_EXECUTOR = TransformExecutor(
+            max_workers=1,
+            max_pending=TABLE_SORT_WORKER_QUEUE,
+        )
+    return _DEFAULT_SORT_EXECUTOR
+
+
+def _compare_sort_values(
+    first: object,
+    second: object,
+    descriptor: TableSortDescriptor,
+) -> int:
+    first_null = first is None
+    second_null = second is None
+    if first_null or second_null:
+        if first_null != second_null:
+            order = -1 if descriptor.nulls is TableNulls.FIRST else 1
+            return order if first_null else -order
+        return 0
+
+    order = 0
+    if type(first) in {int, float} and type(second) in {int, float}:
+        first_number = cast(int | float, first)
+        second_number = cast(int | float, second)
+        order = (
+            -1
+            if first_number < second_number
+            else 1
+            if first_number > second_number
+            else 0
+        )
+    elif isinstance(first, str) and isinstance(second, str):
+        order = -1 if first < second else 1 if first > second else 0
+    elif type(first) is bool and type(second) is bool:
+        order = 0 if first == second else 1 if first else -1
+    else:
+        first_text = _json_text(first)
+        second_text = _json_text(second)
+        order = (
+            -1
+            if first_text < second_text
+            else 1
+            if first_text > second_text
+            else 0
+        )
+    return -order if descriptor.direction is TableSortDirection.DESC else order
+
+
+def _compare_sort_rows(
+    first: _SortSnapshotRow,
+    second: _SortSnapshotRow,
+    sorting: tuple[TableSortDescriptor, ...],
+) -> int:
+    for index, descriptor in enumerate(sorting):
+        order = _compare_sort_values(
+            first.values[index], second.values[index], descriptor
+        )
+        if order:
+            return order
+    return 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -497,10 +575,12 @@ class Table(DataWidget):
         self._filter_mode_value = TableFilterMode.SUBSTRING
         self._extra_cells_value = TableExtraCellPolicy.IGNORE
         self._filter_error = ""
+        self._sort_error = ""
         self._renderer_configuration_error = False
         self._sorting_active = False
         self._sort_generation = 0
         self._pending_sort_command: tuple[int, str] | None = None
+        self._sort_executor: TransformExecutor | None = None
         self._resolved_widths: dict[str, int] = {}
         self._manual_widths: dict[str, int] = {}
         self._auto_sample_bound = DEFAULT_AUTO_SAMPLE_BOUND
@@ -803,6 +883,15 @@ class Table(DataWidget):
     def sorting(self) -> tuple[TableSortDescriptor, ...]:
         return tuple(self._sorting)
 
+    def set_sort_executor(self, executor: TransformExecutor | None) -> None:
+        """Select a bounded sort worker before mounting the table."""
+
+        if executor is not None and not isinstance(executor, TransformExecutor):
+            raise TypeError("table sort executor must be a TransformExecutor or None")
+        if self.mounted:
+            raise RuntimeError("table sort executor must be selected before mount")
+        self._sort_executor = executor
+
     @property
     def column_filters(self) -> dict[str, str]:
         return dict(self._column_filters)
@@ -826,6 +915,10 @@ class Table(DataWidget):
     @property
     def filter_error(self) -> str:
         return self._filter_error
+
+    @property
+    def sort_error(self) -> str:
+        return self._sort_error
 
     @property
     def selection_mode(self) -> TableSelectionMode:
@@ -1333,7 +1426,7 @@ class Table(DataWidget):
             copied.append(descriptor)
         self._sorting = copied
         self._rebuild_index(announce_sort=announce)
-        return True
+        return not self._sort_error
 
     def cycle_sort(self, column: str, multi: bool = False) -> bool:
         if not isinstance(column, str) or type(multi) is not bool:
@@ -1411,13 +1504,32 @@ class Table(DataWidget):
         generation: int,
         candidate: list[int],
         announce_sort: bool,
+        error: str = "",
     ) -> None:
-        if generation != self._sort_generation:
+        if generation != self._sort_generation or not self.mounted:
             return
-        candidate.sort(key=cmp_to_key(self._compare_rows))
-        self._indices = candidate
         self._sorting_active = False
         self.set_interaction("sorting", "idle")
+        if error:
+            self._sort_error = _safe_line(error, MAX_RENDERED_CELL_BYTES)
+            self._sorting.clear()
+            self._diagnose(f"table.sort: {self._sort_error}")
+            if (
+                self._pending_sort_command is not None
+                and self._commands is not None
+                and self._pending_sort_command[0] == generation
+            ):
+                correlation = self._pending_sort_command[1]
+                self._pending_sort_command = None
+                self._commands.complete(
+                    correlation,
+                    CommandResult.failed(f"table.sort: {self._sort_error}"),
+                )
+            self.mark_invalidated(InvalidationClass.PAINT)
+            return
+
+        self._sort_error = ""
+        self._indices = candidate
         self._reconcile_identity()
         self.set_presentation_state(
             PresentationState.EMPTY if not self._indices else PresentationState.NORMAL
@@ -1437,6 +1549,68 @@ class Table(DataWidget):
             )
         self.mark_invalidated(InvalidationClass.MEASURE)
 
+    def _submit_sort(self, generation: int, announce_sort: bool) -> bool:
+        if self._sort_executor is None or self.tree is None:
+            self._sort_error = "sort worker is unavailable"
+            return False
+
+        sorting = tuple(self._sorting)
+        snapshot: list[_SortSnapshotRow] = []
+        for row_index in self._indices:
+            record = self._model._record_ref(row_index)
+            values: list[object] = []
+            for descriptor in sorting:
+                value = (
+                    record.get(descriptor.column)
+                    if isinstance(record, dict)
+                    else None
+                )
+                values.append(deepcopy(value))
+            snapshot.append(_SortSnapshotRow(row_index, tuple(values)))
+
+        owner = weakref.ref(self)
+        queue = self.tree.queue
+        widget_id = self.identifier
+
+        def run_sort() -> None:
+            error = ""
+            candidate: list[int] = []
+            try:
+                snapshot.sort(
+                    key=cmp_to_key(
+                        lambda first, second: _compare_sort_rows(
+                            first, second, sorting
+                        )
+                    )
+                )
+                candidate = [row.index for row in snapshot]
+            except BaseException as failure:
+                error = f"sort worker failed: {type(failure).__name__}"
+
+            def finish() -> None:
+                selected = owner()
+                if selected is not None:
+                    selected._finish_sorted_index(
+                        generation,
+                        candidate,
+                        announce_sort,
+                        error,
+                    )
+
+            queue.post(
+                Message(
+                    Lane.PROVIDER,
+                    finish,
+                    coalesce_key=f"table-sort-complete:{widget_id}:{generation}",
+                    replace_on_coalesce=True,
+                )
+            )
+
+        if not self._sort_executor.submit(run_sort):
+            self._sort_error = "sort worker is busy; order remains unsorted"
+            return False
+        return True
+
     def _rebuild_index(
         self,
         announce_filter: bool = False,
@@ -1455,6 +1629,7 @@ class Table(DataWidget):
         self._indices.clear()
         self._renderer_configuration_error = False
         self._filter_error = ""
+        self._sort_error = ""
 
         if self.mounted:
             renderer_names = [self._row_renderer.get()] + [
@@ -1501,24 +1676,7 @@ class Table(DataWidget):
             self.set_interaction("sorting", "active")
             self.mark_invalidated(InvalidationClass.PAINT)
             if self.mounted and self.tree is not None:
-                owner = weakref.ref(self)
-                candidate = list(self._indices)
-
-                def apply_sort() -> None:
-                    selected = owner()
-                    if selected is None or not selected.mounted:
-                        return
-                    selected._finish_sorted_index(generation, candidate, announce_sort)
-
-                posted = self.tree.queue.post(
-                    Message(
-                        Lane.PROVIDER,
-                        apply_sort,
-                        coalesce_key=f"table-sort:{self.identifier}",
-                        replace_on_coalesce=True,
-                    )
-                )
-                if posted is not PostResult.REJECTED:
+                if self._submit_sort(generation, announce_sort):
                     self._reconcile_identity()
                     self.set_presentation_state(
                         PresentationState.EMPTY
@@ -1529,11 +1687,15 @@ class Table(DataWidget):
                         self._announce_filter()
                     self.mark_invalidated(InvalidationClass.MEASURE)
                     return
-                self._diagnose("table.sort: runtime queue full; sorting inline")
-            self._finish_sorted_index(generation, list(self._indices), announce_sort)
-            if announce_filter:
-                self._announce_filter()
-            return
+                self._sorting_active = False
+                self.set_interaction("sorting", "idle")
+                self._sorting.clear()
+                self._diagnose(f"table.sort: {self._sort_error}")
+                announce_sort = False
+            else:
+                self._indices.sort(key=cmp_to_key(self._compare_rows))
+                self._sorting_active = False
+                self.set_interaction("sorting", "idle")
 
         self._reconcile_identity()
         if self._filter_error:
@@ -2206,6 +2368,8 @@ class Table(DataWidget):
                         label += str(sort_index + 1)
                 if self._sorting_active:
                     label += " SORTING"
+                elif self._sort_error:
+                    label += " SORT ERROR"
                 style = (
                     header_style.merge(self.resolved_part_style("sort-badge"))
                     if sort_index is not None
@@ -2597,7 +2761,8 @@ class Table(DataWidget):
         multi = multi_value if type(multi_value) is bool else False
         if direction == "cycle":
             if not self.cycle_sort(column, multi):
-                return CommandResult.failed("table.sort: column is not sortable")
+                detail = self._sort_error or "column is not sortable"
+                return CommandResult.failed(f"table.sort: {detail}")
         else:
             if direction not in {"asc", "desc", "none"}:
                 return CommandResult.failed(
@@ -2621,7 +2786,8 @@ class Table(DataWidget):
                     )
                 )
             if not self.set_sort(next_sort, announce=True):
-                return CommandResult.failed("table.sort: column is not sortable")
+                detail = self._sort_error or "column is not sortable"
+                return CommandResult.failed(f"table.sort: {detail}")
         if self._sorting_active:
             self._pending_sort_command = (
                 self._sort_generation,
@@ -2814,6 +2980,8 @@ class Table(DataWidget):
         if owner is None:
             return
         self._scheduler = owner.scheduler
+        if self._sort_executor is None:
+            self._sort_executor = _default_sort_executor()
         self._renderers = owner.item_renderer_registry
         self._commands = owner.command_registry
         self._router = owner.router
@@ -2838,6 +3006,9 @@ class Table(DataWidget):
                 self._router.remove_handler(handler)
         self._overflow_timer = None
         self._overflow_recompute_pending = False
+        self._sort_generation += 1
+        self._sorting_active = False
+        self.set_interaction("sorting", "idle")
         self._resizing_column = None
         self._command_handlers.clear()
         self._router_handlers.clear()
@@ -2961,6 +3132,7 @@ class Table(DataWidget):
             "selection_mode": self._selection_mode.get(),
             "sort": self._sort_json(),
             "sorting_active": self._sorting_active,
+            "sort_error": self._sort_error or None,
             "filter": self.filter,
             "filter_mode": self._filter_mode.get(),
             "column_filters": dict(self._column_filters),
