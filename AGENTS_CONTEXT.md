@@ -75,20 +75,21 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `82f01b0` (`fix(registries): retain active
-  callbacks across replacement`). Provider and widget factories, registered
-  transforms, text validators, list/table item renderers, and AgentComposer
-  completion adapters now retain the selected callable through invocation;
-  self-removal or override affects only the next lookup.
-- The preceding `f49ddc8` and `d62589b` slices apply the same per-delivery
-  ownership rule to Canvas and composer extensions, provider/View/runtime
-  observers and hooks, CommandPalette refresh, and Table filter observers.
-- Current full gates: warning-clean build; **1406/1406 CTest**; **1428 Python
+- Latest implementation commit: `92c6d74` (`feat(cli): add inert safe mode`).
+  Native `avui-run` and Python `avui run` now expose `--safe-mode`: the full
+  canonical validation/construction-plan pipeline runs under inspect-only
+  authority, then a bounded static recovery report is emitted before any
+  backend, runtime host, provider, command, plugin, or control transport can
+  start.
+- The preceding `82f01b0` slice made provider/widget factories, transforms,
+  validators, renderers, and composer completion adapters retain their active
+  callable through self-removal or replacement.
+- Current full gates: warning-clean build; **1406/1406 CTest**; **1430 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
-- CI/workflow changes remain explicitly out of scope. Next: continue only with
-  concrete, reproducible, non-spec-gated product defects; retain this
-  per-delivery snapshot rule for any new replaceable callback API.
+- CI/workflow changes remain explicitly out of scope. Next: continue with
+  user-visible, locally specified slices; the crash-report/export half of safe
+  mode remains gated by file 13.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11084,3 +11085,27 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: prioritize whole user-visible capability slices and only take further
   hardening work when backed by a concrete reproduction.
+
+### M5b-65 — inert static safe mode (PARTIAL AVUI-AGT-024, AVUI-CLI-001/002/007/008)
+
+- `avui-run CONFIG --safe-mode` and the Python `avui run` bridge now execute
+  the full composition, structural, registry, semantic, security, and
+  construction-plan pipeline under forced inspect-only authority while
+  preserving an optional profile override.
+- A valid plan produces a bounded static report containing application/profile
+  identity, executable classification, declaration counts, and explicit
+  disabled states for providers, commands, plugins, control transports, and
+  terminal acquisition. The path returns before process-environment backend
+  discovery and before construction of `DeclarativeRuntimeHost`.
+- Runtime-only flags and explicit trust cannot be combined with safe mode;
+  Python rejects the mutually exclusive render-once spelling before invoking
+  native code, and native parsing rejects every incompatible combination.
+- Acceptance coverage declares a command provider that would create a marker,
+  runs safe mode without a terminal, proves the marker absent, checks the
+  complete static output, and verifies stable Python argument forwarding.
+- Verification is green: warning-clean full native build; full **1406/1406
+  CTest**; full **1430 Python tests passed with 18 existing platform skips**;
+  Ruff over changed Python; strict mypy over 167 package files; and clean diff
+  checks. No CI or workflow file was touched.
+- Remaining AVUI-AGT-024 work is the restore-first crash-report path and its
+  redacted report/export contract, still owned by missing file 13.

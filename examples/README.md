@@ -56,6 +56,14 @@ build/cpp/avui-run examples/declarative/git_activity.yaml \
   --explain-layout --format json
 ```
 
+Validate an executable dashboard and print its static recovery summary without
+constructing the runtime or starting providers, commands, plugins, transports,
+or a terminal backend:
+
+```sh
+build/cpp/avui-run examples/declarative/process_monitor.yaml --safe-mode
+```
+
 `--render-once` validates and paints without activating providers, so live data
 surfaces are intentionally empty in that mode. Run interactively to see the
 feeds populate independently. The examples target a Linux/POSIX development
