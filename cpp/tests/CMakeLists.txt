@@ -26,6 +26,7 @@ add_executable(avui_tests
     test_application.cpp
     test_runtime_ipc.cpp
     test_view_lifecycle.cpp
+    test_worker_supervisor.cpp
     test_runtime_session.cpp
     test_render_style.cpp
     test_render_cell_canvas.cpp

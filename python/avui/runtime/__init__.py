@@ -92,6 +92,17 @@ from .view import (
     ViewState,
     ViewTransition,
 )
+from .worker_supervisor import (
+    ViewWorkerConfig,
+    ViewWorkerExit,
+    ViewWorkerFrameObserver,
+    ViewWorkerSpawner,
+    ViewWorkerStatus,
+    ViewWorkerSupervisor,
+    ViewWorkerSupervisorError,
+    ViewWorkerTransport,
+    ViewWorkerTransportCallbacks,
+)
 
 __all__ = [
     "DRAIN_CYCLE_BUDGET",
@@ -167,6 +178,15 @@ __all__ = [
     "ViewRegistryError",
     "ViewState",
     "ViewTransition",
+    "ViewWorkerConfig",
+    "ViewWorkerExit",
+    "ViewWorkerFrameObserver",
+    "ViewWorkerSpawner",
+    "ViewWorkerStatus",
+    "ViewWorkerSupervisor",
+    "ViewWorkerSupervisorError",
+    "ViewWorkerTransport",
+    "ViewWorkerTransportCallbacks",
     "decode_ipc_json",
     "encode_ipc_frame",
     "encode_ipc_json",

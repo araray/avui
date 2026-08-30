@@ -607,6 +607,13 @@ roles, identities, pids, major/minor compatibility, safe codec selection,
 minor-version capability degradation, compression negotiation, and bounded
 run/view/config/theme context are implemented (AVUI-RUN-019/020). The native
 process connection and supervisor are next; **M6 PARTIAL**.
+M6a-4 completes the deterministic isolated-View worker-supervisor coordinator
+in both runtimes: strict transport-bound identity/handshake, heartbeat
+enforcement, bounded restart, stale View projection, safe decoder-error
+handling, observable health, and graceful shutdown escalation are implemented
+(AVUI-RUN-023 complete; AVUI-RUN-017 partial). Native process transports,
+stdio/terminal-handle isolation, and parent-death enforcement are next; **M6
+PARTIAL**.
 
 ## 1. What AVUI is
 
@@ -9193,3 +9200,47 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   native-Windows skips; repository Ruff; strict mypy over 170 package/example
   sources; byte compilation; generated-schema drift; terminal-boundary and
   diff checks. CI remains explicitly untouched.
+
+### M6a-4 — deterministic isolated-View worker supervisor (COMPLETE coordinator; AVUI-RUN-023 DONE; AVUI-RUN-017 PARTIAL; M6 PARTIAL)
+
+- C++ and Python now expose matching `ViewWorkerSupervisor` coordinators over
+  explicit injected transport/spawner contracts. Configuration bounds worker
+  identity, argv, cwd, environment, handshake context, timing, and restart
+  policy before spawn. Transport callbacks must be posted later onto the
+  runtime writer, while transport teardown joins or invalidates callback
+  sources before returning.
+- A worker enters View `WIP` while starting and must send HELLO before any
+  other traffic. Role, peer identity, and reported pid must match the concrete
+  transport; successful negotiation sends WELCOME, completes the View as
+  `AVAILABLE`, and arms the heartbeat. Malformed/pre-handshake traffic,
+  protocol incompatibility, outbound backpressure, and thrown transport writes
+  all fail closed.
+- Liveness uses the normative 5-second PING/PONG default and terminates after
+  two missed periods. Exact nonces reject future/mismatched replies while a
+  stale reply still proves liveness without clearing the newest outstanding
+  ping. A matching reply resets the crash-loop restart chain.
+- Unexpected exit and fatal framing transition the retained View to
+  `UNAVAILABLE` with stale projection and schedule monotonic exponential
+  restart from 100 ms, doubling to a 30-second cap, with at most eight attempts
+  by default. Recoverable decoder faults receive the fixed safe Schema 4.1
+  ERROR reply. An exit watchdog prevents a missing callback from stranding the
+  supervisor in teardown.
+- Deliberate shutdown sends schema-versioned CONTROL, waits the configured
+  grace, requests termination, waits once more, then force-kills without
+  restart. Supervisor destruction/close cancels every timer and owns transport
+  cleanup. Inspection reports status, pid/generation, handshake, heartbeat
+  age/misses, restart bounds/deadline, and the fixed last-failure class.
+- Six mirrored deterministic tests cover strict handshake/inspection, exact
+  heartbeat death and restart timing, strict restart exhaustion, graceful
+  escalation without restart, bad handshake/fatal framing, and thrown write
+  failure. Final local gates: warning-clean native build; 1234/1234 CTest;
+  1274 Python tests passed with the existing 3 ConPTY and 2 Job Object native-
+  Windows skips; repository Ruff; strict mypy over 171 package/example
+  sources; byte compilation; generated-schema drift; terminal-boundary and
+  diff checks. CI files and workflows remain untouched at the owner's explicit
+  request.
+- AVUI-RUN-017 remains Partial. The next dependency-complete slice is the real
+  platform process transport: spawn-equivalent creation, bounded framed byte
+  I/O, redirected standard streams/no terminal handles, parent-death pipe EOF
+  plus Linux `prctl` and Windows Job Object enforcement, callback delivery on
+  the Application writer, and real-process teardown/restart tests.

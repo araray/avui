@@ -76,6 +76,7 @@ add_library(avui_core
     src/runtime/event.cpp
     src/runtime/ipc.cpp
     src/runtime/view.cpp
+    src/runtime/worker_supervisor.cpp
     src/tags/tag.cpp
     src/tags/predicate.cpp
     src/tags/index.cpp
