@@ -10,6 +10,7 @@ from functools import cmp_to_key
 import heapq
 import json
 import math
+from threading import RLock
 from typing import Any, TypeAlias, cast
 import weakref
 
@@ -45,7 +46,7 @@ from avui.layout import (
     resolve_bound,
 )
 from avui.render import Attr, Painter, Style
-from avui.runtime import Lane, Message, Scheduler
+from avui.runtime import Lane, Message, PostResult, Scheduler
 from avui.text import graphemes, sanitize, text_width
 from avui.widget import (
     DataWidget,
@@ -82,6 +83,7 @@ MAX_SORT_COLUMNS = 16
 MAX_PIN_COLUMNS = 4096
 MAX_CONDITIONAL_RULES = 256
 TABLE_SORT_WORKER_QUEUE = 64
+DEFAULT_SORT_TIMEOUT_MS = 30_000
 CELL_ERROR_GLYPH = "!"
 _WHEEL_ROWS = 3
 _MISSING = object()
@@ -140,6 +142,16 @@ class TableSortDescriptor:
             raise TypeError("table sort direction must be a TableSortDirection")
         if not isinstance(self.nulls, TableNulls):
             raise TypeError("table null policy must be a TableNulls")
+
+
+@dataclass(frozen=True, slots=True)
+class TableSortCounters:
+    submitted: int = 0
+    rejected: int = 0
+    completed: int = 0
+    queue_rejected: int = 0
+    timed_out: int = 0
+    late_discarded: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -581,6 +593,10 @@ class Table(DataWidget):
         self._sort_generation = 0
         self._pending_sort_command: tuple[int, str] | None = None
         self._sort_executor: TransformExecutor | None = None
+        self._sort_timeout_ms = DEFAULT_SORT_TIMEOUT_MS
+        self._sort_timeout_timer: int | None = None
+        self._sort_counters = TableSortCounters()
+        self._sort_counter_lock = RLock()
         self._resolved_widths: dict[str, int] = {}
         self._manual_widths: dict[str, int] = {}
         self._auto_sample_bound = DEFAULT_AUTO_SAMPLE_BOUND
@@ -891,6 +907,27 @@ class Table(DataWidget):
         if self.mounted:
             raise RuntimeError("table sort executor must be selected before mount")
         self._sort_executor = executor
+
+    def set_sort_timeout_ms(self, timeout_ms: int) -> None:
+        """Select the managed-sort completion deadline before mounting."""
+
+        if type(timeout_ms) is not int or timeout_ms <= 0:
+            raise ValueError("table sort timeout must be a positive integer")
+        if self.mounted:
+            raise RuntimeError("table sort timeout must be selected before mount")
+        self._sort_timeout_ms = timeout_ms
+
+    @property
+    def sort_counters(self) -> TableSortCounters:
+        with self._sort_counter_lock:
+            return self._sort_counters
+
+    def _bump_sort_counter(self, name: str) -> None:
+        with self._sort_counter_lock:
+            self._sort_counters = replace(
+                self._sort_counters,
+                **{name: getattr(self._sort_counters, name) + 1},
+            )
 
     @property
     def column_filters(self) -> dict[str, str]:
@@ -1506,10 +1543,18 @@ class Table(DataWidget):
         announce_sort: bool,
         error: str = "",
     ) -> None:
-        if generation != self._sort_generation or not self.mounted:
+        if (
+            generation != self._sort_generation
+            or not self.mounted
+            or not self._sorting_active
+        ):
             return
+        if self._sort_timeout_timer is not None and self._scheduler is not None:
+            self._scheduler.cancel(self._sort_timeout_timer)
+        self._sort_timeout_timer = None
         self._sorting_active = False
         self.set_interaction("sorting", "idle")
+        self._bump_sort_counter("completed")
         if error:
             self._sort_error = _safe_line(error, MAX_RENDERED_CELL_BYTES)
             self._sorting.clear()
@@ -1549,8 +1594,43 @@ class Table(DataWidget):
             )
         self.mark_invalidated(InvalidationClass.MEASURE)
 
+    def _on_sort_timeout(self, generation: int) -> None:
+        if (
+            generation != self._sort_generation
+            or not self.mounted
+            or not self._sorting_active
+        ):
+            return
+        self._sort_timeout_timer = None
+        self._sorting_active = False
+        self.set_interaction("sorting", "idle")
+        self._bump_sort_counter("timed_out")
+        self._bump_sort_counter("late_discarded")
+        self._sort_error = (
+            f"sort worker timed out after {self._sort_timeout_ms} ms; "
+            "order remains unsorted"
+        )
+        self._sorting.clear()
+        self._diagnose(f"table.sort: {self._sort_error}")
+        if (
+            self._pending_sort_command is not None
+            and self._commands is not None
+            and self._pending_sort_command[0] == generation
+        ):
+            correlation = self._pending_sort_command[1]
+            self._pending_sort_command = None
+            self._commands.complete(
+                correlation,
+                CommandResult.failed(f"table.sort: {self._sort_error}"),
+            )
+        self.mark_invalidated(InvalidationClass.PAINT)
+
     def _submit_sort(self, generation: int, announce_sort: bool) -> bool:
-        if self._sort_executor is None or self.tree is None:
+        if (
+            self._sort_executor is None
+            or self.tree is None
+            or self._scheduler is None
+        ):
             self._sort_error = "sort worker is unavailable"
             return False
 
@@ -1597,7 +1677,7 @@ class Table(DataWidget):
                         error,
                     )
 
-            queue.post(
+            result = queue.post(
                 Message(
                     Lane.PROVIDER,
                     finish,
@@ -1605,10 +1685,26 @@ class Table(DataWidget):
                     replace_on_coalesce=True,
                 )
             )
+            if result is PostResult.REJECTED:
+                selected = owner()
+                if selected is not None:
+                    selected._bump_sort_counter("queue_rejected")
 
         if not self._sort_executor.submit(run_sort):
+            self._bump_sort_counter("rejected")
             self._sort_error = "sort worker is busy; order remains unsorted"
             return False
+        self._bump_sort_counter("submitted")
+
+        def timeout() -> None:
+            selected = owner()
+            if selected is not None:
+                selected._on_sort_timeout(generation)
+
+        self._sort_timeout_timer = self._scheduler.call_later(
+            self._sort_timeout_ms,
+            timeout,
+        )
         return True
 
     def _rebuild_index(
@@ -1622,6 +1718,11 @@ class Table(DataWidget):
                 CommandResult.failed("table sort was superseded"),
             )
             self._pending_sort_command = None
+        if self._sort_timeout_timer is not None and self._scheduler is not None:
+            self._scheduler.cancel(self._sort_timeout_timer)
+        self._sort_timeout_timer = None
+        if self._sorting_active:
+            self._bump_sort_counter("late_discarded")
         self._sort_generation += 1
         generation = self._sort_generation
         self._sorting_active = False
@@ -2990,6 +3091,8 @@ class Table(DataWidget):
         self._rebuild_index()
 
     def _detach_runtime_services(self) -> None:
+        if self._scheduler is not None and self._sort_timeout_timer is not None:
+            self._scheduler.cancel(self._sort_timeout_timer)
         if self._scheduler is not None and self._overflow_timer is not None:
             self._scheduler.cancel(self._overflow_timer)
         if self._commands is not None:
@@ -3004,8 +3107,11 @@ class Table(DataWidget):
         if self._router is not None:
             for handler in self._router_handlers:
                 self._router.remove_handler(handler)
+        self._sort_timeout_timer = None
         self._overflow_timer = None
         self._overflow_recompute_pending = False
+        if self._sorting_active:
+            self._bump_sort_counter("late_discarded")
         self._sort_generation += 1
         self._sorting_active = False
         self.set_interaction("sorting", "idle")
@@ -3133,6 +3239,15 @@ class Table(DataWidget):
             "sort": self._sort_json(),
             "sorting_active": self._sorting_active,
             "sort_error": self._sort_error or None,
+            "sort_worker": {
+                "timeout_ms": self._sort_timeout_ms,
+                "submitted": self.sort_counters.submitted,
+                "rejected": self.sort_counters.rejected,
+                "completed": self.sort_counters.completed,
+                "queue_rejected": self.sort_counters.queue_rejected,
+                "timed_out": self.sort_counters.timed_out,
+                "late_discarded": self.sort_counters.late_discarded,
+            },
             "filter": self.filter,
             "filter_mode": self._filter_mode.get(),
             "column_filters": dict(self._column_filters),

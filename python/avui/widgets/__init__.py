@@ -229,6 +229,7 @@ from .text import ELLIPSIS, cell_window, ellipsize, first_line, truncate_graphem
 from .table import (
     CELL_ERROR_GLYPH,
     DEFAULT_AUTO_SAMPLE_BOUND,
+    DEFAULT_SORT_TIMEOUT_MS,
     MAX_RENDERED_CELL_BYTES,
     MAX_TABLE_FILTER_BYTES,
     REGEX_ROW_BUDGET,
@@ -243,6 +244,7 @@ from .table import (
     TableSelectionMode,
     TableSortDescriptor,
     TableSortDirection,
+    TableSortCounters,
 )
 from .text_buffer import (
     DEFAULT_TEXT_LINE_BYTES,
@@ -475,6 +477,7 @@ __all__ = [
     "RadioOption",
     "RadioSelectionModel",
     "Table",
+    "DEFAULT_SORT_TIMEOUT_MS",
     "TableCellKey",
     "TableColumnSpec",
     "TableConditionalStyle",
@@ -485,6 +488,7 @@ __all__ = [
     "TableSelectionMode",
     "TableSortDescriptor",
     "TableSortDirection",
+    "TableSortCounters",
     "TEXT_LINE_TRUNCATED",
     "TextAlign",
     "TextArea",

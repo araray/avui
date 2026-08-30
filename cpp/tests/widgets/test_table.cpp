@@ -317,6 +317,126 @@ TEST_F(TableFixture, SortWorkerSaturationNeverFallsBackToWriter) {
     EXPECT_TRUE(filler_ran);
 }
 
+TEST_F(TableFixture, SortTimeoutFailsPendingCommandAndDiscardsLateCompletion) {
+    auto executor = std::make_shared<ThreadExecutor>(1, 2);
+    std::mutex mutex;
+    std::condition_variable condition;
+    bool worker_entered = false;
+    bool release_worker = false;
+    ASSERT_TRUE(executor->try_submit([&] {
+        std::unique_lock lock(mutex);
+        worker_entered = true;
+        condition.notify_all();
+        condition.wait(lock, [&] { return release_worker; });
+    }));
+    {
+        std::unique_lock lock(mutex);
+        if (!condition.wait_for(lock, std::chrono::seconds(2),
+                                [&] { return worker_entered; })) {
+            release_worker = true;
+            lock.unlock();
+            condition.notify_all();
+            executor->shutdown();
+            FAIL() << "sort worker did not enter its timeout probe";
+            return;
+        }
+    }
+
+    Table& mounted = mount([executor](Table& value) {
+        value.set_sort_executor(executor);
+        value.set_sort_timeout_ms(25);
+    });
+    const std::vector<std::size_t> before = mounted.index_vector();
+    commands::CommandContext context;
+    context.target = &mounted;
+    const commands::CommandResult sorting = commands.invoke(
+        "table.sort", {{"column", "name"}, {"direction", "desc"}}, context);
+    EXPECT_EQ(sorting.status, commands::CommandStatus::Pending);
+    EXPECT_EQ(commands.pending_count(), 1u);
+    EXPECT_TRUE(mounted.inspect()["table"]["sorting_active"]);
+
+    clock.advance_ms(25);
+    scheduler.run_due();
+    queue.drain();
+    EXPECT_FALSE(mounted.inspect()["table"]["sorting_active"]);
+    EXPECT_EQ(commands.pending_count(), 0u);
+    EXPECT_TRUE(mounted.sorting().empty());
+    EXPECT_NE(mounted.sort_error().find("timed out"), std::string::npos);
+    EXPECT_EQ(mounted.sort_counters().submitted, 1u);
+    EXPECT_EQ(mounted.sort_counters().timed_out, 1u);
+    EXPECT_EQ(mounted.sort_counters().late_discarded, 1u);
+
+    {
+        std::lock_guard lock(mutex);
+        release_worker = true;
+    }
+    condition.notify_all();
+    const bool worker_finished = drain_until(queue, [&executor] {
+        return executor->counters().completed == 2;
+    });
+    queue.drain();
+    EXPECT_TRUE(worker_finished);
+    EXPECT_EQ(mounted.index_vector(), before);
+    EXPECT_EQ(mounted.sort_counters().completed, 0u);
+    executor->shutdown();
+}
+
+TEST_F(TableFixture, RejectedSortCompletionRecoversAtDeadline) {
+    auto executor = std::make_shared<ThreadExecutor>(1, 2);
+    std::mutex mutex;
+    std::condition_variable condition;
+    bool worker_entered = false;
+    bool release_worker = false;
+    ASSERT_TRUE(executor->try_submit([&] {
+        std::unique_lock lock(mutex);
+        worker_entered = true;
+        condition.notify_all();
+        condition.wait(lock, [&] { return release_worker; });
+    }));
+    {
+        std::unique_lock lock(mutex);
+        if (!condition.wait_for(lock, std::chrono::seconds(2),
+                                [&] { return worker_entered; })) {
+            release_worker = true;
+            lock.unlock();
+            condition.notify_all();
+            executor->shutdown();
+            FAIL() << "sort worker did not enter its queue probe";
+            return;
+        }
+    }
+
+    Table& mounted = mount([executor](Table& value) {
+        value.set_sort_executor(executor);
+        value.set_sort_timeout_ms(25);
+    });
+    EXPECT_TRUE(mounted.set_sort(
+        {{"name", TableSortDirection::Desc, TableNulls::Last}}));
+    queue.set_shutdown_admission(true);
+    {
+        std::lock_guard lock(mutex);
+        release_worker = true;
+    }
+    condition.notify_all();
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (mounted.sort_counters().queue_rejected != 1u &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(mounted.sort_counters().queue_rejected, 1u);
+    EXPECT_TRUE(mounted.inspect()["table"]["sorting_active"]);
+
+    queue.set_shutdown_admission(false);
+    clock.advance_ms(25);
+    scheduler.run_due();
+    queue.drain();
+    EXPECT_FALSE(mounted.inspect()["table"]["sorting_active"]);
+    EXPECT_EQ(mounted.sort_counters().timed_out, 1u);
+    EXPECT_NE(mounted.sort_error().find("timed out"), std::string::npos);
+    executor->shutdown();
+}
+
 TEST_F(TableFixture, GlobalAndColumnFiltersAndRegexErrorsStayInline) {
     Table& mounted = mount();
     ASSERT_TRUE(mounted.set_column_filter("name", "a"));

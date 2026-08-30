@@ -999,6 +999,24 @@ void Table::set_sort_executor(std::shared_ptr<ThreadExecutor> executor) {
     sort_executor_ = std::move(executor);
 }
 
+void Table::set_sort_timeout_ms(std::int64_t timeout_ms) {
+    if (mounted()) {
+        throw std::logic_error(
+            "table.sort: worker timeout must be selected before mount");
+    }
+    if (timeout_ms <= 0) {
+        throw std::invalid_argument(
+            "table.sort: worker timeout must be positive");
+    }
+    sort_timeout_ms_ = timeout_ms;
+}
+
+Table::SortCounters Table::sort_counters() const {
+    SortCounters selected = sort_counters_;
+    selected.queue_rejected = sort_queue_rejected_->load();
+    return selected;
+}
+
 bool Table::cycle_sort(std::string_view column, bool multi) {
     const std::optional<std::size_t> found = find_column(column);
     if (!found.has_value() || !columns_[*found].sortable) {
@@ -1076,7 +1094,7 @@ int Table::compare_rows(std::size_t left_index, std::size_t right_index) const {
 }
 
 bool Table::submit_sort(std::uint64_t generation, bool announce_sort_change) {
-    if (sort_executor_ == nullptr || tree() == nullptr) {
+    if (sort_executor_ == nullptr || tree() == nullptr || scheduler_ == nullptr) {
         sort_error_ = "sort worker is unavailable";
         return false;
     }
@@ -1105,10 +1123,12 @@ bool Table::submit_sort(std::uint64_t generation, bool announce_sort_change) {
     Queue* completion_queue = &tree()->queue();
     const std::string widget_id(id());
     std::weak_ptr<int> guard = alive_;
+    const auto queue_rejected = sort_queue_rejected_;
     Table* owner = this;
     const bool accepted = sort_executor_->try_submit(
         [snapshot = std::move(snapshot), sorting, completion_queue, guard,
-         owner, widget_id, generation, announce_sort_change]() mutable {
+         queue_rejected, owner, widget_id, generation,
+         announce_sort_change]() mutable {
             std::string error;
             try {
                 std::stable_sort(snapshot.begin(), snapshot.end(),
@@ -1145,23 +1165,39 @@ bool Table::submit_sort(std::uint64_t generation, bool announce_sort_change) {
                                                std::move(error));
                 }
             };
-            (void)completion_queue->post(std::move(completion));
+            if (completion_queue->post(std::move(completion)) ==
+                PostResult::Rejected) {
+                ++*queue_rejected;
+            }
         });
     if (!accepted) {
+        ++sort_counters_.rejected;
         sort_error_ = "sort worker is busy; order remains unsorted";
         return false;
     }
+    ++sort_counters_.submitted;
+    sort_timeout_timer_ = scheduler_->call_later(
+        sort_timeout_ms_, [owner, guard, generation] {
+            if (!guard.expired()) {
+                owner->on_sort_timeout(generation);
+            }
+        });
     return true;
 }
 
 void Table::finish_sorted_index(std::uint64_t generation,
                                 std::vector<std::size_t> candidate,
                                 bool announce_sort_change, std::string error) {
-    if (generation != sort_generation_ || !mounted()) {
+    if (generation != sort_generation_ || !mounted() || !sorting_active_) {
         return;
     }
+    if (sort_timeout_timer_.has_value() && scheduler_ != nullptr) {
+        scheduler_->cancel(*sort_timeout_timer_);
+    }
+    sort_timeout_timer_.reset();
     sorting_active_ = false;
     set_interaction("sorting", "idle");
+    ++sort_counters_.completed;
     if (!error.empty()) {
         sort_error_ = safe_line(error, 1024);
         sorting_.clear();
@@ -1200,6 +1236,30 @@ void Table::finish_sorted_index(std::uint64_t generation,
     mark_invalidated(InvalidationClass::Measure);
 }
 
+void Table::on_sort_timeout(std::uint64_t generation) {
+    if (generation != sort_generation_ || !mounted() || !sorting_active_) {
+        return;
+    }
+    sort_timeout_timer_.reset();
+    sorting_active_ = false;
+    set_interaction("sorting", "idle");
+    ++sort_counters_.timed_out;
+    ++sort_counters_.late_discarded;
+    sort_error_ = "sort worker timed out after " +
+                  std::to_string(sort_timeout_ms_) +
+                  " ms; order remains unsorted";
+    sorting_.clear();
+    diagnose(command_error("sort", sort_error_));
+    if (pending_sort_command_.has_value() && commands_ != nullptr &&
+        pending_sort_command_->first == generation) {
+        const std::string correlation = pending_sort_command_->second;
+        pending_sort_command_.reset();
+        commands_->complete(correlation, commands::CommandResult::failed(
+                                             command_error("sort", sort_error_)));
+    }
+    mark_invalidated(InvalidationClass::Paint);
+}
+
 void Table::rebuild_index(bool announce_filter_change,
                           bool announce_sort_change) {
     if (pending_sort_command_.has_value() && commands_ != nullptr) {
@@ -1207,6 +1267,13 @@ void Table::rebuild_index(bool announce_filter_change,
             pending_sort_command_->second,
             commands::CommandResult::failed("table sort was superseded"));
         pending_sort_command_.reset();
+    }
+    if (sort_timeout_timer_.has_value() && scheduler_ != nullptr) {
+        scheduler_->cancel(*sort_timeout_timer_);
+    }
+    sort_timeout_timer_.reset();
+    if (sorting_active_) {
+        ++sort_counters_.late_discarded;
     }
     const std::uint64_t generation = ++sort_generation_;
     sorting_active_ = false;
@@ -2630,6 +2697,9 @@ void Table::on_mount() {
 void Table::on_unmount() { detach_runtime_services(); }
 
 void Table::detach_runtime_services() {
+    if (scheduler_ != nullptr && sort_timeout_timer_.has_value()) {
+        scheduler_->cancel(*sort_timeout_timer_);
+    }
     if (scheduler_ != nullptr && overflow_timer_.has_value()) {
         scheduler_->cancel(*overflow_timer_);
     }
@@ -2649,8 +2719,12 @@ void Table::detach_runtime_services() {
             router_->remove_handler(id);
         }
     }
+    sort_timeout_timer_.reset();
     overflow_timer_.reset();
     overflow_recompute_pending_ = false;
+    if (sorting_active_) {
+        ++sort_counters_.late_discarded;
+    }
     ++sort_generation_;
     sorting_active_ = false;
     set_interaction("sorting", "idle");
@@ -2780,6 +2854,14 @@ nlohmann::json Table::inspect() const {
         {"sorting_active", sorting_active_},
         {"sort_error", sort_error_.empty() ? nlohmann::json(nullptr)
                                            : nlohmann::json(sort_error_)},
+        {"sort_worker",
+         {{"timeout_ms", sort_timeout_ms_},
+          {"submitted", sort_counters_.submitted},
+          {"rejected", sort_counters_.rejected},
+          {"completed", sort_counters_.completed},
+          {"queue_rejected", sort_queue_rejected_->load()},
+          {"timed_out", sort_counters_.timed_out},
+          {"late_discarded", sort_counters_.late_discarded}}},
         {"filter", filter_.get()},
         {"filter_mode", filter_mode_.get()},
         {"column_filters", column_filters_},

@@ -3,6 +3,7 @@
 // produce a separate index vector; painting materializes viewport cells only.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -106,6 +107,16 @@ class Table final : public DataWidget {
   public:
     static constexpr std::size_t kDefaultAutoSampleBound = 1000;
     static constexpr std::uint64_t kRegexRowBudget = 50'000;
+    static constexpr std::int64_t kDefaultSortTimeoutMs = 30000;
+
+    struct SortCounters {
+        std::uint64_t submitted = 0;
+        std::uint64_t rejected = 0;
+        std::uint64_t completed = 0;
+        std::uint64_t queue_rejected = 0;
+        std::uint64_t timed_out = 0;
+        std::uint64_t late_discarded = 0;
+    };
 
     explicit Table(WidgetConfig config);
     Table(WidgetConfig config, data::TableModel& model);
@@ -133,6 +144,8 @@ class Table final : public DataWidget {
     // Runtime-only worker override for deterministic embeddings/tests. The
     // shared bounded default is selected on mount when this is null.
     void set_sort_executor(std::shared_ptr<ThreadExecutor> executor);
+    void set_sort_timeout_ms(std::int64_t timeout_ms);
+    SortCounters sort_counters() const;
     bool cycle_sort(std::string_view column, bool multi = false);
 
     const std::map<std::string, std::string>& column_filters() const {
@@ -256,6 +269,7 @@ class Table final : public DataWidget {
     void finish_sorted_index(std::uint64_t generation,
                              std::vector<std::size_t> candidate,
                              bool announce_sort, std::string error = {});
+    void on_sort_timeout(std::uint64_t generation);
     void reconcile_identity();
     void keep_cursor_visible();
 
@@ -335,6 +349,11 @@ class Table final : public DataWidget {
 
     Scheduler* scheduler_ = nullptr;
     std::shared_ptr<ThreadExecutor> sort_executor_;
+    std::int64_t sort_timeout_ms_ = kDefaultSortTimeoutMs;
+    std::optional<Scheduler::TimerId> sort_timeout_timer_;
+    SortCounters sort_counters_;
+    std::shared_ptr<std::atomic<std::uint64_t>> sort_queue_rejected_ =
+        std::make_shared<std::atomic<std::uint64_t>>(0);
     std::optional<Scheduler::TimerId> overflow_timer_;
     ItemRendererRegistry* renderers_ = nullptr;
     commands::CommandRegistry* commands_ = nullptr;

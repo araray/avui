@@ -381,6 +381,100 @@ def test_sort_worker_saturation_never_falls_back_to_writer() -> None:
         executor.shutdown()
 
 
+def test_sort_timeout_fails_pending_command_and_discards_late_completion() -> None:
+    source = table_model()
+    runtime = harness()
+    executor = TransformExecutor(max_workers=1, max_pending=2)
+    worker_entered = threading.Event()
+    release_worker = threading.Event()
+
+    def block_worker() -> None:
+        worker_entered.set()
+        release_worker.wait(timeout=2.0)
+
+    assert executor.submit(block_worker)
+    assert worker_entered.wait(timeout=2.0)
+    try:
+        table = Table(WidgetConfig("table"), source)
+        table.set_sort_executor(executor)
+        table.set_sort_timeout_ms(25)
+        runtime.mount(table)
+        before = table.index_vector
+        sorting = runtime.commands.invoke(
+            "table.sort",
+            {"column": "name", "direction": "desc"},
+            CommandContext(target=table),
+        )
+        assert sorting.status is CommandStatus.PENDING
+        assert runtime.commands.pending_count == 1
+        assert table.sorting_active
+
+        runtime.clock.advance_ms(25)
+        runtime.scheduler.run_due()
+        runtime.queue.drain()
+        assert not table.sorting_active
+        assert runtime.commands.pending_count == 0
+        assert table.sorting == ()
+        assert "timed out" in table.sort_error
+        assert table.sort_counters.submitted == 1
+        assert table.sort_counters.timed_out == 1
+        assert table.sort_counters.late_discarded == 1
+
+        release_worker.set()
+        drain_until(runtime, lambda: executor.counters.completed == 2)
+        runtime.queue.drain()
+        assert table.index_vector == before
+        assert table.sort_counters.completed == 0
+    finally:
+        release_worker.set()
+        executor.shutdown()
+
+
+def test_rejected_sort_completion_recovers_at_deadline() -> None:
+    source = table_model()
+    runtime = harness()
+    executor = TransformExecutor(max_workers=1, max_pending=2)
+    worker_entered = threading.Event()
+    release_worker = threading.Event()
+
+    def block_worker() -> None:
+        worker_entered.set()
+        release_worker.wait(timeout=2.0)
+
+    assert executor.submit(block_worker)
+    assert worker_entered.wait(timeout=2.0)
+    try:
+        table = Table(WidgetConfig("table"), source)
+        table.set_sort_executor(executor)
+        table.set_sort_timeout_ms(25)
+        runtime.mount(table)
+        assert table.set_sort(
+            (TableSortDescriptor("name", TableSortDirection.DESC),)
+        )
+        runtime.queue.set_shutdown_admission(True)
+        release_worker.set()
+        deadline = time.monotonic() + 2
+        while (
+            table.sort_counters.queue_rejected != 1
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.001)
+        assert table.sort_counters.queue_rejected == 1
+        assert table.sorting_active
+
+        runtime.queue.set_shutdown_admission(False)
+        runtime.clock.advance_ms(25)
+        runtime.scheduler.run_due()
+        runtime.queue.drain()
+        assert not table.sorting_active
+        assert table.sort_counters.timed_out == 1
+        assert "timed out" in table.sort_error
+    finally:
+        runtime.queue.set_shutdown_admission(False)
+        release_worker.set()
+        executor.shutdown()
+
+
 def test_global_column_filters_negation_and_regex_errors_stay_inline() -> None:
     source = table_model()
     runtime = harness()
