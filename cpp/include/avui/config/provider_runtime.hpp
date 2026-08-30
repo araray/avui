@@ -46,6 +46,7 @@ struct RuntimeProviderServices {
     const tags::TypeRegistry* tag_types = nullptr;
     data::SandboxHookRegistry* sandbox_hooks = nullptr;
     std::shared_ptr<ThreadExecutor> command_executor;
+    std::shared_ptr<ThreadExecutor> file_executor;
     data::ExecFn command_exec;
     data::ShellWarningSink shell_warning;
     // Shared ownership keeps the injected integration alive for asynchronous

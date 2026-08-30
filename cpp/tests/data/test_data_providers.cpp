@@ -4,9 +4,15 @@
 // channel pub/sub, combined merge, and exact real registry entries.
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <unistd.h>
 #include <string>
 #include <utility>
@@ -18,6 +24,8 @@
 
 namespace avui::data::test {
 namespace {
+
+using namespace std::chrono_literals;
 
 struct ProvidersFixture : ::testing::Test {
     VirtualClock clock;
@@ -38,6 +46,20 @@ struct ProvidersFixture : ::testing::Test {
     void advance_to(std::int64_t now_ms) {
         clock.set_ms(now_ms);
         pump();
+    }
+    bool wait_until(const std::function<bool()>& predicate,
+                    std::chrono::milliseconds timeout =
+                        std::chrono::milliseconds(2000)) {
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        do {
+            pump();
+            if (predicate()) {
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        } while (std::chrono::steady_clock::now() < deadline);
+        pump();
+        return predicate();
     }
 
     // Track a provider's samples.
@@ -176,6 +198,7 @@ class FileSecretProvider final : public secrets::SecretProvider {
     secrets::SecretResult resolve(std::string_view provider,
                                   std::string_view path) override {
         ++calls;
+        last_resolve_thread = std::this_thread::get_id();
         if (provider != "vault" || path != "path") {
             return secrets::SecretResult::failure(
                 secrets::SecretError::NotFound);
@@ -191,9 +214,51 @@ class FileSecretProvider final : public secrets::SecretProvider {
     void set_value(std::string value) { value_ = std::move(value); }
 
     int calls = 0;
+    std::thread::id last_resolve_thread;
 
   private:
     std::string value_;
+};
+
+class BlockingFileSecretProvider final : public secrets::SecretProvider {
+  public:
+    explicit BlockingFileSecretProvider(std::string path)
+        : path_(std::move(path)) {}
+
+    secrets::SecretResult resolve(std::string_view provider,
+                                  std::string_view path) override {
+        std::unique_lock<std::mutex> lock(mutex_);
+        ++entered_;
+        cv_.notify_all();
+        cv_.wait(lock, [&] { return released_; });
+        if (provider != "vault" || path != "path") {
+            return secrets::SecretResult::failure(
+                secrets::SecretError::NotFound);
+        }
+        return secrets::SecretResult::success(path_);
+    }
+    std::vector<std::string> configured_providers() const override {
+        return {"vault"};
+    }
+    secrets::SecretProbeResult probe(std::string_view) override {
+        return secrets::SecretProbeResult::reachable_result();
+    }
+    bool wait_until_entered(int count = 1) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        return cv_.wait_for(lock, 2s, [&] { return entered_ >= count; });
+    }
+    void release() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        released_ = true;
+        cv_.notify_all();
+    }
+
+  private:
+    std::string path_;
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    int entered_ = 0;
+    bool released_ = false;
 };
 
 TEST_F(ProvidersFixture, FileReadOneShot) {
@@ -203,6 +268,7 @@ TEST_F(ProvidersFixture, FileReadOneShot) {
     auto* got = watch("f");
     manager.start("f");
     pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
     ASSERT_EQ(got->size(), 1u);
     EXPECT_EQ(got->at(0).value,
               nlohmann::json::array(
@@ -223,6 +289,7 @@ TEST_F(ProvidersFixture, FilePathSecretResolvesOnlyForTheReadAndIsRedacted) {
     auto* got = watch("secret-file");
     manager.start("secret-file");
     pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
     ASSERT_EQ(got->size(), 1u);
     EXPECT_EQ(provider->path(), reference);
     EXPECT_EQ(secrets->calls, 1);
@@ -230,6 +297,163 @@ TEST_F(ProvidersFixture, FilePathSecretResolvesOnlyForTheReadAndIsRedacted) {
     const std::string value = got->front().value.at(0).at("line");
     EXPECT_EQ(value.find(file.path()), std::string::npos);
     EXPECT_NE(value.find("***REDACTED***"), std::string::npos);
+}
+
+TEST_F(ProvidersFixture, FileSecretLookupRunsOffTheUiWriter) {
+    TempFile file("worker-owned read\n");
+    auto secrets = std::make_shared<FileSecretProvider>(file.path());
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    FileSpec spec;
+    spec.path = "${secret:vault/path}";
+    auto* provider = new FileProvider(
+        base_config("off-writer-file"), std::move(spec),
+        RecordBuffer::kDefaultCapacity, EvictionPolicy::DropOldest, secrets,
+        executor);
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("off-writer-file");
+    const std::thread::id writer_thread = std::this_thread::get_id();
+    manager.start("off-writer-file");
+    pump();
+
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_NE(secrets->last_resolve_thread, writer_thread);
+    EXPECT_EQ(provider->file_counters().sweeps, 1u);
+    EXPECT_EQ(provider->file_counters().records, 1u);
+}
+
+TEST_F(ProvidersFixture, FileQueueOverlapIsDepthOneAndCounted) {
+    TempFile file("queued read\n");
+    auto secrets =
+        std::make_shared<BlockingFileSecretProvider>(file.path());
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    ProviderConfig config = base_config("queued-file");
+    config.interval_ms = 10;
+    config.interval_from_start = true;
+    config.overlap = OverlapPolicy::Queue;
+    FileSpec spec;
+    spec.path = "${secret:vault/path}";
+    auto* provider = new FileProvider(
+        std::move(config), std::move(spec), RecordBuffer::kDefaultCapacity,
+        EvictionPolicy::DropOldest, secrets, executor);
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("queued-file");
+    manager.start("queued-file");
+    pump();
+    const bool entered = secrets->wait_until_entered();
+    if (!entered) {
+        secrets->release();
+    }
+    ASSERT_TRUE(entered);
+
+    advance_to(10);
+    advance_to(20);
+    EXPECT_EQ(provider->file_counters().queued, 1u);
+    EXPECT_EQ(provider->file_counters().collapsed, 1u);
+    EXPECT_EQ(provider->file_counters().active, 1u);
+
+    secrets->release();
+    ASSERT_TRUE(wait_until(
+        [&] { return provider->file_counters().sweeps >= 2; }));
+    ASSERT_EQ(got->size(), 2u);
+    EXPECT_EQ(provider->file_counters().active, 0u);
+}
+
+TEST_F(ProvidersFixture, FileKillOverlapCancelsTheSupersededRead) {
+    TempFile file("newest read wins\n");
+    auto secrets =
+        std::make_shared<BlockingFileSecretProvider>(file.path());
+    auto executor = std::make_shared<ThreadExecutor>(2, 4);
+    ProviderConfig config = base_config("killed-file");
+    config.interval_ms = 10;
+    config.interval_from_start = true;
+    config.overlap = OverlapPolicy::Kill;
+    FileSpec spec;
+    spec.path = "${secret:vault/path}";
+    auto* provider = new FileProvider(
+        std::move(config), std::move(spec), RecordBuffer::kDefaultCapacity,
+        EvictionPolicy::DropOldest, secrets, executor);
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("killed-file");
+    manager.start("killed-file");
+    pump();
+    const bool first_entered = secrets->wait_until_entered();
+    if (!first_entered) {
+        secrets->release();
+    }
+    ASSERT_TRUE(first_entered);
+
+    advance_to(10);
+    const bool second_entered = secrets->wait_until_entered(2);
+    if (!second_entered) {
+        secrets->release();
+    }
+    ASSERT_TRUE(second_entered);
+    EXPECT_EQ(provider->file_counters().killed_overlap, 1u);
+    EXPECT_EQ(provider->file_counters().active, 2u);
+
+    secrets->release();
+    ASSERT_TRUE(wait_until([&] {
+        const FileProviderCounters counters = provider->file_counters();
+        return counters.sweeps == 1 && counters.active == 0;
+    }));
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().value,
+              nlohmann::json::array({{{"line", "newest read wins"}}}));
+    EXPECT_EQ(provider->counters().polls, 2u);
+}
+
+TEST_F(ProvidersFixture, FileExecutorSaturationIsTypedAndCounted) {
+    TempFile file("not admitted\n");
+    auto executor = std::make_shared<ThreadExecutor>(1, 1);
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool occupied = false;
+    bool release = false;
+    ASSERT_TRUE(executor->try_submit([&] {
+        std::unique_lock<std::mutex> lock(mutex);
+        occupied = true;
+        cv.notify_all();
+        cv.wait(lock, [&] { return release; });
+    }));
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        const bool started = cv.wait_for(lock, 2s, [&] { return occupied; });
+        if (!started) {
+            release = true;
+            cv.notify_all();
+        }
+        ASSERT_TRUE(started);
+    }
+    const bool filled = executor->try_submit([] {});
+    if (!filled) {
+        std::lock_guard<std::mutex> lock(mutex);
+        release = true;
+        cv.notify_all();
+    }
+    ASSERT_TRUE(filled);
+
+    FileSpec spec;
+    spec.path = file.path();
+    auto* provider = new FileProvider(
+        base_config("saturated-file"), std::move(spec),
+        RecordBuffer::kDefaultCapacity, EvictionPolicy::DropOldest, nullptr,
+        executor);
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("saturated-file");
+    manager.start("saturated-file");
+    pump();
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        release = true;
+        cv.notify_all();
+    }
+
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_EQ(got->front().quality, SampleQuality::Error);
+    EXPECT_NE(got->front().metadata.at("error").get<std::string>().find(
+                  "queue full"),
+              std::string::npos);
+    EXPECT_EQ(provider->file_counters().executor_rejected, 1u);
 }
 
 TEST_F(ProvidersFixture, FileSecretFailureNeverTouchesTheFilesystem) {
@@ -240,6 +464,7 @@ TEST_F(ProvidersFixture, FileSecretFailureNeverTouchesTheFilesystem) {
     auto* got = watch("missing-file-secret");
     manager.start("missing-file-secret");
     pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
     ASSERT_EQ(got->size(), 1u);
     EXPECT_EQ(got->front().metadata.at("secret_error"),
               "provider-unavailable");
@@ -284,6 +509,7 @@ TEST_F(ProvidersFixture, FileReadSizeBoundIsATruncationError) {
     auto* got = watch("big");
     manager.start("big");
     pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
     ASSERT_EQ(got->size(), 1u);
     EXPECT_EQ(got->at(0).quality, SampleQuality::Error);
     EXPECT_TRUE(got->at(0).metadata.at("truncated").get<bool>());
@@ -309,6 +535,9 @@ TEST_F(ProvidersFixture, FileReadSelfHealsWhenTheFileAppears) {
     auto* got = watch("drop");
     manager.start("drop");
     pump();
+    ASSERT_TRUE(wait_until([&] {
+        return manager.lookup("drop")->state() == ProviderState::FAILED;
+    }));
     ASSERT_EQ(manager.lookup("drop")->state(), ProviderState::FAILED);
 
     { // the drop folder delivers late
@@ -316,6 +545,9 @@ TEST_F(ProvidersFixture, FileReadSelfHealsWhenTheFileAppears) {
         out << "arrived";
     }
     advance_to(5000); // probe at retry.cap
+    ASSERT_TRUE(wait_until([&] {
+        return manager.lookup("drop")->state() == ProviderState::READY;
+    }));
     EXPECT_EQ(manager.lookup("drop")->state(), ProviderState::READY);
     ASSERT_EQ(got->size(), 2u); // the error sample + the recovery sample
     EXPECT_EQ(got->at(1).value,
@@ -330,12 +562,16 @@ TEST_F(ProvidersFixture, FileTailAppendsAndDetectsRotation) {
     config.interval_ms = 500;
     manager.add(std::make_unique<FileProvider>(std::move(config), file.path(),
                                                FileProvider::Mode::Tail));
+    auto* provider =
+        dynamic_cast<FileProvider*>(manager.lookup("tail"));
+    ASSERT_NE(provider, nullptr);
     auto* got = watch("tail");
     manager.start("tail");
     pump();
     EXPECT_TRUE(got->empty());
 
     advance_to(500); // first sweep picks up the initial content
+    ASSERT_TRUE(wait_until([&] { return got->size() == 1; }));
     ASSERT_EQ(got->size(), 1u);
     EXPECT_EQ(got->at(0).value,
               nlohmann::json::array({{{"line", "a"}}}));
@@ -343,16 +579,20 @@ TEST_F(ProvidersFixture, FileTailAppendsAndDetectsRotation) {
 
     file.append("b\n");
     advance_to(1000);
+    ASSERT_TRUE(wait_until([&] { return got->size() == 2; }));
     ASSERT_EQ(got->size(), 2u);
     EXPECT_EQ(got->at(1).value,
               nlohmann::json::array({{{"line", "b"}}}));
     EXPECT_EQ(got->at(1).metadata.at("offset_before"), 2);
 
     advance_to(1500); // quiet sweep: no new bytes, no envelope
+    ASSERT_TRUE(wait_until(
+        [&] { return provider->file_counters().sweeps >= 3; }));
     EXPECT_EQ(got->size(), 2u);
 
     file.write("x\n"); // truncate/replace: size shrink → rotation
     advance_to(2000);
+    ASSERT_TRUE(wait_until([&] { return got->size() == 3; }));
     ASSERT_EQ(got->size(), 3u);
     EXPECT_EQ(got->at(2).value,
               nlohmann::json::array({{{"line", "x"}}}));
@@ -373,6 +613,7 @@ TEST_F(ProvidersFixture, FileReadSanitizesAndParsesDeclaredJsonl) {
     auto* got = watch("parsed-file");
     manager.start("parsed-file");
     pump();
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
 
     ASSERT_EQ(got->size(), 1u);
     EXPECT_EQ(got->front().value,

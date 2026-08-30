@@ -358,6 +358,7 @@ class Provider {
         return has_context_ ? &ctx_ : nullptr;
     }
     std::int64_t now_ms() const;
+    void note_poll_started() { ++counters_.polls; }
     // Scheduler access for subclasses (e.g. the timer provider's ticks);
     // timers registered here are the provider's to cancel in on_stop().
     Scheduler& scheduler() { return *ctx_.scheduler; }

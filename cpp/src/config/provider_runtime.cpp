@@ -197,7 +197,7 @@ std::set<std::string> type_members(std::string_view type) {
     }
     if (type == "file") {
         return {"buffer", "encoding", "errors", "max_bytes", "mode",
-                "parser", "path"};
+                "max_parallel", "parser", "path"};
     }
     if (type == "command" || type == "command-stream") {
         std::set<std::string> members = {
@@ -284,7 +284,7 @@ std::unique_ptr<data::Provider> construct_provider(
     // contract; core's closed field adapter applies only to core types.
     if (registration.origin != "core" && registration.factory) {
         return registry.create(type, std::move(config), declaration,
-                               {services.secrets});
+                               {services.secrets, services.file_executor});
     }
     reject_unconsumed(declaration, type, id, object_path);
     if (type == "callable") {
@@ -363,7 +363,7 @@ std::unique_ptr<data::Provider> construct_provider(
             services.secrets);
     }
     return registry.create(type, std::move(config), declaration,
-                           {services.secrets});
+                           {services.secrets, services.file_executor});
 }
 
 } // namespace

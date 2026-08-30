@@ -9951,3 +9951,37 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: move the C++ file acquisition/sanitization work onto a bounded
   executor and add overlap/executor-saturation accounting to match Python's
   writer-safe realization.
+
+### M5b-25 — bounded off-writer native file acquisition (COMPLETE AVUI-RUN-040 / AVUI-DAT-010/019 HARDENING)
+
+- C++ file-provider acquisition is no longer executed by the runtime writer.
+  Path-secret resolution, filesystem metadata/read calls, UTF-8 decoding,
+  sanitization, parsing, and tail-buffer mutation run on a bounded
+  `ThreadExecutor`; immutable results return through lane 2 for provider FSM,
+  envelope, retry, and subscriber handling.
+- `RuntimeProviderServices` and `ProviderFactoryServices` now accept an
+  injectable file executor. Declarative file construction consumes the shared
+  schema's `max_parallel` field, validates its positive 32-bit bound, and
+  passes the executor through the registry instead of silently selecting an
+  unrelated runtime resource.
+- Read providers implement scheduler-consistent manual refresh and all bounded
+  overlap policies. Queue depth is one with collapse counting, parallel runs
+  require the declared cap, superseded kill runs receive cooperative private
+  cancellation, and ordered tails reject parallel overlap. Stop invalidates
+  the acquisition generation and discards late completions without mutating
+  provider state.
+- `FileProviderCounters` exposes sweeps, bytes, records, batches, rotations,
+  truncation, skip/queue/collapse/kill decisions, executor rejection, lane
+  rejection, and active-run count. Bounded executor saturation becomes a typed
+  provider failure and follows ordinary retry/probe scheduling.
+- Tail acquisition is serialized around its ordered cursor/parser state, and
+  the public buffer accessor now returns a locked snapshot so diagnostics do
+  not race the worker-owned live buffer.
+- Native tests use bounded real-time waits around worker completion and prove
+  off-writer secret resolution, queue depth/collapse, cooperative kill,
+  executor saturation, retry/probe recovery, parsed read/tail output, rotation,
+  buffer bounds, and declarative executor/max-parallel wiring. The focused 15
+  native file/runtime tests, the full **1283/1283 CTest** gate, the mirrored 32
+  Python file/provider tests, and a warning-clean native rebuild are green.
+  Diff checks are clean. No CI or workflow file was touched.
+- Next: commit this slice, then continue the product-local provider audit.

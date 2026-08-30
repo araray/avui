@@ -13,8 +13,10 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -24,6 +26,7 @@
 #include <avui/data/parsers.hpp>
 #include <avui/data/provider.hpp>
 #include <avui/events/channels.hpp>
+#include <avui/runtime/executor.hpp>
 #include <avui/secrets/provider.hpp>
 
 namespace avui::data {
@@ -89,6 +92,27 @@ struct FileSpec {
     ParserSpec parser;
     std::string encoding = "utf-8";
     std::string errors = "replace";
+    std::optional<std::uint32_t> max_parallel;
+};
+
+struct FileAcquisition;
+
+struct FileProviderCounters {
+    std::uint64_t sweeps = 0;
+    std::uint64_t bytes_read = 0;
+    std::uint64_t records = 0;
+    std::uint64_t batches = 0;
+    std::uint64_t rotations = 0;
+    std::uint64_t truncated_sweeps = 0;
+    std::uint64_t skipped = 0;
+    std::uint64_t queued = 0;
+    std::uint64_t collapsed = 0;
+    std::uint64_t killed_overlap = 0;
+    std::uint64_t executor_rejected = 0;
+    std::uint64_t queue_rejected = 0;
+    std::uint32_t active = 0;
+
+    nlohmann::json to_json() const;
 };
 
 class FileProvider final : public Provider {
@@ -99,7 +123,8 @@ class FileProvider final : public Provider {
         ProviderConfig config, FileSpec spec,
         std::size_t buffer_capacity = RecordBuffer::kDefaultCapacity,
         EvictionPolicy eviction = EvictionPolicy::DropOldest,
-        std::shared_ptr<secrets::SecretProvider> secrets = nullptr);
+        std::shared_ptr<secrets::SecretProvider> secrets = nullptr,
+        std::shared_ptr<ThreadExecutor> executor = nullptr);
 
     // Read mode: pull; interval optional (absent = one-shot read).
     // Tail mode: push; interval_ms is the mtime/size poll period.
@@ -112,33 +137,45 @@ class FileProvider final : public Provider {
     const FileSpec& file_spec() const { return spec_; }
     const std::string& path() const { return spec_.path; }
     Mode file_mode() const { return spec_.mode; }
-    const RecordBuffer& buffer() const { return buffer_; }
+    // Thread-safe snapshot; file workers own the live tail buffer.
+    RecordBuffer buffer() const;
+    FileProviderCounters file_counters() const;
 
     PollResult poll() override; // read mode (and the tail sweep)
+    bool supports_manual_refresh() const override {
+        return spec_.mode == Mode::Read;
+    }
+    ProviderRefreshResult request_refresh() override;
 
   protected:
     void on_start() override;
     void on_stop() override;
     // Tail mode registers its own sweep timer (Table 7.7 push mode).
-    bool self_scheduled() const override { return spec_.mode == Mode::Tail; }
+    bool self_scheduled() const override { return true; }
 
   private:
-    void reset_tail_parser();
+    struct RunState {
+        std::shared_ptr<std::atomic<bool>> cancel;
+    };
+
+    ProviderRefreshResult run_due();
+    bool start_run();
+    void on_run_complete(std::uint64_t run_id, PollResult result);
+    void schedule_after_run(bool ok);
+    void arm_periodic_from_start();
+    void reset_acquisition();
 
     FileSpec spec_;
     std::shared_ptr<secrets::SecretProvider> secrets_;
-    RecordBuffer buffer_;
-    std::uint64_t tail_offset_ = 0;
-    std::uint64_t tail_device_ = 0;
-    std::uint64_t tail_inode_ = 0;
-    bool tail_identity_known_ = false;
-    Scheduler::TimerId tail_timer_ = 0;
-    std::unique_ptr<RecordParser> tail_parser_;
-    std::string tail_decode_pending_;
-    std::string tail_decoded_pending_;
-    std::uint64_t tail_counted_malformed_ = 0;
-    std::uint64_t tail_counted_skipped_ = 0;
-    std::uint64_t tail_counted_short_rows_ = 0;
+    std::size_t buffer_capacity_;
+    EvictionPolicy eviction_;
+    std::shared_ptr<FileAcquisition> acquisition_;
+    std::shared_ptr<ThreadExecutor> executor_;
+    FileProviderCounters file_counters_;
+    std::shared_ptr<std::atomic<std::uint64_t>> queue_rejected_;
+    std::map<std::uint64_t, RunState> runs_;
+    std::uint64_t next_run_id_ = 1;
+    bool queued_run_ = false;
 };
 
 // --- test (Table 7.7: the conformance instrument, AVUI-DAT-011) ---

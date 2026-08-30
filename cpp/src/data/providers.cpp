@@ -3,10 +3,12 @@
 // and queue path (AVUI-DAT-011).
 #include <avui/data/providers.hpp>
 
+#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <sys/stat.h>
 #include <utility>
 
@@ -29,6 +31,16 @@ Redactor operation_redactor(
     RedactionPolicy policy;
     policy.secret_values = resolved_values;
     return Redactor(std::move(policy));
+}
+
+std::shared_ptr<ThreadExecutor> default_file_executor() {
+    static std::weak_ptr<ThreadExecutor> weak;
+    std::shared_ptr<ThreadExecutor> shared = weak.lock();
+    if (!shared) {
+        shared = std::make_shared<ThreadExecutor>();
+        weak = shared;
+    }
+    return shared;
 }
 
 FileSpec legacy_file_spec(std::string path, FileMode mode,
@@ -110,6 +122,58 @@ retain_tail_records(RecordBuffer& buffer,
 
 } // namespace
 
+struct FileAcquisition {
+    FileAcquisition(FileSpec spec, std::size_t capacity,
+                    EvictionPolicy eviction,
+                    std::shared_ptr<secrets::SecretProvider> secrets)
+        : spec_(std::move(spec)), secrets_(std::move(secrets)),
+          buffer_(capacity, eviction) {
+        if (spec_.mode == FileMode::Tail) {
+            reset_tail_parser();
+        }
+    }
+
+    void reset_tail_parser();
+    PollResult poll(const std::atomic<bool>* run_cancel = nullptr);
+
+    bool is_cancelled(const std::atomic<bool>* run_cancel) const {
+        return cancelled.load() ||
+               (run_cancel != nullptr && run_cancel->load());
+    }
+
+    FileSpec spec_;
+    std::shared_ptr<secrets::SecretProvider> secrets_;
+    RecordBuffer buffer_;
+    std::uint64_t tail_offset_ = 0;
+    std::uint64_t tail_device_ = 0;
+    std::uint64_t tail_inode_ = 0;
+    bool tail_identity_known_ = false;
+    std::unique_ptr<RecordParser> tail_parser_;
+    std::string tail_decode_pending_;
+    std::string tail_decoded_pending_;
+    std::uint64_t tail_counted_malformed_ = 0;
+    std::uint64_t tail_counted_skipped_ = 0;
+    std::uint64_t tail_counted_short_rows_ = 0;
+    std::atomic<bool> cancelled{false};
+    mutable std::mutex tail_mutex_;
+};
+
+nlohmann::json FileProviderCounters::to_json() const {
+    return {{"sweeps", sweeps},
+            {"bytes_read", bytes_read},
+            {"records", records},
+            {"batches", batches},
+            {"rotations", rotations},
+            {"truncated_sweeps", truncated_sweeps},
+            {"skipped", skipped},
+            {"queued", queued},
+            {"collapsed", collapsed},
+            {"killed_overlap", killed_overlap},
+            {"executor_rejected", executor_rejected},
+            {"queue_rejected", queue_rejected},
+            {"active", active}};
+}
+
 // --- static ---
 
 StaticProvider::StaticProvider(ProviderConfig config, nlohmann::json value)
@@ -181,11 +245,18 @@ void TimerProvider::on_stop() {
 FileProvider::FileProvider(
     ProviderConfig config, FileSpec spec, std::size_t buffer_capacity,
     EvictionPolicy eviction,
-    std::shared_ptr<secrets::SecretProvider> secrets)
+    std::shared_ptr<secrets::SecretProvider> secrets,
+    std::shared_ptr<ThreadExecutor> executor)
     : Provider(std::move(config)), spec_(std::move(spec)),
-      secrets_(std::move(secrets)), buffer_(buffer_capacity, eviction) {
+      secrets_(std::move(secrets)), buffer_capacity_(buffer_capacity),
+      eviction_(eviction), executor_(std::move(executor)),
+      queue_rejected_(std::make_shared<std::atomic<std::uint64_t>>(0)) {
     if (spec_.path.empty() || spec_.path.find('\0') != std::string::npos) {
         throw ProviderError("CREATED", "configure (empty file path)",
+                            mutable_config().id);
+    }
+    if (spec_.max_bytes == 0) {
+        throw ProviderError("CREATED", "configure (max_bytes must be positive)",
                             mutable_config().id);
     }
     if (spec_.max_bytes == 0 || spec_.max_bytes > 0x7FFF'FFFFu) {
@@ -204,7 +275,25 @@ FileProvider::FileProvider(
             mutable_config().id);
     }
     (void)RecordParser::create(spec_.parser);
-    if (spec_.mode == Mode::Read) {
+    if (spec_.max_parallel.has_value() && *spec_.max_parallel == 0) {
+        throw ProviderError(
+            "CREATED", "configure (max_parallel must be positive)",
+            mutable_config().id);
+    }
+    if (spec_.mode == Mode::Tail &&
+        mutable_config().overlap == OverlapPolicy::Parallel) {
+        throw ProviderError(
+            "CREATED",
+            "configure (parallel overlap is not valid for ordered file tails)",
+            mutable_config().id);
+    }
+    if (mutable_config().overlap == OverlapPolicy::Parallel &&
+        !spec_.max_parallel.has_value()) {
+        throw ProviderError(
+            "CREATED", "configure (parallel overlap requires max_parallel)",
+            mutable_config().id);
+    }
+    if (spec_.mode == FileMode::Read) {
         mutable_config().mode = ProviderMode::Pull;   // Table 7.7
         mutable_config().default_merge = "replace";
     } else {
@@ -217,8 +306,11 @@ FileProvider::FileProvider(
             // The tail sweep polls mtime/size (bounded, scheduler-driven).
             mutable_config().interval_ms = 1000;
         }
-        reset_tail_parser();
     }
+    if (!executor_) {
+        executor_ = default_file_executor();
+    }
+    reset_acquisition();
 }
 
 FileProvider::FileProvider(
@@ -230,7 +322,7 @@ FileProvider::FileProvider(
                    RecordBuffer::kDefaultCapacity,
                    EvictionPolicy::DropOldest, std::move(secrets)) {}
 
-void FileProvider::reset_tail_parser() {
+void FileAcquisition::reset_tail_parser() {
     tail_parser_ = RecordParser::create(spec_.parser);
     tail_decode_pending_.clear();
     tail_decoded_pending_.clear();
@@ -239,42 +331,299 @@ void FileProvider::reset_tail_parser() {
     tail_counted_short_rows_ = 0;
 }
 
+void FileProvider::reset_acquisition() {
+    acquisition_ = std::make_shared<FileAcquisition>(
+        spec_, buffer_capacity_, eviction_, secrets_);
+}
+
+RecordBuffer FileProvider::buffer() const {
+    std::lock_guard<std::mutex> lock(acquisition_->tail_mutex_);
+    return acquisition_->buffer_;
+}
+
 void FileProvider::on_start() {
-    if (spec_.mode == Mode::Tail) {
-        // Tail mode's periodic sweep IS its subscription and its
-        // self-healing probe: it keeps polling mtime/size through DEGRADED
-        // and FAILED, so a recreated file recovers without a restart
-        // (AVUI-DAT-008 analogue for push providers).
-        mark_ready();
-        const std::int64_t period = *mutable_config().interval_ms;
-        std::weak_ptr<bool> alive = alive_token();
-        tail_timer_ = scheduler().call_every(period, [this, alive] {
-            auto keep = alive.lock();
-            if (!keep || !*keep || state() == ProviderState::STOPPING ||
-                state() == ProviderState::STOPPED) {
-                return;
-            }
-            deliver(poll());
-        });
+    if (acquisition_->cancelled.load()) {
+        reset_acquisition();
     }
+    queued_run_ = false;
+    const std::int64_t delay =
+        spec_.mode == Mode::Tail
+            ? *config().interval_ms
+            : (config().run_on_start ? 0 : config().initial_delay_ms);
+    std::weak_ptr<bool> alive = alive_token();
+    poll_timer_slot() = scheduler().call_later(
+        delay, [this, alive = std::move(alive)] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                (void)run_due();
+            }
+        });
 }
 
 void FileProvider::on_stop() {
-    if (spec_.mode == Mode::Tail && tail_timer_ != 0) {
-        scheduler().cancel(tail_timer_);
-        tail_timer_ = 0;
+    acquisition_->cancelled = true;
+    for (auto& [run_id, run] : runs_) {
+        (void)run_id;
+        run.cancel->store(true);
     }
-    if (spec_.mode == Mode::Tail) {
-        tail_offset_ = 0;
-        tail_device_ = 0;
-        tail_inode_ = 0;
-        tail_identity_known_ = false;
-        buffer_.clear();
-        reset_tail_parser();
+    runs_.clear();
+    queued_run_ = false;
+    file_counters_.active = 0;
+}
+
+FileProviderCounters FileProvider::file_counters() const {
+    FileProviderCounters counters = file_counters_;
+    counters.queue_rejected = queue_rejected_->load();
+    return counters;
+}
+
+ProviderRefreshResult FileProvider::request_refresh() {
+    if (!supports_manual_refresh()) {
+        return ProviderRefreshResult::failed(
+            "provider '" + id() + "' is not manually refreshable");
     }
+    if (state() != ProviderState::READY && state() != ProviderState::STALE &&
+        state() != ProviderState::DEGRADED &&
+        state() != ProviderState::FAILED) {
+        return ProviderRefreshResult::failed(
+            "provider '" + id() + "' cannot refresh from state " +
+            to_string(state()));
+    }
+    Scheduler::TimerId& slot = poll_timer_slot();
+    if (slot != 0) {
+        scheduler().cancel(slot);
+        slot = 0;
+    }
+    return run_due();
+}
+
+ProviderRefreshResult FileProvider::run_due() {
+    poll_timer_slot() = 0;
+    if (state() == ProviderState::FAILED) {
+        note_probe_entered();
+    }
+    if (state() != ProviderState::READY && state() != ProviderState::STALE &&
+        state() != ProviderState::DEGRADED) {
+        return ProviderRefreshResult::failed(
+            "provider '" + id() + "' is not in a refreshable state");
+    }
+    arm_periodic_from_start();
+    if (!runs_.empty()) {
+        switch (config().overlap) {
+        case OverlapPolicy::Skip:
+            ++file_counters_.skipped;
+            return ProviderRefreshResult::skipped(
+                "provider '" + id() +
+                "' refresh skipped by overlap policy");
+        case OverlapPolicy::Queue:
+            if (queued_run_) {
+                ++file_counters_.collapsed;
+            } else {
+                queued_run_ = true;
+                ++file_counters_.queued;
+            }
+            return ProviderRefreshResult::accepted(
+                "provider '" + id() +
+                "' refresh queued by overlap policy");
+        case OverlapPolicy::Parallel:
+            if (runs_.size() >= *spec_.max_parallel) {
+                ++file_counters_.skipped;
+                return ProviderRefreshResult::skipped(
+                    "provider '" + id() +
+                    "' refresh skipped at parallel overlap cap");
+            }
+            break;
+        case OverlapPolicy::Kill:
+            for (auto& [run_id, run] : runs_) {
+                (void)run_id;
+                if (!run.cancel->exchange(true)) {
+                    ++file_counters_.killed_overlap;
+                }
+            }
+            if (spec_.mode == Mode::Tail) {
+                queued_run_ = true;
+                return ProviderRefreshResult::accepted(
+                    "provider '" + id() +
+                    "' refresh queued after cancelling the active tail sweep");
+            }
+            break;
+        }
+    }
+    return start_run()
+               ? ProviderRefreshResult::accepted("provider '" + id() +
+                                                 "' refresh accepted")
+               : ProviderRefreshResult::failed(
+                     "provider '" + id() +
+                     "' refresh rejected by the bounded executor");
+}
+
+bool FileProvider::start_run() {
+    const std::uint64_t run_id = next_run_id_++;
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    runs_.emplace(run_id, RunState{cancel});
+    file_counters_.active = static_cast<std::uint32_t>(runs_.size());
+    note_poll_started();
+
+    const std::int64_t started_ms = now_ms();
+    const std::shared_ptr<FileAcquisition> acquisition = acquisition_;
+    const std::shared_ptr<std::atomic<std::uint64_t>> queue_rejected =
+        queue_rejected_;
+    Queue* queue = ctx()->queue;
+    std::weak_ptr<bool> alive = alive_token();
+    const bool submitted = executor_->try_submit(
+        [acquisition, cancel, queue_rejected, queue,
+         alive = std::move(alive), this, run_id, started_ms]() mutable {
+            PollResult result;
+            try {
+                result = acquisition->poll(cancel.get());
+            } catch (const std::exception& error) {
+                result = PollResult::failure(error.what());
+            } catch (...) {
+                result = PollResult::failure("file worker failed: internal");
+            }
+            const PostResult posted = queue->post(Message{
+                [alive, this, run_id, started_ms,
+                 result = std::move(result)]() mutable {
+                    auto keep = alive.lock();
+                    if (!keep || !*keep) {
+                        return;
+                    }
+                    result.duration_ms = now_ms() - started_ms;
+                    on_run_complete(run_id, std::move(result));
+                },
+                Lane::Provider, "", false, 0});
+            if (posted == PostResult::Rejected) {
+                ++*queue_rejected;
+            }
+        });
+    if (!submitted) {
+        ++file_counters_.executor_rejected;
+        runs_.erase(run_id);
+        file_counters_.active = static_cast<std::uint32_t>(runs_.size());
+        PollResult failure = PollResult::failure(
+            "executor submission queue full (AVUI-RUN-040 bounded skip)");
+        deliver(std::move(failure));
+        schedule_after_run(false);
+        return false;
+    }
+    return true;
+}
+
+void FileProvider::on_run_complete(std::uint64_t run_id, PollResult result) {
+    const auto found = runs_.find(run_id);
+    if (found == runs_.end()) {
+        return;
+    }
+    const bool cancelled = found->second.cancel->load();
+    runs_.erase(found);
+    file_counters_.active = static_cast<std::uint32_t>(runs_.size());
+    if (state() == ProviderState::STOPPING ||
+        state() == ProviderState::STOPPED) {
+        return;
+    }
+    if (cancelled) {
+        if (queued_run_ && runs_.empty()) {
+            queued_run_ = false;
+            (void)start_run();
+        }
+        return;
+    }
+
+    ++file_counters_.sweeps;
+    file_counters_.bytes_read +=
+        result.metadata.value("bytes", std::uint64_t{0});
+    file_counters_.records +=
+        result.metadata.value("records", std::uint64_t{0});
+    if (result.metadata.value("rotated", false)) {
+        ++file_counters_.rotations;
+    }
+    if (result.metadata.value("truncated", false)) {
+        ++file_counters_.truncated_sweeps;
+    }
+    if (!result.no_sample && result.value.is_array()) {
+        ++file_counters_.batches;
+    }
+    const bool ok = result.ok;
+    deliver(std::move(result));
+    schedule_after_run(ok);
+}
+
+void FileProvider::arm_periodic_from_start() {
+    if (!config().interval_from_start || !config().interval_ms.has_value()) {
+        return;
+    }
+    Scheduler::TimerId& slot = poll_timer_slot();
+    if (slot != 0) {
+        scheduler().cancel(slot);
+    }
+    std::weak_ptr<bool> alive = alive_token();
+    slot = scheduler().call_later(
+        jittered_interval_ms(), [this, alive = std::move(alive)] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                (void)run_due();
+            }
+        });
+}
+
+void FileProvider::schedule_after_run(bool ok) {
+    const auto cancel_armed = [this] {
+        Scheduler::TimerId& slot = poll_timer_slot();
+        if (slot != 0) {
+            scheduler().cancel(slot);
+            slot = 0;
+        }
+    };
+    if (queued_run_) {
+        queued_run_ = false;
+        cancel_armed();
+        std::weak_ptr<bool> alive = alive_token();
+        poll_timer_slot() = scheduler().call_later(
+            0, [this, alive = std::move(alive)] {
+                if (auto keep = alive.lock(); keep && *keep) {
+                    (void)run_due();
+                }
+            });
+        return;
+    }
+    if (!config().interval_ms.has_value() && state() != ProviderState::FAILED &&
+        state() != ProviderState::DEGRADED) {
+        return;
+    }
+    std::int64_t delay;
+    if (state() == ProviderState::FAILED) {
+        delay = config().retry.cap_ms;
+        cancel_armed();
+    } else if (!ok) {
+        delay = backoff_delay_ms();
+        cancel_armed();
+    } else {
+        if (config().interval_from_start) {
+            return;
+        }
+        delay = jittered_interval_ms();
+    }
+    std::weak_ptr<bool> alive = alive_token();
+    poll_timer_slot() = scheduler().call_later(
+        delay, [this, alive = std::move(alive)] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                (void)run_due();
+            }
+        });
 }
 
 PollResult FileProvider::poll() {
+    return acquisition_->poll();
+}
+
+PollResult FileAcquisition::poll(const std::atomic<bool>* run_cancel) {
+    std::unique_lock<std::mutex> tail_lock(tail_mutex_, std::defer_lock);
+    if (spec_.mode == FileMode::Tail) {
+        tail_lock.lock();
+    }
+    if (is_cancelled(run_cancel)) {
+        PollResult cancelled_result;
+        cancelled_result.no_sample = true;
+        return cancelled_result;
+    }
     secrets::SecretResolver resolver(secrets_);
     secrets::SecretResolutionError resolution_error;
     std::string resolved_path;
@@ -286,6 +635,11 @@ PollResult FileProvider::poll() {
         result.metadata["path"] = spec_.path;
         return result;
     }
+    if (is_cancelled(run_cancel)) {
+        PollResult cancelled_result;
+        cancelled_result.no_sample = true;
+        return cancelled_result;
+    }
     const Redactor redactor = operation_redactor(resolver.resolved_values());
     struct stat st {};
     if (::stat(resolved_path.c_str(), &st) != 0) {
@@ -296,7 +650,7 @@ PollResult FileProvider::poll() {
     }
     const auto size = static_cast<std::uint64_t>(st.st_size);
 
-    if (spec_.mode == Mode::Read) {
+    if (spec_.mode == FileMode::Read) {
         // Whole-file read with a size bound (Table 7.7); exceeding the
         // bound is a truncation error, not unbounded memory (DS:DATA-011).
         if (size > spec_.max_bytes) {
@@ -318,6 +672,11 @@ PollResult FileProvider::poll() {
         content.reserve(static_cast<std::size_t>(size));
         char chunk[64 * 1024];
         while (in.good()) {
+            if (is_cancelled(run_cancel)) {
+                PollResult cancelled_result;
+                cancelled_result.no_sample = true;
+                return cancelled_result;
+            }
             const std::uint64_t room = spec_.max_bytes - content.size();
             const std::size_t request = static_cast<std::size_t>(
                 std::min<std::uint64_t>(sizeof(chunk), room + 1));
@@ -332,6 +691,11 @@ PollResult FileProvider::poll() {
                 r.metadata["path"] = spec_.path;
                 return r;
             }
+        }
+        if (is_cancelled(run_cancel)) {
+            PollResult cancelled_result;
+            cancelled_result.no_sample = true;
+            return cancelled_result;
         }
         std::string decoded;
         std::string decode_pending;
@@ -367,7 +731,14 @@ PollResult FileProvider::poll() {
         return r;
     }
 
-    // Tail sweep: read appended bytes from the remembered offset.
+    // Tail sweep: read appended bytes from the remembered offset. A killed
+    // run checks its private token before mutating the shared ordered cursor,
+    // so its queued successor resumes from the last committed offset.
+    if (is_cancelled(run_cancel)) {
+        PollResult cancelled_result;
+        cancelled_result.no_sample = true;
+        return cancelled_result;
+    }
     bool rotated = false;
     const std::uint64_t device = static_cast<std::uint64_t>(st.st_dev);
     const std::uint64_t inode = static_cast<std::uint64_t>(st.st_ino);
@@ -477,6 +848,11 @@ PollResult FileProvider::poll() {
     std::string content(static_cast<std::size_t>(grant), '\0');
     in.read(content.data(), static_cast<std::streamsize>(grant));
     content.resize(static_cast<std::size_t>(in.gcount()));
+    if (is_cancelled(run_cancel)) {
+        PollResult cancelled_result;
+        cancelled_result.no_sample = true;
+        return cancelled_result;
+    }
     const std::uint64_t offset_before = tail_offset_;
     tail_offset_ += content.size();
     const std::size_t read_bytes = content.size();

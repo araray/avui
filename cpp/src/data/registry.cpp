@@ -1,6 +1,7 @@
 // Provider type registry implementation — Table 7.7 (AVUI-DAT-010).
 #include <avui/data/registry.hpp>
 
+#include <limits>
 #include <utility>
 
 #include <avui/data/command.hpp>
@@ -337,6 +338,25 @@ ProviderRegistry make_core_provider_registry() {
             if (const auto it = tc.find("errors"); it != tc.end()) {
                 spec.errors = require_config_string(tc, "errors", "file");
             }
+            if (const auto it = tc.find("max_parallel"); it != tc.end()) {
+                std::uint64_t bound = 0;
+                if (it->is_number_unsigned()) {
+                    bound = it->get<std::uint64_t>();
+                } else if (it->is_number_integer()) {
+                    const std::int64_t signed_bound = it->get<std::int64_t>();
+                    if (signed_bound > 0) {
+                        bound = static_cast<std::uint64_t>(signed_bound);
+                    }
+                }
+                if (bound == 0 ||
+                    bound > std::numeric_limits<std::uint32_t>::max()) {
+                    throw ProviderError(
+                        "-", "configure (max_parallel must be a positive "
+                             "32-bit integer)",
+                        "file");
+                }
+                spec.max_parallel = static_cast<std::uint32_t>(bound);
+            }
             std::size_t capacity = RecordBuffer::kDefaultCapacity;
             EvictionPolicy eviction = EvictionPolicy::DropOldest;
             if (const auto buffer = tc.find("buffer"); buffer != tc.end()) {
@@ -359,7 +379,8 @@ ProviderRegistry make_core_provider_registry() {
             }
             return std::make_unique<FileProvider>(
                 std::move(config), std::move(spec), capacity, eviction,
-                std::move(services.secrets));
+                std::move(services.secrets),
+                std::move(services.file_executor));
         }});
 
     add(ProviderRegistration{

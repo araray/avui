@@ -39,6 +39,10 @@ struct ProviderFactoryServices {
     // Plugins receive the opaque declarative references unchanged and this
     // injected service so they can resolve only at their own point of use.
     std::shared_ptr<secrets::SecretProvider> secrets;
+    // File acquisition is blocking work and must use a bounded executor.
+    // Embeddings can inject one for ownership, tuning, and deterministic
+    // saturation tests; null selects the shared default.
+    std::shared_ptr<ThreadExecutor> file_executor;
 };
 
 // Registration metadata (Table 7.7 columns).

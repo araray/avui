@@ -230,6 +230,44 @@ views: {}
     EXPECT_EQ(file->config().coalesce, data::CoalesceMode::AppendConcat);
 }
 
+TEST(ConfigProviderRuntime,
+     FileRuntimeConsumesParallelBoundAndInjectedExecutor) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  snapshot:
+    type: file
+    path: /tmp/avui-file-executor-injection.log
+    mode: read
+    overlap: parallel
+    max_parallel: 2
+    jitter: 0
+views: {}
+)");
+    auto executor = std::make_shared<ThreadExecutor>(1, 1);
+    executor->shutdown();
+    RuntimeProviderServices services;
+    services.file_executor = executor;
+    VirtualClock clock;
+    Application application("file-executor-config", clock);
+    auto graph = instantiate_provider_graph(plan, application, services);
+    auto* file = dynamic_cast<data::FileProvider*>(graph->find("snapshot"));
+    ASSERT_NE(file, nullptr);
+    ASSERT_TRUE(file->file_spec().max_parallel.has_value());
+    EXPECT_EQ(*file->file_spec().max_parallel, 2u);
+
+    std::vector<data::Sample> samples;
+    graph->manager().subscribe(
+        "snapshot",
+        [&](const data::Sample& sample) { samples.push_back(sample); });
+    graph->start();
+    application.drain(4096);
+    ASSERT_EQ(samples.size(), 1u);
+    EXPECT_EQ(samples.front().quality, data::SampleQuality::Error);
+    EXPECT_EQ(file->file_counters().executor_rejected, 1u);
+}
+
 TEST(ConfigProviderRuntime, ResolvesTrustedCallableByDeclarationId) {
     const ConstructionPlan plan = plan_from(R"(
 schema: avui.app/v1
