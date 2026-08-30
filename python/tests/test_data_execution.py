@@ -336,6 +336,30 @@ def test_sandbox_hook_registry_is_closed_and_contains_hook_faults() -> None:
     with pytest.raises(SandboxHookError, match="internal"):
         registry.apply("throws", wrapped)
 
+    with pytest.raises(ValueError, match="stable lowercase"):
+        registry.register("Not-Stable", lambda spec: spec)
+    with pytest.raises(TypeError, match="callable"):
+        registry.register("empty", cast(SandboxHook, None))
+
+    deliveries: list[str] = []
+
+    def original(spec: ExecSpec) -> ExecSpec:
+        deliveries.append("original")
+        registry.register(
+            "replace-me",
+            lambda current: (
+                deliveries.append("replacement") or current
+            ),
+            replace=True,
+        )
+        return spec
+
+    registry.register("replace-me", original)
+    assert registry.apply("replace-me", wrapped) is wrapped
+    assert deliveries == ["original"]
+    assert registry.apply("replace-me", wrapped) is wrapped
+    assert deliveries == ["original", "replacement"]
+
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process-tree contract")
 def test_process_executor_is_bounded_off_caller_and_shutdown_cancels() -> None:

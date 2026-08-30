@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstring>
 #include <limits>
+#include <stdexcept>
 #include <utility>
 
 #ifndef _WIN32
@@ -221,8 +222,49 @@ std::string shlex_quote(std::string_view value) {
 
 // --- sandbox hooks (§7.3.6, AVUI-DAT-020) ---
 
-void SandboxHookRegistry::register_hook(std::string name, WrapFn fn) {
-    hooks_[std::move(name)] = std::move(fn);
+namespace {
+
+bool valid_sandbox_hook_registry_name(std::string_view name) noexcept {
+    if (name.empty() || name.front() < 'a' || name.front() > 'z' ||
+        name.back() == '-') {
+        return false;
+    }
+    bool previous_hyphen = false;
+    for (const char character : name) {
+        const bool lower = character >= 'a' && character <= 'z';
+        const bool digit = character >= '0' && character <= '9';
+        if (!lower && !digit && character != '-') {
+            return false;
+        }
+        if (character == '-' && previous_hyphen) {
+            return false;
+        }
+        previous_hyphen = character == '-';
+    }
+    return true;
+}
+
+} // namespace
+
+void SandboxHookRegistry::register_hook(std::string name, WrapFn fn,
+                                        bool replace) {
+    if (!valid_sandbox_hook_registry_name(name)) {
+        throw std::invalid_argument(
+            "sandbox hook name must be a stable lowercase name");
+    }
+    if (!fn) {
+        throw std::invalid_argument("sandbox hook must be callable");
+    }
+    const auto existing = hooks_.find(name);
+    if (existing != hooks_.end()) {
+        if (!replace) {
+            throw std::invalid_argument("sandbox hook '" + name +
+                                        "' is already registered");
+        }
+        existing->second = std::move(fn);
+        return;
+    }
+    hooks_.emplace(std::move(name), std::move(fn));
 }
 
 bool SandboxHookRegistry::has(std::string_view name) const {
@@ -237,14 +279,17 @@ SandboxHookRegistry::lookup(std::string_view name) const {
 
 bool SandboxHookRegistry::apply(std::string_view name, ExecSpec& spec,
                                 std::string& error) const {
-    const auto it = hooks_.find(std::string(name));
-    if (it == hooks_.end()) {
+    const WrapFn hook = lookup(name);
+    if (!hook) {
         // Declaration validation failure (AVUI-DAT-020): the hook must be
         // registered; an unknown hook is a spawn failure at run time.
         error = "sandbox hook '" + std::string(name) + "' is not registered";
         return false;
     }
-    return it->second(spec, error);
+    // Own the selected wrapper through delivery. A hook may explicitly
+    // replace its registration; that replacement becomes visible only to the
+    // next lookup and cannot destroy the currently executing std::function.
+    return hook(spec, error);
 }
 
 std::vector<std::string> SandboxHookRegistry::names() const {

@@ -278,5 +278,44 @@ TEST(Exec, SandboxHookWrapsTheResolvedCommandLine) {
     EXPECT_FALSE(hooks.apply("broken", spec, error));
 }
 
+TEST(Exec, SandboxHookRegistrationIsClosedAndReplacementIsDeliverySafe) {
+    SandboxHookRegistry hooks;
+    EXPECT_THROW(hooks.register_hook("", [](ExecSpec&, std::string&) {
+                     return true;
+                 }),
+                 std::invalid_argument);
+    EXPECT_THROW(hooks.register_hook("Not-Stable", [](ExecSpec&, std::string&) {
+                     return true;
+                 }),
+                 std::invalid_argument);
+    EXPECT_THROW(hooks.register_hook("empty", {}), std::invalid_argument);
+
+    std::vector<std::string> deliveries;
+    hooks.register_hook("replace-me", [&](ExecSpec&, std::string&) {
+        deliveries.push_back("original");
+        hooks.register_hook(
+            "replace-me",
+            [&](ExecSpec&, std::string&) {
+                deliveries.push_back("replacement");
+                return true;
+            },
+            true);
+        return true;
+    });
+    EXPECT_THROW(hooks.register_hook("replace-me",
+                                     [](ExecSpec&, std::string&) {
+                                         return true;
+                                     }),
+                 std::invalid_argument);
+
+    ExecSpec spec = helper({"exit", "0"});
+    std::string error;
+    EXPECT_TRUE(hooks.apply("replace-me", spec, error));
+    EXPECT_EQ(deliveries, std::vector<std::string>({"original"}));
+    EXPECT_TRUE(hooks.apply("replace-me", spec, error));
+    EXPECT_EQ(deliveries,
+              std::vector<std::string>({"original", "replacement"}));
+}
+
 } // namespace
 } // namespace avui::data::test

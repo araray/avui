@@ -186,7 +186,10 @@ class SandboxHookRegistry {
     // returning false fills `error` and classifies as a spawn failure.
     using WrapFn = std::function<bool(ExecSpec& spec, std::string& error)>;
 
-    void register_hook(std::string name, WrapFn fn);
+    // Registration is closed and deterministic: names use the same stable
+    // lowercase grammar as declarative hook references, empty wrappers are
+    // rejected, and replacement must be explicit.
+    void register_hook(std::string name, WrapFn fn, bool replace = false);
     bool has(std::string_view name) const;
     // Returns an owned wrapper suitable for asynchronous execution. Empty
     // means unregistered; copying avoids retaining the registry by pointer on
