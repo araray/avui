@@ -7,6 +7,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from enum import Enum
 import json
+from threading import Lock
 from typing import Any
 import weakref
 
@@ -23,7 +24,7 @@ from avui.core import Availability, Enablement, Point, Size
 from avui.events import EventContext, EventRouter
 from avui.layout import EllipsisPlacement, LayoutContext
 from avui.render import Attr, Painter
-from avui.runtime import Event, Lane, Message, RuntimeQueue, Scheduler
+from avui.runtime import Event, Lane, Message, PostResult, RuntimeQueue, Scheduler
 from avui.style import GlyphSet
 from avui.tags import Provenance
 from avui.text import graphemes
@@ -46,6 +47,32 @@ class ButtonVariant(str, Enum):
     DEFAULT = "default"
     PRIMARY = "primary"
     DANGER = "danger"
+
+
+BUTTON_CONFIRMATION_DELIVERY_POLL_MS = 50
+
+
+class _ConfirmationMailbox:
+    def __init__(self) -> None:
+        self._resolution: tuple[bool, bool] | None = None
+        self._lock = Lock()
+
+    def publish(self, resolution: bool, valid: bool) -> bool:
+        with self._lock:
+            if self._resolution is not None:
+                return False
+            self._resolution = resolution, valid
+            return True
+
+    def ready(self) -> bool:
+        with self._lock:
+            return self._resolution is not None
+
+    def take(self) -> tuple[bool, bool] | None:
+        with self._lock:
+            resolution = self._resolution
+            self._resolution = None
+            return resolution
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +217,8 @@ class Button(Widget):
         self._requested_busy = False
         self._runtime_busy = False
         self._confirmation_pending = False
+        self._confirmation_generation = 0
+        self._confirmation_mailbox: _ConfirmationMailbox | None = None
         self._deferred_activation: _DeferredActivation | None = None
         self._active_command = ""
         self._active_correlation = ""
@@ -198,6 +227,11 @@ class Button(Widget):
         self._router: EventRouter | None = None
         self._confirmations: ModalConfirmationService | None = None
         self._runtime_queue: RuntimeQueue | None = None
+        self._runtime_scheduler: Scheduler | None = None
+        self._confirmation_watchdog = 0
+        self._confirmation_counter_lock = Lock()
+        self._confirmation_resolution_rejected = 0
+        self._confirmation_resolution_recovered = 0
         self._warning_scheduler: Scheduler | None = None
         self._warning_timer = 0
         self._command_handler = 0
@@ -413,40 +447,53 @@ class Button(Widget):
             context.trace_id,
         )
         if self.confirm:
-            if self._confirmations is None or self._runtime_queue is None:
+            if (
+                self._confirmations is None
+                or self._runtime_queue is None
+                or self._runtime_scheduler is None
+            ):
                 return CommandResult.failed(
                     f"button {self.identifier!r} requires a modal "
-                    "confirmation service"
+                    "confirmation service and scheduler"
                 )
             self._confirmation_pending = True
             self._deferred_activation = activation
             self._sync_busy_state()
+            self._confirmation_generation += 1
+            generation = self._confirmation_generation
+            mailbox = _ConfirmationMailbox()
+            self._confirmation_mailbox = mailbox
             owner = weakref.ref(self)
             owner_id = self.identifier
             queue = self._runtime_queue
 
             def resolved(confirmed: bool) -> None:
                 valid_resolution = type(confirmed) is bool
+                if not mailbox.publish(
+                    confirmed if valid_resolution else False,
+                    valid_resolution,
+                ):
+                    return
 
                 def deliver() -> None:
                     button = owner()
                     if button is not None:
-                        if not valid_resolution and button.tree is not None:
-                            button.tree.diagnose(
-                                "modal confirmation service returned a "
-                                "non-boolean resolution"
-                            )
-                        button._resolve_confirmation(
-                            confirmed if valid_resolution else False
+                        button._consume_confirmation_resolution(
+                            generation, mailbox, recovered=False
                         )
 
-                queue.post(
+                posted = queue.post(
                     Message(
                         Lane.INPUT,
                         deliver,
                         coalesce_key=f"button.confirm:{owner_id}",
                     )
                 )
+                if posted is PostResult.REJECTED:
+                    button = owner()
+                    if button is not None:
+                        with button._confirmation_counter_lock:
+                            button._confirmation_resolution_rejected += 1
 
             try:
                 accepted = self._confirmations.request(
@@ -463,18 +510,23 @@ class Button(Widget):
                         "modal confirmation request must return a boolean"
                     )
             except Exception as error:
+                self._confirmation_generation += 1
                 self._confirmation_pending = False
+                self._confirmation_mailbox = None
                 self._deferred_activation = None
                 self._sync_busy_state()
                 return CommandResult.failed(f"modal confirmation failed: {error}")
             if not accepted:
+                self._confirmation_generation += 1
                 self._confirmation_pending = False
+                self._confirmation_mailbox = None
                 self._deferred_activation = None
                 self._sync_busy_state()
                 return CommandResult.failed(
                     "modal confirmation service rejected button "
                     f"{self.identifier!r}"
                 )
+            self._arm_confirmation_watchdog(generation, mailbox)
             return CommandResult.completed({"confirmation": "pending"})
 
         result = self._dispatch_bound(activation)
@@ -527,10 +579,70 @@ class Button(Widget):
             )
         return result
 
+    def _consume_confirmation_resolution(
+        self,
+        generation: int,
+        mailbox: _ConfirmationMailbox,
+        *,
+        recovered: bool,
+    ) -> None:
+        if (
+            not self._confirmation_pending
+            or generation != self._confirmation_generation
+            or self._confirmation_mailbox is not mailbox
+        ):
+            return
+        outcome = mailbox.take()
+        if outcome is None:
+            return
+        resolution, valid = outcome
+        if not valid and self.tree is not None:
+            self.tree.diagnose(
+                "modal confirmation service returned a non-boolean resolution"
+            )
+        if recovered:
+            with self._confirmation_counter_lock:
+                self._confirmation_resolution_recovered += 1
+        self._resolve_confirmation(resolution)
+
+    def _arm_confirmation_watchdog(
+        self, generation: int, mailbox: _ConfirmationMailbox
+    ) -> None:
+        self._cancel_confirmation_watchdog()
+        scheduler = self._runtime_scheduler
+        if scheduler is None:
+            return
+        owner = weakref.ref(self)
+
+        def recover() -> None:
+            button = owner()
+            if (
+                button is not None
+                and button._confirmation_pending
+                and button._confirmation_generation == generation
+                and mailbox.ready()
+            ):
+                button._consume_confirmation_resolution(
+                    generation, mailbox, recovered=True
+                )
+
+        self._confirmation_watchdog = scheduler.call_every(
+            BUTTON_CONFIRMATION_DELIVERY_POLL_MS,
+            recover,
+            self.widget_scope,
+        )
+
+    def _cancel_confirmation_watchdog(self) -> None:
+        if self._confirmation_watchdog and self._runtime_scheduler is not None:
+            self._runtime_scheduler.cancel(self._confirmation_watchdog)
+        self._confirmation_watchdog = 0
+
     def _resolve_confirmation(self, confirmed: bool) -> None:
         if not self._confirmation_pending:
             return
+        self._cancel_confirmation_watchdog()
         self._confirmation_pending = False
+        self._confirmation_mailbox = None
         activation = self._deferred_activation
         self._deferred_activation = None
         if not confirmed or not self.mounted or activation is None:
@@ -609,6 +721,7 @@ class Button(Widget):
         self._router = owner.router
         self._confirmations = owner.confirmation_service
         self._runtime_queue = owner.queue
+        self._runtime_scheduler = owner.scheduler
 
         button = weakref.ref(self)
         if self._commands is not None:
@@ -667,9 +780,12 @@ class Button(Widget):
 
     def _detach_runtime_services(self) -> None:
         self._cancel_busy_warning()
+        self._cancel_confirmation_watchdog()
         if self._confirmation_pending and self._confirmations is not None:
             self._confirmations.cancel(self.identifier)
         self._confirmation_pending = False
+        self._confirmation_generation += 1
+        self._confirmation_mailbox = None
         self._deferred_activation = None
         if self._router is not None:
             for registration in self._router_handlers:
@@ -690,6 +806,7 @@ class Button(Widget):
         self._router = None
         self._confirmations = None
         self._runtime_queue = None
+        self._runtime_scheduler = None
 
     def on_unmount(self) -> None:
         self._detach_runtime_services()
@@ -761,6 +878,13 @@ class Button(Widget):
 
     def inspect(self) -> dict[str, Any]:
         output = super().inspect()
+        with self._confirmation_counter_lock:
+            confirmation_resolution_rejected = (
+                self._confirmation_resolution_rejected
+            )
+            confirmation_resolution_recovered = (
+                self._confirmation_resolution_recovered
+            )
         output["accessibility"] = {
             "role": "button",
             "name": self.accessible_name,
@@ -775,6 +899,8 @@ class Button(Widget):
             "disabled": self.disabled,
             "busy": self.busy,
             "confirmation_pending": self._confirmation_pending,
+            "confirmation_resolution_rejected": confirmation_resolution_rejected,
+            "confirmation_resolution_recovered": confirmation_resolution_recovered,
             "active_correlation": self._active_correlation,
         }
         return output

@@ -10287,3 +10287,22 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   handoff and the buffered Python channel-provider flush. A confirmation
   recovery must not impose a timeout on the user's decision itself. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-35 — loss-proof button confirmation handoff (COMPLETE AVUI-WID-014 HARDENING)
+
+- Button confirmation requests now require the mounted scheduler and create a
+  generation-scoped, thread-safe one-result mailbox. The service callback
+  publishes the decision before posting its ordinary input-lane handoff.
+- A single bounded 50 ms scheduler watchdog remains inert while the human is
+  deciding. Once a decision exists, it consumes the mailbox only if the normal
+  handoff was rejected or admitted and later evicted. Normal delivery,
+  cancellation, request failure, unmount, and disposal cancel the watchdog;
+  stale and duplicate resolutions cannot execute a command.
+- Inspection exposes rejected and recovered resolution counts. Mirrored
+  deterministic tests evict an accepted confirmation callback, advance the
+  virtual clock, and prove the requested command executes exactly once while
+  the button leaves busy state. Focused native/Python button suites, Ruff, and
+  strict mypy are green. No CI or workflow file was touched.
+- Next: recover admitted-then-evicted buffered channel-provider flushes and
+  align the native channel path with the bounded Python handoff. CI remains
+  explicitly out of scope at the owner's request.

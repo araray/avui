@@ -21,7 +21,17 @@ from avui.core import Enablement, Point, Rect, Size
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
 from avui.render import Attr, Canvas, Painter
-from avui.runtime import Event, EventEmitter, RuntimeQueue, Scheduler, VirtualClock
+from avui.runtime import (
+    Event,
+    EventEmitter,
+    Lane,
+    Message,
+    PostResult,
+    RuntimeQueue,
+    Scheduler,
+    VirtualClock,
+    lane_capacity,
+)
 from avui.widget import (
     ConfirmationRequest,
     PropertyError,
@@ -348,6 +358,41 @@ def test_confirmation_accept_reject_service_failure_and_unmount_cancel() -> None
     failed = no_service.button.activate()
     assert failed.status is CommandStatus.FAILED
     assert "confirmation service" in failed.error
+
+
+def test_evicted_confirmation_resolution_recovers_without_timing_out_decision() -> None:
+    confirmations = Confirmations()
+    harness = mounted_button(confirmations=confirmations)
+    calls = 0
+
+    def run(_context: CommandContext) -> CommandResult:
+        nonlocal calls
+        calls += 1
+        return CommandResult.completed()
+
+    register_save(harness, run)
+    harness.button.set_confirm("Save changes?")
+    assert harness.button.activate().status is CommandStatus.COMPLETED
+    confirmations.resolve("save", True)
+    for index in range(lane_capacity(Lane.INPUT)):
+        assert harness.queue.post(
+            Message(
+                Lane.INPUT,
+                lambda: None,
+                coalesce_key=f"evict-button-confirmation:{index}",
+            )
+        ) is not PostResult.REJECTED
+
+    harness.clock.advance_ms(50)
+    harness.scheduler.run_due()
+    harness.queue.drain()
+
+    assert calls == 1
+    assert not harness.button.busy
+    assert harness.scheduler.pending_count == 0
+    state = harness.button.inspect()["button"]
+    assert state["confirmation_resolution_rejected"] == 0
+    assert state["confirmation_resolution_recovered"] == 1
 
 
 def test_confirmation_request_defensively_copies_exact_json() -> None:

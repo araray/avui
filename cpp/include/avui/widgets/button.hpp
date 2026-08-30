@@ -8,6 +8,7 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -25,6 +26,8 @@
 #include <avui/widget/widget.hpp>
 
 namespace avui::widgets {
+
+inline constexpr std::int64_t kButtonConfirmationDeliveryPollMs = 50;
 
 enum class ButtonVariant : std::uint8_t { Default, Primary, Danger };
 
@@ -112,6 +115,14 @@ class Button final : public Widget {
         const commands::CommandContext& context);
     commands::CommandResult dispatch_bound(
         const DeferredActivation& activation);
+    void consume_confirmation_resolution(
+        std::uint64_t generation,
+        const std::shared_ptr<std::atomic<int>>& mailbox,
+        bool recovered);
+    void arm_confirmation_watchdog(
+        std::uint64_t generation,
+        const std::shared_ptr<std::atomic<int>>& mailbox);
+    void cancel_confirmation_watchdog();
     void resolve_confirmation(bool confirmed);
     void observe_command_event(const Event& event);
     void arm_busy_warning();
@@ -130,6 +141,8 @@ class Button final : public Widget {
     bool requested_busy_ = false;
     bool runtime_busy_ = false;
     bool confirmation_pending_ = false;
+    std::uint64_t confirmation_generation_ = 0;
+    std::shared_ptr<std::atomic<int>> confirmation_resolution_;
     std::optional<DeferredActivation> deferred_activation_;
     std::string active_command_;
     std::string active_correlation_;
@@ -138,6 +151,12 @@ class Button final : public Widget {
     events::Router* router_ = nullptr;
     ModalConfirmationService* confirmations_ = nullptr;
     Queue* runtime_queue_ = nullptr;
+    Scheduler* runtime_scheduler_ = nullptr;
+    Scheduler::TimerId confirmation_watchdog_ = 0;
+    std::shared_ptr<std::atomic<std::uint64_t>>
+        confirmation_resolution_rejected_ =
+            std::make_shared<std::atomic<std::uint64_t>>(0);
+    std::uint64_t confirmation_resolution_recovered_ = 0;
     Scheduler* warning_scheduler_ = nullptr;
     Scheduler::TimerId warning_timer_ = 0;
     std::uint64_t command_handler_ = 0;

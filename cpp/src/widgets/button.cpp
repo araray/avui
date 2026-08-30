@@ -257,50 +257,72 @@ commands::CommandResult Button::handle_activation(
     activation.trace_id = context.trace_id;
 
     if (!confirm_.get().empty()) {
-        if (confirmations_ == nullptr || runtime_queue_ == nullptr) {
+        if (confirmations_ == nullptr || runtime_queue_ == nullptr ||
+            runtime_scheduler_ == nullptr) {
             return commands::CommandResult::failed(
                 "button '" + std::string(id()) +
-                "' requires a modal confirmation service");
+                "' requires a modal confirmation service and scheduler");
         }
         confirmation_pending_ = true;
         deferred_activation_ = activation;
         sync_busy_state();
 
+        const std::uint64_t generation = ++confirmation_generation_;
+        auto mailbox = std::make_shared<std::atomic<int>>(-1);
+        confirmation_resolution_ = mailbox;
         std::weak_ptr<int> guard = alive_;
         Button* self = this;
         Queue* queue = runtime_queue_;
         const std::string owner_id(id());
+        const auto rejected = confirmation_resolution_rejected_;
         bool accepted = false;
         try {
             accepted = confirmations_->request(
                 ConfirmationRequest{std::string(id()), confirm_.get(),
                                     activation.command, activation.args},
-                [guard, self, queue, owner_id](bool confirmed) {
+                [guard, self, queue, owner_id, generation, mailbox,
+                 rejected](bool confirmed) {
+                    int expected = -1;
+                    if (!mailbox->compare_exchange_strong(
+                            expected, confirmed ? 1 : 0,
+                            std::memory_order_release,
+                            std::memory_order_relaxed)) {
+                        return;
+                    }
                     Message message;
                     message.lane = Lane::Input;
                     message.coalesce_key = "button.confirm:" + owner_id;
-                    message.fn = [guard, self, confirmed] {
+                    message.fn = [guard, self, generation, mailbox] {
                         if (!guard.expired()) {
-                            self->resolve_confirmation(confirmed);
+                            self->consume_confirmation_resolution(
+                                generation, mailbox, false);
                         }
                     };
-                    (void)queue->post(std::move(message));
+                    if (queue->post(std::move(message)) ==
+                        PostResult::Rejected) {
+                        rejected->fetch_add(1, std::memory_order_relaxed);
+                    }
                 });
         } catch (const std::exception& ex) {
+            ++confirmation_generation_;
             confirmation_pending_ = false;
+            confirmation_resolution_.reset();
             deferred_activation_.reset();
             sync_busy_state();
             return commands::CommandResult::failed(
                 "modal confirmation failed: " + std::string(ex.what()));
         }
         if (!accepted) {
+            ++confirmation_generation_;
             confirmation_pending_ = false;
+            confirmation_resolution_.reset();
             deferred_activation_.reset();
             sync_busy_state();
             return commands::CommandResult::failed(
                 "modal confirmation service rejected button '" +
                 std::string(id()) + "'");
         }
+        arm_confirmation_watchdog(generation, mailbox);
         return commands::CommandResult::completed(
             {{"confirmation", "pending"}});
     }
@@ -351,11 +373,53 @@ commands::CommandResult Button::dispatch_bound(
     return result;
 }
 
+void Button::consume_confirmation_resolution(
+    std::uint64_t generation,
+    const std::shared_ptr<std::atomic<int>>& mailbox, bool recovered) {
+    if (!confirmation_pending_ || generation != confirmation_generation_ ||
+        confirmation_resolution_ != mailbox) {
+        return;
+    }
+    const int resolution = mailbox->exchange(-1, std::memory_order_acq_rel);
+    if (resolution < 0) {
+        return;
+    }
+    if (recovered) {
+        ++confirmation_resolution_recovered_;
+    }
+    resolve_confirmation(resolution != 0);
+}
+
+void Button::arm_confirmation_watchdog(
+    std::uint64_t generation,
+    const std::shared_ptr<std::atomic<int>>& mailbox) {
+    cancel_confirmation_watchdog();
+    std::weak_ptr<int> guard = alive_;
+    confirmation_watchdog_ = runtime_scheduler_->call_every(
+        kButtonConfirmationDeliveryPollMs,
+        [this, guard, generation, mailbox] {
+            if (!guard.expired() && confirmation_pending_ &&
+                generation == confirmation_generation_ &&
+                mailbox->load(std::memory_order_acquire) >= 0) {
+                consume_confirmation_resolution(generation, mailbox, true);
+            }
+        });
+}
+
+void Button::cancel_confirmation_watchdog() {
+    if (confirmation_watchdog_ != 0 && runtime_scheduler_ != nullptr) {
+        runtime_scheduler_->cancel(confirmation_watchdog_);
+    }
+    confirmation_watchdog_ = 0;
+}
+
 void Button::resolve_confirmation(bool confirmed) {
     if (!confirmation_pending_) {
         return;
     }
+    cancel_confirmation_watchdog();
     confirmation_pending_ = false;
+    confirmation_resolution_.reset();
     std::optional<DeferredActivation> activation =
         std::move(deferred_activation_);
     deferred_activation_.reset();
@@ -424,6 +488,7 @@ void Button::on_mount() {
     router_ = owner->router();
     confirmations_ = owner->confirmation_service();
     runtime_queue_ = &owner->queue();
+    runtime_scheduler_ = owner->scheduler();
 
     if (commands_ != nullptr) {
         if (!commands_->is_registered("widget.activate")) {
@@ -472,10 +537,13 @@ void Button::on_unmount() { detach_runtime_services(); }
 
 void Button::detach_runtime_services() {
     cancel_busy_warning();
+    cancel_confirmation_watchdog();
     if (confirmation_pending_ && confirmations_ != nullptr) {
         confirmations_->cancel(id());
     }
     confirmation_pending_ = false;
+    ++confirmation_generation_;
+    confirmation_resolution_.reset();
     deferred_activation_.reset();
     if (router_ != nullptr) {
         for (const std::uint64_t registration : router_handlers_) {
@@ -501,6 +569,7 @@ void Button::detach_runtime_services() {
     router_ = nullptr;
     confirmations_ = nullptr;
     runtime_queue_ = nullptr;
+    runtime_scheduler_ = nullptr;
 }
 
 commands::CommandResult Button::activate(std::string trace_id) {
@@ -601,6 +670,11 @@ nlohmann::json Button::inspect() const {
                      {"disabled", disabled_.get()},
                      {"busy", busy_.get()},
                      {"confirmation_pending", confirmation_pending_},
+                     {"confirmation_resolution_rejected",
+                      confirmation_resolution_rejected_->load(
+                          std::memory_order_relaxed)},
+                     {"confirmation_resolution_recovered",
+                      confirmation_resolution_recovered_},
                      {"active_correlation", active_correlation_}};
     return out;
 }

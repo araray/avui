@@ -260,6 +260,43 @@ TEST_F(ButtonFixture, ConfirmationCancelHasNoSideEffectAndAcceptDispatches) {
     EXPECT_FALSE(mounted.busy());
 }
 
+TEST_F(ButtonFixture, EvictedConfirmationResolutionRecoversWithoutTimingOutDecision) {
+    ASSERT_TRUE(commands.register_command(
+        "app.run", "Run", {{"count", commands::ArgKind::Integer, true}}));
+    int calls = 0;
+    commands.add_handler(
+        "app.run", commands::HandlerTier::Application, "", nullptr,
+        [&](const commands::CommandContext&) {
+            ++calls;
+            return commands::CommandResult::completed();
+        });
+    Button& mounted = mount_button();
+    mounted.set_confirm("Really run?");
+
+    ASSERT_EQ(mounted.activate().status,
+              commands::CommandStatus::Completed);
+    confirmations.resolve(true);
+    for (std::size_t index = 0; index < lane_capacity(Lane::Input); ++index) {
+        Message filler;
+        filler.lane = Lane::Input;
+        filler.coalesce_key =
+            "evict-button-confirmation:" + std::to_string(index);
+        filler.fn = [] {};
+        EXPECT_NE(queue.post(std::move(filler)), PostResult::Rejected);
+    }
+
+    clock.advance_ms(kButtonConfirmationDeliveryPollMs);
+    scheduler.run_due();
+    queue.drain();
+
+    EXPECT_EQ(calls, 1);
+    EXPECT_FALSE(mounted.busy());
+    EXPECT_EQ(scheduler.pending_count(), 0u);
+    const nlohmann::json state = mounted.inspect().at("button");
+    EXPECT_EQ(state.at("confirmation_resolution_rejected"), 0);
+    EXPECT_EQ(state.at("confirmation_resolution_recovered"), 1);
+}
+
 TEST_F(ButtonFixture, UnmountDetachesHandlersAndCancelsConfirmation) {
     ASSERT_TRUE(commands.register_command(
         "app.run", "Run", {{"count", commands::ArgKind::Integer, true}}));
