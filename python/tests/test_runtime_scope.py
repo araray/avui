@@ -80,3 +80,21 @@ def test_new_child_after_cancellation_is_cancelled_and_torn_down_is_closed() -> 
         scope.create_child(ScopeKind.WIDGET, "too-late")
     with pytest.raises(RuntimeError):
         scope.on_cleanup(lambda: None)
+
+
+def test_cleanup_cannot_create_or_remove_owned_artifacts_during_teardown() -> None:
+    scope = Scope(ScopeKind.APPLICATION, "app")
+    earlier = scope.on_cleanup(lambda: None)
+
+    def closing_cleanup() -> None:
+        with pytest.raises(RuntimeError, match="closing scope"):
+            scope.create_child(ScopeKind.COMMAND, "too-late")
+        with pytest.raises(RuntimeError, match="closing scope"):
+            scope.on_cleanup(lambda: None)
+        with pytest.raises(RuntimeError, match="closing scope"):
+            scope.remove_cleanup(earlier)
+        scope.teardown()
+
+    scope.on_cleanup(closing_cleanup)
+    scope.teardown()
+    assert scope.torn_down

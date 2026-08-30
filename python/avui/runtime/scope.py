@@ -45,6 +45,7 @@ class Scope:
         self._cleanups: list[tuple[int, Callable[[], None]]] = []
         self._next_cleanup_id = 0
         self._cancel_requested = False
+        self._tearing_down = False
         self._torn_down = False
 
     @property
@@ -64,8 +65,8 @@ class Scope:
         return len(self._children)
 
     def create_child(self, kind: ScopeKind, name: str) -> Scope:
-        if self._torn_down:
-            raise RuntimeError("cannot create a child under a torn-down scope")
+        if self._tearing_down or self._torn_down:
+            raise RuntimeError("cannot create a child under a closing scope")
         child = Scope(kind, name, self)
         self._children.append(child)
         if self._cancel_requested:
@@ -84,13 +85,15 @@ class Scope:
     def on_cleanup(self, callback: Callable[[], None]) -> int:
         if not callable(callback):
             raise TypeError("scope cleanup must be callable")
-        if self._torn_down:
-            raise RuntimeError("cannot register cleanup on a torn-down scope")
+        if self._tearing_down or self._torn_down:
+            raise RuntimeError("cannot register cleanup on a closing scope")
         self._next_cleanup_id += 1
         self._cleanups.append((self._next_cleanup_id, callback))
         return self._next_cleanup_id
 
     def remove_cleanup(self, cleanup_id: int) -> bool:
+        if self._tearing_down:
+            raise RuntimeError("cannot remove cleanup from a closing scope")
         for index, (candidate, _callback) in enumerate(self._cleanups):
             if candidate == cleanup_id:
                 del self._cleanups[index]
@@ -100,8 +103,9 @@ class Scope:
     def teardown(self, grace_deadline_ms: int = NO_DEADLINE) -> None:
         if type(grace_deadline_ms) is not int or grace_deadline_ms < self.NO_DEADLINE:
             raise ValueError("scope grace deadline must be -1 or non-negative")
-        if self._torn_down:
+        if self._tearing_down or self._torn_down:
             return
+        self._tearing_down = True
         self.cancel()
         errors: list[BaseException] = []
         for child in self._children:
@@ -119,6 +123,7 @@ class Scope:
                 errors.append(error)
         self._cleanups.clear()
         self._torn_down = True
+        self._tearing_down = False
         if errors:
             raise ScopeCleanupError(tuple(errors))
 

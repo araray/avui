@@ -7,9 +7,12 @@
 #pragma once
 
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace avui {
@@ -23,8 +26,20 @@ enum class ScopeKind : std::uint8_t {
     Binding, // M3d: per-binding scopes (file 06 §7.6.2 teardown)
 };
 
+class ScopeCleanupError : public std::runtime_error {
+  public:
+    explicit ScopeCleanupError(std::vector<std::exception_ptr> errors);
+
+    const std::vector<std::exception_ptr>& errors() const { return errors_; }
+
+  private:
+    std::vector<std::exception_ptr> errors_;
+};
+
 class Scope {
 public:
+    using CleanupId = std::uint64_t;
+
     Scope(ScopeKind kind, std::string name, Scope* parent = nullptr);
 
     Scope(const Scope&) = delete;
@@ -45,7 +60,8 @@ public:
     bool cancel_requested() const { return cancel_requested_; }
 
     // Cleanup callbacks run during teardown, in reverse registration order.
-    void on_cleanup(std::function<void()> fn);
+    CleanupId on_cleanup(std::function<void()> fn);
+    bool remove_cleanup(CleanupId id);
 
     // Deterministic child-first teardown (§4.4.2): cancel and tear down all
     // child scopes, then run this scope's cleanup callbacks. Idempotent.
@@ -72,8 +88,10 @@ private:
     std::string name_;
     Scope* parent_; // non-owning; the parent owns this scope
     std::vector<std::unique_ptr<Scope>> children_;
-    std::vector<std::function<void()>> cleanups_;
+    std::vector<std::pair<CleanupId, std::function<void()>>> cleanups_;
+    CleanupId next_cleanup_id_ = 1;
     bool cancel_requested_ = false;
+    bool tearing_down_ = false;
     bool torn_down_ = false;
     std::shared_ptr<const void> lifetime_ = std::make_shared<const int>(0);
 };

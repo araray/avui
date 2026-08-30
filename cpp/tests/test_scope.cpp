@@ -58,6 +58,70 @@ TEST(Scope, TeardownIsIdempotent) {
     EXPECT_EQ(runs, 1);
 }
 
+TEST(Scope, CleanupCanBeRemovedBeforeTeardown) {
+    avui::Scope command(avui::ScopeKind::Command, "command");
+    int runs = 0;
+    const auto removed = command.on_cleanup([&] { ++runs; });
+    EXPECT_TRUE(command.remove_cleanup(removed));
+    EXPECT_FALSE(command.remove_cleanup(removed));
+    command.on_cleanup([&] { ++runs; });
+    command.teardown();
+    EXPECT_EQ(runs, 1);
+}
+
+TEST(Scope, CleanupErrorsAggregateAfterEveryArtifactUnwinds) {
+    avui::Scope app(avui::ScopeKind::Application, "app");
+    auto& child = app.create_child(avui::ScopeKind::Provider, "provider");
+    std::vector<std::string> ran;
+    child.on_cleanup([&] {
+        ran.push_back("child");
+        throw std::invalid_argument("child failed");
+    });
+    app.on_cleanup([&] {
+        ran.push_back("parent");
+        throw std::runtime_error("parent failed");
+    });
+
+    try {
+        app.teardown();
+        FAIL() << "expected aggregate cleanup failure";
+    } catch (const avui::ScopeCleanupError& error) {
+        EXPECT_EQ(error.errors().size(), 2u);
+    }
+    EXPECT_EQ(ran, (std::vector<std::string>{"child", "parent"}));
+    EXPECT_TRUE(app.torn_down());
+    app.teardown();
+}
+
+TEST(Scope, LateChildrenInheritCancellationAndTeardownClosesOwnership) {
+    avui::Scope view(avui::ScopeKind::View, "view");
+    view.cancel();
+    auto& child = view.create_child(avui::ScopeKind::Widget, "late");
+    EXPECT_TRUE(child.cancel_requested());
+    view.teardown();
+
+    EXPECT_THROW(view.create_child(avui::ScopeKind::Widget, "too-late"),
+                 std::logic_error);
+    EXPECT_THROW(view.on_cleanup([] {}), std::logic_error);
+    EXPECT_THROW(view.on_cleanup({}), std::invalid_argument);
+}
+
+TEST(Scope, TeardownCallbacksCannotCreateOrRemoveOwnedArtifacts) {
+    avui::Scope scope(avui::ScopeKind::Application, "app");
+    const auto earlier = scope.on_cleanup([] {});
+    scope.on_cleanup([&] {
+        EXPECT_THROW(
+            scope.create_child(avui::ScopeKind::Command, "too-late"),
+            std::logic_error);
+        EXPECT_THROW(scope.on_cleanup([] {}), std::logic_error);
+        EXPECT_THROW(scope.remove_cleanup(earlier), std::logic_error);
+        EXPECT_NO_THROW(scope.teardown());
+    });
+
+    EXPECT_NO_THROW(scope.teardown());
+    EXPECT_TRUE(scope.torn_down());
+}
+
 TEST(Scope, GraceDeadlineIsAccepted) {
     // The bounded-cancel-grace deadline is validated and forwarded through
     // the child-first teardown (AVUI-RUN-036).
