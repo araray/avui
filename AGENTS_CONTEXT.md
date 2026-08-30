@@ -75,16 +75,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `d62589b` (`fix(runtime): snapshot mutable
-  callbacks during delivery`). Provider state observers, View full-damage
-  sinks, managed-suspension hooks, CommandPalette model refresh, and Table
-  binding-filter observers now retain the selected callable through the
-  current delivery in C++.
-- A callback may remove or replace its own slot without destroying its active
-  `std::function`; the mutation affects the next applicable delivery. Python
-  now snapshots the same slots explicitly so both runtimes document and test
-  identical reentrant timing.
-- Current full gates: warning-clean build; **1398/1398 CTest**; **1423 Python
+- Latest implementation commit: `f49ddc8` (`fix(widgets): retain active
+  extension callbacks`). Native Canvas measure/paint and AgentComposer
+  submission delivery now copy the selected extension callable before
+  invoking user code, so in-code callbacks may clear or replace themselves
+  without invalidating their active storage.
+- The preceding `d62589b` slice applies the same per-delivery ownership rule to
+  provider state observers, View full-damage sinks, managed-suspension hooks,
+  CommandPalette model refresh, and Table binding-filter observers. Python
+  explicitly snapshots every corresponding replaceable slot.
+- Current full gates: warning-clean build; **1400/1400 CTest**; **1425 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
 - CI/workflow changes remain explicitly out of scope. Next: continue only with
@@ -11039,3 +11039,29 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: continue only with concrete, reproducible, non-spec-gated product
   defects. Any new replaceable callback slot must retain a per-delivery
   snapshot by construction.
+
+### M5b-63 — Canvas and composer extensions retain active callbacks (COMPLETE AVUI-WID-026/032/034, AVUI-AGT-006 HARDENING)
+
+- Native CanvasWidget selected its in-code measure and paint callbacks by
+  pointer into the widget's mutable callback storage. Either callback could
+  call `clear_paint_callback()` or install another renderer and invalidate the
+  pointer while it was executing. The Python realization already retained the
+  evaluated callable through normal reference semantics.
+- Native measure and paint now copy the active registered or in-code callback
+  before invocation. A self-clearing measure still returns its selected size;
+  a self-clearing paint still completes its bounded local draw and dropped-
+  write accounting. Later layout/paint uses the replacement state.
+- AgentComposer's replaceable submission handler had the same native
+  self-destruction hazard. Both runtimes now snapshot the handler before
+  setting pending state and invoking it; replacement affects the next
+  submission while the current request keeps its ordinary completion,
+  cancellation, deadline, and draft-retention semantics.
+- Mirrored regressions exercise self-clearing Canvas measure/paint and a
+  self-replacing async submission handler. Native lifetime sentinels prove the
+  active callable survives exactly through return.
+- Verification is green: warning-clean full native build; full **1400/1400
+  CTest**; full **1425 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with concrete, reproducible, non-spec-gated product
+  defects; new extension callback seams must own their active delivery.
