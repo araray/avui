@@ -357,6 +357,66 @@ TEST_F(LifecycleFixture, WidgetScopeCancelledOnUnmount) {
 }
 
 TEST_F(LifecycleFixture,
+       OwnerUnmountRetainsDependentOverlayThroughQueuedCleanup) {
+    class HostileOverlay final : public RecordingWidget {
+      public:
+        HostileOverlay(std::string id, std::vector<std::string>& log)
+            : RecordingWidget(std::move(id), log, "Dialog") {}
+
+        void on_unmount() override {
+            RecordingWidget::on_unmount();
+            throw std::runtime_error("overlay unmount failed");
+        }
+        void on_dispose() override {
+            RecordingWidget::on_dispose();
+            throw std::runtime_error("overlay dispose failed");
+        }
+    };
+
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    Widget& owner = tree.mount_root(
+        std::make_unique<RecordingWidget>("owner", log, "View"));
+    auto overlay = std::make_unique<HostileOverlay>("overlay", log);
+    overlay->add_child(
+        std::make_unique<RecordingWidget>("overlay-child", log));
+    Widget& mounted_overlay =
+        tree.mount_owned_overlay_root(owner, std::move(overlay));
+    Widget* overlay_child = tree.find("overlay-child");
+    ASSERT_NE(overlay_child, nullptr);
+    Scope* overlay_scope = mounted_overlay.widget_scope();
+    Scope* child_scope = overlay_child->widget_scope();
+    ASSERT_NE(overlay_scope, nullptr);
+    ASSERT_NE(child_scope, nullptr);
+    queue.drain();
+    log.clear();
+
+    auto owned = tree.unmount("owner");
+    ASSERT_NE(owned, nullptr);
+    EXPECT_EQ(tree.mounted_count(), 0u);
+    EXPECT_FALSE(overlay_scope->cancel_requested());
+
+    try {
+        queue.drain();
+        FAIL() << "dependent overlay cleanup failures must be aggregated";
+    } catch (const ScopeCleanupError& error) {
+        EXPECT_EQ(error.errors().size(), 2u);
+    }
+    EXPECT_EQ(log, (std::vector<std::string>{
+                       "unmount:overlay", "unmount:overlay-child",
+                       "dispose:overlay-child", "dispose:overlay"}));
+    EXPECT_TRUE(overlay_scope->cancel_requested());
+    EXPECT_TRUE(overlay_scope->torn_down());
+    EXPECT_TRUE(child_scope->cancel_requested());
+    EXPECT_TRUE(child_scope->torn_down());
+
+    queue.drain();
+    EXPECT_EQ(log.back(), "unmount:owner");
+    tree.dispose(*owned);
+    EXPECT_EQ(log.back(), "dispose:owner");
+}
+
+TEST_F(LifecycleFixture,
        ShutdownUnmountsAndDisposesEveryWidgetBeforeScopeTeardown) {
     class HostileCleanup final : public RecordingWidget {
       public:

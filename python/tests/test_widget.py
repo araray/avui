@@ -440,6 +440,51 @@ def test_throwing_unmount_hook_still_cancels_widget_scope() -> None:
     assert scope.torn_down
 
 
+def test_owner_unmount_retains_dependent_overlay_through_queued_cleanup() -> None:
+    class HostileOverlay(RecordingWidget):
+        def on_unmount(self) -> None:
+            super().on_unmount()
+            raise RuntimeError("overlay unmount failed")
+
+        def on_dispose(self) -> None:
+            super().on_dispose()
+            raise RuntimeError("overlay dispose failed")
+
+    queue = RuntimeQueue()
+    log: list[str] = []
+    tree_owner = tree(queue)
+    owner = tree_owner.mount_root(RecordingWidget("owner", log, "View"))
+    overlay = HostileOverlay("overlay", log, "Dialog")
+    overlay_child = overlay.add_child(RecordingWidget("overlay-child", log))
+    tree_owner.mount_owned_overlay_root(owner, overlay)
+    overlay_scope = overlay.widget_scope
+    child_scope = overlay_child.widget_scope
+    assert overlay_scope is not None and child_scope is not None
+    queue.drain()
+    log.clear()
+
+    assert tree_owner.unmount("owner") is owner
+    assert tree_owner.mounted_count == 0
+    assert not overlay_scope.cancel_requested
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        queue.drain()
+    assert len(caught.value.exceptions) == 2
+    assert log == [
+        "unmount:overlay",
+        "unmount:overlay-child",
+        "dispose:overlay-child",
+        "dispose:overlay",
+    ]
+    assert overlay_scope.cancel_requested and overlay_scope.torn_down
+    assert child_scope.cancel_requested and child_scope.torn_down
+
+    queue.drain()
+    assert log[-1] == "unmount:owner"
+    tree_owner.dispose(owner)
+    assert log[-1] == "dispose:owner"
+
+
 def test_shutdown_unmounts_and_disposes_every_widget_before_scope_teardown() -> None:
     class HostileCleanup(RecordingWidget):
         def on_unmount(self) -> None:
@@ -785,6 +830,24 @@ def test_tree_focus_and_router_service_seams_track_state_and_overlay_order() -> 
     assert owner.unmount("child") is child
     assert owner.find(overlay.identifier) is None
     assert focus_reasons[-1] == "widget-unmounted"
+
+
+def test_close_returns_live_owned_overlays_with_their_owner() -> None:
+    queue = RuntimeQueue()
+    log: list[str] = []
+    owner = tree(queue)
+    base = owner.mount_root(RecordingWidget("base", log, "View"))
+    overlay = owner.mount_owned_overlay_root(
+        base, RecordingWidget("overlay", log, "Dialog")
+    )
+    queue.drain()
+
+    assert owner.close() == (base, overlay)
+    assert base.lifecycle is Lifecycle.DISPOSING
+    assert overlay.lifecycle is Lifecycle.DISPOSING
+    owner.dispose(overlay)
+    owner.dispose(base)
+    queue.drain()
 
 
 def test_tree_drives_real_pipeline_layout_mount_damage_and_unmount() -> None:

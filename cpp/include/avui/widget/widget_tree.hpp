@@ -255,8 +255,11 @@ class WidgetTree {
     // Posts on_unmount (which cancels the widget scope), removes the widget
     // from the ID index, tag index, and pipeline, invalidates the style
     // tree, and relocates focus when the removed subtree held it
-    // (AVUI-FOC-004). Ownership returns to the caller; queued hooks are
-    // token-guarded so destroying the widget before the drain is safe.
+    // (AVUI-FOC-004). Ownership of the requested widget returns to the
+    // caller. Framework-owned dependent overlays remain owned by their
+    // unmount batch until queued unmount and child-first disposal complete;
+    // other queued hooks are token-guarded, so early caller destruction is
+    // safe.
     std::unique_ptr<Widget> unmount(std::string_view id);
 
     // Writer-side shutdown path. Once ordinary queue admission is closed,
@@ -325,22 +328,6 @@ class WidgetTree {
         Widget* widget;
         tags::Provenance provenance; // of the ID assignment (AVUI-TAG-002)
     };
-
-    Widget& mount_at(Widget* parent, std::unique_ptr<Widget> widget,
-                     std::optional<render::OverlayOptions> overlay);
-    void attach_recursive(Widget& widget, Widget* parent);
-    void detach_recursive(Widget& widget);
-    static void collect_subtree(Widget& root, std::vector<Widget*>& out);
-    void register_subtree(Widget& root);
-    void unregister_subtree(Widget& root, bool hooks_now = false,
-                            std::vector<std::exception_ptr>* errors = nullptr);
-    std::unique_ptr<Widget>
-    unmount_impl(std::string_view id, bool hooks_now,
-                 std::vector<std::exception_ptr>* errors);
-    static void dispose_subtree(
-        Widget& root, std::vector<std::exception_ptr>& errors);
-    void sync_router_roots();
-    void apply_reduced_motion(bool on);
     struct HookDelivery {
         Widget* widget = nullptr;
         std::weak_ptr<Widget::AliveToken> alive;
@@ -348,8 +335,31 @@ class WidgetTree {
     };
     struct HookBatch {
         std::vector<HookDelivery> deliveries;
+        std::vector<std::unique_ptr<Widget>> retired_roots;
         std::size_t next = 0;
+        bool delivering = false;
+        bool finalized = false;
     };
+
+    Widget& mount_at(Widget* parent, std::unique_ptr<Widget> widget,
+                     std::optional<render::OverlayOptions> overlay);
+    void attach_recursive(Widget& widget, Widget* parent);
+    void detach_recursive(Widget& widget);
+    static void collect_subtree(Widget& root, std::vector<Widget*>& out);
+    void register_subtree(Widget& root);
+    std::shared_ptr<HookBatch>
+    unregister_subtree(Widget& root, bool hooks_now = false,
+                       std::vector<std::exception_ptr>* errors = nullptr);
+    std::unique_ptr<Widget>
+    unmount_impl(std::string_view id, bool hooks_now,
+                 std::vector<std::exception_ptr>* errors,
+                 bool dispose_owned = false);
+    static void dispose_subtree(
+        Widget& root, std::vector<std::exception_ptr>& errors);
+    void sync_router_roots();
+    void apply_reduced_motion(bool on);
+    std::shared_ptr<HookBatch> prepare_hook_batch(
+        const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks);
     void post_hooks(
         const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks);
     void post_hook_batch(const std::shared_ptr<HookBatch>& batch);
@@ -357,7 +367,10 @@ class WidgetTree {
     void queue_hook_batch_recovery(const std::shared_ptr<HookBatch>& batch);
     void arm_hook_recovery();
     void recover_hook_batch();
-    static void drop_hook_batch(const std::shared_ptr<HookBatch>& batch);
+    void finalize_hook_batch(const std::shared_ptr<HookBatch>& batch,
+                             std::vector<std::exception_ptr>& errors);
+    void drop_hook_batch(const std::shared_ptr<HookBatch>& batch,
+                         bool finalize_retired = true);
     void run_hooks_now(Widget::HookKind kind);
     void post_visibility_edges(
         Widget& subtree_root,

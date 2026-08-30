@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 import weakref
 
@@ -62,7 +62,15 @@ DiagnosticSink = Callable[[str], None]
 WIDGET_HOOK_RECOVERY_MS = 50
 _WIDGET_HOOK_RECOVERY_BACKLOG = 512
 HookDelivery = tuple[weakref.ReferenceType[Widget], str]
-HookBatch = tuple[list[HookDelivery], int]
+
+
+@dataclass(slots=True)
+class HookBatch:
+    deliveries: list[HookDelivery]
+    retired_roots: list[Widget] = field(default_factory=list)
+    next: int = 0
+    delivering: bool = False
+    finalized: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -551,10 +559,11 @@ class WidgetTree:
         *,
         hooks_now: bool = False,
         errors: list[BaseException] | None = None,
-    ) -> None:
+    ) -> HookBatch | None:
         subtree = self._collect_subtree(root)
         for widget in subtree:
             widget._lifecycle = Lifecycle.DISPOSING
+        batch: HookBatch | None = None
         if hooks_now:
             for widget in subtree:
                 try:
@@ -563,13 +572,16 @@ class WidgetTree:
                     if errors is not None:
                         errors.append(error)
         else:
-            self._post_hooks([(widget, "unmount") for widget in subtree])
+            batch = self._prepare_hook_batch(
+                [(widget, "unmount") for widget in subtree]
+            )
         for widget in subtree:
             self._id_index.pop(widget.identifier, None)
         if self.tag_index is not None:
             self.tag_index.notify_unmounted(root)
         if self.style_engine is not None:
             self.style_engine.invalidate_tree()
+        return batch
 
     def mount_root(self, widget: Widget) -> Widget:
         return self._mount_at(None, widget, None)
@@ -715,7 +727,12 @@ class WidgetTree:
         return widget
 
     def unmount(self, identifier: str) -> Widget | None:
-        return self._unmount(identifier, hooks_now=False, errors=None)
+        return self._unmount(
+            identifier,
+            hooks_now=False,
+            errors=None,
+            dispose_owned=False,
+        )
 
     def _unmount(
         self,
@@ -723,6 +740,7 @@ class WidgetTree:
         *,
         hooks_now: bool,
         errors: list[BaseException] | None,
+        dispose_owned: bool,
     ) -> Widget | None:
         if not isinstance(identifier, str):
             raise TypeError("widget tree unmount identifier must be a string")
@@ -737,16 +755,12 @@ class WidgetTree:
             if owner_id == identifier
         ]
         for overlay_id in dependents:
-            dependent = self._unmount(
-                overlay_id, hooks_now=hooks_now, errors=errors
+            self._unmount(
+                overlay_id,
+                hooks_now=hooks_now,
+                errors=errors,
+                dispose_owned=True,
             )
-            if hooks_now and dependent is not None and errors is not None:
-                try:
-                    self.dispose(dependent)
-                except BaseExceptionGroup as group:
-                    errors.extend(group.exceptions)
-                except BaseException as error:
-                    errors.append(error)
 
         focused = self.focused_widget
         held_focus = focused is not None and focused._within_subtree(widget)
@@ -754,7 +768,7 @@ class WidgetTree:
             self._config.router.notify_unmounted(widget)
         if self.focus_manager is not None:
             self.focus_manager.notify_unmounted(widget)
-        self._unregister_subtree(
+        hook_batch = self._unregister_subtree(
             widget, hooks_now=hooks_now, errors=errors
         )
 
@@ -776,7 +790,46 @@ class WidgetTree:
         self._sync_layout_root()
         if held_focus:
             self.reevaluate_focus("widget-unmounted")
-        return widget
+        owned: Widget | None = widget
+        if dispose_owned:
+            if hooks_now:
+                local_errors: list[BaseException] = []
+                disposal_errors = errors if errors is not None else local_errors
+                try:
+                    self.dispose(widget)
+                except BaseExceptionGroup as group:
+                    disposal_errors.extend(group.exceptions)
+                except BaseException as error:
+                    disposal_errors.append(error)
+                if local_errors:
+                    try:
+                        self.diagnose(
+                            "widget.tree: "
+                            f"{len(local_errors)} dependent-overlay cleanup "
+                            "callback(s) failed"
+                        )
+                    except BaseException:
+                        pass
+                owned = None
+            elif hook_batch is not None:
+                hook_batch.retired_roots.append(widget)
+                owned = None
+        if hook_batch is not None:
+            if hook_batch.deliveries:
+                self._post_hook_batch(hook_batch)
+            else:
+                batch_cleanup_errors: list[BaseException] = []
+                self._finalize_hook_batch(hook_batch, batch_cleanup_errors)
+                if batch_cleanup_errors:
+                    try:
+                        self.diagnose(
+                            "widget.tree: "
+                            f"{len(batch_cleanup_errors)} dependent-overlay cleanup "
+                            "callback(s) failed"
+                        )
+                    except BaseException:
+                        pass
+        return owned
 
     def shutdown_unmount_all(self) -> None:
         """Synchronously close every mounted lifecycle before scope teardown."""
@@ -787,6 +840,7 @@ class WidgetTree:
                 self._roots[-1].identifier,
                 hooks_now=True,
                 errors=errors,
+                dispose_owned=False,
             )
             if owned is None:
                 continue
@@ -948,7 +1002,9 @@ class WidgetTree:
     def resume_all_now(self) -> None:
         self._run_hooks_now("resume")
 
-    def _post_hooks(self, hooks: Sequence[tuple[Widget, str]]) -> None:
+    def _prepare_hook_batch(
+        self, hooks: Sequence[tuple[Widget, str]]
+    ) -> HookBatch:
         deliveries: list[tuple[weakref.ReferenceType[Widget], str]] = []
         for widget, kind in hooks:
             disposing = widget.lifecycle in {Lifecycle.DISPOSING, Lifecycle.DISPOSED}
@@ -956,40 +1012,54 @@ class WidgetTree:
                 widget._dropped_hooks += 1
                 continue
             deliveries.append((weakref.ref(widget), kind))
-        if deliveries:
-            self._post_hook_batch(deliveries, 0)
+        return HookBatch(deliveries)
 
-    def _post_hook_batch(
-        self, deliveries: list[HookDelivery], start: int
-    ) -> None:
-        if self._try_post_hook_batch(deliveries, start):
+    def _post_hooks(self, hooks: Sequence[tuple[Widget, str]]) -> None:
+        batch = self._prepare_hook_batch(hooks)
+        if batch.deliveries:
+            self._post_hook_batch(batch)
+
+    def _post_hook_batch(self, batch: HookBatch) -> None:
+        if self._try_post_hook_batch(batch):
             return
         self._hook_queue_rejected += 1
         if self._config.scheduler is not None:
             if len(self._pending_hook_batches) >= _WIDGET_HOOK_RECOVERY_BACKLOG:
-                self._drop_hook_batch(deliveries, start)
+                self._drop_hook_batch(batch)
                 return
-            self._pending_hook_batches.append((deliveries, start))
+            self._pending_hook_batches.append(batch)
             self._arm_hook_recovery()
             return
-        self._drop_hook_batch(deliveries, start)
+        self._drop_hook_batch(batch)
 
-    def _try_post_hook_batch(
-        self, deliveries: list[HookDelivery], start: int
-    ) -> bool:
+    def _try_post_hook_batch(self, batch: HookBatch) -> bool:
         tree = weakref.ref(self)
 
         def deliver() -> None:
             owner = tree()
             if owner is None or owner._closed:
                 return
-            end = min(start + owner._HOOK_BATCH_SIZE, len(deliveries))
-            if end < len(deliveries):
-                owner._post_hook_batch(deliveries, end)
-            for reference, kind in deliveries[start:end]:
+            start = batch.next
+            end = min(start + owner._HOOK_BATCH_SIZE, len(batch.deliveries))
+            batch.next = end
+            batch.delivering = True
+            if end < len(batch.deliveries):
+                owner._post_hook_batch(batch)
+            errors: list[BaseException] = []
+            for reference, kind in batch.deliveries[start:end]:
                 widget = reference()
                 if widget is not None:
-                    widget._run_hook(kind)
+                    try:
+                        widget._run_hook(kind)
+                    except BaseException as error:
+                        errors.append(error)
+            batch.delivering = False
+            if batch.next >= len(batch.deliveries):
+                owner._finalize_hook_batch(batch, errors)
+            if len(errors) == 1:
+                raise errors[0]
+            if errors:
+                raise BaseExceptionGroup("widget lifecycle cleanup failed", errors)
 
         result = self.queue.post(Message(Lane.INTERNAL, deliver))
         return result in {PostResult.ACCEPTED, PostResult.COALESCED}
@@ -1019,20 +1089,49 @@ class WidgetTree:
         self._hook_recovery_timer = 0
         if not self._pending_hook_batches:
             return
-        deliveries, start = self._pending_hook_batches.popleft()
-        if self._try_post_hook_batch(deliveries, start):
+        batch = self._pending_hook_batches.popleft()
+        if self._try_post_hook_batch(batch):
             self._hook_batches_recovered += 1
         else:
             self._hook_queue_rejected += 1
-            self._pending_hook_batches.appendleft((deliveries, start))
+            self._pending_hook_batches.appendleft(batch)
         self._arm_hook_recovery()
 
-    @staticmethod
-    def _drop_hook_batch(deliveries: list[HookDelivery], start: int) -> None:
-        for reference, _kind in deliveries[start:]:
+    def _finalize_hook_batch(
+        self, batch: HookBatch, errors: list[BaseException]
+    ) -> None:
+        if batch.finalized:
+            return
+        batch.finalized = True
+        for root in batch.retired_roots:
+            try:
+                self.dispose(root)
+            except BaseExceptionGroup as group:
+                errors.extend(group.exceptions)
+            except BaseException as error:
+                errors.append(error)
+        batch.retired_roots.clear()
+
+    def _drop_hook_batch(
+        self, batch: HookBatch, *, finalize_retired: bool = True
+    ) -> None:
+        for reference, _kind in batch.deliveries[batch.next :]:
             widget = reference()
             if widget is not None:
                 widget._dropped_hooks += 1
+        batch.next = len(batch.deliveries)
+        if finalize_retired and not batch.delivering:
+            errors: list[BaseException] = []
+            self._finalize_hook_batch(batch, errors)
+            if errors:
+                try:
+                    self.diagnose(
+                        "widget.tree: "
+                        f"{len(errors)} dependent-overlay cleanup callback(s) "
+                        "failed"
+                    )
+                except BaseException:
+                    pass
 
     @staticmethod
     def _is_effectively_visible(widget: Widget) -> bool:
@@ -1160,14 +1259,20 @@ class WidgetTree:
         if self._config.router_roots_sink is not None:
             self._config.router_roots_sink(())
         detached: list[Widget] = []
-        for root in tuple(self._roots):
+        # Overlays are mounted after their owners. Detach in reverse mount
+        # order so close() can return every root to the caller instead of
+        # treating a still-mounted dependent overlay as framework-retired.
+        for root in tuple(reversed(self._roots)):
             owned = self.unmount(root.identifier)
             if owned is not None:
                 detached.append(owned)
+        detached.reverse()
         if self._config.scheduler is not None and self._hook_recovery_timer:
             self._config.scheduler.cancel(self._hook_recovery_timer)
             self._hook_recovery_timer = 0
         while self._pending_hook_batches:
-            self._drop_hook_batch(*self._pending_hook_batches.popleft())
+            self._drop_hook_batch(
+                self._pending_hook_batches.popleft(), finalize_retired=False
+            )
         self._closed = True
         return tuple(detached)

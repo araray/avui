@@ -80,7 +80,7 @@ WidgetTree::~WidgetTree() {
         hook_recovery_timer_ = 0;
     }
     for (const auto& batch : pending_hook_batches_) {
-        drop_hook_batch(batch);
+        drop_hook_batch(batch, false);
     }
     pending_hook_batches_.clear();
     alive_.reset();
@@ -154,7 +154,7 @@ void WidgetTree::register_subtree(Widget& root) {
     }
 }
 
-void WidgetTree::unregister_subtree(
+std::shared_ptr<WidgetTree::HookBatch> WidgetTree::unregister_subtree(
     Widget& root, bool hooks_now,
     std::vector<std::exception_ptr>* errors) {
     std::vector<Widget*> all;
@@ -165,6 +165,7 @@ void WidgetTree::unregister_subtree(
         w->lifecycle_ = Lifecycle::DISPOSING;
         hooks.emplace_back(w, Widget::HookKind::Unmount);
     }
+    std::shared_ptr<HookBatch> batch;
     if (hooks_now) {
         for (const auto& [widget, kind] : hooks) {
             try {
@@ -176,7 +177,10 @@ void WidgetTree::unregister_subtree(
             }
         }
     } else {
-        post_hooks(hooks); // on_unmount cancels the widget scope
+        // Prepare while the widgets are still attached. Posting is deferred
+        // until unmount_impl has transferred any framework-owned dependent
+        // overlay into the batch that must keep it alive through delivery.
+        batch = prepare_hook_batch(hooks);
     }
     for (Widget* w : all) {
         id_index_.erase(std::string(w->id()));
@@ -187,6 +191,7 @@ void WidgetTree::unregister_subtree(
     if (config_.style_engine != nullptr) {
         config_.style_engine->invalidate_tree();
     }
+    return batch;
 }
 
 Widget& WidgetTree::mount_root(std::unique_ptr<Widget> widget) {
@@ -341,12 +346,12 @@ Widget& WidgetTree::mount_at(
 }
 
 std::unique_ptr<Widget> WidgetTree::unmount(std::string_view id) {
-    return unmount_impl(id, false, nullptr);
+    return unmount_impl(id, false, nullptr, false);
 }
 
 std::unique_ptr<Widget> WidgetTree::unmount_impl(
     std::string_view id, bool hooks_now,
-    std::vector<std::exception_ptr>* errors) {
+    std::vector<std::exception_ptr>* errors, bool dispose_owned) {
     const auto it = id_index_.find(std::string(id));
     if (it == id_index_.end()) {
         return nullptr;
@@ -362,11 +367,7 @@ std::unique_ptr<Widget> WidgetTree::unmount_impl(
         }
     }
     for (const std::string& overlay_id : dependents) {
-        std::unique_ptr<Widget> dependent =
-            unmount_impl(overlay_id, hooks_now, errors);
-        if (hooks_now && dependent != nullptr && errors != nullptr) {
-            dispose_subtree(*dependent, *errors);
-        }
+        (void)unmount_impl(overlay_id, hooks_now, errors, true);
     }
 
     // Focus relocation (AVUI-FOC-004): remember whether the removed subtree
@@ -376,7 +377,8 @@ std::unique_ptr<Widget> WidgetTree::unmount_impl(
         fm != nullptr && fm->focused() != nullptr &&
         events::within_subtree(*fm->focused(), *widget);
 
-    unregister_subtree(*widget, hooks_now, errors);
+    std::shared_ptr<HookBatch> hook_batch =
+        unregister_subtree(*widget, hooks_now, errors);
 
     std::unique_ptr<Widget> owned;
     if (widget->parent_ != nullptr) {
@@ -415,6 +417,43 @@ std::unique_ptr<Widget> WidgetTree::unmount_impl(
 
     if (held_focus && config_.focus != nullptr) {
         config_.focus->reevaluate("widget-unmounted");
+    }
+    if (dispose_owned && owned != nullptr) {
+        if (hooks_now) {
+            std::vector<std::exception_ptr> local_errors;
+            dispose_subtree(*owned,
+                            errors != nullptr ? *errors : local_errors);
+            if (!local_errors.empty()) {
+                try {
+                    diagnose("widget.tree: " +
+                             std::to_string(local_errors.size()) +
+                             " dependent-overlay cleanup callback(s) failed");
+                } catch (...) {
+                    // Internal callers without an aggregate sink still must
+                    // complete structural cleanup.
+                }
+            }
+            owned.reset();
+        } else if (hook_batch != nullptr) {
+            hook_batch->retired_roots.push_back(std::move(owned));
+        }
+    }
+    if (hook_batch != nullptr) {
+        if (hook_batch->deliveries.empty()) {
+            std::vector<std::exception_ptr> cleanup_errors;
+            finalize_hook_batch(hook_batch, cleanup_errors);
+            if (!cleanup_errors.empty()) {
+                try {
+                    diagnose("widget.tree: " +
+                             std::to_string(cleanup_errors.size()) +
+                             " dependent-overlay cleanup callback(s) failed");
+                } catch (...) {
+                    // Diagnostic delivery cannot strand structural cleanup.
+                }
+            }
+        } else {
+            post_hook_batch(hook_batch);
+        }
     }
     return owned;
 }
@@ -456,7 +495,8 @@ void WidgetTree::shutdown_unmount_all() {
     std::vector<std::exception_ptr> errors;
     while (!roots_.empty()) {
         const std::string id(roots_.back()->id());
-        std::unique_ptr<Widget> owned = unmount_impl(id, true, &errors);
+        std::unique_ptr<Widget> owned =
+            unmount_impl(id, true, &errors, false);
         if (owned != nullptr) {
             dispose_subtree(*owned, errors);
         }
@@ -603,7 +643,7 @@ void WidgetTree::sync_router_roots() {
     config_.router->set_roots(std::move(ordered));
 }
 
-void WidgetTree::post_hooks(
+std::shared_ptr<WidgetTree::HookBatch> WidgetTree::prepare_hook_batch(
     const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks) {
     auto batch = std::make_shared<HookBatch>();
     batch->deliveries.reserve(hooks.size());
@@ -617,6 +657,12 @@ void WidgetTree::post_hooks(
         }
         batch->deliveries.push_back({widget, widget->alive_, kind});
     }
+    return batch;
+}
+
+void WidgetTree::post_hooks(
+    const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks) {
+    const auto batch = prepare_hook_batch(hooks);
     if (!batch->deliveries.empty()) {
         post_hook_batch(batch);
     }
@@ -659,14 +705,30 @@ bool WidgetTree::try_post_hook_batch(
         const std::size_t end = std::min(
             begin + kDeliveriesPerMessage, batch->deliveries.size());
         batch->next = end;
+        batch->delivering = true;
         if (end < batch->deliveries.size()) {
             post_hook_batch(batch);
         }
+        std::vector<std::exception_ptr> errors;
         for (std::size_t index = begin; index < end; ++index) {
             HookDelivery& delivery = batch->deliveries[index];
             if (delivery.alive.lock()) {
-                delivery.widget->run_hook(delivery.kind);
+                try {
+                    delivery.widget->run_hook(delivery.kind);
+                } catch (...) {
+                    errors.push_back(std::current_exception());
+                }
             }
+        }
+        batch->delivering = false;
+        if (batch->next >= batch->deliveries.size()) {
+            finalize_hook_batch(batch, errors);
+        }
+        if (errors.size() == 1) {
+            std::rethrow_exception(errors.front());
+        }
+        if (!errors.empty()) {
+            throw ScopeCleanupError(std::move(errors));
         }
     };
     const PostResult result = config_.queue->post(std::move(message));
@@ -714,7 +776,21 @@ void WidgetTree::recover_hook_batch() {
     arm_hook_recovery();
 }
 
-void WidgetTree::drop_hook_batch(const std::shared_ptr<HookBatch>& batch) {
+void WidgetTree::finalize_hook_batch(
+    const std::shared_ptr<HookBatch>& batch,
+    std::vector<std::exception_ptr>& errors) {
+    if (batch->finalized) {
+        return;
+    }
+    batch->finalized = true;
+    for (const auto& root : batch->retired_roots) {
+        dispose_subtree(*root, errors);
+    }
+    batch->retired_roots.clear();
+}
+
+void WidgetTree::drop_hook_batch(const std::shared_ptr<HookBatch>& batch,
+                                 bool finalize_retired) {
     for (std::size_t index = batch->next;
          index < batch->deliveries.size(); ++index) {
         HookDelivery& delivery = batch->deliveries[index];
@@ -723,6 +799,19 @@ void WidgetTree::drop_hook_batch(const std::shared_ptr<HookBatch>& batch) {
         }
     }
     batch->next = batch->deliveries.size();
+    if (finalize_retired && !batch->delivering) {
+        std::vector<std::exception_ptr> errors;
+        finalize_hook_batch(batch, errors);
+        if (!errors.empty()) {
+            try {
+                diagnose("widget.tree: " + std::to_string(errors.size()) +
+                         " dependent-overlay cleanup callback(s) failed");
+            } catch (...) {
+                // Queue rejection/drop must not turn a diagnostic sink into
+                // an exception from the structural unmount path.
+            }
+        }
+    }
 }
 
 void WidgetTree::note_frame_committed() {
