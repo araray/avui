@@ -10218,3 +10218,46 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: audit the remaining worker-backed binding, widget, and model completion
   paths for the same admission/eviction recovery invariant. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-33 — bounded binding and widget completion recovery (COMPLETE AVUI-DAT-036 / AVUI-WID-020/034 HARDENING)
+
+- Audited the remaining worker-backed binding, table-sort, generic widget-
+  worker, theme-watcher, and model-notification completion paths. Managed
+  binding transforms, mounted table sorts, and the generic widget-worker
+  facility were the three paths where an admitted lane-2 completion could be
+  rejected or subsequently evicted while consumer-owned active state remained
+  unresolved. Model notifications have no worker-run lifecycle to strand;
+  theme reload still merits a separate admitted-eviction hardening pass even
+  though explicit post rejection already clears its in-flight state.
+- Managed binding transforms now assign one generation and configurable
+  writer-scheduler deadline to every accepted invocation. Normal completion
+  cancels the deadline; expiry emits a typed `transform.worker_timeout` record
+  with exact input type, sequence, transform name, and transform index, clears
+  the in-flight gate, resumes the bounded binding queue, and ignores the old
+  generation if it arrives later. Worker-lane rejection, timeout, completion,
+  saturation, and late-discard counters are exposed in both APIs.
+- Asynchronous table sorts now use the mounted tree scheduler and a
+  configurable deadline. Timeout restores the `sorting=idle` interaction,
+  retains the unsorted filtered index, clears the requested sort, diagnoses
+  the failure, and completes a correlated pending `table.sort` command as
+  failed. Superseded, unmounted, timed-out, and late generations cannot mutate
+  keyed identity. Inspectable counters cover submission, saturation, normal
+  completion, lane rejection, timeout, and late discard.
+- The application-owned generic widget-worker facility now requires and
+  outlives its scheduler. Each accepted task owns a deadline and outstanding
+  record. Normal delivery cancels that record; cancellation and shutdown clear
+  it immediately; and an admitted-then-evicted completion produces one typed
+  `completion-timeout` callback on the writer before discarding the late
+  result. Inspection includes timeout, late-discard, outstanding, queue-
+  rejection, cancellation, delivery, and callback-failure counts.
+- Deterministic regressions block transform/sort workers, saturate or disable
+  provider-lane admission, and explicitly evict an already-admitted generic
+  worker completion. They prove recovery, pending-command completion, queued-
+  sample progress, and late-generation isolation. Verification is green:
+  warning-clean native build; full **1327/1327 CTest**; full **1371 Python
+  tests passed with 18 existing platform skips**; repository Ruff; strict mypy
+  over 167 package files; and clean diff checks. No CI or workflow file was
+  touched.
+- Next: harden admitted theme-reload completion eviction, then continue the
+  product-local audit for other asynchronous state machines. CI remains
+  explicitly out of scope at the owner's request.
