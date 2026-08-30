@@ -10477,3 +10477,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue only with locally reproducible implementation gaps. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-42 — full timer-lane rejection remains non-blocking (COMPLETE AVUI-RUN-034/038 HARDENING)
+
+- Native `Scheduler::run_due()` retained a due timer when lane 3 rejected its
+  post, then immediately continued the same loop. Because that timer was still
+  due and the full lane could not drain while `run_due()` held the writer, the
+  same timer was selected and rejected forever. Python already stopped after
+  retaining the first rejected timer.
+- Native scheduling now breaks after the first rejected due timer. The timer
+  remains scheduler-owned at the current monotonic deadline and posts on the
+  next cycle after capacity returns; no callback or repeating-timer state is
+  lost.
+- Mirrored regressions fill all 512 timer-lane slots with distinct messages,
+  schedule an immediately due one-shot, verify `run_due()` returns with the
+  timer still pending, drain the pressure, and prove the retained callback
+  fires exactly once.
+- Verification is green: warning-clean full native build; full **1343/1343
+  CTest**; full **1387 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
