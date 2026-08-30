@@ -10816,3 +10816,32 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: continue narrower timer ownership through View/worker supervision and
   widgets where an existing lifecycle scope is available; leave genuinely
   application-wide services on the root default.
+
+### M5b-56 — widget timers use widget/View scopes (COMPLETE AVUI-RUN-035, AVUI-WID-001/034 HARDENING)
+
+- Native widget timers still inherited the application scheduler's root scope
+  even after mount had assigned an exact widget scope. Widget destruction and
+  unmount paths manually cancelled stored IDs, but scope cancellation alone
+  could not suppress an admitted animation/deadline firing at the scheduler
+  boundary.
+- Every native widget timer now passes `widget_scope()`: Label marquee,
+  ProgressBar animation, button confirmation/watchdog warnings, list/menu
+  typeahead reset, table sort/overflow deadlines, notification expiry,
+  AgentComposer completion/submission timeouts, and agent graph/tool duration
+  refresh. WidgetTree hook-batch recovery uses the tree's parent View scope.
+- Widget-worker completion deadlines now use the task's supplied widget scope,
+  matching the completion's existing cancellation/lifetime check. Teardown
+  removes the deadline immediately instead of retaining it until completion or
+  timeout.
+- Native regressions prove a mounted widget's scope cancellation suppresses a
+  due repeating marquee callback, widget teardown removes that timer, and task
+  scope teardown removes a live widget-worker completion deadline while still
+  suppressing late delivery.
+- Verification is green: warning-clean full native build; full **1379/1379
+  CTest**; full **1405 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: design View/worker-supervisor scope ownership carefully. Worker
+  terminate/kill grace timers must remain live until process reaping even when
+  presentation scope teardown has begun, so they must not be mechanically tied
+  to the same cancellation boundary.
