@@ -949,6 +949,24 @@ class TreeModel(Model):
         self._notify_change()
         return True
 
+    def update_node(self, key: object, value: object) -> bool:
+        """Replace a value while preserving stable tree identity and shape."""
+        stable = self._required_key(key, role="node key")
+        node = self._nodes.get(_key_token(stable))
+        if node is None:
+            raise ModelError(f"tree {self.id!r}: node key not found")
+        candidate, candidate_key = self._node_value(value)
+        if _key_token(candidate_key) != _key_token(stable):
+            raise ModelError(
+                f"tree {self.id!r}: replacement value must preserve the "
+                f"{self._node_key_field!r} key"
+            )
+        if node.value == candidate:
+            return False
+        node.value = candidate
+        self._notify_change()
+        return True
+
     def remove_node(self, key: object) -> int:
         node = self._node_ref(key)
         if node is None:

@@ -230,6 +230,21 @@ def test_tree_model_structure_moves_cycles_and_subtree_removal() -> None:
     with pytest.raises(ModelError, match="cycle"):
         tree.move_node("etc", "bin")
 
+    parent_before = tree.parent_of("bin")
+    children_before = tree.children_of("usr")
+    before = tree.version
+    assert tree.update_node("bin", {"name": "bin", "label": "Binary"})
+    assert tree.get("bin") == {"name": "bin", "label": "Binary"}
+    assert tree.parent_of("bin") == parent_before
+    assert tree.children_of("usr") == children_before
+    assert tree.version == before + 1
+    assert not tree.update_node("bin", {"name": "bin", "label": "Binary"})
+    assert tree.version == before + 1
+    with pytest.raises(ModelError, match="preserve"):
+        tree.update_node("bin", {"name": "other"})
+    with pytest.raises(ModelError, match="not found"):
+        tree.update_node("missing", {"name": "missing"})
+
     before = tree.version
     assert tree.remove_node("usr") == 2
     assert tree.version == before + 1

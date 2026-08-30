@@ -360,6 +360,11 @@ class TreeModel final : public Model, public KeySource {
     bool add_children(const nlohmann::json& parent,
                       std::vector<nlohmann::json> values,
                       std::string& error);
+    // Replaces one node's value without changing its stable key, parent,
+    // children, insertion order, or any cursor/selection anchors referring
+    // to it. The declared key field must still equal `key`.
+    bool update_node(const nlohmann::json& key, nlohmann::json value,
+                     std::string& error);
     // Removes the node and its whole subtree; returns the removed count.
     std::size_t remove_node(const nlohmann::json& key);
     // Reparents a subtree; rejected (false) when it would create a cycle.

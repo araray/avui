@@ -844,6 +844,28 @@ bool TreeModel::add_children(const nlohmann::json& parent,
     return true;
 }
 
+bool TreeModel::update_node(const nlohmann::json& key, nlohmann::json value,
+                            std::string& error) {
+    Node* node = find_node(key);
+    if (node == nullptr) {
+        error = "tree '" + id() + "': node key not found";
+        return false;
+    }
+    if (!value.is_object() || !value.contains(node_key_field_) ||
+        !usable_record_key(value[node_key_field_]) ||
+        value[node_key_field_] != key) {
+        error = "tree '" + id() + "': replacement value must preserve the '" +
+                node_key_field_ + "' key";
+        return false;
+    }
+    if (node->value == value) {
+        return true;
+    }
+    node->value = std::move(value);
+    notify_change();
+    return true;
+}
+
 std::size_t TreeModel::remove_node(const nlohmann::json& key) {
     Node* node = find_node(key);
     if (node == nullptr) {

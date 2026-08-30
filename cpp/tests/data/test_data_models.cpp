@@ -265,6 +265,22 @@ TEST(TreeModel, StructureOpsAndCycleGuard) {
     EXPECT_FALSE(t.move_node("etc", "usr", err));
     EXPECT_NE(err.find("cycle"), std::string::npos);
     EXPECT_FALSE(t.move_node("etc", "bin", err));
+    const auto parent_before = *t.parent_of("bin");
+    const auto children_before = t.children_of("usr");
+    const auto version_before_update = t.version();
+    ASSERT_TRUE(t.update_node("bin", {{"name", "bin"}, {"label", "Binary"}},
+                              err));
+    EXPECT_EQ(t.get("bin")->at("label"), "Binary");
+    EXPECT_EQ(*t.parent_of("bin"), parent_before);
+    EXPECT_EQ(t.children_of("usr"), children_before);
+    EXPECT_EQ(t.version(), version_before_update + 1);
+    EXPECT_TRUE(t.update_node("bin", {{"name", "bin"}, {"label", "Binary"}},
+                              err));
+    EXPECT_EQ(t.version(), version_before_update + 1);
+    EXPECT_FALSE(t.update_node("bin", {{"name", "other"}}, err));
+    EXPECT_NE(err.find("preserve"), std::string::npos);
+    EXPECT_FALSE(t.update_node("missing", {{"name", "missing"}}, err));
+    EXPECT_NE(err.find("not found"), std::string::npos);
     // Removal takes the whole subtree.
     EXPECT_EQ(t.remove_node("usr"), 2u);
     EXPECT_FALSE(t.contains("bin"));
