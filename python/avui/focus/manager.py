@@ -167,11 +167,13 @@ class FocusManager:
         self._diagnostic = sink
 
     def _deliver(self, event: Event, node: FocusNode | None) -> bool:
-        return True if self._delivery is None else self._delivery(event, node)
+        delivery = self._delivery
+        return True if delivery is None else delivery(event, node)
 
     def _diagnose(self, message: str) -> None:
-        if self._diagnostic is not None:
-            self._diagnostic(message)
+        diagnostic = self._diagnostic
+        if diagnostic is not None:
+            diagnostic(message)
 
     @staticmethod
     def eligible_in(node: FocusNode, scope_root: FocusNode) -> bool:

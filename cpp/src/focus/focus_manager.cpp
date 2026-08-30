@@ -170,15 +170,17 @@ std::vector<const events::Node*> FocusManager::traversal_order() const {
 // --- internals ---
 
 bool FocusManager::deliver(const Event& e, const events::Node* node) {
-    if (delivery_) {
-        return delivery_(e, node);
+    const auto delivery = delivery_;
+    if (delivery) {
+        return delivery(e, node);
     }
     return true;
 }
 
 void FocusManager::diagnose(const std::string& message) {
-    if (diagnostic_) {
-        diagnostic_(message);
+    const auto diagnostic = diagnostic_;
+    if (diagnostic) {
+        diagnostic(message);
     }
 }
 

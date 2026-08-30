@@ -470,6 +470,28 @@ def test_frame_observer_can_detach_itself_safely() -> None:
     assert calls == 1
 
 
+def test_sequence_source_can_replace_itself_safely() -> None:
+    clock, _backend, pipeline = fixture()
+    with pytest.raises(TypeError, match="sequence source must be callable"):
+        pipeline.set_sequence_source(None)  # type: ignore[arg-type]
+
+    def first_sequence() -> int:
+        pipeline.set_sequence_source(lambda: 22)
+        return 11
+
+    pipeline.set_sequence_source(first_sequence)
+    node = TextNode("first")
+    pipeline.mount("node", node)
+    first = pipeline.render_frame()
+    assert first is not None and first.seq == 11
+
+    node.text = "second"
+    pipeline.invalidate(Rect.from_xywh(0, 0, 6, 1))
+    clock.advance(100)
+    second = pipeline.render_frame()
+    assert second is not None and second.seq == 22
+
+
 def test_basic_pipeline_stream_is_byte_identical_to_cpp_golden() -> None:
     clock, _backend, pipeline = fixture()
     frames: list[str] = []

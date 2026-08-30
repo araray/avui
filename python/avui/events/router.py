@@ -305,7 +305,8 @@ class EventRouter:
         return context._final_event(), context.propagation_stopped
 
     def _key_context(self) -> KeyContext:
-        view_id = "" if self._view_id is None else self._view_id()
+        provider = self._view_id
+        view_id = "" if provider is None else provider()
         if not isinstance(view_id, str):
             raise TypeError("event router view ID provider must return a string")
         focused = None if self._focus is None else self._focus.focused

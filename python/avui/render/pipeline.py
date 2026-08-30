@@ -620,9 +620,10 @@ class FramePipeline:
             if entry.overlay_options.modal:
                 next_canvas.merge_style(entry.overlay_options.dim_style)
             _composite_overlay(next_canvas, layer)
+        sequence_source = self._sequence_source
         frame = replace(
             display_list_from_canvas(next_canvas),
-            seq=self._sequence_source(),
+            seq=sequence_source(),
             epoch=self._epoch,
         )
         timings.compose_ms = self._clock.now_ms - compose_started

@@ -164,7 +164,8 @@ bool Router::invoke_handler(HandlerEntry& entry, Event& event, EventPhase phase,
 
 commands::KeyContext Router::key_context() const {
     commands::KeyContext ctx;
-    view_id_buffer_ = view_id_ ? view_id_() : "";
+    const auto view_id = view_id_;
+    view_id_buffer_ = view_id ? view_id() : "";
     ctx.view_id = view_id_buffer_;
     ctx.focused = focus_ != nullptr ? focus_->focused() : nullptr;
     const focus::ScopeConfig* scope =

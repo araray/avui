@@ -122,6 +122,38 @@ def test_focus_eligibility_traversal_wrap_and_derived_state() -> None:
     assert not manager.eligible(harness.b)
 
 
+def test_delivery_and_diagnostic_can_detach_themselves_safely() -> None:
+    harness = Harness()
+    manager = harness.manager
+    delivery_calls = 0
+
+    def deliver(_event: Event, _node: object | None) -> bool:
+        nonlocal delivery_calls
+        manager.set_delivery(None)
+        delivery_calls += 1
+        return True
+
+    manager.set_delivery(deliver)
+    manager.push_scope(ScopeConfig("main", harness.root))
+    assert delivery_calls == 1
+    assert manager.focused is not None
+
+    for node in (harness.a, harness.b, harness.c, harness.d):
+        node.enablement = Enablement.DISABLED
+    diagnostic_calls = 0
+
+    def diagnose(_message: str) -> None:
+        nonlocal diagnostic_calls
+        manager.set_diagnostic_sink(None)
+        diagnostic_calls += 1
+
+    manager.set_diagnostic_sink(diagnose)
+    manager.reevaluate("all-disabled")
+    manager.reevaluate("still-disabled")
+    assert diagnostic_calls == 1
+    assert manager.focused is None
+
+
 def test_focus_event_order_within_paths_and_cancellable_request() -> None:
     harness = Harness()
     harness.push()

@@ -419,7 +419,8 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
         composite_overlay(next, overlay.canvas);
     }
     DisplayList frame = display_list_from_canvas(next);
-    frame.seq = seq_source_();
+    const auto sequence_source = seq_source_;
+    frame.seq = sequence_source();
     frame.epoch = epoch_;
     metrics.seq = frame.seq;
     metrics.stages.compose_ms = timer.elapsed_ms() - compose_start;

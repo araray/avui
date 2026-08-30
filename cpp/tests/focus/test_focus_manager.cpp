@@ -108,6 +108,31 @@ TEST_F(FocusFixture, EligibilityTuple) {
     EXPECT_FALSE(fm.eligible(other));
 }
 
+TEST_F(FocusFixture, DeliveryAndDiagnosticCanDetachThemselvesSafely) {
+    int delivery_calls = 0;
+    fm.set_delivery([&](const Event&, const events::Node*) {
+        fm.set_delivery({});
+        ++delivery_calls;
+        return true;
+    });
+    fm.push_scope(ScopeConfig{"main", root.get()});
+    EXPECT_EQ(delivery_calls, 1);
+    ASSERT_NE(fm.focused(), nullptr);
+
+    for (const char* id : {"a", "b", "c", "d"}) {
+        w(id).set_enablement(Enablement::DISABLED);
+    }
+    int diagnostic_calls = 0;
+    fm.set_diagnostic_sink([&](std::string) {
+        fm.set_diagnostic_sink({});
+        ++diagnostic_calls;
+    });
+    fm.reevaluate("all-disabled");
+    fm.reevaluate("still-disabled");
+    EXPECT_EQ(diagnostic_calls, 1);
+    EXPECT_EQ(fm.focused(), nullptr);
+}
+
 // --- AVUI-FOC-003: deterministic traversal ---
 
 TEST_F(FocusFixture, TraversalOrderAndWrap) {

@@ -22,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -169,6 +170,9 @@ class FramePipeline {
     // one total order with queue messages and event records). Default: an
     // internal counter starting at 1 (tests without an Application).
     void set_sequence_source(std::function<std::uint64_t()> seq_source) {
+        if (!seq_source) {
+            throw std::invalid_argument("sequence source must be callable");
+        }
         seq_source_ = std::move(seq_source);
     }
 

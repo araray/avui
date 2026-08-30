@@ -238,6 +238,27 @@ TEST(RenderPipeline, FrameObserverCanDetachItselfSafely) {
     EXPECT_EQ(calls, 1);
 }
 
+TEST(RenderPipeline, SequenceSourceCanReplaceItselfSafely) {
+    Fixture f;
+    EXPECT_THROW(f.pipeline.set_sequence_source({}), std::invalid_argument);
+    f.pipeline.set_sequence_source([&] {
+        f.pipeline.set_sequence_source([] { return 22u; });
+        return 11u;
+    });
+    auto* node = new TextNode("first", Point{0, 0});
+    f.pipeline.mount("main/label", std::unique_ptr<Paintable>(node));
+    const auto first = f.pipeline.render_frame();
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(first->seq, 11u);
+
+    node->set_text("second");
+    f.pipeline.invalidate(Rect{0, 0, 6, 1});
+    f.clock.advance_ms(100);
+    const auto second = f.pipeline.render_frame();
+    ASSERT_TRUE(second.has_value());
+    EXPECT_EQ(second->seq, 22u);
+}
+
 TEST(RenderPipeline, TargetFpsRespectedUnderVirtualTime) {
     Fixture f; // default target_fps = 30 -> minimum 33 ms between frames
     auto* node = new TextNode("f0", Point{0, 0});

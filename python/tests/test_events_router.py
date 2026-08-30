@@ -272,6 +272,34 @@ def test_single_callback_slots_can_detach_themselves_safely() -> None:
     harness.router.dispatch(harness.emitter.emit("user.boom"), harness.editor)
     assert diagnostic_calls == 1
 
+    assert harness.commands.register_command("view.capture", "Capture view")
+    view_ids: list[str] = []
+    harness.commands.add_handler(
+        "view.capture",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda context: view_ids.append(context.view_id)
+        or CommandResult.completed(),
+    )
+    harness.router.keymap.add_binding(
+        KeyBinding(
+            KeymapLayer.APPLICATION,
+            parse_key_chord("F3"),
+            command="view.capture",
+            provenance="test",
+        )
+    )
+
+    def view_id() -> str:
+        harness.router.set_view_id_provider(None)
+        return "main"
+
+    harness.router.set_view_id_provider(view_id)
+    harness.router.dispatch_input(harness.key("F3"))
+    harness.router.dispatch_input(harness.key("F3"))
+    assert view_ids == ["main", ""]
+
 
 def test_keymap_default_unhandled_activation_repeat_and_emergency_order() -> None:
     harness = Harness()

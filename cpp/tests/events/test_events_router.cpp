@@ -305,6 +305,28 @@ TEST_F(RouterFixture, SingleCallbackSlotsCanDetachThemselvesSafely) {
     });
     router.dispatch(emitter.emit("user.boom"), w("editor"));
     EXPECT_EQ(diagnostic_calls, 1);
+
+    commands.register_command("view.capture", "Capture view");
+    std::vector<std::string> view_ids;
+    commands.add_handler(
+        "view.capture", commands::HandlerTier::Application, "", nullptr,
+        [&](const commands::CommandContext& context) {
+            view_ids.push_back(context.view_id);
+            return commands::CommandResult::completed();
+        });
+    commands::KeyBinding binding;
+    binding.layer = commands::KeymapLayer::Application;
+    binding.chord = input::parse_key_chord("F3");
+    binding.command = "view.capture";
+    binding.provenance = "test";
+    router.keymap().add_binding(std::move(binding));
+    router.set_view_id_provider([&] {
+        router.set_view_id_provider({});
+        return std::string("main");
+    });
+    router.dispatch_input(key("F3"));
+    router.dispatch_input(key("F3"));
+    EXPECT_EQ(view_ids, (std::vector<std::string>{"main", ""}));
 }
 
 // --- AVUI-EVT-007: exception isolation ---
