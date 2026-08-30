@@ -212,8 +212,18 @@ def test_registered_completion_is_async_bounded_cancellable_and_degrades_on_time
 
         return cancel
 
+    def once(_request: Any, sink: Any) -> None:
+        assert completions.remove("local.once")
+        sink(
+            AgentCompletionResult.success(
+                [AgentCompletionCandidate("once", "Once")]
+            )
+        )
+        return None
+
     completions.add(AgentCompletionRegistration("local.complete", "local", complete))
     completions.add(AgentCompletionRegistration("local.stall", "local", stall))
+    completions.add(AgentCompletionRegistration("local.once", "local", once))
     harness = composer_harness(completions=completions)
     composer = harness.mount(
         AgentComposerConfig(
@@ -230,6 +240,11 @@ def test_registered_completion_is_async_bounded_cancellable_and_degrades_on_time
         "beta",
     ]
     assert composer.apply_completion(1) and composer.value == "albeta"
+
+    assert composer.properties.assign_config("completion_adapter", "local.once")
+    assert composer.request_completion()
+    harness.queue.drain()
+    assert [item.insert_text for item in composer.completion_candidates] == ["once"]
 
     assert composer.properties.assign_config("completion_adapter", "local.stall")
     assert composer.properties.assign_config("completion_budget_ms", 10)

@@ -303,6 +303,32 @@ TEST_F(TextInputFixture, ValidationFailuresAreSafeCountedAndAccessible) {
               widget_events.end());
 }
 
+TEST_F(TextInputFixture, ValidatorRetainsItsActiveCallbackAcrossOverride) {
+    auto lifetime = std::make_shared<int>(1);
+    std::weak_ptr<int> weak = lifetime;
+    ASSERT_TRUE(validators.add(
+        "app.replace",
+        [this, held = lifetime,
+         &weak](std::string_view) -> std::optional<std::string> {
+            EXPECT_TRUE(validators.add(
+                "app.replace",
+                [](std::string_view) -> std::optional<std::string> {
+                    return "replacement";
+                },
+                true));
+            EXPECT_FALSE(weak.expired());
+            return std::nullopt;
+        }));
+    lifetime.reset();
+    TextInput& mounted =
+        mount([](TextInput& value) { value.set_validator("app.replace"); });
+    EXPECT_TRUE(weak.expired());
+    EXPECT_FALSE(mounted.invalid());
+    EXPECT_TRUE(mounted.insert("x"));
+    EXPECT_TRUE(mounted.invalid());
+    EXPECT_EQ(mounted.validation_message(), "replacement");
+}
+
 TEST_F(TextInputFixture, MissingValidatorIsAnInvalidStateNotCodeExecution) {
     TextInput& mounted =
         mount([](TextInput& value) { value.set_validator("app.missing"); });

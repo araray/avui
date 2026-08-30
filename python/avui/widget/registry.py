@@ -279,18 +279,20 @@ class WidgetRegistry:
         registration = self.lookup(name)
         if registration is None:
             return None
+        factory = registration.factory
+        configured_factory = registration.configured_factory
         widget: Widget
-        if config is None and registration.factory is not None:
-            widget = registration.factory()
-        elif registration.configured_factory is not None:
+        if config is None and factory is not None:
+            widget = factory()
+        elif configured_factory is not None:
             selected = config or WidgetConfig(
                 f"{name}-prototype", type_name=registration.type_name
             )
             if selected.type_name == "Widget":
                 selected = replace(selected, type_name=registration.type_name)
-            widget = registration.configured_factory(selected)
-        elif registration.factory is not None:
-            widget = registration.factory()
+            widget = configured_factory(selected)
+        elif factory is not None:
+            widget = factory()
         else:  # Validation prevents this; retained as a total runtime guard.
             raise RuntimeError("registered widget has no factory")
         if not isinstance(widget, Widget):

@@ -180,7 +180,8 @@ TransformResult TransformRegistry::apply(std::string_view name,
                                         "transform named '" +
                                         std::string(name) + "'");
     }
-    return apply_checked_transform(name, *fn, input, args);
+    const TransformFn selected = *fn;
+    return apply_checked_transform(name, selected, input, args);
 }
 
 std::vector<std::string> TransformRegistry::names() const {

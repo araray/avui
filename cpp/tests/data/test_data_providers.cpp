@@ -1575,6 +1575,41 @@ TEST(ProviderRegistry, DuplicateRegistrationFollowsTheOverrideRule) {
     EXPECT_EQ(reg.lookup("static")->origin, "plugin:mine");
 }
 
+TEST(ProviderRegistry, FactoryRetainsItsActiveCallbackAcrossOverride) {
+    ProviderRegistry registry;
+    auto lifetime = std::make_shared<int>(1);
+    std::weak_ptr<int> weak = lifetime;
+    ProviderRegistration registration;
+    registration.name = "extension";
+    registration.origin = "app:first";
+    registration.factory =
+        [&registry, held = lifetime,
+         &weak](ProviderConfig config, const nlohmann::json& value,
+                ProviderFactoryServices) {
+            ProviderRegistration replacement;
+            replacement.name = "extension";
+            replacement.origin = "app:replacement";
+            replacement.override_existing = true;
+            replacement.factory =
+                [](ProviderConfig next, const nlohmann::json& input,
+                   ProviderFactoryServices) {
+                    return std::make_unique<StaticProvider>(std::move(next),
+                                                            input);
+                };
+            EXPECT_TRUE(registry.add(std::move(replacement)).ok);
+            EXPECT_FALSE(weak.expired());
+            return std::make_unique<StaticProvider>(std::move(config), value);
+        };
+    ASSERT_TRUE(registry.add(std::move(registration)).ok);
+    lifetime.reset();
+    ProviderConfig config;
+    config.id = "extension";
+    std::unique_ptr<Provider> provider = registry.create(
+        "extension", std::move(config), nlohmann::json{{"value", "first"}});
+    EXPECT_TRUE(weak.expired());
+    EXPECT_EQ(provider->poll().value, (nlohmann::json{{"value", "first"}}));
+}
+
 TEST_F(ProvidersFixture, RegistryCreatesStaticAndTestProviders) {
     // Provisional type-config parsing (M4 owns the real schemas).
     ProviderRegistry reg = make_core_provider_registry();

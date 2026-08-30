@@ -736,6 +736,7 @@ bool AgentComposer::request_completion() {
                  completion_adapter_.get() + "'");
         return false;
     }
+    const AgentCompletionRegistry::Adapter adapter = registration->adapter;
     const std::uint64_t request_id = ++next_completion_id_;
     pending_completion_id_ = request_id;
     const std::int64_t budget = completion_budget_ms_.get();
@@ -765,7 +766,7 @@ bool AgentComposer::request_completion() {
                                    static_cast<std::size_t>(
                                        completion_limit_.get())};
     try {
-        completion_cancel_ = registration->adapter(
+        completion_cancel_ = adapter(
             request, [this, guard, queue, request_id,
                       coalesce_key](AgentCompletionResult result) {
                 if (guard.expired()) {

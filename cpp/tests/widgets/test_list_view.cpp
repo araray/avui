@@ -306,6 +306,28 @@ TEST_F(ListViewFixture, RegisteredRendererAndFailuresStayVisible) {
     EXPECT_EQ(paint_rows(mounted, 18, 1)[0], "(error) renderer '");
 }
 
+TEST_F(ListViewFixture, RendererRetainsItsActiveCallbackAcrossOverride) {
+    auto lifetime = std::make_shared<int>(1);
+    std::weak_ptr<int> weak = lifetime;
+    ASSERT_TRUE(renderers.add(
+        "app.replace",
+        [this, held = lifetime, &weak](const nlohmann::json&) {
+            EXPECT_TRUE(renderers.add(
+                "app.replace",
+                [](const nlohmann::json&) { return std::string("later"); },
+                true));
+            EXPECT_FALSE(weak.expired());
+            return std::string("first");
+        }));
+    lifetime.reset();
+    ListView& mounted =
+        mount([](ListView& value) { value.set_item_renderer("app.replace"); });
+    const std::vector<std::string> rows = paint_rows(mounted, 8, 2);
+    EXPECT_TRUE(weak.expired());
+    EXPECT_EQ(rows[0], "first   ");
+    EXPECT_EQ(rows[1], "later   ");
+}
+
 TEST_F(ListViewFixture, ExportUsesFilteredSortedViewAndHandlersDetach) {
     ListView& mounted = mount([](ListView& value) {
         value.set_filter("a");

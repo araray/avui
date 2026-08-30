@@ -127,6 +127,50 @@ TEST_F(RegistryFixture, ExplicitOverrideReplacesAndNotesBothOrigins) {
     EXPECT_EQ(registry.lookup("sparkline")->state_version, 2u);
 }
 
+TEST_F(RegistryFixture, FactoriesRetainTheirActiveCallbackAcrossOverride) {
+    auto factory_lifetime = std::make_shared<int>(1);
+    std::weak_ptr<int> factory_weak = factory_lifetime;
+    WidgetRegistration plain = make_registration("sparkline", "app:first");
+    plain.factory = [this, held = factory_lifetime, &factory_weak] {
+        WidgetRegistration replacement =
+            make_registration("sparkline", "app:replacement");
+        replacement.override_existing = true;
+        replacement.factory = [] { return std::make_unique<Sparkline>(); };
+        EXPECT_TRUE(registry.add(std::move(replacement)).ok);
+        EXPECT_FALSE(factory_weak.expired());
+        return std::make_unique<Sparkline>();
+    };
+    ASSERT_TRUE(registry.add(std::move(plain)).ok);
+    factory_lifetime.reset();
+    EXPECT_NE(registry.create("sparkline"), nullptr);
+    EXPECT_TRUE(factory_weak.expired());
+
+    auto configured_lifetime = std::make_shared<int>(1);
+    std::weak_ptr<int> configured_weak = configured_lifetime;
+    WidgetRegistration configured =
+        make_registration("configured-probe", "app:first");
+    configured.configured_factory =
+        [this, held = configured_lifetime,
+         &configured_weak](WidgetConfig config) {
+            WidgetRegistration replacement =
+                make_registration("configured-probe", "app:replacement");
+            replacement.override_existing = true;
+            replacement.configured_factory = [](WidgetConfig value) {
+                return std::make_unique<ConfiguredProbe>(std::move(value));
+            };
+            EXPECT_TRUE(registry.add(std::move(replacement)).ok);
+            EXPECT_FALSE(configured_weak.expired());
+            return std::make_unique<ConfiguredProbe>(std::move(config));
+        };
+    ASSERT_TRUE(registry.add(std::move(configured)).ok);
+    configured_lifetime.reset();
+    WidgetConfig configured_config;
+    configured_config.id = "configured";
+    EXPECT_NE(registry.create("configured-probe", std::move(configured_config)),
+              nullptr);
+    EXPECT_TRUE(configured_weak.expired());
+}
+
 TEST_F(RegistryFixture, UnregisteredNameIsAValidationCaseNotAnImport) {
     // AVUI-WID-002: unknown names never trigger module import — lookup
     // simply fails and create() yields nothing.

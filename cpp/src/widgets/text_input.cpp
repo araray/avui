@@ -650,8 +650,9 @@ bool TextInput::validate_candidate(std::string_view candidate, bool announce) {
     if (validator == nullptr) {
         error = "validator '" + validate_.get() + "' is not registered";
     } else {
+        const TextValidatorRegistry::Validator selected = *validator;
         try {
-            error = (*validator)(candidate);
+            error = selected(candidate);
         } catch (const std::exception& ex) {
             error = "validator '" + validate_.get() + "' failed: " + ex.what();
         } catch (...) {

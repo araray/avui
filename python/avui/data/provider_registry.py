@@ -200,15 +200,14 @@ class ProviderRegistry:
         )
         if not isinstance(selected_services, ProviderFactoryServices):
             raise TypeError("provider factory services have the wrong type")
-        if registration.configured_factory is None:
+        factory = registration.configured_factory
+        if factory is None:
             raise ProviderError(
                 "-",
                 f"create code-only type; status: {registration.status}",
                 name,
             )
-        return registration.configured_factory(
-            config, selected, selected_services
-        )
+        return factory(config, selected, selected_services)
 
     @property
     def names(self) -> tuple[str, ...]:

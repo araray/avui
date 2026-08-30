@@ -132,6 +132,8 @@ TEST(AgentComposer, CompletionIsAsyncBoundedCancellableAndTimesOutSafely) {
     AgentCompletionRegistry completions;
     std::vector<AgentCompletionRequest> requests;
     int cancelled = 0;
+    auto adapter_lifetime = std::make_shared<int>(1);
+    std::weak_ptr<int> adapter_weak = adapter_lifetime;
     std::string error;
     ASSERT_TRUE(completions.add(
         {"local.complete", "local",
@@ -145,6 +147,18 @@ TEST(AgentComposer, CompletionIsAsyncBoundedCancellableAndTimesOutSafely) {
              return AgentCompletionRegistry::Cancel{};
          }},
         &error)) << error;
+    ASSERT_TRUE(completions.add(
+        {"local.once", "local",
+         [&completions, held = adapter_lifetime,
+          &adapter_weak](const AgentCompletionRequest&,
+                         AgentCompletionRegistry::Sink sink) {
+             EXPECT_TRUE(completions.remove("local.once"));
+             EXPECT_FALSE(adapter_weak.expired());
+             sink(AgentCompletionResult::success({{"once", "Once", ""}}));
+             return AgentCompletionRegistry::Cancel{};
+         }},
+        &error)) << error;
+    adapter_lifetime.reset();
     ASSERT_TRUE(completions.add(
         {"local.stall", "local",
          [&requests, &cancelled](const AgentCompletionRequest& request,
@@ -183,6 +197,14 @@ TEST(AgentComposer, CompletionIsAsyncBoundedCancellableAndTimesOutSafely) {
     EXPECT_EQ(composer.completion_candidates()[0].insert_text, "alpha");
     EXPECT_TRUE(composer.apply_completion(1));
     EXPECT_EQ(composer.value(), "albeta");
+
+    EXPECT_TRUE(composer.properties().assign_config("completion_adapter",
+                                                    "local.once"));
+    EXPECT_TRUE(composer.request_completion());
+    queue.drain();
+    EXPECT_TRUE(adapter_weak.expired());
+    ASSERT_EQ(composer.completion_candidates().size(), 1u);
+    EXPECT_EQ(composer.completion_candidates()[0].insert_text, "once");
 
     EXPECT_TRUE(composer.properties().assign_config("completion_adapter",
                                                     "local.stall"));

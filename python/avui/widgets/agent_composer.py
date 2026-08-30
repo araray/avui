@@ -830,6 +830,7 @@ class AgentComposer(TextArea):
                 f"agent-composer.complete: unknown registered adapter {name!r}"
             )
             return False
+        adapter = registration.adapter
         self._next_completion_id += 1
         request_id = self._next_completion_id
         self._pending_completion_id = request_id
@@ -891,7 +892,7 @@ class AgentComposer(TextArea):
             self._completion_limit.get(),
         )
         try:
-            cancel = registration.adapter(request, sink)
+            cancel = adapter(request, sink)
             if cancel is not None and not callable(cancel):
                 raise TypeError("completion adapter cancellation must be callable or None")
             self._completion_cancel = cancel

@@ -57,6 +57,30 @@ TEST(TransformRegistry, RegisterLookupApply) {
     EXPECT_EQ(reg->placement("heavy"), TransformPlacement::ManagedWorker);
 }
 
+TEST(TransformRegistry, ApplyRetainsItsActiveCallbackAcrossOverride) {
+    auto registry = std::make_shared<TransformRegistry>();
+    auto lifetime = std::make_shared<int>(1);
+    std::weak_ptr<int> weak = lifetime;
+    registry->add(
+        "app.self-replacing",
+        [registry, held = lifetime, &weak](const json& value, const json&) {
+            registry->add(
+                "app.self-replacing",
+                [](const json&, const json&) {
+                    return TransformResult::success("replacement");
+                },
+                "", true);
+            EXPECT_FALSE(weak.expired());
+            return TransformResult::success(value);
+        });
+    lifetime.reset();
+    const TransformResult first = registry->apply("app.self-replacing", 7);
+    EXPECT_TRUE(first.ok);
+    EXPECT_EQ(first.value, 7);
+    EXPECT_TRUE(weak.expired());
+    EXPECT_EQ(registry->apply("app.self-replacing", 8).value, "replacement");
+}
+
 TEST(TransformRegistry, BuiltinCoverage) {
     auto reg = TransformRegistry::with_builtins();
     // Numeric conversion / rounding / scaling / clamping.

@@ -122,6 +122,34 @@ def test_duplicate_registration_requires_explicit_override_and_names_origins() -
     assert found.origin == "plugin:charts" and found.state_version == 2
 
 
+def test_factory_replacement_affects_only_the_next_create() -> None:
+    registry = WidgetRegistry()
+
+    def replacement(config: WidgetConfig) -> Widget:
+        return ConfiguredProbe(replace(config, style_role="replacement"))
+
+    def first(config: WidgetConfig) -> Widget:
+        assert registry.add(
+            replace(
+                registration("configured-probe", origin="app:replacement"),
+                configured_factory=replacement,
+                override_existing=True,
+            )
+        ).ok
+        return ConfiguredProbe(replace(config, style_role="first"))
+
+    assert registry.add(
+        replace(
+            registration("configured-probe", origin="app:first"),
+            configured_factory=first,
+        )
+    ).ok
+    created = registry.create("configured-probe", WidgetConfig("first"))
+    assert created is not None and created.style_role == "first"
+    next_created = registry.create("configured-probe", WidgetConfig("next"))
+    assert next_created is not None and next_created.style_role == "replacement"
+
+
 @pytest.mark.parametrize(
     ("value", "diagnostic"),
     [

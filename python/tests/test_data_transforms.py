@@ -61,6 +61,22 @@ def test_registry_lookup_application_conflicts_and_total_failures() -> None:
         )
 
 
+def test_transform_replacement_affects_only_the_next_application() -> None:
+    registry = TransformRegistry()
+
+    def first(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+        registry.add(
+            "app.self-replacing",
+            lambda _value, _next_args: TransformResult.success("replacement"),
+            overwrite=True,
+        )
+        return TransformResult.success(value)
+
+    registry.add("app.self-replacing", first)
+    assert registry.apply("app.self-replacing", 7).value == 7
+    assert registry.apply("app.self-replacing", 8).value == "replacement"
+
+
 def test_builtin_numeric_format_path_projection_and_boolean_coverage() -> None:
     registry = TransformRegistry.with_builtins()
     assert registry.apply("to_number", "3.5").value == 3.5

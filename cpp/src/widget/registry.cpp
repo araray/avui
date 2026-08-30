@@ -225,12 +225,14 @@ std::unique_ptr<Widget> WidgetRegistry::create(std::string_view name) const {
     if (r == nullptr) {
         return nullptr;
     }
-    if (r->factory) {
-        return r->factory();
+    const auto factory = r->factory;
+    const auto configured_factory = r->configured_factory;
+    if (factory) {
+        return factory();
     }
     WidgetConfig config;
     config.id = std::string(name) + "-prototype";
-    return r->configured_factory(std::move(config));
+    return configured_factory(std::move(config));
 }
 
 std::unique_ptr<Widget> WidgetRegistry::create(std::string_view name,
@@ -239,10 +241,12 @@ std::unique_ptr<Widget> WidgetRegistry::create(std::string_view name,
     if (r == nullptr) {
         return nullptr;
     }
-    if (r->configured_factory) {
-        return r->configured_factory(std::move(config));
+    const auto configured_factory = r->configured_factory;
+    const auto factory = r->factory;
+    if (configured_factory) {
+        return configured_factory(std::move(config));
     }
-    return r->factory();
+    return factory();
 }
 
 std::vector<std::string> WidgetRegistry::names() const {

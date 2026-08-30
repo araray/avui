@@ -492,8 +492,9 @@ std::string ListView::render_record(const nlohmann::json& record,
             }
             return "(renderer error)";
         }
+        const ItemRendererRegistry::Renderer selected = *renderer;
         try {
-            rendered = (*renderer)(record);
+            rendered = selected(record);
         } catch (const std::exception& exception) {
             if (error != nullptr) {
                 *error = "renderer '" + item_renderer_.get() +

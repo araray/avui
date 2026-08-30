@@ -258,6 +258,46 @@ TEST_F(TableFixture, SortingRunsOffWriterAndCompletesAsynchronously) {
     EXPECT_EQ(model->buffer().at(mounted.index_vector()[3]).record["id"], "a");
 }
 
+TEST_F(TableFixture, RenderersRetainTheirActiveCallbacksAcrossOverride) {
+    auto cell_lifetime = std::make_shared<int>(1);
+    std::weak_ptr<int> cell_weak = cell_lifetime;
+    ASSERT_TRUE(renderers.add(
+        "app.cell_replace",
+        [this, held = cell_lifetime, &cell_weak](const nlohmann::json&) {
+            EXPECT_TRUE(renderers.add(
+                "app.cell_replace",
+                [](const nlohmann::json&) { return std::string("later"); },
+                true));
+            EXPECT_FALSE(cell_weak.expired());
+            return std::string("first");
+        }));
+    auto row_lifetime = std::make_shared<int>(1);
+    std::weak_ptr<int> row_weak = row_lifetime;
+    ASSERT_TRUE(renderers.add(
+        "app.row_replace",
+        [this, held = row_lifetime, &row_weak](const nlohmann::json&) {
+            EXPECT_TRUE(renderers.add(
+                "app.row_replace",
+                [](const nlohmann::json&) { return std::string("later-row"); },
+                true));
+            EXPECT_FALSE(row_weak.expired());
+            return std::string("first-row");
+        }));
+    cell_lifetime.reset();
+    row_lifetime.reset();
+
+    Table& mounted = mount([](Table& value) {
+        auto columns = value.columns();
+        columns[1].cell_renderer = "app.cell_replace";
+        value.set_columns(std::move(columns));
+    });
+    paint_rows(mounted, 20, 3);
+    EXPECT_TRUE(cell_weak.expired());
+    mounted.row_renderer_property().set("app.row_replace");
+    paint_rows(mounted, 20, 3);
+    EXPECT_TRUE(row_weak.expired());
+}
+
 TEST_F(TableFixture, SortWorkerSaturationNeverFallsBackToWriter) {
     auto executor = std::make_shared<ThreadExecutor>(1, 1);
     std::mutex mutex;

@@ -69,7 +69,8 @@ ProviderRegistry::create(std::string_view name, ProviderConfig config,
         throw ProviderError("-", "create (unregistered provider type)",
                             std::string(name));
     }
-    if (!reg->factory) {
+    const auto factory = reg->factory;
+    if (!factory) {
         throw ProviderError(
             "-",
             "create (type '" + std::string(name) +
@@ -77,7 +78,7 @@ ProviderRegistry::create(std::string_view name, ProviderConfig config,
                 ")",
             std::string(name));
     }
-    return reg->factory(std::move(config), type_config, std::move(services));
+    return factory(std::move(config), type_config, std::move(services));
 }
 
 std::vector<std::string> ProviderRegistry::names() const {

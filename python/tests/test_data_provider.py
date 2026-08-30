@@ -1068,6 +1068,46 @@ def test_optional_extension_exists_only_with_real_factory() -> None:
     assert provider.poll().value == {"body": "ok"}
 
 
+def test_provider_factory_replacement_affects_only_the_next_create() -> None:
+    registry = ProviderRegistry()
+
+    def replacement(
+        config: ProviderConfig,
+        type_config: dict[str, object],
+        _services: ProviderFactoryServices,
+    ) -> Provider:
+        return StaticProvider(config, {"factory": "replacement", **type_config})
+
+    def first(
+        config: ProviderConfig,
+        type_config: dict[str, object],
+        _services: ProviderFactoryServices,
+    ) -> Provider:
+        assert registry.add(
+            ProviderRegistration(
+                "extension",
+                ProviderMode.PULL,
+                "replace",
+                replacement,
+                origin="app:replacement",
+                override_existing=True,
+            )
+        ).ok
+        return StaticProvider(config, {"factory": "first", **type_config})
+
+    assert registry.add(
+        ProviderRegistration(
+            "extension", ProviderMode.PULL, "replace", first, origin="app:first"
+        )
+    ).ok
+    assert registry.create("extension", ProviderConfig("first"), {}).poll().value == {
+        "factory": "first"
+    }
+    assert registry.create("extension", ProviderConfig("next"), {}).poll().value == {
+        "factory": "replacement"
+    }
+
+
 def test_freshness_table_and_binding_override_projection() -> None:
     for state in (ProviderState.CREATED, ProviderState.STARTING):
         assert evaluate_freshness(state, False, 0, 10_000).no_sample

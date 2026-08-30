@@ -651,10 +651,11 @@ std::string Table::format_cell(const nlohmann::json& record,
         error = true;
         return kCellErrorGlyph;
     }
+    const ItemRendererRegistry::Renderer selected = *renderer;
     try {
-        return safe_line((*renderer)({{"record", record},
-                                      {"column", column.key},
-                                      {"value", *value}}),
+        return safe_line(selected({{"record", record},
+                                   {"column", column.key},
+                                   {"value", *value}}),
                          kMaxRendererBytes);
     } catch (const std::exception&) {
         error = true;
@@ -677,8 +678,9 @@ std::string Table::render_row(const nlohmann::json& record, bool& error) const {
         error = true;
         return kCellErrorGlyph;
     }
+    const ItemRendererRegistry::Renderer selected = *renderer;
     try {
-        return safe_line((*renderer)(record), kMaxRendererBytes);
+        return safe_line(selected(record), kMaxRendererBytes);
     } catch (const std::exception&) {
         error = true;
         return kCellErrorGlyph;
