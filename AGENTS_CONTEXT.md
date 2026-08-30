@@ -75,22 +75,23 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `46568a3` (`fix(runtime): order declarative
-  view teardown`). The native declarative host now registers every constructed
-  View with `Application::views()`, activates the selected View, and mounts its
-  widget tree under that exact View lifecycle scope.
-- Ordered shutdown now runs concrete tree unmount/disposal hooks before View
-  registry removal and root-scope teardown. Managed tree shutdown reaches
-  `DISPOSED` child-first, tears down every widget scope, structurally empties
-  the tree even when hooks fail, and reports the complete cleanup aggregate.
-  Python mirrors the same ordering and failure behavior.
-- Current full gates: warning-clean build; **1384/1384 CTest**; **1411 Python
+- Latest implementation commits: `a9b53be` (`fix(widget): complete owned
+  overlay teardown`) and `d7c4411` (`fix(widget): close owned overlays topmost
+  first`). Framework-owned overlays implicitly closed with their owner now stay
+  alive inside the asynchronous hook batch until unmount and recursive
+  child-first disposal finish.
+- Throwing unmount/dispose callbacks cannot strand an implicitly owned overlay:
+  every widget scope is cancelled/torn down, all failures are aggregated, and
+  the requested owner's public ownership return remains unchanged. Multiple
+  dependents close deterministically from topmost to lowest while the owner is
+  still mounted for focus restoration. Python unmanaged `close()` now returns
+  every live root, including owned overlays, rather than silently losing one.
+- Current full gates: warning-clean build; **1386/1386 CTest**; **1414 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
 - CI/workflow changes remain explicitly out of scope. The next concrete local
-  audit target is ordinary owner-unmount cleanup for framework-owned dependent
-  overlays; keep asynchronous public unmount semantics intact while ensuring
-  an implicitly closed overlay cannot skip its dispose lifecycle.
+  audit target is retained-overlay finalization through Internal-lane
+  rejection, scheduled recovery, shutdown admission, and bounded-backlog drop.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -10925,3 +10926,32 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: close the ordinary owner-unmount edge for framework-owned dependent
   overlays without changing the public asynchronous unmount contract.
+
+### M5b-59 — framework-owned overlay lifecycle completion (COMPLETE AVUI-WID-003, AVUI-REN-013, AVUI-FOC-004 HARDENING)
+
+- Ordinary owner unmount previously removed dependent overlays structurally
+  and discarded their ownership immediately. Their queued unmount tokens then
+  expired, `on_dispose` never ran, and widget scopes could remain only partly
+  closed. C++ and Python hook batches now retain those framework-owned roots
+  until the batch completes.
+- Retained overlays deliver asynchronous `on_unmount` in preorder, then
+  `on_dispose` and scope teardown child-first. Hook, dispose, and scope errors
+  are collected without skipping later callbacks; one failure preserves its
+  original exception shape and several failures use the runtime's aggregate.
+  The explicitly requested owner still returns to its caller in `DISPOSING`
+  and remains caller-owned.
+- Multiple owned overlays close in reverse root/overlay-stack order, topmost
+  first, rather than native hash-map order or Python insertion order. This
+  keeps intermediate focus restoration deterministic while the invoker is
+  still mounted. Python's non-draining `WidgetTree.close()` also detaches in
+  reverse mount order and returns all roots in original order, so a live owned
+  overlay is never silently consumed by unmanaged close.
+- Mirrored hostile-callback tests prove strong retention, exact hook/dispose
+  ordering, complete scope teardown, failure aggregation, and topmost-first
+  behavior. Verification is green: warning-clean full native build; full
+  **1386/1386 CTest**; full **1414 Python tests passed with 18 existing platform
+  skips**; Ruff over project Python/examples; strict mypy over 167 package
+  files; and clean diff checks. No CI or workflow file was touched.
+- Next: exercise retained-overlay finalization through Internal-lane rejection,
+  scheduler recovery, shutdown admission, and bounded-backlog drop before
+  returning to the next broader ungated code audit.
