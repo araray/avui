@@ -596,6 +596,12 @@ atomic one-damage switching, bounded retained state, lifecycle events,
 worker-death stale projection, and successful-frame removal are implemented
 (AVUI-RUN-027/028/043). The concrete optional worker supervisor remains
 partial under AVUI-RUN-017; **M6 PARTIAL / SPEC-GATED**.
+M6a-2 completes the shared bounded Schema 4.1 envelope and delivery-queue
+foundation in C++ and Python: every message code, arbitrary-chunk decoding,
+safe versioned JSON payloads, oversize-before-allocation rejection,
+recoverable malformed-frame accounting/error replies, coalescing, and explicit
+backpressure are implemented (AVUI-RUN-018/022; RUN-019/023 PARTIAL). The
+HELLO/WELCOME connection and process supervisor are next; **M6 PARTIAL**.
 
 ## 1. What AVUI is
 
@@ -9115,3 +9121,42 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   drift; standalone View-lifecycle execution; terminal-dependency grep; and
   diff checks. CI files and workflows remain untouched at the owner's explicit
   request.
+
+### M6a-2 — bounded Schema 4.1 envelope and delivery queues (COMPLETE foundation; AVUI-RUN-018/022; M6 PARTIAL)
+
+- The worker-supervisor audit established that heartbeat traffic cannot use an
+  ad-hoc pipe protocol: every isolation path is required to use Schema 4.1.
+  Contrary to the old grouped matrix row, file 03 specifies the envelope and
+  its bounds completely, so the codec is an actionable supervisor prerequisite
+  rather than blocked on a missing language API chapter.
+- C++ and Python now expose the complete stable message-type registry and the
+  exact `uint32 big-endian length || flags || type || payload` format. Encoders
+  enforce the configured frame limit and reserved-bit rule. Stateful decoders
+  consume arbitrary chunk boundaries while retaining at most one configured
+  frame, reject invalid/oversize lengths before allocating a body, preserve the
+  negotiated compression bit, and become terminal only for unrecoverable
+  framing failures.
+- Reserved flags and unknown framed types are dropped and counted as
+  recoverable errors without losing the next valid frame. Fixed
+  schema-versioned `ERROR` replies disclose only transport/error classes;
+  oversize and malformed counters are inspectable. The live connection will
+  own actual reply enqueueing and supervised teardown.
+- The selected safe payload codec is exact bounded JSON: payloads must be
+  objects with a non-empty family `$schema`, finite JSON values, int64/uint64
+  integers, at most 64 levels and 100,000 nodes, and a caller-supplied byte
+  bound. Malformed, scalar, non-JSON, non-finite, and excessive inputs fail
+  closed; no pickle/native-object/code-carrying path is introduced.
+- Per-direction delivery queues default to the specified 256 messages and are
+  configurable within a hard capacity bound. Compatible keyed record batches
+  append-concatenate and scalar updates use last-value-wins before saturation;
+  otherwise producers receive and count explicit backpressure. There is no
+  silent drop path, and all accepted/coalesced/backpressure/drop counters are
+  exposed.
+- Conformance tests round-trip all 16 message codes under chunk sizes 1..19,
+  prove recoverable-error resynchronization, oversize-before-allocation fatal
+  handling, exact versioned JSON rejection, safe `ERROR` projection, and queue
+  coalescing/backpressure in both runtimes. Final local gates: warning-clean
+  full native build; 1226/1226 CTest; 1266 Python tests passed with the existing
+  3 ConPTY and 2 Job Object native-Windows skips; repository Ruff; strict mypy
+  over 170 package/example sources; byte compilation; generated-schema drift;
+  terminal-boundary and diff checks. CI remains explicitly untouched.

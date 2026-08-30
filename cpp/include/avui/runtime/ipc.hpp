@@ -1,0 +1,183 @@
+// Bounded Schema 4.1 framed-envelope transport primitives.
+// AVUI-RUN-018/019/022/023.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace avui {
+
+enum class IpcMessageType : std::uint8_t {
+    Hello = 0x01,
+    Welcome = 0x02,
+    Ping = 0x03,
+    Pong = 0x04,
+    VmFull = 0x10,
+    VmDelta = 0x11,
+    VmRequest = 0x12,
+    Event = 0x20,
+    Subscribe = 0x21,
+    Control = 0x30,
+    StateSave = 0x31,
+    StateLoad = 0x32,
+    Log = 0x40,
+    Metric = 0x41,
+    Error = 0x50,
+    HostOp = 0x60,
+};
+
+const char* to_string(IpcMessageType type) noexcept;
+bool ipc_message_type_from_code(std::uint8_t code,
+                                IpcMessageType& out) noexcept;
+
+struct IpcFrame {
+    std::uint8_t flags = 0;
+    IpcMessageType type = IpcMessageType::Error;
+    std::vector<std::uint8_t> payload;
+
+    bool compressed() const noexcept { return (flags & 0x01u) != 0; }
+};
+
+enum class IpcErrorCode : std::uint8_t {
+    InvalidLength,
+    OversizeFrame,
+    ReservedFlags,
+    UnknownType,
+    InvalidPayload,
+};
+
+const char* to_string(IpcErrorCode code) noexcept;
+
+struct IpcDecodeError {
+    IpcErrorCode code = IpcErrorCode::InvalidPayload;
+    bool fatal = false;
+};
+
+struct IpcDecoderCounters {
+    std::uint64_t bytes_received = 0;
+    std::uint64_t frames_decoded = 0;
+    std::uint64_t malformed = 0;
+    std::uint64_t oversize = 0;
+    std::uint64_t reserved_flags = 0;
+    std::uint64_t unknown_types = 0;
+};
+
+struct IpcDecodeBatch {
+    std::vector<IpcFrame> frames;
+    std::vector<IpcDecodeError> errors;
+};
+
+class IpcCodecError : public std::runtime_error {
+public:
+    IpcCodecError(IpcErrorCode code, std::string message);
+    IpcErrorCode code() const noexcept { return code_; }
+
+private:
+    IpcErrorCode code_;
+};
+
+class IpcFrameDecoder {
+public:
+    static constexpr std::size_t kDefaultMaxFrame = 32u * 1024u * 1024u;
+    static constexpr std::size_t kAbsoluteMaxFrame = 0xffff'ffffu;
+
+    explicit IpcFrameDecoder(std::size_t max_frame = kDefaultMaxFrame);
+
+    IpcDecodeBatch feed(std::string_view bytes);
+    IpcDecodeBatch feed(const std::vector<std::uint8_t>& bytes);
+
+    std::size_t max_frame() const noexcept { return max_frame_; }
+    bool fatal() const noexcept { return fatal_; }
+    std::size_t buffered_bytes() const noexcept;
+    const IpcDecoderCounters& counters() const noexcept { return counters_; }
+
+private:
+    IpcDecodeBatch feed_bytes(const std::uint8_t* data, std::size_t size);
+    void finish_frame(IpcDecodeBatch& batch);
+    void reset_frame();
+
+    std::size_t max_frame_;
+    std::array<std::uint8_t, 4> header_{};
+    std::size_t header_used_ = 0;
+    std::size_t declared_length_ = 0;
+    std::vector<std::uint8_t> body_;
+    std::size_t body_used_ = 0;
+    bool fatal_ = false;
+    IpcDecoderCounters counters_;
+};
+
+std::vector<std::uint8_t>
+encode_ipc_frame(const IpcFrame& frame,
+                 std::size_t max_frame = IpcFrameDecoder::kDefaultMaxFrame);
+
+// JSON is one of Schema 4.1's three safe negotiated codecs. Payload families
+// must be objects with their own non-empty `$schema` identifier.
+std::vector<std::uint8_t>
+encode_ipc_json(const nlohmann::json& payload,
+                std::size_t max_payload =
+                    IpcFrameDecoder::kDefaultMaxFrame - 2);
+nlohmann::json
+decode_ipc_json(const std::vector<std::uint8_t>& payload,
+                std::size_t max_depth = 64,
+                std::size_t max_nodes = 100'000);
+IpcFrame make_ipc_error_frame(const IpcDecodeError& error);
+
+enum class IpcCoalescing : std::uint8_t {
+    None,
+    AppendConcat,
+    LastValue,
+};
+
+enum class IpcEnqueueResult : std::uint8_t {
+    Accepted,
+    Coalesced,
+    Backpressure,
+};
+
+struct IpcQueuedFrame {
+    IpcFrame frame;
+    IpcCoalescing coalescing = IpcCoalescing::None;
+    std::string key;
+};
+
+struct IpcQueueCounters {
+    std::uint64_t accepted = 0;
+    std::uint64_t coalesced = 0;
+    std::uint64_t backpressure = 0;
+    std::uint64_t dropped = 0;
+};
+
+class IpcDeliveryQueue {
+public:
+    static constexpr std::size_t kDefaultCapacity = 256;
+    static constexpr std::size_t kMaxCapacity = 65'536;
+
+    explicit IpcDeliveryQueue(
+        std::size_t capacity = kDefaultCapacity,
+        std::size_t max_frame = IpcFrameDecoder::kDefaultMaxFrame);
+
+    IpcEnqueueResult enqueue(IpcQueuedFrame item);
+    std::optional<IpcQueuedFrame> take();
+
+    std::size_t size() const noexcept { return queue_.size(); }
+    std::size_t capacity() const noexcept { return capacity_; }
+    bool full() const noexcept { return queue_.size() == capacity_; }
+    const IpcQueueCounters& counters() const noexcept { return counters_; }
+
+private:
+    std::size_t capacity_;
+    std::size_t max_frame_;
+    std::deque<IpcQueuedFrame> queue_;
+    IpcQueueCounters counters_;
+};
+
+} // namespace avui
