@@ -233,9 +233,28 @@ if(AVUI_BUILD_ANSI_VT AND (UNIX OR WIN32))
         endif()
     endif()
 
-    add_executable(avui-run apps/avui_run.cpp apps/avui_doctor.cpp)
+endif()
+
+# The declarative runner's validation, safe-mode, layout-inspection, doctor,
+# and render-once paths are backend-neutral. Only interactive acquisition is
+# conditional on the separately removable ANSI/VT target.
+add_executable(avui-run apps/avui_run.cpp apps/avui_doctor.cpp)
+if(TARGET avui_backend_ansi_vt)
     target_link_libraries(avui-run PRIVATE avui_backend_ansi_vt)
-    avui_set_warnings(avui-run)
+    target_compile_definitions(avui-run PRIVATE AVUI_RUN_HAS_ANSI_VT=1)
+else()
+    target_link_libraries(avui-run PRIVATE avui_core)
+    target_compile_definitions(avui-run PRIVATE AVUI_RUN_HAS_ANSI_VT=0)
+endif()
+avui_set_warnings(avui-run)
+
+if(AVUI_BUILD_TESTS AND TARGET avui_backend_ansi_vt)
+    add_executable(avui-run-core-only
+        apps/avui_run.cpp apps/avui_doctor.cpp)
+    target_link_libraries(avui-run-core-only PRIVATE avui_core)
+    target_compile_definitions(avui-run-core-only
+        PRIVATE AVUI_RUN_HAS_ANSI_VT=0)
+    avui_set_warnings(avui-run-core-only)
 endif()
 
 target_link_libraries(avui_core PUBLIC nlohmann_json::nlohmann_json)

@@ -661,6 +661,159 @@ def test_native_runner_preserves_usage_environment_and_content_exit_codes(
     assert "does not permit execution" in inspect_only.stderr
 
 
+@pytest.mark.skipif(os.name == "nt", reason="requires a POSIX pseudo-terminal")
+def test_native_runner_exits_after_one_interactive_lifecycle(tmp_path: Path) -> None:
+    import errno
+    import fcntl
+    import pty
+    import select
+    import struct
+    import termios
+    import time
+
+    runner = ROOT / "build" / "cpp" / "avui-run"
+    if not runner.is_file():
+        pytest.skip("native ANSI/VT runner was not built")
+
+    config = tmp_path / "interactive.yaml"
+    write_config(
+        config,
+        minimal_source(
+            "views:\n"
+            "  main:\n"
+            "    children: [{type: label, id: ready, text: Ready}]\n"
+        ),
+    )
+
+    master_fd, slave_fd = pty.openpty()
+    fcntl.ioctl(
+        slave_fd,
+        termios.TIOCSWINSZ,
+        struct.pack("HHHH", 24, 80, 0, 0),
+    )
+
+    def acquire_controlling_terminal() -> None:
+        os.setsid()
+        fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
+
+    process = subprocess.Popen(
+        [runner, config],
+        stdin=slave_fd,
+        stdout=slave_fd,
+        stderr=slave_fd,
+        close_fds=True,
+        preexec_fn=acquire_controlling_terminal,
+        env={**os.environ, "TERM": "xterm-256color"},
+    )
+    os.close(slave_fd)
+    output = bytearray()
+    input_sent = False
+    deadline = time.monotonic() + 10.0
+    try:
+        while process.poll() is None and time.monotonic() < deadline:
+            readable, _, _ = select.select([master_fd], [], [], 0.1)
+            if readable:
+                try:
+                    output.extend(os.read(master_fd, 65536))
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+                    break
+            if not input_sent and b"Ready" in output:
+                os.write(master_fd, b"\x1b[21~")  # Emergency F10 -> app.quit
+                input_sent = True
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=2.0)
+        os.close(master_fd)
+
+    transcript = output.decode("utf-8", errors="replace")
+    assert input_sent, transcript
+    assert process.returncode == 0, transcript
+    assert "runtime environment failure" not in transcript
+
+
+def test_core_only_runner_retains_every_backend_neutral_mode(tmp_path: Path) -> None:
+    runner = ROOT / "build" / "cpp" / "avui-run-core-only"
+    if not runner.is_file():
+        pytest.skip("core-only native runner test target was not built")
+
+    config = tmp_path / "core-only.yaml"
+    write_config(
+        config,
+        minimal_source(
+            "views:\n"
+            "  main:\n"
+            "    children: [{type: label, id: ready, text: Core only}]\n"
+        ),
+    )
+    environment = {**os.environ, "TERM": "xterm-256color"}
+
+    help_result = subprocess.run(
+        [runner, "--help"], check=False, capture_output=True, text=True
+    )
+    assert help_result.returncode == 0
+
+    safe = subprocess.run(
+        [runner, config, "--safe-mode"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert safe.returncode == 0
+    assert "terminal: not acquired" in safe.stdout
+
+    rendered = subprocess.run(
+        [runner, config, "--render-once"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert rendered.returncode == 0
+    assert "Core only" in rendered.stdout
+    assert "\x1b" not in rendered.stdout
+
+    explained = subprocess.run(
+        [runner, config, "--explain-layout", "--format", "json"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert explained.returncode == 0
+    assert json.loads(explained.stdout)["schema"] == "avui.layout-explanation/v1"
+
+    doctor = subprocess.run(
+        [runner, "--doctor", "--format", "json"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert doctor.returncode == 0
+    checks = {item["id"]: item for item in json.loads(doctor.stdout)["checks"]}
+    backends = {
+        item["name"]: item
+        for item in checks["backend.availability"]["details"]["backends"]
+    }
+    assert backends["headless"]["usable"] is True
+    assert backends["ansi-vt"]["compiled"] is False
+
+    interactive = subprocess.run(
+        [runner, config],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert interactive.returncode == 2
+    assert "interactive ANSI/VT backend was not built" in interactive.stderr
+    assert "\x1b" not in interactive.stdout + interactive.stderr
+
+
 def test_native_runner_renders_plain_text_explicitly_and_for_term_dumb(
     tmp_path: Path,
 ) -> None:

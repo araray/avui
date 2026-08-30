@@ -197,6 +197,8 @@ if(TARGET avui_backend_ansi_vt)
     target_link_libraries(avui_ansi_vt_tests PRIVATE
         avui_backend_ansi_vt GTest::gtest_main)
     target_compile_definitions(avui_ansi_vt_tests
+        PRIVATE AVUI_RUN_HAS_ANSI_VT=1)
+    target_compile_definitions(avui_ansi_vt_tests
         PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
     if(UNIX)
         find_library(AVUI_UTIL_LIBRARY util)

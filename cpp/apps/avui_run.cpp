@@ -20,7 +20,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include <avui/backend/ansi_vt.hpp>
 #include <avui/backend/headless.hpp>
 #include <avui/config/runtime_host.hpp>
 #include <avui/config/schema.hpp>
@@ -29,6 +28,14 @@
 #include <avui/style/selector.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widget/widget_tree.hpp>
+
+#ifndef AVUI_RUN_HAS_ANSI_VT
+#define AVUI_RUN_HAS_ANSI_VT 0
+#endif
+
+#if AVUI_RUN_HAS_ANSI_VT
+#include <avui/backend/ansi_vt.hpp>
+#endif
 
 namespace {
 
@@ -766,6 +773,7 @@ int run(const Options &options) {
     plain_backend = plain.get();
     backend = std::move(plain);
   } else {
+#if AVUI_RUN_HAS_ANSI_VT
     avui::backend::ansi_vt::AnsiVtBackend::Config backend_config;
     backend_config.enable_active_probes = true;
     backend_config.color_level_override =
@@ -773,6 +781,11 @@ int run(const Options &options) {
                       : options.colors;
     backend = avui::backend::ansi_vt::make_native_terminal_backend(
         std::move(backend_config));
+#else
+    std::cerr << "avui: interactive ANSI/VT backend was not built; use "
+                 "--render-once, --safe-mode, or --explain-layout\n";
+    return 2;
+#endif
   }
   avui::SystemClock clock;
   avui::config::RuntimeHostConfig host_config;

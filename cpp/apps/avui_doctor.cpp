@@ -16,13 +16,63 @@
 #include <unistd.h>
 #endif
 
-#include <avui/backend/ansi_vt.hpp>
+#include <avui/backend/capabilities.hpp>
 #include <avui/text/utf8.hpp>
+
+#ifndef AVUI_RUN_HAS_ANSI_VT
+#define AVUI_RUN_HAS_ANSI_VT 0
+#endif
+
+#if AVUI_RUN_HAS_ANSI_VT
+#include <avui/backend/ansi_vt.hpp>
+#endif
 
 namespace avui::cli {
 namespace {
 
+#if AVUI_RUN_HAS_ANSI_VT
 using backend::ansi_vt::NativeTerminalInspection;
+#else
+struct BackendAvailability {
+  std::string name;
+  bool compiled = false;
+  bool usable = false;
+  std::string detail;
+};
+
+struct NativeTerminalInspection {
+  bool input_is_terminal = false;
+  bool output_is_terminal = false;
+  bool interactive = false;
+  backend::CapabilityProfile capabilities;
+  std::vector<BackendAvailability> backends;
+  std::string detail;
+};
+
+NativeTerminalInspection inspect_native_terminal_environment() {
+  NativeTerminalInspection inspection;
+#ifdef _WIN32
+  inspection.input_is_terminal = ::_isatty(0) == 1;
+  inspection.output_is_terminal = ::_isatty(1) == 1;
+#else
+  inspection.input_is_terminal = ::isatty(STDIN_FILENO) == 1;
+  inspection.output_is_terminal = ::isatty(STDOUT_FILENO) == 1;
+#endif
+  backend::DiscoveryRequest discovery;
+  discovery.env = backend::EnvHints::from_process_env();
+  discovery.backend_name = "headless";
+  discovery.backend_version = "1.0";
+  inspection.capabilities = backend::discover_profile(discovery);
+  inspection.backends = {
+      {"headless", true, true, "deterministic in-memory backend"},
+      {"ansi-vt", false, false,
+       "interactive ANSI/VT backend was disabled at build time"},
+  };
+  inspection.detail =
+      "interactive ANSI/VT backend was disabled at build time";
+  return inspection;
+}
+#endif
 
 struct PathTarget {
   std::string name;
@@ -459,8 +509,13 @@ std::string overall_status(const nlohmann::json &checks) {
 nlohmann::json
 build_doctor_report(const std::vector<std::filesystem::path> &plugin_paths,
                     std::shared_ptr<secrets::SecretProvider> secret_provider) {
+#if AVUI_RUN_HAS_ANSI_VT
   const NativeTerminalInspection inspection =
       backend::ansi_vt::inspect_native_terminal_environment();
+#else
+  const NativeTerminalInspection inspection =
+      inspect_native_terminal_environment();
+#endif
   nlohmann::json checks = nlohmann::json::array();
   checks.push_back(terminal_check(inspection));
   checks.push_back(backend_check(inspection));
