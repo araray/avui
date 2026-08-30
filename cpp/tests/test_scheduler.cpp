@@ -93,6 +93,32 @@ TEST(Scheduler, TimerLaneCoalescingKey) {
     EXPECT_EQ(f.scheduler.next_deadline_ms(), 10);
 }
 
+TEST(Scheduler, FullTimerLaneRetainsDueTimerWithoutSpinning) {
+    Fixture f;
+    for (std::size_t index = 0; index < avui::lane_capacity(avui::Lane::Timer);
+         ++index) {
+        avui::Message filler;
+        filler.lane = avui::Lane::Timer;
+        filler.coalesce_key = "timer-filler:" + std::to_string(index);
+        filler.fn = [] {};
+        ASSERT_EQ(f.queue.post(std::move(filler)), avui::PostResult::Accepted);
+    }
+
+    int fired = 0;
+    f.scheduler.call_later(0, [&] { ++fired; });
+    EXPECT_EQ(f.scheduler.run_due(), 0u);
+    EXPECT_EQ(f.scheduler.pending_count(), 1u);
+    EXPECT_EQ(f.scheduler.next_deadline_ms(), 0);
+
+    while (f.queue.total_depth() != 0) {
+        f.queue.drain();
+    }
+    EXPECT_EQ(f.scheduler.run_due(), 1u);
+    f.queue.drain();
+    EXPECT_EQ(fired, 1);
+    EXPECT_EQ(f.scheduler.pending_count(), 0u);
+}
+
 TEST(Scheduler, DebounceTrailingWaitsForSettle) {
     Fixture f;
     int fired = 0;

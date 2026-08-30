@@ -2080,4 +2080,3 @@ BindingServices BindingEngine::services() {
 }
 
 } // namespace avui::data
-    if (s == "two-way") { out = BindingDirection::TwoWay; return true; }

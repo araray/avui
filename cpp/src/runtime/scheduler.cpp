@@ -82,7 +82,10 @@ std::size_t Scheduler::run_due() {
         if (queue_.post(std::move(msg)) == PostResult::Rejected) {
             // Timer lane full with distinct timers: retry on the next cycle.
             timers_.emplace(std::make_pair(now, id), std::move(timer));
-            continue;
+            // The retained timer is still due. Continuing would immediately
+            // select and reject the same timer forever while the lane remains
+            // full, trapping the writer inside run_due().
+            break;
         }
         ++posted;
 

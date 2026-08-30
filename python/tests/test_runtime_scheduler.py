@@ -9,12 +9,15 @@ from avui.runtime import (
     Debouncer,
     EdgePolicy,
     Lane,
+    Message,
+    PostResult,
     RuntimeQueue,
     Scheduler,
     Scope,
     ScopeKind,
     Throttler,
     VirtualClock,
+    lane_capacity,
 )
 
 
@@ -85,6 +88,34 @@ def test_repeating_timer_counts_and_skips_missed_ticks() -> None:
     clock.advance(100)
     pump(queue, scheduler)
     assert fired == 2
+
+
+def test_full_timer_lane_retains_due_timer_without_spinning() -> None:
+    _clock, queue, scheduler = fixture()
+    for index in range(lane_capacity(Lane.TIMER)):
+        assert (
+            queue.post(
+                Message(
+                    Lane.TIMER,
+                    lambda: None,
+                    coalesce_key=f"timer-filler:{index}",
+                )
+            )
+            is PostResult.ACCEPTED
+        )
+
+    fired: list[bool] = []
+    scheduler.call_later(0, lambda: fired.append(True))
+    assert scheduler.run_due() == 0
+    assert scheduler.pending_count == 1
+    assert scheduler.next_deadline_ms == 0
+
+    while queue.total_depth:
+        queue.drain()
+    assert scheduler.run_due() == 1
+    queue.drain()
+    assert fired == [True]
+    assert scheduler.pending_count == 0
 
 
 def test_trailing_debounce_restarts_settle_window() -> None:
