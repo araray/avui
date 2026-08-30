@@ -555,6 +555,13 @@ void WidgetTree::post_hook_batch(const std::shared_ptr<HookBatch>& batch) {
         return;
     }
     ++hook_queue_rejected_;
+    if (config_.queue->shutdown_admission()) {
+        // Shutdown has permanently closed the internal lane. Unmount hooks
+        // cannot be recovered after that boundary, and attempting to arm a
+        // retry would schedule into the already torn-down application scope.
+        drop_hook_batch(batch);
+        return;
+    }
     if (config_.scheduler != nullptr) {
         queue_hook_batch_recovery(batch);
         return;

@@ -11,10 +11,12 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <utility>
 #include <vector>
 
 #include <avui/runtime/queue.hpp>
+#include <avui/runtime/scope.hpp>
 
 namespace avui {
 
@@ -56,16 +58,18 @@ public:
     using ReducedMotionObserver = std::function<void(bool)>;
     using ReducedMotionObserverId = std::uint64_t;
 
-    Scheduler(Clock& clock, Queue& queue) : clock_(clock), queue_(queue) {}
+    Scheduler(Clock& clock, Queue& queue, Scope* default_scope = nullptr);
+    ~Scheduler();
 
     Scheduler(const Scheduler&) = delete;
     Scheduler& operator=(const Scheduler&) = delete;
 
-    TimerId call_later(std::int64_t delay_ms, TimerFn fn) {
-        return call_at(clock_.now_ms() + delay_ms, std::move(fn));
-    }
-    TimerId call_at(std::int64_t deadline_ms, TimerFn fn);
-    TimerId call_every(std::int64_t interval_ms, TimerFn fn);
+    TimerId call_later(std::int64_t delay_ms, TimerFn fn,
+                       Scope* scope = nullptr);
+    TimerId call_at(std::int64_t deadline_ms, TimerFn fn,
+                    Scope* scope = nullptr);
+    TimerId call_every(std::int64_t interval_ms, TimerFn fn,
+                       Scope* scope = nullptr);
     bool cancel(TimerId id);
 
     // Post all due timers to the queue's timer lane. Returns how many
@@ -96,10 +100,21 @@ private:
     struct Timer {
         TimerFn fn;
         std::int64_t interval_ms = 0; // 0 = one-shot
+        Scope* scope = nullptr;
+        std::weak_ptr<const void> scope_lifetime;
+        Scope::CleanupId cleanup_id = 0;
     };
+
+    TimerId schedule(std::int64_t deadline_ms, std::int64_t interval_ms,
+                     TimerFn fn, Scope* scope);
+    void cancel_from_scope(TimerId id) noexcept;
+    void detach_cleanup(Timer& timer) noexcept;
 
     Clock& clock_;
     Queue& queue_;
+    Scope owned_scope_;
+    Scope* default_scope_;
+    std::shared_ptr<const void> lifetime_ = std::make_shared<const int>(0);
     TimerId next_id_ = 0;
     bool reduced_motion_ = false; // AVUI-TXT-007
     ReducedMotionObserverId next_reduced_motion_observer_id_ = 1;
@@ -118,7 +133,7 @@ enum class EdgePolicy : std::uint8_t { Leading, Trailing, LeadingAndTrailing };
 class Debouncer {
 public:
     Debouncer(Scheduler& scheduler, std::int64_t window_ms, EdgePolicy edge,
-              Scheduler::TimerFn fn);
+              Scheduler::TimerFn fn, Scope* scope = nullptr);
     ~Debouncer();
 
     Debouncer(const Debouncer&) = delete;
@@ -135,9 +150,11 @@ private:
     std::int64_t window_ms_;
     EdgePolicy edge_;
     Scheduler::TimerFn fn_;
+    Scope* scope_;
     Scheduler::TimerId timer_id_ = 0;
     bool cooling_ = false;
     bool trailing_needed_ = false;
+    std::shared_ptr<const void> lifetime_ = std::make_shared<const int>(0);
 };
 
 // Throttle: at most one firing per `interval_ms`, with explicit edge
@@ -145,7 +162,7 @@ private:
 class Throttler {
 public:
     Throttler(Scheduler& scheduler, std::int64_t interval_ms, EdgePolicy edge,
-              Scheduler::TimerFn fn);
+              Scheduler::TimerFn fn, Scope* scope = nullptr);
     ~Throttler();
 
     Throttler(const Throttler&) = delete;
@@ -160,8 +177,10 @@ private:
     std::int64_t interval_ms_;
     EdgePolicy edge_;
     Scheduler::TimerFn fn_;
+    Scope* scope_;
     Scheduler::TimerId timer_id_ = 0;
     std::int64_t last_fired_ = std::numeric_limits<std::int64_t>::min();
+    std::shared_ptr<const void> lifetime_ = std::make_shared<const int>(0);
 };
 
 } // namespace avui

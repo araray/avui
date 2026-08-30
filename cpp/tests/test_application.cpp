@@ -139,6 +139,23 @@ TEST(Application, ShutdownFromCreatedSkipsRestoration) {
               avui::PostResult::Rejected);
 }
 
+TEST(Application, ShutdownCancelsTimersOwnedByTheRootScope) {
+    avui::VirtualClock clock;
+    avui::Application app("test-app", clock);
+    int fired = 0;
+    app.scheduler().call_later(50, [&] { ++fired; });
+    app.scheduler().call_every(25, [&] { ++fired; });
+    ASSERT_EQ(app.scheduler().pending_count(), 2u);
+
+    app.run_shutdown("timer ownership test");
+
+    EXPECT_TRUE(app.root_scope().torn_down());
+    EXPECT_EQ(app.scheduler().pending_count(), 0u);
+    clock.advance_ms(100);
+    EXPECT_EQ(app.drain_once(), 0u);
+    EXPECT_EQ(fired, 0);
+}
+
 TEST(Application, ShutdownFromValidatingAlsoClosesRuntimeOwnership) {
     avui::Application app("test-app");
     bool cleaned = false;
