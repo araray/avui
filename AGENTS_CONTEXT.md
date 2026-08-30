@@ -10414,8 +10414,35 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   **1383 Python tests passed with 18 existing platform skips**; repository
   Ruff; strict mypy over 167 package files; and clean diff checks. No CI or
   workflow file was touched.
-- The audited Internal-lane widget-tree/tag-index/style posts either return
-  rejection to their caller or do not retain an orphanable wake-up state, so
-  no speculative change was made there. Next: continue with the next concrete,
+- Generic deferred widget mutations plus tag-index/style posts return rejection
+  to their callers. Lifecycle hook batches had a different loss mode and are
+  addressed in M5b-40 below. Next: continue with the next concrete,
   reproducible runtime gap. CI remains explicitly out of scope at the owner's
   request.
+
+### M5b-40 — bounded lifecycle-hook recovery (COMPLETE AVUI-WID-003 HARDENING)
+
+- Widget lifecycle hooks are required to run on the runtime queue, but a full
+  Internal lane previously rejected the chained batch and immediately counted
+  every remaining mount/show/ready/visibility/unmount hook as dropped. Table
+  6.1 only authorizes dropping a hook after its widget has crossed the unmount
+  gate, so transient queue pressure could suppress required widget setup or
+  cleanup.
+- Both WidgetTree realizations now retain rejected hook batches in a tree-owned
+  FIFO capped at 512 batches and retry one batch through a single 50 ms
+  scheduler timer. Each runtime message still handles at most 64 deliveries;
+  the ordinary path creates no timer; accepted Internal messages cannot be
+  evicted; and teardown cancels the timer and applies the existing per-widget
+  dropped-hook accounting to any retained work. Tree counters expose queue
+  rejection and recovered batches.
+- Mirrored regressions fill the Internal lane, mount a recording widget, prove
+  that only `on_create` ran synchronously, drain the pressure, advance virtual
+  time, and verify `on_mount` then `on_show` execute with zero hook drops.
+  Verification is green: warning-clean full native build; full **1341/1341
+  CTest**; full **1384 Python tests passed with 18 existing platform skips**;
+  repository Ruff; strict mypy over 167 package files; and clean diff checks.
+  No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. The
+  remaining matrix items are predominantly gated by the absent snapshot,
+  control, ABI, and traceability specifications; CI remains explicitly out of
+  scope at the owner's request.
