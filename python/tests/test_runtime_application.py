@@ -61,10 +61,38 @@ def test_shutdown_order_rejects_work_and_tears_down_root_scope() -> None:
 
 def test_shutdown_before_acquisition_skips_terminal_steps() -> None:
     application = Application("test-app")
+    cleaned = False
+
+    def cleanup() -> None:
+        nonlocal cleaned
+        cleaned = True
+
+    application.root_scope.on_cleanup(cleanup)
+    assert application.queue.post(Message(Lane.INPUT)) is PostResult.ACCEPTED
     application.run_shutdown("never started")
     assert application.state is AppState.TERMINATED
     assert application.executed_steps == ("record_shutdown_reason",)
     assert application.cleanup_errors == ()
+    assert cleaned and application.root_scope.torn_down
+    assert application.queue.depth(Lane.INPUT) == 0
+    assert application.queue.post(Message(Lane.INPUT)) is PostResult.REJECTED
+
+
+def test_shutdown_during_validation_also_closes_runtime_ownership() -> None:
+    application = Application("test-app")
+    cleaned = False
+
+    def cleanup() -> None:
+        nonlocal cleaned
+        cleaned = True
+
+    application.root_scope.on_cleanup(cleanup)
+    application.transition(AppState.VALIDATING, "validate")
+    application.run_shutdown("validation abandoned")
+
+    assert application.state is AppState.TERMINATED
+    assert cleaned and application.root_scope.torn_down
+    assert application.queue.shutdown_admission
 
 
 def test_transition_matrix_and_typed_errors() -> None:

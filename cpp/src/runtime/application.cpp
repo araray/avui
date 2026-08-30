@@ -344,14 +344,77 @@ void Application::run_shutdown(std::string reason) {
     }
 
     // §4.3.1 rule 7: CREATED/VALIDATING abandon before terminal
-    // acquisition and require no restoration.
+    // acquisition and require no restoration. Runtime ownership still closes:
+    // TERMINATED cannot retain scopes or accept ordinary work.
     if (state_ == AppState::CREATED || state_ == AppState::VALIDATING) {
-        run_step("record_shutdown_reason", default_shutdown_action(
-                                               "record_shutdown_reason"));
+        try {
+            run_step("record_shutdown_reason", default_shutdown_action(
+                                                   "record_shutdown_reason"));
+        } catch (const std::exception& error) {
+            cleanup_errors_.push_back(
+                std::string("shutdown step 'record_shutdown_reason' failed: ") +
+                error.what());
+        } catch (...) {
+            cleanup_errors_.push_back(
+                "shutdown step 'record_shutdown_reason' failed: "
+                "non-standard exception");
+        }
+        queue_.set_shutdown_admission(true);
+        root_scope_.cancel();
         widget_workers_.close();
-        views_.terminate_all(shutdown_reason_);
-        views_.end_frame();
-        transition(AppState::TERMINATED, shutdown_reason_);
+        (void)queue_.discard_non_lifecycle();
+        try {
+            views_.terminate_all(shutdown_reason_);
+        } catch (const std::exception& error) {
+            cleanup_errors_.push_back(
+                std::string("early shutdown View termination failed: ") +
+                error.what());
+        } catch (...) {
+            cleanup_errors_.push_back(
+                "early shutdown View termination failed: non-standard "
+                "exception");
+        }
+        try {
+            views_.end_frame();
+        } catch (const std::exception& error) {
+            cleanup_errors_.push_back(
+                std::string("early shutdown View removal failed: ") +
+                error.what());
+        } catch (...) {
+            cleanup_errors_.push_back(
+                "early shutdown View removal failed: non-standard exception");
+        }
+        try {
+            root_scope_.teardown(kShutdownGraceMs);
+        } catch (const ScopeCleanupError& error) {
+            for (const auto& nested : error.errors()) {
+                cleanup_errors_.push_back(
+                    std::string("early shutdown scope cleanup failed: ") +
+                    exception_message(nested));
+            }
+        } catch (const std::exception& error) {
+            cleanup_errors_.push_back(
+                std::string("early shutdown scope cleanup failed: ") +
+                error.what());
+        } catch (...) {
+            cleanup_errors_.push_back(
+                "early shutdown scope cleanup failed: non-standard exception");
+        }
+        try {
+            transition(AppState::TERMINATED, shutdown_reason_);
+        } catch (const std::exception& error) {
+            if (state_ != AppState::TERMINATED) {
+                throw;
+            }
+            cleanup_errors_.push_back(
+                std::string("termination observer failed: ") + error.what());
+        } catch (...) {
+            if (state_ != AppState::TERMINATED) {
+                throw;
+            }
+            cleanup_errors_.push_back(
+                "termination observer failed: non-standard exception");
+        }
         return;
     }
 

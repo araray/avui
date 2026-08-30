@@ -361,11 +361,45 @@ class Application:
             self._shutdown_reason_recorded = True
 
         if self._state in {AppState.CREATED, AppState.VALIDATING}:
-            self._run_step("record_shutdown_reason")
+            try:
+                self._run_step("record_shutdown_reason")
+            except BaseException as error:
+                self._cleanup_errors.append(
+                    f"shutdown step 'record_shutdown_reason' failed: {error}"
+                )
+            self._queue.set_shutdown_admission(True)
+            self._root_scope.cancel()
             self._widget_workers.close()
-            self._views.terminate_all(self._shutdown_reason)
-            self._views.end_frame()
-            self.transition(AppState.TERMINATED, self._shutdown_reason)
+            self._queue.discard_non_lifecycle()
+            try:
+                self._views.terminate_all(self._shutdown_reason)
+            except BaseException as error:
+                self._cleanup_errors.append(
+                    f"early shutdown View termination failed: {error}"
+                )
+            try:
+                self._views.end_frame()
+            except BaseException as error:
+                self._cleanup_errors.append(
+                    f"early shutdown View removal failed: {error}"
+                )
+            try:
+                self._root_scope.teardown(SHUTDOWN_GRACE_MS)
+            except ScopeCleanupError as error:
+                self._cleanup_errors.extend(
+                    f"early shutdown scope cleanup failed: {nested}"
+                    for nested in error.errors
+                )
+            except BaseException as error:
+                self._cleanup_errors.append(
+                    f"early shutdown scope cleanup failed: {error}"
+                )
+            try:
+                self.transition(AppState.TERMINATED, self._shutdown_reason)
+            except BaseException as error:
+                if self._state is not AppState.TERMINATED:
+                    raise
+                self._cleanup_errors.append(f"termination observer failed: {error}")
             return
 
         try:

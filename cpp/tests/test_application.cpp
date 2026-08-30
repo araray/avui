@@ -68,9 +68,36 @@ TEST(Application, ShutdownFromCreatedSkipsRestoration) {
     // §4.3.1 rule 7: CREATED -> TERMINATED abandons before terminal
     // acquisition and requires no restoration.
     avui::Application app("test-app");
+    bool cleaned = false;
+    app.root_scope().on_cleanup([&] { cleaned = true; });
+    avui::Message queued;
+    queued.lane = avui::Lane::Input;
+    queued.fn = [] {};
+    ASSERT_EQ(app.queue().post(std::move(queued)), avui::PostResult::Accepted);
     app.run_shutdown("never started");
     EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
     EXPECT_TRUE(app.cleanup_errors().empty());
+    EXPECT_TRUE(cleaned);
+    EXPECT_TRUE(app.root_scope().torn_down());
+    EXPECT_EQ(app.queue().depth(avui::Lane::Input), 0u);
+    avui::Message rejected;
+    rejected.lane = avui::Lane::Input;
+    rejected.fn = [] {};
+    EXPECT_EQ(app.queue().post(std::move(rejected)),
+              avui::PostResult::Rejected);
+}
+
+TEST(Application, ShutdownFromValidatingAlsoClosesRuntimeOwnership) {
+    avui::Application app("test-app");
+    bool cleaned = false;
+    app.root_scope().on_cleanup([&] { cleaned = true; });
+    app.transition(avui::AppState::VALIDATING, "validate");
+
+    app.run_shutdown("validation abandoned");
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(cleaned);
+    EXPECT_TRUE(app.root_scope().torn_down());
+    EXPECT_TRUE(app.queue().shutdown_admission());
 }
 
 TEST(Application, IllegalTransitionsThrowTypedError) {
