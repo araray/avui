@@ -10,7 +10,9 @@ from avui.data import (
     ColumnMeta,
     EvictionPolicy,
     KeyedListModel,
+    MODEL_NOTIFICATION_RECOVERY_MS,
     MergePolicy,
+    Model,
     ModelError,
     ModelRegistry,
     ObjectModel,
@@ -21,7 +23,14 @@ from avui.data import (
     json_type_matches,
     json_type_name,
 )
-from avui.runtime import Application, Lane
+from avui.runtime import (
+    Application,
+    Lane,
+    Message,
+    PostResult,
+    VirtualClock,
+    lane_capacity,
+)
 
 
 def test_json_types_are_exact_and_keep_bool_distinct_from_number() -> None:
@@ -568,3 +577,72 @@ def test_registry_assigns_canonical_addresses_and_coalesces_notifications() -> N
         registry.add(ScalarModel("..", "float", 0.0))
     with pytest.raises(ModelError, match="already registered"):
         ModelRegistry("other").add(scalar)
+
+
+def test_rejected_model_notification_recovers_latest_version() -> None:
+    clock = VirtualClock()
+    application = Application("models-rejected", clock)
+    registry = ModelRegistry(application)
+    scalar = ScalarModel("cpu", "float", 0.0)
+    registry.add(scalar)
+    seen: list[int] = []
+    scalar.subscribe(lambda changed: seen.append(changed.version))
+
+    application.queue.set_shutdown_admission(True)
+    assert scalar.set(1.0)
+    assert seen == []
+    assert scalar.notification_counters.queue_rejected == 1
+    application.queue.set_shutdown_admission(False)
+    clock.advance(MODEL_NOTIFICATION_RECOVERY_MS)
+    application.drain(4096)
+
+    assert seen == [1]
+    assert scalar.notification_counters.recovered == 1
+
+
+def test_evicted_model_notification_recovers_latest_version() -> None:
+    clock = VirtualClock()
+    application = Application("models-evicted", clock)
+    registry = ModelRegistry(application)
+    scalar = ScalarModel("cpu", "float", 0.0)
+    registry.add(scalar)
+    seen: list[int] = []
+    scalar.subscribe(lambda changed: seen.append(changed.version))
+
+    assert scalar.set(1.0)
+    for index in range(lane_capacity(Lane.PROVIDER)):
+        assert (
+            application.queue.post(
+                Message(
+                    Lane.PROVIDER,
+                    lambda: None,
+                    coalesce_key=f"model-filler:{index}",
+                )
+            )
+            is PostResult.ACCEPTED
+        )
+    clock.advance(MODEL_NOTIFICATION_RECOVERY_MS)
+    application.drain(4096)
+
+    assert seen == [1]
+    assert scalar.notification_counters.recovered == 1
+
+
+def test_reentrant_model_mutation_schedules_another_notification() -> None:
+    application = Application("models-reentrant", VirtualClock())
+    registry = ModelRegistry(application)
+    scalar = ScalarModel("cpu", "float", 0.0)
+    registry.add(scalar)
+    seen: list[int] = []
+
+    def observe(changed: Model) -> None:
+        seen.append(changed.version)
+        if changed.version == 1:
+            assert scalar.set(2.0)
+
+    scalar.subscribe(observe)
+    assert scalar.set(1.0)
+    application.drain(4096)
+
+    assert seen == [1, 2]
+    assert scalar.notification_counters.recovered == 0

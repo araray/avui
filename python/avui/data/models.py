@@ -12,7 +12,7 @@ from abc import ABC, abstractmethod
 import builtins
 from collections.abc import Callable, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from functools import cmp_to_key
 import math
@@ -20,7 +20,14 @@ from typing import Protocol, TypeAlias, cast, runtime_checkable
 from urllib.parse import quote
 import weakref
 
-from avui.runtime import Application, Lane, Message, PostResult, RuntimeQueue
+from avui.runtime import (
+    Application,
+    Lane,
+    Message,
+    PostResult,
+    RuntimeQueue,
+    Scheduler,
+)
 
 from .buffers import (
     BufferedRecord,
@@ -38,6 +45,19 @@ StableKey: TypeAlias = bool | int | float | str
 ModelObserver: TypeAlias = Callable[["Model"], None]
 ScalarValidator: TypeAlias = Callable[[JsonValue], str | None]
 RecordComparator: TypeAlias = Callable[[JsonObject, JsonObject], bool]
+MODEL_NOTIFICATION_RECOVERY_MS = 50
+
+
+@dataclass(frozen=True, slots=True)
+class ModelNotificationCounters:
+    queue_rejected: int = 0
+    recovered: int = 0
+
+    def to_json(self) -> dict[str, int]:
+        return {
+            "queue_rejected": self.queue_rejected,
+            "recovered": self.recovered,
+        }
 
 
 class ModelError(RuntimeError):
@@ -225,9 +245,7 @@ def split_model_path(path: str) -> tuple[ModelPathSegment, ...]:
                     index += 1
                     continue
                 if index + 1 >= len(raw) or raw[index + 1] not in "01":
-                    raise ModelError(
-                        f"JSON Pointer path: invalid escape in {path!r}"
-                    )
+                    raise ModelError(f"JSON Pointer path: invalid escape in {path!r}")
                 decoded.append("~" if raw[index + 1] == "0" else "/")
                 index += 2
             pointer.append(JsonPointerSegment("".join(decoded)))
@@ -380,10 +398,14 @@ class Model(ABC):
         self._identifier = identifier
         self._address = ""
         self._queue: RuntimeQueue | None = None
+        self._scheduler: Scheduler | None = None
         self._version = 0
         self._observers: list[tuple[int, ModelObserver]] = []
         self._next_observer_id = 1
+        self._notification_pending = False
         self._notification_posted = False
+        self._notification_timer: int | None = None
+        self._notification_counters = ModelNotificationCounters()
 
     @property
     def kind(self) -> ModelKind:
@@ -404,6 +426,16 @@ class Model(ABC):
     @property
     def version(self) -> int:
         return self._version
+
+    @property
+    def notification_counters(self) -> ModelNotificationCounters:
+        return self._notification_counters
+
+    def _bump_notification_counter(self, name: str) -> None:
+        self._notification_counters = replace(
+            self._notification_counters,
+            **{name: getattr(self._notification_counters, name) + 1},
+        )
 
     def subscribe(self, observer: ModelObserver) -> int:
         if not callable(observer):
@@ -435,11 +467,17 @@ class Model(ABC):
         del path, value
         raise ModelError(f"model {self.id!r} is read-only to bindings")
 
-    def _attach(self, address: str, queue: RuntimeQueue | None) -> None:
+    def _attach(
+        self,
+        address: str,
+        queue: RuntimeQueue | None,
+        scheduler: Scheduler | None,
+    ) -> None:
         if self._address:
             raise ModelError(f"model {self.id!r} is already registered")
         self._address = address
         self._queue = queue
+        self._scheduler = scheduler
 
     def _notify_change(self) -> None:
         self._version += 1
@@ -447,6 +485,13 @@ class Model(ABC):
             return
         if self._queue is None:
             self._deliver_change()
+            return
+        self._notification_pending = True
+        self._post_notification()
+        self._arm_notification_recovery()
+
+    def _post_notification(self) -> None:
+        if self._queue is None:
             return
         if self._notification_posted:
             return
@@ -456,8 +501,7 @@ class Model(ABC):
         def deliver() -> None:
             model = owner()
             if model is not None:
-                model._notification_posted = False
-                model._deliver_change()
+                model._deliver_notification(recovered=False)
 
         result = self._queue.post(
             Message(
@@ -468,6 +512,51 @@ class Model(ABC):
         )
         if result is PostResult.REJECTED:
             self._notification_posted = False
+            self._bump_notification_counter("queue_rejected")
+
+    def _deliver_notification(self, *, recovered: bool) -> None:
+        self._notification_posted = False
+        if not self._notification_pending:
+            self._maybe_cancel_notification_recovery()
+            return
+        self._notification_pending = False
+        if recovered:
+            self._bump_notification_counter("recovered")
+        self._maybe_cancel_notification_recovery()
+        self._deliver_change()
+
+    def _arm_notification_recovery(self) -> None:
+        if (
+            self._scheduler is None
+            or self._notification_timer is not None
+            or not self._notification_pending
+        ):
+            return
+        owner = weakref.ref(self)
+
+        def recover() -> None:
+            model = owner()
+            if model is not None:
+                model._recover_notification()
+
+        self._notification_timer = self._scheduler.call_later(
+            MODEL_NOTIFICATION_RECOVERY_MS, recover
+        )
+
+    def _maybe_cancel_notification_recovery(self) -> None:
+        if (
+            self._scheduler is None
+            or self._notification_timer is None
+            or self._notification_pending
+        ):
+            return
+        if self._scheduler.cancel(self._notification_timer):
+            self._notification_timer = None
+
+    def _recover_notification(self) -> None:
+        self._notification_timer = None
+        if self._notification_pending:
+            self._deliver_notification(recovered=True)
 
     def _deliver_change(self) -> None:
         for _observer_id, observer in tuple(self._observers):
@@ -1588,9 +1677,11 @@ class ModelRegistry:
         if isinstance(application, Application):
             self._application_id = application.app_id
             self._queue: RuntimeQueue | None = application.queue
+            self._scheduler: Scheduler | None = application.scheduler
         elif isinstance(application, str):
             self._application_id = application
             self._queue = None
+            self._scheduler = None
         else:
             raise TypeError("model registry requires an Application or app id")
         self._application_segment = _encode_address_segment(
@@ -1605,7 +1696,7 @@ class ModelRegistry:
             raise ModelError(f"model registry: duplicate id {model.id!r}")
         model_segment = _encode_address_segment(model.id, context="model id")
         address = f"avui://app/{self._application_segment}/model/{model_segment}"
-        model._attach(address, self._queue)
+        model._attach(address, self._queue, self._scheduler)
         self._models[model.id] = model
         return model
 

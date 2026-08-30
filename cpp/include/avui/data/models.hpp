@@ -47,8 +47,18 @@ namespace avui {
 
 class Queue;
 class Application;
+class Scheduler;
 
 namespace data {
+
+inline constexpr std::int64_t kModelNotificationRecoveryMs = 50;
+
+struct ModelNotificationCounters {
+    std::uint64_t queue_rejected = 0;
+    std::uint64_t recovered = 0;
+
+    nlohmann::json to_json() const;
+};
 
 // --- model kinds (Table 7.18) ---
 enum class ModelKind : std::uint8_t {
@@ -133,6 +143,9 @@ class Model {
     const std::string& address() const noexcept { return address_; }
     // Monotonic change counter (one bump per committed mutation).
     std::uint64_t version() const noexcept { return version_; }
+    const ModelNotificationCounters& notification_counters() const noexcept {
+        return notification_counters_;
+    }
 
     using ChangeCallback = std::function<void(Model&)>;
     std::uint64_t subscribe(ChangeCallback callback);
@@ -155,17 +168,26 @@ class Model {
   private:
     friend class ModelRegistry;
     // Registry wiring: address + queue-mediated notification.
-    void attach(std::string address, Queue* queue);
+    void attach(std::string address, Queue* queue, Scheduler* scheduler);
+    void post_notification();
+    void deliver_notification(bool recovered);
+    void arm_notification_recovery();
+    void maybe_cancel_notification_recovery();
+    void recover_notification();
     void deliver_change();
 
     ModelKind kind_;
     std::string id_;
     std::string address_;
     Queue* queue_ = nullptr;
+    Scheduler* scheduler_ = nullptr;
     std::uint64_t version_ = 0;
     std::vector<std::pair<std::uint64_t, ChangeCallback>> subscribers_;
     std::uint64_t next_sub_id_ = 1;
+    bool notification_pending_ = false;
     bool notification_posted_ = false;
+    std::uint64_t notification_timer_ = 0;
+    ModelNotificationCounters notification_counters_;
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 
@@ -207,8 +229,8 @@ class KeySource {
 // --- 1. observable scalar ---
 class ScalarModel final : public Model {
   public:
-    using Validator = std::function<std::optional<std::string>(
-        const nlohmann::json& value)>;
+    using Validator =
+        std::function<std::optional<std::string>(const nlohmann::json& value)>;
 
     ScalarModel(std::string id, std::string type,
                 nlohmann::json initial = nlohmann::json(),
@@ -272,7 +294,9 @@ class KeyedListModel final : public RecordModel, public KeySource {
     void clear();
 
     std::size_t size() const { return records_.size(); }
-    const nlohmann::json& at(std::size_t index) const { return records_[index]; }
+    const nlohmann::json& at(std::size_t index) const {
+        return records_[index];
+    }
     const nlohmann::json* get(const nlohmann::json& key) const;
     std::optional<std::size_t> find(const nlohmann::json& key) const;
     bool contains_key(const nlohmann::json& key) const override {
@@ -322,7 +346,7 @@ class SelectionModel final : public Model {
     void clear_cursor();
     const std::optional<nlohmann::json>& cursor() const { return cursor_; }
 
-    bool select(nlohmann::json key);     // must exist; bounded
+    bool select(nlohmann::json key); // must exist; bounded
     bool deselect(const nlohmann::json& key);
     bool toggle(nlohmann::json key);
     void clear();
@@ -362,8 +386,7 @@ class TreeModel final : public Model, public KeySource {
     // key, and the model bound must remain satisfied. A rejected batch does
     // not mutate the tree; a successful batch emits one change notification.
     bool add_children(const nlohmann::json& parent,
-                      std::vector<nlohmann::json> values,
-                      std::string& error);
+                      std::vector<nlohmann::json> values, std::string& error);
     // Replaces one node's value without changing its stable key, parent,
     // children, insertion order, or any cursor/selection anchors referring
     // to it. The declared key field must still equal `key`.
@@ -404,7 +427,7 @@ class TreeModel final : public Model, public KeySource {
     using NodeList = std::list<Node>;
     using NodeIndex = std::map<nlohmann::json, NodeList::iterator>;
 
-    NodeList nodes_; // stable storage; insertion order is inspection order
+    NodeList nodes_;  // stable storage; insertion order is inspection order
     NodeIndex index_; // stable key -> node; logarithmic lookup
     std::vector<nlohmann::json> roots_;
 };
@@ -418,14 +441,17 @@ struct ColumnMeta {
     ColumnMeta(std::string stable_name, std::string value_type,
                std::string width, bool can_sort, bool can_filter,
                std::string display_header = {}, bool initially_hidden = false)
-        : name(std::move(stable_name)), type(std::move(value_type)),
-          width_policy(std::move(width)), sortable(can_sort),
-          filterable(can_filter), header(std::move(display_header)),
+        : name(std::move(stable_name)),
+          type(std::move(value_type)),
+          width_policy(std::move(width)),
+          sortable(can_sort),
+          filterable(can_filter),
+          header(std::move(display_header)),
           hidden(initially_hidden) {}
 
     std::string name;
-    std::string type = "any";        // the json_type_matches spellings
-    std::string width_policy;        // e.g. "auto", "fixed(12)"; free-form
+    std::string type = "any"; // the json_type_matches spellings
+    std::string width_policy; // e.g. "auto", "fixed(12)"; free-form
     bool sortable = true;
     bool filterable = true;
     // Optional declarative presentation metadata. `name` remains the stable
@@ -567,6 +593,7 @@ class ModelRegistry {
   private:
     std::string app_id_;
     Queue* queue_ = nullptr;
+    Scheduler* scheduler_ = nullptr;
     std::map<std::string, std::unique_ptr<Model>> models_; // sorted
 };
 

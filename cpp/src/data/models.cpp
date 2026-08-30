@@ -44,32 +44,56 @@ pointer_array_index(std::string_view token) noexcept {
 }
 } // namespace
 
+nlohmann::json ModelNotificationCounters::to_json() const {
+    return {{"queue_rejected", queue_rejected}, {"recovered", recovered}};
+}
+
 const char* to_string(ModelKind kind) noexcept {
     switch (kind) {
-    case ModelKind::Scalar:    return "scalar";
-    case ModelKind::Object:    return "object";
-    case ModelKind::KeyedList: return "keyed-list";
-    case ModelKind::Selection: return "selection";
-    case ModelKind::Tree:      return "tree";
-    case ModelKind::Table:     return "table";
-    case ModelKind::Validation: return "validation";
-    case ModelKind::Stream:    return "stream";
+    case ModelKind::Scalar:
+        return "scalar";
+    case ModelKind::Object:
+        return "object";
+    case ModelKind::KeyedList:
+        return "keyed-list";
+    case ModelKind::Selection:
+        return "selection";
+    case ModelKind::Tree:
+        return "tree";
+    case ModelKind::Table:
+        return "table";
+    case ModelKind::Validation:
+        return "validation";
+    case ModelKind::Stream:
+        return "stream";
     }
     return "?";
 }
 
 bool merge_policy_from_string(std::string_view s, MergePolicy& out) noexcept {
-    if (s == "replace") { out = MergePolicy::Replace; return true; }
-    if (s == "append")  { out = MergePolicy::Append;  return true; }
-    if (s == "upsert")  { out = MergePolicy::Upsert;  return true; }
+    if (s == "replace") {
+        out = MergePolicy::Replace;
+        return true;
+    }
+    if (s == "append") {
+        out = MergePolicy::Append;
+        return true;
+    }
+    if (s == "upsert") {
+        out = MergePolicy::Upsert;
+        return true;
+    }
     return false;
 }
 
 const char* to_string(MergePolicy p) noexcept {
     switch (p) {
-    case MergePolicy::Replace: return "replace";
-    case MergePolicy::Append:  return "append";
-    case MergePolicy::Upsert:  return "upsert";
+    case MergePolicy::Replace:
+        return "replace";
+    case MergePolicy::Append:
+        return "append";
+    case MergePolicy::Upsert:
+        return "upsert";
     }
     return "?";
 }
@@ -204,8 +228,9 @@ std::vector<PathSegment> split_path(std::string_view path) {
             out.push_back(std::move(idx));
             if (i < n) {
                 if (path[i] != '.' && path[i] != '[') {
-                    throw ModelError("model path: expected '.' after index in '" +
-                                     std::string(path) + "'");
+                    throw ModelError(
+                        "model path: expected '.' after index in '" +
+                        std::string(path) + "'");
                 }
                 if (path[i] == '.') {
                     ++i;
@@ -293,9 +318,8 @@ bool json_path_set(nlohmann::json& root, const std::vector<PathSegment>& path,
             }
             nlohmann::json& next = (*cur)[seg.field];
             if (next.is_null()) {
-                next = path[i + 1].index.has_value()
-                           ? nlohmann::json::array()
-                           : nlohmann::json::object();
+                next = path[i + 1].index.has_value() ? nlohmann::json::array()
+                                                     : nlohmann::json::object();
             }
             cur = &next;
         }
@@ -333,7 +357,8 @@ bool json_path_set(nlohmann::json& root, const std::vector<PathSegment>& path,
 // --- Model base ---
 
 Model::Model(ModelKind kind, std::string id)
-    : kind_(kind), id_(std::move(id)) {
+    : kind_(kind),
+      id_(std::move(id)) {
     if (id_.empty()) {
         throw ModelError("model: empty id");
     }
@@ -341,6 +366,10 @@ Model::Model(ModelKind kind, std::string id)
 
 Model::~Model() {
     *alive_ = false;
+    if (notification_timer_ != 0 && scheduler_ != nullptr) {
+        scheduler_->cancel(notification_timer_);
+        notification_timer_ = 0;
+    }
 }
 
 std::uint64_t Model::subscribe(ChangeCallback callback) {
@@ -349,9 +378,8 @@ std::uint64_t Model::subscribe(ChangeCallback callback) {
 }
 
 bool Model::unsubscribe(std::uint64_t id) {
-    const auto it =
-        std::find_if(subscribers_.begin(), subscribers_.end(),
-                     [id](const auto& e) { return e.first == id; });
+    const auto it = std::find_if(subscribers_.begin(), subscribers_.end(),
+                                 [id](const auto& e) { return e.first == id; });
     if (it == subscribers_.end()) {
         return false;
     }
@@ -371,9 +399,10 @@ bool Model::set_value_at(std::string_view, const nlohmann::json&,
     return false;
 }
 
-void Model::attach(std::string address, Queue* queue) {
+void Model::attach(std::string address, Queue* queue, Scheduler* scheduler) {
     address_ = std::move(address);
     queue_ = queue;
+    scheduler_ = scheduler;
 }
 
 void Model::notify_change() {
@@ -385,6 +414,12 @@ void Model::notify_change() {
         deliver_change(); // standalone: synchronous delivery
         return;
     }
+    notification_pending_ = true;
+    post_notification();
+    arm_notification_recovery();
+}
+
+void Model::post_notification() {
     if (notification_posted_) {
         return; // coalesced: observers re-read the model (latest-value)
     }
@@ -395,12 +430,60 @@ void Model::notify_change() {
     msg.coalesce_key = "model-change:" + id_;
     msg.fn = [this, alive] {
         if (auto keep = alive.lock(); keep && *keep) {
-            notification_posted_ = false;
-            deliver_change();
+            deliver_notification(false);
         }
     };
     if (queue_->post(std::move(msg)) == PostResult::Rejected) {
         notification_posted_ = false;
+        ++notification_counters_.queue_rejected;
+    }
+}
+
+void Model::deliver_notification(bool recovered) {
+    notification_posted_ = false;
+    if (!notification_pending_) {
+        maybe_cancel_notification_recovery();
+        return;
+    }
+    notification_pending_ = false;
+    if (recovered) {
+        ++notification_counters_.recovered;
+    }
+    maybe_cancel_notification_recovery();
+    deliver_change();
+}
+
+void Model::arm_notification_recovery() {
+    if (scheduler_ == nullptr || notification_timer_ != 0 ||
+        !notification_pending_) {
+        return;
+    }
+    std::weak_ptr<bool> alive(alive_);
+    notification_timer_ =
+        scheduler_->call_later(kModelNotificationRecoveryMs, [this, alive] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                recover_notification();
+            }
+        });
+}
+
+void Model::maybe_cancel_notification_recovery() {
+    if (scheduler_ == nullptr || notification_timer_ == 0 ||
+        notification_pending_) {
+        return;
+    }
+    // A due timer already posted to lane 3 is no longer cancellable. Retain
+    // its id until that harmless callback runs so a second timer cannot be
+    // armed and then cleared by the first callback.
+    if (scheduler_->cancel(notification_timer_)) {
+        notification_timer_ = 0;
+    }
+}
+
+void Model::recover_notification() {
+    notification_timer_ = 0;
+    if (notification_pending_) {
+        deliver_notification(true);
     }
 }
 
@@ -415,12 +498,14 @@ void Model::deliver_change() {
 
 ScalarModel::ScalarModel(std::string id, std::string type,
                          nlohmann::json initial, Validator validator)
-    : Model(ModelKind::Scalar, std::move(id)), type_(std::move(type)),
-      value_(std::move(initial)), validator_(std::move(validator)) {
+    : Model(ModelKind::Scalar, std::move(id)),
+      type_(std::move(type)),
+      value_(std::move(initial)),
+      validator_(std::move(validator)) {
     if (!json_type_matches(value_, type_)) {
-        throw ModelError("scalar model '" + Model::id() + "': initial value type " +
-                         json_type_name(value_) + " does not match declared '" +
-                         type_ + "'");
+        throw ModelError("scalar model '" + Model::id() +
+                         "': initial value type " + json_type_name(value_) +
+                         " does not match declared '" + type_ + "'");
     }
 }
 
@@ -472,9 +557,11 @@ bool ScalarModel::set_value_at(std::string_view path,
 // --- ObjectModel ---
 
 ObjectModel::ObjectModel(std::string id, nlohmann::json initial)
-    : Model(ModelKind::Object, std::move(id)), object_(std::move(initial)) {
+    : Model(ModelKind::Object, std::move(id)),
+      object_(std::move(initial)) {
     if (!object_.is_object()) {
-        throw ModelError("object model '" + Model::id() + "': initial value must be "
+        throw ModelError("object model '" + Model::id() +
+                         "': initial value must be "
                          "an object");
     }
 }
@@ -523,7 +610,8 @@ bool ObjectModel::set_value_at(std::string_view path,
     const auto segments = split_path(path);
     if (segments.empty()) {
         if (!value.is_object()) {
-            error = "object model '" + id() + "': whole-object assignment "
+            error = "object model '" + id() +
+                    "': whole-object assignment "
                     "must be an object";
             return false;
         }
@@ -546,7 +634,8 @@ KeyedListModel::KeyedListModel(std::string id, std::string key_field)
     : RecordModel(ModelKind::KeyedList, std::move(id)),
       key_field_(std::move(key_field)) {
     if (key_field_.empty()) {
-        throw ModelError("keyed list '" + Model::id() + "': a declared key field is "
+        throw ModelError("keyed list '" + Model::id() +
+                         "': a declared key field is "
                          "required (Table 7.18)");
     }
 }
@@ -604,8 +693,7 @@ void KeyedListModel::replace_all(const std::vector<nlohmann::json>& records) {
         // first appearance's position while making the final arrival win,
         // exactly like an atomic replace merge (Table 7.13).
         const nlohmann::json& key = r[key_field_];
-        const auto [position, inserted] =
-            next_index.emplace(key, next.size());
+        const auto [position, inserted] = next_index.emplace(key, next.size());
         if (!inserted) {
             next[position->second] = r;
             ++key_collisions_;
@@ -632,7 +720,8 @@ const nlohmann::json* KeyedListModel::get(const nlohmann::json& key) const {
     return at.has_value() ? &records_[*at] : nullptr;
 }
 
-std::optional<std::size_t> KeyedListModel::find(const nlohmann::json& key) const {
+std::optional<std::size_t>
+KeyedListModel::find(const nlohmann::json& key) const {
     if (!key_usable(key)) {
         return std::nullopt;
     }
@@ -662,14 +751,16 @@ MergeOutcome KeyedListModel::apply_merge(const nlohmann::json& batch,
                                          MergePolicy policy) {
     MergeOutcome outcome;
     if (!batch.is_array()) {
-        outcome.error = "keyed list '" + id() + "': merge batch is not an "
+        outcome.error = "keyed list '" + id() +
+                        "': merge batch is not an "
                         "array";
         return outcome;
     }
     if (policy == MergePolicy::Append) {
         // Unique-key invariant: blind append is meaningless here; the
         // binding engine rejects append onto keyed lists at config time.
-        outcome.error = "keyed list '" + id() + "': append merge is "
+        outcome.error = "keyed list '" + id() +
+                        "': append merge is "
                         "inapplicable (unique keys, Table 7.18)";
         return outcome;
     }
@@ -733,7 +824,9 @@ nlohmann::json KeyedListModel::value_at(std::string_view path) const {
 
 SelectionModel::SelectionModel(std::string id, Model& host,
                                const KeySource& keys)
-    : Model(ModelKind::Selection, std::move(id)), host_(host), keys_(keys) {
+    : Model(ModelKind::Selection, std::move(id)),
+      host_(host),
+      keys_(keys) {
     std::weak_ptr<bool> alive(alive_);
     host_sub_ = host_.subscribe([this, alive](Model&) {
         if (auto keep = alive.lock(); keep && *keep) {
@@ -742,9 +835,7 @@ SelectionModel::SelectionModel(std::string id, Model& host,
     });
 }
 
-SelectionModel::~SelectionModel() {
-    *alive_ = false;
-}
+SelectionModel::~SelectionModel() { *alive_ = false; }
 
 bool SelectionModel::set_cursor(nlohmann::json key) {
     if (!keys_.contains_key(key)) {
@@ -835,7 +926,8 @@ TreeModel::TreeModel(std::string id, std::string node_key_field)
     : Model(ModelKind::Tree, std::move(id)),
       node_key_field_(std::move(node_key_field)) {
     if (node_key_field_.empty()) {
-        throw ModelError("tree '" + Model::id() + "': a declared node key field is "
+        throw ModelError("tree '" + Model::id() +
+                         "': a declared node key field is "
                          "required (Table 7.18)");
     }
 }
@@ -1113,10 +1205,12 @@ TableModel::TableModel(std::string id, std::string row_key,
                        std::vector<ColumnMeta> columns,
                        std::size_t buffer_capacity, EvictionPolicy eviction)
     : RecordModel(ModelKind::Table, std::move(id)),
-      row_key_(std::move(row_key)), columns_(std::move(columns)),
+      row_key_(std::move(row_key)),
+      columns_(std::move(columns)),
       buffer_(buffer_capacity, eviction) {
     if (row_key_.empty()) {
-        throw ModelError("table '" + Model::id() + "': a declared row key is required "
+        throw ModelError("table '" + Model::id() +
+                         "': a declared row key is required "
                          "(Table 7.18)");
     }
     if (column(row_key_) == nullptr) {
@@ -1162,7 +1256,8 @@ MergeOutcome TableModel::apply_merge(const nlohmann::json& batch,
         return outcome;
     }
     if (policy == MergePolicy::Upsert && row_key_.empty()) {
-        outcome.error = "table '" + id() + "': upsert requires a declared key "
+        outcome.error = "table '" + id() +
+                        "': upsert requires a declared key "
                         "(Table 7.13)";
         return outcome;
     }
@@ -1236,8 +1331,8 @@ MergeOutcome TableModel::apply_merge(const nlohmann::json& batch,
 nlohmann::json TableModel::to_json() const {
     nlohmann::json rows = nlohmann::json::array();
     for (std::size_t i = 0; i < buffer_.size(); ++i) {
-        rows.push_back({{"seq", buffer_.at(i).seq},
-                        {"record", buffer_.at(i).record}});
+        rows.push_back(
+            {{"seq", buffer_.at(i).seq}, {"record", buffer_.at(i).record}});
     }
     nlohmann::json cols = nlohmann::json::array();
     for (const ColumnMeta& c : columns_) {
@@ -1265,7 +1360,8 @@ nlohmann::json TableModel::value_at(std::string_view path) const {
 // --- ValidationModel ---
 
 ValidationModel::ValidationModel(std::string id, ObjectModel& host)
-    : Model(ModelKind::Validation, std::move(id)), host_(host) {
+    : Model(ModelKind::Validation, std::move(id)),
+      host_(host) {
     std::weak_ptr<bool> alive(alive_);
     host_sub_ = host_.subscribe([this, alive](Model&) {
         if (auto keep = alive.lock(); keep && *keep) {
@@ -1275,9 +1371,7 @@ ValidationModel::ValidationModel(std::string id, ObjectModel& host)
     revalidate();
 }
 
-ValidationModel::~ValidationModel() {
-    *alive_ = false;
-}
+ValidationModel::~ValidationModel() { *alive_ = false; }
 
 void ValidationModel::add_validator(std::string field, Validator validator) {
     validators_.emplace_back(std::move(field), std::move(validator));
@@ -1303,8 +1397,7 @@ void ValidationModel::revalidate() {
     std::map<std::string, std::string> next;
     for (const auto& [field, validator] : validators_) {
         const nlohmann::json* value = host_.field(field);
-        if (auto err = validator(value != nullptr ? *value
-                                                  : nlohmann::json());
+        if (auto err = validator(value != nullptr ? *value : nlohmann::json());
             err.has_value()) {
             next[field] = *err;
         }
@@ -1326,7 +1419,8 @@ nlohmann::json ValidationModel::to_json() const {
 StreamModel::StreamModel(std::string id, std::string key_field,
                          std::size_t capacity, EvictionPolicy eviction)
     : RecordModel(ModelKind::Stream, std::move(id)),
-      key_field_(std::move(key_field)), buffer_(capacity, eviction) {}
+      key_field_(std::move(key_field)),
+      buffer_(capacity, eviction) {}
 
 IngestResult StreamModel::append(nlohmann::json record) {
     const IngestResult result = buffer_.ingest(std::move(record));
@@ -1344,7 +1438,8 @@ MergeOutcome StreamModel::apply_merge(const nlohmann::json& batch,
         return outcome;
     }
     if (policy == MergePolicy::Upsert && key_field_.empty()) {
-        outcome.error = "stream '" + id() + "': upsert requires a declared key "
+        outcome.error = "stream '" + id() +
+                        "': upsert requires a declared key "
                         "(Table 7.13)";
         return outcome;
     }
@@ -1388,8 +1483,8 @@ MergeOutcome StreamModel::apply_merge(const nlohmann::json& batch,
 nlohmann::json StreamModel::to_json() const {
     nlohmann::json records = nlohmann::json::array();
     for (std::size_t i = 0; i < buffer_.size(); ++i) {
-        records.push_back({{"seq", buffer_.at(i).seq},
-                           {"record", buffer_.at(i).record}});
+        records.push_back(
+            {{"seq", buffer_.at(i).seq}, {"record", buffer_.at(i).record}});
     }
     return {{"key", key_field_},
             {"records", records},
@@ -1411,9 +1506,12 @@ nlohmann::json StreamModel::value_at(std::string_view path) const {
 // --- ModelRegistry ---
 
 ModelRegistry::ModelRegistry(Application& app)
-    : app_id_(app.app_id()), queue_(&app.queue()) {}
+    : app_id_(app.app_id()),
+      queue_(&app.queue()),
+      scheduler_(&app.scheduler()) {}
 
-ModelRegistry::ModelRegistry(std::string app_id) : app_id_(std::move(app_id)) {}
+ModelRegistry::ModelRegistry(std::string app_id)
+    : app_id_(std::move(app_id)) {}
 
 Model& ModelRegistry::add(std::unique_ptr<Model> model) {
     if (model == nullptr) {
@@ -1434,7 +1532,7 @@ Model& ModelRegistry::add(std::unique_ptr<Model> model) {
                          "' cannot form an address: " + e.what());
     }
     Model& ref = *model;
-    model->attach(address, queue_);
+    model->attach(address, queue_, scheduler_);
     models_.emplace(id, std::move(model));
     return ref;
 }
