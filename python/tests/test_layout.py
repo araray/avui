@@ -1010,3 +1010,41 @@ def test_layout_engine_reports_collapsed_widgets_with_exact_epoch() -> None:
     next_epoch = engine.run(context, root, Size(30, 10))
     assert next_epoch.collapsed_nodes == ("tiny",)
     assert collapsed_events == [("tiny", 3), ("tiny", 4)]
+
+
+def test_layout_sinks_can_detach_themselves_safely() -> None:
+    oscillating, _flip = _oscillating_root()
+    engine = LayoutEngine(LayoutEngineConfig(min_size=None))
+    diagnostic_calls = 0
+
+    def diagnosed(_diagnostic: OscillationDiagnostic) -> None:
+        nonlocal diagnostic_calls
+        engine.set_oscillation_sink(None)
+        diagnostic_calls += 1
+
+    engine.set_oscillation_sink(diagnosed)
+    assert engine.run(LayoutContext(epoch=1), oscillating, Size(20, 5)).oscillated
+    assert engine.run(LayoutContext(epoch=2), oscillating, Size(20, 5)).oscillated
+    assert diagnostic_calls == 1
+
+    collapsed = MockContainer(
+        "root", StackLayout(tracks=[Length.cells(1)])
+    )
+    leaf = collapsed.add_leaf("tiny", Size(5, 5))
+    leaf.box = BoxModel(border=EdgeSizes.uniform(1))
+    collapse_engine = LayoutEngine(LayoutEngineConfig(min_size=None))
+    collapse_calls = 0
+
+    def collapsed_sink(_identifier: str, _epoch: int) -> None:
+        nonlocal collapse_calls
+        collapse_engine.set_collapse_sink(None)
+        collapse_calls += 1
+
+    collapse_engine.set_collapse_sink(collapsed_sink)
+    assert collapse_engine.run(
+        LayoutContext(epoch=3), collapsed, Size(30, 10)
+    ).collapsed_nodes
+    assert collapse_engine.run(
+        LayoutContext(epoch=4), collapsed, Size(30, 10)
+    ).collapsed_nodes
+    assert collapse_calls == 1

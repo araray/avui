@@ -185,4 +185,27 @@ TEST(LayoutFallback, EngineCollectsCollapsedWidgets) {
               (std::pair<std::string, std::uint64_t>{"tiny", 4}));
 }
 
+TEST(LayoutFallback, CollapseSinkCanDetachItselfSafely) {
+    avui::layout::test::MockContainer root("root", avui::layout::StackLayout{});
+    root.policy<avui::layout::StackLayout>().tracks = {
+        avui::layout::Length::cells(1)};
+    auto& leaf = root.add_leaf("tiny", Size{5, 5});
+    leaf.box.border = avui::layout::EdgeSizes::uniform(1);
+
+    LayoutEngine engine;
+    int calls = 0;
+    engine.set_collapse_sink([&](const std::string&, std::uint64_t) {
+        engine.set_collapse_sink({});
+        ++calls;
+    });
+    LayoutContext context;
+    context.epoch = 1;
+    EXPECT_EQ(engine.run(context, root, Size{30, 10}).collapsed_nodes,
+              std::vector<std::string>{"tiny"});
+    context.epoch = 2;
+    EXPECT_EQ(engine.run(context, root, Size{30, 10}).collapsed_nodes,
+              std::vector<std::string>{"tiny"});
+    EXPECT_EQ(calls, 1);
+}
+
 } // namespace

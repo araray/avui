@@ -249,8 +249,9 @@ class LayoutEngine:
             diagnostic = OscillationDiagnostic(
                 context.epoch, max_passes, tuple(participants)
             )
-            if self._oscillation_sink is not None:
-                self._oscillation_sink(diagnostic)
+            sink = self._oscillation_sink
+            if sink is not None:
+                sink(diagnostic)
 
         currently_collapsed: list[str] = []
         _collapsed(root, currently_collapsed)
@@ -258,8 +259,9 @@ class LayoutEngine:
         for identifier in currently_collapsed:
             if self._collapse_tracker.note(identifier, context.epoch, True):
                 reported.append(identifier)
-                if self._collapse_sink is not None:
-                    self._collapse_sink(identifier, context.epoch)
+                collapse_sink = self._collapse_sink
+                if collapse_sink is not None:
+                    collapse_sink(identifier, context.epoch)
         return LayoutResult(
             False,
             len(snapshots),

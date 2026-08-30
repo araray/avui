@@ -662,8 +662,9 @@ class FramePipeline:
             self._full_repair_pending = False
             self._last_commit_ms = self._clock.now_ms
             self._frames_committed += 1
-            if self._frame_observer is not None:
-                self._frame_observer(frame)
+            observer = self._frame_observer
+            if observer is not None:
+                observer(frame)
         else:
             if frame_damage.full:
                 self._pending_damage.promote_full()

@@ -103,8 +103,9 @@ class PropertyCoordinator {
 
     void mark_invalidated(InvalidationClass ic, const PropertyBase& p) {
         ++invalidations_;
-        if (invalidation_sink_) {
-            invalidation_sink_(ic, p);
+        const auto sink = invalidation_sink_;
+        if (sink) {
+            sink(ic, p);
         }
     }
 
@@ -124,14 +125,16 @@ class PropertyCoordinator {
     // Diagnostic recording used by the notification machinery.
     void note_cycle(const std::string& message) {
         ++cycle_rejections_;
-        if (diagnostic_sink_) {
-            diagnostic_sink_(message);
+        const auto sink = diagnostic_sink_;
+        if (sink) {
+            sink(message);
         }
     }
     void note_depth(const std::string& message) {
         ++depth_rejections_;
-        if (diagnostic_sink_) {
-            diagnostic_sink_(message);
+        const auto sink = diagnostic_sink_;
+        if (sink) {
+            sink(message);
         }
     }
 

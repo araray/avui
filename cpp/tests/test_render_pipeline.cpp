@@ -220,6 +220,24 @@ TEST(RenderPipeline, MetricsPopulated) {
     EXPECT_EQ(f.pipeline.last_metrics()->seq, 101u);
 }
 
+TEST(RenderPipeline, FrameObserverCanDetachItselfSafely) {
+    Fixture f;
+    int calls = 0;
+    f.pipeline.set_frame_observer([&](const avui::DisplayList&) {
+        f.pipeline.set_frame_observer({});
+        ++calls;
+    });
+    auto* node = new TextNode("first", Point{0, 0});
+    f.pipeline.mount("main/label", std::unique_ptr<Paintable>(node));
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+
+    node->set_text("second");
+    f.pipeline.invalidate(Rect{0, 0, 6, 1});
+    f.clock.advance_ms(100);
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    EXPECT_EQ(calls, 1);
+}
+
 TEST(RenderPipeline, TargetFpsRespectedUnderVirtualTime) {
     Fixture f; // default target_fps = 30 -> minimum 33 ms between frames
     auto* node = new TextNode("f0", Point{0, 0});

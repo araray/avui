@@ -537,8 +537,9 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
         full_repair_pending_ = false;
         last_commit_ms_ = clock_.now_ms();
         ++frames_committed_;
-        if (frame_observer_) {
-            frame_observer_(frame);
+        const auto observer = frame_observer_;
+        if (observer) {
+            observer(frame);
         }
     } else {
         // Recoverable output error (AVUI-BCK-013): invalidate the affected

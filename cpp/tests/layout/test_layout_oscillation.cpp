@@ -102,6 +102,25 @@ TEST(LayoutOscillation, NonSettlingInputEmitsDiagnosticAndFallsBack) {
     EXPECT_EQ(r.geometry.at("flip"), flip_part->samples.front().arranged);
 }
 
+TEST(LayoutOscillation, DiagnosticSinkCanDetachItselfSafely) {
+    MockContainer root("root", StackLayout{});
+    root.policy<StackLayout>().axis = Axis::Horizontal;
+    root.policy<StackLayout>().tracks = {Length::auto_()};
+    root.children_push(std::make_unique<FlipFlop>());
+
+    LayoutEngine engine;
+    int calls = 0;
+    engine.set_oscillation_sink([&](const OscillationDiagnostic&) {
+        engine.set_oscillation_sink({});
+        ++calls;
+    });
+    LayoutContext first = ctx_for(1);
+    EXPECT_TRUE(engine.run(first, root, Size{20, 5}).oscillated);
+    LayoutContext second = ctx_for(2);
+    EXPECT_TRUE(engine.run(second, root, Size{20, 5}).oscillated);
+    EXPECT_EQ(calls, 1);
+}
+
 TEST(LayoutOscillation, KeepsLastStableGeometryAcrossRuns) {
     // Horizontal stack with an auto track: the child's arranged WIDTH
     // tracks its measured width, so feedback shows in the geometry.

@@ -104,6 +104,38 @@ def test_declaration_flags_validation_normalization_and_change_policy() -> None:
     assert invalidations[-1] == (InvalidationClass.PAINT, "parity")
 
 
+def test_coordinator_sinks_can_detach_themselves_safely() -> None:
+    host = PropertyCoordinator()
+    value = Property(host, "value", declaration())
+    invalidation_calls = 0
+
+    def invalidated(
+        _invalidation: InvalidationClass, _property: object
+    ) -> None:
+        nonlocal invalidation_calls
+        host.set_invalidation_sink(None)
+        invalidation_calls += 1
+
+    host.set_invalidation_sink(invalidated)
+    assert value.set(1)
+    assert value.set(2)
+    assert invalidation_calls == 1
+
+    diagnostic_calls = 0
+
+    def diagnosed(_message: str) -> None:
+        nonlocal diagnostic_calls
+        host.set_diagnostic_sink(None)
+        diagnostic_calls += 1
+
+    host.set_diagnostic_sink(diagnosed)
+    value.add_observer(lambda _old, new: value.set(new + 1))
+    assert value.set(3)
+    assert value.set(4)
+    assert diagnostic_calls == 1
+    assert host.cycle_rejections == 2
+
+
 def test_observers_are_ordered_removable_erased_and_snapshot_safe() -> None:
     host, invalidations, _diagnostics = fixture()
     value = Property(host, "value", declaration())

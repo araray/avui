@@ -193,8 +193,9 @@ LayoutResult LayoutEngine::run(LayoutContext& ctx, LayoutNode& root,
             }
             diag.participants.push_back(std::move(part));
         }
-        if (sink_) {
-            sink_(diag);
+        const auto sink = sink_;
+        if (sink) {
+            sink(diag);
         }
     }
 
@@ -204,8 +205,9 @@ LayoutResult LayoutEngine::run(LayoutContext& ctx, LayoutNode& root,
     for (const std::string& id : collapsed) {
         if (collapse_tracker_.note(id, ctx.epoch, true)) {
             result.collapsed_nodes.push_back(id);
-            if (collapse_sink_) {
-                collapse_sink_(id, ctx.epoch);
+            const auto sink = collapse_sink_;
+            if (sink) {
+                sink(id, ctx.epoch);
             }
         }
     }

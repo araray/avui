@@ -449,6 +449,27 @@ def test_metrics_sequence_observer_and_diff_equivalence() -> None:
     assert backend.committed_canvas == direct
 
 
+def test_frame_observer_can_detach_itself_safely() -> None:
+    clock, _backend, pipeline = fixture()
+    calls = 0
+
+    def observer(_frame: object) -> None:
+        nonlocal calls
+        pipeline.set_frame_observer(None)
+        calls += 1
+
+    pipeline.set_frame_observer(observer)
+    node = TextNode("first")
+    pipeline.mount("node", node)
+    assert pipeline.render_frame() is not None
+
+    node.text = "second"
+    pipeline.invalidate(Rect.from_xywh(0, 0, 6, 1))
+    clock.advance(100)
+    assert pipeline.render_frame() is not None
+    assert calls == 1
+
+
 def test_basic_pipeline_stream_is_byte_identical_to_cpp_golden() -> None:
     clock, _backend, pipeline = fixture()
     frames: list[str] = []

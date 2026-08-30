@@ -46,6 +46,31 @@ TEST_F(PropertyFixture, DeclarationCarriesTypeDefaultAndFlags) {
     EXPECT_EQ(p.name(), "width");
 }
 
+TEST_F(PropertyFixture, CoordinatorSinksCanDetachThemselvesSafely) {
+    Property<int> value(&host, "value");
+    int invalidation_calls = 0;
+    host.set_invalidation_sink(
+        [&](InvalidationClass, const PropertyBase&) {
+            host.set_invalidation_sink({});
+            ++invalidation_calls;
+        });
+    EXPECT_TRUE(value.set(1));
+    EXPECT_TRUE(value.set(2));
+    EXPECT_EQ(invalidation_calls, 1);
+
+    int diagnostic_calls = 0;
+    host.set_diagnostic_sink([&](std::string) {
+        host.set_diagnostic_sink({});
+        ++diagnostic_calls;
+    });
+    value.add_observer(
+        [&](const int&, const int& next) { (void)value.set(next + 1); });
+    EXPECT_TRUE(value.set(3));
+    EXPECT_TRUE(value.set(4));
+    EXPECT_EQ(diagnostic_calls, 1);
+    EXPECT_EQ(host.cycle_rejections(), 2u);
+}
+
 TEST_F(PropertyFixture, ValidationRejectsAndRetainsPreviousValue) {
     PropertyDeclaration<int> decl;
     decl.normalize = [](const int& v) -> int {

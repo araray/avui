@@ -191,8 +191,9 @@ class PropertyCoordinator:
         if property.host is not self:
             raise PropertyError("property.host: invalidation came from another host")
         self._invalidations += 1
-        if self._invalidation_sink is not None:
-            self._invalidation_sink(invalidation, property)
+        sink = self._invalidation_sink
+        if sink is not None:
+            sink(invalidation, property)
 
     def begin_transaction(self) -> None:
         self._transaction_depth += 1
@@ -260,13 +261,15 @@ class PropertyCoordinator:
 
     def _note_cycle(self, message: str) -> None:
         self._cycle_rejections += 1
-        if self._diagnostic_sink is not None:
-            self._diagnostic_sink(message)
+        sink = self._diagnostic_sink
+        if sink is not None:
+            sink(message)
 
     def _note_depth(self, message: str) -> None:
         self._depth_rejections += 1
-        if self._diagnostic_sink is not None:
-            self._diagnostic_sink(message)
+        sink = self._diagnostic_sink
+        if sink is not None:
+            sink(message)
 
 
 class PropertyTransaction:
