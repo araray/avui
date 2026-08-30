@@ -9731,3 +9731,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   Complete. AVUI-PORT-001 remains Partial only for native execution evidence,
   which the owner has explicitly deferred together with all CI work. Continue
   with substantial runnable examples and concrete product-local defects.
+
+### M5b-16 — composed native-system library dashboard (M3 EXAMPLE COMPLETE)
+
+- `examples/python/system_dashboard.py` is a substantive embedded-API example,
+  not a one-provider/table sample. It polls five typed native `SystemProvider`
+  instances (CPU, memory, current process, filesystem, and network), validates
+  their stable snapshots, derives bounded percentages/human-readable totals,
+  and composes the results through Dock, horizontal SplitPane, vertical Stack,
+  four Frames, three ProgressBars, a keyed/sorted ListView, Labels, and a
+  StatusBar.
+- The full widget tree is measured, arranged, painted, and committed through a
+  transactional HeadlessBackend, so its printed dashboard demonstrates real
+  nested layout and widget rendering while remaining deterministic enough for
+  the checked-in example runner. The interface pane uses stable keyed records;
+  the telemetry cards mix progress, scalar facts, decorations, and aggregate
+  status instead of reducing every source to a table.
+- `examples/README.md` documents the example and its source-checkout command.
+  Focused Ruff, strict mypy, and a live Linux run are green; the central example
+  subprocess test will keep it runnable on future changes. No CI or workflow
+  file was touched.
