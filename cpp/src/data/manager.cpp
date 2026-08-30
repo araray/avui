@@ -116,7 +116,17 @@ ProviderManager::~ProviderManager() {
 }
 
 void ProviderManager::add(std::unique_ptr<Provider> provider) {
+    if (provider == nullptr) {
+        throw ProviderError("-", "register null provider", "-");
+    }
     const std::string id = provider->id();
+    if (shutdown_) {
+        throw ProviderError("-", "register after manager shutdown", id);
+    }
+    if (app_.root_scope().torn_down()) {
+        throw ProviderError("-", "register after application scope teardown",
+                            id);
+    }
     if (providers_.count(id) != 0) {
         // Duplicate acquisition requires an explicitly declared second
         // provider instance with its own identity (D01:DAT-022).
@@ -190,6 +200,14 @@ ProviderContext ProviderManager::make_context(Entry& entry) {
 }
 
 void ProviderManager::start(std::string_view id) {
+    if (shutdown_) {
+        throw ProviderError("-", "start after manager shutdown",
+                            std::string(id));
+    }
+    if (app_.root_scope().torn_down()) {
+        throw ProviderError("-", "start after application scope teardown",
+                            std::string(id));
+    }
     Entry& entry = entry_of(id);
     Provider& p = *entry.provider;
     if (p.state() == ProviderState::STOPPED) {
@@ -232,11 +250,12 @@ void ProviderManager::stop(std::string_view id, std::string reason) {
 }
 
 ProviderRefreshResult ProviderManager::request_refresh(std::string_view id) {
+    if (shutdown_ || app_.root_scope().torn_down()) {
+        return ProviderRefreshResult::failed(
+            "provider manager or application scope is shut down");
+    }
     Entry& entry = entry_of(id);
     Provider& provider = *entry.provider;
-    if (shutdown_) {
-        return ProviderRefreshResult::failed("provider manager is shut down");
-    }
     if (!provider.supports_manual_refresh()) {
         return ProviderRefreshResult::failed("provider '" + provider.id() +
                                              "' is not manually refreshable");

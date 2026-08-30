@@ -905,6 +905,42 @@ def test_scope_teardown_stops_provider_as_cancellation_not_failure() -> None:
         manager.start("scoped")
 
 
+def test_manager_shutdown_rejects_new_or_restarted_providers() -> None:
+    application = Application("closed-manager", VirtualClock())
+    manager = ProviderManager(application)
+    manager.add(StaticProvider(ProviderConfig("existing"), 1))
+    manager.shutdown()
+
+    with pytest.raises(ProviderError, match="manager shutdown"):
+        manager.start("existing")
+    with pytest.raises(ProviderError, match="manager shutdown"):
+        manager.add(StaticProvider(ProviderConfig("late"), 2))
+    assert manager.size == 1
+    assert (
+        manager.request_refresh("existing").status
+        is ProviderRefreshStatus.FAILED
+    )
+    assert manager.request_refresh("missing").status is ProviderRefreshStatus.FAILED
+
+
+def test_application_teardown_rejects_new_or_started_providers() -> None:
+    application = Application("closed-scope", VirtualClock())
+    manager = ProviderManager(application)
+    manager.add(StaticProvider(ProviderConfig("existing"), 1))
+    application.root_scope.teardown()
+
+    with pytest.raises(ProviderError, match="scope teardown"):
+        manager.start("existing")
+    with pytest.raises(ProviderError, match="scope teardown"):
+        manager.add(StaticProvider(ProviderConfig("late"), 2))
+    assert manager.size == 1
+    assert (
+        manager.request_refresh("existing").status
+        is ProviderRefreshStatus.FAILED
+    )
+    assert manager.request_refresh("missing").status is ProviderRefreshStatus.FAILED
+
+
 def test_timer_and_scripted_test_provider_share_production_delivery_path() -> None:
     clock = VirtualClock()
     application = Application("native", clock)

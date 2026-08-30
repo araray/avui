@@ -84,8 +84,8 @@ class ProviderManager {
     // --- registration / lifecycle ownership ---
 
     // Registers a provider, assigns its avui:// address, and creates its
-    // provider scope. Throws ProviderError on a duplicate id or an id that
-    // cannot round-trip an address segment.
+    // provider scope. Throws ProviderError on null/duplicate input, dead
+    // manager ownership, or an id that cannot round-trip an address segment.
     void add(std::unique_ptr<Provider> provider);
     Provider* lookup(std::string_view id) const;
     std::string address_of(std::string_view id) const;

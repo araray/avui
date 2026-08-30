@@ -83,6 +83,11 @@ TEST_F(ManagerFixture, DuplicateIdRejected) {
         ProviderError);
 }
 
+TEST_F(ManagerFixture, NullProviderRejected) {
+    EXPECT_THROW(manager.add(nullptr), ProviderError);
+    EXPECT_EQ(manager.size(), 0u);
+}
+
 TEST_F(ManagerFixture, UnknownProviderAccessThrows) {
     EXPECT_THROW(manager.start("ghost"), ProviderError);
     EXPECT_THROW(manager.stop("ghost"), ProviderError);
@@ -427,6 +432,40 @@ TEST_F(ManagerFixture, StopAllThenManagerShutdownIsIdempotent) {
     EXPECT_EQ(manager.lookup("two")->state(), ProviderState::STOPPED);
     manager.shutdown(); // idempotent
     // The fixture's manager destructor also shuts down — no double-stop.
+}
+
+TEST_F(ManagerFixture, ShutdownRejectsNewOrRestartedProviders) {
+    add_static("existing", 1);
+    manager.shutdown();
+
+    EXPECT_THROW(manager.start("existing"), ProviderError);
+    ProviderConfig config;
+    config.id = "late";
+    EXPECT_THROW(
+        manager.add(std::make_unique<StaticProvider>(std::move(config), 2)),
+        ProviderError);
+    EXPECT_EQ(manager.size(), 1u);
+    EXPECT_EQ(manager.request_refresh("existing").status,
+              ProviderRefreshStatus::Failed);
+    EXPECT_EQ(manager.request_refresh("missing").status,
+              ProviderRefreshStatus::Failed);
+}
+
+TEST_F(ManagerFixture, ApplicationTeardownRejectsNewOrStartedProviders) {
+    add_static("existing", 1);
+    app.root_scope().teardown();
+
+    EXPECT_THROW(manager.start("existing"), ProviderError);
+    ProviderConfig config;
+    config.id = "late";
+    EXPECT_THROW(
+        manager.add(std::make_unique<StaticProvider>(std::move(config), 2)),
+        ProviderError);
+    EXPECT_EQ(manager.size(), 1u);
+    EXPECT_EQ(manager.request_refresh("existing").status,
+              ProviderRefreshStatus::Failed);
+    EXPECT_EQ(manager.request_refresh("missing").status,
+              ProviderRefreshStatus::Failed);
 }
 
 } // namespace
