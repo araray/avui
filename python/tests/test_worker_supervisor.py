@@ -247,6 +247,46 @@ def test_shutdown_uses_control_then_terminate_then_kill_without_restart() -> Non
     fixture.supervisor.close()
 
 
+def test_view_teardown_cancels_restart_and_stops_worker_activity() -> None:
+    fixture = Fixture()
+    fixture.add_and_start()
+    fixture.states[0].callbacks.on_exit(ViewWorkerExit(7, 0))
+    assert fixture.supervisor.status("metrics") is ViewWorkerStatus.BACKOFF
+    assert fixture.spawn_calls == 1
+
+    fixture.application.views.terminate("metrics", "View removed")
+    fixture.application.views.end_frame()
+    assert fixture.supervisor.status("metrics") is ViewWorkerStatus.STOPPED
+    assert fixture.application.scheduler.pending_count == 0
+
+    fixture.advance(30_000)
+    assert fixture.spawn_calls == 1
+    fixture.supervisor.close()
+
+
+def test_reaping_timers_survive_presentation_scope_teardown() -> None:
+    fixture = Fixture()
+    fixture.add_and_start()
+    fixture.hello()
+    fixture.supervisor.stop("metrics", "View removed")
+
+    fixture.application.root_scope.cancel()
+    fixture.application.views.terminate("metrics", "View removed")
+    fixture.application.views.end_frame()
+    assert not fixture.application.views.contains("metrics")
+    assert fixture.application.scheduler.pending_count == 1
+
+    fixture.advance(2_999)
+    assert fixture.states[0].terminate_calls == 0
+    fixture.advance(1)
+    assert fixture.states[0].terminate_calls == 1
+    fixture.advance(3_000)
+    assert fixture.states[0].kill_calls == 1
+    fixture.states[0].callbacks.on_exit(ViewWorkerExit(0, 0))
+    assert fixture.supervisor.status("metrics") is ViewWorkerStatus.STOPPED
+    fixture.supervisor.close()
+
+
 def test_bad_handshake_and_fatal_framing_fail_closed() -> None:
     fixture = Fixture()
     fixture.add_and_start()

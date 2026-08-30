@@ -77,7 +77,7 @@ Application::Application(std::string app_id)
       scheduler_(clock_, queue_, &root_scope_),
       widget_workers_(queue_, scheduler_),
       views_(app_id_, scheduler_, clock_,
-             [this] { return next_sequence(); }) {}
+             [this] { return next_sequence(); }, &root_scope_) {}
 
 Application::Application(std::string app_id, Clock& clock)
     : app_id_(require_app_id(std::move(app_id))),
@@ -87,7 +87,7 @@ Application::Application(std::string app_id, Clock& clock)
       scheduler_(clock_, queue_, &root_scope_),
       widget_workers_(queue_, scheduler_),
       views_(app_id_, scheduler_, clock_,
-             [this] { return next_sequence(); }) {}
+             [this] { return next_sequence(); }, &root_scope_) {}
 
 bool Application::can_transition(AppState to) const {
     return kLegal[idx(state_)][idx(to)];

@@ -210,6 +210,34 @@ def test_wip_deadline_is_monotonic_and_fails_retained_state_closed() -> None:
         views.fail_wip("report", "also too late")
 
 
+def test_presentation_scope_suppresses_and_removes_owned_timers() -> None:
+    clock = VirtualClock()
+    app = Application("view-scope", clock)
+    views = app.views
+    views.add("report")
+    scope = views.lifecycle_scope("report")
+    fired = 0
+
+    def fire() -> None:
+        nonlocal fired
+        fired += 1
+
+    app.scheduler.call_later(50, fire, scope)
+    app.scheduler.call_later(100, fire, scope)
+    views.terminate("report", "closed")
+    assert scope.cancel_requested
+
+    clock.advance(50)
+    app.drain(64)
+    assert fired == 0
+    assert app.scheduler.pending_count == 1
+
+    views.end_frame()
+    assert scope.torn_down
+    assert app.scheduler.pending_count == 0
+    assert not views.contains("report")
+
+
 def test_in_process_profile_uses_only_three_states_and_frame_bound_removal() -> None:
     app = Application("local", VirtualClock())
     views = app.views

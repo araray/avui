@@ -15,6 +15,7 @@ from avui.core import Address, Availability, address_to_string
 from .clock import Clock
 from .event import Event, EventEmitter, EventPhase
 from .scheduler import Scheduler
+from .scope import Scope, ScopeCleanupError, ScopeKind
 
 
 class ViewLifecycleMode(str, Enum):
@@ -77,6 +78,7 @@ class _ViewEntry:
     wip_deadline_ms: int | None = None
     wip_timer: int = 0
     in_process_wip: bool = False
+    scope: Scope | None = None
 
 
 ViewEventObserver = Callable[[Event], None]
@@ -100,6 +102,7 @@ class ViewRegistry:
         scheduler: Scheduler,
         clock: Clock,
         sequence_source: Callable[[], int],
+        parent_scope: Scope | None = None,
     ) -> None:
         if not isinstance(app_id, str) or not app_id:
             raise ViewRegistryError("view registry requires an application ID")
@@ -107,6 +110,14 @@ class ViewRegistry:
             raise TypeError("view registry requires a Scheduler")
         if not callable(sequence_source):
             raise TypeError("view registry sequence source must be callable")
+        if parent_scope is not None and not isinstance(parent_scope, Scope):
+            raise TypeError("view registry parent scope must be a Scope or None")
+        self._owned_scope = Scope(ScopeKind.APPLICATION, "view-registry")
+        self._parent_scope = parent_scope or self._owned_scope
+        if self._parent_scope.torn_down or self._parent_scope.cancel_requested:
+            raise ViewRegistryError(
+                "view registry requires a live presentation parent scope"
+            )
         self._app_id = app_id
         self._scheduler = scheduler
         self._emitter = EventEmitter(sequence_source, clock, "runtime:view")
@@ -227,7 +238,14 @@ class ViewRegistry:
         if view_id in self._views:
             raise ViewRegistryError(f"duplicate View ID {view_id!r}")
         selected = self._copy_retained_state(retained_state or {})
-        self._views[view_id] = _ViewEntry(view_id, retained_state=selected)
+        if self._parent_scope.torn_down or self._parent_scope.cancel_requested:
+            raise ViewRegistryError(
+                "cannot add a View under a closed presentation scope"
+            )
+        scope = self._parent_scope.create_child(ScopeKind.VIEW, f"view:{view_id}")
+        self._views[view_id] = _ViewEntry(
+            view_id, retained_state=selected, scope=scope
+        )
 
     def contains(self, view_id: str) -> bool:
         if not isinstance(view_id, str):
@@ -258,6 +276,12 @@ class ViewRegistry:
 
     def stale(self, view_id: str) -> bool:
         return self._require(view_id).stale
+
+    def lifecycle_scope(self, view_id: str) -> Scope:
+        entry = self._require(view_id)
+        if entry.scope is None or entry.scope.torn_down:
+            raise ViewRegistryError("View lifecycle scope is no longer live")
+        return entry.scope
 
     def _legal(self, source: ViewState, target: ViewState) -> bool:
         if self._mode is ViewLifecycleMode.IN_PROCESS:
@@ -335,6 +359,7 @@ class ViewRegistry:
         entry.wip_timer = self._scheduler.call_at(
             entry.wip_deadline_ms,
             lambda: self._handle_wip_timeout(identifier),
+            entry.scope,
         )
 
     @staticmethod
@@ -383,6 +408,8 @@ class ViewRegistry:
             target is ViewState.TERMINATED
             and entry.identifier not in self._pending_removals
         ):
+            if entry.scope is not None and not entry.scope.torn_down:
+                entry.scope.cancel()
             self._pending_removals.append(entry.identifier)
         if self._mode is ViewLifecycleMode.ISOLATION_WARMTH:
             self._project_full_state(entry)
@@ -708,12 +735,22 @@ class ViewRegistry:
         return tuple(self._require(view_id).history)
 
     def end_frame(self) -> None:
+        cleanup_errors: list[BaseException] = []
         for view_id in self._pending_removals:
             entry = self._views.get(view_id)
             if entry is not None and entry.state is ViewState.TERMINATED:
                 self._cancel_wip(entry)
+                if entry.scope is not None and not entry.scope.torn_down:
+                    try:
+                        entry.scope.teardown()
+                    except ScopeCleanupError as error:
+                        cleanup_errors.extend(error.errors)
+                    except BaseException as error:
+                        cleanup_errors.append(error)
                 del self._views[view_id]
         self._pending_removals.clear()
+        if cleanup_errors:
+            raise ScopeCleanupError(tuple(cleanup_errors))
 
     @property
     def event_history(self) -> tuple[Event, ...]:

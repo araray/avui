@@ -8,6 +8,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
+from weakref import ref
 
 from .clock import Clock
 from .ipc import (
@@ -32,6 +33,7 @@ from .ipc import (
     negotiate_ipc_hello,
 )
 from .scheduler import Scheduler
+from .scope import Scope, ScopeKind
 from .view import ViewLifecycleMode, ViewRegistry, ViewState
 
 
@@ -230,6 +232,9 @@ class _Entry:
     restart_timer: int = 0
     terminate_timer: int = 0
     kill_timer: int = 0
+    activity_scope: Scope | None = None
+    activity_cleanup_id: int = 0
+    reaping_scope: Scope | None = None
     view_model_revisions: dict[str, int] = field(default_factory=dict)
     synchronized_components: set[str] = field(default_factory=set)
     invalid_view_model_payloads: int = 0
@@ -262,6 +267,9 @@ class ViewWorkerSupervisor:
         self._clock = clock
         self._run_id = _bounded_text(run_id, "run ID", 256)
         self._spawner = spawner
+        self._reaping_scope = Scope(
+            ScopeKind.APPLICATION, f"worker-supervisor:{self._run_id}"
+        )
         self._entries: dict[str, _Entry] = {}
         self._frame_observers: list[ViewWorkerFrameObserver] = []
         self._shutting_down = False
@@ -275,7 +283,31 @@ class ViewWorkerSupervisor:
             )
         if config.view_id in self._entries:
             raise ViewWorkerSupervisorError("duplicate supervised View worker")
-        self._entries[config.view_id] = _Entry(config)
+        activity_scope = self._views.lifecycle_scope(config.view_id)
+        if activity_scope.cancel_requested or activity_scope.torn_down:
+            raise ViewWorkerSupervisorError(
+                "View worker requires a live View lifecycle scope"
+            )
+        reaping_scope = self._reaping_scope.create_child(
+            ScopeKind.COMMAND, f"worker-reaping:{config.view_id}"
+        )
+        entry = _Entry(
+            config, activity_scope=activity_scope, reaping_scope=reaping_scope
+        )
+        self._entries[config.view_id] = entry
+
+        owner = ref(self)
+
+        def teardown(view_id: str = config.view_id) -> None:
+            selected = owner()
+            if selected is not None:
+                selected._handle_activity_scope_teardown(view_id)
+
+        try:
+            entry.activity_cleanup_id = activity_scope.on_cleanup(teardown)
+        except BaseException:
+            del self._entries[config.view_id]
+            raise
 
     def contains(self, view_id: str) -> bool:
         return isinstance(view_id, str) and view_id in self._entries
@@ -322,7 +354,7 @@ class ViewWorkerSupervisor:
 
     def start(self, view_id: str) -> None:
         entry = self._require(view_id)
-        if self._shutting_down:
+        if self._shutting_down or self._live_activity_scope(entry) is None:
             return
         if entry.status not in {
             ViewWorkerStatus.STOPPED,
@@ -337,6 +369,9 @@ class ViewWorkerSupervisor:
         self._spawn(entry)
 
     def _spawn(self, entry: _Entry) -> None:
+        if self._live_activity_scope(entry) is None:
+            entry.status = ViewWorkerStatus.STOPPED
+            return
         self._cancel_live_timers(entry)
         entry.transport = None
         entry.status = ViewWorkerStatus.STARTING
@@ -625,6 +660,9 @@ class ViewWorkerSupervisor:
         self._record_failure(entry, reason)
 
     def _arm_handshake_timeout(self, entry: _Entry) -> None:
+        scope = self._live_activity_scope(entry)
+        if scope is None:
+            return
         view_id = entry.config.view_id
         generation = entry.generation
 
@@ -639,15 +677,21 @@ class ViewWorkerSupervisor:
                 self._fail_connection(selected, "worker HELLO timed out")
 
         entry.handshake_timer = self._scheduler.call_later(
-            entry.config.handshake_timeout_ms, timeout
+            entry.config.handshake_timeout_ms,
+            timeout,
+            scope,
         )
 
     def _arm_heartbeat(self, entry: _Entry) -> None:
+        scope = self._live_activity_scope(entry)
+        if scope is None:
+            return
         view_id = entry.config.view_id
         generation = entry.generation
         entry.heartbeat_timer = self._scheduler.call_later(
             entry.config.heartbeat_period_ms,
             lambda: self._heartbeat_tick(view_id, generation),
+            scope,
         )
 
     def _heartbeat_tick(self, view_id: str, generation: int) -> None:
@@ -701,6 +745,11 @@ class ViewWorkerSupervisor:
             pass
         view_id = entry.config.view_id
         generation = entry.generation
+        scope = self._live_reaping_scope(entry)
+        if scope is None:
+            entry.deliberate_stop = True
+            self._handle_exit(view_id, generation, ViewWorkerExit(-1, 9))
+            return
 
         def exit_watchdog() -> None:
             selected = self._entries.get(view_id)
@@ -714,7 +763,9 @@ class ViewWorkerSupervisor:
                 self._handle_exit(view_id, generation, ViewWorkerExit(-1, 9))
 
         entry.kill_timer = self._scheduler.call_later(
-            entry.config.shutdown_grace_ms, exit_watchdog
+            entry.config.shutdown_grace_ms,
+            exit_watchdog,
+            scope,
         )
 
     def _record_failure(self, entry: _Entry, reason: str) -> None:
@@ -735,6 +786,7 @@ class ViewWorkerSupervisor:
             self._shutting_down
             or entry.deliberate_stop
             or entry.restart_attempts >= entry.config.restart_max_attempts
+            or self._live_activity_scope(entry) is None
         ):
             entry.status = ViewWorkerStatus.EXHAUSTED
             entry.next_restart_ms = None
@@ -748,8 +800,15 @@ class ViewWorkerSupervisor:
         entry.next_restart_ms = self._clock.now_ms + delay
         view_id = entry.config.view_id
         generation = entry.generation
+        scope = self._live_activity_scope(entry)
+        if scope is None:
+            entry.status = ViewWorkerStatus.EXHAUSTED
+            entry.next_restart_ms = None
+            return
         entry.restart_timer = self._scheduler.call_later(
-            delay, lambda: self._restart(view_id, generation)
+            delay,
+            lambda: self._restart(view_id, generation),
+            scope,
         )
 
     def _restart(self, view_id: str, generation: int) -> None:
@@ -782,6 +841,11 @@ class ViewWorkerSupervisor:
         if not isinstance(reason, str):
             raise TypeError("worker stop reason must be text")
         entry = self._require(view_id)
+        if (
+            entry.deliberate_stop
+            and entry.status is ViewWorkerStatus.AWAITING_EXIT
+        ):
+            return
         entry.deliberate_stop = True
         entry.next_restart_ms = None
         self._cancel_timer(entry, "restart_timer")
@@ -795,6 +859,14 @@ class ViewWorkerSupervisor:
         except BaseException:
             pass
         generation = entry.generation
+        scope = self._live_reaping_scope(entry)
+        if scope is None:
+            try:
+                entry.transport.force_kill()
+            except BaseException:
+                pass
+            self._handle_exit(view_id, generation, ViewWorkerExit(-1, 9))
+            return
 
         def terminate() -> None:
             selected = self._entries.get(view_id)
@@ -809,6 +881,14 @@ class ViewWorkerSupervisor:
                 selected.transport.request_terminate()
             except BaseException:
                 pass
+            selected_scope = self._live_reaping_scope(selected)
+            if selected_scope is None:
+                try:
+                    selected.transport.force_kill()
+                except BaseException:
+                    pass
+                self._handle_exit(view_id, generation, ViewWorkerExit(-1, 9))
+                return
 
             def kill() -> None:
                 current = self._entries.get(view_id)
@@ -824,11 +904,15 @@ class ViewWorkerSupervisor:
                         pass
 
             selected.kill_timer = self._scheduler.call_later(
-                selected.config.shutdown_grace_ms, kill
+                selected.config.shutdown_grace_ms,
+                kill,
+                selected_scope,
             )
 
         entry.terminate_timer = self._scheduler.call_later(
-            entry.config.shutdown_grace_ms, terminate
+            entry.config.shutdown_grace_ms,
+            terminate,
+            scope,
         )
 
     def shutdown_all(self, reason: str) -> None:
@@ -848,9 +932,65 @@ class ViewWorkerSupervisor:
         self._cancel_timer(entry, "heartbeat_timer")
         self._cancel_timer(entry, "handshake_timer")
 
+    @staticmethod
+    def _live_activity_scope(entry: _Entry) -> Scope | None:
+        scope = entry.activity_scope
+        if scope is None or scope.cancel_requested or scope.torn_down:
+            return None
+        return scope
+
+    @staticmethod
+    def _live_reaping_scope(entry: _Entry) -> Scope | None:
+        scope = entry.reaping_scope
+        if scope is None or scope.cancel_requested or scope.torn_down:
+            return None
+        return scope
+
+    @staticmethod
+    def _detach_activity_cleanup(entry: _Entry) -> None:
+        if entry.activity_cleanup_id == 0 or entry.activity_scope is None:
+            return
+        if not entry.activity_scope.torn_down:
+            try:
+                entry.activity_scope.remove_cleanup(entry.activity_cleanup_id)
+            except BaseException:
+                pass
+        entry.activity_cleanup_id = 0
+
+    def _handle_activity_scope_teardown(self, view_id: str) -> None:
+        entry = self._entries.get(view_id)
+        if entry is None:
+            return
+        entry.activity_cleanup_id = 0
+        try:
+            self.stop(view_id, "View lifecycle scope teardown")
+        except BaseException:
+            entry.deliberate_stop = True
+            entry.next_restart_ms = None
+            for name in (
+                "heartbeat_timer",
+                "handshake_timer",
+                "restart_timer",
+                "terminate_timer",
+                "kill_timer",
+            ):
+                self._cancel_timer(entry, name)
+            if entry.transport is not None:
+                try:
+                    entry.transport.force_kill()
+                except BaseException:
+                    pass
+                try:
+                    entry.transport.close()
+                except BaseException:
+                    pass
+                entry.transport = None
+            entry.status = ViewWorkerStatus.STOPPED
+
     def close(self) -> None:
         self._shutting_down = True
         for entry in self._entries.values():
+            self._detach_activity_cleanup(entry)
             for name in (
                 "heartbeat_timer",
                 "handshake_timer",
@@ -873,6 +1013,10 @@ class ViewWorkerSupervisor:
             entry.handshaken = False
             entry.failure_pending = False
             entry.synchronized_components.clear()
+        try:
+            self._reaping_scope.teardown()
+        except BaseException:
+            pass
 
     def inspect(self) -> dict[str, object]:
         workers: list[dict[str, object]] = []

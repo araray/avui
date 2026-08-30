@@ -133,6 +133,11 @@ private:
         Scheduler::TimerId restart_timer = 0;
         Scheduler::TimerId terminate_timer = 0;
         Scheduler::TimerId kill_timer = 0;
+        Scope* activity_scope = nullptr;
+        std::weak_ptr<const void> activity_scope_lifetime;
+        Scope::CleanupId activity_cleanup_id = 0;
+        Scope* reaping_scope = nullptr;
+        std::weak_ptr<const void> reaping_scope_lifetime;
         std::map<std::string, std::uint64_t> view_model_revisions;
         std::set<std::string> synchronized_components;
         std::uint64_t invalid_view_model_payloads = 0;
@@ -166,6 +171,10 @@ private:
     void cancel_timer(Scheduler::TimerId& timer);
     void cancel_live_timers(Entry& entry);
     void cancel_all_timers(Entry& entry);
+    Scope* live_activity_scope(Entry& entry) const noexcept;
+    Scope* live_reaping_scope(Entry& entry) const noexcept;
+    void detach_activity_cleanup(Entry& entry) noexcept;
+    void handle_activity_scope_teardown(std::string view_id) noexcept;
     bool send(Entry& entry, IpcFrame frame);
     IpcHandshakeConfig handshake_config(const Entry& entry) const;
 
@@ -174,6 +183,7 @@ private:
     const Clock& clock_;
     std::string run_id_;
     Spawner spawner_;
+    Scope reaping_scope_;
     std::map<std::string, Entry> entries_;
     std::vector<FrameObserver> frame_observers_;
     std::shared_ptr<std::uint8_t> callback_lifetime_ =

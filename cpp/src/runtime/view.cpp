@@ -86,11 +86,19 @@ ViewLifecycleError::ViewLifecycleError(std::string view_id, ViewState current,
 
 ViewRegistry::ViewRegistry(std::string app_id, Scheduler& scheduler,
                            const Clock& clock,
-                           SequenceSource sequence_source)
+                           SequenceSource sequence_source,
+                           Scope* parent_scope)
     : app_id_(std::move(app_id)), scheduler_(scheduler),
+      owned_scope_(ScopeKind::Application, "view-registry"),
+      parent_scope_(parent_scope != nullptr ? parent_scope : &owned_scope_),
+      parent_scope_lifetime_(parent_scope_->lifetime()),
       emitter_(std::move(sequence_source), clock, "runtime:view") {
     if (app_id_.empty()) {
         throw ViewRegistryError("view registry requires an application ID");
+    }
+    if (parent_scope_->torn_down() || parent_scope_->cancel_requested()) {
+        throw ViewRegistryError(
+            "view registry requires a live presentation parent scope");
     }
 }
 
@@ -98,6 +106,12 @@ ViewRegistry::~ViewRegistry() {
     for (auto& [id, entry] : views_) {
         (void)id;
         cancel_wip(entry);
+        try {
+            teardown_scope(entry);
+        } catch (...) {
+            // Destructors cannot report cleanup failures. Normal end-of-frame
+            // removal and Application shutdown retain the reporting path.
+        }
     }
 }
 
@@ -175,9 +189,17 @@ void ViewRegistry::add(std::string view_id,
     if (views_.find(view_id) != views_.end()) {
         throw ViewRegistryError("duplicate View ID '" + view_id + "'");
     }
+    if (parent_scope_lifetime_.expired() || parent_scope_->torn_down() ||
+        parent_scope_->cancel_requested()) {
+        throw ViewRegistryError(
+            "cannot add a View under a closed presentation scope");
+    }
     Entry entry;
     entry.id = view_id;
     entry.retained_state = std::move(retained_state);
+    entry.scope = &parent_scope_->create_child(
+        ScopeKind::View, "view:" + view_id);
+    entry.scope_lifetime = entry.scope->lifetime();
     views_.emplace(std::move(view_id), std::move(entry));
 }
 
@@ -214,6 +236,15 @@ Availability ViewRegistry::availability(std::string_view view_id) const {
 
 bool ViewRegistry::stale(std::string_view view_id) const {
     return require(view_id).stale;
+}
+
+Scope& ViewRegistry::lifecycle_scope(std::string_view view_id) {
+    Entry& entry = require(view_id);
+    if (entry.scope == nullptr || entry.scope_lifetime.expired() ||
+        entry.scope->torn_down()) {
+        throw ViewRegistryError("View lifecycle scope is no longer live");
+    }
+    return *entry.scope;
 }
 
 bool ViewRegistry::legal(ViewState from, ViewState to) const noexcept {
@@ -285,7 +316,21 @@ void ViewRegistry::arm_wip(Entry& entry) {
     const std::string id = entry.id;
     entry.wip_timer = scheduler_.call_at(
         entry.wip_deadline_ms,
-        [this, id] { handle_wip_timeout(id); });
+        [this, id] { handle_wip_timeout(id); }, entry.scope);
+}
+
+void ViewRegistry::cancel_scope(Entry& entry) noexcept {
+    if (entry.scope != nullptr && !entry.scope_lifetime.expired() &&
+        !entry.scope->torn_down()) {
+        entry.scope->cancel();
+    }
+}
+
+void ViewRegistry::teardown_scope(Entry& entry) {
+    if (entry.scope != nullptr && !entry.scope_lifetime.expired() &&
+        !entry.scope->torn_down()) {
+        entry.scope->teardown();
+    }
 }
 
 void ViewRegistry::project_full_state(Entry& entry) {
@@ -347,6 +392,7 @@ ViewRegistry::apply_transition(Entry& entry, ViewState target,
     if (target == ViewState::TERMINATED &&
         std::find(pending_removals_.begin(), pending_removals_.end(),
                   entry.id) == pending_removals_.end()) {
+        cancel_scope(entry);
         pending_removals_.push_back(entry.id);
     }
     if (mode_ == ViewLifecycleMode::IsolationWarmth) {
@@ -670,15 +716,28 @@ ViewRegistry::transition_history(std::string_view view_id) const {
 }
 
 void ViewRegistry::end_frame() {
+    std::vector<std::exception_ptr> cleanup_errors;
     for (const std::string& id : pending_removals_) {
         const auto found = views_.find(id);
         if (found != views_.end() &&
             found->second.state == ViewState::TERMINATED) {
             cancel_wip(found->second);
+            try {
+                teardown_scope(found->second);
+            } catch (const ScopeCleanupError& error) {
+                cleanup_errors.insert(cleanup_errors.end(),
+                                      error.errors().begin(),
+                                      error.errors().end());
+            } catch (...) {
+                cleanup_errors.push_back(std::current_exception());
+            }
             views_.erase(found);
         }
     }
     pending_removals_.clear();
+    if (!cleanup_errors.empty()) {
+        throw ScopeCleanupError(std::move(cleanup_errors));
+    }
 }
 
 nlohmann::json ViewRegistry::inspect() const {

@@ -215,6 +215,47 @@ TEST(WorkerSupervisor, ShutdownUsesControlThenTerminateThenKillWithoutRestart) {
     EXPECT_EQ(fixture.spawn_calls, 1);
 }
 
+TEST(WorkerSupervisor, ViewTeardownCancelsRestartAndStopsWorkerActivity) {
+    ReadyFixture fixture;
+    fixture.add_and_start();
+    fixture.states[0]->callbacks.on_exit({7, 0});
+    ASSERT_EQ(fixture.supervisor->status("metrics"),
+              avui::ViewWorkerStatus::Backoff);
+    ASSERT_EQ(fixture.spawn_calls, 1);
+
+    fixture.app.views().terminate("metrics", "View removed");
+    fixture.app.views().end_frame();
+    EXPECT_EQ(fixture.supervisor->status("metrics"),
+              avui::ViewWorkerStatus::Stopped);
+    EXPECT_EQ(fixture.app.scheduler().pending_count(), 0u);
+
+    fixture.advance(30'000);
+    EXPECT_EQ(fixture.spawn_calls, 1);
+}
+
+TEST(WorkerSupervisor, ReapingTimersSurvivePresentationScopeTeardown) {
+    ReadyFixture fixture;
+    fixture.add_and_start();
+    fixture.hello();
+    fixture.supervisor->stop("metrics", "View removed");
+
+    fixture.app.root_scope().cancel();
+    fixture.app.views().terminate("metrics", "View removed");
+    fixture.app.views().end_frame();
+    ASSERT_FALSE(fixture.app.views().contains("metrics"));
+    EXPECT_EQ(fixture.app.scheduler().pending_count(), 1u);
+
+    fixture.advance(2'999);
+    EXPECT_EQ(fixture.states[0]->terminate_calls, 0);
+    fixture.advance(1);
+    EXPECT_EQ(fixture.states[0]->terminate_calls, 1);
+    fixture.advance(3'000);
+    EXPECT_EQ(fixture.states[0]->kill_calls, 1);
+    fixture.states[0]->callbacks.on_exit({0, 0});
+    EXPECT_EQ(fixture.supervisor->status("metrics"),
+              avui::ViewWorkerStatus::Stopped);
+}
+
 TEST(WorkerSupervisor, BadHandshakeAndFatalFramingFailClosed) {
     ReadyFixture fixture;
     fixture.add_and_start();

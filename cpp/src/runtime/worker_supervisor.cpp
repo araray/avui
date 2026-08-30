@@ -76,7 +76,9 @@ ViewWorkerSupervisor::ViewWorkerSupervisor(
     ViewRegistry& views, Scheduler& scheduler, const Clock& clock,
     std::string run_id, Spawner spawner)
     : views_(views), scheduler_(scheduler), clock_(clock),
-      run_id_(std::move(run_id)), spawner_(std::move(spawner)) {
+      run_id_(std::move(run_id)), spawner_(std::move(spawner)),
+      reaping_scope_(ScopeKind::Application,
+                     "worker-supervisor:" + run_id_) {
     if (views_.mode() != ViewLifecycleMode::IsolationWarmth) {
         throw ViewWorkerSupervisorError(
             "View worker supervision requires isolation/warmth View mode");
@@ -92,11 +94,17 @@ ViewWorkerSupervisor::~ViewWorkerSupervisor() {
     callback_lifetime_.reset();
     for (auto& [id, entry] : entries_) {
         (void)id;
+        detach_activity_cleanup(entry);
         cancel_all_timers(entry);
         if (entry.transport) {
             entry.transport->force_kill();
             entry.transport.reset();
         }
+    }
+    try {
+        reaping_scope_.teardown();
+    } catch (...) {
+        // All supervisor-owned timers and transports are already closed.
     }
 }
 
@@ -159,10 +167,33 @@ void ViewWorkerSupervisor::add(ViewWorkerConfig config) {
     if (entries_.find(config.view_id) != entries_.end()) {
         throw ViewWorkerSupervisorError("duplicate supervised View worker");
     }
+    Scope& activity_scope = views_.lifecycle_scope(config.view_id);
+    if (activity_scope.cancel_requested() || activity_scope.torn_down()) {
+        throw ViewWorkerSupervisorError(
+            "View worker requires a live View lifecycle scope");
+    }
     Entry entry;
     entry.config = std::move(config);
     const std::string id = entry.config.view_id;
-    entries_.emplace(id, std::move(entry));
+    entry.activity_scope = &activity_scope;
+    entry.activity_scope_lifetime = activity_scope.lifetime();
+    entry.reaping_scope = &reaping_scope_.create_child(
+        ScopeKind::Command, "worker-reaping:" + id);
+    entry.reaping_scope_lifetime = entry.reaping_scope->lifetime();
+    auto [inserted, ok] = entries_.emplace(id, std::move(entry));
+    (void)ok;
+    const std::weak_ptr<std::uint8_t> lifetime = callback_lifetime_;
+    try {
+        inserted->second.activity_cleanup_id = activity_scope.on_cleanup(
+            [this, id, lifetime] {
+                if (!lifetime.expired()) {
+                    handle_activity_scope_teardown(id);
+                }
+            });
+    } catch (...) {
+        entries_.erase(inserted);
+        throw;
+    }
 }
 
 bool ViewWorkerSupervisor::contains(std::string_view view_id) const {
@@ -189,7 +220,7 @@ ViewWorkerSupervisor::require(std::string_view view_id) const {
 
 void ViewWorkerSupervisor::start(std::string_view view_id) {
     Entry& entry = require(view_id);
-    if (shutting_down_) {
+    if (shutting_down_ || live_activity_scope(entry) == nullptr) {
         return;
     }
     if (entry.status != ViewWorkerStatus::Stopped &&
@@ -206,6 +237,10 @@ void ViewWorkerSupervisor::start(std::string_view view_id) {
 }
 
 void ViewWorkerSupervisor::spawn(Entry& entry) {
+    if (live_activity_scope(entry) == nullptr) {
+        entry.status = ViewWorkerStatus::Stopped;
+        return;
+    }
     cancel_live_timers(entry);
     entry.transport.reset();
     entry.status = ViewWorkerStatus::Starting;
@@ -499,7 +534,7 @@ void ViewWorkerSupervisor::arm_handshake_timeout(Entry& entry) {
                 found->second.handshake_timer = 0;
                 fail_connection(found->second, "worker HELLO timed out");
             }
-        });
+        }, live_activity_scope(entry));
 }
 
 void ViewWorkerSupervisor::arm_heartbeat(Entry& entry) {
@@ -507,7 +542,8 @@ void ViewWorkerSupervisor::arm_heartbeat(Entry& entry) {
     const std::uint64_t generation = entry.generation;
     entry.heartbeat_timer = scheduler_.call_later(
         entry.config.heartbeat_period_ms,
-        [this, id, generation] { heartbeat_tick(id, generation); });
+        [this, id, generation] { heartbeat_tick(id, generation); },
+        live_activity_scope(entry));
 }
 
 void ViewWorkerSupervisor::heartbeat_tick(std::string view_id,
@@ -569,6 +605,11 @@ void ViewWorkerSupervisor::fail_connection(Entry& entry,
     entry.transport->force_kill();
     const std::string id = entry.config.view_id;
     const std::uint64_t generation = entry.generation;
+    Scope* reaping_scope = live_reaping_scope(entry);
+    if (reaping_scope == nullptr) {
+        handle_exit(id, generation, {-1, 9});
+        return;
+    }
     entry.kill_timer = scheduler_.call_later(
         entry.config.shutdown_grace_ms, [this, id, generation] {
             auto found = entries_.find(id);
@@ -579,7 +620,7 @@ void ViewWorkerSupervisor::fail_connection(Entry& entry,
                 found->second.kill_timer = 0;
                 handle_exit(id, generation, {-1, 9});
             }
-        });
+        }, reaping_scope);
 }
 
 void ViewWorkerSupervisor::record_failure(Entry& entry,
@@ -599,7 +640,8 @@ void ViewWorkerSupervisor::record_failure(Entry& entry,
 
 void ViewWorkerSupervisor::schedule_restart(Entry& entry) {
     if (shutting_down_ || entry.deliberate_stop ||
-        entry.restart_attempts >= entry.config.restart_max_attempts) {
+        entry.restart_attempts >= entry.config.restart_max_attempts ||
+        live_activity_scope(entry) == nullptr) {
         entry.status = ViewWorkerStatus::Exhausted;
         entry.next_restart_ms = -1;
         return;
@@ -620,7 +662,8 @@ void ViewWorkerSupervisor::schedule_restart(Entry& entry) {
     const std::string id = entry.config.view_id;
     const std::uint64_t generation = entry.generation;
     entry.restart_timer = scheduler_.call_later(
-        delay, [this, id, generation] { restart(id, generation); });
+        delay, [this, id, generation] { restart(id, generation); },
+        live_activity_scope(entry));
 }
 
 void ViewWorkerSupervisor::restart(std::string view_id,
@@ -641,6 +684,10 @@ void ViewWorkerSupervisor::restart(std::string view_id,
 void ViewWorkerSupervisor::stop(std::string_view view_id,
                                 std::string reason) {
     Entry& entry = require(view_id);
+    if (entry.deliberate_stop &&
+        entry.status == ViewWorkerStatus::AwaitingExit) {
+        return;
+    }
     entry.deliberate_stop = true;
     entry.next_restart_ms = -1;
     cancel_timer(entry.restart_timer);
@@ -657,6 +704,12 @@ void ViewWorkerSupervisor::stop(std::string_view view_id,
     }
     const std::string id = entry.config.view_id;
     const std::uint64_t generation = entry.generation;
+    Scope* reaping_scope = live_reaping_scope(entry);
+    if (reaping_scope == nullptr) {
+        entry.transport->force_kill();
+        handle_exit(id, generation, {-1, 9});
+        return;
+    }
     entry.terminate_timer = scheduler_.call_later(
         entry.config.shutdown_grace_ms, [this, id, generation] {
             auto found = entries_.find(id);
@@ -667,6 +720,12 @@ void ViewWorkerSupervisor::stop(std::string_view view_id,
             }
             found->second.terminate_timer = 0;
             found->second.transport->request_terminate();
+            Scope* selected_scope = live_reaping_scope(found->second);
+            if (selected_scope == nullptr) {
+                found->second.transport->force_kill();
+                handle_exit(id, generation, {-1, 9});
+                return;
+            }
             found->second.kill_timer = scheduler_.call_later(
                 found->second.config.shutdown_grace_ms,
                 [this, id, generation] {
@@ -677,8 +736,8 @@ void ViewWorkerSupervisor::stop(std::string_view view_id,
                         selected->second.kill_timer = 0;
                         selected->second.transport->force_kill();
                     }
-                });
-        });
+                }, selected_scope);
+        }, reaping_scope);
 }
 
 void ViewWorkerSupervisor::shutdown_all(std::string reason) {
@@ -753,6 +812,65 @@ void ViewWorkerSupervisor::cancel_all_timers(Entry& entry) {
     cancel_timer(entry.restart_timer);
     cancel_timer(entry.terminate_timer);
     cancel_timer(entry.kill_timer);
+}
+
+Scope* ViewWorkerSupervisor::live_activity_scope(Entry& entry) const noexcept {
+    if (entry.activity_scope == nullptr ||
+        entry.activity_scope_lifetime.expired() ||
+        entry.activity_scope->cancel_requested() ||
+        entry.activity_scope->torn_down()) {
+        return nullptr;
+    }
+    return entry.activity_scope;
+}
+
+Scope* ViewWorkerSupervisor::live_reaping_scope(Entry& entry) const noexcept {
+    if (entry.reaping_scope == nullptr ||
+        entry.reaping_scope_lifetime.expired() ||
+        entry.reaping_scope->cancel_requested() ||
+        entry.reaping_scope->torn_down()) {
+        return nullptr;
+    }
+    return entry.reaping_scope;
+}
+
+void ViewWorkerSupervisor::detach_activity_cleanup(Entry& entry) noexcept {
+    if (entry.activity_cleanup_id == 0 || entry.activity_scope == nullptr) {
+        return;
+    }
+    if (!entry.activity_scope_lifetime.expired() &&
+        !entry.activity_scope->torn_down()) {
+        try {
+            (void)entry.activity_scope->remove_cleanup(
+                entry.activity_cleanup_id);
+        } catch (...) {
+            // A concurrently unwinding scope retains only a weak supervisor
+            // witness, so leaving the cleanup registered remains safe.
+        }
+    }
+    entry.activity_cleanup_id = 0;
+}
+
+void ViewWorkerSupervisor::handle_activity_scope_teardown(
+    std::string view_id) noexcept {
+    auto found = entries_.find(view_id);
+    if (found == entries_.end()) {
+        return;
+    }
+    Entry& entry = found->second;
+    entry.activity_cleanup_id = 0;
+    try {
+        stop(view_id, "View lifecycle scope teardown");
+    } catch (...) {
+        entry.deliberate_stop = true;
+        entry.next_restart_ms = -1;
+        cancel_all_timers(entry);
+        if (entry.transport) {
+            entry.transport->force_kill();
+            entry.transport.reset();
+        }
+        entry.status = ViewWorkerStatus::Stopped;
+    }
 }
 
 nlohmann::json ViewWorkerSupervisor::inspect() const {

@@ -91,7 +91,8 @@ public:
     static constexpr std::size_t kMaxEventHistory = 256;
 
     ViewRegistry(std::string app_id, Scheduler& scheduler, const Clock& clock,
-                 SequenceSource sequence_source);
+                 SequenceSource sequence_source,
+                 Scope* parent_scope = nullptr);
     ~ViewRegistry();
 
     ViewRegistry(const ViewRegistry&) = delete;
@@ -119,6 +120,11 @@ public:
     Availability availability(std::string_view view_id) const;
     bool stale(std::string_view view_id) const;
     bool can_transition(std::string_view view_id, ViewState target) const;
+
+    // The View's presentation lifecycle scope. Widgets, liveness probes, and
+    // restart work belong here; process-reaping grace work deliberately does
+    // not, because it must survive View teardown.
+    Scope& lifecycle_scope(std::string_view view_id);
 
     // Exact §4.3.2 transition matrix. ACTIVE must be entered through
     // activate() so an existing ACTIVE View can be switched atomically.
@@ -174,6 +180,8 @@ private:
         std::int64_t wip_deadline_ms = -1;
         Scheduler::TimerId wip_timer = 0;
         bool in_process_wip = false;
+        Scope* scope = nullptr;
+        std::weak_ptr<const void> scope_lifetime;
     };
 
     Entry& require(std::string_view view_id);
@@ -189,12 +197,17 @@ private:
     void damage_once();
     void cancel_wip(Entry& entry);
     void arm_wip(Entry& entry);
+    void cancel_scope(Entry& entry) noexcept;
+    void teardown_scope(Entry& entry);
     void handle_wip_timeout(std::string view_id);
     void project_full_state(Entry& entry);
     std::string address_for(std::string_view view_id) const;
 
     std::string app_id_;
     Scheduler& scheduler_;
+    Scope owned_scope_;
+    Scope* parent_scope_;
+    std::weak_ptr<const void> parent_scope_lifetime_;
     EventEmitter emitter_;
     ViewLifecycleMode mode_ = ViewLifecycleMode::InProcess;
     std::int64_t wip_timeout_ms_ = kDefaultWipTimeoutMs;

@@ -137,6 +137,7 @@ class Application:
             self._scheduler,
             self._clock,
             self.next_sequence,
+            self._root_scope,
         )
         self._observers: list[LifecycleObserver] = []
         self._step_hooks: dict[str, list[_StepHookEntry]] = {}

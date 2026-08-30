@@ -192,6 +192,29 @@ TEST(ViewLifecycle, WipDeadlineIsMonotonicAndFailsRetainedStateClosed) {
                  avui::ViewLifecycleError);
 }
 
+TEST(ViewLifecycle, PresentationScopeSuppressesAndRemovesOwnedTimers) {
+    avui::VirtualClock clock;
+    avui::Application app("view-scope", clock);
+    auto& views = app.views();
+    views.add("report");
+    avui::Scope& scope = views.lifecycle_scope("report");
+    int fired = 0;
+    (void)app.scheduler().call_later(50, [&] { ++fired; }, &scope);
+    (void)app.scheduler().call_later(100, [&] { ++fired; }, &scope);
+
+    views.terminate("report", "closed");
+    EXPECT_TRUE(scope.cancel_requested());
+    clock.advance_ms(50);
+    (void)app.drain(64);
+    EXPECT_EQ(fired, 0);
+    EXPECT_EQ(app.scheduler().pending_count(), 1u);
+
+    views.end_frame();
+    EXPECT_TRUE(scope.torn_down());
+    EXPECT_EQ(app.scheduler().pending_count(), 0u);
+    EXPECT_FALSE(views.contains("report"));
+}
+
 TEST(ViewLifecycle, InProcessProfileUsesOnlyThreeStatesAndFrameBoundRemoval) {
     avui::VirtualClock clock;
     avui::Application app("local", clock);
