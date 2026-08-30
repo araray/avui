@@ -10621,3 +10621,24 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue only with locally reproducible implementation gaps. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-48 — stable lifecycle callback delivery (COMPLETE AVUI-API-001/002, AVUI-RUN-025/026 HARDENING)
+
+- Native lifecycle observers and step hooks were iterated from live vectors.
+  A callback that registered or removed another callback could invalidate the
+  active iteration. Python already delivered both callback types from stable
+  snapshots.
+- C++ now snapshots lifecycle observers and the selected step-hook batch before
+  invoking them. Reentrant mutations take effect on the next delivery, while a
+  hook removed during the current delivery still receives that current batch.
+- Direct native `Application` construction now rejects an empty application ID
+  before constructing dependent runtime services. Empty observers, step names,
+  and hooks are also rejected before registration, matching Python's existing
+  public-input checks. Mirrored regressions cover invalid inputs and reentrant
+  callback mutation in both realizations.
+- Verification is green: warning-clean full native build; full **1356/1356
+  CTest**; full **1395 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
