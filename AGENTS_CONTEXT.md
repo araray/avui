@@ -9751,3 +9751,22 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   Focused Ruff, strict mypy, and a live Linux run are green; the central example
   subprocess test will keep it runnable on future changes. No CI or workflow
   file was touched.
+
+### M5b-17 — full local closure evidence after system/example work
+
+- The post-change full local gate is green: **1263/1263 CTest** and **1334
+  Python tests passed with 18 expected native-platform skips**. The Python
+  result includes every checked-in library example in a clean subprocess and
+  full declarative-gallery validation, so the new composed system dashboard is
+  covered by the same consumer boundary as the rest of the gallery.
+- Repository Ruff over `python/` and `examples/python/`, strict mypy over all
+  **179 package/example sources**, Python bytecode compilation over package,
+  examples, and tests, warning-clean native build, strict Windows MinGW and
+  x86-64 Darwin target compilation of the system collector, and diff checks are
+  green.
+- Commits for this completed run are `3d46790` (native Windows snapshots),
+  `b0c91de` (native macOS snapshots), and `097cd42` (composed native-system
+  dashboard). AVUI-DAT-010 and M3 remain Complete; AVUI-PORT-001's only known
+  open evidence is native non-Linux execution, deliberately deferred with CI.
+  Continue from the product-local example/defect queue in
+  `docs/progress_matrix.md`. No CI or workflow file was touched.
