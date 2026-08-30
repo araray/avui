@@ -10786,3 +10786,33 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   their existing native timer registrations where those components already own
   a lifecycle scope. The application-root default is safe, but narrower
   ownership will make teardown earlier and more local.
+
+### M5b-55 — data timers use component scopes (COMPLETE AVUI-RUN-035, AVUI-DAT-003/028/039 HARDENING)
+
+- Native provider and binding timers previously inherited the scheduler's safe
+  application-root default even though those components already owned narrower
+  provider/binding lifecycle scopes. Their manual stop/detach paths cancelled
+  pending IDs, but the scheduler could not enforce the local ownership boundary
+  itself or suppress an admitted firing on scope cancellation alone.
+- Provider polling, retry/probe, stale deadlines, callable/file/command worker
+  timeouts, command-stream restarts, timer ticks, test steps, channel recovery,
+  and provider-manager fan-out recovery now register against the exact provider
+  scope. A protected provider accessor keeps this uniform across every concrete
+  acquisition engine.
+- `BindingServices` now carries an optional scope. `BindingEngine` creates the
+  per-binding scope before construction and injects it, so initial freshness
+  timers plus later window, pump-recovery, managed-transform timeout, and stale
+  timers are locally owned from their first observable action. Direct bindings
+  may inject the same ownership explicitly and otherwise keep the safe scheduler
+  default.
+- New native regressions prove that provider-scope cancellation suppresses a
+  live repeating tick before provider teardown, provider teardown removes that
+  timer, and an explicit binding scope removes a pending window deadline without
+  touching the application root.
+- Verification is green: warning-clean full native build; full **1378/1378
+  CTest**; full **1405 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue narrower timer ownership through View/worker supervision and
+  widgets where an existing lifecycle scope is available; leave genuinely
+  application-wide services on the root default.
