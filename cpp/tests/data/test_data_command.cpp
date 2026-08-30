@@ -1107,6 +1107,153 @@ TEST_F(CommandFixture, CommandStreamSurfacesAccountingWithoutRecords) {
     EXPECT_EQ(got->front().metadata.at("skipped"), 1u);
 }
 
+TEST_F(CommandFixture, CommandStreamDeadlineCancelsAndDiscardsLateEnd) {
+    std::atomic<bool> entered{false};
+    std::atomic<bool> observed_cancel{false};
+    ProviderConfig config = base_config("stream-deadline");
+    config.timeout_ms = 50;
+    config.retry.base_ms = 1000;
+    config.retry.cap_ms = 1000;
+    ExecFn fn = [&](const ExecSpec&,
+                    std::shared_ptr<ProcessCancellation> cancel,
+                    const OutputChunkSink& sink) {
+        entered = true;
+        while (!cancel->requested()) {
+            std::this_thread::sleep_for(1ms);
+        }
+        observed_cancel = true;
+        sink("too late\n");
+        return exited(0);
+    };
+    auto* provider = new CommandStreamProvider(
+        std::move(config), argv_spec({"/fake"}), exec, std::move(fn));
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("stream-deadline");
+    manager.start("stream-deadline");
+    ASSERT_TRUE(wait_until([&] { return entered.load(); }));
+
+    advance_to(50);
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().quality, SampleQuality::Error);
+    EXPECT_TRUE(got->front().metadata.value("timeout", false));
+    EXPECT_EQ(provider->stream_counters().timed_out, 1u);
+    EXPECT_EQ(provider->stream_counters().late_discarded, 1u);
+    EXPECT_EQ(provider->stream_counters().active, 0u);
+    EXPECT_FALSE(provider->alive_and_streaming());
+    ASSERT_TRUE(wait_until([&] { return observed_cancel.load(); }));
+    EXPECT_EQ(got->size(), 1u);
+}
+
+TEST_F(CommandFixture, CommandStreamLaneRejectionRecoversAtDeadline) {
+    std::atomic<bool> entered{false};
+    std::atomic<bool> release{false};
+    ProviderConfig config = base_config("stream-lane-full");
+    config.timeout_ms = 50;
+    config.retry.base_ms = 1000;
+    config.retry.cap_ms = 1000;
+    ExecFn fn = [&](const ExecSpec&,
+                    std::shared_ptr<ProcessCancellation>,
+                    const OutputChunkSink&) {
+        entered = true;
+        while (!release.load()) {
+            std::this_thread::sleep_for(1ms);
+        }
+        return exited(0);
+    };
+    auto* provider = new CommandStreamProvider(
+        std::move(config), argv_spec({"/fake"}), exec, std::move(fn));
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("stream-lane-full");
+    manager.start("stream-lane-full");
+    ASSERT_TRUE(wait_until([&] { return entered.load(); }));
+
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        ASSERT_EQ(app.queue().post(Message{[] {}, Lane::Provider, "", false, 0}),
+                  PostResult::Accepted);
+    }
+    release = true;
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (provider->stream_counters().queue_rejected == 0 &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    EXPECT_GE(provider->stream_counters().queue_rejected, 1u);
+    EXPECT_EQ(provider->stream_counters().active, 1u);
+
+    advance_to(50);
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_TRUE(got->front().metadata.value("timeout", false));
+    EXPECT_EQ(provider->stream_counters().timed_out, 1u);
+    EXPECT_EQ(provider->stream_counters().active, 0u);
+}
+
+TEST_F(CommandFixture, CommandStreamLateGenerationCannotCorruptRestart) {
+    std::atomic<int> attempts{0};
+    std::atomic<bool> first_cancelled{false};
+    std::atomic<bool> release_first{false};
+    std::atomic<bool> second_entered{false};
+    std::atomic<bool> release_second{false};
+    ProviderConfig config = base_config("stream-generation");
+    config.timeout_ms = 50;
+    config.retry.base_ms = 10;
+    config.retry.cap_ms = 10;
+    ExecFn fn = [&](const ExecSpec&,
+                    std::shared_ptr<ProcessCancellation> cancel,
+                    const OutputChunkSink& sink) {
+        const int attempt = ++attempts;
+        if (attempt == 1) {
+            while (!cancel->requested()) {
+                std::this_thread::sleep_for(1ms);
+            }
+            first_cancelled = true;
+            while (!release_first.load()) {
+                std::this_thread::sleep_for(1ms);
+            }
+            sink("old generation\n");
+            return exited(2, {}, "old failure");
+        }
+        second_entered = true;
+        while (!release_second.load()) {
+            std::this_thread::sleep_for(1ms);
+        }
+        sink("new generation\n");
+        return exited(0);
+    };
+    auto* provider = new CommandStreamProvider(
+        std::move(config), argv_spec({"/fake"}), exec, std::move(fn));
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("stream-generation");
+    manager.start("stream-generation");
+    ASSERT_TRUE(wait_until([&] { return attempts.load() == 1; }));
+
+    advance_to(50);
+    ASSERT_TRUE(wait_until([&] { return first_cancelled.load(); }));
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_TRUE(got->front().metadata.value("timeout", false));
+
+    advance_to(60);
+    ASSERT_TRUE(wait_until([&] { return second_entered.load(); }));
+    EXPECT_TRUE(provider->alive_and_streaming());
+    EXPECT_EQ(provider->stream_counters().active, 1u);
+
+    release_first = true;
+    ASSERT_TRUE(wait_until([&] {
+        return exec->counters().completed >= 1;
+    }));
+    EXPECT_TRUE(provider->alive_and_streaming());
+    EXPECT_EQ(provider->stream_counters().active, 1u);
+    EXPECT_EQ(got->size(), 1u);
+
+    release_second = true;
+    ASSERT_TRUE(wait_until([&] { return got->size() == 2; }));
+    EXPECT_EQ(got->back().quality, SampleQuality::Good);
+    EXPECT_EQ(got->back().value,
+              nlohmann::json::array({{{"line", "new generation"}}}));
+    EXPECT_FALSE(provider->alive_and_streaming());
+    EXPECT_EQ(provider->stream_counters().active, 0u);
+}
+
 TEST_F(CommandFixture, CommandStreamFailureIsCountedAndRetried) {
     auto attempts = std::make_shared<std::atomic<int>>(0);
     ExecFn fn = [attempts](const ExecSpec&, std::shared_ptr<ProcessCancellation>,

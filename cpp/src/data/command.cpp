@@ -26,6 +26,16 @@ nlohmann::json OverlapCounters::to_json() const {
                           {"late_discarded", late_discarded}};
 }
 
+nlohmann::json CommandStreamCounters::to_json() const {
+    return {{"batches", batches},
+            {"records", records},
+            {"executor_rejected", executor_rejected},
+            {"queue_rejected", queue_rejected},
+            {"timed_out", timed_out},
+            {"late_discarded", late_discarded},
+            {"active", active}};
+}
+
 namespace {
 
 // The shared default process executor (AVUI-RUN-040): one bounded pool per
@@ -914,7 +924,9 @@ CommandStreamProvider::CommandStreamProvider(
       sandbox_hooks_(sandbox_hooks),
       secrets_(std::move(secrets)),
       stream_(std::make_shared<StreamShared>(buffer_capacity, eviction)),
-      redactor_(spec_.redaction) {
+      redactor_(spec_.redaction),
+      stream_queue_rejected_(
+          std::make_shared<std::atomic<std::uint64_t>>(0)) {
     const auto reject = [this](const std::string& what) {
         throw ProviderError("CREATED", "configure (" + what + ")", id());
     };
@@ -958,20 +970,59 @@ void CommandStreamProvider::on_start() {
 void CommandStreamProvider::on_stop() {
     // Cancellation, not failure (AVUI-RUN-036): grace sequence via the
     // cancellation token; wake a worker paused by block-policy backpressure.
-    if (stream_->cancel) {
-        stream_->cancel->request();
+    if (active_run_) {
+        active_run_->cancel->request();
+        if (active_run_->timeout_timer != 0) {
+            scheduler().cancel(active_run_->timeout_timer);
+        }
+        retire_stream_run(active_run_);
+        ++stream_counters_.late_discarded;
+        active_run_.reset();
     }
+    stream_counters_.active = 0;
+    clear_staging_buffer();
     stream_->cv.notify_all();
     stream_->streaming = false;
 }
 
+CommandStreamCounters CommandStreamProvider::stream_counters() const {
+    CommandStreamCounters counters = stream_counters_;
+    if (active_run_) {
+        counters.batches += active_run_->batches.load();
+        counters.records += active_run_->records.load();
+    }
+    counters.queue_rejected = stream_queue_rejected_->load();
+    return counters;
+}
+
+std::uint64_t CommandStreamProvider::batches() const {
+    return stream_counters().batches;
+}
+
+void CommandStreamProvider::retire_stream_run(
+    const std::shared_ptr<RunState>& run) {
+    stream_counters_.batches += run->batches.load();
+    stream_counters_.records += run->records.load();
+}
+
+void CommandStreamProvider::clear_staging_buffer() {
+    {
+        std::lock_guard<std::mutex> lock(stream_->mutex);
+        stream_->buffer.consume_oldest(stream_->buffer.size());
+    }
+    stream_->cv.notify_all();
+}
+
 void CommandStreamProvider::spawn() {
-    stream_->cancel = std::make_shared<ProcessCancellation>();
+    if (active_run_) {
+        return;
+    }
+    auto run = std::make_shared<RunState>();
+    run->id = next_stream_run_id_++;
+    run->cancel = std::make_shared<ProcessCancellation>();
+    active_run_ = run;
+    stream_counters_.active = 1;
     stream_->streaming = true;
-    stream_->parser_failed = false;
-    stream_->malformed_pending = 0;
-    stream_->skipped_pending = 0;
-    stream_->short_rows_pending = 0;
 
     const CommandSpec declaration = spec_;
     const std::int64_t timeout_ms = config().timeout_ms;
@@ -985,38 +1036,45 @@ void CommandStreamProvider::spawn() {
     std::weak_ptr<bool> alive = alive_token();
     Queue* queue = ctx()->queue;
     ExecFn fn = fn_;
+    const auto queue_rejected = stream_queue_rejected_;
 
     const bool submitted = executor_->try_submit(
         [declaration, timeout_ms, secret_provider, sandbox, sandbox_hook,
-         shared, queue, alive = std::move(alive), this,
+         shared, run, queue, queue_rejected, alive = std::move(alive), this,
          fn = std::move(fn)]() mutable {
-            auto post_failure = [queue, alive, this, shared](
-                                    PollResult failure) {
-                queue->post(Message{
-                    [alive, this, shared,
+            auto post_failure = [queue, queue_rejected, alive, this,
+                                 run](PollResult failure) {
+                const PostResult posted = queue->post(Message{
+                    [alive, this, run,
                      failure = std::move(failure)]() mutable {
                         auto keep = alive.lock();
                         if (!keep || !*keep) {
                             return;
                         }
-                        shared->streaming = false;
-                        deliver(std::move(failure));
-                        schedule_restart();
+                        on_stream_failure(run->id, std::move(failure));
                     },
                     Lane::Provider, "", false, 0});
+                if (posted == PostResult::Rejected) {
+                    ++*queue_rejected;
+                }
             };
-            auto post_end = [queue, alive, this](ExecResult result) {
-                queue->post(Message{
-                    [alive, this, result = std::move(result)]() mutable {
+            auto post_end = [queue, queue_rejected, alive, this,
+                             run](ExecResult result) {
+                const PostResult posted = queue->post(Message{
+                    [alive, this, run,
+                     result = std::move(result)]() mutable {
                         auto keep = alive.lock();
                         if (!keep || !*keep) {
                             return;
                         }
-                        on_stream_end(std::move(result));
+                        on_stream_end(run->id, std::move(result));
                     },
                     Lane::Provider, "", false, 0});
+                if (posted == PostResult::Rejected) {
+                    ++*queue_rejected;
+                }
             };
-            if (shared->cancel->requested()) {
+            if (run->cancel->requested()) {
                 ExecResult cancelled;
                 cancelled.outcome = ExecOutcome::Cancelled;
                 post_end(std::move(cancelled));
@@ -1048,7 +1106,7 @@ void CommandStreamProvider::spawn() {
             }
             Redactor redactor(redaction);
             ExplicitValueStreamRedactor stream_redactor(redaction);
-            if (shared->cancel->requested()) {
+            if (run->cancel->requested()) {
                 ExecResult cancelled;
                 cancelled.outcome = ExecOutcome::Cancelled;
                 post_end(std::move(cancelled));
@@ -1089,36 +1147,44 @@ void CommandStreamProvider::spawn() {
                 // fills and the child blocks in write) until the UI side
                 // consumes or cancellation lands.
                 std::unique_lock<std::mutex> lock(shared->mutex);
-                while (shared->buffer.ingest(rec) ==
-                           IngestResult::WouldBlock &&
-                       !shared->cancel->requested()) {
+                while (!run->cancel->requested()) {
+                    if (shared->buffer.ingest(rec) !=
+                        IngestResult::WouldBlock) {
+                        ++run->records;
+                        return;
+                    }
                     shared->cv.wait_for(lock, std::chrono::milliseconds(5));
                 }
             };
 
             const auto post_flush = [&]() {
                 bool expected = false;
-                if (!shared->flush_posted.compare_exchange_strong(expected,
-                                                                  true)) {
+                if (!run->flush_posted.compare_exchange_strong(expected,
+                                                               true)) {
                     return; // one flush message outstanding at a time
                 }
-                queue->post(Message{[alive, this, shared]() mutable {
-                                        auto keep = alive.lock();
-                                        if (!keep || !*keep) {
-                                            shared->flush_posted = false;
-                                            return;
-                                        }
-                                        shared->flush_posted = false;
-                                        on_records_batch();
-                                    },
-                                    Lane::Provider, "", false, 0});
+                const PostResult posted = queue->post(Message{
+                    [alive, this, run]() mutable {
+                        auto keep = alive.lock();
+                        if (!keep || !*keep) {
+                            run->flush_posted = false;
+                            return;
+                        }
+                        run->flush_posted = false;
+                        on_records_batch(run->id, run);
+                    },
+                    Lane::Provider, "", false, 0});
+                if (posted == PostResult::Rejected) {
+                    run->flush_posted = false;
+                    ++*queue_rejected;
+                }
             };
 
             OutputChunkSink sink =
                 [&](std::string_view chunk) {
                     // §7.4.1 declared incremental decode → sanitize → parse,
                     // worker-side (AVUI-DAT-023).
-                    if (parse_failed) {
+                    if (parse_failed || run->cancel->requested()) {
                         return;
                     }
                     const std::string safe = stream_redactor.push(chunk);
@@ -1131,53 +1197,53 @@ void CommandStreamProvider::spawn() {
                         ingest(rec);
                     }
                     // Malformed counts are first-class (AVUI-DAT-022).
-                    shared->malformed_pending +=
+                    run->malformed_pending +=
                         pipeline.parser().malformed() - counted_malformed;
                     counted_malformed = pipeline.parser().malformed();
-                    shared->skipped_pending +=
+                    run->skipped_pending +=
                         pipeline.parser().skipped() - counted_skipped;
                     counted_skipped = pipeline.parser().skipped();
-                    shared->short_rows_pending +=
+                    run->short_rows_pending +=
                         pipeline.parser().short_rows() - counted_short_rows;
                     counted_short_rows = pipeline.parser().short_rows();
                     if (pipeline.parser().has_run_error()) {
                         parse_failed = true;
-                        shared->parser_failed = true;
-                        shared->cancel->request();
+                        run->parser_failed = true;
+                        run->cancel->request();
                     }
                     const std::int64_t now = steady_ms();
                     if (batch_lines >= 512 || now - batch_start >= 50) {
                         batch_lines = 0;
                         batch_start = now;
-                        ++shared->batches;
+                        ++run->batches;
                         post_flush();
                     }
                 };
 
             ExecResult result;
             try {
-                result = fn(exec, shared->cancel, sink);
+                result = fn(exec, run->cancel, sink);
             } catch (...) {
                 result.outcome = ExecOutcome::SpawnFailed;
                 result.error = "process execution callback failed: internal";
             }
-            {
+            if (!run->cancel->requested() || run->parser_failed.load()) {
                 const std::string redacted_tail = stream_redactor.finish();
                 if (!parse_failed && !redacted_tail.empty()) {
                     pipeline.feed_bytes(redacted_tail);
                 }
                 // Final flush of the parser tail.
                 ParseOutcome tail = pipeline.finish();
-                shared->malformed_pending += tail.malformed - counted_malformed;
-                shared->skipped_pending += tail.skipped - counted_skipped;
-                shared->short_rows_pending +=
+                run->malformed_pending += tail.malformed - counted_malformed;
+                run->skipped_pending += tail.skipped - counted_skipped;
+                run->short_rows_pending +=
                     tail.short_rows - counted_short_rows;
                 for (auto& rec : tail.records) {
                     redactor.redact_explicit_values(rec);
                     ingest(rec);
                 }
                 if (tail.run_error) {
-                    shared->parser_failed = true;
+                    run->parser_failed = true;
                     // Run-level parse failure (jsonl strict, budget):
                     // surfaced as the stream's error (redacted at the
                     // recording boundary in on_stream_end, AVUI-DAT-040).
@@ -1190,23 +1256,41 @@ void CommandStreamProvider::spawn() {
                 declaration.tab_width);
             result.error = safe_diagnostic_text(
                 redactor.redact_text(result.error), declaration.tab_width);
-            ++shared->batches;
+            ++run->batches;
             post_flush();
             post_end(std::move(result));
         });
     if (!submitted) {
+        active_run_.reset();
+        stream_counters_.active = 0;
+        ++stream_counters_.executor_rejected;
         stream_->streaming = false;
         deliver(PollResult::failure(
             "executor submission queue full (AVUI-RUN-040 bounded skip)"));
         schedule_restart();
+        return;
     }
+    std::weak_ptr<bool> timeout_alive = alive_token();
+    run->timeout_timer = scheduler().call_later(
+        config().timeout_ms,
+        [this, timeout_alive = std::move(timeout_alive), run_id = run->id] {
+            if (auto keep = timeout_alive.lock(); keep && *keep) {
+                on_stream_timeout(run_id);
+            }
+        });
 }
 
-void CommandStreamProvider::on_records_batch() {
+void CommandStreamProvider::on_records_batch(
+    std::uint64_t run_id, const std::shared_ptr<RunState>& run) {
+    if (!active_run_ || active_run_->id != run_id) {
+        return;
+    }
     if (state() == ProviderState::STOPPING || state() == ProviderState::STOPPED) {
         return;
     }
     std::vector<nlohmann::json> records;
+    std::uint64_t buffer_dropped = 0;
+    std::uint64_t buffer_ingested = 0;
     {
         std::lock_guard<std::mutex> lock(stream_->mutex);
         records.reserve(stream_->buffer.size());
@@ -1214,17 +1298,19 @@ void CommandStreamProvider::on_records_batch() {
             records.push_back(stream_->buffer.at(i).record);
         }
         stream_->buffer.consume_oldest(stream_->buffer.size());
+        buffer_dropped = stream_->buffer.dropped();
+        buffer_ingested = stream_->buffer.ingested();
     }
     stream_->cv.notify_all(); // block-policy producers may resume
     // A run-level parser failure owns its accounting on the typed failure
     // sample below. Do not emit an empty success immediately before it.
-    if (records.empty() && stream_->parser_failed.load()) {
+    if (records.empty() && run->parser_failed.load()) {
         return;
     }
-    const std::uint64_t malformed = stream_->malformed_pending.exchange(0);
-    const std::uint64_t skipped = stream_->skipped_pending.exchange(0);
+    const std::uint64_t malformed = run->malformed_pending.exchange(0);
+    const std::uint64_t skipped = run->skipped_pending.exchange(0);
     const std::uint64_t short_rows =
-        stream_->short_rows_pending.exchange(0);
+        run->short_rows_pending.exchange(0);
     if (records.empty() && malformed == 0 && skipped == 0 && short_rows == 0) {
         return;
     }
@@ -1233,6 +1319,10 @@ void CommandStreamProvider::on_records_batch() {
     out.replace = false; // append merge (Table 7.13)
     out.value = std::move(records);
     out.malformed = malformed;
+    out.metadata["records"] = out.value.size();
+    out.metadata["buffer_dropped"] = buffer_dropped;
+    out.metadata["buffer_ingested"] = buffer_ingested;
+    out.metadata["batches"] = stream_counters().batches;
     if (skipped > 0) {
         out.metadata["skipped"] = skipped;
     }
@@ -1242,12 +1332,48 @@ void CommandStreamProvider::on_records_batch() {
     deliver(std::move(out));
 }
 
-void CommandStreamProvider::on_stream_end(ExecResult result) {
+void CommandStreamProvider::on_stream_failure(std::uint64_t run_id,
+                                              PollResult failure) {
+    if (!active_run_ || active_run_->id != run_id) {
+        return;
+    }
+    const auto run = active_run_;
+    if (run->timeout_timer != 0) {
+        scheduler().cancel(run->timeout_timer);
+    }
+    on_records_batch(run_id, run);
+    clear_staging_buffer();
+    retire_stream_run(run);
+    active_run_.reset();
+    stream_counters_.active = 0;
     stream_->streaming = false;
     if (state() == ProviderState::STOPPING || state() == ProviderState::STOPPED) {
         return;
     }
+    deliver(std::move(failure));
+    schedule_restart();
+}
+
+void CommandStreamProvider::on_stream_end(std::uint64_t run_id,
+                                          ExecResult result) {
+    if (!active_run_ || active_run_->id != run_id) {
+        return;
+    }
+    const auto run = active_run_;
+    if (run->timeout_timer != 0) {
+        scheduler().cancel(run->timeout_timer);
+    }
+    on_records_batch(run_id, run);
+    retire_stream_run(run);
+    active_run_.reset();
+    stream_counters_.active = 0;
+    stream_->streaming = false;
+    if (state() == ProviderState::STOPPING || state() == ProviderState::STOPPED) {
+        ++stream_counters_.late_discarded;
+        return;
+    }
     if (result.outcome == ExecOutcome::Cancelled && result.error.empty()) {
+        ++stream_counters_.late_discarded;
         return; // cancellation, not failure (AVUI-RUN-036)
     }
     const bool ok = result.outcome == ExecOutcome::Exited &&
@@ -1257,10 +1383,10 @@ void CommandStreamProvider::on_stream_end(ExecResult result) {
                     result.error.empty();
     if (ok) {
         const std::uint64_t malformed =
-            stream_->malformed_pending.exchange(0);
-        const std::uint64_t skipped = stream_->skipped_pending.exchange(0);
+            run->malformed_pending.exchange(0);
+        const std::uint64_t skipped = run->skipped_pending.exchange(0);
         const std::uint64_t short_rows =
-            stream_->short_rows_pending.exchange(0);
+            run->short_rows_pending.exchange(0);
         if (malformed > 0 || skipped > 0 || short_rows > 0) {
             PollResult accounting;
             accounting.ok = true;
@@ -1293,10 +1419,10 @@ void CommandStreamProvider::on_stream_end(ExecResult result) {
     PollResult failure;
     failure.ok = false;
     failure.duration_ms = result.duration_ms;
-    failure.malformed = stream_->malformed_pending.exchange(0);
-    const std::uint64_t skipped = stream_->skipped_pending.exchange(0);
+    failure.malformed = run->malformed_pending.exchange(0);
+    const std::uint64_t skipped = run->skipped_pending.exchange(0);
     const std::uint64_t short_rows =
-        stream_->short_rows_pending.exchange(0);
+        run->short_rows_pending.exchange(0);
     if (skipped > 0) {
         failure.metadata["skipped"] = skipped;
     }
@@ -1322,14 +1448,52 @@ void CommandStreamProvider::on_stream_end(ExecResult result) {
     schedule_restart();
 }
 
+void CommandStreamProvider::on_stream_timeout(std::uint64_t run_id) {
+    if (!active_run_ || active_run_->id != run_id) {
+        return;
+    }
+    const auto run = active_run_;
+    run->cancel->request();
+    run->timeout_timer = 0;
+    on_records_batch(run_id, run);
+    clear_staging_buffer();
+    retire_stream_run(run);
+    active_run_.reset();
+    stream_counters_.active = 0;
+    stream_->streaming = false;
+    ++stream_counters_.timed_out;
+    ++stream_counters_.late_discarded;
+
+    PollResult failure = PollResult::failure(
+        "command stream timed out after " +
+        std::to_string(config().timeout_ms) + " ms");
+    failure.metadata["timeout"] = true;
+    failure.metadata["outcome"] = to_string(ExecOutcome::Timeout);
+    failure.malformed = run->malformed_pending.exchange(0);
+    const std::uint64_t skipped = run->skipped_pending.exchange(0);
+    const std::uint64_t short_rows = run->short_rows_pending.exchange(0);
+    if (skipped > 0) {
+        failure.metadata["skipped"] = skipped;
+    }
+    if (short_rows > 0) {
+        failure.metadata["short_rows"] = short_rows;
+    }
+    deliver(std::move(failure));
+    schedule_restart();
+}
+
 void CommandStreamProvider::schedule_restart() {
     // Retry/backoff per Table 7.9: exponential/fixed while DEGRADED, the
     // slow probe at retry.cap under FAILED (AVUI-DAT-008).
     const std::int64_t delay = state() == ProviderState::FAILED
                                    ? config().retry.cap_ms
                                    : backoff_delay_ms();
+    Scheduler::TimerId& slot = poll_timer_slot();
+    if (slot != 0) {
+        scheduler().cancel(slot);
+    }
     std::weak_ptr<bool> alive = alive_token();
-    poll_timer_slot() = scheduler().call_later(
+    slot = scheduler().call_later(
         delay, [this, alive = std::move(alive)] {
             auto keep = alive.lock();
             if (!keep || !*keep) {

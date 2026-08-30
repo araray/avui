@@ -177,9 +177,9 @@ class CommandProvider final : public Provider {
 
 // --- command-stream (push) ---
 
-// State shared between the provider (UI thread) and the executor worker.
-// Shared ownership: a worker killing its tree during provider teardown (up
-// to kill_grace) must never touch a destroyed provider (AVUI-DAT-003).
+// Staging state shared by the provider (UI thread) and executor workers.
+// A generation-scoped run state owns cancellation and accounting; old workers
+// therefore cannot cancel or complete a restarted stream.
 struct StreamShared {
     explicit StreamShared(std::size_t capacity, EvictionPolicy eviction)
         : buffer(capacity, eviction) {}
@@ -187,14 +187,19 @@ struct StreamShared {
     RecordBuffer buffer; // §7.5.1 stage 2 (mutex-guarded)
     std::mutex mutex;
     std::condition_variable cv; // block-policy backpressure wait
-    std::atomic<bool> flush_posted{false};
-    std::atomic<std::uint64_t> malformed_pending{0};
-    std::atomic<std::uint64_t> skipped_pending{0};
-    std::atomic<std::uint64_t> short_rows_pending{0};
-    std::atomic<bool> parser_failed{false};
-    std::atomic<std::uint64_t> batches{0};
     std::atomic<bool> streaming{false};
-    std::shared_ptr<ProcessCancellation> cancel;
+};
+
+struct CommandStreamCounters {
+    std::uint64_t batches = 0;
+    std::uint64_t records = 0;
+    std::uint64_t executor_rejected = 0;
+    std::uint64_t queue_rejected = 0;
+    std::uint64_t timed_out = 0;
+    std::uint64_t late_discarded = 0;
+    std::uint32_t active = 0;
+
+    nlohmann::json to_json() const;
 };
 
 class CommandStreamProvider final : public Provider {
@@ -213,8 +218,9 @@ class CommandStreamProvider final : public Provider {
     const CommandSpec& command_spec() const { return spec_; }
     const RecordBuffer& buffer() const { return stream_->buffer; }
     RecordBuffer& buffer() { return stream_->buffer; }
-    std::uint64_t batches() const { return stream_->batches.load(); }
+    std::uint64_t batches() const;
     bool alive_and_streaming() const { return stream_->streaming.load(); }
+    CommandStreamCounters stream_counters() const;
 
   protected:
     void on_start() override;
@@ -222,9 +228,27 @@ class CommandStreamProvider final : public Provider {
     bool self_scheduled() const override { return true; }
 
   private:
+    struct RunState {
+        std::uint64_t id = 0;
+        std::shared_ptr<ProcessCancellation> cancel;
+        Scheduler::TimerId timeout_timer = 0;
+        std::atomic<bool> flush_posted{false};
+        std::atomic<std::uint64_t> malformed_pending{0};
+        std::atomic<std::uint64_t> skipped_pending{0};
+        std::atomic<std::uint64_t> short_rows_pending{0};
+        std::atomic<std::uint64_t> batches{0};
+        std::atomic<std::uint64_t> records{0};
+        std::atomic<bool> parser_failed{false};
+    };
+
     void spawn();
-    void on_records_batch();
-    void on_stream_end(ExecResult result);
+    void on_records_batch(std::uint64_t run_id,
+                          const std::shared_ptr<RunState>& run);
+    void on_stream_failure(std::uint64_t run_id, PollResult failure);
+    void on_stream_end(std::uint64_t run_id, ExecResult result);
+    void on_stream_timeout(std::uint64_t run_id);
+    void clear_staging_buffer();
+    void retire_stream_run(const std::shared_ptr<RunState>& run);
     void schedule_restart();
 
     CommandSpec spec_;
@@ -234,6 +258,10 @@ class CommandStreamProvider final : public Provider {
     std::shared_ptr<secrets::SecretProvider> secrets_;
     std::shared_ptr<StreamShared> stream_;
     Redactor redactor_;
+    CommandStreamCounters stream_counters_;
+    std::shared_ptr<std::atomic<std::uint64_t>> stream_queue_rejected_;
+    std::shared_ptr<RunState> active_run_;
+    std::uint64_t next_stream_run_id_ = 1;
 };
 
 // --- system (pull; bounded native snapshots) ---
