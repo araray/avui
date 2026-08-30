@@ -250,6 +250,32 @@ def test_async_lifecycle_observers_completion_cancellation_and_exceptions() -> N
     assert harness.events[-1].type == "command.failed"
 
 
+def test_event_sink_can_detach_itself_safely() -> None:
+    harness = Harness()
+    registry = harness.registry
+    assert registry.register_command("app.quit", "Quit")
+    registry.add_handler(
+        "app.quit",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda _context: CommandResult.completed(),
+    )
+    calls = 0
+
+    def sink(_event: Event) -> None:
+        nonlocal calls
+        registry.set_event_sink(None)
+        calls += 1
+
+    registry.set_event_sink(sink)
+    assert (
+        registry.invoke("app.quit", None, harness.context()).status
+        is CommandStatus.COMPLETED
+    )
+    assert calls == 1
+
+
 def test_lifecycle_observer_delivery_uses_a_stable_snapshot() -> None:
     harness = Harness()
     registry = harness.registry

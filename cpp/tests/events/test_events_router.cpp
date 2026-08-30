@@ -266,6 +266,47 @@ TEST_F(RouterFixture, WidgetTypeDefaultAction) {
     EXPECT_FALSE(saw_unhandled);
 }
 
+TEST_F(RouterFixture, SingleCallbackSlotsCanDetachThemselvesSafely) {
+    EXPECT_THROW(router.set_default_key_handler("", [](EventContext&) {
+                     return true;
+                 }),
+                 std::invalid_argument);
+
+    int default_calls = 0;
+    router.set_default_key_handler("TextInput", [&](EventContext&) {
+        router.set_default_key_handler("TextInput", {});
+        ++default_calls;
+        return true;
+    });
+    Event first = key("F2");
+    router.dispatch_in_place(first, w("editor"));
+    EXPECT_TRUE(first.handled);
+    Event second = key("F2");
+    router.dispatch_in_place(second, w("editor"));
+    EXPECT_FALSE(second.handled);
+    EXPECT_EQ(default_calls, 1);
+
+    int journal_calls = 0;
+    router.set_journal([&](const Event&) {
+        router.set_journal({});
+        ++journal_calls;
+    });
+    router.dispatch_direct(emitter.emit("user.ping"));
+    router.dispatch_direct(emitter.emit("user.ping"));
+    EXPECT_EQ(journal_calls, 1);
+
+    int diagnostic_calls = 0;
+    router.set_diagnostic_sink([&](std::string) {
+        router.set_diagnostic_sink({});
+        ++diagnostic_calls;
+    });
+    router.add_handler(w("editor"), "user.boom", [](EventContext&) {
+        throw std::runtime_error("boom");
+    });
+    router.dispatch(emitter.emit("user.boom"), w("editor"));
+    EXPECT_EQ(diagnostic_calls, 1);
+}
+
 // --- AVUI-EVT-007: exception isolation ---
 
 TEST_F(RouterFixture, HandlerExceptionSurfacesWidgetErrorAndDoesNotPropagate) {

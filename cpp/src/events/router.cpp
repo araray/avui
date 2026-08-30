@@ -85,12 +85,28 @@ bool Router::remove_handler(std::uint64_t registration) {
 
 void Router::set_default_key_handler(
     std::string type_name, std::function<bool(EventContext&)> handler) {
+    if (type_name.empty()) {
+        throw std::invalid_argument(
+            "default key handler type name must be non-empty");
+    }
+    if (!handler) {
+        default_keys_.erase(type_name);
+        return;
+    }
     default_keys_[std::move(type_name)] = std::move(handler);
 }
 
 void Router::diagnose(const std::string& message) {
-    if (diagnostic_) {
-        diagnostic_(message);
+    const auto diagnostic = diagnostic_;
+    if (diagnostic) {
+        diagnostic(message);
+    }
+}
+
+void Router::journal_event(const Event& event) {
+    const auto journal = journal_;
+    if (journal) {
+        journal(event);
     }
 }
 
@@ -210,9 +226,10 @@ bool Router::resolve_key(Event& event, const Node& target) {
     // widget's activation command — the same command a pointer click sends.
     const auto it = default_keys_.find(std::string(target.type_name()));
     if (it != default_keys_.end()) {
+        const auto handler = it->second;
         EventContext ctx2(*this, event, EventPhase::Target, &target);
         try {
-            if (it->second(ctx2)) {
+            if (handler(ctx2)) {
                 event.handled = true;
                 return true;
             }
@@ -280,9 +297,7 @@ bool Router::dispatch_emergency(Event& event, const Node* target) {
             context.trace_id = event.trace_id;
             commands_.invoke(binding.command, nullptr, std::move(context));
             event.handled = true;
-            if (journal_) {
-                journal_(event);
-            }
+            journal_event(event);
             return true;
         }
     } catch (const input::KeyError&) {
@@ -374,9 +389,9 @@ void Router::dispatch_in_place(Event& event, const Node& target) {
             event.payload.is_object() && event.payload.contains("text")) {
             Event recorded = event;
             recorded.payload["text"] = "[REDACTED]";
-            journal_(recorded);
+            journal_event(recorded);
         } else {
-            journal_(event);
+            journal_event(event);
         }
     }
     leave_dispatch();
@@ -389,9 +404,7 @@ void Router::dispatch_direct(Event event) {
 void Router::dispatch_direct_in_place(Event& event) {
     event.validate();
     event.phase = EventPhase::Direct;
-    if (journal_) {
-        journal_(event);
-    }
+    journal_event(event);
 }
 
 void Router::dispatch_input(Event event) {
@@ -502,17 +515,13 @@ void Router::dispatch_mouse(Event& event) {
                              !within_subtree(*target, *scope->root);
         if (outside && focus_->outside_pointer_press()) {
             event.handled = true;
-            if (journal_) {
-                journal_(event);
-            }
+            journal_event(event);
             return;
         }
     }
 
     if (target == nullptr) {
-        if (journal_) {
-            journal_(event);
-        }
+        journal_event(event);
         return;
     }
 

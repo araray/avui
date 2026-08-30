@@ -427,8 +427,9 @@ Event CommandRegistry::emit_command_event(std::string type,
     }
     Event e = emitter_.emit(std::move(type), std::move(payload), std::nullopt,
                             EventPhase::Direct, {}, correlation_id);
-    if (sink_) {
-        sink_(e);
+    const auto sink = sink_;
+    if (sink) {
+        sink(e);
     }
     const auto observers = observers_;
     for (const auto& [observer_id, observer] : observers) {

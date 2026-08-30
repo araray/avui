@@ -223,6 +223,56 @@ def test_handler_mutation_uses_a_stable_phase_snapshot() -> None:
     assert seen == ["first", "late"]
 
 
+def test_single_callback_slots_can_detach_themselves_safely() -> None:
+    harness = Harness()
+    try:
+        harness.router.set_default_key_handler("", lambda _context: True)
+    except ValueError as error:
+        assert "type name must be non-empty" in str(error)
+    else:
+        raise AssertionError("empty default key handler type was accepted")
+
+    default_calls = 0
+
+    def default(_context: EventContext) -> bool:
+        nonlocal default_calls
+        harness.router.set_default_key_handler("TextInput", None)
+        default_calls += 1
+        return True
+
+    harness.router.set_default_key_handler("TextInput", default)
+    assert harness.router.dispatch(harness.key("F2"), harness.editor).handled
+    assert not harness.router.dispatch(harness.key("F2"), harness.editor).handled
+    assert default_calls == 1
+
+    journal_calls = 0
+
+    def journal(_event: Event) -> None:
+        nonlocal journal_calls
+        harness.router.set_journal(None)
+        journal_calls += 1
+
+    harness.router.set_journal(journal)
+    harness.router.dispatch_direct(harness.emitter.emit("user.ping"))
+    harness.router.dispatch_direct(harness.emitter.emit("user.ping"))
+    assert journal_calls == 1
+
+    diagnostic_calls = 0
+
+    def diagnostic(_message: str) -> None:
+        nonlocal diagnostic_calls
+        harness.router.set_diagnostic_sink(None)
+        diagnostic_calls += 1
+
+    def fail(_context: EventContext) -> None:
+        raise RuntimeError("boom")
+
+    harness.router.set_diagnostic_sink(diagnostic)
+    harness.router.add_handler(harness.editor, "user.boom", fail)
+    harness.router.dispatch(harness.emitter.emit("user.boom"), harness.editor)
+    assert diagnostic_calls == 1
+
+
 def test_keymap_default_unhandled_activation_repeat_and_emergency_order() -> None:
     harness = Harness()
     assert harness.commands.register_command("view.next", "Next")

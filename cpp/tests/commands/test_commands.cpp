@@ -320,6 +320,23 @@ TEST_F(CommandsFixture, LifecycleObserversCanSubscribeAndDetach) {
     EXPECT_TRUE(observed.empty());
 }
 
+TEST_F(CommandsFixture, EventSinkCanDetachItselfSafely) {
+    reg.register_command("app.quit", "Quit");
+    reg.add_handler("app.quit", HandlerTier::Application, "", nullptr,
+                    [](const CommandContext&) {
+                        return CommandResult::completed();
+                    });
+    int calls = 0;
+    reg.set_event_sink([&](const Event&) {
+        reg.set_event_sink({});
+        ++calls;
+    });
+
+    EXPECT_EQ(reg.invoke("app.quit", nullptr, ctx()).status,
+              CommandStatus::Completed);
+    EXPECT_EQ(calls, 1);
+}
+
 TEST_F(CommandsFixture, LifecycleObserverDeliveryUsesAStableSnapshot) {
     reg.register_command("app.quit", "Quit");
     reg.add_handler("app.quit", HandlerTier::Application, "", nullptr,

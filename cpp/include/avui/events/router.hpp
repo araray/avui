@@ -169,6 +169,7 @@ class Router : private Node::DestroyListener {
     // (AVUI-EVT-008) after logging once per cycle.
     bool enter_dispatch(const Event& event);
     void leave_dispatch();
+    void journal_event(const Event& event);
 
     // Returns true when the handler stopped propagation.
     bool invoke_handler(HandlerEntry& entry, Event& event, EventPhase phase,
