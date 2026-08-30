@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import os
 import sys
 
 import pytest
@@ -64,10 +65,17 @@ def _loadavg_record() -> list[dict[str, str]]:
     ]
 
 
+def _raw_records(*lines: str) -> list[dict[str, str]]:
+    return [{"line": line} for line in lines]
+
+
 def test_system_declarations_are_closed_and_typed() -> None:
     assert SystemSpec().metric is SystemMetric.LOADAVG
     with pytest.raises(TypeError, match="SystemMetric"):
         SystemSpec("loadavg")  # type: ignore[arg-type]
+    assert SystemSpec(SystemMetric.FILESYSTEM).path == os.path.abspath(os.sep)
+    with pytest.raises(ValueError, match="only for filesystem"):
+        SystemSpec(SystemMetric.CPU, "/")
     with pytest.raises(TypeError, match="SystemSpec"):
         SystemProvider(ProviderConfig("bad"), object())  # type: ignore[arg-type]
     with pytest.raises(TypeError, match="callable"):
@@ -140,14 +148,121 @@ def test_meminfo_preserves_total_parser_records_and_counters() -> None:
     assert result.metadata == {"metric": "meminfo", "bytes": 44, "records": 2}
 
 
+def test_cpu_memory_process_and_network_snapshots_are_bounded_and_typed() -> None:
+    meminfo = [
+        {"name": "MemTotal", "value": 1000, "unit": "kB"},
+        {"name": "MemFree", "value": 100, "unit": "kB"},
+        {"name": "MemAvailable", "value": 400, "unit": "kB"},
+        {"name": "Cached", "value": 200, "unit": "kB"},
+        {"name": "SReclaimable", "value": 10, "unit": "kB"},
+        {"name": "SwapTotal", "value": 300, "unit": "kB"},
+        {"name": "SwapFree", "value": 250, "unit": "kB"},
+    ]
+
+    def read_file(spec: FileSpec) -> FileRunResult:
+        if spec.path == "/proc/stat":
+            return _read_result(
+                _raw_records(
+                    "cpu 100 20 30 400 10 5 7 2 0 0",
+                    "cpu0 50 10 15 200 5 2 3 1 0 0",
+                    "cpu1 50 10 15 200 5 3 4 1 0 0",
+                ),
+                bytes_read=96,
+            )
+        if spec.path == "/proc/meminfo":
+            return _read_result(meminfo, bytes_read=160)
+        if spec.path == "/proc/self/status":
+            return _read_result(
+                _raw_records("VmSize: 2048 kB", "VmRSS: 256 kB", "Threads: 3"),
+                bytes_read=48,
+            )
+        if spec.path == "/proc/net/dev":
+            return _read_result(
+                _raw_records(
+                    "Inter-| Receive | Transmit",
+                    " face |bytes packets errs drop fifo frame compressed multicast|bytes packets errs drop fifo colls carrier compressed",
+                    " lo: 10 0 0 0 0 0 0 0 20 0 0 0 0 0 0 0",
+                    " eth0: 100 1 0 0 0 0 0 0 200 2 0 0 0 0 0 0",
+                ),
+                bytes_read=220,
+            )
+        raise AssertionError(spec.path)
+
+    cpu = collect_system_metric(SystemSpec(SystemMetric.CPU), read_file=read_file)
+    assert cpu.ok
+    assert cpu.value["logical_count"] == 2
+    assert cpu.value["user_ticks"] == 120
+    assert cpu.value["system_ticks"] == 42
+    assert cpu.value["idle_ticks"] == 410
+    assert cpu.value["other_ticks"] == 2
+    assert cpu.value["total_ticks"] == 574
+
+    memory = collect_system_metric(
+        SystemSpec(SystemMetric.MEMORY), read_file=read_file
+    )
+    assert memory.ok
+    assert memory.value == {
+        "total_bytes": 1_024_000,
+        "available_bytes": 409_600,
+        "used_bytes": 614_400,
+        "free_bytes": 102_400,
+        "cached_bytes": 215_040,
+        "swap_total_bytes": 307_200,
+        "swap_free_bytes": 256_000,
+    }
+
+    process = collect_system_metric(
+        SystemSpec(SystemMetric.PROCESS), read_file=read_file
+    )
+    assert process.ok
+    assert process.value["pid"] == os.getpid()
+    assert process.value["resident_bytes"] == 262_144
+    assert process.value["virtual_bytes"] == 2_097_152
+    assert process.value["thread_count"] == 3
+
+    network = collect_system_metric(
+        SystemSpec(SystemMetric.NETWORK), read_file=read_file
+    )
+    assert network.ok
+    assert network.value == {
+        "interface_count": 2,
+        "rx_bytes": 110,
+        "tx_bytes": 220,
+        "interfaces": [
+            {"name": "lo", "rx_bytes": 10, "tx_bytes": 20},
+            {"name": "eth0", "rx_bytes": 100, "tx_bytes": 200},
+        ],
+    }
+
+
+def test_filesystem_snapshot_conserves_space() -> None:
+    result = collect_system_metric(SystemSpec(SystemMetric.FILESYSTEM))
+    assert result.ok, result.error
+    assert result.value["total_bytes"] > 0
+    assert result.value["used_bytes"] + result.value["free_bytes"] == result.value[
+        "total_bytes"
+    ]
+    assert result.value["available_bytes"] <= result.value["free_bytes"]
+
+
 @pytest.mark.parametrize("metric", list(SystemMetric))
 def test_live_linux_system_metric_smoke(metric: SystemMetric) -> None:
     result = collect_system_metric(SystemSpec(metric))
     assert result.ok, result.error
     if metric is SystemMetric.LOADAVG:
         assert result.value["load1"] >= 0.0
-    else:
+    elif metric is SystemMetric.MEMINFO:
         assert result.value and result.value[0]["name"]
+    elif metric is SystemMetric.CPU:
+        assert result.value["total_ticks"] >= result.value["idle_ticks"]
+    elif metric is SystemMetric.MEMORY:
+        assert result.value["total_bytes"] >= result.value["used_bytes"]
+    elif metric is SystemMetric.PROCESS:
+        assert result.value["pid"] == os.getpid()
+    elif metric is SystemMetric.FILESYSTEM:
+        assert result.value["path"] == os.path.abspath(os.sep)
+    else:
+        assert result.value["interface_count"] == len(result.value["interfaces"])
 
 
 def test_reader_faults_are_contained_and_provider_self_heals() -> None:
@@ -192,12 +307,26 @@ def test_system_registry_factory_is_stable_and_rejects_unknown_metrics() -> None
     assert register_native_providers(registry).ok
     default = registry.create("system", ProviderConfig("default"), {})
     meminfo = registry.create("system", ProviderConfig("memory"), {"metric": "meminfo"})
+    cpu = registry.create("system", ProviderConfig("cpu"), {"metric": "cpu"})
+    filesystem = registry.create(
+        "system",
+        ProviderConfig("filesystem"),
+        {"metric": "filesystem", "path": os.path.abspath(os.sep)},
+    )
     assert isinstance(default, SystemProvider)
     assert default.system_spec.metric is SystemMetric.LOADAVG
     assert isinstance(meminfo, SystemProvider)
     assert meminfo.system_spec.metric is SystemMetric.MEMINFO
-    with pytest.raises(ProviderError, match=r"loadavg\|meminfo"):
-        registry.create("system", ProviderConfig("bad"), {"metric": "cpu"})
+    assert isinstance(cpu, SystemProvider)
+    assert cpu.system_spec.metric is SystemMetric.CPU
+    assert isinstance(filesystem, SystemProvider)
+    assert filesystem.system_spec.path == os.path.abspath(os.sep)
+    with pytest.raises(ProviderError, match="outside"):
+        registry.create("system", ProviderConfig("bad"), {"metric": "bogus"})
+    with pytest.raises(ProviderError, match="only for filesystem"):
+        registry.create(
+            "system", ProviderConfig("bad-path"), {"metric": "cpu", "path": "/"}
+        )
 
 
 def test_invalid_reader_results_and_exceptions_are_typed_failures() -> None:

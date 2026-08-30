@@ -603,13 +603,25 @@ TEST(ProviderRegistry, ProcessLayerTypesAreRealFactories) {
     EXPECT_THROW(reg.create("command", [] { ProviderConfig c; c.id = "x"; return c; }(),
                             {{"cmd", "ls | grep x"}}),
                  ProviderError);
-    // system: minimal Linux /proc surface (loadavg default, meminfo).
+    // system: stable legacy default plus the complete bounded metric surface.
     ProviderConfig c3;
     c3.id = "sys";
     auto sys = reg.create("system", std::move(c3), nlohmann::json::object());
     EXPECT_EQ(sys->config().default_merge, "replace");
+    ProviderConfig c4;
+    c4.id = "cpu";
+    auto cpu = reg.create("system", std::move(c4), {{"metric", "cpu"}});
+    EXPECT_EQ(cpu->poll().metadata.at("metric"), "cpu");
+    ProviderConfig c5;
+    c5.id = "fs";
+    auto filesystem = reg.create("system", std::move(c5),
+                                 {{"metric", "filesystem"}, {"path", "/"}});
+    EXPECT_EQ(filesystem->poll().value.at("path"), "/");
     EXPECT_THROW(reg.create("system", [] { ProviderConfig c; c.id = "x"; return c; }(),
                             {{"metric", "bogus"}}),
+                 ProviderError);
+    EXPECT_THROW(reg.create("system", [] { ProviderConfig c; c.id = "x"; return c; }(),
+                            {{"metric", "cpu"}, {"path", "/"}}),
                  ProviderError);
 
 }

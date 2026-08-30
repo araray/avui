@@ -376,16 +376,28 @@ ProviderRegistry make_core_provider_registry() {
 
     add(ProviderRegistration{
         "system", ProviderMode::Pull, false, "replace", false, "core",
-        "implemented (minimal Linux /proc surface: loadavg, meminfo; the "
-        "full platform counter surface is pending — recorded deviation)",
+        "implemented (bounded CPU, memory, process, filesystem, and network "
+        "snapshots; legacy loadavg/meminfo views)",
         [](ProviderConfig config, const nlohmann::json& tc,
            ProviderFactoryServices) {
-            const std::string metric =
+            const std::string metric_name =
                 tc.contains("metric")
                     ? require_config_string(tc, "metric", "system")
                     : "loadavg";
+            SystemMetric metric = SystemMetric::LoadAverage;
+            if (!system_metric_from_string(metric_name, metric)) {
+                throw ProviderError(
+                    "-",
+                    "configure (system.metric must be loadavg|meminfo|cpu|"
+                    "memory|process|filesystem|network)",
+                    config.id);
+            }
+            std::string path;
+            if (tc.contains("path")) {
+                path = require_config_string(tc, "path", "system");
+            }
             return std::make_unique<SystemProvider>(std::move(config),
-                                                    metric);
+                                                    SystemSpec{metric, path});
         }});
 
     add(ProviderRegistration{

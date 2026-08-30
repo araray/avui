@@ -589,6 +589,11 @@ runtimes; typed errors fail at emission/deserialization, framework emitters
 cannot claim `user.*`, and router/channel/headless ingress revalidates mutated
 records against one shared conformance corpus (AVUI-EVT-001/002/003; **M5
 ACTIVE**).
+M5b-13 corrects an overclaimed provider row: Table 7.7's `system` provider now
+has typed bounded Linux CPU, memory, process, filesystem, and network snapshots
+in both runtimes, alongside the compatible loadavg/meminfo views. Native macOS
+and Windows collectors remain, so AVUI-DAT-010 and AVUI-PORT-001 are honestly
+Partial rather than Done (**M3 ACTIVE**).
 M5c-1 replaces the staged Flex/Grid layout stubs with complete deterministic
 policies and real container widgets, including alignment, weighted growth and
 shrink, explicit/implicit grid tracks and spans, inspection, live bindings,
@@ -9639,3 +9644,36 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - AVUI-EVT-001/002/003 are now closed at emitter, serialization, deserialization,
   router, channel, and backend-input boundaries. Continue the product-local
   hardening/example queue; CI remains deferred.
+
+### M5b-13 — complete Linux system-provider categories (AVUI-DAT-010 PARTIAL; M3 ACTIVE)
+
+- A fresh implementation audit contradicted the progress matrix: the mandatory
+  Table 7.7 `system` provider promised platform CPU, memory, process,
+  filesystem, and network counters, while both factories exposed only Linux
+  `/proc/loadavg` and `/proc/meminfo`. The matrix now records the product gap
+  instead of treating the unpinned output shape as permission to omit four
+  categories and most of the fifth.
+- C++ and Python retain the legacy `loadavg` and raw `meminfo` views and add
+  exact stable metric names: `cpu`, `memory`, `process`, `filesystem`, and
+  `network`. Declarations are typed; only filesystem accepts a bounded valid-
+  Unicode/UTF-8 path, defaulting to the platform root; all other path-bearing
+  declarations fail at construction.
+- Linux CPU snapshots expose logical count, tick frequency, cumulative
+  user/system/idle/other ticks, and a conserved total. Memory snapshots expose
+  total/available/used/free/cached and swap byte counters. Current-process
+  snapshots expose PID/parent, resident/virtual bytes, thread count, and CPU
+  milliseconds. Filesystem snapshots conserve used + free = total and separate
+  available bytes/read-only state. Network snapshots expose bounded per-
+  interface and aggregate receive/transmit bytes.
+- Every procfs read is byte-bounded, numeric conversion is checked into the
+  uint64 domain, counter addition/multiplication fails closed on overflow, and
+  malformed/private platform details do not escape typed provider failures.
+  Both registries construct the new names and reject unknown metrics or
+  misplaced paths.
+- Focused local evidence is green: warning-clean native build; six native
+  system/registry tests; 15 Python system tests; focused Ruff and strict mypy;
+  and diff checks. No CI or workflow file was touched.
+- Remaining work is concrete rather than spec-gated: implement the same five
+  bounded snapshot shapes through native macOS and Windows APIs, add portable
+  seam/compile coverage, then restore AVUI-DAT-010/M3 to Done. CI remains
+  separately deferred by the owner.

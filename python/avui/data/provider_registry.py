@@ -552,8 +552,16 @@ def _system_factory(
     try:
         metric = SystemMetric(metric_value)
     except (TypeError, ValueError) as error:
-        raise _error("system", "with metric outside loadavg|meminfo") from error
-    return SystemProvider(config, SystemSpec(metric))
+        choices = "|".join(item.value for item in SystemMetric)
+        raise _error("system", f"with metric outside {choices}") from error
+    path = type_config.get("path")
+    if path is not None and (type(path) is not str or not path):
+        raise _error("system", "with non-empty string 'path' when present")
+    try:
+        spec = SystemSpec(metric, path)
+    except ValueError as error:
+        raise _error("system", f"with invalid declaration: {error}") from error
+    return SystemProvider(config, spec)
 
 
 def _channel_factory(

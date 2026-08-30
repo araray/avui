@@ -14,10 +14,9 @@
 // Table 7.16) → §7.4.1 sanitize + parse → §7.5.1 bounded buffer → lane 2
 // append envelopes.
 //
-// `system` (pull, merge replace): minimal Linux /proc sampler (loadavg,
-// meminfo). Table 7.7 lists the type as core-1.0, but the draft spec pins
-// no platform counter surface (M3b-recorded deviation): this is the
-// minimal real implementation; a fuller counter API remains pending.
+// `system` (pull, merge replace): bounded snapshots for the Table 7.7 CPU,
+// memory, process, filesystem, and network categories. The legacy Linux
+// `loadavg`/`meminfo` views remain available for compatibility.
 //
 // Parameter slots (§7.3.3): argv elements may carry `{params.name}`
 // placeholders; a bound value substitutes as EXACTLY ONE argv element and
@@ -42,6 +41,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <avui/data/buffers.hpp>
@@ -223,17 +223,39 @@ class CommandStreamProvider final : public Provider {
     Redactor redactor_;
 };
 
-// --- system (pull; minimal Linux /proc surface — recorded deviation) ---
+// --- system (pull; bounded native snapshots) ---
+
+enum class SystemMetric : std::uint8_t {
+    LoadAverage,
+    MemoryInfo,
+    Cpu,
+    Memory,
+    Process,
+    Filesystem,
+    Network,
+};
+
+const char* to_string(SystemMetric metric);
+bool system_metric_from_string(std::string_view value, SystemMetric& out);
+
+struct SystemSpec {
+    SystemMetric metric = SystemMetric::LoadAverage;
+    // Valid only for Filesystem. Empty selects the current platform root.
+    std::string path;
+};
 
 class SystemProvider final : public Provider {
   public:
-    // metric ∈ {"loadavg", "meminfo"} (Linux /proc).
+    SystemProvider(ProviderConfig config, SystemSpec spec = {});
+    // Compatibility/config bridge for stable serialized metric names.
     SystemProvider(ProviderConfig config, std::string metric);
     PollResult poll() override;
-    const std::string& metric() const { return metric_; }
+    const SystemSpec& system_spec() const { return spec_; }
+    const std::string& metric() const { return metric_name_; }
 
   private:
-    std::string metric_;
+    SystemSpec spec_;
+    std::string metric_name_;
 };
 
 } // namespace avui::data

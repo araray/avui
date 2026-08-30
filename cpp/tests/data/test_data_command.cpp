@@ -790,7 +790,7 @@ TEST_F(CommandFixture, CommandStreamMissingSecretNeverExecutes) {
               "provider-unavailable");
 }
 
-// --- system (minimal /proc surface) ---
+// --- system (bounded native snapshots) ---
 
 #ifdef __linux__
 TEST(SystemProviderTest, LoadavgParsesProcLoadavg) {
@@ -815,6 +815,68 @@ TEST(SystemProviderTest, MeminfoGoesThroughTheProcParser) {
     ASSERT_FALSE(r.value.empty());
     EXPECT_TRUE(r.value.at(0).contains("name"));
     EXPECT_TRUE(r.value.at(0).contains("value"));
+}
+
+TEST(SystemProviderTest, CoreMetricCategoriesExposeClosedSnapshots) {
+    const auto poll = [](SystemMetric metric, std::string path = {}) {
+        ProviderConfig config;
+        config.id = std::string("sys-") + to_string(metric);
+        SystemProvider provider(std::move(config),
+                                SystemSpec{metric, std::move(path)});
+        return provider.poll();
+    };
+
+    const PollResult cpu = poll(SystemMetric::Cpu);
+    ASSERT_TRUE(cpu.ok) << cpu.error;
+    EXPECT_GE(cpu.value.at("logical_count").get<std::uint64_t>(), 1u);
+    EXPECT_EQ(cpu.value.at("total_ticks").get<std::uint64_t>(),
+              cpu.value.at("user_ticks").get<std::uint64_t>() +
+                  cpu.value.at("system_ticks").get<std::uint64_t>() +
+                  cpu.value.at("idle_ticks").get<std::uint64_t>() +
+                  cpu.value.at("other_ticks").get<std::uint64_t>());
+
+    const PollResult memory = poll(SystemMetric::Memory);
+    ASSERT_TRUE(memory.ok) << memory.error;
+    EXPECT_EQ(memory.value.at("used_bytes").get<std::uint64_t>() +
+                  memory.value.at("available_bytes").get<std::uint64_t>(),
+              memory.value.at("total_bytes").get<std::uint64_t>());
+
+    const PollResult process = poll(SystemMetric::Process);
+    ASSERT_TRUE(process.ok) << process.error;
+    EXPECT_GT(process.value.at("pid").get<std::uint64_t>(), 0u);
+    EXPECT_GE(process.value.at("thread_count").get<std::uint64_t>(), 1u);
+
+    const PollResult filesystem = poll(SystemMetric::Filesystem, "/");
+    ASSERT_TRUE(filesystem.ok) << filesystem.error;
+    EXPECT_EQ(filesystem.value.at("used_bytes").get<std::uint64_t>() +
+                  filesystem.value.at("free_bytes").get<std::uint64_t>(),
+              filesystem.value.at("total_bytes").get<std::uint64_t>());
+
+    const PollResult network = poll(SystemMetric::Network);
+    ASSERT_TRUE(network.ok) << network.error;
+    ASSERT_TRUE(network.value.at("interfaces").is_array());
+    EXPECT_EQ(network.value.at("interface_count").get<std::size_t>(),
+              network.value.at("interfaces").size());
+}
+
+TEST(SystemProviderTest, TypedMetricNamesAndFilesystemPathAreClosed) {
+    for (const SystemMetric metric :
+         {SystemMetric::LoadAverage, SystemMetric::MemoryInfo,
+          SystemMetric::Cpu, SystemMetric::Memory, SystemMetric::Process,
+          SystemMetric::Filesystem, SystemMetric::Network}) {
+        SystemMetric parsed = SystemMetric::LoadAverage;
+        ASSERT_TRUE(system_metric_from_string(to_string(metric), parsed));
+        EXPECT_EQ(parsed, metric);
+    }
+    SystemMetric parsed = SystemMetric::Cpu;
+    EXPECT_FALSE(system_metric_from_string("cpu-percent", parsed));
+
+    ProviderConfig config;
+    config.id = "bad-path";
+    EXPECT_THROW(SystemProvider(
+                     std::move(config),
+                     SystemSpec{SystemMetric::Cpu, "/"}),
+                 ProviderError);
 }
 
 TEST(SystemProviderTest, UnknownMetricFailsConstruction) {

@@ -1,0 +1,667 @@
+// Bounded native system-provider snapshots — Table 7.7 (AVUI-DAT-010).
+#include <avui/data/command.hpp>
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <avui/text/utf8.hpp>
+
+#ifdef __linux__
+#include <sys/resource.h>
+#include <sys/statvfs.h>
+#include <unistd.h>
+#endif
+
+namespace avui::data {
+namespace {
+
+constexpr std::size_t kMaxSystemFileBytes = 1024 * 1024;
+constexpr std::size_t kMaxInterfaces = 1024;
+constexpr std::size_t kMaxInterfaceNameBytes = 256;
+constexpr std::size_t kMaxSystemPathBytes = 4096;
+
+struct TextRead {
+    bool ok = false;
+    std::string text;
+    std::uint64_t bytes = 0;
+};
+
+PollResult system_failure(SystemMetric metric, std::string message) {
+    PollResult result = PollResult::failure(std::move(message));
+    result.metadata["metric"] = to_string(metric);
+    return result;
+}
+
+PollResult system_good(SystemMetric metric, nlohmann::json value,
+                       std::uint64_t bytes = 0) {
+    PollResult result = PollResult::good(std::move(value));
+    result.metadata["metric"] = to_string(metric);
+    if (bytes != 0) {
+        result.metadata["bytes"] = bytes;
+    }
+    return result;
+}
+
+TextRead read_bounded(const char* path,
+                      std::size_t limit = kMaxSystemFileBytes) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        return {};
+    }
+    TextRead result;
+    char buffer[8192];
+    while (input) {
+        input.read(buffer, sizeof(buffer));
+        const std::streamsize count = input.gcount();
+        if (count <= 0) {
+            break;
+        }
+        const auto amount = static_cast<std::size_t>(count);
+        if (amount > limit || result.text.size() > limit - amount) {
+            return {};
+        }
+        result.text.append(buffer, amount);
+    }
+    if (!input.eof() || result.text.size() > limit) {
+        return {};
+    }
+    result.ok = true;
+    result.bytes = static_cast<std::uint64_t>(result.text.size());
+    return result;
+}
+
+std::vector<std::string_view> lines(std::string_view text) {
+    std::vector<std::string_view> result;
+    std::size_t offset = 0;
+    while (offset < text.size()) {
+        const std::size_t end = text.find('\n', offset);
+        const std::size_t length =
+            end == std::string_view::npos ? text.size() - offset : end - offset;
+        std::string_view line = text.substr(offset, length);
+        if (!line.empty() && line.back() == '\r') {
+            line.remove_suffix(1);
+        }
+        result.push_back(line);
+        if (end == std::string_view::npos) {
+            break;
+        }
+        offset = end + 1;
+    }
+    return result;
+}
+
+std::vector<std::string_view> fields(std::string_view value) {
+    std::vector<std::string_view> result;
+    std::size_t offset = 0;
+    while (offset < value.size()) {
+        while (offset < value.size() &&
+               (value[offset] == ' ' || value[offset] == '\t')) {
+            ++offset;
+        }
+        if (offset == value.size()) {
+            break;
+        }
+        std::size_t end = offset;
+        while (end < value.size() && value[end] != ' ' && value[end] != '\t') {
+            ++end;
+        }
+        result.push_back(value.substr(offset, end - offset));
+        offset = end;
+    }
+    return result;
+}
+
+bool parse_u64(std::string_view text, std::uint64_t& value) {
+    if (text.empty()) {
+        return false;
+    }
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    const auto parsed = std::from_chars(begin, end, value);
+    return parsed.ec == std::errc{} && parsed.ptr == end;
+}
+
+bool checked_add(std::uint64_t left, std::uint64_t right,
+                 std::uint64_t& output) {
+    if (left > std::numeric_limits<std::uint64_t>::max() - right) {
+        return false;
+    }
+    output = left + right;
+    return true;
+}
+
+bool checked_multiply(std::uint64_t left, std::uint64_t right,
+                      std::uint64_t& output) {
+    if (left != 0 && right > std::numeric_limits<std::uint64_t>::max() / left) {
+        return false;
+    }
+    output = left * right;
+    return true;
+}
+
+bool add_to(std::uint64_t value, std::uint64_t& total) {
+    return checked_add(total, value, total);
+}
+
+void validate_spec(SystemSpec& spec, const std::string& id) {
+    SystemMetric parsed = SystemMetric::LoadAverage;
+    if (!system_metric_from_string(to_string(spec.metric), parsed) ||
+        parsed != spec.metric) {
+        throw ProviderError("CREATED", "configure (invalid system metric)",
+                            id);
+    }
+    if (spec.metric == SystemMetric::Filesystem) {
+        if (spec.path.empty()) {
+#ifdef _WIN32
+            spec.path = "\\";
+#else
+            spec.path = "/";
+#endif
+        }
+        if (spec.path.size() > kMaxSystemPathBytes ||
+            spec.path.find('\0') != std::string::npos ||
+            !text::is_valid_utf8(spec.path)) {
+            throw ProviderError(
+                "CREATED",
+                "configure (system filesystem path must be non-empty valid "
+                "UTF-8 within 4096 bytes)",
+                id);
+        }
+        return;
+    }
+    if (!spec.path.empty()) {
+        throw ProviderError("CREATED",
+                            "configure (system path is valid only for the "
+                            "filesystem metric)",
+                            id);
+    }
+}
+
+#ifdef __linux__
+
+PollResult collect_load_average() {
+    const TextRead read = read_bounded("/proc/loadavg", 4096);
+    if (!read.ok || read.text.empty()) {
+        return system_failure(SystemMetric::LoadAverage,
+                              "system: cannot read /proc/loadavg");
+    }
+    std::istringstream stream(read.text);
+    double load1 = 0.0;
+    double load5 = 0.0;
+    double load15 = 0.0;
+    std::string run;
+    std::string last;
+    if (!(stream >> load1 >> load5 >> load15 >> run >> last) ||
+        !std::isfinite(load1) || !std::isfinite(load5) ||
+        !std::isfinite(load15) || load1 < 0.0 || load5 < 0.0 ||
+        load15 < 0.0) {
+        return system_failure(SystemMetric::LoadAverage,
+                              "system: malformed /proc/loadavg");
+    }
+    const std::size_t slash = run.find('/');
+    std::uint64_t runnable = 0;
+    std::uint64_t threads = 0;
+    std::uint64_t last_pid = 0;
+    if (slash == std::string::npos ||
+        !parse_u64(std::string_view(run).substr(0, slash), runnable) ||
+        !parse_u64(std::string_view(run).substr(slash + 1), threads) ||
+        runnable > threads || !parse_u64(last, last_pid)) {
+        return system_failure(SystemMetric::LoadAverage,
+                              "system: malformed /proc/loadavg");
+    }
+    return system_good(SystemMetric::LoadAverage,
+                       nlohmann::json{{"load1", load1},
+                                      {"load5", load5},
+                                      {"load15", load15},
+                                      {"runnable", runnable},
+                                      {"threads", threads},
+                                      {"last_pid", last_pid}},
+                       read.bytes);
+}
+
+struct MemoryRead {
+    bool ok = false;
+    TextRead source;
+    ParseOutcome parsed;
+    std::map<std::string, std::uint64_t> values;
+};
+
+MemoryRead read_memory_info() {
+    MemoryRead result;
+    result.source = read_bounded("/proc/meminfo");
+    if (!result.source.ok) {
+        return result;
+    }
+    auto parser = RecordParser::create(ParserSpec{
+        "proc", nlohmann::json{{"format", "meminfo"}}, std::nullopt});
+    parser->feed(sanitize_for_parsing(result.source.text));
+    result.parsed = parser->finish();
+    for (const auto& record : result.parsed.records) {
+        if (!record.is_object() || record.contains("_error")) {
+            continue;
+        }
+        const auto name = record.find("name");
+        const auto value = record.find("value");
+        if (name == record.end() || !name->is_string() ||
+            value == record.end() ||
+            !(value->is_number_integer() || value->is_number_unsigned())) {
+            return result;
+        }
+        std::uint64_t number = 0;
+        if (value->is_number_unsigned()) {
+            number = value->get<std::uint64_t>();
+        } else {
+            const std::int64_t signed_value = value->get<std::int64_t>();
+            if (signed_value < 0) {
+                return result;
+            }
+            number = static_cast<std::uint64_t>(signed_value);
+        }
+        std::uint64_t scale = 1;
+        if (const auto unit = record.find("unit"); unit != record.end()) {
+            if (!unit->is_string()) {
+                return result;
+            }
+            if (unit->get<std::string>() == "kB") {
+                scale = 1024;
+            } else if (!unit->get<std::string>().empty()) {
+                continue;
+            }
+        }
+        std::uint64_t bytes = 0;
+        if (!checked_multiply(number, scale, bytes)) {
+            return result;
+        }
+        result.values[name->get<std::string>()] = bytes;
+    }
+    result.ok = true;
+    return result;
+}
+
+PollResult collect_memory_info_legacy() {
+    MemoryRead memory = read_memory_info();
+    if (!memory.ok) {
+        return system_failure(SystemMetric::MemoryInfo,
+                              "system: cannot parse /proc/meminfo");
+    }
+    PollResult result = system_good(SystemMetric::MemoryInfo,
+                                    std::move(memory.parsed.records),
+                                    memory.source.bytes);
+    result.malformed = memory.parsed.malformed;
+    result.metadata["records"] = result.value.size();
+    if (memory.parsed.run_error) {
+        result.degraded = true;
+        result.error = memory.parsed.error;
+    }
+    return result;
+}
+
+PollResult collect_cpu() {
+    const TextRead read = read_bounded("/proc/stat", 64 * 1024);
+    if (!read.ok) {
+        return system_failure(SystemMetric::Cpu,
+                              "system: cannot read /proc/stat");
+    }
+    std::vector<std::string_view> aggregate;
+    std::uint64_t logical_count = 0;
+    for (const std::string_view line : lines(read.text)) {
+        const auto row = fields(line);
+        if (row.empty()) {
+            continue;
+        }
+        if (row[0] == "cpu") {
+            aggregate = row;
+            continue;
+        }
+        if (row[0].size() > 3 && row[0].substr(0, 3) == "cpu") {
+            std::uint64_t index = 0;
+            if (parse_u64(row[0].substr(3), index)) {
+                ++logical_count;
+            }
+        }
+    }
+    if (aggregate.size() < 9 || logical_count == 0) {
+        return system_failure(SystemMetric::Cpu,
+                              "system: malformed /proc/stat");
+    }
+    std::uint64_t counters[8]{};
+    for (std::size_t index = 0; index < 8; ++index) {
+        if (!parse_u64(aggregate[index + 1], counters[index])) {
+            return system_failure(SystemMetric::Cpu,
+                                  "system: malformed /proc/stat");
+        }
+    }
+    std::uint64_t user = 0;
+    std::uint64_t system = 0;
+    std::uint64_t idle = 0;
+    std::uint64_t total = 0;
+    if (!checked_add(counters[0], counters[1], user) ||
+        !checked_add(counters[2], counters[5], system) ||
+        !add_to(counters[6], system) ||
+        !checked_add(counters[3], counters[4], idle) ||
+        !add_to(user, total) || !add_to(system, total) ||
+        !add_to(idle, total) || !add_to(counters[7], total)) {
+        return system_failure(SystemMetric::Cpu,
+                              "system: /proc/stat counters overflow");
+    }
+    const long ticks = ::sysconf(_SC_CLK_TCK);
+    if (ticks <= 0) {
+        return system_failure(SystemMetric::Cpu,
+                              "system: CPU clock frequency unavailable");
+    }
+    return system_good(
+        SystemMetric::Cpu,
+        nlohmann::json{{"logical_count", logical_count},
+                       {"tick_hz", static_cast<std::uint64_t>(ticks)},
+                       {"user_ticks", user},
+                       {"system_ticks", system},
+                       {"idle_ticks", idle},
+                       {"other_ticks", counters[7]},
+                       {"total_ticks", total}},
+        read.bytes);
+}
+
+PollResult collect_memory() {
+    MemoryRead memory = read_memory_info();
+    if (!memory.ok) {
+        return system_failure(SystemMetric::Memory,
+                              "system: malformed /proc/meminfo snapshot");
+    }
+    const auto total_it = memory.values.find("MemTotal");
+    const auto free_it = memory.values.find("MemFree");
+    if (total_it == memory.values.end() || free_it == memory.values.end()) {
+        return system_failure(SystemMetric::Memory,
+                              "system: malformed /proc/meminfo snapshot");
+    }
+    const std::uint64_t total = total_it->second;
+    const std::uint64_t free = free_it->second;
+    std::uint64_t available = 0;
+    if (const auto found = memory.values.find("MemAvailable");
+        found != memory.values.end()) {
+        available = found->second;
+    } else {
+        available = free;
+        for (const char* name : {"Buffers", "Cached"}) {
+            const auto found = memory.values.find(name);
+            if (found != memory.values.end() &&
+                !add_to(found->second, available)) {
+                return system_failure(SystemMetric::Memory,
+                                      "system: memory counters overflow");
+            }
+        }
+    }
+    if (available > total || free > total) {
+        return system_failure(SystemMetric::Memory,
+                              "system: malformed /proc/meminfo snapshot");
+    }
+    std::uint64_t cached = 0;
+    for (const char* name : {"Cached", "SReclaimable"}) {
+        const auto found = memory.values.find(name);
+        if (found != memory.values.end() && !add_to(found->second, cached)) {
+            return system_failure(SystemMetric::Memory,
+                                  "system: memory counters overflow");
+        }
+    }
+    const auto value_or_zero = [&memory](const char* name) {
+        const auto found = memory.values.find(name);
+        return found == memory.values.end() ? std::uint64_t{0} : found->second;
+    };
+    PollResult result = system_good(
+        SystemMetric::Memory,
+        nlohmann::json{{"total_bytes", total},
+                       {"available_bytes", available},
+                       {"used_bytes", total - available},
+                       {"free_bytes", free},
+                       {"cached_bytes", cached},
+                       {"swap_total_bytes", value_or_zero("SwapTotal")},
+                       {"swap_free_bytes", value_or_zero("SwapFree")}},
+        memory.source.bytes);
+    result.malformed = memory.parsed.malformed;
+    if (memory.parsed.run_error) {
+        result.degraded = true;
+        result.error = memory.parsed.error;
+    }
+    return result;
+}
+
+bool status_value(std::string_view text, std::string_view name,
+                  bool kib, std::uint64_t& output) {
+    const std::string prefix = std::string(name) + ":";
+    for (const std::string_view line : lines(text)) {
+        if (line.size() < prefix.size() ||
+            line.substr(0, prefix.size()) != prefix) {
+            continue;
+        }
+        const auto row = fields(line.substr(prefix.size()));
+        if (row.size() != (kib ? 2u : 1u) ||
+            (kib && row[1] != "kB") || !parse_u64(row[0], output)) {
+            return false;
+        }
+        return !kib || checked_multiply(output, 1024, output);
+    }
+    return false;
+}
+
+std::uint64_t timeval_ms(const timeval& value, bool& ok) {
+    if (value.tv_sec < 0 || value.tv_usec < 0) {
+        ok = false;
+        return 0;
+    }
+    std::uint64_t seconds = 0;
+    if (!checked_multiply(static_cast<std::uint64_t>(value.tv_sec), 1000,
+                          seconds)) {
+        ok = false;
+        return 0;
+    }
+    std::uint64_t result = 0;
+    if (!checked_add(seconds, static_cast<std::uint64_t>(value.tv_usec) / 1000,
+                     result)) {
+        ok = false;
+        return 0;
+    }
+    return result;
+}
+
+PollResult collect_process() {
+    const TextRead read = read_bounded("/proc/self/status");
+    if (!read.ok) {
+        return system_failure(SystemMetric::Process,
+                              "system: cannot read /proc/self/status");
+    }
+    std::uint64_t resident = 0;
+    std::uint64_t virtual_bytes = 0;
+    std::uint64_t threads = 0;
+    if (!status_value(read.text, "VmRSS", true, resident) ||
+        !status_value(read.text, "VmSize", true, virtual_bytes) ||
+        !status_value(read.text, "Threads", false, threads)) {
+        return system_failure(SystemMetric::Process,
+                              "system: malformed /proc/self/status");
+    }
+    rusage usage{};
+    if (::getrusage(RUSAGE_SELF, &usage) != 0) {
+        return system_failure(SystemMetric::Process,
+                              "system: process CPU query failed");
+    }
+    bool ok = true;
+    const std::uint64_t user_ms = timeval_ms(usage.ru_utime, ok);
+    const std::uint64_t system_ms = timeval_ms(usage.ru_stime, ok);
+    if (!ok) {
+        return system_failure(SystemMetric::Process,
+                              "system: process CPU counters overflow");
+    }
+    return system_good(
+        SystemMetric::Process,
+        nlohmann::json{{"pid", static_cast<std::uint64_t>(::getpid())},
+                       {"parent_pid", static_cast<std::uint64_t>(::getppid())},
+                       {"resident_bytes", resident},
+                       {"virtual_bytes", virtual_bytes},
+                       {"thread_count", threads},
+                       {"user_cpu_ms", user_ms},
+                       {"system_cpu_ms", system_ms}},
+        read.bytes);
+}
+
+PollResult collect_filesystem(const SystemSpec& spec) {
+    struct statvfs stats {};
+    if (::statvfs(spec.path.c_str(), &stats) != 0) {
+        return system_failure(SystemMetric::Filesystem,
+                              "system: filesystem counter query failed");
+    }
+    const std::uint64_t scale = stats.f_frsize != 0 ? stats.f_frsize
+                                                    : stats.f_bsize;
+    std::uint64_t total = 0;
+    std::uint64_t free = 0;
+    std::uint64_t available = 0;
+    if (!checked_multiply(stats.f_blocks, scale, total) ||
+        !checked_multiply(stats.f_bfree, scale, free) ||
+        !checked_multiply(stats.f_bavail, scale, available) || free > total ||
+        available > total) {
+        return system_failure(SystemMetric::Filesystem,
+                              "system: filesystem counters overflow");
+    }
+    PollResult result = system_good(
+        SystemMetric::Filesystem,
+        nlohmann::json{{"path", spec.path},
+                       {"total_bytes", total},
+                       {"used_bytes", total - free},
+                       {"free_bytes", free},
+                       {"available_bytes", available},
+                       {"readonly", (stats.f_flag & ST_RDONLY) != 0}});
+    result.metadata["path"] = spec.path;
+    return result;
+}
+
+PollResult collect_network() {
+    const TextRead read = read_bounded("/proc/net/dev");
+    if (!read.ok) {
+        return system_failure(SystemMetric::Network,
+                              "system: cannot read /proc/net/dev");
+    }
+    nlohmann::json interfaces = nlohmann::json::array();
+    std::uint64_t receive_total = 0;
+    std::uint64_t transmit_total = 0;
+    const auto rows = lines(read.text);
+    for (std::size_t index = 2; index < rows.size(); ++index) {
+        const std::size_t colon = rows[index].find(':');
+        if (colon == std::string_view::npos) {
+            return system_failure(SystemMetric::Network,
+                                  "system: malformed /proc/net/dev");
+        }
+        std::string_view name = rows[index].substr(0, colon);
+        while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) {
+            name.remove_prefix(1);
+        }
+        while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) {
+            name.remove_suffix(1);
+        }
+        const auto values = fields(rows[index].substr(colon + 1));
+        std::uint64_t receive = 0;
+        std::uint64_t transmit = 0;
+        if (name.empty() || name.size() > kMaxInterfaceNameBytes ||
+            !text::is_valid_utf8(name) || values.size() < 16 ||
+            !parse_u64(values[0], receive) ||
+            !parse_u64(values[8], transmit) ||
+            !add_to(receive, receive_total) ||
+            !add_to(transmit, transmit_total) ||
+            interfaces.size() >= kMaxInterfaces) {
+            return system_failure(SystemMetric::Network,
+                                  "system: malformed /proc/net/dev");
+        }
+        interfaces.push_back(nlohmann::json{{"name", std::string(name)},
+                                            {"rx_bytes", receive},
+                                            {"tx_bytes", transmit}});
+    }
+    if (interfaces.empty()) {
+        return system_failure(SystemMetric::Network,
+                              "system: no network interfaces reported");
+    }
+    return system_good(
+        SystemMetric::Network,
+        nlohmann::json{{"interface_count", interfaces.size()},
+                       {"rx_bytes", receive_total},
+                       {"tx_bytes", transmit_total},
+                       {"interfaces", std::move(interfaces)}},
+        read.bytes);
+}
+
+#endif
+
+} // namespace
+
+const char* to_string(SystemMetric metric) {
+    switch (metric) {
+    case SystemMetric::LoadAverage: return "loadavg";
+    case SystemMetric::MemoryInfo: return "meminfo";
+    case SystemMetric::Cpu: return "cpu";
+    case SystemMetric::Memory: return "memory";
+    case SystemMetric::Process: return "process";
+    case SystemMetric::Filesystem: return "filesystem";
+    case SystemMetric::Network: return "network";
+    }
+    return "unknown";
+}
+
+bool system_metric_from_string(std::string_view value, SystemMetric& out) {
+    for (const SystemMetric metric :
+         {SystemMetric::LoadAverage, SystemMetric::MemoryInfo,
+          SystemMetric::Cpu, SystemMetric::Memory, SystemMetric::Process,
+          SystemMetric::Filesystem, SystemMetric::Network}) {
+        if (value == to_string(metric)) {
+            out = metric;
+            return true;
+        }
+    }
+    return false;
+}
+
+SystemProvider::SystemProvider(ProviderConfig config, SystemSpec spec)
+    : Provider(std::move(config)), spec_(std::move(spec)),
+      metric_name_(to_string(spec_.metric)) {
+    validate_spec(spec_, id());
+    mutable_config().mode = ProviderMode::Pull;
+    mutable_config().default_merge = "replace";
+}
+
+SystemProvider::SystemProvider(ProviderConfig config, std::string metric)
+    : Provider(std::move(config)) {
+    if (!system_metric_from_string(metric, spec_.metric)) {
+        throw ProviderError(
+            "CREATED",
+            "configure (unknown system metric '" + metric +
+                "'; supported: loadavg, meminfo, cpu, memory, process, "
+                "filesystem, network)",
+            id());
+    }
+    metric_name_ = to_string(spec_.metric);
+    validate_spec(spec_, id());
+    mutable_config().mode = ProviderMode::Pull;
+    mutable_config().default_merge = "replace";
+}
+
+PollResult SystemProvider::poll() {
+#ifdef __linux__
+    switch (spec_.metric) {
+    case SystemMetric::LoadAverage: return collect_load_average();
+    case SystemMetric::MemoryInfo: return collect_memory_info_legacy();
+    case SystemMetric::Cpu: return collect_cpu();
+    case SystemMetric::Memory: return collect_memory();
+    case SystemMetric::Process: return collect_process();
+    case SystemMetric::Filesystem: return collect_filesystem(spec_);
+    case SystemMetric::Network: return collect_network();
+    }
+#else
+    return system_failure(
+        spec_.metric,
+        "system: requested counters are unavailable on this platform");
+#endif
+    return system_failure(spec_.metric, "system: unknown metric");
+}
+
+} // namespace avui::data

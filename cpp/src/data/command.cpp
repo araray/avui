@@ -4,8 +4,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <fstream>
-#include <sstream>
 #include <utility>
 
 namespace avui::data {
@@ -1054,81 +1052,6 @@ void CommandStreamProvider::schedule_restart() {
                 spawn();
             }
         });
-}
-
-// --- SystemProvider (minimal Linux /proc surface) ---
-
-SystemProvider::SystemProvider(ProviderConfig config, std::string metric)
-    : Provider(std::move(config)), metric_(std::move(metric)) {
-#ifdef __linux__
-    if (metric_ != "loadavg" && metric_ != "meminfo") {
-        throw ProviderError("CREATED",
-                            "configure (unknown system metric '" + metric_ +
-                                "'; supported: loadavg, meminfo)",
-                            id());
-    }
-#else
-    // Table 7.12 proc-parser note analogue: the platform counter surface is
-    // Linux-only for now; other platforms fail construction with a
-    // diagnostic (recorded deviation; fuller surface pending).
-    throw ProviderError("CREATED",
-                        "configure (system provider is Linux-only in this "
-                        "milestone; TODO: platform counter surface)",
-                        id());
-#endif
-    mutable_config().mode = ProviderMode::Pull;
-    mutable_config().default_merge = "replace";
-}
-
-PollResult SystemProvider::poll() {
-#ifdef __linux__
-    if (metric_ == "loadavg") {
-        std::ifstream in("/proc/loadavg");
-        std::string line;
-        std::getline(in, line);
-        if (line.empty()) {
-            return PollResult::failure("system: cannot read /proc/loadavg");
-        }
-        std::istringstream ss(line);
-        double l1 = 0, l5 = 0, l15 = 0;
-        std::string run, last;
-        ss >> l1 >> l5 >> l15 >> run >> last;
-        nlohmann::json value = nlohmann::json::object();
-        value["load1"] = l1;
-        value["load5"] = l5;
-        value["load15"] = l15;
-        const std::size_t slash = run.find('/');
-        if (slash != std::string::npos) {
-            value["runnable"] = std::stoi(run.substr(0, slash));
-            value["threads"] = std::stoi(run.substr(slash + 1));
-        }
-        if (!last.empty()) {
-            value["last_pid"] = std::stoi(last);
-        }
-        return PollResult::good(std::move(value));
-    }
-    // meminfo: parse through the proc parser (Table 7.12) so format
-    // violations become counted `_error` records, not crashes.
-    std::ifstream in("/proc/meminfo");
-    if (!in) {
-        return PollResult::failure("system: cannot read /proc/meminfo");
-    }
-    std::ostringstream content;
-    content << in.rdbuf();
-    auto parser = RecordParser::create(ParserSpec{
-        "proc", nlohmann::json{{"format", "meminfo"}}, std::nullopt});
-    parser->feed(sanitize_for_parsing(content.str()));
-    ParseOutcome outcome = parser->finish();
-    PollResult result = PollResult::good(outcome.records);
-    result.malformed = outcome.malformed;
-    if (outcome.run_error) {
-        result.degraded = true;
-        result.error = outcome.error;
-    }
-    return result;
-#else
-    return PollResult::failure("system provider unsupported on this platform");
-#endif
 }
 
 } // namespace avui::data
