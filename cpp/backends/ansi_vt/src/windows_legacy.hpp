@@ -48,6 +48,9 @@ public:
     virtual ReadResult read(std::size_t max_bytes) = 0;
     virtual bool wait_for_activity(std::int64_t timeout_ms) = 0;
     virtual bool consume_resize_notification() = 0;
+    virtual TerminalControl consume_control_notification() {
+        return TerminalControl::None;
+    }
     virtual void input_modes_changed(bool focus_events, MouseMode mouse) = 0;
     virtual std::uint64_t input_bytes_dropped() const noexcept = 0;
 

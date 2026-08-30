@@ -657,6 +657,8 @@ DeclarativeCatalog core_declarative_catalog() {
     catalog.transform_types.insert(transform_names.begin(),
                                    transform_names.end());
     catalog.command_names = {"app.diagnostics_dump",
+                             "app.force_quit_confirmation",
+                             "app.interrupt",
                              "app.quit",
                              "app.suspend",
                              "dialog.accept",

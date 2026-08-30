@@ -69,6 +69,14 @@ public:
         --resize_notifications;
         return true;
     }
+    TerminalControl consume_control_notification() override {
+        if (control_notifications.empty()) {
+            return TerminalControl::None;
+        }
+        const TerminalControl selected = control_notifications.front();
+        control_notifications.pop_front();
+        return selected;
+    }
     void input_modes_changed(bool focus_events, MouseMode mouse) override {
         native_focus = focus_events;
         native_mouse = mouse;
@@ -103,6 +111,7 @@ public:
     std::vector<CapturedLegacyFrame> successful;
     std::vector<std::string> operations;
     std::size_t resize_notifications = 0;
+    std::deque<TerminalControl> control_notifications;
     std::size_t mode_changes = 0;
     std::int64_t last_wait_ms = -1;
     std::uint64_t dropped_bytes = 0;
@@ -307,6 +316,28 @@ TEST(LegacyWindowsConsoleBackend, InputResizeBoundsAndRestorationAreExact) {
     EXPECT_EQ(
         bounded.terminal->operations,
         (std::vector<std::string>{"acquire", "restore_input", "release"}));
+}
+
+TEST(LegacyWindowsConsoleBackend, ControlNotificationsCannotTearFrameTransaction) {
+    LegacyWindowsConsoleBackend::Config config;
+    config.environment = EnvHints{};
+    LegacyFixture fixture(config);
+    fixture.backend->initialize();
+    fixture.terminal->control_notifications.push_back(
+        TerminalControl::Interrupt);
+
+    fixture.backend->begin_transaction();
+    const auto interrupted = fixture.backend->poll_event();
+    ASSERT_TRUE(interrupted.has_value());
+    EXPECT_EQ(interrupted->payload["key"], "Ctrl+C");
+    EXPECT_TRUE(fixture.backend->commit());
+
+    fixture.terminal->control_notifications.push_back(TerminalControl::Quit);
+    const auto quit = fixture.backend->poll_event();
+    ASSERT_TRUE(quit.has_value());
+    EXPECT_EQ(quit->payload["key"], "Ctrl+\\");
+    EXPECT_EQ(fixture.backend->commits_attempted(), 1u);
+    EXPECT_EQ(fixture.backend->commits_succeeded(), 1u);
 }
 
 TEST(LegacyWindowsConsoleBackend, RuntimeSessionOwnsFrameInputAndRestoration) {

@@ -255,6 +255,14 @@ TEST_F(TextViewFixture, PointerDragSelectsAcrossLinesAndCopies) {
             value.set_text("abc\ndef");
         },
         3, 2);
+    int interrupts = 0;
+    ASSERT_TRUE(commands.register_command("app.interrupt", "Interrupt"));
+    commands.add_handler(
+        "app.interrupt", commands::HandlerTier::Application, "", nullptr,
+        [&interrupts](const commands::CommandContext&) {
+            ++interrupts;
+            return commands::CommandResult::completed();
+        });
     router.dispatch_input(mouse("input.mouse.pressed", 0, 0));
     router.dispatch_input(mouse("input.mouse.moved", 2, 1));
     router.dispatch_input(mouse("input.mouse.released", 2, 1));
@@ -263,6 +271,9 @@ TEST_F(TextViewFixture, PointerDragSelectsAcrossLinesAndCopies) {
     router.dispatch_input(key("Ctrl+C"));
     EXPECT_EQ(clipboard.value, "abc\nde");
     EXPECT_EQ(clipboard.writes, 1);
+    EXPECT_FALSE(mounted.has_selection());
+    router.dispatch_input(key("Ctrl+C"));
+    EXPECT_EQ(interrupts, 1);
 }
 
 TEST_F(TextViewFixture, CommandsExportCycleWrapAndDetachCleanly) {

@@ -76,6 +76,8 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert {"clamp", "project"} <= catalog.transform_types
     assert {
         "app.diagnostics_dump",
+        "app.force_quit_confirmation",
+        "app.interrupt",
         "app.quit",
         "app.suspend",
         "dialog.accept",

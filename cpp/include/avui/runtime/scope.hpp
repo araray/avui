@@ -50,14 +50,20 @@ public:
     // Deterministic child-first teardown (§4.4.2): cancel and tear down all
     // child scopes, then run this scope's cleanup callbacks. Idempotent.
     //
-    // `grace_deadline_ms` is the bounded-cancel-grace hook point
-    // (AVUI-RUN-036): the deadline after which cooperative cancellation
-    // gives way to forced teardown. M0 owns no threads or processes, so the
-    // parameter is accepted and plumbed but no forced teardown is required.
-    // TODO(AVUI-RUN-036): enforce the grace deadline once tasks/workers land.
+    // `grace_deadline_ms` is forwarded through the scope tree so owned task
+    // and process adapters can apply their bounded cooperative-cancel grace
+    // before their registered cleanup unwinds. Scope itself owns only
+    // synchronous child scopes and callbacks, which always unwind exactly
+    // once after cancellation.
     void teardown(std::int64_t grace_deadline_ms = kNoDeadline);
 
     bool torn_down() const { return torn_down_; }
+
+    // Lifetime witness for services that temporarily refer to a scope (for
+    // example the staged interrupt controller). The witness expires when the
+    // Scope object is destroyed, so a stale registration can be discarded
+    // without dereferencing its non-owning Scope pointer.
+    std::weak_ptr<const void> lifetime() const noexcept { return lifetime_; }
 
     static constexpr std::int64_t kNoDeadline = -1;
 
@@ -69,6 +75,7 @@ private:
     std::vector<std::function<void()>> cleanups_;
     bool cancel_requested_ = false;
     bool torn_down_ = false;
+    std::shared_ptr<const void> lifetime_ = std::make_shared<const int>(0);
 };
 
 } // namespace avui

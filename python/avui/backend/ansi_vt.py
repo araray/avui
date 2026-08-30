@@ -60,6 +60,12 @@ class ReadStatus(str, Enum):
     END_OF_INPUT = "end-of-input"
 
 
+class TerminalControl(str, Enum):
+    NONE = "none"
+    INTERRUPT = "interrupt"
+    QUIT = "quit"
+
+
 @dataclass(frozen=True, slots=True)
 class ReadResult:
     status: ReadStatus = ReadStatus.WOULD_BLOCK
@@ -112,6 +118,8 @@ class TerminalTransport(Protocol):
     def write_all(self, data: bytes) -> bool: ...
 
     def consume_resize_notification(self) -> bool: ...
+
+    def consume_control_notification(self) -> TerminalControl: ...
 
     def input_modes_changed(self, focus_events: bool, mouse: MouseMode) -> None: ...
 
@@ -475,6 +483,28 @@ class AnsiVtBackend(Backend):
         )
 
     def _pump_input(self) -> None:
+        consume_control = getattr(
+            self._transport,
+            "consume_control_notification",
+            None,
+        )
+        control = (
+            consume_control()
+            if callable(consume_control)
+            else TerminalControl.NONE
+        )
+        if not isinstance(control, TerminalControl):
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "read",
+                "transport returned an invalid control notification",
+            )
+        if control is not TerminalControl.NONE:
+            signalled = self._normalizer.feed(
+                b"\x03" if control is TerminalControl.INTERRUPT else b"\x1c"
+            )
+            for event in reversed(signalled.events):
+                self._enqueue_priority(event)
         self._settle_resize()
         self._enqueue(self._normalizer.poll_timeouts().events)
         if self._end_of_input_seen or self._events:

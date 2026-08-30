@@ -280,6 +280,8 @@ class CursesBackend(Backend):
         self._resize_read_fd = -1
         self._resize_write_fd = -1
         self._old_sigwinch: object | None = None
+        self._old_sigint: object | None = None
+        self._old_sigquit: object | None = None
         self._signal_installed = False
         self._old_esc_delay: int | None = None
         self._events: deque[Event] = deque()
@@ -373,27 +375,48 @@ class CursesBackend(Backend):
         self._create_resize_pipe()
         descriptor = self._resize_write_fd
 
-        def notify(_signum: int, _frame: FrameType | None) -> None:
+        def notify(signum: int, _frame: FrameType | None) -> None:
+            marker = b"r"
+            if signum == signal.SIGINT:
+                marker = b"i"
+            elif hasattr(signal, "SIGQUIT") and signum == signal.SIGQUIT:
+                marker = b"q"
             try:
-                os.write(descriptor, b"r")
+                os.write(descriptor, marker)
             except (BlockingIOError, OSError):
                 pass
 
         self._old_sigwinch = signal.getsignal(signal.SIGWINCH)
-        signal.signal(signal.SIGWINCH, notify)
+        self._old_sigint = signal.getsignal(signal.SIGINT)
+        if hasattr(signal, "SIGQUIT"):
+            self._old_sigquit = signal.getsignal(signal.SIGQUIT)
         self._signal_installed = True
+        try:
+            signal.signal(signal.SIGWINCH, notify)
+            signal.signal(signal.SIGINT, notify)
+            if hasattr(signal, "SIGQUIT"):
+                signal.signal(signal.SIGQUIT, notify)
+        except (OSError, ValueError):
+            self._restore_resize_handler()
+            raise
 
     def _restore_resize_handler(self) -> None:
-        if self._signal_installed and hasattr(signal, "SIGWINCH"):
-            try:
-                signal.signal(
-                    signal.SIGWINCH,
-                    cast(Any, self._old_sigwinch),
-                )
-            except (OSError, ValueError):
-                self._cleanup_errors += 1
+        if self._signal_installed:
+            for selected, previous in (
+                (getattr(signal, "SIGWINCH", None), self._old_sigwinch),
+                (signal.SIGINT, self._old_sigint),
+                (getattr(signal, "SIGQUIT", None), self._old_sigquit),
+            ):
+                if selected is None or previous is None:
+                    continue
+                try:
+                    signal.signal(selected, cast(Any, previous))
+                except (OSError, ValueError):
+                    self._cleanup_errors += 1
         self._signal_installed = False
         self._old_sigwinch = None
+        self._old_sigint = None
+        self._old_sigquit = None
         for descriptor in (self._resize_read_fd, self._resize_write_fd):
             if descriptor >= 0:
                 try:
@@ -978,7 +1001,8 @@ class CursesBackend(Backend):
     def _drain_resize_pipe(self) -> bool:
         if self._resize_read_fd < 0:
             return False
-        observed = False
+        resize_observed = False
+        controls: list[Event] = []
         while True:
             try:
                 data = os.read(self._resize_read_fd, 4096)
@@ -988,10 +1012,20 @@ class CursesBackend(Backend):
                 break
             if not data:
                 break
-            observed = True
-        if observed:
+            resize_observed = resize_observed or b"r" in data
+            controls.extend(
+                self._key_event("C", ("ctrl",))
+                if marker == ord("i")
+                else self._key_event("\\", ("ctrl",))
+                for marker in data
+                if marker in (ord("i"), ord("q"))
+            )
+        room = max(self._config.max_input_events - len(self._events), 0)
+        for event in reversed(controls[:room]):
+            self._events.appendleft(event)
+        if resize_observed:
             self._note_resize()
-        return observed
+        return resize_observed or bool(controls)
 
     def _settle_resize(self) -> None:
         if self._pending_resize_since < 0 or (

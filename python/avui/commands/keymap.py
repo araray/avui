@@ -103,19 +103,13 @@ class KeymapConflict:
 _EMERGENCY_BINDINGS = (
     KeyBinding(
         KeymapLayer.FRAMEWORK,
-        make_chord("Q", ("ctrl",)),
-        command="app.quit",
-        provenance="avui:emergency",
-    ),
-    KeyBinding(
-        KeymapLayer.FRAMEWORK,
         make_chord("F10"),
         command="app.quit",
         provenance="avui:emergency",
     ),
     KeyBinding(
         KeymapLayer.FRAMEWORK,
-        make_chord("\\", ("ctrl",)),
+        make_chord("F12"),
         command="app.diagnostics_dump",
         provenance="avui:emergency",
     ),
@@ -127,14 +121,20 @@ class Keymap:
         self._bindings: list[KeyBinding] = []
         self._conflicts: list[KeymapConflict] = []
         self._next_registration_id = 1
-        self.add_binding(
-            KeyBinding(
-                KeymapLayer.FRAMEWORK,
-                make_chord("Z", ("ctrl",)),
-                command="app.suspend",
-                provenance="avui:default",
+        for chord, command in (
+            (make_chord("C", ("ctrl",)), "app.interrupt"),
+            (make_chord("Q", ("ctrl",)), "app.quit"),
+            (make_chord("\\", ("ctrl",)), "app.diagnostics_dump"),
+            (make_chord("Z", ("ctrl",)), "app.suspend"),
+        ):
+            self.add_binding(
+                KeyBinding(
+                    KeymapLayer.FRAMEWORK,
+                    chord,
+                    command=command,
+                    provenance="avui:default",
+                )
             )
-        )
 
     @staticmethod
     def emergency_bindings() -> tuple[KeyBinding, ...]:

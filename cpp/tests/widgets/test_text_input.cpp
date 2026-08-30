@@ -185,6 +185,14 @@ TEST(TextInput, EditsAndBoundsInTheGraphemeDomain) {
 
 TEST_F(TextInputFixture, KeyboardCommandsSelectionClipboardAndSubmitConverge) {
     TextInput& mounted = mount();
+    int interrupts = 0;
+    ASSERT_TRUE(commands.register_command("app.interrupt", "Interrupt"));
+    commands.add_handler(
+        "app.interrupt", commands::HandlerTier::Application, "", nullptr,
+        [&interrupts](const commands::CommandContext&) {
+            ++interrupts;
+            return commands::CommandResult::completed();
+        });
     router.dispatch_input(text(u8"a\u0301🙂b"));
     EXPECT_EQ(mounted.value(), u8"a\u0301🙂b");
     EXPECT_TRUE(mounted.pseudo_state("editing"));
@@ -199,6 +207,10 @@ TEST_F(TextInputFixture, KeyboardCommandsSelectionClipboardAndSubmitConverge) {
     EXPECT_TRUE(mounted.has_selection());
     router.dispatch_input(key("Ctrl+C"));
     EXPECT_EQ(clipboard.value, u8"a\u0301b");
+    EXPECT_FALSE(mounted.has_selection());
+    router.dispatch_input(key("Ctrl+C"));
+    EXPECT_EQ(interrupts, 1);
+    router.dispatch_input(key("Ctrl+A"));
     router.dispatch_input(key("Ctrl+X"));
     EXPECT_TRUE(mounted.value().empty());
     router.dispatch_input(key("Ctrl+V"));

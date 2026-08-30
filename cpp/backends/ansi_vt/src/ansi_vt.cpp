@@ -653,6 +653,18 @@ void AnsiVtBackend::enqueue_priority(Event event) {
 }
 
 void AnsiVtBackend::pump_input() {
+    const TerminalControl control = terminal_->consume_control_notification();
+    if (control != TerminalControl::None) {
+        const std::string_view bytes =
+            control == TerminalControl::Interrupt
+                ? std::string_view("\x03", 1)
+                : std::string_view("\x1c", 1);
+        input::NormalizeResult signalled = normalizer_.feed(bytes);
+        for (auto event = signalled.events.rbegin();
+             event != signalled.events.rend(); ++event) {
+            enqueue_priority(std::move(*event));
+        }
+    }
     if (terminal_->consume_resize_notification()) {
         resize_deadline_ms_ = clock_->now_ms() + kResizeDebounceMs;
     }

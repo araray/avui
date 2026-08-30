@@ -130,6 +130,8 @@ _COMMANDS = tuple(
     NamedRegistration(name)
     for name in (
         "app.diagnostics_dump",
+        "app.force_quit_confirmation",
+        "app.interrupt",
         "app.quit",
         "app.suspend",
         "dialog.accept",

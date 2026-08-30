@@ -414,6 +414,21 @@ def generated_schema() -> Json:
         "settings": strict_object(
             {
                 "target_fps": {"type": "integer", "minimum": 1, "maximum": 120},
+                "interrupt": strict_object(
+                    {
+                        "enabled": {"type": "boolean"},
+                        "double_press_window_ms": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 60_000,
+                        },
+                        "idle_hint": string(minimum=1, maximum=4096),
+                        "confirmation_prompt": string(minimum=1, maximum=4096),
+                        "last_resort_shutdown_when_confirmation_unavailable": {
+                            "type": "boolean"
+                        },
+                    }
+                ),
                 "persist": {"type": "boolean"},
                 "log": string(minimum=1),
                 "colors": {"enum": ["auto", "mono", "8", "16", "256", "truecolor"]},

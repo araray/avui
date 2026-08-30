@@ -57,6 +57,7 @@ public:
     ReadResult read(std::size_t max_bytes);
     bool wait(std::int64_t timeout_ms, bool include_resize);
     bool consume_resize_notification();
+    TerminalControl consume_control_notification();
     void input_modes_changed(bool focus_events, MouseMode mouse);
     std::uint64_t input_bytes_dropped() const noexcept;
 
@@ -71,6 +72,8 @@ private:
     UINT saved_code_page_ = 0;
     bool mode_changed_ = false;
     bool code_page_changed_ = false;
+    HANDLE control_event_ = nullptr;
+    bool control_handler_installed_ = false;
     bool acquired_ = false;
     std::uint64_t retained_input_bytes_dropped_ = 0;
     WindowsInputTranslator translator_;

@@ -7,7 +7,13 @@ from dataclasses import dataclass
 import pytest
 
 from avui.backend import CapabilityProfile
-from avui.commands import CommandContext, CommandRegistry, CommandStatus
+from avui.commands import (
+    CommandContext,
+    CommandRegistry,
+    CommandResult,
+    CommandStatus,
+    HandlerTier,
+)
 from avui.core import Point, Rect, Size
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
@@ -325,6 +331,15 @@ def test_pointer_drag_selects_across_lines_and_clipboard_faults_fail_closed() ->
     view.set_wrap(TextWrap.NONE)
     view.set_text("abc\ndef")
     runtime.mount(view, 3, 2)
+    interrupts: list[str] = []
+    assert runtime.commands.register_command("app.interrupt", "Interrupt")
+    runtime.commands.add_handler(
+        "app.interrupt",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda _context: interrupts.append("interrupt") or CommandResult.completed(),
+    )
     runtime.router.dispatch_input(runtime.mouse("input.mouse.pressed", 0, 0))
     runtime.router.dispatch_input(runtime.mouse("input.mouse.moved", 2, 1))
     runtime.router.dispatch_input(runtime.mouse("input.mouse.released", 2, 1))
@@ -333,7 +348,13 @@ def test_pointer_drag_selects_across_lines_and_clipboard_faults_fail_closed() ->
     runtime.router.dispatch_input(runtime.key("Ctrl+C"))
     assert runtime.clipboard.value == "abc\nde"
     assert runtime.clipboard.writes == 1
+    assert not view.has_selection
+    runtime.router.dispatch_input(runtime.key("Ctrl+C"))
+    assert interrupts == ["interrupt"]
 
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.pressed", 0, 0))
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.moved", 2, 1))
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.released", 2, 1))
     runtime.clipboard.raise_write = True
     assert not view.copy_selection()
     assert runtime.diagnostics[-1] == "text-view.copy: clipboard write failed"

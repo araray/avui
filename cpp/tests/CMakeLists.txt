@@ -21,6 +21,7 @@ add_executable(avui_tests
     config/test_config_runtime_host.cpp
     test_queue.cpp
     test_scope.cpp
+    runtime/test_interrupt.cpp
     test_scheduler.cpp
     test_application.cpp
     test_runtime_session.cpp

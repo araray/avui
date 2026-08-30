@@ -36,6 +36,7 @@ from .ansi_vt import (
     AnsiVtConfig,
     ReadResult,
     ReadStatus,
+    TerminalControl,
     TerminalTransport,
 )
 from .base import BackendError, BackendErrorKind
@@ -50,6 +51,8 @@ from .discovery import (
 MAX_PHYSICAL_TERMINALS = 32
 _POLL_TIMEOUT_MAX_MS = 2_147_483_647
 _RESIZE_BYTE = b"r"
+_INTERRUPT_BYTE = b"i"
+_QUIT_BYTE = b"q"
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,10 +65,14 @@ class PosixTerminalConfig:
 
 
 _signal_lock = threading.Lock()
-_terminal_owners: dict[tuple[int, int], int] = {}
+_terminal_owners: dict[tuple[int, int], tuple[int, int]] = {}
 _resize_write_fds: tuple[int, ...] = ()
+_control_write_fds: tuple[int, ...] = ()
 _previous_sigwinch: Any = None
+_previous_sigint: Any = None
+_previous_sigquit: Any = None
 _sigwinch_installed = False
+_control_signals_installed = False
 _terminfo_lock = threading.Lock()
 
 
@@ -73,6 +80,15 @@ def _resize_signal_handler(_signum: int, _frame: FrameType | None) -> None:
     for descriptor in _resize_write_fds:
         try:
             os.write(descriptor, _RESIZE_BYTE)
+        except OSError:
+            continue
+
+
+def _control_signal_handler(signum: int, _frame: FrameType | None) -> None:
+    selected = _INTERRUPT_BYTE if signum == signal.SIGINT else _QUIT_BYTE
+    for descriptor in _control_write_fds:
+        try:
+            os.write(descriptor, selected)
         except OSError:
             continue
 
@@ -89,8 +105,14 @@ def _terminal_identity(descriptor: int) -> tuple[int, int]:
     return info.st_rdev, info.st_ino
 
 
-def _register_resize_pipe(write_fd: int, terminal_fd: int) -> tuple[int, int]:
-    global _previous_sigwinch, _resize_write_fds, _sigwinch_installed
+def _register_signal_pipes(
+    resize_write_fd: int,
+    control_write_fd: int,
+    terminal_fd: int,
+) -> tuple[int, int]:
+    global _control_signals_installed, _control_write_fds
+    global _previous_sigint, _previous_sigquit, _previous_sigwinch
+    global _resize_write_fds, _sigwinch_installed
     if threading.current_thread() is not threading.main_thread():
         raise BackendError(
             BackendErrorKind.FATAL,
@@ -123,19 +145,54 @@ def _register_resize_pipe(write_fd: int, terminal_fd: int) -> tuple[int, int]:
                     "SIGWINCH handler installation failed",
                 ) from error
             _sigwinch_installed = True
-        _terminal_owners[identity] = write_fd
-        _resize_write_fds = tuple(_terminal_owners.values())
+        if not _control_signals_installed:
+            try:
+                _previous_sigint = signal.getsignal(signal.SIGINT)
+                _previous_sigquit = signal.getsignal(signal.SIGQUIT)
+                signal.signal(signal.SIGINT, _control_signal_handler)
+                try:
+                    signal.signal(signal.SIGQUIT, _control_signal_handler)
+                except BaseException:
+                    signal.signal(signal.SIGINT, cast(Any, _previous_sigint))
+                    raise
+            except (OSError, ValueError) as error:
+                _previous_sigint = None
+                _previous_sigquit = None
+                if not _terminal_owners and _sigwinch_installed:
+                    signal.signal(signal.SIGWINCH, cast(Any, _previous_sigwinch))
+                    _previous_sigwinch = None
+                    _sigwinch_installed = False
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "initialize",
+                    "SIGINT/SIGQUIT handler installation failed",
+                ) from error
+            _control_signals_installed = True
+        _terminal_owners[identity] = (resize_write_fd, control_write_fd)
+        _resize_write_fds = tuple(
+            descriptors[0] for descriptors in _terminal_owners.values()
+        )
+        _control_write_fds = tuple(
+            descriptors[1] for descriptors in _terminal_owners.values()
+        )
     return identity
 
 
-def _unregister_resize_pipe(identity: tuple[int, int] | None) -> bool:
-    global _previous_sigwinch, _resize_write_fds, _sigwinch_installed
+def _unregister_signal_pipes(identity: tuple[int, int] | None) -> bool:
+    global _control_signals_installed, _control_write_fds
+    global _previous_sigint, _previous_sigquit, _previous_sigwinch
+    global _resize_write_fds, _sigwinch_installed
     if identity is None:
         return True
     restored = True
     with _signal_lock:
         _terminal_owners.pop(identity, None)
-        _resize_write_fds = tuple(_terminal_owners.values())
+        _resize_write_fds = tuple(
+            descriptors[0] for descriptors in _terminal_owners.values()
+        )
+        _control_write_fds = tuple(
+            descriptors[1] for descriptors in _terminal_owners.values()
+        )
         if not _terminal_owners and _sigwinch_installed:
             try:
                 signal.signal(signal.SIGWINCH, cast(Any, _previous_sigwinch))
@@ -144,6 +201,16 @@ def _unregister_resize_pipe(identity: tuple[int, int] | None) -> bool:
             else:
                 _previous_sigwinch = None
                 _sigwinch_installed = False
+        if not _terminal_owners and _control_signals_installed:
+            try:
+                signal.signal(signal.SIGINT, cast(Any, _previous_sigint))
+                signal.signal(signal.SIGQUIT, cast(Any, _previous_sigquit))
+            except (OSError, ValueError):
+                restored = False
+            else:
+                _previous_sigint = None
+                _previous_sigquit = None
+                _control_signals_installed = False
     return restored
 
 
@@ -256,6 +323,8 @@ class _PosixTerminalTransport:
         self._input_flags_changed = False
         self._resize_read_fd = -1
         self._resize_write_fd = -1
+        self._control_read_fd = -1
+        self._control_write_fd = -1
         self._terminal_identity: tuple[int, int] | None = None
         self._acquired = False
         self._staged_input = bytearray()
@@ -302,8 +371,10 @@ class _PosixTerminalTransport:
         try:
             if self._config.enable_signal_resize:
                 self._resize_read_fd, self._resize_write_fd = _create_self_pipe()
-                self._terminal_identity = _register_resize_pipe(
+                self._control_read_fd, self._control_write_fd = _create_self_pipe()
+                self._terminal_identity = _register_signal_pipes(
                     self._resize_write_fd,
+                    self._control_write_fd,
                     self._input_fd,
                 )
             raw = _raw_attributes(self._saved_termios)
@@ -352,10 +423,15 @@ class _PosixTerminalTransport:
                 self._termios_changed = False
 
     def _rollback_terminal_hooks(self) -> None:
-        if not _unregister_resize_pipe(self._terminal_identity):
+        if not _unregister_signal_pipes(self._terminal_identity):
             self._cleanup_errors += 1
         self._terminal_identity = None
-        for name in ("_resize_read_fd", "_resize_write_fd"):
+        for name in (
+            "_resize_read_fd",
+            "_resize_write_fd",
+            "_control_read_fd",
+            "_control_write_fd",
+        ):
             descriptor = cast(int, getattr(self, name))
             if descriptor >= 0:
                 try:
@@ -517,6 +593,8 @@ class _PosixTerminalTransport:
         descriptors = [self._input_fd]
         if include_resize and self._resize_read_fd >= 0:
             descriptors.append(self._resize_read_fd)
+        if include_resize and self._control_read_fd >= 0:
+            descriptors.append(self._control_read_fd)
         poller = select.poll()
         mask = select.POLLIN | select.POLLHUP | select.POLLERR
         for descriptor in descriptors:
@@ -579,6 +657,8 @@ class _PosixTerminalTransport:
         descriptors = {self._input_fd}
         if self._resize_read_fd >= 0:
             descriptors.add(self._resize_read_fd)
+        if self._control_read_fd >= 0:
+            descriptors.add(self._control_read_fd)
         installed: list[int] = []
         try:
             for descriptor in descriptors:
@@ -654,6 +734,33 @@ class _PosixTerminalTransport:
                 break
             observed = True
         return observed
+
+    def consume_control_notification(self) -> TerminalControl:
+        self._require_acquired("control signal")
+        if self._control_read_fd < 0:
+            return TerminalControl.NONE
+        while True:
+            try:
+                selected = os.read(self._control_read_fd, 1)
+            except InterruptedError:
+                continue
+            except BlockingIOError:
+                return TerminalControl.NONE
+            except OSError as error:
+                if error.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    return TerminalControl.NONE
+                raise BackendError(
+                    BackendErrorKind.FATAL,
+                    "control signal",
+                    f"control self-pipe read failed (errno {error.errno})",
+                ) from error
+            if not selected:
+                return TerminalControl.NONE
+            return (
+                TerminalControl.INTERRUPT
+                if selected == _INTERRUPT_BYTE
+                else TerminalControl.QUIT
+            )
 
     def input_modes_changed(self, focus_events: bool, mouse: MouseMode) -> None:
         if type(focus_events) is not bool or not isinstance(mouse, MouseMode):

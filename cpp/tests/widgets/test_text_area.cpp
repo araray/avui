@@ -208,11 +208,27 @@ TEST_F(TextAreaFixture, SelectionClipboardCutAndMultilinePasteAreExact) {
             value.set_text("abc\ndef");
         },
         3, 2);
+    int interrupts = 0;
+    ASSERT_TRUE(commands.register_command("app.interrupt", "Interrupt"));
+    commands.add_handler(
+        "app.interrupt", commands::HandlerTier::Application, "", nullptr,
+        [&interrupts](const commands::CommandContext&) {
+            ++interrupts;
+            return commands::CommandResult::completed();
+        });
     router.dispatch_input(mouse("input.mouse.pressed", 0, 0));
     router.dispatch_input(mouse("input.mouse.moved", 2, 1));
     router.dispatch_input(mouse("input.mouse.released", 2, 1));
     ASSERT_TRUE(mounted.has_selection());
     EXPECT_EQ(mounted.selected_text(), "abc\nde");
+    router.dispatch_input(key("Ctrl+C"));
+    EXPECT_EQ(clipboard.value, "abc\nde");
+    EXPECT_FALSE(mounted.has_selection());
+    router.dispatch_input(key("Ctrl+C"));
+    EXPECT_EQ(interrupts, 1);
+    router.dispatch_input(mouse("input.mouse.pressed", 0, 0));
+    router.dispatch_input(mouse("input.mouse.moved", 2, 1));
+    router.dispatch_input(mouse("input.mouse.released", 2, 1));
     router.dispatch_input(key("Ctrl+X"));
     EXPECT_EQ(clipboard.value, "abc\nde");
     EXPECT_EQ(mounted.value(), "f");

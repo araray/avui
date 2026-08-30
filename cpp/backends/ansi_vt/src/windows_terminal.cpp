@@ -199,6 +199,11 @@ public:
         return input_.consume_resize_notification();
     }
 
+    TerminalControl consume_control_notification() override {
+        require_acquired("control signal");
+        return input_.consume_control_notification();
+    }
+
     void input_modes_changed(bool focus_events, MouseMode mouse) override {
         input_.input_modes_changed(focus_events, mouse);
     }

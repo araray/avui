@@ -1513,7 +1513,7 @@ void TextArea::register_input_handlers() {
         }));
     router_handlers_.push_back(router_->add_handler(
         *this, "input.key.pressed",
-        [guard](events::EventContext& context) {
+        [this, guard](events::EventContext& context) {
             if (guard.expired()) {
                 return;
             }
@@ -1575,7 +1575,12 @@ void TextArea::register_input_handlers() {
             } else if (key == "Ctrl+A") {
                 context.dispatch_command("text.select", {{"mode", "all"}});
             } else if (key == "Ctrl+C") {
-                context.dispatch_command("text.copy");
+                if (has_selection()) {
+                    context.dispatch_command("text.copy");
+                    clear_selection();
+                } else {
+                    handled = false;
+                }
             } else if (key == "Ctrl+X") {
                 context.dispatch_command("text.cut");
             } else if (key == "Ctrl+V") {

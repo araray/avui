@@ -947,7 +947,16 @@ void TextInput::register_input_handlers() {
             } else if (key == "Ctrl+A") {
                 context.dispatch_command("text.select", {{"mode", "all"}});
             } else if (key == "Ctrl+C") {
-                context.dispatch_command("text.copy");
+                // Agent-profile precedence (AVUI-AGT-016): a real selection
+                // owns the copy chord and is cleared afterward. With no
+                // selection this widget must not swallow Ctrl+C; the
+                // application interrupt binding resolves next.
+                if (has_selection()) {
+                    context.dispatch_command("text.copy");
+                    clear_selection();
+                } else {
+                    handled = false;
+                }
             } else if (key == "Ctrl+X") {
                 context.dispatch_command("text.cut");
             } else if (key == "Ctrl+V") {

@@ -15,6 +15,7 @@
 namespace avui::backend::ansi_vt {
 
 enum class ReadStatus : std::uint8_t { Data, WouldBlock, EndOfInput };
+enum class TerminalControl : std::uint8_t { None, Interrupt, Quit };
 
 struct ReadResult {
     ReadStatus status = ReadStatus::WouldBlock;
@@ -65,6 +66,14 @@ public:
     // Drain/coalesce the signal-safe resize notification source. Dimensions
     // are deliberately re-read later by query_size(), after backend debounce.
     virtual bool consume_resize_notification() = 0;
+
+    // Drain at most one signal-safe terminal control notification. POSIX
+    // maps SIGINT/SIGQUIT and Windows maps Console control events here; the
+    // shared backend turns them into normalized Ctrl+C/Ctrl+\\ input events
+    // before RuntimeSession admits them to lane 1 (AVUI-RUN-032).
+    virtual TerminalControl consume_control_notification() {
+        return TerminalControl::None;
+    }
 
     // Console-event transports may need the effective negotiated modes to
     // translate native mouse/focus records into the same VT byte stream used

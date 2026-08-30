@@ -7,7 +7,13 @@ from dataclasses import dataclass
 import pytest
 
 from avui.backend import CapabilityProfile
-from avui.commands import CommandContext, CommandRegistry, CommandStatus
+from avui.commands import (
+    CommandContext,
+    CommandRegistry,
+    CommandResult,
+    CommandStatus,
+    HandlerTier,
+)
 from avui.core import Availability, Enablement, Point, Rect, Size
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
@@ -283,10 +289,27 @@ def test_pointer_selection_cut_and_multiline_clipboard_paste_are_exact() -> None
     area.set_wrap(TextWrap.NONE)
     area.set_text("abc\ndef")
     runtime.mount(area, 3, 2)
+    interrupts: list[str] = []
+    assert runtime.commands.register_command("app.interrupt", "Interrupt")
+    runtime.commands.add_handler(
+        "app.interrupt",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda _context: interrupts.append("interrupt") or CommandResult.completed(),
+    )
     runtime.router.dispatch_input(runtime.mouse("input.mouse.pressed", 0, 0))
     runtime.router.dispatch_input(runtime.mouse("input.mouse.moved", 2, 1))
     runtime.router.dispatch_input(runtime.mouse("input.mouse.released", 2, 1))
     assert area.has_selection and area.selected_text == "abc\nde"
+    runtime.router.dispatch_input(runtime.key("Ctrl+C"))
+    assert runtime.clipboard.value == "abc\nde"
+    assert not area.has_selection
+    runtime.router.dispatch_input(runtime.key("Ctrl+C"))
+    assert interrupts == ["interrupt"]
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.pressed", 0, 0))
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.moved", 2, 1))
+    runtime.router.dispatch_input(runtime.mouse("input.mouse.released", 2, 1))
     runtime.router.dispatch_input(runtime.key("Ctrl+X"))
     assert runtime.clipboard.value == "abc\nde"
     assert area.value == "f"

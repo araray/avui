@@ -21,6 +21,7 @@
 #include <avui/style/engine.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/button.hpp>
+#include <avui/widgets/dialog.hpp>
 #include <avui/widgets/label.hpp>
 #include <avui/widgets/progress_bar.hpp>
 
@@ -118,6 +119,38 @@ views:
 )yaml");
 }
 
+ConstructionPlan agent_plan() {
+    return plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Agent Host, id: com.example.agent-host, profile: agent-repl}
+settings: {target_fps: 60}
+views:
+  main:
+    children:
+      - {type: button, id: root, text: Agent}
+)yaml");
+}
+
+void push_key(backend::HeadlessBackend& backend, std::string key) {
+    Event event;
+    event.type = "input.key.pressed";
+    event.source = "backend:headless";
+    event.payload = {{"key", std::move(key)}, {"repeat", false}};
+    backend.push_event(std::move(event));
+}
+
+widgets::Dialog* drive_until_confirmation(DeclarativeRuntimeHost& host,
+                                          std::string_view id) {
+    for (int cycle = 0; cycle < 8; ++cycle) {
+        if (auto* dialog = dynamic_cast<widgets::Dialog*>(host.tree().find(id));
+            dialog != nullptr && dialog->is_open()) {
+            return dialog;
+        }
+        (void)host.run_cycle();
+    }
+    return dynamic_cast<widgets::Dialog*>(host.tree().find(id));
+}
+
 TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     VirtualClock clock;
     backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
@@ -186,6 +219,92 @@ TEST(ConfigRuntimeHost, DeclarativeKeymapCanRequestOrderlyShutdown) {
         EXPECT_EQ(host.tree().mounted_count(), 0u);
     }
     EXPECT_TRUE(backend.shutdown_called());
+}
+
+TEST(ConfigRuntimeHost, DoubleInterruptShowsRealDialogAndAcceptsOrderlyShutdown) {
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    std::vector<std::string> hints;
+    RuntimeHostConfig config;
+    config.interrupt_status_hint =
+        [&hints](std::string hint) { hints.push_back(std::move(hint)); };
+    DeclarativeRuntimeHost host(complete_plan(), backend, clock,
+                                std::move(config));
+    host.start();
+
+    push_key(backend, "Ctrl+C");
+    (void)host.run_cycle();
+    ASSERT_EQ(hints.size(), 1u);
+    EXPECT_EQ(hints.front(),
+              "nothing to interrupt; press again within 1 s to force-quit");
+    EXPECT_EQ(host.tree().find("root/__confirmation_dialog"), nullptr);
+
+    clock.advance_ms(1000);
+    push_key(backend, "Ctrl+C");
+    widgets::Dialog* dialog = drive_until_confirmation(
+        host, "root/__confirmation_dialog");
+    ASSERT_NE(dialog, nullptr);
+    EXPECT_TRUE(dialog->is_open());
+    EXPECT_EQ(dialog->body(),
+              "Force-quit AVUI? The current session will be shut down.");
+    EXPECT_TRUE(dialog->accept("test-confirmation"));
+
+    for (int cycle = 0; cycle < 4 &&
+                        host.application().state() != AppState::TERMINATED;
+         ++cycle) {
+        (void)host.run_cycle();
+    }
+    EXPECT_EQ(host.application().state(), AppState::TERMINATED);
+    EXPECT_TRUE(backend.shutdown_called());
+}
+
+TEST(ConfigRuntimeHost, AgentProfileInterruptCancelsScopeAndQuitChordConfirms) {
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost host(agent_plan(), backend, clock);
+    host.start();
+
+    Scope& turn = host.application().root_scope().create_child(
+        ScopeKind::Command, "agent-turn");
+    bool transcript_cancelled = false;
+    host.interrupts().register_foreground(
+        turn, "agent turn", [&transcript_cancelled] {
+            transcript_cancelled = true;
+        });
+    push_key(backend, "Ctrl+C");
+    (void)host.run_cycle();
+    EXPECT_TRUE(turn.cancel_requested());
+    EXPECT_TRUE(transcript_cancelled);
+    EXPECT_EQ(host.tree().find("root/__confirmation_dialog"), nullptr);
+
+    push_key(backend, "Ctrl+\\");
+    widgets::Dialog* dialog = drive_until_confirmation(
+        host, "root/__confirmation_dialog");
+    ASSERT_NE(dialog, nullptr);
+    EXPECT_TRUE(dialog->is_open());
+    EXPECT_TRUE(dialog->cancel("test-reject"));
+    EXPECT_FALSE(host.interrupts().confirmation_pending());
+
+    EXPECT_NE(host.request_shutdown("agent interrupt test complete"),
+              PostResult::Rejected);
+    (void)host.run_cycle();
+}
+
+TEST(ConfigRuntimeHost, RejectsInvalidInjectedInterruptPolicyOffTerminal) {
+    VirtualClock clock;
+    backend::HeadlessBackend backend;
+    RuntimeHostConfig config;
+    config.interrupt_policy.emplace();
+    config.interrupt_policy->double_press_window_ms = 0;
+    try {
+        DeclarativeRuntimeHost host(complete_plan(), backend, clock,
+                                    std::move(config));
+        FAIL() << "expected interrupt policy failure";
+    } catch (const RuntimeHostError& error) {
+        EXPECT_EQ(error.object_path(),
+                  "/runtime/interrupt/double_press_window_ms");
+    }
+    EXPECT_FALSE(backend.initialized());
 }
 
 TEST(ConfigRuntimeHost, ControlZRunsManagedSuspensionAndRestoresTheView) {

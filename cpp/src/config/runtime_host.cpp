@@ -150,6 +150,87 @@ std::uint32_t target_fps(const ConstructionPlan& plan,
     return static_cast<std::uint32_t>(value);
 }
 
+InterruptPolicyConfig validate_interrupt_policy(InterruptPolicyConfig policy,
+                                                std::string_view path) {
+    if (policy.double_press_window_ms <= 0 ||
+        policy.double_press_window_ms > 60000) {
+        fail(std::string(path) + "/double_press_window_ms",
+             "must be in [1, 60000]");
+    }
+    if (policy.idle_hint.empty() || policy.idle_hint.size() > 4096) {
+        fail(std::string(path) + "/idle_hint", "must be 1..4096 bytes");
+    }
+    if (policy.confirmation_prompt.empty() ||
+        policy.confirmation_prompt.size() > 4096) {
+        fail(std::string(path) + "/confirmation_prompt",
+             "must be 1..4096 bytes");
+    }
+    return policy;
+}
+
+InterruptPolicyConfig interrupt_policy(const ConstructionPlan& plan,
+                                       const RuntimeHostConfig& config) {
+    if (config.interrupt_policy.has_value()) {
+        return validate_interrupt_policy(*config.interrupt_policy,
+                                         "/runtime/interrupt");
+    }
+    InterruptPolicyConfig policy;
+    const nlohmann::json& settings = require_object_member(
+        plan.value, "effective_settings", "/effective_settings");
+    const auto selected = settings.find("interrupt");
+    if (selected == settings.end()) {
+        return validate_interrupt_policy(std::move(policy),
+                                         "/effective_settings/interrupt");
+    }
+    if (!selected->is_object()) {
+        fail("/effective_settings/interrupt", "must be an object");
+    }
+    const auto boolean = [&selected](std::string_view name, bool fallback) {
+        const auto value = selected->find(std::string(name));
+        if (value == selected->end()) {
+            return fallback;
+        }
+        if (!value->is_boolean()) {
+            fail("/effective_settings/interrupt/" + std::string(name),
+                 "must be a boolean");
+        }
+        return value->get<bool>();
+    };
+    const auto text = [&selected](std::string_view name,
+                                  std::string fallback) {
+        const auto value = selected->find(std::string(name));
+        if (value == selected->end()) {
+            return fallback;
+        }
+        if (!value->is_string()) {
+            fail("/effective_settings/interrupt/" + std::string(name),
+                 "must be a string");
+        }
+        return value->get<std::string>();
+    };
+    policy.enabled = boolean("enabled", policy.enabled);
+    policy.last_resort_shutdown_when_confirmation_unavailable = boolean(
+        "last_resort_shutdown_when_confirmation_unavailable",
+        policy.last_resort_shutdown_when_confirmation_unavailable);
+    const auto window = selected->find("double_press_window_ms");
+    if (window != selected->end()) {
+        if (!window->is_number_integer()) {
+            fail("/effective_settings/interrupt/double_press_window_ms",
+                 "must be an integer");
+        }
+        policy.double_press_window_ms = window->get<std::int64_t>();
+    }
+    policy.idle_hint = text("idle_hint", std::move(policy.idle_hint));
+    policy.confirmation_prompt =
+        text("confirmation_prompt", std::move(policy.confirmation_prompt));
+    return validate_interrupt_policy(std::move(policy),
+                                     "/effective_settings/interrupt");
+}
+
+bool agent_repl_profile(const ConstructionPlan& plan) {
+    return application_string(plan, "profile") == "agent-repl";
+}
+
 struct InitialTheme {
     style::CompiledTheme theme;
     std::uint64_t source_fingerprint = 0;
@@ -290,6 +371,7 @@ class DeclarativeRuntimeHost::Impl {
         command_graph_.reset();
         binding_graph_.reset();
         mounted_root_.reset();
+        interrupts_.reset();
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->detach();
         }
@@ -477,7 +559,6 @@ class DeclarativeRuntimeHost::Impl {
 
         commands_.set_event_sink(
             [this](const Event& event) { publish_direct(event); });
-        register_application_commands();
 
         WidgetTree::Config tree_config;
         tree_config.queue = &app_.queue();
@@ -495,6 +576,7 @@ class DeclarativeRuntimeHost::Impl {
         } else {
             tree_config.confirmations = config_.confirmations;
         }
+        confirmations_ = tree_config.confirmations;
         tree_config.text_validators = config_.text_validators;
         tree_config.clipboard = config_.clipboard;
         tree_config.item_renderers = config_.item_renderers;
@@ -516,6 +598,49 @@ class DeclarativeRuntimeHost::Impl {
         tree_ = std::make_unique<WidgetTree>(std::move(tree_config));
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->attach(*tree_);
+        }
+
+        InterruptHooks interrupt_hooks;
+        interrupt_hooks.status_hint = [this](const std::string& hint) {
+            if (config_.interrupt_status_hint) {
+                config_.interrupt_status_hint(hint);
+            } else {
+                diagnose(hint);
+            }
+        };
+        interrupt_hooks.request_confirmation =
+            [this](const std::string& prompt,
+                   InterruptHooks::ConfirmationResolution resolution) {
+                if (confirmations_ == nullptr || mounted_root_id_.empty()) {
+                    return false;
+                }
+                widgets::ConfirmationRequest request;
+                request.owner_id = mounted_root_id_;
+                request.prompt = prompt;
+                request.command = "app.force_quit_confirmation";
+                return confirmations_->request(std::move(request),
+                                               std::move(resolution));
+            };
+        interrupt_hooks.request_shutdown = [this](const std::string& reason) {
+            return session_ != nullptr &&
+                   session_->request_shutdown(reason) != PostResult::Rejected;
+        };
+        interrupt_hooks.diagnostic =
+            [this](const std::string& message) { diagnose(message); };
+        interrupts_ = std::make_unique<InterruptController>(
+            app_, interrupt_policy(plan_, config_), std::move(interrupt_hooks));
+        register_application_commands();
+
+        if (agent_repl_profile(plan_)) {
+            commands::KeyBinding force_quit;
+            force_quit.layer = commands::KeymapLayer::Application;
+            force_quit.chord = input::make_chord("\\", {"ctrl"});
+            force_quit.command = "app.force_quit_confirmation";
+            force_quit.provenance = "avui:agent-repl-default";
+            if (!router_.keymap().add_binding(std::move(force_quit))) {
+                fail("/runtime/keymap/Ctrl+\\",
+                     "could not install the agent force-quit binding");
+            }
         }
 
         app_.add_lifecycle_observer([this](const LifecycleNotification& note) {
@@ -652,6 +777,42 @@ class DeclarativeRuntimeHost::Impl {
     }
 
     void register_application_commands() {
+        if (!commands_.register_command("app.interrupt",
+                                        "Interrupt foreground work")) {
+            fail("/runtime/commands/app.interrupt",
+                 "application command registration failed");
+        }
+        commands_.add_handler(
+            "app.interrupt", commands::HandlerTier::Application, "", nullptr,
+            [this](const commands::CommandContext&) {
+                if (interrupts_ == nullptr) {
+                    return commands::CommandResult::failed(
+                        "interrupt controller is unavailable");
+                }
+                const InterruptOutcome outcome = interrupts_->interrupt();
+                return commands::CommandResult::completed(
+                    {{"outcome", to_string(outcome)}});
+            });
+
+        if (!commands_.register_command("app.force_quit_confirmation",
+                                        "Confirm force quit")) {
+            fail("/runtime/commands/app.force_quit_confirmation",
+                 "application command registration failed");
+        }
+        commands_.add_handler(
+            "app.force_quit_confirmation",
+            commands::HandlerTier::Application, "", nullptr,
+            [this](const commands::CommandContext&) {
+                if (interrupts_ == nullptr) {
+                    return commands::CommandResult::failed(
+                        "interrupt controller is unavailable");
+                }
+                const InterruptOutcome outcome =
+                    interrupts_->request_force_quit(true);
+                return commands::CommandResult::completed(
+                    {{"outcome", to_string(outcome)}});
+            });
+
         if (!commands_.register_command("app.quit", "Quit application")) {
             fail("/runtime/commands/app.quit",
                  "application command registration failed");
@@ -751,7 +912,9 @@ class DeclarativeRuntimeHost::Impl {
     std::uint64_t initial_theme_fingerprint_ = 0;
     std::unique_ptr<layout::LayoutEngine> layout_engine_;
     std::unique_ptr<widgets::DialogConfirmationService> owned_confirmations_;
+    widgets::ModalConfirmationService* confirmations_ = nullptr;
     std::unique_ptr<WidgetTree> tree_;
+    std::unique_ptr<InterruptController> interrupts_;
     std::unique_ptr<RuntimeCommandGraph> command_graph_;
     std::unique_ptr<RuntimeSession> session_;
     std::optional<focus::FocusManager::SuspendedStack> suspended_focus_;
@@ -820,6 +983,10 @@ focus::FocusManager& DeclarativeRuntimeHost::focus() noexcept {
 
 commands::CommandRegistry& DeclarativeRuntimeHost::commands() noexcept {
     return impl_->commands_;
+}
+
+InterruptController& DeclarativeRuntimeHost::interrupts() noexcept {
+    return *impl_->interrupts_;
 }
 
 RuntimeWidgetForest& DeclarativeRuntimeHost::widgets() noexcept {

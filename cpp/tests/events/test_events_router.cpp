@@ -294,7 +294,7 @@ TEST_F(RouterFixture, EmergencyBindingRunsBeforeMisbehavingWidget) {
         throw std::runtime_error("misbehaving");
     });
     fm.request_focus(w("editor"), "test");
-    router.dispatch_input(key("Ctrl+Q"));
+    router.dispatch_input(key("F10"));
     EXPECT_EQ(quits, 1); // evaluated before any widget handler
 }
 
@@ -312,7 +312,7 @@ TEST_F(RouterFixture, EmergencyBindingWorksWithoutAFocusedWidget) {
             return commands::CommandResult::completed();
         });
 
-    router.dispatch_input(key("Ctrl+Q"));
+    router.dispatch_input(key("F10"));
 
     EXPECT_EQ(quits, 1);
     EXPECT_EQ(target, nullptr);

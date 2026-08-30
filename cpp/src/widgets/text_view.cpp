@@ -1112,7 +1112,7 @@ void TextView::register_input_handlers() {
     std::weak_ptr<int> guard = alive_;
     router_handlers_.push_back(router_->add_handler(
         *this, "input.key.pressed",
-        [guard](events::EventContext& context) {
+        [this, guard](events::EventContext& context) {
             if (guard.expired()) {
                 return;
             }
@@ -1145,7 +1145,12 @@ void TextView::register_input_handlers() {
             } else if (key == "Ctrl+W") {
                 context.dispatch_command("view.toggle_wrap");
             } else if (key == "Ctrl+C") {
-                context.dispatch_command("text.copy");
+                if (has_selection()) {
+                    context.dispatch_command("text.copy");
+                    clear_selection();
+                } else {
+                    handled = false;
+                }
             } else {
                 handled = false;
             }

@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <avui/commands/keymap.hpp>
 
@@ -91,6 +93,30 @@ TEST_F(KeymapFixture, ControlZDefaultsToManagedApplicationSuspension) {
     EXPECT_EQ(binding->provenance, "avui:default");
 }
 
+TEST_F(KeymapFixture, InterruptQuitAndDiagnosticsDefaultsAreRebindable) {
+    for (const auto& expected :
+         std::vector<std::pair<std::string, std::string>>{
+             {"Ctrl+C", "app.interrupt"},
+             {"Ctrl+Q", "app.quit"},
+             {"Ctrl+\\", "app.diagnostics_dump"},
+             {"Ctrl+Z", "app.suspend"}}) {
+        const KeyBinding* selected =
+            km.effective(parse_key_chord(expected.first), ctx());
+        ASSERT_NE(selected, nullptr);
+        EXPECT_EQ(selected->command, expected.second);
+        EXPECT_EQ(selected->provenance, "avui:default");
+    }
+
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::UserOverride, "Ctrl+Q", "",
+                                       "user.quit", "user.toml")));
+    EXPECT_TRUE(km.add_binding(binding(KeymapLayer::UserOverride, "Ctrl+\\", "",
+                                       "user.force", "user.toml")));
+    EXPECT_EQ(km.effective(parse_key_chord("Ctrl+Q"), ctx())->command,
+              "user.quit");
+    EXPECT_EQ(km.effective(parse_key_chord("Ctrl+\\"), ctx())->command,
+              "user.force");
+}
+
 TEST_F(KeymapFixture, WidgetLayerMatchesFocusedAncestorChain) {
     EXPECT_TRUE(km.add_binding(binding(KeymapLayer::Widget, "Ctrl+B", "panel",
                                        "panel.toggle_bold", "code")));
@@ -173,21 +199,24 @@ TEST_F(KeymapFixture, ProvenExclusivePredicatesCoexistAndTrackedRemovalIsExact) 
 }
 
 TEST_F(KeymapFixture, EmergencyBindingsUnshadowable) {
-    // AVUI-EVT-009 [DS:EVT-030]: quit (Ctrl+Q / F10) and diagnostics dump
-    // (Ctrl+\) are reserved; no layer can shadow or override them.
-    EXPECT_TRUE(Keymap::is_emergency(parse_key_chord("Ctrl+Q")));
+    // AVUI-EVT-009 [DS:EVT-030]: semantic F-key fallbacks are reserved;
+    // Table 10.8 chords remain ordinary rebindable bindings.
+    EXPECT_FALSE(Keymap::is_emergency(parse_key_chord("Ctrl+Q")));
     EXPECT_TRUE(Keymap::is_emergency(parse_key_chord("F10")));
-    EXPECT_TRUE(Keymap::is_emergency(parse_key_chord("Ctrl+\\")));
+    EXPECT_TRUE(Keymap::is_emergency(parse_key_chord("F12")));
+    EXPECT_FALSE(Keymap::is_emergency(parse_key_chord("Ctrl+\\")));
     EXPECT_FALSE(Keymap::is_emergency(parse_key_chord("Ctrl+W")));
 
-    EXPECT_FALSE(km.add_binding(binding(KeymapLayer::UserOverride, "Ctrl+Q", "",
+    EXPECT_FALSE(km.add_binding(binding(KeymapLayer::UserOverride, "F10", "",
+                                        "user.remap", "user.toml")));
+    EXPECT_FALSE(km.add_binding(binding(KeymapLayer::UserOverride, "F12", "",
                                         "user.remap", "user.toml")));
     EXPECT_TRUE(km.conflicts().empty()); // rejected, not a conflict
 
-    const KeyBinding* eff = km.effective(parse_key_chord("Ctrl+Q"), ctx());
+    const KeyBinding* eff = km.effective(parse_key_chord("F10"), ctx());
     ASSERT_NE(eff, nullptr);
     EXPECT_EQ(eff->command, "app.quit");
-    eff = km.effective(parse_key_chord("Ctrl+\\"), ctx());
+    eff = km.effective(parse_key_chord("F12"), ctx());
     ASSERT_NE(eff, nullptr);
     EXPECT_EQ(eff->command, "app.diagnostics_dump");
 }

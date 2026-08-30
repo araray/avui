@@ -154,7 +154,7 @@ views: {}
 schema: avui.app/v1
 application: {name: Demo, id: com.example.demo, profile: core}
 keymaps:
-  - {key: Ctrl+Q, command: command:app.run}
+  - {key: F10, command: command:app.run}
 views: {}
 )");
     EXPECT_THROW(instantiate_command_graph(bad_keymap, services),

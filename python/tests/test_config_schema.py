@@ -51,6 +51,31 @@ def test_parser_schema_matches_the_complete_native_runtime_surface() -> None:
     assert all(tuple(validator.iter_errors(value)) for value in invalid)
 
 
+def test_interrupt_policy_schema_is_closed_typed_and_bounded() -> None:
+    settings = app_schema()["$defs"]["settings"]
+    validator = Draft202012Validator(settings)
+    assert not tuple(
+        validator.iter_errors(
+            {
+                "interrupt": {
+                    "enabled": True,
+                    "double_press_window_ms": 750,
+                    "idle_hint": "Press again to quit",
+                    "confirmation_prompt": "Really quit?",
+                    "last_resort_shutdown_when_confirmation_unavailable": False,
+                }
+            }
+        )
+    )
+    for invalid in (
+        {"interrupt": {"enabled": "yes"}},
+        {"interrupt": {"double_press_window_ms": 0}},
+        {"interrupt": {"idle_hint": ""}},
+        {"interrupt": {"extra": True}},
+    ):
+        assert tuple(validator.iter_errors(invalid))
+
+
 def test_python_publishes_the_same_closed_profile_matrix() -> None:
     published = json.loads(
         (ROOT / "schemas/avui.profiles.v1.json").read_text(encoding="utf-8")

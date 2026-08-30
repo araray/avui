@@ -8,7 +8,14 @@ from typing import Any
 
 import pytest
 
-from avui.commands import ArgField, ArgKind, CommandContext, CommandRegistry
+from avui.commands import (
+    ArgField,
+    ArgKind,
+    CommandContext,
+    CommandRegistry,
+    CommandResult,
+    HandlerTier,
+)
 from avui.core import Enablement, Point, Rect, Size
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
@@ -202,6 +209,15 @@ def test_edits_bounds_properties_and_words_use_grapheme_domain() -> None:
 def test_keyboard_commands_selection_clipboard_and_submit_converge() -> None:
     runtime = harness()
     input = runtime.mount(TextInput(WidgetConfig("input")))
+    interrupts: list[str] = []
+    assert runtime.commands.register_command("app.interrupt", "Interrupt")
+    runtime.commands.add_handler(
+        "app.interrupt",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda _context: interrupts.append("interrupt") or CommandResult.completed(),
+    )
     runtime.router.dispatch_input(runtime.text("a\u0301🙂b"))
     assert input.value == "a\u0301🙂b"
     assert input.pseudo_state("editing")
@@ -214,6 +230,10 @@ def test_keyboard_commands_selection_clipboard_and_submit_converge() -> None:
     assert input.has_selection
     runtime.router.dispatch_input(runtime.key("Ctrl+C"))
     assert runtime.clipboard.value == "a\u0301b"
+    assert not input.has_selection
+    runtime.router.dispatch_input(runtime.key("Ctrl+C"))
+    assert interrupts == ["interrupt"]
+    runtime.router.dispatch_input(runtime.key("Ctrl+A"))
     runtime.router.dispatch_input(runtime.key("Ctrl+X"))
     assert input.value == ""
     runtime.router.dispatch_input(runtime.key("Ctrl+V"))

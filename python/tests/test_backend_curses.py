@@ -552,11 +552,13 @@ def test_async_wait_uses_fd_reader_and_does_not_block_ui_thread() -> None:
 
 
 @pytest.mark.skipif(not hasattr(signal, "SIGWINCH"), reason="POSIX signal only")
-def test_sigwinch_handler_only_wakes_self_pipe_and_restores_host_handler() -> None:
+def test_signal_handlers_queue_controls_resize_and_restore_host_handlers() -> None:
     clock = VirtualClock()
     read_fd, write_fd = os.pipe()
     api = FakeCurses()
     before = signal.getsignal(signal.SIGWINCH)
+    before_interrupt = signal.getsignal(signal.SIGINT)
+    before_quit = signal.getsignal(signal.SIGQUIT)
     backend = CursesBackend(
         CursesConfig(
             environment={"TERM": "xterm-256color", "LANG": "C.UTF-8"},
@@ -568,6 +570,16 @@ def test_sigwinch_handler_only_wakes_self_pipe_and_restores_host_handler() -> No
     )
     try:
         backend.initialize()
+        signal.raise_signal(signal.SIGINT)
+        signal.raise_signal(signal.SIGQUIT)
+        assert backend.wait_for_event(100)
+        interrupted = backend.poll_event()
+        quit_event = backend.poll_event()
+        assert interrupted is not None
+        assert interrupted.payload["key"] == "Ctrl+C"
+        assert quit_event is not None
+        assert quit_event.payload["key"] == "Ctrl+\\"
+
         api.window.size = Size(25, 6)
         signal.raise_signal(signal.SIGWINCH)
         assert backend.wait_for_event(100)
@@ -581,6 +593,8 @@ def test_sigwinch_handler_only_wakes_self_pipe_and_restores_host_handler() -> No
         os.close(read_fd)
         os.close(write_fd)
     assert signal.getsignal(signal.SIGWINCH) == before
+    assert signal.getsignal(signal.SIGINT) == before_interrupt
+    assert signal.getsignal(signal.SIGQUIT) == before_quit
 
 
 def test_runtime_session_commits_input_and_ordered_restoration() -> None:

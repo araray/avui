@@ -922,6 +922,36 @@
             "truecolor"
           ]
         },
+        "interrupt": {
+          "additionalProperties": false,
+          "patternProperties": {
+            "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+          },
+          "properties": {
+            "confirmation_prompt": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            "double_press_window_ms": {
+              "maximum": 60000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "idle_hint": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            "last_resort_shutdown_when_confirmation_unavailable": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
         "lint": {
           "additionalProperties": false,
           "patternProperties": {

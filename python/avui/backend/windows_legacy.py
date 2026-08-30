@@ -39,6 +39,7 @@ from .ansi_vt import (
     TRANSACTION_CAPACITY_BYTES,
     ReadResult,
     ReadStatus,
+    TerminalControl,
 )
 from .base import Backend, BackendError, BackendErrorKind, InputModes
 from .capabilities import (
@@ -126,6 +127,8 @@ class LegacyConsoleTransport(Protocol):
     def wait_for_activity(self, timeout_ms: int) -> bool: ...
 
     def consume_resize_notification(self) -> bool: ...
+
+    def consume_control_notification(self) -> TerminalControl: ...
 
     def input_modes_changed(self, focus_events: bool, mouse: MouseMode) -> None: ...
 
@@ -749,6 +752,28 @@ class LegacyWindowsConsoleBackend(Backend):
         )
 
     def _pump_input(self) -> None:
+        consume_control = getattr(
+            self._transport,
+            "consume_control_notification",
+            None,
+        )
+        control = (
+            consume_control()
+            if callable(consume_control)
+            else TerminalControl.NONE
+        )
+        if not isinstance(control, TerminalControl):
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "read",
+                "transport returned an invalid control notification",
+            )
+        if control is not TerminalControl.NONE:
+            signalled = self._normalizer.feed(
+                b"\x03" if control is TerminalControl.INTERRUPT else b"\x1c"
+            )
+            for event in reversed(signalled.events):
+                self._enqueue_priority(event)
         self._settle_resize()
         self._enqueue(self._normalizer.poll_timeouts().events)
         if self._end_of_input_seen or self._events:
@@ -1020,6 +1045,10 @@ class _WindowsLegacyConsoleTransport:
     def consume_resize_notification(self) -> bool:
         self._require("resize")
         return self._input.consume_resize_notification()
+
+    def consume_control_notification(self) -> TerminalControl:
+        self._require("control signal")
+        return self._input.consume_control_notification()
 
     def input_modes_changed(self, focus_events: bool, mouse: MouseMode) -> None:
         self._input.input_modes_changed(focus_events, mouse)

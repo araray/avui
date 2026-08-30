@@ -1748,6 +1748,7 @@ class TextArea(Widget):
                 return
             key = _payload_string(context, "key")
             command: tuple[str, dict[str, Any] | None] | None = None
+            clear_copy_selection = False
             if key in {"Left", "Shift+Left"}:
                 command = "text.move_cursor", {
                     "delta": -1,
@@ -1811,7 +1812,9 @@ class TextArea(Widget):
             elif key == "Ctrl+A":
                 command = "text.select", {"mode": "all"}
             elif key == "Ctrl+C":
-                command = "text.copy", None
+                if selected.has_selection:
+                    command = "text.copy", None
+                    clear_copy_selection = True
             elif key == "Ctrl+X":
                 command = "text.cut", None
             elif key == "Ctrl+V":
@@ -1824,6 +1827,8 @@ class TextArea(Widget):
                 command = "view.toggle_wrap", None
             if command is not None:
                 context.dispatch_command(command[0], command[1])
+                if clear_copy_selection:
+                    selected.clear_selection()
                 context.mark_handled()
 
         def wheel_input(context: EventContext) -> None:

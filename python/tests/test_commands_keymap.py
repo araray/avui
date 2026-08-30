@@ -81,6 +81,37 @@ def test_control_z_defaults_to_managed_application_suspension() -> None:
     assert selected.provenance == "avui:default"
 
 
+def test_interrupt_quit_and_diagnostics_defaults_are_rebindable() -> None:
+    keymap = Keymap()
+    for chord, command in (
+        ("Ctrl+C", "app.interrupt"),
+        ("Ctrl+Q", "app.quit"),
+        ("Ctrl+\\", "app.diagnostics_dump"),
+        ("Ctrl+Z", "app.suspend"),
+    ):
+        selected = keymap.effective(parse_key_chord(chord), context())
+        assert selected is not None
+        assert selected.command == command
+        assert selected.provenance == "avui:default"
+
+    assert keymap.add_binding(
+        binding(KeymapLayer.USER_OVERRIDE, "Ctrl+Q", "", "user.quit", "user")
+    )
+    assert keymap.add_binding(
+        binding(
+            KeymapLayer.USER_OVERRIDE,
+            "Ctrl+\\",
+            "",
+            "user.force",
+            "user",
+        )
+    )
+    selected = keymap.effective(parse_key_chord("Ctrl+Q"), context())
+    assert selected is not None and selected.command == "user.quit"
+    selected = keymap.effective(parse_key_chord("Ctrl+\\"), context())
+    assert selected is not None and selected.command == "user.force"
+
+
 def test_keymap_conflicts_exclusive_rows_tracking_and_emergencies() -> None:
     keymap = Keymap()
     first = binding(
@@ -117,9 +148,8 @@ def test_keymap_conflicts_exclusive_rows_tracking_and_emergencies() -> None:
     assert not keymap.remove_binding(second_id)
 
     for chord, command in (
-        ("Ctrl+Q", "app.quit"),
         ("F10", "app.quit"),
-        ("Ctrl+\\", "app.diagnostics_dump"),
+        ("F12", "app.diagnostics_dump"),
     ):
         parsed = parse_key_chord(chord)
         assert Keymap.is_emergency(parsed)
@@ -128,3 +158,6 @@ def test_keymap_conflicts_exclusive_rows_tracking_and_emergencies() -> None:
         )
         selected = keymap.effective(parsed, context())
         assert selected is not None and selected.command == command
+
+    assert not Keymap.is_emergency(parse_key_chord("Ctrl+Q"))
+    assert not Keymap.is_emergency(parse_key_chord("Ctrl+\\"))

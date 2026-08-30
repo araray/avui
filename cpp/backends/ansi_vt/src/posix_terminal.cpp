@@ -40,15 +40,37 @@ volatile std::sig_atomic_t g_resize_write_fds[kMaxPhysicalTerminals] = {
     -1, -1, -1, -1, -1, -1, -1, -1,
     -1, -1, -1, -1, -1, -1, -1, -1,
 };
+volatile std::sig_atomic_t g_control_write_fds[kMaxPhysicalTerminals] = {
+    -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1,
+};
 std::size_t g_signal_slot_count = 0;
 struct sigaction g_previous_sigwinch {};
+struct sigaction g_previous_sigint {};
+struct sigaction g_previous_sigquit {};
 bool g_sigwinch_installed = false;
+bool g_control_signals_installed = false;
 
 void resize_signal_handler(int) {
     const int saved_errno = errno;
     const unsigned char byte = 1;
     for (std::size_t i = 0; i < kMaxPhysicalTerminals; ++i) {
         const int fd = static_cast<int>(g_resize_write_fds[i]);
+        if (fd >= 0) {
+            const ssize_t ignored = ::write(fd, &byte, 1);
+            (void)ignored;
+        }
+    }
+    errno = saved_errno;
+}
+
+void control_signal_handler(int signal_number) {
+    const int saved_errno = errno;
+    const unsigned char byte = signal_number == SIGINT ? 1U : 2U;
+    for (std::size_t i = 0; i < kMaxPhysicalTerminals; ++i) {
+        const int fd = static_cast<int>(g_control_write_fds[i]);
         if (fd >= 0) {
             const ssize_t ignored = ::write(fd, &byte, 1);
             (void)ignored;
@@ -103,7 +125,8 @@ std::pair<dev_t, ino_t> terminal_identity(int fd) {
     return {info.st_rdev, info.st_ino};
 }
 
-std::size_t register_resize_pipe(int write_fd, int terminal_fd) {
+std::size_t register_signal_pipes(int resize_write_fd, int control_write_fd,
+                                  int terminal_fd) {
     const auto identity = terminal_identity(terminal_fd);
     std::lock_guard<std::mutex> lock(g_signal_mutex);
 
@@ -139,13 +162,45 @@ std::size_t register_resize_pipe(int write_fd, int terminal_fd) {
         g_sigwinch_installed = true;
     }
 
+    if (!g_control_signals_installed) {
+        struct sigaction action {};
+        action.sa_handler = control_signal_handler;
+        ::sigemptyset(&action.sa_mask);
+        action.sa_flags = SA_RESTART;
+        if (::sigaction(SIGINT, &action, &g_previous_sigint) < 0) {
+            const int install_error = errno;
+            if (g_signal_slot_count == 0 && g_sigwinch_installed) {
+                (void)::sigaction(SIGWINCH, &g_previous_sigwinch, nullptr);
+                g_sigwinch_installed = false;
+            }
+            throw BackendError(BackendErrorKind::Fatal, "initialize",
+                               error_detail("SIGINT handler install",
+                                            install_error));
+        }
+        if (::sigaction(SIGQUIT, &action, &g_previous_sigquit) < 0) {
+            const int install_error = errno;
+            (void)::sigaction(SIGINT, &g_previous_sigint, nullptr);
+            if (g_signal_slot_count == 0 && g_sigwinch_installed) {
+                (void)::sigaction(SIGWINCH, &g_previous_sigwinch, nullptr);
+                g_sigwinch_installed = false;
+            }
+            throw BackendError(
+                BackendErrorKind::Fatal, "initialize",
+                error_detail("SIGQUIT handler install", install_error));
+        }
+        g_control_signals_installed = true;
+    }
+
     g_signal_slots[index] = SignalSlot{true, identity.first, identity.second};
-    g_resize_write_fds[index] = static_cast<std::sig_atomic_t>(write_fd);
+    g_resize_write_fds[index] =
+        static_cast<std::sig_atomic_t>(resize_write_fd);
+    g_control_write_fds[index] =
+        static_cast<std::sig_atomic_t>(control_write_fd);
     ++g_signal_slot_count;
     return index;
 }
 
-void unregister_resize_pipe(std::size_t index) noexcept {
+void unregister_signal_pipes(std::size_t index) noexcept {
     if (index >= kMaxPhysicalTerminals) {
         return;
     }
@@ -155,11 +210,17 @@ void unregister_resize_pipe(std::size_t index) noexcept {
     }
 
     g_resize_write_fds[index] = -1;
+    g_control_write_fds[index] = -1;
     g_signal_slots[index] = SignalSlot{};
     --g_signal_slot_count;
     if (g_signal_slot_count == 0 && g_sigwinch_installed) {
         (void)::sigaction(SIGWINCH, &g_previous_sigwinch, nullptr);
         g_sigwinch_installed = false;
+    }
+    if (g_signal_slot_count == 0 && g_control_signals_installed) {
+        (void)::sigaction(SIGINT, &g_previous_sigint, nullptr);
+        (void)::sigaction(SIGQUIT, &g_previous_sigquit, nullptr);
+        g_control_signals_installed = false;
     }
 }
 
@@ -190,7 +251,9 @@ public:
 
         try {
             make_self_pipe(resize_pipe_);
-            signal_slot_ = register_resize_pipe(resize_pipe_[1], input_fd_);
+            make_self_pipe(control_pipe_);
+            signal_slot_ = register_signal_pipes(
+                resize_pipe_[1], control_pipe_[1], input_fd_);
 
             struct termios raw = saved_termios_;
             raw.c_iflag &= static_cast<tcflag_t>(
@@ -243,7 +306,7 @@ public:
 
     void rollback_terminal_hooks() noexcept {
         if (signal_slot_ < kMaxPhysicalTerminals) {
-            unregister_resize_pipe(signal_slot_);
+            unregister_signal_pipes(signal_slot_);
             signal_slot_ = kMaxPhysicalTerminals;
         }
         if (resize_pipe_[0] >= 0) {
@@ -253,6 +316,14 @@ public:
         if (resize_pipe_[1] >= 0) {
             (void)::close(resize_pipe_[1]);
             resize_pipe_[1] = -1;
+        }
+        if (control_pipe_[0] >= 0) {
+            (void)::close(control_pipe_[0]);
+            control_pipe_[0] = -1;
+        }
+        if (control_pipe_[1] >= 0) {
+            (void)::close(control_pipe_[1]);
+            control_pipe_[1] = -1;
         }
     }
 
@@ -369,6 +440,27 @@ public:
         return observed;
     }
 
+    TerminalControl consume_control_notification() override {
+        require_acquired("control signal");
+        unsigned char byte = 0;
+        while (true) {
+            const ssize_t count = ::read(control_pipe_[0], &byte, 1);
+            if (count == 1) {
+                return byte == 1U ? TerminalControl::Interrupt
+                                  : TerminalControl::Quit;
+            }
+            if (count < 0 && errno == EINTR) {
+                continue;
+            }
+            if ((count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) ||
+                count == 0) {
+                return TerminalControl::None;
+            }
+            throw BackendError(BackendErrorKind::Fatal, "control signal",
+                               error_detail("control self-pipe read", errno));
+        }
+    }
+
 private:
     bool wait_descriptors(std::int64_t timeout_ms, bool include_resize) {
         require_acquired("wait_for_event");
@@ -387,16 +479,19 @@ private:
             const int bounded = static_cast<int>(std::min<std::int64_t>(
                 std::max<std::int64_t>(remaining, 0),
                 std::numeric_limits<int>::max()));
-            std::array<struct pollfd, 2> descriptors{};
+            std::array<struct pollfd, 3> descriptors{};
             descriptors[0].fd = input_fd_;
             descriptors[0].events = POLLIN;
             descriptors[1].fd = include_resize ? resize_pipe_[0] : -1;
             descriptors[1].events = include_resize ? POLLIN : 0;
-            const nfds_t count = include_resize ? 2 : 1;
+            descriptors[2].fd = include_resize ? control_pipe_[0] : -1;
+            descriptors[2].events = include_resize ? POLLIN : 0;
+            const nfds_t count = include_resize ? 3 : 1;
             const int result = ::poll(descriptors.data(), count, bounded);
             if (result > 0) {
                 if ((descriptors[0].revents & POLLNVAL) != 0 ||
-                    (descriptors[1].revents & POLLNVAL) != 0) {
+                    (descriptors[1].revents & POLLNVAL) != 0 ||
+                    (descriptors[2].revents & POLLNVAL) != 0) {
                     throw BackendError(BackendErrorKind::Fatal,
                                        "wait_for_event",
                                        "terminal input descriptor is invalid");
@@ -404,6 +499,8 @@ private:
                 return (descriptors[0].revents &
                         (POLLIN | POLLHUP | POLLERR)) != 0 ||
                        (descriptors[1].revents &
+                        (POLLIN | POLLHUP | POLLERR)) != 0 ||
+                       (descriptors[2].revents &
                         (POLLIN | POLLHUP | POLLERR)) != 0;
             }
             if (result == 0) {
@@ -432,6 +529,7 @@ private:
     int saved_input_flags_ = 0;
     struct termios saved_termios_ {};
     int resize_pipe_[2] = {-1, -1};
+    int control_pipe_[2] = {-1, -1};
     std::size_t signal_slot_ = kMaxPhysicalTerminals;
     bool termios_changed_ = false;
     bool input_flags_changed_ = false;

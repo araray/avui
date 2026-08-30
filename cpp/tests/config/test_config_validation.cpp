@@ -118,6 +118,9 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.parser_types.count("jsonl"));
     EXPECT_TRUE(catalog.transform_types.count("clamp"));
     EXPECT_TRUE(catalog.command_names.count("table.sort"));
+    EXPECT_TRUE(catalog.command_names.count("app.interrupt"));
+    EXPECT_TRUE(
+        catalog.command_names.count("app.force_quit_confirmation"));
     EXPECT_TRUE(catalog.command_names.count("app.suspend"));
     EXPECT_TRUE(catalog.command_names.count("form.toggle"));
     EXPECT_TRUE(catalog.command_names.count("tree.expand"));

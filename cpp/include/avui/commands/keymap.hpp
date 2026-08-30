@@ -118,9 +118,11 @@ class Keymap {
     const KeyBinding* effective(const input::KeyChord& chord,
                                 const KeyContext& ctx) const;
 
-    // The reserved emergency bindings (AVUI-EVT-009, §5.6.6): quit (Ctrl+Q
-    // and F10) → `app.quit`; diagnostics dump (Ctrl+\) →
-    // `app.diagnostics_dump`.
+    // The reserved emergency fallbacks (AVUI-EVT-009, §5.6.6): F10 →
+    // `app.quit`, F12 → `app.diagnostics_dump`. Their ordinary Ctrl+Q and
+    // Ctrl+\ defaults remain keymap bindings so the staged agent profile can
+    // rebind every Table 10.8 chord (AVUI-AGT-017) while the semantic
+    // emergency capabilities stay reachable ahead of widget handlers.
     static const std::vector<KeyBinding>& emergency_bindings();
     static bool is_emergency(const input::KeyChord& chord);
 

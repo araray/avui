@@ -79,8 +79,12 @@ private:
 };
 
 volatile std::sig_atomic_t g_previous_handler_called = 0;
+volatile std::sig_atomic_t g_previous_interrupt_called = 0;
+volatile std::sig_atomic_t g_previous_quit_called = 0;
 
 void previous_resize_handler(int) { g_previous_handler_called = 1; }
+void previous_interrupt_handler(int) { g_previous_interrupt_called = 1; }
+void previous_quit_handler(int) { g_previous_quit_called = 1; }
 
 std::string drain_fd(int fd) {
     const int flags = ::fcntl(fd, F_GETFL);
@@ -329,6 +333,47 @@ TEST(PosixTerminalTransport, SigwinchHandlerOnlyQueuesAndDrainCoalesces) {
     EXPECT_EQ(g_previous_handler_called, 1);
     ASSERT_EQ(::sigaction(SIGWINCH, &original_action, nullptr), 0);
     g_previous_handler_called = 0;
+}
+
+TEST(PosixTerminalTransport, ControlSignalsQueueInOrderAndRestoreHostHandlers) {
+    PtyPair pty;
+    struct sigaction interrupt_action {};
+    interrupt_action.sa_handler = previous_interrupt_handler;
+    ::sigemptyset(&interrupt_action.sa_mask);
+    struct sigaction quit_action {};
+    quit_action.sa_handler = previous_quit_handler;
+    ::sigemptyset(&quit_action.sa_mask);
+    struct sigaction original_interrupt {};
+    struct sigaction original_quit {};
+    ASSERT_EQ(::sigaction(SIGINT, &interrupt_action, &original_interrupt), 0);
+    ASSERT_EQ(::sigaction(SIGQUIT, &quit_action, &original_quit), 0);
+
+    auto terminal =
+        make_posix_terminal_transport_for_fds(pty.slave(), pty.slave());
+    terminal->acquire();
+    EXPECT_EQ(terminal->consume_control_notification(), TerminalControl::None);
+    EXPECT_EQ(::raise(SIGINT), 0);
+    EXPECT_EQ(::raise(SIGQUIT), 0);
+    EXPECT_EQ(::raise(SIGINT), 0);
+    EXPECT_TRUE(terminal->wait_for_activity(10));
+    EXPECT_EQ(terminal->consume_control_notification(),
+              TerminalControl::Interrupt);
+    EXPECT_EQ(terminal->consume_control_notification(), TerminalControl::Quit);
+    EXPECT_EQ(terminal->consume_control_notification(),
+              TerminalControl::Interrupt);
+    EXPECT_EQ(terminal->consume_control_notification(), TerminalControl::None);
+    EXPECT_EQ(g_previous_interrupt_called, 0);
+    EXPECT_EQ(g_previous_quit_called, 0);
+
+    terminal->release();
+    EXPECT_EQ(::raise(SIGINT), 0);
+    EXPECT_EQ(::raise(SIGQUIT), 0);
+    EXPECT_EQ(g_previous_interrupt_called, 1);
+    EXPECT_EQ(g_previous_quit_called, 1);
+    EXPECT_EQ(::sigaction(SIGINT, &original_interrupt, nullptr), 0);
+    EXPECT_EQ(::sigaction(SIGQUIT, &original_quit, nullptr), 0);
+    g_previous_interrupt_called = 0;
+    g_previous_quit_called = 0;
 }
 
 TEST(PosixTerminalTransport, SamePhysicalTerminalCannotBeAcquiredTwice) {

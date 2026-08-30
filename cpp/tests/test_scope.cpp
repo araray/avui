@@ -2,6 +2,7 @@
 // callbacks (AVUI-RUN-035/036, Table 4.8).
 #include <gtest/gtest.h>
 
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -58,9 +59,10 @@ TEST(Scope, TeardownIsIdempotent) {
 }
 
 TEST(Scope, GraceDeadlineIsAccepted) {
-    // Bounded-cancel-grace hook point (AVUI-RUN-036): the deadline
-    // parameter is plumbed through; M0 owns no threads to force-kill.
+    // The bounded-cancel-grace deadline is validated and forwarded through
+    // the child-first teardown (AVUI-RUN-036).
     avui::Scope provider(avui::ScopeKind::Provider, "p");
+    EXPECT_THROW(provider.teardown(-2), std::invalid_argument);
     provider.teardown(3000);
     EXPECT_TRUE(provider.torn_down());
 }

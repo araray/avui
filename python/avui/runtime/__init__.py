@@ -11,6 +11,14 @@ from .application import (
 )
 from .clock import Clock, SystemClock, VirtualClock
 from .event import Event, EventEmitter, EventPhase
+from .interrupt import (
+    ConfirmationResolution,
+    InterruptController,
+    InterruptCounters,
+    InterruptHooks,
+    InterruptOutcome,
+    InterruptPolicyConfig,
+)
 from .queue import (
     DRAIN_CYCLE_BUDGET,
     LANE_COUNT,
@@ -56,6 +64,12 @@ __all__ = [
     "Event",
     "EventEmitter",
     "EventPhase",
+    "ConfirmationResolution",
+    "InterruptController",
+    "InterruptCounters",
+    "InterruptHooks",
+    "InterruptOutcome",
+    "InterruptPolicyConfig",
     "Lane",
     "LifecycleError",
     "LifecycleNotification",

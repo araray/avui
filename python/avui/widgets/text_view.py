@@ -1384,6 +1384,7 @@ class TextView(DataWidget):
                 return
             key = _payload_string(context, "key")
             command: tuple[str, dict[str, Any] | None] | None = None
+            clear_copy_selection = False
             if key == "Up":
                 command = "view.scroll_line", {"delta": -1}
             elif key == "Down":
@@ -1407,9 +1408,13 @@ class TextView(DataWidget):
             elif key == "Ctrl+W":
                 command = "view.toggle_wrap", None
             elif key == "Ctrl+C":
-                command = "text.copy", None
+                if selected.has_selection:
+                    command = "text.copy", None
+                    clear_copy_selection = True
             if command is not None:
                 context.dispatch_command(command[0], command[1])
+                if clear_copy_selection:
+                    selected.clear_selection()
                 context.mark_handled()
 
         def wheel_input(context: EventContext) -> None:

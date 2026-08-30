@@ -8025,9 +8025,8 @@ M3e-6 implementation decisions:
   registrations; 1197 Python tests with only the existing 3 ConPTY and 2 Job
   Object native-Windows skips; repository Ruff; strict mypy over 152 package
   files; generated-schema and bytecode checks; unfinished-code and clean diff
-  checks. Next: implement the locally specified AVUI-RUN-032 /
-  AVUI-AGT-016…017 interrupt policy, then continue the ungated agent-profile
-  surface dependency-first.
+  checks. This next-step note is superseded by M4k-71 below, which completes
+  AVUI-RUN-032 and the locally realizable AVUI-AGT-016…017 interrupt surface.
 
 ### Backlog (milestone order, from spec staging labels)
 
@@ -8371,8 +8370,10 @@ M3e-6 implementation decisions:
   AVUI-RUN-006 implementation are complete. M4k-70 closes AVUI-DAT-036 with
   trusted inline/managed-worker registration, lazy bounded execution,
   per-binding ordered lane-2 completion, and error-policy/counter integration.
-  Implement AVUI-RUN-032 / AVUI-AGT-016…017 next, then continue the remaining
-  ungated agent-profile surface; do not invent missing-file persistence/control
+  M4k-71 completes AVUI-RUN-032 and the locally realizable AVUI-AGT-016…017
+  interrupt surface. Continue the remaining ungated agent-profile surface
+  dependency-first, beginning with the profile declaration and bounded
+  transcript/composer models; do not invent missing-file persistence/control
   formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
@@ -8390,3 +8391,47 @@ recovery: narrowed Painter clear used the wrong relative origin, and a
 pre-layout ScrollView request was clamped away against a stale empty extent.
 Both are fixed and regression-tested. There is no longer abandoned or unwired
 M3e-1 code; continue from the remaining-type list in the Backlog above.
+
+## 9. Current handoff (2026-08-29)
+
+### M4k-71 — staged interrupt policy (COMPLETE AVUI-RUN-032 and AVUI-AGT-017; AVUI-AGT-016 PARTIAL, 1161 CTest / 1207 Python tests green with 5 native-Windows skips; M4 ACTIVE)
+
+- C++ and Python now expose a backend-neutral `InterruptController` with a
+  declarative `settings.interrupt` policy. The first `Ctrl+C` cancels every
+  registered live foreground `Scope`; its per-scope callback is the integration
+  seam for marking an eventual agent transcript block `CANCELLED`. An idle
+  first press emits the exact required hint, and a second press within the
+  inclusive, monotonic, configurable window (1000 ms by default) opens the
+  concrete Dialog confirmation service before orderly shutdown.
+- TextInput, TextView, and TextArea own `Ctrl+C` while they have an active
+  selection: they copy, clear the selection, and stop propagation. With no
+  selection the chord reaches `app.interrupt`. `Ctrl+Q` requests ordinary
+  application shutdown. The `agent-repl` profile maps `Ctrl+\` to immediate
+  force-quit confirmation, with an orderly last-resort shutdown only if that
+  confirmation surface is unreachable.
+- All ordinary chord rows remain rebindable through the layered keymap with
+  normal conflict diagnostics. Emergency semantic fallbacks are F10
+  (`app.quit`) and F12 (`app.diagnostics_dump`), so user keymaps retain control
+  of the profile chord set without removing recovery access.
+- POSIX ANSI/VT and curses adapters translate `SIGINT`, `SIGQUIT`, and resize
+  through bounded self-pipes and restore the exact prior handlers. Direct
+  Windows adapters install bounded console-control queues and wake events;
+  Python's Windows adapters use bounded handler queues. Handlers only record
+  and wake. Normalized key events enter ordinary runtime dispatch after an
+  output transaction, so no cancellation, rendering, confirmation, or teardown
+  runs inside a handler or midway through a frame.
+- Coverage spans controller validation/counters/lifetime pruning, exact
+  double-press boundaries, confirmation acceptance/rejection/unavailability,
+  declarative host wiring, profile/default/override keymaps, selection-copy
+  precedence in all three text controls, injected signal-during-transaction
+  ordering, POSIX handler restoration, curses control routing, and Windows
+  transport seams. Final gates: warning-clean C++ build; 1161/1161 CTest;
+  1207 Python tests passed with only the existing 3 ConPTY and 2 Job Object
+  native-Windows skips; repository Ruff; strict mypy over 153 package files.
+- `AVUI-RUN-032` and `AVUI-AGT-017` are complete in both realizations.
+  `AVUI-AGT-016` remains intentionally partial only because its required
+  concrete transcript `CANCELLED` projection depends on the not-yet-built
+  AVUI-AGT-004 transcript; the controller callback and cancellation mechanics
+  are ready. Next: start the cohesive `agent-repl` surface dependency-first
+  with AVUI-AGT-001…006 profile declaration, transcript, and composer models,
+  while leaving missing-file control/persistence/security formats gated.

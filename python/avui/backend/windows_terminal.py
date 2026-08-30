@@ -8,9 +8,11 @@ fully testable without importing a Windows DLL on other platforms.
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 import os
+import signal
 import threading
 from typing import TYPE_CHECKING, Protocol, TypeAlias
 
@@ -35,6 +37,7 @@ from .ansi_vt import (
     AnsiVtConfig,
     ReadResult,
     ReadStatus,
+    TerminalControl,
     TerminalTransport,
 )
 from .base import Backend, BackendError, BackendErrorKind
@@ -282,6 +285,10 @@ class _WindowsConsoleInput:
         self._retained_dropped = 0
         self._translator = WindowsInputTranslator()
         self._cleanup_errors = 0
+        self._control_events: deque[TerminalControl] = deque(maxlen=64)
+        self._previous_sigint: object | None = None
+        self._previous_sigbreak: object | None = None
+        self._signals_installed = False
 
     @property
     def cleanup_errors(self) -> int:
@@ -354,6 +361,7 @@ class _WindowsConsoleInput:
                     ) from error
                 raise _backend_error("initialize", error) from error
             self._mode_changed = True
+            self._install_control_signals()
             self._acquired = True
         except BaseException:
             self.restore()
@@ -364,7 +372,66 @@ class _WindowsConsoleInput:
         self._input = None
         self._output = None
 
+    def _install_control_signals(self) -> None:
+        if os.name != "nt" or self._signals_installed:
+            return
+        if threading.current_thread() is not threading.main_thread():
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "initialize",
+                "Windows Console control handling must be installed on the main thread",
+            )
+
+        def control(signum: int, _frame: object) -> None:
+            sigbreak = getattr(signal, "SIGBREAK", None)
+            self._control_events.append(
+                TerminalControl.QUIT
+                if sigbreak is not None and signum == sigbreak
+                else TerminalControl.INTERRUPT
+            )
+
+        try:
+            self._previous_sigint = signal.getsignal(signal.SIGINT)
+            signal.signal(signal.SIGINT, control)
+            sigbreak = getattr(signal, "SIGBREAK", None)
+            if sigbreak is not None:
+                self._previous_sigbreak = signal.getsignal(sigbreak)
+                signal.signal(sigbreak, control)
+        except (OSError, ValueError) as error:
+            if self._previous_sigint is not None:
+                try:
+                    signal.signal(signal.SIGINT, self._previous_sigint)  # type: ignore[arg-type]
+                except (OSError, ValueError):
+                    pass
+            self._previous_sigint = None
+            self._previous_sigbreak = None
+            raise BackendError(
+                BackendErrorKind.FATAL,
+                "initialize",
+                "Windows Console control-handler installation failed",
+            ) from error
+        self._signals_installed = True
+
+    def _restore_control_signals(self) -> None:
+        if not self._signals_installed:
+            return
+        restored = True
+        try:
+            assert self._previous_sigint is not None
+            signal.signal(signal.SIGINT, self._previous_sigint)  # type: ignore[arg-type]
+            sigbreak = getattr(signal, "SIGBREAK", None)
+            if sigbreak is not None and self._previous_sigbreak is not None:
+                signal.signal(sigbreak, self._previous_sigbreak)  # type: ignore[arg-type]
+        except (OSError, ValueError):
+            restored = False
+            self._cleanup_errors += 1
+        if restored:
+            self._signals_installed = False
+            self._previous_sigint = None
+            self._previous_sigbreak = None
+
     def restore(self) -> None:
+        self._restore_control_signals()
         if self._mode_changed and self._input is not None:
             try:
                 self._api.set_console_mode(self._input, self._saved_mode)
@@ -387,6 +454,7 @@ class _WindowsConsoleInput:
             self._translator.dropped_bytes,
         )
         self._translator = WindowsInputTranslator()
+        self._control_events.clear()
         self._acquired = False
         self._clear_handles()
 
@@ -471,7 +539,7 @@ class _WindowsConsoleInput:
             )
         if self._translator.has_bytes or (
             include_resize and self._translator.has_resize
-        ):
+        ) or (include_resize and self._control_events):
             return True
         try:
             return self._api.wait_input(input_handle, min(timeout_ms, _MAX_WAIT_MS))
@@ -481,6 +549,14 @@ class _WindowsConsoleInput:
     def consume_resize_notification(self) -> bool:
         self._require("resize")
         return self._translator.take_resize()
+
+    def consume_control_notification(self) -> TerminalControl:
+        self._require("control signal")
+        return (
+            self._control_events.popleft()
+            if self._control_events
+            else TerminalControl.NONE
+        )
 
     def input_modes_changed(self, focus_events: bool, mouse: MouseMode) -> None:
         self._translator.set_modes(focus_events, mouse)
@@ -798,6 +874,10 @@ class _WindowsVtTerminalTransport:
     def consume_resize_notification(self) -> bool:
         self._require("resize")
         return self._input.consume_resize_notification()
+
+    def consume_control_notification(self) -> TerminalControl:
+        self._require("control signal")
+        return self._input.consume_control_notification()
 
     def input_modes_changed(self, focus_events: bool, mouse: MouseMode) -> None:
         self._input.input_modes_changed(focus_events, mouse)

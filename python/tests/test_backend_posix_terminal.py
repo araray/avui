@@ -23,6 +23,7 @@ from avui.backend import (
     DiscoveryOptions,
     KeyboardProtocol,
     ReadStatus,
+    TerminalControl,
 )
 from avui.backend.posix_terminal import (
     PosixTerminalConfig,
@@ -214,6 +215,48 @@ def test_sigwinch_handler_only_queues_and_restores_previous_handler() -> None:
             assert observed == 1
     finally:
         signal.signal(signal.SIGWINCH, cast(Any, original))
+
+
+def test_control_signals_queue_in_order_and_restore_previous_handlers() -> None:
+    observed: list[int] = []
+
+    def previous(signum: int, _frame: FrameType | None) -> None:
+        observed.append(signum)
+
+    original_interrupt = signal.getsignal(signal.SIGINT)
+    original_quit = signal.getsignal(signal.SIGQUIT)
+    signal.signal(signal.SIGINT, previous)
+    signal.signal(signal.SIGQUIT, previous)
+    try:
+        with PtyPair() as pair:
+            transport = _make_posix_terminal_transport_for_fds(
+                pair.slave,
+                pair.slave,
+            )
+            transport.acquire()
+            assert transport.consume_control_notification() is TerminalControl.NONE
+            signal.raise_signal(signal.SIGINT)
+            signal.raise_signal(signal.SIGQUIT)
+            signal.raise_signal(signal.SIGINT)
+            assert transport.wait_for_activity(20)
+            assert (
+                transport.consume_control_notification()
+                is TerminalControl.INTERRUPT
+            )
+            assert transport.consume_control_notification() is TerminalControl.QUIT
+            assert (
+                transport.consume_control_notification()
+                is TerminalControl.INTERRUPT
+            )
+            assert transport.consume_control_notification() is TerminalControl.NONE
+            assert observed == []
+            transport.release()
+            signal.raise_signal(signal.SIGINT)
+            signal.raise_signal(signal.SIGQUIT)
+            assert observed == [signal.SIGINT, signal.SIGQUIT]
+    finally:
+        signal.signal(signal.SIGINT, cast(Any, original_interrupt))
+        signal.signal(signal.SIGQUIT, cast(Any, original_quit))
 
 
 def test_same_physical_terminal_cannot_be_acquired_twice() -> None:

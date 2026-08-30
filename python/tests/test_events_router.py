@@ -212,7 +212,7 @@ def test_keymap_default_unhandled_activation_repeat_and_emergency_order() -> Non
         "*",
         lambda _context: (_ for _ in ()).throw(RuntimeError("misbehaving")),
     )
-    assert harness.router.dispatch_input(harness.key("Ctrl+Q")).handled
+    assert harness.router.dispatch_input(harness.key("F10")).handled
     assert calls[-1] == "app.quit"
     assert not any("misbehaving" in item for item in harness.diagnostics)
 

@@ -1084,7 +1084,11 @@ class TextInput(Widget):
             elif key == "Ctrl+A":
                 context.dispatch_command("text.select", {"mode": "all"})
             elif key == "Ctrl+C":
-                context.dispatch_command("text.copy")
+                if selected.has_selection:
+                    context.dispatch_command("text.copy")
+                    selected.clear_selection()
+                else:
+                    handled = False
             elif key == "Ctrl+X":
                 context.dispatch_command("text.cut")
             elif key == "Ctrl+V":

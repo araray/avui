@@ -58,7 +58,7 @@ requirement applies to both.
 | AVUI-RUN-018…024 | Versioned framed IPC, handshake, schema payloads, flow bounds, transport, and host roles | Spec-gated | Spec-gated | M6 work; detailed wire/host ownership depends on missing files 11 and 13. |
 | AVUI-RUN-025…029 | Lifecycle state machine, termination reasons, error containment, ordered shutdown | Done | Done | Application/session lifecycle and fault projection are implemented and tested. |
 | AVUI-RUN-030…031 | Complete shutdown flushing and resource/child cleanup | Partial | Partial | Normal in-process cleanup is complete; persistence flush and isolated-child reap clauses await those facilities. |
-| AVUI-RUN-032 | Agent-REPL interrupt policy | Not started | Not started | Part of the staged agent profile. |
+| AVUI-RUN-032 | Configurable staged interrupt policy | Done | Done | Backend-neutral controllers use monotonic double-press escalation, live foreground-scope cancellation, a real confirmation service, orderly-shutdown hooks, and declarative `settings.interrupt`; native signal/control notifications are queued as normalized input before semantic dispatch. |
 | AVUI-RUN-033…040 | Backpressure, fairness, runtime budgets, deterministic time, queue observation | Done | Done | Bounded queues, provider/binding policies, counters, and virtual-clock coverage are in place. |
 | AVUI-RUN-041…042 | Schema-versioned diagnostics and observability surfaces | Partial | Partial | Structured diagnostics exist; the complete persistence/observability schema and all CLI projections depend on file 13. |
 | AVUI-RUN-043 | Secret-safe diagnostics and bounded error detail | Done | Done | Redaction and safe diagnostic projection are tested across configuration and data execution. |
@@ -132,7 +132,10 @@ requirement applies to both.
 | AVUI-TAG-024 | Transitive bound-provider refresh | Done | Done | Lifecycle-aware deduplicated refresh and exact result aggregation are implemented. |
 | AVUI-TAG-025 | Legacy tag/panel migration mapping | Partial | Partial | Runtime legacy shims are absent and mapping has been audited; formal migration fixtures belong to missing file 15. |
 | AVUI-TAG-026 | Selector/index telemetry | Spec-gated | Spec-gated | Observability schema belongs to missing file 13. |
-| AVUI-AGT-001…024 | Staged agent/REPL profile, transcript, tools, interrupt, context, safety, and persistence | Not started | Not started | Foundational commands, tags, selections, providers, and widgets exist, but the cohesive profile has not been implemented. Persistence/control clauses also require files 10 and 13. |
+| AVUI-AGT-001…015 | Agent/REPL profile, transcript/composer, approval, inspection, diff, and task graph | Not started | Not started | Their generic widget, command, provider, selection, dialog, and suspension foundations exist, but the cohesive profile widgets and models have not been implemented; approval/control portions also depend on missing files 10 and 14. |
+| AVUI-AGT-016 | Agent/REPL cancellation chord policy | Partial | Partial | Selection-aware `Ctrl+C`, live scope cancellation, exact idle hint, monotonic double-press escalation, real force-quit confirmation, `Ctrl+Q`, and the `Ctrl+\` last-resort path are implemented and tested. Projecting `CANCELLED` onto a concrete transcript block remains coupled to AVUI-AGT-004; the controller exposes the bounded cancellation callback needed for that projection. |
+| AVUI-AGT-017 | Rebindable chords and signal-safe cancellation routing | Done | Done | Ordinary defaults remain keymap-rebindable with conflict diagnostics; reserved semantic fallbacks use F10/F12. POSIX signals and Windows control notifications cross bounded queue/self-pipe seams, and injected signal-during-paint tests prove transaction integrity and restoration. Native-Windows execution proof remains tracked separately by AVUI-PORT-001. |
+| AVUI-AGT-018…024 | Agent session persistence, context accounting, safety posture, profile conformance, and capability declaration | Not started | Not started | These requirements depend on the cohesive agent profile; persistence, control/audit, and final security clauses are additionally gated by missing files 10, 13, and 14. |
 
 ## Missing normative chapters
 
@@ -160,7 +163,7 @@ requirement applies to both.
 
 ## Current implementation queue
 
-1. Implement the locally specified interrupt policy shared by AVUI-RUN-032 and AVUI-AGT-016…017, then continue the ungated agent-profile surface dependency-first.
+1. Implement the ungated agent-profile surface dependency-first, beginning with its profile declaration and bounded transcript/composer models; keep control, persistence, and security-owned behavior spec-gated.
 2. Add native-platform CI proof where practical, especially the conditional Windows backend/process lanes tracked by AVUI-PORT-001.
 3. Resume snapshots, control protocols, IPC/host, bindings, observability, and the agent profile when their owning specifications exist.
 

@@ -29,6 +29,7 @@ from avui.backend import (
     ReadResult,
     ReadStatus,
     TerminalInfo,
+    TerminalControl,
     UnicodeCapabilities,
 )
 from avui.core import Point, Rect, Size
@@ -105,6 +106,7 @@ class FakeTransport:
     write_results: deque[bool | BaseException] = field(default_factory=deque)
     activity: bool = False
     resize_pending: bool = False
+    control_notifications: deque[TerminalControl] = field(default_factory=deque)
     fail_discovery: BaseException | None = None
     _acquired: bool = False
     actions: list[tuple[Any, ...]] = field(default_factory=list)
@@ -185,6 +187,13 @@ class FakeTransport:
         pending = self.resize_pending
         self.resize_pending = False
         return pending
+
+    def consume_control_notification(self) -> TerminalControl:
+        return (
+            self.control_notifications.popleft()
+            if self.control_notifications
+            else TerminalControl.NONE
+        )
 
     def input_modes_changed(self, focus_events: bool, mouse: MouseMode) -> None:
         self.modes.append((focus_events, mouse))
@@ -403,6 +412,32 @@ def test_raw_input_normalizes_and_eof_requests_lifecycle_shutdown() -> None:
     assert backend.poll_event() is None
     assert backend.take_shutdown_request()
     assert not backend.take_shutdown_request()
+
+
+def test_native_controls_enter_normalized_queue_and_cannot_tear_paint() -> None:
+    transport = FakeTransport()
+    transport.reads.append(ReadResult(ReadStatus.DATA, b"x"))
+    transport.control_notifications.append(TerminalControl.INTERRUPT)
+    backend, _transport = initialized(transport)
+
+    backend.begin_transaction()
+    backend.write_run(Point(), Style(), (Cell("A"),))
+    interrupted = backend.poll_event()
+    assert interrupted is not None
+    assert interrupted.type == "input.key.pressed"
+    assert interrupted.payload["key"] == "Ctrl+C"
+    backend.hide_cursor()
+    assert backend.commit()
+
+    text = backend.poll_event()
+    assert text is not None and text.payload["text"] == "x"
+    transport.control_notifications.append(TerminalControl.QUIT)
+    quit_event = backend.poll_event()
+    assert quit_event is not None
+    assert quit_event.type == "input.key.pressed"
+    assert quit_event.payload["key"] == "Ctrl+\\"
+    assert backend.commits_attempted == 1
+    assert backend.commits_succeeded == 1
 
 
 def test_reacquisition_drops_stale_decoder_and_lifecycle_state() -> None:

@@ -15,6 +15,7 @@ from .ansi_vt import (
     AnsiVtConfig,
     ReadResult,
     ReadStatus,
+    TerminalControl,
     TerminalTransport,
 )
 from .capabilities import (
@@ -140,6 +141,7 @@ __all__ = [
     "OutputCapabilities",
     "ReadResult",
     "ReadStatus",
+    "TerminalControl",
     "RESIZE_SETTLE_MS",
     "TerminalTransport",
     "TerminalInfo",

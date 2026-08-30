@@ -21,6 +21,7 @@
 #include <avui/config/provider_runtime.hpp>
 #include <avui/config/theme_runtime.hpp>
 #include <avui/config/validation.hpp>
+#include <avui/runtime/interrupt.hpp>
 #include <avui/runtime/session.hpp>
 #include <avui/style/theme.hpp>
 
@@ -79,6 +80,9 @@ struct RuntimeHostConfig {
     // Empty uses effective_settings.target_fps from the plan.
     std::optional<std::uint32_t> target_fps;
     RuntimeSessionConfig session;
+    // Nullopt derives the policy from settings.interrupt in the validated
+    // construction plan. An explicit value is the embedding override.
+    std::optional<InterruptPolicyConfig> interrupt_policy;
 
     // Tooling such as explain-layout mounts and renders the validated graph
     // but must never execute a declared provider (AVUI-CFG-025/028). Bindings
@@ -119,6 +123,11 @@ struct RuntimeHostConfig {
     widgets::ItemRendererRegistry* item_renderers = nullptr;
     widgets::CanvasRendererRegistry* canvas_renderers = nullptr;
 
+    // Agent-profile status-line projection. When absent, the exact hint is
+    // retained in runtime diagnostics; applications with a StatusBar should
+    // supply the field update here.
+    std::function<void(std::string)> interrupt_status_hint;
+
     std::function<void(std::string)> diagnostic_sink;
     std::size_t max_recorded_diagnostics = 256;
 };
@@ -154,6 +163,7 @@ class DeclarativeRuntimeHost {
     WidgetTree& tree() noexcept;
     focus::FocusManager& focus() noexcept;
     commands::CommandRegistry& commands() noexcept;
+    InterruptController& interrupts() noexcept;
     RuntimeWidgetForest& widgets() noexcept;
     RuntimeModelGraph& models() noexcept;
     RuntimeProviderGraph& providers() noexcept;

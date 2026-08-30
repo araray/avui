@@ -23,6 +23,7 @@ from avui.backend import (
     MouseMode,
     ReadResult,
     ReadStatus,
+    TerminalControl,
     WindowsTerminalTier,
     WindowsVtUnavailableError,
 )
@@ -68,6 +69,7 @@ class FakeLegacyTransport:
         self.operations: list[tuple[object, ...]] = []
         self.waits: list[int] = []
         self.resize_pending = False
+        self.control_notifications: deque[TerminalControl] = deque()
         self.wait_ready = False
         self.modes: list[tuple[bool, MouseMode]] = []
         self._acquired = False
@@ -119,6 +121,13 @@ class FakeLegacyTransport:
         selected = self.resize_pending
         self.resize_pending = False
         return selected
+
+    def consume_control_notification(self) -> TerminalControl:
+        return (
+            self.control_notifications.popleft()
+            if self.control_notifications
+            else TerminalControl.NONE
+        )
 
     def input_modes_changed(self, focus_events: bool, mouse: MouseMode) -> None:
         self.modes.append((focus_events, mouse))
@@ -328,6 +337,22 @@ def test_input_resize_wait_bounds_and_shutdown_restoration() -> None:
         ("restore_input",),
         ("release",),
     ]
+
+
+def test_control_notifications_cannot_tear_frame_transaction() -> None:
+    backend, transport = initialized()
+    transport.control_notifications.append(TerminalControl.INTERRUPT)
+
+    backend.begin_transaction()
+    interrupted = backend.poll_event()
+    assert interrupted is not None and interrupted.payload["key"] == "Ctrl+C"
+    assert backend.commit()
+
+    transport.control_notifications.append(TerminalControl.QUIT)
+    quit_event = backend.poll_event()
+    assert quit_event is not None and quit_event.payload["key"] == "Ctrl+\\"
+    assert backend.commits_attempted == 1
+    assert backend.commits_succeeded == 1
 
 
 class TextRoot(Paintable):

@@ -28,25 +28,32 @@ std::string KeymapConflict::message() const {
 }
 
 Keymap::Keymap() {
-    KeyBinding suspend;
-    suspend.layer = KeymapLayer::Framework;
-    suspend.chord = input::make_chord("Z", {"ctrl"});
-    suspend.command = "app.suspend";
-    suspend.provenance = "avui:default";
-    (void)add_binding(std::move(suspend));
+    const auto add_default = [this](input::KeyChord chord,
+                                    std::string command) {
+        KeyBinding binding;
+        binding.layer = KeymapLayer::Framework;
+        binding.chord = std::move(chord);
+        binding.command = std::move(command);
+        binding.provenance = "avui:default";
+        (void)add_binding(std::move(binding));
+    };
+    add_default(input::make_chord("C", {"ctrl"}), "app.interrupt");
+    add_default(input::make_chord("Q", {"ctrl"}), "app.quit");
+    add_default(input::make_chord("\\", {"ctrl"}),
+                "app.diagnostics_dump");
+    add_default(input::make_chord("Z", {"ctrl"}), "app.suspend");
 }
 
 const std::vector<KeyBinding>& Keymap::emergency_bindings() {
-    // Reserved emergency bindings (§5.6.6, AVUI-EVT-009 [DS:EVT-030]):
+    // Reserved semantic fallbacks (§5.6.6, AVUI-EVT-009 [DS:EVT-030]):
     // always present in the effective set, evaluated by the runtime before
-    // any widget handler, never shadowed or overridden.
+    // any widget handler, never shadowed or overridden. The ordinary quit and
+    // diagnostics chords remain rebindable defaults for AVUI-AGT-017.
     static const std::vector<KeyBinding> kEmergency = {
-        KeyBinding{KeymapLayer::Framework, input::make_chord("Q", {"ctrl"}), "",
-                   "app.quit", nullptr, nullptr, "avui:emergency"},
         KeyBinding{KeymapLayer::Framework, input::make_chord("F10"), "",
                    "app.quit", nullptr, nullptr, "avui:emergency"},
-        KeyBinding{KeymapLayer::Framework, input::make_chord("\\", {"ctrl"}),
-                   "", "app.diagnostics_dump", nullptr, nullptr,
+        KeyBinding{KeymapLayer::Framework, input::make_chord("F12"), "",
+                   "app.diagnostics_dump", nullptr, nullptr,
                    "avui:emergency"},
     };
     return kEmergency;

@@ -15,9 +15,42 @@ namespace avui::backend::ansi_vt {
 namespace {
 
 constexpr DWORD kMaxInputRecordsPerRead = 64;
+constexpr LONG kMaxPendingControlNotifications = 64;
 
 std::mutex g_console_mutex;
 bool g_console_acquired = false;
+PVOID volatile g_control_event = nullptr;
+volatile LONG g_interrupt_controls = 0;
+volatile LONG g_quit_controls = 0;
+
+void increment_control_counter(volatile LONG* counter) noexcept {
+    LONG current = ::InterlockedCompareExchange(counter, 0, 0);
+    while (current < kMaxPendingControlNotifications) {
+        const LONG observed =
+            ::InterlockedCompareExchange(counter, current + 1, current);
+        if (observed == current) {
+            return;
+        }
+        current = observed;
+    }
+}
+
+BOOL WINAPI console_control_handler(DWORD control) {
+    if (control != CTRL_C_EVENT && control != CTRL_BREAK_EVENT) {
+        return FALSE;
+    }
+    if (control == CTRL_C_EVENT) {
+        increment_control_counter(&g_interrupt_controls);
+    } else {
+        increment_control_counter(&g_quit_controls);
+    }
+    const HANDLE event = static_cast<HANDLE>(::InterlockedCompareExchangePointer(
+        &g_control_event, nullptr, nullptr));
+    if (event != nullptr) {
+        (void)::SetEvent(event);
+    }
+    return TRUE;
+}
 
 std::uint64_t saturating_add(std::uint64_t left, std::uint64_t right) noexcept {
     return right > std::numeric_limits<std::uint64_t>::max() - left
@@ -193,6 +226,22 @@ void WindowsConsoleInput::acquire(HANDLE input, HANDLE output,
                                error_detail("legacy Console input mode"));
         }
         mode_changed_ = true;
+
+        control_event_ = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (control_event_ == nullptr) {
+            throw BackendError(BackendErrorKind::Fatal, "initialize",
+                               error_detail("Console control event create"));
+        }
+        (void)::InterlockedExchange(&g_interrupt_controls, 0);
+        (void)::InterlockedExchange(&g_quit_controls, 0);
+        (void)::InterlockedExchangePointer(&g_control_event, control_event_);
+        if (!::SetConsoleCtrlHandler(console_control_handler, TRUE)) {
+            (void)::InterlockedExchangePointer(&g_control_event, nullptr);
+            throw BackendError(
+                BackendErrorKind::Fatal, "initialize",
+                error_detail("Console control handler install"));
+        }
+        control_handler_installed_ = true;
         acquired_ = true;
     } catch (...) {
         restore();
@@ -203,6 +252,17 @@ void WindowsConsoleInput::acquire(HANDLE input, HANDLE output,
 }
 
 void WindowsConsoleInput::restore() noexcept {
+    if (control_handler_installed_) {
+        (void)::SetConsoleCtrlHandler(console_control_handler, FALSE);
+        control_handler_installed_ = false;
+    }
+    (void)::InterlockedExchangePointer(&g_control_event, nullptr);
+    (void)::InterlockedExchange(&g_interrupt_controls, 0);
+    (void)::InterlockedExchange(&g_quit_controls, 0);
+    if (control_event_ != nullptr) {
+        (void)::CloseHandle(control_event_);
+        control_event_ = nullptr;
+    }
     if (mode_changed_) {
         (void)::SetConsoleMode(input_, saved_mode_);
         mode_changed_ = false;
@@ -313,13 +373,19 @@ bool WindowsConsoleInput::wait(std::int64_t timeout_ms, bool include_resize) {
                            "input wait timeout must not be negative");
     }
     if (translator_.has_bytes() ||
-        (include_resize && translator_.has_resize())) {
+        (include_resize && translator_.has_resize()) ||
+        (include_resize && (::InterlockedCompareExchange(
+                                &g_interrupt_controls, 0, 0) > 0 ||
+                            ::InterlockedCompareExchange(&g_quit_controls, 0,
+                                                         0) > 0))) {
         return true;
     }
     const DWORD bounded = static_cast<DWORD>(std::min<std::int64_t>(
         timeout_ms, static_cast<std::int64_t>(INFINITE - 1)));
-    const DWORD result = ::WaitForSingleObject(input_, bounded);
-    if (result == WAIT_OBJECT_0) {
+    HANDLE handles[2] = {input_, control_event_};
+    const DWORD count = include_resize && control_event_ != nullptr ? 2U : 1U;
+    const DWORD result = ::WaitForMultipleObjects(count, handles, FALSE, bounded);
+    if (result >= WAIT_OBJECT_0 && result < WAIT_OBJECT_0 + count) {
         return true;
     }
     if (result == WAIT_TIMEOUT) {
@@ -332,6 +398,28 @@ bool WindowsConsoleInput::wait(std::int64_t timeout_ms, bool include_resize) {
 bool WindowsConsoleInput::consume_resize_notification() {
     require_acquired("resize");
     return translator_.take_resize();
+}
+
+TerminalControl WindowsConsoleInput::consume_control_notification() {
+    require_acquired("control signal");
+    TerminalControl selected = TerminalControl::None;
+    if (::InterlockedCompareExchange(&g_interrupt_controls, 0, 0) > 0) {
+        (void)::InterlockedDecrement(&g_interrupt_controls);
+        selected = TerminalControl::Interrupt;
+    } else if (::InterlockedCompareExchange(&g_quit_controls, 0, 0) > 0) {
+        (void)::InterlockedDecrement(&g_quit_controls);
+        selected = TerminalControl::Quit;
+    }
+    if (::InterlockedCompareExchange(&g_interrupt_controls, 0, 0) == 0 &&
+        ::InterlockedCompareExchange(&g_quit_controls, 0, 0) == 0 &&
+        control_event_ != nullptr) {
+        (void)::ResetEvent(control_event_);
+        if (::InterlockedCompareExchange(&g_interrupt_controls, 0, 0) > 0 ||
+            ::InterlockedCompareExchange(&g_quit_controls, 0, 0) > 0) {
+            (void)::SetEvent(control_event_);
+        }
+    }
+    return selected;
 }
 
 void WindowsConsoleInput::input_modes_changed(bool focus_events,

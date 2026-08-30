@@ -226,6 +226,35 @@ bindings:
     EXPECT_GE(diagnostic_count(result, "AVC-STRUCTURE-RANGE"), 2u);
 }
 
+TEST(ConfigSchema, InterruptPolicyIsClosedTypedAndBounded) {
+    const SourceResult valid = structurally_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+settings:
+  interrupt:
+    enabled: true
+    double_press_window_ms: 750
+    idle_hint: Press again to quit
+    confirmation_prompt: Really quit?
+    last_resort_shutdown_when_confirmation_unavailable: false
+)");
+    EXPECT_TRUE(valid.ok());
+
+    const SourceResult invalid = structurally_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+settings:
+  interrupt:
+    enabled: 1
+    double_press_window_ms: 0
+    idle_hint: ""
+    extra: forbidden
+)");
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-TYPE"), 1u);
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-RANGE"), 2u);
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-UNKNOWN"), 1u);
+}
+
 TEST(ConfigSchema, UnknownKeysSuggestKnownSpellingsAndExtensionsRemainOpen) {
     const SourceResult result = structurally_validate(R"(
 schema: avui.app/v1

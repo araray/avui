@@ -1,5 +1,6 @@
 #include <avui/runtime/scope.hpp>
 
+#include <stdexcept>
 #include <utility>
 
 namespace avui {
@@ -27,10 +28,13 @@ void Scope::on_cleanup(std::function<void()> fn) {
 }
 
 void Scope::teardown(std::int64_t grace_deadline_ms) {
+    if (grace_deadline_ms < kNoDeadline) {
+        throw std::invalid_argument(
+            "scope grace deadline must be -1 or non-negative");
+    }
     if (torn_down_) {
         return;
     }
-    (void)grace_deadline_ms; // hook point; no forced teardown in M0
 
     // First cancelling children, then this scope's cleanup (§4.4.2).
     cancel();

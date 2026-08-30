@@ -217,6 +217,11 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   path. Trusted CPU-heavy transforms can be placed on lazy bounded managed
   workers in both runtimes; chains remain ordered per binding and complete
   through runtime lane 2 with saturation routed to the binding error policy.
+  The configurable staged interrupt policy is implemented in both runtimes:
+  selection-aware `Ctrl+C` precedence, foreground-scope cancellation, exact
+  monotonic double-press escalation, real force-quit confirmation, orderly
+  quit, and signal/control-event translation all stay behind normalized input
+  and the single-writer frame boundary.
   The complete POSIX and Windows VT/legacy/hosted-ConPTY backend mechanism set
   is implemented in both runtimes; native-platform CI proof remains ongoing.
   Several persistence/control surfaces are gated on the undrafted spec files

@@ -100,6 +100,15 @@ public:
         return true;
     }
 
+    TerminalControl consume_control_notification() override {
+        if (control_notifications.empty()) {
+            return TerminalControl::None;
+        }
+        const TerminalControl selected = control_notifications.front();
+        control_notifications.pop_front();
+        return selected;
+    }
+
     void input_modes_changed(bool focus_events, MouseMode mouse) override {
         native_focus_events = focus_events;
         native_mouse = mouse;
@@ -119,6 +128,7 @@ public:
     std::deque<ReadResult> reads;
     std::deque<WriteAction> write_actions;
     std::size_t resize_notifications = 0;
+    std::deque<TerminalControl> control_notifications;
     std::size_t wait_calls = 0;
     std::size_t native_mode_changes = 0;
     std::uint64_t native_input_bytes_dropped = 0;
@@ -409,6 +419,39 @@ TEST(AnsiVtBackend, RawInputNormalizesAndEofBecomesLifecycleIntent) {
     EXPECT_FALSE(fixture.backend->poll_event().has_value());
     EXPECT_TRUE(fixture.backend->take_shutdown_request());
     EXPECT_FALSE(fixture.backend->take_shutdown_request());
+}
+
+TEST(AnsiVtBackend, NativeControlsEnterNormalizedQueueAndCannotTearPaint) {
+    BackendFixture fixture;
+    fixture.backend->initialize();
+    fixture.terminal->reads.push_back(
+        ReadResult{ReadStatus::Data, "x"});
+    fixture.terminal->control_notifications.push_back(
+        TerminalControl::Interrupt);
+
+    fixture.backend->begin_transaction();
+    Cell painted;
+    painted.grapheme = "A";
+    fixture.backend->write_run(Point{0, 0}, Style{}, {painted});
+    const auto interrupted = fixture.backend->poll_event();
+    ASSERT_TRUE(interrupted.has_value());
+    EXPECT_EQ(interrupted->type, "input.key.pressed");
+    EXPECT_EQ(interrupted->payload["key"], "Ctrl+C");
+    fixture.backend->hide_cursor();
+    EXPECT_TRUE(fixture.backend->commit());
+
+    const auto text = fixture.backend->poll_event();
+    ASSERT_TRUE(text.has_value());
+    EXPECT_EQ(text->type, "input.text");
+    EXPECT_EQ(text->payload["text"], "x");
+
+    fixture.terminal->control_notifications.push_back(TerminalControl::Quit);
+    const auto quit = fixture.backend->poll_event();
+    ASSERT_TRUE(quit.has_value());
+    EXPECT_EQ(quit->type, "input.key.pressed");
+    EXPECT_EQ(quit->payload["key"], "Ctrl+\\");
+    EXPECT_EQ(fixture.backend->commits_attempted(), 1u);
+    EXPECT_EQ(fixture.backend->commits_succeeded(), 1u);
 }
 
 TEST(AnsiVtBackend, ReacquisitionDropsStaleDecoderAndLifecycleState) {
