@@ -75,12 +75,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `538f9d9` (`fix(data): close widget binding
-  registration`). Both endpoint registries now reject duplicate widget IDs;
-  native exposure also rejects empty property/type declarations, missing
-  accessors, and unpaired observer callbacks before resolution.
-- The preceding `a94948a` and `88d0682` slices made binding subscription
-  construction atomic and established binding-owned widget endpoint adapters.
+- Latest implementation commit: `4f51874` (`fix(data): enforce exact widget
+  binding identities`). Both endpoint registries now require their key to
+  equal the widget's own stable ID; active bindings are also proven to retain
+  their resolved adapters after the registry entry is removed.
+- The preceding `538f9d9`, `a94948a`, and `88d0682` slices closed endpoint
+  registration, made binding subscription construction atomic, and established
+  binding-owned widget endpoint adapters.
 - Current full gates: warning-clean build; **1410/1410 CTest**; **1432 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
@@ -11193,3 +11194,19 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   CTest**; full **1432 Python tests passed with 18 existing platform skips**;
   repository Ruff; strict mypy over 167 package files; and clean diff checks.
   No CI or workflow file was touched.
+
+### M5b-71 — exact widget binding identities (COMPLETE AVUI-DOM-006, AVUI-DAT-032/033 HARDENING)
+
+- `WidgetBindingRegistry` still accepted an arbitrary registry key different
+  from the widget's own ID, allowing one widget to appear under multiple
+  binding identities despite the application-wide stable-identity contract.
+- Both runtimes now reject mismatched keys before registry mutation. Duplicate
+  detection remains explicit, and every normal construction path already uses
+  the widget's exact ID.
+- The binding-owned-adapter regression now removes the original endpoint entry
+  after replacing its registry adapter, then proves the established two-way
+  binding continues forwarding and writing back through its original source.
+- Verification is green: warning-clean full native build; full **1410/1410
+  CTest**; full **1432 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
