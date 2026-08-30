@@ -375,6 +375,7 @@ class Provider {
     // Scheduler access for subclasses (e.g. the timer provider's ticks);
     // timers registered here are the provider's to cancel in on_stop().
     Scheduler& scheduler() { return *ctx_.scheduler; }
+    Scope* lifecycle_scope() const { return ctx_.scope; }
     // Liveness token for subclass timer/subscription lambdas (the M3a
     // weak-token pattern): callbacks must no-op when this locks empty or
     // the flag is cleared.

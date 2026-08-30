@@ -296,6 +296,7 @@ struct BindingServices {
     Queue* queue = nullptr;
     Scheduler* scheduler = nullptr;
     Clock* clock = nullptr;
+    Scope* scope = nullptr;
     // Required by trusted transforms registered for managed-worker
     // placement. BindingEngine creates this executor lazily.
     ThreadExecutor* transform_executor = nullptr;

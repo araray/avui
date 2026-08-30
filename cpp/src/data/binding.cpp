@@ -1202,12 +1202,15 @@ void Binding::request_pump() {
         1, static_cast<std::int64_t>(
                std::ceil(decl_.update_window_seconds * 1000.0)));
     std::weak_ptr<bool> alive(alive_);
-    window_timer_ = services_.scheduler->call_later(delay_ms, [this, alive] {
-        if (auto keep = alive.lock(); keep && *keep) {
-            window_timer_ = 0;
-            post_pump();
-        }
-    });
+    window_timer_ = services_.scheduler->call_later(
+        delay_ms,
+        [this, alive] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                window_timer_ = 0;
+                post_pump();
+            }
+        },
+        services_.scope);
 }
 
 void Binding::post_pump() {
@@ -1255,7 +1258,7 @@ void Binding::arm_pump_recovery() {
             if (auto keep = alive.lock(); keep && *keep) {
                 recover_pump();
             }
-        });
+        }, services_.scope);
 }
 
 void Binding::maybe_cancel_pump_recovery() {
@@ -1449,7 +1452,7 @@ bool Binding::submit_transform(nlohmann::json value,
             if (auto keep = timeout_alive.lock(); keep && *keep) {
                 on_worker_timeout(generation);
             }
-        });
+        }, services_.scope);
     ++counters_.worker_submitted;
     return true;
 }
@@ -1750,12 +1753,15 @@ void Binding::arm_stale_timer() {
     const std::int64_t deadline = resolved_.provider->last_good_timestamp_ms() +
                                   *eval.effective_stale_after_ms;
     std::weak_ptr<bool> alive(alive_);
-    stale_timer_ = services_.scheduler->call_at(deadline, [this, alive] {
-        if (auto keep = alive.lock(); keep && *keep) {
-            stale_timer_ = 0;
-            refresh_freshness();
-        }
-    });
+    stale_timer_ = services_.scheduler->call_at(
+        deadline,
+        [this, alive] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                stale_timer_ = 0;
+                refresh_freshness();
+            }
+        },
+        services_.scope);
 }
 
 // --- BindingEngine ---
@@ -1815,8 +1821,6 @@ Binding& BindingEngine::add(BindingDeclaration declaration) {
         transform_executor_ = std::make_shared<ThreadExecutor>();
         owns_transform_executor_ = true;
     }
-    auto binding = std::make_unique<Binding>(declaration, context_, services(),
-                                             transforms_.get());
     // Address assignment (file 02 §3.5).
     const std::string address = "avui://app/" + app_.app_id() + "/binding/" +
                                 encode_segment(declaration.id);
@@ -1826,13 +1830,33 @@ Binding& BindingEngine::add(BindingDeclaration declaration) {
         throw BindingError("binding '" + declaration.id +
                            "': id cannot form an address: " + e.what());
     }
+    // Create the lifecycle scope before construction so any freshness or
+    // delivery-recovery timer armed by initial source subscription is owned
+    // by this binding from its first observable action.
+    Scope& scope =
+        app_.root_scope().create_child(ScopeKind::Binding,
+                                       "binding:" + declaration.id);
+    BindingServices binding_services = services();
+    binding_services.scope = &scope;
+    std::unique_ptr<Binding> binding;
+    try {
+        binding = std::make_unique<Binding>(
+            declaration, context_, std::move(binding_services),
+            transforms_.get());
+    } catch (...) {
+        try {
+            scope.teardown();
+        } catch (...) {
+            // Preserve the construction failure. The inert child remains
+            // closed under the application root and owns no live artifact.
+        }
+        throw;
+    }
     binding->set_address(address);
     Binding& ref = *binding;
     const std::string id = declaration.id;
     bindings_.emplace(id, std::move(binding));
     // Per-binding scope: deterministic teardown (§7.6.2).
-    Scope& scope =
-        app_.root_scope().create_child(ScopeKind::Binding, "binding:" + id);
     Binding* raw = &ref;
     scope.on_cleanup([raw] { raw->detach(); });
     scopes_.emplace_back(id, &scope);

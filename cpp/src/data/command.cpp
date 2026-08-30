@@ -461,18 +461,22 @@ void CommandProvider::set_param(std::string name, std::string value) {
         scheduler().cancel(slot);
     }
     std::weak_ptr<bool> alive = alive_token();
-    slot = scheduler().call_later(0, [this, alive = std::move(alive)] {
-        auto keep = alive.lock();
-        if (!keep || !*keep) {
-            return;
-        }
-        // The cancelled runs are doomed; start immediately regardless of
-        // the overlap policy (rebind semantics override it, AVUI-DAT-016).
-        if (state() == ProviderState::READY || state() == ProviderState::STALE ||
-            state() == ProviderState::DEGRADED) {
-            (void)start_run();
-        }
-    });
+    slot = scheduler().call_later(
+        0,
+        [this, alive = std::move(alive)] {
+            auto keep = alive.lock();
+            if (!keep || !*keep) {
+                return;
+            }
+            // The cancelled runs are doomed; start immediately regardless of
+            // the overlap policy (rebind semantics override it, AVUI-DAT-016).
+            if (state() == ProviderState::READY ||
+                state() == ProviderState::STALE ||
+                state() == ProviderState::DEGRADED) {
+                (void)start_run();
+            }
+        },
+        lifecycle_scope());
 }
 
 void CommandProvider::on_start() {
@@ -486,7 +490,7 @@ void CommandProvider::on_start() {
             if (auto keep = alive.lock(); keep && *keep) {
                 (void)run_due();
             }
-        });
+        }, lifecycle_scope());
 }
 
 ProviderRefreshResult CommandProvider::request_refresh() {
@@ -774,7 +778,7 @@ bool CommandProvider::start_run() {
             if (auto keep = timeout_alive.lock(); keep && *keep) {
                 on_run_timeout(run_id);
             }
-        });
+        }, lifecycle_scope());
     return true;
 }
 
@@ -848,7 +852,7 @@ void CommandProvider::arm_periodic_from_start() {
             if (auto keep = alive.lock(); keep && *keep) {
                 (void)run_due();
             }
-        });
+        }, lifecycle_scope());
 }
 
 void CommandProvider::schedule_after_run(bool ok) {
@@ -869,7 +873,7 @@ void CommandProvider::schedule_after_run(bool ok) {
                 if (auto keep = alive.lock(); keep && *keep) {
                     (void)run_due();
                 }
-            });
+            }, lifecycle_scope());
         return;
     }
     if (!config().interval_ms.has_value() && state() != ProviderState::FAILED &&
@@ -896,7 +900,7 @@ void CommandProvider::schedule_after_run(bool ok) {
             if (auto keep = alive.lock(); keep && *keep) {
                 (void)run_due();
             }
-        });
+        }, lifecycle_scope());
 }
 
 // --- CommandStreamProvider ---
@@ -1277,7 +1281,7 @@ void CommandStreamProvider::spawn() {
             if (auto keep = timeout_alive.lock(); keep && *keep) {
                 on_stream_timeout(run_id);
             }
-        });
+        }, lifecycle_scope());
 }
 
 void CommandStreamProvider::on_records_batch(
@@ -1410,7 +1414,7 @@ void CommandStreamProvider::on_stream_end(std::uint64_t run_id,
                     if (auto keep = alive.lock(); keep && *keep) {
                         spawn();
                     }
-                });
+                }, lifecycle_scope());
         }
         return;
     }
@@ -1507,7 +1511,7 @@ void CommandStreamProvider::schedule_restart() {
                 state() == ProviderState::DEGRADED) {
                 spawn();
             }
-        });
+        }, lifecycle_scope());
 }
 
 } // namespace avui::data

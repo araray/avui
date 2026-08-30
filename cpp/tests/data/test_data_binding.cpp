@@ -1363,6 +1363,34 @@ TEST_F(QueueFixture, WindowModeCollectsUntilItsMonotonicDeadline) {
     EXPECT_EQ(app.scheduler().pending_count(), 0u);
 }
 
+TEST_F(QueueFixture, ExplicitScopeOwnsWindowTimer) {
+    ObjectModel& m = src();
+    dst_model_ = &dst();
+    Scope scope(ScopeKind::Binding, "binding:scoped-window");
+    BindingServices services;
+    services.queue = &app.queue();
+    services.scheduler = &app.scheduler();
+    services.clock = &app.clock();
+    services.scope = &scope;
+    BindingDeclaration d =
+        decl("scoped-window", "model:src.v", "model:dst.v");
+    d.type = "array";
+    d.update_mode = UpdateMode::Window;
+    d.update_window_seconds = 0.05;
+    auto binding = std::make_unique<Binding>(
+        std::move(d), BindingContext{nullptr, &models, nullptr}, services,
+        transforms.get());
+
+    m.set_field("v", 7);
+    ASSERT_EQ(app.scheduler().pending_count(), 1u);
+    scope.teardown();
+    EXPECT_EQ(app.scheduler().pending_count(), 0u);
+    clock.advance_ms(50);
+    app.drain(4096);
+    EXPECT_EQ(dst_value(), 0);
+    EXPECT_EQ(binding->counters().updates, 0u);
+}
+
 TEST_F(QueueFixture, PauseUpstreamRejectsNonProviderSource) {
     ObjectModel& m = src();
     dst_model_ = &dst();

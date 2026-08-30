@@ -456,11 +456,14 @@ void Provider::schedule_initial_poll() {
     const std::int64_t delay =
         config_.run_on_start ? 0 : config_.initial_delay_ms;
     std::weak_ptr<bool> alive(alive_);
-    poll_timer_ = ctx_.scheduler->call_later(delay, [this, alive] {
-        if (auto keep = alive.lock(); keep && *keep) {
-            execute_poll();
-        }
-    });
+    poll_timer_ = ctx_.scheduler->call_later(
+        delay,
+        [this, alive] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                execute_poll();
+            }
+        },
+        ctx_.scope);
 }
 
 void Provider::schedule_next_poll() {
@@ -473,13 +476,14 @@ void Provider::schedule_next_poll() {
     const std::int64_t base =
         config_.interval_from_start ? last_poll_start_ms_ : now_ms();
     std::weak_ptr<bool> alive(alive_);
-    poll_timer_ = ctx_.scheduler->call_at(base + jittered_interval_ms(),
-                                          [this, alive] {
-                                              if (auto keep = alive.lock();
-                                                  keep && *keep) {
-                                                  execute_poll();
-                                              }
-                                          });
+    poll_timer_ = ctx_.scheduler->call_at(
+        base + jittered_interval_ms(),
+        [this, alive] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                execute_poll();
+            }
+        },
+        ctx_.scope);
 }
 
 void Provider::schedule_retry_or_probe() {
@@ -493,11 +497,14 @@ void Provider::schedule_retry_or_probe() {
     const std::int64_t delay =
         probing ? config_.retry.cap_ms : backoff_delay_ms();
     std::weak_ptr<bool> alive(alive_);
-    poll_timer_ = ctx_.scheduler->call_later(delay, [this, alive] {
-        if (auto keep = alive.lock(); keep && *keep) {
-            execute_poll();
-        }
-    });
+    poll_timer_ = ctx_.scheduler->call_later(
+        delay,
+        [this, alive] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                execute_poll();
+            }
+        },
+        ctx_.scope);
 }
 
 ProviderRefreshResult Provider::execute_poll() {
@@ -575,18 +582,21 @@ void Provider::arm_stale_timer() {
     const std::int64_t deadline =
         last_good_->timestamp_ms + *config_.stale_after_ms + 1;
     std::weak_ptr<bool> alive(alive_);
-    stale_timer_ = ctx_.scheduler->call_at(deadline, [this, alive] {
-        auto keep = alive.lock();
-        if (!keep || !*keep) {
-            return;
-        }
-        stale_timer_ = 0;
-        if (state_ == ProviderState::READY && last_good_.has_value() &&
-            now_ms() >
-                last_good_->timestamp_ms + *config_.stale_after_ms) {
-            note_stale();
-        }
-    });
+    stale_timer_ = ctx_.scheduler->call_at(
+        deadline,
+        [this, alive] {
+            auto keep = alive.lock();
+            if (!keep || !*keep) {
+                return;
+            }
+            stale_timer_ = 0;
+            if (state_ == ProviderState::READY && last_good_.has_value() &&
+                now_ms() >
+                    last_good_->timestamp_ms + *config_.stale_after_ms) {
+                note_stale();
+            }
+        },
+        ctx_.scope);
 }
 
 std::int64_t Provider::jittered_interval_ms() const {

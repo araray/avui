@@ -430,6 +430,36 @@ TEST_F(ProvidersFixture, TimerTicksOnVirtualClock) {
     EXPECT_EQ(got->at(2).value.at("timestamp_ms"), 300);
 }
 
+TEST(ProviderTimerScope, CancellationSuppressesTicksAndTeardownRemovesTimer) {
+    VirtualClock clock;
+    Queue queue;
+    Scheduler scheduler(clock, queue);
+    Scope scope(ScopeKind::Provider, "timer-provider");
+    ProviderConfig config;
+    config.id = "scoped-timer";
+    config.interval_ms = 100;
+    TimerProvider provider(std::move(config));
+    int delivered = 0;
+    ProviderContext context;
+    context.scheduler = &scheduler;
+    context.queue = &queue;
+    context.scope = &scope;
+    context.on_deliver = [&delivered](Provider&, PollResult) { ++delivered; };
+    provider.start(std::move(context));
+    ASSERT_EQ(scheduler.pending_count(), 1u);
+
+    scope.cancel();
+    clock.advance_ms(100);
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    EXPECT_EQ(queue.drain(), 1u);
+    EXPECT_EQ(delivered, 0);
+    EXPECT_EQ(scheduler.pending_count(), 1u);
+
+    scope.teardown();
+    EXPECT_EQ(scheduler.pending_count(), 0u);
+    EXPECT_EQ(provider.state(), ProviderState::STOPPED);
+}
+
 TEST_F(ProvidersFixture, TimerRequiresInterval) {
     EXPECT_THROW(TimerProvider(base_config("t")), ProviderError);
 }

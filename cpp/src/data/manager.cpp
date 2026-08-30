@@ -681,7 +681,7 @@ void ProviderManager::arm_fanout_recovery(std::string_view provider_id) {
             if (keep && *keep) {
                 recover_fanout(id);
             }
-        });
+        }, entry.scope);
 }
 
 void ProviderManager::maybe_cancel_fanout_recovery(Entry& entry) {

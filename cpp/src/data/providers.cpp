@@ -260,7 +260,7 @@ void CallableProvider::on_start() {
             if (auto keep = alive.lock(); keep && *keep) {
                 (void)run_due();
             }
-        });
+        }, lifecycle_scope());
 }
 
 void CallableProvider::on_stop() {
@@ -414,7 +414,7 @@ bool CallableProvider::start_run() {
             if (auto keep = timeout_alive.lock(); keep && *keep) {
                 on_run_timeout(run_id);
             }
-        });
+        }, lifecycle_scope());
     return true;
 }
 
@@ -484,7 +484,7 @@ void CallableProvider::arm_periodic_from_start() {
             if (auto keep = alive.lock(); keep && *keep) {
                 (void)run_due();
             }
-        });
+        }, lifecycle_scope());
 }
 
 void CallableProvider::schedule_after_run(bool ok) {
@@ -504,7 +504,7 @@ void CallableProvider::schedule_after_run(bool ok) {
                 if (auto keep = alive.lock(); keep && *keep) {
                     (void)run_due();
                 }
-            });
+            }, lifecycle_scope());
         return;
     }
     if (!config().interval_ms.has_value() && state() != ProviderState::FAILED &&
@@ -530,7 +530,7 @@ void CallableProvider::schedule_after_run(bool ok) {
             if (auto keep = alive.lock(); keep && *keep) {
                 (void)run_due();
             }
-        });
+        }, lifecycle_scope());
 }
 
 // --- timer ---
@@ -551,17 +551,20 @@ void TimerProvider::on_start() {
     // drain (AVUI-DAT-001/002). Missed-tick coalescing is the scheduler's
     // (AVUI-RUN-038).
     std::weak_ptr<bool> alive = alive_token();
-    tick_timer_ = scheduler().call_every(*mutable_config().interval_ms, [this, alive] {
-        auto keep = alive.lock();
-        if (!keep || !*keep || state() != ProviderState::READY) {
-            return;
-        }
-        PollResult r = PollResult::good(
-            {{"tick", tick_count_}, {"timestamp_ms", now_ms()}});
-        r.metadata["tick"] = tick_count_;
-        ++tick_count_;
-        deliver(std::move(r));
-    });
+    tick_timer_ = scheduler().call_every(
+        *mutable_config().interval_ms,
+        [this, alive] {
+            auto keep = alive.lock();
+            if (!keep || !*keep || state() != ProviderState::READY) {
+                return;
+            }
+            PollResult r = PollResult::good(
+                {{"tick", tick_count_}, {"timestamp_ms", now_ms()}});
+            r.metadata["tick"] = tick_count_;
+            ++tick_count_;
+            deliver(std::move(r));
+        },
+        lifecycle_scope());
 }
 
 void TimerProvider::on_stop() {
@@ -700,7 +703,7 @@ void FileProvider::on_start() {
             if (auto keep = alive.lock(); keep && *keep) {
                 (void)run_due();
             }
-        });
+        }, lifecycle_scope());
 }
 
 void FileProvider::on_stop() {
@@ -860,7 +863,7 @@ bool FileProvider::start_run() {
             if (auto keep = timeout_alive.lock(); keep && *keep) {
                 on_run_timeout(run_id);
             }
-        });
+        }, lifecycle_scope());
     return true;
 }
 
@@ -950,7 +953,7 @@ void FileProvider::arm_periodic_from_start() {
             if (auto keep = alive.lock(); keep && *keep) {
                 (void)run_due();
             }
-        });
+        }, lifecycle_scope());
 }
 
 void FileProvider::schedule_after_run(bool ok) {
@@ -970,7 +973,7 @@ void FileProvider::schedule_after_run(bool ok) {
                 if (auto keep = alive.lock(); keep && *keep) {
                     (void)run_due();
                 }
-            });
+            }, lifecycle_scope());
         return;
     }
     if (!config().interval_ms.has_value() && state() != ProviderState::FAILED &&
@@ -996,7 +999,7 @@ void FileProvider::schedule_after_run(bool ok) {
             if (auto keep = alive.lock(); keep && *keep) {
                 (void)run_due();
             }
-        });
+        }, lifecycle_scope());
 }
 
 PollResult FileProvider::poll() {
@@ -1299,11 +1302,14 @@ void TestProvider::on_stop() {
 void TestProvider::schedule_step(std::size_t index, std::int64_t extra_ms) {
     const std::int64_t delay = steps_[index].delay_ms + extra_ms;
     std::weak_ptr<bool> alive = alive_token();
-    step_timer_ = scheduler().call_later(delay, [this, alive, index] {
-        if (auto keep = alive.lock(); keep && *keep) {
-            execute_step(index);
-        }
-    });
+    step_timer_ = scheduler().call_later(
+        delay,
+        [this, alive, index] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                execute_step(index);
+            }
+        },
+        lifecycle_scope());
 }
 
 void TestProvider::execute_step(std::size_t index) {
@@ -1468,7 +1474,7 @@ void ChannelProvider::on_start() {
             if (keep && *keep) {
                 recover_flush(generation);
             }
-        });
+        }, lifecycle_scope());
 }
 
 void ChannelProvider::on_stop() {
