@@ -111,7 +111,7 @@ requirement applies to both.
 
 | Requirement IDs | Work item | C++ | Python | Current evidence / remaining work |
 |---|---|---:|---:|---|
-| AVUI-CFG-001…011 | Ten-stage loader through validation, profiles, lint, security, construction | Done | Done | Shared schema/profile/lint artifacts and cross-runtime diagnostic corpora are green. |
+| AVUI-CFG-001…011 | Ten-stage loader through validation, profiles, lint, security, construction | Done | Done | Shared schema/profile/lint artifacts and cross-runtime diagnostic corpora are green. Both realizations own the canonical pipeline directly; native C++ links its actual YAML/JSON dependencies without advertising or publicly linking the unused `confy-cpp` reference checkout. |
 | AVUI-CFG-012 | Versioned configuration migrations | Spec-gated | Spec-gated | Schema v1 exists, but no valid source/target migration pair or normative migration chain has been published. |
 | AVUI-CFG-013 | Deprecated-key migration fixtures | Deferred | Deferred | No deprecated key exists yet; fixtures become actionable with the first real migration. |
 | AVUI-CFG-014…020 | Includes, interpolation, secret handling, deterministic normalization, safe inspection | Done | Done | Composition, resolution, redaction, trust, normalize, and inspect paths are complete. |

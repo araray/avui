@@ -75,14 +75,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `fe1fbc2` (`build: remove unimplemented MCP
-  adapter stub`). AVUI no longer advertises a link-only control adapter; the
-  unavailable option fails configuration explicitly until file 10 defines a
-  real contract. The literal day-one Python placeholder test is also gone.
-- The preceding `4f51874`, `538f9d9`, `a94948a`, and `88d0682` slices enforced
-  exact binding identities, closed endpoint registration, made subscription
-  construction atomic, and established binding-owned endpoint adapters.
-- Current full gates: warning-clean build; **1410/1410 CTest**; **1432 Python
+- Latest implementation commit: `827b3ef` (`build: remove unused confy
+  integration`). The native core now links its actual JSON dependency directly
+  and no longer exposes or builds a third-party-only configuration smoke path.
+- The preceding `fe1fbc2`, `4f51874`, and `538f9d9` slices removed the fake MCP
+  adapter and placeholder test, enforced exact binding identities, and closed
+  endpoint registration.
+- Current full gates: warning-clean build; **1409/1409 CTest**; **1432 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
 - CI/workflow changes remain explicitly out of scope. Next: continue with
@@ -11227,3 +11226,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   full **1432 Python tests passed with 18 existing platform skips**; Ruff over
   project Python/examples; strict mypy over 167 package files; and clean diff
   checks. No CI or workflow file was touched.
+
+### M5b-73 — remove the unused confy integration (COMPLETE AVUI-CFG-001…011 DEPENDENCY CLEANUP)
+
+- `AVUI_ENABLE_CONFY` publicly linked `confy-cpp` into `avui_core`, but no AVUI
+  production source called that library. Its only conditional test exercised
+  third-party defaults, overrides, and dot-path access rather than an AVUI
+  behavior. The complete canonical source/composition/validation pipeline has
+  long been implemented directly by AVUI.
+- The unused option, subdirectory, public link, and third-party-only smoke test
+  are removed. Native C++ now finds and links `nlohmann_json` directly alongside
+  its existing direct `yaml-cpp` dependency. The old option fails explicitly
+  instead of silently recreating a false integration surface.
+- The retained `confy` submodules are development reference checkouts only and
+  are no longer required by either realization or the build graph.
+- Verification is green: explicit rejection of `AVUI_ENABLE_CONFY=ON`; a full
+  warning-clean native rebuild with no `confy` target or link reference; full
+  **1409/1409 CTest**; full **1432 Python tests passed with 18 existing platform
+  skips**; Ruff over project Python/examples; strict mypy over 167 package
+  files; and clean diff checks. The one removed native test covered `confy`
+  itself, not AVUI. No CI or workflow file was touched.

@@ -25,14 +25,14 @@ ratified decision log (`D-01..D-34`) and correction register (`C-01..C-12`) in
 
 | Submodule | Used for | Consumed by |
 |---|---|---|
-| `vendor/confy-cpp` | Configuration management (JSON/TOML layering, dot-path access) | AVUI/C++ |
-| `vendor/confy` | Standalone Python configuration reference checkout | Development reference; not required by the AVUI/Python package |
+| `vendor/confy-cpp` | C++ configuration reference checkout | Development reference; not consumed by AVUI |
+| `vendor/confy` | Python configuration reference checkout | Development reference; not consumed by AVUI |
 | `vendor/cmcpd` (`libcmcp`) | Reserved dependency for future MCP server/client support | Not consumed until the file-10 control contract and AVUI adapter exist |
 
 The source-aware YAML 1.2/JSON `avui.app/v1` pipeline is implemented directly
-in AVUI. The C++ build retains its `confy-cpp` integration for JSON/TOML
-configuration utilities; the Python wheel has no local-path dependency. Clone
-with submodules:
+in AVUI. C++ links `yaml-cpp` and `nlohmann_json` directly, and the Python wheel
+has no local-path dependency. The two `confy` checkouts are retained only as
+development references. Clone with submodules:
 
 ```sh
 git clone --recurse-submodules <this-repo>   # or, after the fact:
@@ -47,10 +47,12 @@ scripts/build.sh                # cmake --build build
 scripts/test.sh                 # ctest + pytest
 ```
 
-CMake options: `AVUI_BUILD_TESTS` (ON), `AVUI_BUILD_EXAMPLES` (ON),
-and `AVUI_ENABLE_CONFY` (ON). `AVUI_ENABLE_MCP` is rejected explicitly: the
-protocol-neutral control contract belongs to missing specification file 10,
-and AVUI does not expose a link-only target as an implemented adapter.
+CMake options: `AVUI_BUILD_TESTS` (ON), `AVUI_BUILD_EXAMPLES` (ON), and
+`AVUI_BUILD_ANSI_VT` (ON). The retired `AVUI_ENABLE_CONFY` option is rejected
+because AVUI's canonical configuration pipeline does not use `confy-cpp`.
+`AVUI_ENABLE_MCP` is also rejected explicitly: the protocol-neutral control
+contract belongs to missing specification file 10, and AVUI does not expose a
+link-only target as an implemented adapter.
 
 ## Examples and implementation status
 
