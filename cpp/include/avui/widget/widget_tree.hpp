@@ -339,6 +339,7 @@ class WidgetTree {
         std::size_t next = 0;
         bool delivering = false;
         bool finalized = false;
+        bool tracked = false;
     };
 
     Widget& mount_at(Widget* parent, std::unique_ptr<Widget> widget,
@@ -362,6 +363,8 @@ class WidgetTree {
         const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks);
     void post_hooks(
         const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks);
+    void track_hook_batch(const std::shared_ptr<HookBatch>& batch);
+    void untrack_hook_batch(const std::shared_ptr<HookBatch>& batch);
     void post_hook_batch(const std::shared_ptr<HookBatch>& batch);
     bool try_post_hook_batch(const std::shared_ptr<HookBatch>& batch);
     void queue_hook_batch_recovery(const std::shared_ptr<HookBatch>& batch);
@@ -387,6 +390,7 @@ class WidgetTree {
     // before the runtime queue drains.
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     Scheduler::ReducedMotionObserverId reduced_motion_observer_ = 0;
+    std::vector<std::shared_ptr<HookBatch>> active_hook_batches_;
     std::deque<std::shared_ptr<HookBatch>> pending_hook_batches_;
     Scheduler::TimerId hook_recovery_timer_ = 0;
     std::uint64_t hook_queue_rejected_ = 0;

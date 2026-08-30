@@ -79,10 +79,11 @@ WidgetTree::~WidgetTree() {
         config_.scheduler->cancel(hook_recovery_timer_);
         hook_recovery_timer_ = 0;
     }
-    for (const auto& batch : pending_hook_batches_) {
+    for (const auto& batch : active_hook_batches_) {
         drop_hook_batch(batch, false);
     }
     pending_hook_batches_.clear();
+    active_hook_batches_.clear();
     alive_.reset();
     // Drop every external observer before destroying the roots. Non-owning
     // pipeline entries disappear synchronously; their queued damage records
@@ -496,6 +497,42 @@ void WidgetTree::dispose_subtree(
 
 void WidgetTree::shutdown_unmount_all() {
     std::vector<std::exception_ptr> errors;
+    if (config_.scheduler != nullptr && hook_recovery_timer_ != 0) {
+        config_.scheduler->cancel(hook_recovery_timer_);
+        hook_recovery_timer_ = 0;
+    }
+
+    // Internal-lane messages may already have been discarded by the
+    // Application shutdown boundary. The tree retains every accepted or
+    // recovery-pending batch, so finish detached unmount lifecycles here
+    // while their scopes and callbacks are still valid. Other queued hooks
+    // are obsolete once shutdown starts and are counted as dropped.
+    const auto active_batches = active_hook_batches_;
+    pending_hook_batches_.clear();
+    for (const auto& batch : active_batches) {
+        if (batch->finalized) {
+            continue;
+        }
+        for (std::size_t index = batch->next;
+             index < batch->deliveries.size(); ++index) {
+            HookDelivery& delivery = batch->deliveries[index];
+            if (!delivery.alive.lock()) {
+                continue;
+            }
+            if (delivery.kind != Widget::HookKind::Unmount) {
+                ++delivery.widget->dropped_hooks_;
+                continue;
+            }
+            try {
+                delivery.widget->run_hook(delivery.kind);
+            } catch (...) {
+                errors.push_back(std::current_exception());
+            }
+        }
+        batch->next = batch->deliveries.size();
+        finalize_hook_batch(batch, errors);
+    }
+
     while (!roots_.empty()) {
         const std::string id(roots_.back()->id());
         std::unique_ptr<Widget> owned =
@@ -671,7 +708,29 @@ void WidgetTree::post_hooks(
     }
 }
 
+void WidgetTree::track_hook_batch(
+    const std::shared_ptr<HookBatch>& batch) {
+    if (batch->tracked || batch->finalized) {
+        return;
+    }
+    batch->tracked = true;
+    active_hook_batches_.push_back(batch);
+}
+
+void WidgetTree::untrack_hook_batch(
+    const std::shared_ptr<HookBatch>& batch) {
+    if (!batch->tracked) {
+        return;
+    }
+    batch->tracked = false;
+    active_hook_batches_.erase(
+        std::remove(active_hook_batches_.begin(), active_hook_batches_.end(),
+                    batch),
+        active_hook_batches_.end());
+}
+
 void WidgetTree::post_hook_batch(const std::shared_ptr<HookBatch>& batch) {
+    track_hook_batch(batch);
     if (try_post_hook_batch(batch)) {
         return;
     }
@@ -774,7 +833,11 @@ void WidgetTree::recover_hook_batch() {
         ++hook_batches_recovered_;
     } else {
         ++hook_queue_rejected_;
-        pending_hook_batches_.push_front(batch);
+        if (config_.queue->shutdown_admission()) {
+            drop_hook_batch(batch);
+        } else {
+            pending_hook_batches_.push_front(batch);
+        }
     }
     arm_hook_recovery();
 }
@@ -790,6 +853,7 @@ void WidgetTree::finalize_hook_batch(
         dispose_subtree(*root, errors);
     }
     batch->retired_roots.clear();
+    untrack_hook_batch(batch);
 }
 
 void WidgetTree::drop_hook_batch(const std::shared_ptr<HookBatch>& batch,

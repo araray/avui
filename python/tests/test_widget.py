@@ -511,6 +511,127 @@ def test_owner_unmount_closes_dependent_overlays_topmost_first() -> None:
     tree_owner.dispose(owner)
 
 
+def test_shutdown_drains_accepted_overlay_cleanup_after_internal_queue_discard() -> None:
+    class HostileOverlay(RecordingWidget):
+        def on_unmount(self) -> None:
+            super().on_unmount()
+            raise RuntimeError("overlay unmount failed")
+
+        def on_dispose(self) -> None:
+            super().on_dispose()
+            raise RuntimeError("overlay dispose failed")
+
+    queue = RuntimeQueue()
+    log: list[str] = []
+    tree_owner = tree(queue)
+    owner = tree_owner.mount_root(RecordingWidget("owner", log, "View"))
+    overlay = HostileOverlay("overlay", log, "Dialog")
+    overlay.add_child(RecordingWidget("overlay-child", log))
+    tree_owner.mount_owned_overlay_root(owner, overlay)
+    queue.drain()
+    log.clear()
+
+    assert tree_owner.unmount("owner") is owner
+    queue.set_shutdown_admission(True)
+    assert queue.discard_non_lifecycle() == 2
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        tree_owner.shutdown_unmount_all()
+    assert len(caught.value.exceptions) == 2
+    assert log == [
+        "unmount:overlay",
+        "unmount:overlay-child",
+        "dispose:overlay-child",
+        "dispose:overlay",
+        "unmount:owner",
+    ]
+    tree_owner.dispose(owner)
+    assert log[-1] == "dispose:owner"
+    tree_owner.shutdown_unmount_all()
+
+
+def test_shutdown_drains_recovery_pending_overlay_cleanup_and_cancels_retry() -> None:
+    queue = RuntimeQueue()
+    clock = VirtualClock()
+    scheduler = Scheduler(clock, queue)
+    tree_owner = WidgetTree(WidgetTreeConfig(queue, scheduler=scheduler))
+    log: list[str] = []
+    owner = tree_owner.mount_root(RecordingWidget("owner", log, "View"))
+    tree_owner.mount_owned_overlay_root(
+        owner, RecordingWidget("overlay", log, "Dialog")
+    )
+    queue.drain()
+    log.clear()
+    for _index in range(lane_capacity(Lane.INTERNAL)):
+        assert queue.post(Message(Lane.INTERNAL, lambda: None)) is PostResult.ACCEPTED
+
+    assert tree_owner.unmount("owner") is owner
+    assert scheduler.pending_count == 1
+    queue.set_shutdown_admission(True)
+    assert queue.discard_non_lifecycle() == lane_capacity(Lane.INTERNAL)
+
+    tree_owner.shutdown_unmount_all()
+    assert scheduler.pending_count == 0
+    assert log == ["unmount:overlay", "dispose:overlay", "unmount:owner"]
+    tree_owner.dispose(owner)
+
+
+def test_shutdown_admission_drops_rejected_overlay_cleanup_without_retry() -> None:
+    queue = RuntimeQueue()
+    clock = VirtualClock()
+    scheduler = Scheduler(clock, queue)
+    tree_owner = WidgetTree(WidgetTreeConfig(queue, scheduler=scheduler))
+    log: list[str] = []
+    owner = tree_owner.mount_root(RecordingWidget("owner", log, "View"))
+    overlay = tree_owner.mount_owned_overlay_root(
+        owner, RecordingWidget("overlay", log, "Dialog")
+    )
+    queue.drain()
+    overlay_scope = overlay.widget_scope
+    assert overlay_scope is not None
+    log.clear()
+    queue.set_shutdown_admission(True)
+
+    assert tree_owner.unmount("owner") is owner
+    assert scheduler.pending_count == 0
+    assert log == ["dispose:overlay"]
+    assert overlay.lifecycle is Lifecycle.DISPOSED
+    assert overlay_scope.cancel_requested and overlay_scope.torn_down
+    tree_owner.dispose(owner)
+
+
+def test_recovery_backlog_overflow_finalizes_retired_overlay_immediately() -> None:
+    queue = RuntimeQueue()
+    clock = VirtualClock()
+    scheduler = Scheduler(clock, queue)
+    tree_owner = WidgetTree(WidgetTreeConfig(queue, scheduler=scheduler))
+    for _index in range(lane_capacity(Lane.INTERNAL)):
+        assert queue.post(Message(Lane.INTERNAL, lambda: None)) is PostResult.ACCEPTED
+
+    log: list[str] = []
+    for index in range(512):
+        tree_owner.mount_root(RecordingWidget(f"pending-{index}", log))
+    owner = tree_owner.mount_root(RecordingWidget("owner", log, "View"))
+    overlay = tree_owner.mount_owned_overlay_root(
+        owner, RecordingWidget("overlay", log, "Dialog")
+    )
+    overlay_scope = overlay.widget_scope
+    assert overlay_scope is not None
+    log.clear()
+
+    assert tree_owner.unmount("owner") is owner
+    assert log == ["dispose:overlay"]
+    assert overlay.lifecycle is Lifecycle.DISPOSED
+    assert overlay_scope.cancel_requested and overlay_scope.torn_down
+    assert scheduler.pending_count == 1
+
+    queue.set_shutdown_admission(True)
+    assert queue.discard_non_lifecycle() == lane_capacity(Lane.INTERNAL)
+    tree_owner.shutdown_unmount_all()
+    assert scheduler.pending_count == 0
+    tree_owner.dispose(owner)
+
+
 def test_shutdown_unmounts_and_disposes_every_widget_before_scope_teardown() -> None:
     class HostileCleanup(RecordingWidget):
         def on_unmount(self) -> None:

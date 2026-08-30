@@ -64,13 +64,14 @@ _WIDGET_HOOK_RECOVERY_BACKLOG = 512
 HookDelivery = tuple[weakref.ReferenceType[Widget], str]
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False)
 class HookBatch:
     deliveries: list[HookDelivery]
     retired_roots: list[Widget] = field(default_factory=list)
     next: int = 0
     delivering: bool = False
     finalized: bool = False
+    tracked: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,6 +304,7 @@ class WidgetTree:
         self._id_index: dict[str, tuple[Widget, Provenance]] = {}
         self._closed = False
         self._reduced_motion_observer = 0
+        self._active_hook_batches: list[HookBatch] = []
         self._pending_hook_batches: deque[HookBatch] = deque()
         self._hook_recovery_timer = 0
         self._hook_queue_rejected = 0
@@ -835,6 +837,32 @@ class WidgetTree:
         """Synchronously close every mounted lifecycle before scope teardown."""
 
         errors: list[BaseException] = []
+        if self._config.scheduler is not None and self._hook_recovery_timer:
+            self._config.scheduler.cancel(self._hook_recovery_timer)
+            self._hook_recovery_timer = 0
+
+        # Application shutdown may already have discarded accepted Internal
+        # messages. Retain batches in the tree until finalization so detached
+        # unmount lifecycles can still complete before their scopes disappear.
+        active_batches = tuple(self._active_hook_batches)
+        self._pending_hook_batches.clear()
+        for batch in active_batches:
+            if batch.finalized:
+                continue
+            for reference, kind in batch.deliveries[batch.next :]:
+                widget = reference()
+                if widget is None:
+                    continue
+                if kind != "unmount":
+                    widget._dropped_hooks += 1
+                    continue
+                try:
+                    widget._run_hook(kind)
+                except BaseException as error:
+                    errors.append(error)
+            batch.next = len(batch.deliveries)
+            self._finalize_hook_batch(batch, errors)
+
         while self._roots:
             owned = self._unmount(
                 self._roots[-1].identifier,
@@ -1019,10 +1047,30 @@ class WidgetTree:
         if batch.deliveries:
             self._post_hook_batch(batch)
 
+    def _track_hook_batch(self, batch: HookBatch) -> None:
+        if batch.tracked or batch.finalized:
+            return
+        batch.tracked = True
+        self._active_hook_batches.append(batch)
+
+    def _untrack_hook_batch(self, batch: HookBatch) -> None:
+        if not batch.tracked:
+            return
+        batch.tracked = False
+        self._active_hook_batches = [
+            candidate
+            for candidate in self._active_hook_batches
+            if candidate is not batch
+        ]
+
     def _post_hook_batch(self, batch: HookBatch) -> None:
+        self._track_hook_batch(batch)
         if self._try_post_hook_batch(batch):
             return
         self._hook_queue_rejected += 1
+        if self.queue.shutdown_admission:
+            self._drop_hook_batch(batch)
+            return
         if self._config.scheduler is not None:
             if len(self._pending_hook_batches) >= _WIDGET_HOOK_RECOVERY_BACKLOG:
                 self._drop_hook_batch(batch)
@@ -1094,7 +1142,10 @@ class WidgetTree:
             self._hook_batches_recovered += 1
         else:
             self._hook_queue_rejected += 1
-            self._pending_hook_batches.appendleft(batch)
+            if self.queue.shutdown_admission:
+                self._drop_hook_batch(batch)
+            else:
+                self._pending_hook_batches.appendleft(batch)
         self._arm_hook_recovery()
 
     def _finalize_hook_batch(
@@ -1111,6 +1162,7 @@ class WidgetTree:
             except BaseException as error:
                 errors.append(error)
         batch.retired_roots.clear()
+        self._untrack_hook_batch(batch)
 
     def _drop_hook_batch(
         self, batch: HookBatch, *, finalize_retired: bool = True
@@ -1270,9 +1322,9 @@ class WidgetTree:
         if self._config.scheduler is not None and self._hook_recovery_timer:
             self._config.scheduler.cancel(self._hook_recovery_timer)
             self._hook_recovery_timer = 0
-        while self._pending_hook_batches:
-            self._drop_hook_batch(
-                self._pending_hook_batches.popleft(), finalize_retired=False
-            )
+        for batch in self._active_hook_batches:
+            self._drop_hook_batch(batch, finalize_retired=False)
+        self._pending_hook_batches.clear()
+        self._active_hook_batches.clear()
         self._closed = True
         return tuple(detached)

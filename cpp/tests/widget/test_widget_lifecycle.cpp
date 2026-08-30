@@ -439,6 +439,156 @@ TEST_F(LifecycleFixture, OwnerUnmountClosesDependentOverlaysTopmostFirst) {
 }
 
 TEST_F(LifecycleFixture,
+       ShutdownDrainsAcceptedOverlayCleanupAfterInternalQueueDiscard) {
+    class HostileOverlay final : public RecordingWidget {
+      public:
+        HostileOverlay(std::string id, std::vector<std::string>& log)
+            : RecordingWidget(std::move(id), log, "Dialog") {}
+
+        void on_unmount() override {
+            RecordingWidget::on_unmount();
+            throw std::runtime_error("overlay unmount failed");
+        }
+        void on_dispose() override {
+            RecordingWidget::on_dispose();
+            throw std::runtime_error("overlay dispose failed");
+        }
+    };
+
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    Widget& owner = tree.mount_root(
+        std::make_unique<RecordingWidget>("owner", log, "View"));
+    auto overlay = std::make_unique<HostileOverlay>("overlay", log);
+    overlay->add_child(
+        std::make_unique<RecordingWidget>("overlay-child", log));
+    tree.mount_owned_overlay_root(owner, std::move(overlay));
+    queue.drain();
+    log.clear();
+
+    auto owned = tree.unmount("owner");
+    ASSERT_NE(owned, nullptr);
+    queue.set_shutdown_admission(true);
+    EXPECT_EQ(queue.discard_non_lifecycle(), 2u);
+
+    try {
+        tree.shutdown_unmount_all();
+        FAIL() << "discarded hostile cleanup must still be aggregated";
+    } catch (const ScopeCleanupError& error) {
+        EXPECT_EQ(error.errors().size(), 2u);
+    }
+    EXPECT_EQ(log, (std::vector<std::string>{
+                       "unmount:overlay", "unmount:overlay-child",
+                       "dispose:overlay-child", "dispose:overlay",
+                       "unmount:owner"}));
+    tree.dispose(*owned);
+    EXPECT_EQ(log.back(), "dispose:owner");
+    EXPECT_NO_THROW(tree.shutdown_unmount_all());
+}
+
+TEST_F(LifecycleFixture,
+       ShutdownDrainsRecoveryPendingOverlayCleanupAndCancelsRetry) {
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    WidgetTree::Config config = queue_only(queue);
+    config.scheduler = &scheduler;
+    WidgetTree tree(config);
+    std::vector<std::string> log;
+    Widget& owner = tree.mount_root(
+        std::make_unique<RecordingWidget>("owner", log, "View"));
+    tree.mount_owned_overlay_root(
+        owner,
+        std::make_unique<RecordingWidget>("overlay", log, "Dialog"));
+    queue.drain();
+    log.clear();
+    for (std::size_t index = 0; index < lane_capacity(Lane::Internal);
+         ++index) {
+        Message filler;
+        filler.lane = Lane::Internal;
+        filler.fn = [] {};
+        ASSERT_EQ(queue.post(std::move(filler)), PostResult::Accepted);
+    }
+
+    auto owned = tree.unmount("owner");
+    ASSERT_NE(owned, nullptr);
+    ASSERT_EQ(scheduler.pending_count(), 1u);
+    queue.set_shutdown_admission(true);
+    EXPECT_EQ(queue.discard_non_lifecycle(),
+              lane_capacity(Lane::Internal));
+
+    EXPECT_NO_THROW(tree.shutdown_unmount_all());
+    EXPECT_EQ(scheduler.pending_count(), 0u);
+    EXPECT_EQ(log, (std::vector<std::string>{
+                       "unmount:overlay", "dispose:overlay",
+                       "unmount:owner"}));
+    tree.dispose(*owned);
+}
+
+TEST_F(LifecycleFixture,
+       ShutdownAdmissionDropsRejectedOverlayCleanupWithoutRetry) {
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    WidgetTree::Config config = queue_only(queue);
+    config.scheduler = &scheduler;
+    WidgetTree tree(config);
+    std::vector<std::string> log;
+    Widget& owner = tree.mount_root(
+        std::make_unique<RecordingWidget>("owner", log, "View"));
+    tree.mount_owned_overlay_root(
+        owner,
+        std::make_unique<RecordingWidget>("overlay", log, "Dialog"));
+    queue.drain();
+    log.clear();
+    queue.set_shutdown_admission(true);
+
+    auto owned = tree.unmount("owner");
+    ASSERT_NE(owned, nullptr);
+    EXPECT_EQ(scheduler.pending_count(), 0u);
+    EXPECT_EQ(log, (std::vector<std::string>{"dispose:overlay"}));
+    tree.dispose(*owned);
+}
+
+TEST_F(LifecycleFixture,
+       RecoveryBacklogOverflowFinalizesRetiredOverlayImmediately) {
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    WidgetTree::Config config = queue_only(queue);
+    config.scheduler = &scheduler;
+    WidgetTree tree(config);
+    for (std::size_t index = 0; index < lane_capacity(Lane::Internal);
+         ++index) {
+        Message filler;
+        filler.lane = Lane::Internal;
+        filler.fn = [] {};
+        ASSERT_EQ(queue.post(std::move(filler)), PostResult::Accepted);
+    }
+
+    std::vector<std::string> log;
+    for (std::size_t index = 0; index < kWidgetHookRecoveryBacklog; ++index) {
+        tree.mount_root(std::make_unique<RecordingWidget>(
+            "pending-" + std::to_string(index), log));
+    }
+    Widget& owner = tree.mount_root(
+        std::make_unique<RecordingWidget>("owner", log, "View"));
+    tree.mount_owned_overlay_root(
+        owner,
+        std::make_unique<RecordingWidget>("overlay", log, "Dialog"));
+    log.clear();
+
+    auto owned = tree.unmount("owner");
+    ASSERT_NE(owned, nullptr);
+    EXPECT_EQ(log, (std::vector<std::string>{"dispose:overlay"}));
+    EXPECT_EQ(scheduler.pending_count(), 1u);
+
+    queue.set_shutdown_admission(true);
+    EXPECT_EQ(queue.discard_non_lifecycle(),
+              lane_capacity(Lane::Internal));
+    EXPECT_NO_THROW(tree.shutdown_unmount_all());
+    EXPECT_EQ(scheduler.pending_count(), 0u);
+    tree.dispose(*owned);
+}
+
+TEST_F(LifecycleFixture,
        ShutdownUnmountsAndDisposesEveryWidgetBeforeScopeTeardown) {
     class HostileCleanup final : public RecordingWidget {
       public:
