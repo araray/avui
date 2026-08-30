@@ -72,6 +72,26 @@ provider readiness, completing AVUI-CLI-011; M4j-4 adds an injected, bounded
 secret-provider contract, point-of-use resolution for native runtime
 consumers, exact-value output redaction, and real read-only doctor probes,
 completing AVUI-CFG-020 (**M4 ACTIVE**).
+
+## Current checkpoint
+
+- Latest implementation commit: `46568a3` (`fix(runtime): order declarative
+  view teardown`). The native declarative host now registers every constructed
+  View with `Application::views()`, activates the selected View, and mounts its
+  widget tree under that exact View lifecycle scope.
+- Ordered shutdown now runs concrete tree unmount/disposal hooks before View
+  registry removal and root-scope teardown. Managed tree shutdown reaches
+  `DISPOSED` child-first, tears down every widget scope, structurally empties
+  the tree even when hooks fail, and reports the complete cleanup aggregate.
+  Python mirrors the same ordering and failure behavior.
+- Current full gates: warning-clean build; **1384/1384 CTest**; **1411 Python
+  tests passed with 18 expected platform skips**; Ruff over `python` and
+  `examples`; strict mypy over 167 package files; clean diff checks.
+- CI/workflow changes remain explicitly out of scope. The next concrete local
+  audit target is ordinary owner-unmount cleanup for framework-owned dependent
+  overlays; keep asynchronous public unmount semantics intact while ensuring
+  an implicitly closed overlay cannot skip its dispose lifecycle.
+
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
 failure-preserving recovery, and the stable `--theme NAME|PATH` native/Python
@@ -10875,3 +10895,33 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: leave the live-theme watcher on the application root because it is
   genuinely application-wide, then return to the next non-spec-gated runtime
   or provider gap identified by the progress matrix.
+
+### M5b-58 — declarative View ownership and ordered widget shutdown (COMPLETE AVUI-RUN-027/030/031, AVUI-WID-003, AVUI-CFG-027/028 HARDENING)
+
+- The C++ declarative host no longer creates a parallel raw View scope. Every
+  constructed View is registered with the Application registry, the selected
+  View is activated during startup, View events use the host's direct event
+  path, and mounted widget scopes descend from the registry-owned selected
+  View scope.
+- Application shutdown now runs host `unmount_tree` hooks while View/widget
+  scopes are still alive, then unconditionally terminates/removes Views and
+  tears down the root scope. Concrete unmount failure is retained without
+  skipping scope finalization, restoration, or the absorbing `TERMINATED`
+  transition. Early pre-acquisition shutdown reuses the same finalizer.
+- C++ and Python WidgetTree managed shutdown synchronously delivers every
+  unmount hook on the writer after ordinary admission closes, empties all
+  roots/overlays, disposes descendants before parents, and tears down every
+  widget scope. Hook, dispose, and scope-cleanup failures are accumulated and
+  reported only after structural cleanup completes. A throwing unmount hook
+  still cancels its widget scope. Native explicit subtree disposal now matches
+  Python's recursive child-first behavior.
+- Destructor-driven user hooks were deliberately rejected: callback captures
+  may have shorter lifetimes than a locally declared tree. Unmanaged tree
+  destruction retains its safe detach/drop behavior; the managed Application
+  path performs reportable lifecycle cleanup while the runtime graph is live.
+- Verification is green: warning-clean full native build; full **1384/1384
+  CTest**; full **1411 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: close the ordinary owner-unmount edge for framework-owned dependent
+  overlays without changing the public asynchronous unmount contract.
