@@ -4,7 +4,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <csignal>
+#include <iterator>
+#include <limits>
 #include <utility>
+
+#include <avui/text/utf8.hpp>
 
 namespace avui::data {
 
@@ -32,7 +37,110 @@ std::shared_ptr<ThreadExecutor> default_process_executor() {
     return shared;
 }
 
-std::string command_decoding_error(const CommandSpec& spec) {
+bool valid_exec_text(std::string_view value) {
+    return value.find('\0') == std::string_view::npos &&
+           text::is_valid_utf8(value);
+}
+
+bool valid_sandbox_hook_name(std::string_view value) {
+    if (value.empty() || value.front() < 'a' || value.front() > 'z') {
+        return false;
+    }
+    bool previous_hyphen = false;
+    for (const char c : value) {
+        const bool lower = c >= 'a' && c <= 'z';
+        const bool digit = c >= '0' && c <= '9';
+        if (!lower && !digit && c != '-') {
+            return false;
+        }
+        if (c == '-' && previous_hyphen) {
+            return false;
+        }
+        previous_hyphen = c == '-';
+    }
+    return !previous_hyphen;
+}
+
+bool valid_kill_signal(int signal_number) {
+    if (signal_number <= 0) {
+        return false;
+    }
+#if !defined(_WIN32) && defined(NSIG)
+    return signal_number < NSIG;
+#else
+    return signal_number <= 255;
+#endif
+}
+
+std::string command_declaration_error(const CommandSpec& spec) {
+    if (spec.shell) {
+        if (spec.shell_command.empty() || !spec.argv.empty()) {
+            return "shell execution requires shell_command and forbids argv";
+        }
+        if (!valid_exec_text(spec.shell_command)) {
+            return "shell_command must be valid UTF-8 without NUL";
+        }
+    } else {
+        if (spec.argv.empty() || spec.argv.front().empty() ||
+            !spec.shell_command.empty()) {
+            return "non-shell execution requires non-empty argv and forbids "
+                   "shell_command";
+        }
+        if (std::any_of(spec.argv.begin(), spec.argv.end(),
+                        [](const std::string& value) {
+                            return !valid_exec_text(value);
+                        })) {
+            return "argv must contain valid UTF-8 text without NUL";
+        }
+    }
+    if (!valid_exec_text(spec.cwd)) {
+        return "cwd must be valid UTF-8 without NUL";
+    }
+    for (const auto& [name, value] : spec.env) {
+        if (name.empty() || name.find('=') != std::string::npos ||
+            !valid_exec_text(name)) {
+            return "environment names must be non-empty valid UTF-8 without "
+                   "'=' or NUL";
+        }
+        if (!valid_exec_text(value)) {
+            return "environment values must be valid UTF-8 without NUL";
+        }
+    }
+    if (spec.max_output == 0 ||
+        spec.max_output > static_cast<std::uint64_t>(
+                              std::numeric_limits<std::int64_t>::max())) {
+        return "max_output must be in range 1..INT64_MAX";
+    }
+    switch (spec.stderr_mode) {
+    case StderrDisposition::Capture:
+    case StderrDisposition::Log:
+    case StderrDisposition::Merge:
+    case StderrDisposition::Ignore: break;
+    default: return "stderr disposition is invalid";
+    }
+    if (spec.ok_exit_codes.empty()) {
+        return "ok_exit_codes must not be empty";
+    }
+    for (auto it = spec.ok_exit_codes.begin(); it != spec.ok_exit_codes.end();
+         ++it) {
+        if (std::find(std::next(it), spec.ok_exit_codes.end(), *it) !=
+            spec.ok_exit_codes.end()) {
+            return "ok_exit_codes must be unique";
+        }
+    }
+    if (!valid_kill_signal(spec.kill_signal)) {
+        return "kill_signal must be a valid signal number";
+    }
+    if (spec.kill_grace_ms < 0) {
+        return "kill_grace_ms must be non-negative";
+    }
+    if (spec.max_parallel.has_value() && *spec.max_parallel == 0) {
+        return "max_parallel must be positive when declared";
+    }
+    if (!spec.sandbox_hook.empty() &&
+        !valid_sandbox_hook_name(spec.sandbox_hook)) {
+        return "sandbox_hook must be a stable lowercase name";
+    }
     if (spec.encoding != "utf-8" && spec.encoding != "utf8") {
         return "encoding must be utf-8 in the native core";
     }
@@ -262,12 +370,10 @@ CommandProvider::CommandProvider(ProviderConfig config, CommandSpec spec,
     const auto reject = [this](const std::string& what) {
         throw ProviderError("CREATED", "configure (" + what + ")", id());
     };
-    if (spec_.shell) {
-        if (spec_.shell_command.empty()) {
-            reject("shell: true requires a command string");
-        }
-    } else if (spec_.argv.empty()) {
-        reject("command requires argv or cmd");
+    if (const std::string declaration_error =
+            command_declaration_error(spec_);
+        !declaration_error.empty()) {
+        reject(declaration_error);
     }
     if (!spec_.sandbox_hook.empty() &&
         (sandbox_hooks_ == nullptr ||
@@ -280,10 +386,6 @@ CommandProvider::CommandProvider(ProviderConfig config, CommandSpec spec,
         !spec_.max_parallel.has_value()) {
         // Table 7.10: parallel REQUIRES an explicit cap declaration.
         reject("overlap parallel requires an explicit max_parallel cap");
-    }
-    if (const std::string decoding_error = command_decoding_error(spec_);
-        !decoding_error.empty()) {
-        reject(decoding_error);
     }
     if (spec_.shell && shell_warning) {
         // AVUI-CFG-002 warning half: a shell: true declaration produces a
@@ -748,12 +850,10 @@ CommandStreamProvider::CommandStreamProvider(
     const auto reject = [this](const std::string& what) {
         throw ProviderError("CREATED", "configure (" + what + ")", id());
     };
-    if (spec_.shell) {
-        if (spec_.shell_command.empty()) {
-            reject("shell: true requires a command string");
-        }
-    } else if (spec_.argv.empty()) {
-        reject("command-stream requires argv or cmd");
+    if (const std::string declaration_error =
+            command_declaration_error(spec_);
+        !declaration_error.empty()) {
+        reject(declaration_error);
     }
     if (!spec_.sandbox_hook.empty() &&
         (sandbox_hooks_ == nullptr ||
@@ -762,10 +862,6 @@ CommandStreamProvider::CommandStreamProvider(
     }
     if (spec_.shell && shell_warning) {
         shell_warning(id());
-    }
-    if (const std::string decoding_error = command_decoding_error(spec_);
-        !decoding_error.empty()) {
-        reject(decoding_error);
     }
     mutable_config().mode = ProviderMode::Push;
     // Record batches concatenate in the provider lane before saturation.

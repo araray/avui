@@ -2,6 +2,7 @@
 #include <avui/data/registry.hpp>
 
 #include <limits>
+#include <set>
 #include <utility>
 
 #include <avui/data/command.hpp>
@@ -137,9 +138,16 @@ ParserSpec parser_spec_from_provider_config(const nlohmann::json& tc) {
         throw ProviderError("-", "configure ('parser' must be an object)",
                             "provider");
     }
-    spec.kind = parser->contains("kind") && parser->at("kind").is_string()
-                    ? parser->at("kind").get<std::string>()
-                    : "raw";
+    if (const auto kind = parser->find("kind"); kind != parser->end()) {
+        if (!kind->is_string()) {
+            throw ProviderError(
+                "-", "configure ('parser.kind' must be a string)",
+                "provider");
+        }
+        spec.kind = kind->get<std::string>();
+    } else {
+        spec.kind = "raw";
+    }
     spec.options = *parser;
     spec.options.erase("kind");
     if (const auto keep_raw = parser->find("keep_raw");
@@ -166,9 +174,33 @@ CommandSpec command_spec_from_provider_config(const nlohmann::json& tc,
                                               ProviderConfig& config,
                                               const char* type) {
     CommandSpec spec;
-    const bool shell =
-        tc.contains("shell") && tc.at("shell").is_boolean() &&
-        tc.at("shell").get<bool>();
+    bool shell = false;
+    if (const auto it = tc.find("shell"); it != tc.end()) {
+        if (!it->is_boolean()) {
+            throw ProviderError(
+                "-", "configure ('shell' must be a boolean)", type);
+        }
+        shell = it->get<bool>();
+    }
+    const bool has_argv = tc.contains("argv");
+    const bool has_cmd = tc.contains("cmd");
+    const bool has_command = tc.contains("command");
+    if (shell) {
+        if (has_argv || static_cast<int>(has_cmd) +
+                            static_cast<int>(has_command) != 1) {
+            throw ProviderError(
+                "-", "configure (shell command requires exactly one of "
+                     "'cmd' or 'command' and forbids 'argv')",
+                type);
+        }
+    } else if (static_cast<int>(has_argv) + static_cast<int>(has_cmd) != 1 ||
+               has_command) {
+        throw ProviderError(
+            "-", "configure (non-shell command requires exactly one of "
+                 "'argv' or 'cmd')",
+            type);
+    }
+
     if (const auto it = tc.find("argv"); it != tc.end() && !shell) {
         if (!it->is_array()) {
             throw ProviderError("-", "configure ('argv' must be an array)",
@@ -211,19 +243,44 @@ CommandSpec command_spec_from_provider_config(const nlohmann::json& tc,
                                 type);
         }
         for (const auto& [key, value] : it->items()) {
-            if (value.is_string()) {
-                spec.env[key] = value.get<std::string>();
+            if (!value.is_string()) {
+                throw ProviderError(
+                    "-", "configure ('env' values must be strings)", type);
             }
+            spec.env[key] = value.get<std::string>();
         }
     }
-    spec.env_clear = tc.contains("env_clear") && tc.at("env_clear").is_boolean() &&
-                     tc.at("env_clear").get<bool>();
-    if (const auto it = tc.find("max_output");
-        it != tc.end() &&
-        (it->is_number_unsigned() || it->is_number_integer())) {
-        spec.max_output = it->get<std::uint64_t>();
+    if (const auto it = tc.find("env_clear"); it != tc.end()) {
+        if (!it->is_boolean()) {
+            throw ProviderError(
+                "-", "configure ('env_clear' must be a boolean)", type);
+        }
+        spec.env_clear = it->get<bool>();
     }
-    if (const auto it = tc.find("stderr"); it != tc.end() && it->is_string()) {
+    if (const auto it = tc.find("max_output"); it != tc.end()) {
+        std::uint64_t value = 0;
+        if (it->is_number_unsigned()) {
+            value = it->get<std::uint64_t>();
+        } else if (it->is_number_integer()) {
+            const std::int64_t signed_value = it->get<std::int64_t>();
+            if (signed_value > 0) {
+                value = static_cast<std::uint64_t>(signed_value);
+            }
+        }
+        if (value == 0 ||
+            value > static_cast<std::uint64_t>(
+                        std::numeric_limits<std::int64_t>::max())) {
+            throw ProviderError(
+                "-", "configure ('max_output' must be a positive int64)",
+                type);
+        }
+        spec.max_output = value;
+    }
+    if (const auto it = tc.find("stderr"); it != tc.end()) {
+        if (!it->is_string()) {
+            throw ProviderError(
+                "-", "configure ('stderr' must be a string)", type);
+        }
         if (!stderr_disposition_from_string(it->get<std::string>(),
                                             spec.stderr_mode)) {
             throw ProviderError(
@@ -231,21 +288,70 @@ CommandSpec command_spec_from_provider_config(const nlohmann::json& tc,
                 type);
         }
     }
-    if (const auto it = tc.find("ok_exit_codes");
-        it != tc.end() && it->is_array()) {
-        spec.ok_exit_codes.clear();
-        for (const auto& c : *it) {
-            if (c.is_number_integer()) {
-                spec.ok_exit_codes.push_back(c.get<int>());
-            }
+    if (const auto it = tc.find("ok_exit_codes"); it != tc.end()) {
+        if (!it->is_array() || it->empty()) {
+            throw ProviderError(
+                "-", "configure ('ok_exit_codes' must be a non-empty array)",
+                type);
         }
-        if (spec.ok_exit_codes.empty()) {
-            spec.ok_exit_codes.push_back(0);
+        spec.ok_exit_codes.clear();
+        std::set<int> seen;
+        for (const auto& c : *it) {
+            std::int64_t value = 0;
+            if (c.is_number_unsigned()) {
+                const std::uint64_t unsigned_value = c.get<std::uint64_t>();
+                if (unsigned_value >
+                    static_cast<std::uint64_t>(
+                        std::numeric_limits<int>::max())) {
+                    throw ProviderError(
+                        "-", "configure ('ok_exit_codes' entries must fit "
+                             "an int)",
+                        type);
+                }
+                value = static_cast<std::int64_t>(unsigned_value);
+            } else if (c.is_number_integer()) {
+                value = c.get<std::int64_t>();
+                if (value < std::numeric_limits<int>::min() ||
+                    value > std::numeric_limits<int>::max()) {
+                    throw ProviderError(
+                        "-", "configure ('ok_exit_codes' entries must fit "
+                             "an int)",
+                        type);
+                }
+            } else {
+                throw ProviderError(
+                    "-", "configure ('ok_exit_codes' entries must be "
+                         "integers)",
+                    type);
+            }
+            const int selected = static_cast<int>(value);
+            if (!seen.insert(selected).second) {
+                throw ProviderError(
+                    "-", "configure ('ok_exit_codes' entries must be "
+                         "unique)",
+                    type);
+            }
+            spec.ok_exit_codes.push_back(selected);
         }
     }
-    if (const auto it = tc.find("kill_grace_ms");
-        it != tc.end() && it->is_number_integer()) {
-        spec.kill_grace_ms = it->get<std::int64_t>();
+    if (const auto it = tc.find("kill_grace_ms"); it != tc.end()) {
+        std::int64_t value = -1;
+        if (it->is_number_unsigned()) {
+            const std::uint64_t unsigned_value = it->get<std::uint64_t>();
+            if (unsigned_value <= static_cast<std::uint64_t>(
+                                      std::numeric_limits<std::int64_t>::max())) {
+                value = static_cast<std::int64_t>(unsigned_value);
+            }
+        } else if (it->is_number_integer()) {
+            value = it->get<std::int64_t>();
+        }
+        if (value < 0) {
+            throw ProviderError(
+                "-", "configure ('kill_grace_ms' must be a non-negative "
+                     "int64)",
+                type);
+        }
+        spec.kill_grace_ms = value;
     }
     if (const auto it = tc.find("encoding"); it != tc.end()) {
         spec.encoding = require_config_string(tc, "encoding", type);
@@ -253,8 +359,11 @@ CommandSpec command_spec_from_provider_config(const nlohmann::json& tc,
     if (const auto it = tc.find("errors"); it != tc.end()) {
         spec.errors = require_config_string(tc, "errors", type);
     }
-    if (const auto it = tc.find("overlap");
-        it != tc.end() && it->is_string()) {
+    if (const auto it = tc.find("overlap"); it != tc.end()) {
+        if (!it->is_string()) {
+            throw ProviderError(
+                "-", "configure ('overlap' must be a string)", type);
+        }
         const std::string o = it->get<std::string>();
         if (o == "skip") {
             config.overlap = OverlapPolicy::Skip;
@@ -270,14 +379,27 @@ CommandSpec command_spec_from_provider_config(const nlohmann::json& tc,
                 type);
         }
     }
-    if (const auto it = tc.find("max_parallel");
-        it != tc.end() &&
-        (it->is_number_unsigned() || it->is_number_integer())) {
-        spec.max_parallel = it->get<std::uint32_t>();
+    if (const auto it = tc.find("max_parallel"); it != tc.end()) {
+        std::uint64_t value = 0;
+        if (it->is_number_unsigned()) {
+            value = it->get<std::uint64_t>();
+        } else if (it->is_number_integer()) {
+            const std::int64_t signed_value = it->get<std::int64_t>();
+            if (signed_value > 0) {
+                value = static_cast<std::uint64_t>(signed_value);
+            }
+        }
+        if (value == 0 ||
+            value > std::numeric_limits<std::uint32_t>::max()) {
+            throw ProviderError(
+                "-", "configure ('max_parallel' must be a positive 32-bit "
+                     "integer)",
+                type);
+        }
+        spec.max_parallel = static_cast<std::uint32_t>(value);
     }
-    if (const auto it = tc.find("sandbox_hook");
-        it != tc.end() && it->is_string()) {
-        spec.sandbox_hook = it->get<std::string>();
+    if (const auto it = tc.find("sandbox_hook"); it != tc.end()) {
+        spec.sandbox_hook = require_config_string(tc, "sandbox_hook", type);
     }
     spec.parser = parser_spec_from_provider_config(tc);
     return spec;

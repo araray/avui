@@ -10018,3 +10018,29 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   workflow file was touched.
 - Next: commit this slice and continue auditing cross-runtime provider
   construction and preprocessing behavior.
+
+### M5b-27 — closed native command execution declarations (COMPLETE AVUI-DAT-011…013 HARDENING)
+
+- The native provider registry no longer silently ignores malformed command
+  execution fields. Command and command-stream declarations require exactly
+  one compatible non-shell `argv`/`cmd` form or shell `cmd`/`command` form;
+  ambiguous and missing forms fail inertly before provider construction.
+- Registry adapters now require exact types and bounds for `shell`, `env`,
+  `env_clear`, `max_output`, `stderr`, `ok_exit_codes`, `kill_grace_ms`,
+  `overlap`, `max_parallel`, `sandbox_hook`, and `parser.kind`. Exit-code
+  arrays must be non-empty, integer-valued, in native range, and unique;
+  numeric output, grace, and parallel limits cannot wrap through unsigned
+  conversions.
+- Both native command constructors share a defensive direct-API validator.
+  It rejects conflicting execution forms, empty executables, invalid UTF-8 or
+  embedded NUL in command/cwd/environment text, illegal environment names,
+  zero/oversized output limits, invalid stderr enum values, empty/duplicate
+  success-code sets, invalid signals, negative grace, zero parallel caps, and
+  unstable sandbox-hook names before a worker or process is started.
+- Regression coverage includes the valid shell `command` alias, malformed
+  registry declarations across command and command-stream, and direct
+  programmatic construction failures. The warning-clean native build, full
+  **1290/1290 CTest** gate, mirrored **72 Python command/execution/provider
+  tests**, and diff checks are green. No CI or workflow file was touched.
+- Next: continue the provider preprocessing audit, especially incremental
+  sanitization across arbitrary command-stream and file-tail chunk boundaries.

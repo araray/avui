@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -731,6 +732,72 @@ TEST(CommandProviderConfig, DecodingDeclarationIsClosedAndValidated) {
                  ProviderError);
 }
 
+TEST(CommandProviderConfig, ExecutionDeclarationIsClosedAndValidated) {
+    const auto valid = [] {
+        CommandSpec spec;
+        spec.argv = {"/fake"};
+        return spec;
+    };
+    std::vector<CommandSpec> invalid;
+
+    CommandSpec shell_with_argv = valid();
+    shell_with_argv.shell = true;
+    shell_with_argv.shell_command = "printf ok";
+    invalid.push_back(std::move(shell_with_argv));
+
+    CommandSpec argv_with_shell_command = valid();
+    argv_with_shell_command.shell_command = "printf ok";
+    invalid.push_back(std::move(argv_with_shell_command));
+
+    CommandSpec nul_argv = valid();
+    nul_argv.argv.push_back(std::string("bad\0tail", 8));
+    invalid.push_back(std::move(nul_argv));
+
+    CommandSpec bad_env = valid();
+    bad_env.env["BAD=NAME"] = "value";
+    invalid.push_back(std::move(bad_env));
+
+    CommandSpec zero_output = valid();
+    zero_output.max_output = 0;
+    invalid.push_back(std::move(zero_output));
+
+    CommandSpec empty_exit_codes = valid();
+    empty_exit_codes.ok_exit_codes.clear();
+    invalid.push_back(std::move(empty_exit_codes));
+
+    CommandSpec duplicate_exit_codes = valid();
+    duplicate_exit_codes.ok_exit_codes = {0, 0};
+    invalid.push_back(std::move(duplicate_exit_codes));
+
+    CommandSpec bad_signal = valid();
+    bad_signal.kill_signal = std::numeric_limits<int>::max();
+    invalid.push_back(std::move(bad_signal));
+
+    CommandSpec negative_grace = valid();
+    negative_grace.kill_grace_ms = -1;
+    invalid.push_back(std::move(negative_grace));
+
+    CommandSpec zero_parallel = valid();
+    zero_parallel.max_parallel = 0;
+    invalid.push_back(std::move(zero_parallel));
+
+    CommandSpec unstable_hook = valid();
+    unstable_hook.sandbox_hook = "Bad_Hook";
+    invalid.push_back(std::move(unstable_hook));
+
+    for (std::size_t i = 0; i < invalid.size(); ++i) {
+        SCOPED_TRACE(i);
+        ProviderConfig config;
+        config.id = "invalid-command-" + std::to_string(i);
+        EXPECT_THROW(CommandProvider(config, invalid.at(i)), ProviderError);
+    }
+
+    ProviderConfig stream_config;
+    stream_config.id = "invalid-stream";
+    EXPECT_THROW(CommandStreamProvider(stream_config, invalid.front()),
+                 ProviderError);
+}
+
 // --- command-stream ---
 
 TEST_F(CommandFixture, CommandStreamAppendsParsedRecords) {
@@ -1164,6 +1231,109 @@ TEST(CommandRegistry, CommandSpecParsesFullDeclaration) {
     EXPECT_EQ(spec.parser.kind, "csv");
     ASSERT_TRUE(spec.parser.keep_raw.has_value());
     EXPECT_FALSE(*spec.parser.keep_raw);
+}
+
+TEST(CommandRegistry, ShellAliasIsAnExactClosedForm) {
+    ProviderRegistry reg = make_core_provider_registry();
+    ProviderConfig config;
+    config.id = "shell-alias";
+    auto p = reg.create("command", std::move(config),
+                        {{"shell", true}, {"command", "printf ok"}});
+    auto* cp = dynamic_cast<CommandProvider*>(p.get());
+    ASSERT_NE(cp, nullptr);
+    EXPECT_TRUE(cp->command_spec().shell);
+    EXPECT_EQ(cp->command_spec().shell_command, "printf ok");
+    EXPECT_TRUE(cp->command_spec().argv.empty());
+}
+
+TEST(CommandRegistry, MalformedExecutionDeclarationsFailClosed) {
+    const auto base = [] {
+        return nlohmann::json{
+            {"argv", nlohmann::json::array({"/bin/true"})}};
+    };
+    std::vector<nlohmann::json> invalid;
+
+    invalid.push_back(nlohmann::json::object());
+
+    auto both_forms = base();
+    both_forms["cmd"] = "true";
+    invalid.push_back(std::move(both_forms));
+
+    auto bad_shell = base();
+    bad_shell["shell"] = "true";
+    invalid.push_back(std::move(bad_shell));
+
+    auto shell_with_argv = base();
+    shell_with_argv["shell"] = true;
+    shell_with_argv["cmd"] = "true";
+    invalid.push_back(std::move(shell_with_argv));
+
+    auto bad_env = base();
+    bad_env["env"] = {{"A", 1}};
+    invalid.push_back(std::move(bad_env));
+
+    auto bad_env_clear = base();
+    bad_env_clear["env_clear"] = 1;
+    invalid.push_back(std::move(bad_env_clear));
+
+    auto zero_output = base();
+    zero_output["max_output"] = 0;
+    invalid.push_back(std::move(zero_output));
+
+    auto float_output = base();
+    float_output["max_output"] = 1.5;
+    invalid.push_back(std::move(float_output));
+
+    auto bad_stderr = base();
+    bad_stderr["stderr"] = 1;
+    invalid.push_back(std::move(bad_stderr));
+
+    auto empty_exit_codes = base();
+    empty_exit_codes["ok_exit_codes"] = nlohmann::json::array();
+    invalid.push_back(std::move(empty_exit_codes));
+
+    auto duplicate_exit_codes = base();
+    duplicate_exit_codes["ok_exit_codes"] = {0, 0};
+    invalid.push_back(std::move(duplicate_exit_codes));
+
+    auto non_integer_exit_code = base();
+    non_integer_exit_code["ok_exit_codes"] = {0, "bad"};
+    invalid.push_back(std::move(non_integer_exit_code));
+
+    auto negative_grace = base();
+    negative_grace["kill_grace_ms"] = -1;
+    invalid.push_back(std::move(negative_grace));
+
+    auto bad_overlap = base();
+    bad_overlap["overlap"] = false;
+    invalid.push_back(std::move(bad_overlap));
+
+    auto zero_parallel = base();
+    zero_parallel["max_parallel"] = 0;
+    invalid.push_back(std::move(zero_parallel));
+
+    auto bad_hook = base();
+    bad_hook["sandbox_hook"] = 7;
+    invalid.push_back(std::move(bad_hook));
+
+    auto bad_parser = base();
+    bad_parser["parser"] = {{"kind", 7}};
+    invalid.push_back(std::move(bad_parser));
+
+    ProviderRegistry reg = make_core_provider_registry();
+    for (std::size_t i = 0; i < invalid.size(); ++i) {
+        SCOPED_TRACE(i);
+        ProviderConfig config;
+        config.id = "invalid-registry-" + std::to_string(i);
+        EXPECT_THROW(reg.create("command", std::move(config), invalid.at(i)),
+                     ProviderError);
+    }
+
+    ProviderConfig stream_config;
+    stream_config.id = "invalid-stream-registry";
+    EXPECT_THROW(reg.create("command-stream", std::move(stream_config),
+                            invalid.at(4)),
+                 ProviderError);
 }
 
 TEST(CommandRegistry, CommandStreamParsesBufferDeclaration) {
