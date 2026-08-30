@@ -75,14 +75,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `a94948a` (`fix(data): unwind partial binding
-  construction`). Native binding construction now unwinds an accepted source
-  subscription if a later target subscription fails, preserves the original
-  exception, and keeps destructor cleanup non-throwing.
-- The preceding `88d0682` and `74eced2` slices made active widget endpoint
-  adapters stable across registry mutation and closed/hardened sandbox-hook
-  registration and invocation.
-- Current full gates: warning-clean build; **1409/1409 CTest**; **1432 Python
+- Latest implementation commit: `538f9d9` (`fix(data): close widget binding
+  registration`). Both endpoint registries now reject duplicate widget IDs;
+  native exposure also rejects empty property/type declarations, missing
+  accessors, and unpaired observer callbacks before resolution.
+- The preceding `a94948a` and `88d0682` slices made binding subscription
+  construction atomic and established binding-owned widget endpoint adapters.
+- Current full gates: warning-clean build; **1410/1410 CTest**; **1432 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
 - CI/workflow changes remain explicitly out of scope. Next: continue with
@@ -11174,6 +11173,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   after the source observer is accepted, then prove the original exception,
   zero retained source observers, and no engine insertion.
 - Verification is green: warning-clean full native build; full **1409/1409
+  CTest**; full **1432 Python tests passed with 18 existing platform skips**;
+  repository Ruff; strict mypy over 167 package files; and clean diff checks.
+  No CI or workflow file was touched.
+
+### M5b-70 — closed widget binding endpoint registration (COMPLETE AVUI-DOM-006, AVUI-DAT-032/033 HARDENING)
+
+- `WidgetBindingRegistry` previously allowed a duplicate widget ID to replace
+  the object while retaining the old object's exposed property adapters. That
+  broke application-wide stable identity and could make later bindings resolve
+  a new widget with stale endpoints.
+- Both runtimes now reject duplicate endpoint widget IDs. Native registration
+  additionally rejects empty IDs, null widgets, empty property/type names,
+  missing assign/current callbacks, and unpaired observe/unobserve callbacks
+  before any registry mutation.
+- Direct tests prove every invalid case is atomic and the one valid endpoint
+  remains the only registered identity.
+- Verification is green: warning-clean full native build; full **1410/1410
   CTest**; full **1432 Python tests passed with 18 existing platform skips**;
   repository Ruff; strict mypy over 167 package files; and clean diff checks.
   No CI or workflow file was touched.
