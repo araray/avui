@@ -42,8 +42,9 @@ full Table 8.8 pipeline has cross-runtime parity; the Python `avui` entry point
 now exposes full-pipeline `validate`/`check`, canonical `config normalize`,
 generated-artifact `schema`, tool/artifact/ABI-status `version`, resolved,
 redacted, provenance-rich `inspect`, and a stable bridge from `avui run` to
-the native ANSI/VT runtime, while `avui doctor` now performs its complete
-read-only environment inspection inside the pure-Python package; M4g-1
+the native ANSI/VT runtime for live/render-once execution, while `avui doctor`
+and `avui run --safe-mode` now execute completely inside the pure-Python
+package; M4g-1
 completes the backend-neutral typed
 capability-discovery contract, deterministic layered merge, and hardened
 `TERM=dumb` posture; M4g-2 adds the separate warning-clean ANSI/VT target and
@@ -77,11 +78,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `142863b` (`feat(cli): run doctor in pure
-  Python`). The Python CLI no longer needs or launches `avui-run` for doctor;
-  it owns read-only terminal/backend/path/plugin/secrets checks and stable
-  text/JSON output. `run` and `explain-layout` still use the native runner and
-  are the remaining CLI bridge work under AVUI-PY-001.
+- Latest implementation commit: `30f7455` (`feat(cli): run safe mode in pure
+  Python`). Python safe mode now validates and reports directly from the inert
+  stage-10 construction plan without locating a native executable, acquiring a
+  terminal, or activating providers, commands, plugins, or transports.
+- `142863b` similarly moved `avui doctor` in process. Live/render-once `run`
+  and `explain-layout` still use the native runner and are the remaining CLI
+  bridge work under AVUI-PY-001.
 - `48e6549` made the native runner survive `AVUI_BUILD_ANSI_VT=OFF`, retaining
   every backend-neutral mode and rejecting only interactive acquisition.
 - The preceding `827b3ef` and `fe1fbc2` slices removed the unused confy link
@@ -11287,3 +11290,18 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   platform skips**; Ruff over project Python/examples; strict mypy over 168
   package files; and clean diff checks. The native suite was unaffected. No CI
   or workflow file was touched.
+
+### M5b-76 — pure-Python safe mode (AVUI-PY-001, AVUI-AGT-024 HARDENING)
+
+- `avui run --safe-mode` previously forwarded to the C++ executable even
+  though the Python package already owned the canonical ten-stage inert
+  loading and construction-plan pipeline needed by this mode.
+- Safe mode now forces inspect-only/no-shell loading in process and reports the
+  validated application, effective profile, executable-artifact
+  classification, and declared graph counts directly from the construction
+  plan. It does not search for a runner or acquire a terminal.
+- The CLI test declares a real command provider whose executable would create
+  a marker, makes native-runner lookup fail the test, and proves successful
+  escape-free output with no provider side effect.
+- The complete CLI suite passes (**32 tests**), alongside Ruff, strict mypy,
+  and clean diff checks. No CI or workflow file was touched.
