@@ -10,7 +10,6 @@ from .sample import Sample
 
 
 DEFAULT_BINDING_QUEUE_DEPTH = 64
-DEFAULT_BINDING_WINDOW = 16
 
 
 class BindingOverflow(str, Enum):
@@ -40,10 +39,9 @@ class BindingQueueConfig:
     overflow: BindingOverflow = BindingOverflow.COALESCE_LATEST
     mode: UpdateMode = UpdateMode.LATEST_VALUE
     sample_n: int = 1
-    window: int = DEFAULT_BINDING_WINDOW
 
     def __post_init__(self) -> None:
-        for name in ("depth", "sample_n", "window"):
+        for name in ("depth", "sample_n"):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise ValueError(f"binding queue {name} must be positive")
@@ -127,7 +125,7 @@ class BindingQueue:
         first = self._queue.popleft()
         if self._config.mode is UpdateMode.WINDOW:
             values = [first.value]
-            while self._queue and len(values) < self._config.window:
+            while self._queue:
                 values.append(self._queue.popleft().value)
             first = Sample(
                 value=values,
@@ -150,7 +148,6 @@ class BindingQueue:
 
 __all__ = [
     "DEFAULT_BINDING_QUEUE_DEPTH",
-    "DEFAULT_BINDING_WINDOW",
     "BindingOverflow",
     "BindingPush",
     "BindingQueue",

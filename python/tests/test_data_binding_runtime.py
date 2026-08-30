@@ -706,6 +706,89 @@ def test_bounded_queue_modes_and_append_batches_preserve_required_updates() -> N
     assert binding.queue_counters.delivered == 2
 
 
+def test_window_mode_collects_until_its_monotonic_deadline() -> None:
+    clock = VirtualClock()
+    application = Application("window", clock)
+    models = ModelRegistry("window")
+    source = ObjectModel("source", {"value": 0})
+    target = ObjectModel("target", {"value": None})
+    models.add(source)
+    models.add(target)
+    binding = Binding(
+        BindingDeclaration(
+            "window",
+            "model:source.value",
+            "model:target.value",
+            type="array",
+            update_mode=UpdateMode.WINDOW,
+            update_window_seconds=0.05,
+        ),
+        BindingContext(models=models),
+        BindingServices(
+            application.queue,
+            clock,
+            scheduler=application.scheduler,
+        ),
+        TransformRegistry.with_builtins(),
+    )
+
+    for value in (1, 2, 3):
+        source.set_field("value", value)
+    application.drain(4096)
+    assert target.value_at("value") is None
+    clock.advance_ms(49)
+    assert application.scheduler.run_due() == 0
+    clock.advance_ms(1)
+    assert application.scheduler.run_due() == 1
+    application.drain(4096)
+
+    assert target.value_at("value") == [1, 2, 3]
+    assert binding.queue_counters.delivered == 1
+    assert binding.counters.updates == 1
+
+    source.set_field("value", 4)
+    assert application.scheduler.pending_count == 1
+    binding.detach()
+    assert application.scheduler.pending_count == 0
+
+
+def test_window_mode_selects_provider_path_for_each_sample() -> None:
+    fixture = Fixture()
+    provider = ScriptedProvider(
+        ProviderConfig("feed", default_merge="append"),
+        (
+            ProviderStep(
+                kind=ProviderStepKind.FLOOD,
+                value={"metric": {"value": 7}},
+                count=3,
+            ),
+        ),
+    )
+    fixture.providers.add(provider)
+    target = ObjectModel("target", {"values": None})
+    fixture.models.add(target)
+    binding = fixture.bind(
+        BindingDeclaration(
+            "window-path",
+            "provider:feed.metric.value",
+            "model:target.values",
+            type="array",
+            update_mode=UpdateMode.WINDOW,
+            update_window_seconds=0.05,
+        )
+    )
+
+    fixture.providers.start("feed")
+    fixture.drain()
+    assert target.value_at("values") is None
+    fixture.clock.advance_ms(50)
+    assert fixture.application.scheduler.run_due() == 1
+    fixture.drain()
+
+    assert target.value_at("values") == [7, 7, 7]
+    assert binding.counters.updates == 1
+
+
 def test_non_good_samples_count_without_overwriting_last_good() -> None:
     fixture = Fixture()
     provider = ScriptedProvider(

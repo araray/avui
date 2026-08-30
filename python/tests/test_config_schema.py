@@ -51,6 +51,29 @@ def test_parser_schema_matches_the_complete_native_runtime_surface() -> None:
     assert all(tuple(validator.iter_errors(value)) for value in invalid)
 
 
+def test_binding_update_schema_matches_the_runtime_contract() -> None:
+    binding = app_schema()["$defs"]["binding"]
+    validator = Draft202012Validator(binding)
+    base = {
+        "id": "binding",
+        "source": "model:source.value",
+        "target": "model:target.value",
+    }
+    for update in (
+        {"mode": "latest-value"},
+        {"mode": "sample-every-N", "n": 5},
+        {"mode": "window", "window": 0.125},
+    ):
+        assert not tuple(validator.iter_errors({**base, "update": update}))
+    for update in (
+        {"mode": "sample-every-N", "sample_n": 5},
+        {"mode": "sample-every-N", "n": 0},
+        {"mode": "window", "window": 0},
+    ):
+        assert tuple(validator.iter_errors({**base, "update": update}))
+    assert tuple(validator.iter_errors({**base, "stale_after": 0}))
+
+
 def test_interrupt_policy_schema_is_closed_typed_and_bounded() -> None:
     settings = app_schema()["$defs"]["settings"]
     validator = Draft202012Validator(settings)

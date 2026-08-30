@@ -9822,3 +9822,36 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   the complete Python data package, and diff checks. `docs/progress_matrix.md`
   now records the exact dual path syntax under AVUI-DAT-015…034. No CI or
   workflow file was touched.
+
+### M5b-20 — exact declarative update modes and timed windows (COMPLETE AVUI-DAT-027/028/032 HARDENING)
+
+- A contract audit found that the generated application schema required
+  `update.n` and described `update.window` as a numeric time window, while the
+  inert C++/Python declarations serialized `sample_n` and both binding queues
+  treated `window` as a count of envelopes. Declarative sample cadence could
+  therefore validate and then silently run at the default cadence, and a
+  fractional time window validated structurally but failed at native runtime
+  construction.
+- Both declarations now use the schema's exact spellings: positive-integer
+  `n` for `sample-every-N` and positive finite seconds for `window`. Canonical
+  binding JSON emits only the mode-relevant parameter and omits an inferred
+  empty `type`. The generated schema now rejects zero binding freshness/window
+  values, matching both runtime freshness contracts.
+- Window mode is a real monotonic-time aggregation in both runtimes. The first
+  accepted envelope arms one bounded scheduler timer, subsequent accepted
+  envelopes accumulate in the existing bounded binding queue, and the timer
+  releases one ordered value array through the ordinary provider lane. Timer
+  teardown is deterministic, scheduler-less embeddings fail before source
+  subscription, and provider source paths are selected for every member of a
+  windowed batch.
+- The inert parsers now reject wrong-shaped update/queue/location objects,
+  wrong scalar types, non-finite freshness/window numbers, overflowing native
+  counters, binary/non-finite fallback or validation JSON, malformed binding
+  references, cyclic Python containers, and excessive JSON depth/node counts
+  as typed binding errors rather than leaking implementation exceptions.
+- Focused evidence is green: 94 Python data/config tests and 94 native
+  binding/backpressure/config/window tests;
+  warning-clean native rebuild; focused Ruff; strict mypy over the complete
+  Python data package and affected tests; generated-schema drift and diff
+  checks. No CI or workflow file was touched. Next: run the full local gate,
+  commit this slice, then continue the product-local contract audit.

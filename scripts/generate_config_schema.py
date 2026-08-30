@@ -87,6 +87,7 @@ def generated_schema() -> Json:
         )
     )
     nonnegative_number: Json = {"type": "number", "minimum": 0}
+    positive_number: Json = {"type": "number", "exclusiveMinimum": 0}
     positive_integer: Json = {"type": "integer", "minimum": 1}
 
     retry = strict_object(
@@ -262,7 +263,7 @@ def generated_schema() -> Json:
                 "enum": ["latest-value", "every-sample", "sample-every-N", "window"]
             },
             "n": positive_integer,
-            "window": nonnegative_number,
+            "window": positive_number,
         },
         required=("mode",),
     )
@@ -292,7 +293,7 @@ def generated_schema() -> Json:
                 ]
             },
             "merge": {"enum": ["replace", "append", "upsert"]},
-            "stale_after": nonnegative_number,
+            "stale_after": positive_number,
             "update": binding_update,
             "queue": binding_queue,
             "validate": {"type": "object"},

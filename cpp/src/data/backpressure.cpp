@@ -140,12 +140,13 @@ bool BindingQueue::pop(Sample& out) {
         return false;
     }
     if (config_.mode == UpdateMode::Window) {
-        // Aggregate up to `window` envelopes into one delivery.
+        // The owning Binding schedules one pop per declared time window, so
+        // every envelope pending here belongs to the same aggregation.
         Sample front = std::move(queue_.front());
         queue_.pop_front();
         nlohmann::json batch = nlohmann::json::array();
         batch.push_back(std::move(front.value));
-        while (!queue_.empty() && batch.size() < config_.window) {
+        while (!queue_.empty()) {
             batch.push_back(std::move(queue_.front().value));
             queue_.pop_front();
         }

@@ -126,7 +126,6 @@ TEST(BindingQueue, SampleEveryNDeliversOnlyTheNth) {
 TEST(BindingQueue, WindowAggregatesEnvelopesPerDelivery) {
     BindingQueueConfig cfg;
     cfg.mode = UpdateMode::Window;
-    cfg.window = 4;
     cfg.overflow = BindingOverflow::DropOldest;
     cfg.depth = 10;
     BindingQueue q(cfg);
@@ -136,11 +135,7 @@ TEST(BindingQueue, WindowAggregatesEnvelopesPerDelivery) {
     Sample out;
     ASSERT_TRUE(q.pop(out));
     ASSERT_TRUE(out.value.is_array());
-    EXPECT_EQ(out.value.size(), 4u); // window aggregation
-    ASSERT_TRUE(q.pop(out));
-    EXPECT_EQ(out.value.size(), 4u);
-    ASSERT_TRUE(q.pop(out));
-    EXPECT_EQ(out.value.size(), 1u);
+    EXPECT_EQ(out.value.size(), 9u); // one owner-scheduled time window
     EXPECT_FALSE(q.pop(out));
 }
 

@@ -401,7 +401,7 @@ bindings:
 | `on_error` | The failure policy of §7.6.4; silent dropping is not a valid value and not an acceptable default. |
 | `merge` | Record-batch bindings only: the §7.4.2 merge policy `replace`, `append`, or `upsert`; the default follows the provider kind per Table 7.13. `upsert` requires the target model's declared key and the config-time validation of Table 7.13. Inapplicable to scalar bindings. |
 | `stale_after` | Optional binding-level freshness window that overrides the provider's `stale_after` (Table 7.9) for this binding's stale presentation. Precedence: a declared binding value wins; otherwise the provider window applies; when neither exists the binding never auto-stales. The no-sample-yet rule of §7.6.5 applies before any staleness computation. |
-| `update` | Delivery mode from Table 7.16 stage 4: `latest-value` (scalar default), `every-sample`, `sample-every-N`, or `window` (a declared time-window aggregation). |
+| `update` | Delivery mode from Table 7.16 stage 4: `latest-value` (scalar default), `every-sample`, `sample-every-N` with required positive-integer `n`, or `window` with required positive `window` duration in seconds. A window collects accepted envelopes until its monotonic deadline and emits their values as one ordered array. |
 | `queue` | Bounded per-binding queue ahead of target assignment: `depth` (default 64 envelopes) and `overflow` — `coalesce-latest` (scalar default), `drop-oldest` (counted), or `pause-upstream` where the provider supports flow control. |
 | `validate` | Optional target-side validation applied after transforms; failures route to `on_error`. |
 

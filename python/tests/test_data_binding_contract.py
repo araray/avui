@@ -52,7 +52,7 @@ def test_binding_declaration_canonical_round_trip_isolated_from_input() -> None:
             "disable_after": 3,
             "merge": "upsert",
             "stale_after": 2.5,
-            "update": {"mode": "sample-every-N", "sample_n": 5, "window": 8},
+            "update": {"mode": "sample-every-N", "n": 5},
             "queue": {"depth": 32, "overflow": "drop-oldest"},
             "validate": {"min": 0, "max": 100},
             "location": {"file": "app.av", "line": 12, "column": 4},
@@ -69,6 +69,7 @@ def test_binding_declaration_canonical_round_trip_isolated_from_input() -> None:
     assert declaration.on_error is ErrorPolicy.ASSIGN_FALLBACK
     assert declaration.merge is MergePolicy.UPSERT
     assert declaration.update_mode is UpdateMode.SAMPLE_EVERY_N
+    assert declaration.sample_n == 5
     assert declaration.queue_overflow is BindingOverflow.DROP_OLDEST
     assert declaration.location == SourceLocation("app.av", 12, 4)
     assert canonical["fallback"] == {"label": "n/a"}
@@ -101,11 +102,18 @@ def test_declared_json_null_fallback_is_not_missing() -> None:
         ({"stale_after": 10**10_000}, "stale_after"),
         ({"transform": ["ok", 2]}, "entries must be strings"),
         ({"update": {"mode": "sometimes"}}, "update mode"),
-        ({"update": {"sample_n": 0}}, "sample_n"),
+        ({"update": {"mode": "sample-every-N"}}, "requires 'n'"),
+        ({"update": {"mode": "sample-every-N", "n": 0}}, "'n'"),
+        ({"update": {"mode": "window"}}, "requires 'window'"),
+        ({"update": {"mode": "window", "window": 0}}, "'window'"),
+        ({"update": []}, "update.*object"),
         ({"queue": {"depth": 0}}, "depth"),
+        ({"queue": []}, "queue.*object"),
         ({"queue": {"overflow": "explode"}}, "queue overflow"),
         ({"validate": []}, "validate"),
         ({"location": {"line": -1}}, "location line"),
+        ({"location": []}, "location.*object"),
+        ({"type": ""}, "type.*empty"),
     ],
 )
 def test_binding_declaration_rejects_invalid_contract(
@@ -122,6 +130,27 @@ def test_binding_declaration_requires_object_and_identity_fields() -> None:
         BindingDeclaration.from_json({"source": "model:m", "target": "widget:w.x"})
     with pytest.raises(BindingError, match="must not be empty"):
         BindingDeclaration.from_json(minimal(id=""))
+
+
+def test_window_declaration_round_trip_uses_positive_seconds() -> None:
+    declaration = BindingDeclaration.from_json(
+        minimal(update={"mode": "window", "window": 0.125})
+    )
+    assert declaration.update_mode is UpdateMode.WINDOW
+    assert declaration.update_window_seconds == 0.125
+    assert declaration.to_json()["update"] == {
+        "mode": "window",
+        "window": 0.125,
+    }
+
+
+def test_binding_json_values_reject_cycles_and_nonfinite_numbers() -> None:
+    cycle: list[object] = []
+    cycle.append(cycle)
+    with pytest.raises(BindingError, match="cyclic"):
+        BindingDeclaration.from_json(minimal(fallback=cycle))
+    with pytest.raises(BindingError, match="finite JSON"):
+        BindingDeclaration.from_json(minimal(validate={"enum": [float("nan")]}))
 
 
 def test_binding_reference_parsing_and_canonical_node() -> None:

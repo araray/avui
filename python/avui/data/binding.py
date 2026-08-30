@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Final, TypeAlias, cast
 
 from .backpressure import (
     DEFAULT_BINDING_QUEUE_DEPTH,
-    DEFAULT_BINDING_WINDOW,
     BindingOverflow,
     UpdateMode,
 )
@@ -28,6 +27,9 @@ if TYPE_CHECKING:
 
 
 BINDING_SCHEMA: Final = "avui.binding/v1"
+DEFAULT_BINDING_WINDOW_SECONDS: Final = 0.05
+_MAX_BINDING_JSON_DEPTH: Final = 64
+_MAX_BINDING_JSON_NODES: Final = 100_000
 
 
 class BindingError(RuntimeError):
@@ -68,7 +70,21 @@ NO_FALLBACK: Final = _NoFallback.TOKEN
 FallbackValue: TypeAlias = JsonValue | _NoFallback
 
 
-def _json(value: object, *, context: str) -> JsonValue:
+def _json(
+    value: object,
+    *,
+    context: str,
+    depth: int = 0,
+    nodes: list[int] | None = None,
+    active: set[int] | None = None,
+) -> JsonValue:
+    if nodes is None:
+        nodes = [0]
+    if active is None:
+        active = set()
+    nodes[0] += 1
+    if depth > _MAX_BINDING_JSON_DEPTH or nodes[0] > _MAX_BINDING_JSON_NODES:
+        raise BindingError(f"{context} exceeds the bounded JSON complexity limit")
     if value is None or type(value) in {bool, int, str}:
         return cast(JsonValue, value)
     if type(value) is float:
@@ -76,17 +92,43 @@ def _json(value: object, *, context: str) -> JsonValue:
             raise BindingError(f"{context} must contain only finite JSON numbers")
         return value
     if type(value) is list:
-        return [
-            _json(item, context=f"{context}[{index}]")
-            for index, item in enumerate(cast(list[object], value))
-        ]
+        identity = id(value)
+        if identity in active:
+            raise BindingError(f"{context} must not contain cyclic containers")
+        active.add(identity)
+        try:
+            return [
+                _json(
+                    item,
+                    context=f"{context}[{index}]",
+                    depth=depth + 1,
+                    nodes=nodes,
+                    active=active,
+                )
+                for index, item in enumerate(cast(list[object], value))
+            ]
+        finally:
+            active.remove(identity)
     if type(value) is dict:
+        identity = id(value)
+        if identity in active:
+            raise BindingError(f"{context} must not contain cyclic containers")
+        active.add(identity)
         output: dict[str, JsonValue] = {}
-        for key, item in cast(dict[object, object], value).items():
-            if not isinstance(key, str):
-                raise BindingError(f"{context} object keys must be strings")
-            output[key] = _json(item, context=f"{context}.{key}")
-        return output
+        try:
+            for key, item in cast(dict[object, object], value).items():
+                if not isinstance(key, str):
+                    raise BindingError(f"{context} object keys must be strings")
+                output[key] = _json(
+                    item,
+                    context=f"{context}.{key}",
+                    depth=depth + 1,
+                    nodes=nodes,
+                    active=active,
+                )
+            return output
+        finally:
+            active.remove(identity)
     raise BindingError(f"{context} contains unsupported value {type(value).__name__!r}")
 
 
@@ -109,6 +151,25 @@ def _positive_integer(value: Mapping[str, object], name: str, default: int) -> i
     if type(result) is not int or result <= 0:
         raise BindingError(f"binding declaration: {name!r} must be a positive integer")
     return result
+
+
+def _positive_number(value: Mapping[str, object], name: str, default: float) -> float:
+    result = value.get(name, default)
+    if type(result) not in {int, float}:
+        raise BindingError(
+            f"binding declaration: {name!r} must be a positive finite number"
+        )
+    try:
+        number = float(cast(int | float, result))
+    except OverflowError as error:
+        raise BindingError(
+            f"binding declaration: {name!r} must be a positive finite number"
+        ) from error
+    if not math.isfinite(number) or number <= 0:
+        raise BindingError(
+            f"binding declaration: {name!r} must be a positive finite number"
+        )
+    return number
 
 
 def _enum_value(enum_type: type[Enum], value: object, *, field_name: str) -> Enum:
@@ -176,7 +237,7 @@ class BindingDeclaration:
     stale_after: float | None = None
     update_mode: UpdateMode = UpdateMode.LATEST_VALUE
     sample_n: int = 1
-    update_window: int = DEFAULT_BINDING_WINDOW
+    update_window_seconds: float = DEFAULT_BINDING_WINDOW_SECONDS
     queue_depth: int = DEFAULT_BINDING_QUEUE_DEPTH
     queue_overflow: BindingOverflow = BindingOverflow.COALESCE_LATEST
     validate: dict[str, JsonValue] | None = field(default=None, repr=False)
@@ -204,12 +265,21 @@ class BindingDeclaration:
             raise TypeError("binding update mode must be typed")
         if not isinstance(self.queue_overflow, BindingOverflow):
             raise TypeError("binding queue overflow policy must be typed")
-        for name in ("disable_after", "sample_n", "update_window", "queue_depth"):
+        for name in ("disable_after", "sample_n", "queue_depth"):
             value = getattr(self, name)
             if type(value) is not int or value <= 0:
                 raise BindingError(
                     f"binding declaration: {name} must be a positive integer"
                 )
+        object.__setattr__(
+            self,
+            "update_window_seconds",
+            _positive_number(
+                {"update window": self.update_window_seconds},
+                "update window",
+                DEFAULT_BINDING_WINDOW_SECONDS,
+            ),
+        )
         if self.stale_after is not None:
             if type(self.stale_after) not in {int, float}:
                 raise BindingError(
@@ -261,7 +331,6 @@ class BindingDeclaration:
             "id": self.id,
             "source": self.source,
             "target": self.target,
-            "type": self.type,
             "direction": self.direction.value,
             "transform": list(self.transform),
             "on_null": self.on_null.value,
@@ -269,14 +338,19 @@ class BindingDeclaration:
             "disable_after": self.disable_after,
             "update": {
                 "mode": self.update_mode.value,
-                "sample_n": self.sample_n,
-                "window": self.update_window,
             },
             "queue": {
                 "depth": self.queue_depth,
                 "overflow": self.queue_overflow.value,
             },
         }
+        if self.type:
+            output["type"] = self.type
+        update = cast(dict[str, JsonValue], output["update"])
+        if self.update_mode is UpdateMode.SAMPLE_EVERY_N:
+            update["n"] = self.sample_n
+        elif self.update_mode is UpdateMode.WINDOW:
+            update["window"] = self.update_window_seconds
         if self.has_fallback:
             output["fallback"] = _json(self.fallback, context="binding fallback")
         if self.merge is not None:
@@ -317,6 +391,29 @@ class BindingDeclaration:
         if validate is not None and type(validate) is not dict:
             raise BindingError("binding declaration: 'validate' must be an object")
         stale_after = declaration.get("stale_after")
+        declared_type = _optional_string(declaration, "type", "")
+        if "type" in declaration and not declared_type:
+            raise BindingError("binding declaration: 'type' must not be empty")
+        update_mode = cast(
+            UpdateMode,
+            _enum_value(
+                UpdateMode,
+                update.get("mode", UpdateMode.LATEST_VALUE.value),
+                field_name="update mode",
+            ),
+        )
+        if update_mode is UpdateMode.SAMPLE_EVERY_N and "n" not in update:
+            raise BindingError(
+                "binding declaration: sample-every-N update mode requires 'n'"
+            )
+        if update_mode is UpdateMode.WINDOW and "window" not in update:
+            raise BindingError(
+                "binding declaration: window update mode requires 'window'"
+            )
+        source = _required_string(declaration, "source")
+        target = _required_string(declaration, "target")
+        parse_binding_ref(source)
+        parse_binding_ref(target)
         fallback: FallbackValue = (
             _json(declaration["fallback"], context="binding fallback")
             if "fallback" in declaration
@@ -330,9 +427,9 @@ class BindingDeclaration:
             )
         return cls(
             id=_required_string(declaration, "id"),
-            source=_required_string(declaration, "source"),
-            target=_required_string(declaration, "target"),
-            type=_optional_string(declaration, "type", ""),
+            source=source,
+            target=target,
+            type=declared_type,
             direction=cast(
                 BindingDirection,
                 _enum_value(
@@ -362,16 +459,13 @@ class BindingDeclaration:
             disable_after=_positive_integer(declaration, "disable_after", 1),
             merge=merge,
             stale_after=cast(float | None, stale_after),
-            update_mode=cast(
-                UpdateMode,
-                _enum_value(
-                    UpdateMode,
-                    update.get("mode", UpdateMode.LATEST_VALUE.value),
-                    field_name="update mode",
-                ),
+            update_mode=update_mode,
+            sample_n=_positive_integer(update, "n", 1),
+            update_window_seconds=_positive_number(
+                update,
+                "window",
+                DEFAULT_BINDING_WINDOW_SECONDS,
             ),
-            sample_n=_positive_integer(update, "sample_n", 1),
-            update_window=_positive_integer(update, "window", DEFAULT_BINDING_WINDOW),
             queue_depth=_positive_integer(queue, "depth", DEFAULT_BINDING_QUEUE_DEPTH),
             queue_overflow=cast(
                 BindingOverflow,

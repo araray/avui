@@ -91,7 +91,7 @@ enum class UpdateMode : std::uint8_t {
     LatestValue,  // scalar default: only the newest envelope is delivered
     EverySample,  // every envelope is queued
     SampleEveryN, // every Nth envelope is queued (others counted)
-    Window,       // aggregate up to `window` envelopes per delivery
+    Window,       // aggregate envelopes collected during one time window
 };
 
 bool update_mode_from_string(std::string_view s, UpdateMode& out) noexcept;
@@ -101,7 +101,6 @@ struct BindingQueueConfig {
     BindingOverflow overflow = BindingOverflow::CoalesceLatest;
     UpdateMode mode = UpdateMode::LatestValue;
     std::uint32_t sample_n = 1;  // SampleEveryN
-    std::size_t window = 16;     // Window aggregation size
 };
 
 enum class BindingPush : std::uint8_t {
@@ -121,8 +120,8 @@ class BindingQueue {
     BindingPush push(Sample sample);
 
     // Pop the next delivery. Under Window mode the delivery value is a
-    // JSON array of up to `window` envelope values. Returns false when
-    // empty.
+    // JSON array containing the pending envelopes collected by the owning
+    // binding's declared time window. Returns false when empty.
     bool pop(Sample& out);
     std::size_t size() const { return queue_.size(); }
 

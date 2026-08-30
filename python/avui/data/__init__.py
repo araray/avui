@@ -2,7 +2,6 @@
 
 from .backpressure import (
     DEFAULT_BINDING_QUEUE_DEPTH,
-    DEFAULT_BINDING_WINDOW,
     BindingOverflow,
     BindingPush,
     BindingQueue,
@@ -12,6 +11,7 @@ from .backpressure import (
 )
 from .binding import (
     BINDING_SCHEMA,
+    DEFAULT_BINDING_WINDOW_SECONDS,
     NO_FALLBACK,
     BindingDeclaration,
     BindingDirection,
@@ -332,7 +332,7 @@ __all__ = [
     "CommandTask",
     "CPU_STAT_PATH",
     "DEFAULT_BINDING_QUEUE_DEPTH",
-    "DEFAULT_BINDING_WINDOW",
+    "DEFAULT_BINDING_WINDOW_SECONDS",
     "DEFAULT_MAX_FILE_BYTES",
     "DEFAULT_MAX_OUTPUT",
     "DEFAULT_MAX_PARSE_BYTES",

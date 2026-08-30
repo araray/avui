@@ -113,6 +113,7 @@ struct SourceLocation {
 
 struct BindingDeclaration {
     static constexpr const char* kSchema = "avui.binding/v1";
+    static constexpr double kDefaultWindowSeconds = 0.05;
 
     std::string id;       // unique per application
     std::string source;   // provider:/model:/widget: reference + path
@@ -137,7 +138,7 @@ struct BindingDeclaration {
     std::optional<double> stale_after;
     UpdateMode update_mode = UpdateMode::LatestValue;
     std::uint32_t sample_n = 1;      // sample-every-N cadence
-    std::size_t update_window = 16;  // window aggregation size
+    double update_window_seconds = kDefaultWindowSeconds;
     std::size_t queue_depth = 64;    // Table 7.16 stage 4
     BindingOverflow queue_overflow = BindingOverflow::CoalesceLatest;
     // Optional target-side validation applied after transforms; supported
@@ -415,6 +416,7 @@ class Binding {
     void push_value(nlohmann::json value, std::uint64_t sequence);
 
     // --- delivery ---
+    void request_pump();
     void post_pump();
     void pump();
     // Returns true when the sample continues asynchronously on the managed
@@ -471,6 +473,7 @@ class Binding {
     std::uint64_t target_model_sub_ = 0;     // model target subscription
     std::uint64_t source_widget_observer_ = 0;
     Scheduler::TimerId stale_timer_ = 0;
+    Scheduler::TimerId window_timer_ = 0;
 
     std::string last_error_; // display-safe summary for the error marker
     Counters counters_;

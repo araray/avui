@@ -202,14 +202,20 @@ class Binding:
             raise TypeError("binding runtime requires BindingServices")
         resolved = resolve_binding(declaration, context, transforms)
         if (
-            declaration.stale_after is not None
-            and resolved.provider is not None
-            and resolved.target_data_widget is not None
-            and services.scheduler is None
-        ):
+            (
+                declaration.stale_after is not None
+                and resolved.provider is not None
+                and resolved.target_data_widget is not None
+            )
+            or declaration.update_mode is UpdateMode.WINDOW
+        ) and services.scheduler is None:
+            feature = (
+                "window update mode"
+                if declaration.update_mode is UpdateMode.WINDOW
+                else "binding stale_after"
+            )
             raise BindingError(
-                f"binding {declaration.id!r}: binding stale_after requires "
-                "a runtime scheduler"
+                f"binding {declaration.id!r}: {feature} requires a runtime scheduler"
             )
         mode = declaration.update_mode
         if mode is UpdateMode.LATEST_VALUE and declaration.merge is MergePolicy.APPEND:
@@ -234,7 +240,6 @@ class Binding:
                 overflow=declaration.queue_overflow,
                 mode=mode,
                 sample_n=declaration.sample_n,
-                window=declaration.update_window,
             )
         )
         self._enabled = True
@@ -251,6 +256,7 @@ class Binding:
         self._last_source_model_value: object = _UNSET
         self._last_target_model_value: object = _UNSET
         self._stale_timer = 0
+        self._window_timer = 0
         self._last_error = ""
         self._counters = BindingCounters()
         self._errors: deque[BindingErrorRecord] = deque(maxlen=MAX_BINDING_ERRORS)
@@ -390,6 +396,7 @@ class Binding:
             and not self._target_widget_observer
             and not self._target_model_subscription
             and not self._stale_timer
+            and not self._window_timer
         ):
             return
         self._enabled = False
@@ -404,6 +411,9 @@ class Binding:
         if self._stale_timer and self._services.scheduler is not None:
             self._services.scheduler.cancel(self._stale_timer)
             self._stale_timer = 0
+        if self._window_timer and self._services.scheduler is not None:
+            self._services.scheduler.cancel(self._window_timer)
+            self._window_timer = 0
         model = self._resolved.source_model
         if self._model_subscription and model is not None:
             model.unsubscribe(self._model_subscription)
@@ -444,7 +454,31 @@ class Binding:
             self._bump("error_samples")
             return
         if self._queue.push(sample) is not BindingPush.PAUSE_REQUESTED:
+            self._request_pump()
+
+    def _request_pump(self) -> None:
+        if self._queue.config.mode is not UpdateMode.WINDOW:
             self._post_pump()
+            return
+        scheduler = self._services.scheduler
+        if scheduler is None:
+            raise RuntimeError("window binding lost its required scheduler")
+        if self._window_timer or not self._enabled:
+            return
+        delay_ms = max(1, math.ceil(self._declaration.update_window_seconds * 1000))
+        generation = self._generation
+
+        def release_window() -> None:
+            if not self._enabled or generation != self._generation:
+                return
+            self._window_timer = 0
+            self._post_pump()
+
+        self._window_timer = scheduler.call_later(
+            delay_ms,
+            release_window,
+            self._services.scope,
+        )
 
     def _on_state_event(self, event: Event) -> None:
         if not self._enabled:
@@ -603,7 +637,7 @@ class Binding:
             source_id="avui://app/binding/provider/runtime",
         )
         if self._queue.push(sample) is not BindingPush.PAUSE_REQUESTED:
-            self._post_pump()
+            self._request_pump()
 
     def _post_pump(self) -> None:
         if self._pump_posted or not self._enabled:
@@ -643,7 +677,12 @@ class Binding:
             self._resolved.source.kind is BindingRefKind.PROVIDER
             and self._resolved.source_path
         ):
-            value = _path_value(value, self._resolved.source_path)
+            if self._queue.config.mode is UpdateMode.WINDOW and isinstance(value, list):
+                value = [
+                    _path_value(item, self._resolved.source_path) for item in value
+                ]
+            else:
+                value = _path_value(value, self._resolved.source_path)
         if value is None:
             if self._declaration.on_null is NullPolicy.SKIP:
                 self._bump("null_skips")
@@ -773,7 +812,8 @@ class Binding:
                 outcome.transform_index,
             )
         if self._enabled and not continued_async:
-            self._pump()
+            if self._queue.config.mode is not UpdateMode.WINDOW or not self._window_timer:
+                self._pump()
 
     def _finish_delivery(self, value: JsonValue, sequence: int) -> None:
         if not json_type_matches(value, self._resolved.effective_type):

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <set>
 #include <utility>
 
@@ -101,17 +102,99 @@ std::string require_string(const nlohmann::json& j, std::string_view field) {
     return it->get<std::string>();
 }
 
-std::size_t json_size(const nlohmann::json& j, std::string_view field,
-                      std::size_t fallback) {
+std::uint64_t positive_integer(const nlohmann::json& j,
+                               std::string_view field,
+                               std::uint64_t fallback) {
     const auto it = j.find(std::string(field));
     if (it == j.end()) {
         return fallback;
     }
-    if (!it->is_number_unsigned() && !it->is_number_integer()) {
+    std::uint64_t value = 0;
+    if (it->is_number_unsigned()) {
+        value = it->get<std::uint64_t>();
+    } else if (it->is_number_integer()) {
+        const std::int64_t signed_value = it->get<std::int64_t>();
+        if (signed_value > 0) {
+            value = static_cast<std::uint64_t>(signed_value);
+        }
+    } else {
         throw BindingError("binding declaration: '" + std::string(field) +
-                           "' must be a non-negative integer");
+                           "' must be a positive integer");
     }
-    return static_cast<std::size_t>(it->get<std::uint64_t>());
+    if (value == 0) {
+        throw BindingError("binding declaration: '" + std::string(field) +
+                           "' must be a positive integer");
+    }
+    return value;
+}
+
+std::uint64_t nonnegative_integer(const nlohmann::json& j,
+                                  std::string_view field,
+                                  std::uint64_t fallback) {
+    const auto it = j.find(std::string(field));
+    if (it == j.end()) {
+        return fallback;
+    }
+    if (it->is_number_unsigned()) {
+        return it->get<std::uint64_t>();
+    }
+    if (it->is_number_integer()) {
+        const std::int64_t value = it->get<std::int64_t>();
+        if (value >= 0) {
+            return static_cast<std::uint64_t>(value);
+        }
+    }
+    throw BindingError("binding declaration: '" + std::string(field) +
+                       "' must be a non-negative integer");
+}
+
+double positive_number(const nlohmann::json& j, std::string_view field,
+                       double fallback) {
+    const auto it = j.find(std::string(field));
+    if (it == j.end()) {
+        return fallback;
+    }
+    if (!it->is_number()) {
+        throw BindingError("binding declaration: '" + std::string(field) +
+                           "' must be a positive finite number");
+    }
+    const double value = it->get<double>();
+    if (!std::isfinite(value) || value <= 0.0) {
+        throw BindingError("binding declaration: '" + std::string(field) +
+                           "' must be a positive finite number");
+    }
+    return value;
+}
+
+void require_finite_json(const nlohmann::json& value,
+                         std::string_view context, std::size_t depth,
+                         std::size_t& nodes) {
+    constexpr std::size_t kMaxDepth = 64;
+    constexpr std::size_t kMaxNodes = 100000;
+    ++nodes;
+    if (depth > kMaxDepth || nodes > kMaxNodes) {
+        throw BindingError(std::string(context) +
+                           " exceeds the bounded JSON complexity limit");
+    }
+    if (value.is_number_float() && !std::isfinite(value.get<double>())) {
+        throw BindingError(std::string(context) +
+                           " must contain only finite JSON numbers");
+    }
+    if (value.is_binary() || value.is_discarded()) {
+        throw BindingError(std::string(context) +
+                           " contains a non-JSON value");
+    }
+    if (value.is_array() || value.is_object()) {
+        for (const auto& child : value) {
+            require_finite_json(child, context, depth + 1, nodes);
+        }
+    }
+}
+
+void require_finite_json(const nlohmann::json& value,
+                         std::string_view context) {
+    std::size_t nodes = 0;
+    require_finite_json(value, context, 0, nodes);
 }
 
 } // namespace
@@ -122,7 +205,9 @@ nlohmann::json BindingDeclaration::to_json() const {
     j["id"] = id;
     j["source"] = source;
     j["target"] = target;
-    j["type"] = type;
+    if (!type.empty()) {
+        j["type"] = type;
+    }
     j["direction"] = to_string(direction);
     j["transform"] = transform;
     j["on_null"] = to_string(on_null);
@@ -145,9 +230,12 @@ nlohmann::json BindingDeclaration::to_json() const {
     case UpdateMode::SampleEveryN: mode = "sample-every-N"; break;
     case UpdateMode::Window: mode = "window"; break;
     }
-    j["update"] = {{"mode", mode},
-                   {"sample_n", sample_n},
-                   {"window", update_window}};
+    j["update"] = {{"mode", mode}};
+    if (update_mode == UpdateMode::SampleEveryN) {
+        j["update"]["n"] = sample_n;
+    } else if (update_mode == UpdateMode::Window) {
+        j["update"]["window"] = update_window_seconds;
+    }
     const char* overflow = "?";
     switch (queue_overflow) {
     case BindingOverflow::CoalesceLatest: overflow = "coalesce-latest"; break;
@@ -170,16 +258,32 @@ BindingDeclaration BindingDeclaration::from_json(const nlohmann::json& j) {
     if (!j.is_object()) {
         throw BindingError("binding declaration: must be an object");
     }
-    if (j.contains("$schema") && j["$schema"] != kSchema) {
-        throw BindingError("binding declaration: unsupported schema '" +
-                           j["$schema"].get<std::string>() + "' (expected '" +
-                           kSchema + "')");
+    if (const auto schema = j.find("$schema"); schema != j.end()) {
+        if (!schema->is_string()) {
+            throw BindingError(
+                "binding declaration: '$schema' must be a string");
+        }
+        const std::string name = schema->get<std::string>();
+        if (name != kSchema) {
+            throw BindingError("binding declaration: unsupported schema '" +
+                               name + "' (expected '" + kSchema + "')");
+        }
     }
     BindingDeclaration d;
     d.id = require_string(j, "id");
     d.source = require_string(j, "source");
     d.target = require_string(j, "target");
-    d.type = j.value("type", "");
+    if (const auto type = j.find("type"); type != j.end()) {
+        if (!type->is_string()) {
+            throw BindingError(
+                "binding declaration: 'type' must be a string");
+        }
+        d.type = type->get<std::string>();
+        if (d.type.empty()) {
+            throw BindingError(
+                "binding declaration: 'type' must not be empty");
+        }
+    }
     if (const auto it = j.find("direction"); it != j.end()) {
         if (!it->is_string() ||
             !binding_direction_from_string(it->get<std::string>(),
@@ -207,6 +311,7 @@ BindingDeclaration BindingDeclaration::from_json(const nlohmann::json& j) {
         }
     }
     if (const auto it = j.find("fallback"); it != j.end()) {
+        require_finite_json(*it, "binding fallback");
         d.fallback = *it;
     }
     if (const auto it = j.find("on_error"); it != j.end()) {
@@ -218,14 +323,12 @@ BindingDeclaration BindingDeclaration::from_json(const nlohmann::json& j) {
         }
     }
     if (const auto it = j.find("disable_after"); it != j.end()) {
-        d.disable_after = json_size(j, "disable_after", 1) == 0
-                              ? 0
-                              : static_cast<std::uint32_t>(
-                                    json_size(j, "disable_after", 1));
-        if (d.disable_after == 0) {
-            throw BindingError("binding declaration: disable_after must be "
-                               "positive");
+        const std::uint64_t count = positive_integer(j, "disable_after", 1);
+        if (count > std::numeric_limits<std::uint32_t>::max()) {
+            throw BindingError(
+                "binding declaration: 'disable_after' exceeds uint32 range");
         }
+        d.disable_after = static_cast<std::uint32_t>(count);
     }
     if (const auto it = j.find("merge"); it != j.end()) {
         MergePolicy m;
@@ -236,32 +339,65 @@ BindingDeclaration BindingDeclaration::from_json(const nlohmann::json& j) {
         d.merge = m;
     }
     if (const auto it = j.find("stale_after"); it != j.end()) {
-        if (!it->is_number() || it->get<double>() <= 0.0) {
-            throw BindingError("binding declaration: stale_after must be a "
-                               "positive number of seconds");
-        }
-        d.stale_after = it->get<double>();
+        d.stale_after = positive_number(j, "stale_after", 1.0);
     }
     if (const auto it = j.find("update"); it != j.end()) {
-        const std::string mode = it->value("mode", "latest-value");
+        if (!it->is_object()) {
+            throw BindingError(
+                "binding declaration: 'update' must be an object");
+        }
+        const auto mode_value = it->find("mode");
+        if (mode_value == it->end() || !mode_value->is_string()) {
+            throw BindingError(
+                "binding declaration: update 'mode' (string) is required");
+        }
+        const std::string mode = mode_value->get<std::string>();
         if (!update_mode_from_string(mode, d.update_mode)) {
             throw BindingError("binding declaration: invalid update mode '" +
                                mode + "'");
         }
-        d.sample_n = static_cast<std::uint32_t>(json_size(*it, "sample_n", 1));
-        d.update_window = json_size(*it, "window", 16);
-        if (d.sample_n == 0 || d.update_window == 0) {
-            throw BindingError("binding declaration: update sample_n/window "
-                               "must be positive");
+        if (d.update_mode == UpdateMode::SampleEveryN && !it->contains("n")) {
+            throw BindingError("binding declaration: sample-every-N update "
+                               "mode requires 'n'");
+        }
+        if (d.update_mode == UpdateMode::Window &&
+            !it->contains("window")) {
+            throw BindingError("binding declaration: window update mode "
+                               "requires 'window'");
+        }
+        const std::uint64_t sample_n = positive_integer(*it, "n", 1);
+        if (sample_n > std::numeric_limits<std::uint32_t>::max()) {
+            throw BindingError(
+                "binding declaration: update 'n' exceeds uint32 range");
+        }
+        d.sample_n = static_cast<std::uint32_t>(sample_n);
+        d.update_window_seconds = positive_number(
+            *it, "window", BindingDeclaration::kDefaultWindowSeconds);
+        if (d.update_window_seconds * 1000.0 >
+            static_cast<double>(std::numeric_limits<std::int64_t>::max())) {
+            throw BindingError(
+                "binding declaration: update 'window' is too large");
         }
     }
     if (const auto it = j.find("queue"); it != j.end()) {
-        d.queue_depth = json_size(*it, "depth", 64);
-        if (d.queue_depth == 0) {
-            throw BindingError("binding declaration: queue depth must be "
-                               "positive (bounded, AVUI-DAT-028)");
+        if (!it->is_object()) {
+            throw BindingError(
+                "binding declaration: 'queue' must be an object");
         }
-        const std::string overflow = it->value("overflow", "coalesce-latest");
+        const std::uint64_t depth = positive_integer(*it, "depth", 64);
+        if (depth > std::numeric_limits<std::size_t>::max()) {
+            throw BindingError(
+                "binding declaration: queue depth exceeds size_t range");
+        }
+        d.queue_depth = static_cast<std::size_t>(depth);
+        std::string overflow = "coalesce-latest";
+        if (const auto value = it->find("overflow"); value != it->end()) {
+            if (!value->is_string()) {
+                throw BindingError("binding declaration: queue 'overflow' "
+                                   "must be a string");
+            }
+            overflow = value->get<std::string>();
+        }
         if (!binding_overflow_from_string(overflow, d.queue_overflow)) {
             throw BindingError("binding declaration: invalid queue overflow '"
                                + overflow + "'");
@@ -272,18 +408,38 @@ BindingDeclaration BindingDeclaration::from_json(const nlohmann::json& j) {
             throw BindingError("binding declaration: 'validate' must be an "
                                "object");
         }
+        require_finite_json(*it, "binding validate");
         d.validate = *it;
     }
     if (const auto it = j.find("location"); it != j.end()) {
+        if (!it->is_object()) {
+            throw BindingError(
+                "binding declaration: 'location' must be an object");
+        }
         SourceLocation loc;
-        loc.file = it->value("file", "");
-        loc.line = it->value("line", 0u);
-        loc.column = it->value("column", 0u);
+        if (const auto file = it->find("file"); file != it->end()) {
+            if (!file->is_string()) {
+                throw BindingError("binding declaration: location file must "
+                                   "be a string");
+            }
+            loc.file = file->get<std::string>();
+        }
+        const std::uint64_t line = nonnegative_integer(*it, "line", 0);
+        const std::uint64_t column = nonnegative_integer(*it, "column", 0);
+        if (line > std::numeric_limits<std::uint32_t>::max() ||
+            column > std::numeric_limits<std::uint32_t>::max()) {
+            throw BindingError("binding declaration: location line/column "
+                               "exceeds uint32 range");
+        }
+        loc.line = static_cast<std::uint32_t>(line);
+        loc.column = static_cast<std::uint32_t>(column);
         d.location = loc;
     }
     if (d.id.empty()) {
         throw BindingError("binding declaration: 'id' must not be empty");
     }
+    (void)parse_binding_ref(d.source);
+    (void)parse_binding_ref(d.target);
     if (d.on_null == NullPolicy::Fallback && !d.fallback.has_value()) {
         throw BindingError("binding declaration: on_null fallback requires a "
                            "declared 'fallback' value");
@@ -757,7 +913,7 @@ Binding::Binding(BindingDeclaration declaration, BindingContext context,
            decl_.merge.has_value() && *decl_.merge == MergePolicy::Append)
               ? UpdateMode::EverySample
               : decl_.update_mode,
-          decl_.sample_n, decl_.update_window}) {
+          decl_.sample_n}) {
     const bool needs_worker =
         std::any_of(resolved_.chain.begin(), resolved_.chain.end(),
                     [](const CompiledTransform& transform) {
@@ -768,6 +924,22 @@ Binding::Binding(BindingDeclaration declaration, BindingContext context,
         throw BindingError("binding '" + decl_.id +
                            "': managed-worker transform requires a bounded "
                            "transform executor");
+    }
+    if (queue_.config().mode == UpdateMode::Window) {
+        if (!std::isfinite(decl_.update_window_seconds) ||
+            decl_.update_window_seconds <= 0.0 ||
+            decl_.update_window_seconds * 1000.0 >
+                static_cast<double>(
+                    std::numeric_limits<std::int64_t>::max())) {
+            throw BindingError("binding '" + decl_.id +
+                               "': update window must be positive, finite, "
+                               "and schedulable");
+        }
+        if (services_.scheduler == nullptr) {
+            throw BindingError("binding '" + decl_.id +
+                               "': window update mode requires a runtime "
+                               "scheduler");
+        }
     }
     if (decl_.type.empty()) {
         decl_.type = resolved_.effective_type;
@@ -847,7 +1019,8 @@ void Binding::subscribe_source() {
 void Binding::detach() {
     if (!enabled_ && sample_sub_ == 0 && state_sub_ == 0 && model_sub_ == 0 &&
         target_observer_ == 0 && target_model_sub_ == 0 &&
-        source_widget_observer_ == 0 && stale_timer_ == 0) {
+        source_widget_observer_ == 0 && stale_timer_ == 0 &&
+        window_timer_ == 0) {
         *alive_ = false;
         return; // idempotent
     }
@@ -856,6 +1029,10 @@ void Binding::detach() {
     if (stale_timer_ != 0 && services_.scheduler != nullptr) {
         services_.scheduler->cancel(stale_timer_);
         stale_timer_ = 0;
+    }
+    if (window_timer_ != 0 && services_.scheduler != nullptr) {
+        services_.scheduler->cancel(window_timer_);
+        window_timer_ = 0;
     }
     if (sample_sub_ != 0 && context_.providers != nullptr) {
         context_.providers->unsubscribe(sample_sub_);
@@ -927,7 +1104,7 @@ void Binding::on_sample(const Sample& sample) {
         // (recorded decision; provider flow control is future work).
         return;
     }
-    post_pump();
+    request_pump();
 }
 
 void Binding::on_state_event(const Event& event) {
@@ -955,8 +1132,31 @@ void Binding::push_value(nlohmann::json value, std::uint64_t sequence) {
     sample.source_id = resolved_.source.node();
     sample.quality = SampleQuality::Good;
     if (queue_.push(std::move(sample)) != BindingPush::PauseRequested) {
-        post_pump();
+        request_pump();
     }
+}
+
+void Binding::request_pump() {
+    if (queue_.config().mode != UpdateMode::Window) {
+        post_pump();
+        return;
+    }
+    if (window_timer_ != 0 || !enabled_) {
+        return;
+    }
+    if (services_.scheduler == nullptr) {
+        throw std::logic_error("window binding lost its required scheduler");
+    }
+    const std::int64_t delay_ms = std::max<std::int64_t>(
+        1, static_cast<std::int64_t>(
+               std::ceil(decl_.update_window_seconds * 1000.0)));
+    std::weak_ptr<bool> alive(alive_);
+    window_timer_ = services_.scheduler->call_later(delay_ms, [this, alive] {
+        if (auto keep = alive.lock(); keep && *keep) {
+            window_timer_ = 0;
+            post_pump();
+        }
+    });
 }
 
 void Binding::post_pump() {
@@ -1006,9 +1206,19 @@ bool Binding::deliver(const Sample& sample) {
     nlohmann::json value = sample.value;
     if (resolved_.source.kind == BindingRef::Kind::Provider &&
         !resolved_.source_path.empty()) {
-        const nlohmann::json* hit =
-            json_path_get(value, resolved_.source_path);
-        value = hit != nullptr ? *hit : nlohmann::json();
+        if (queue_.config().mode == UpdateMode::Window && value.is_array()) {
+            nlohmann::json selected = nlohmann::json::array();
+            for (const auto& item : value) {
+                const nlohmann::json* hit =
+                    json_path_get(item, resolved_.source_path);
+                selected.push_back(hit != nullptr ? *hit : nlohmann::json());
+            }
+            value = std::move(selected);
+        } else {
+            const nlohmann::json* hit =
+                json_path_get(value, resolved_.source_path);
+            value = hit != nullptr ? *hit : nlohmann::json();
+        }
     }
 
     // --- null policy (Table 7.19 `on_null`) ---
@@ -1126,7 +1336,8 @@ void Binding::finish_worker_transform(TransformOutcome outcome) {
         continued_async = continue_transforms(std::move(outcome.value),
                                               outcome.sequence, next_index);
     }
-    if (enabled_ && !continued_async) {
+    if (enabled_ && !continued_async &&
+        (queue_.config().mode != UpdateMode::Window || window_timer_ == 0)) {
         pump();
     }
 }

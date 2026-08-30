@@ -115,7 +115,6 @@ TEST(BindingDeclaration, JsonRoundTrip) {
     d.stale_after = 2.5;
     d.update_mode = UpdateMode::SampleEveryN;
     d.sample_n = 5;
-    d.update_window = 8;
     d.queue_depth = 32;
     d.queue_overflow = BindingOverflow::DropOldest;
     d.validate = json{{"min", 0}, {"max", 100}};
@@ -142,7 +141,7 @@ TEST(BindingDeclaration, JsonRoundTrip) {
     EXPECT_DOUBLE_EQ(*back.stale_after, 2.5);
     EXPECT_EQ(back.update_mode, UpdateMode::SampleEveryN);
     EXPECT_EQ(back.sample_n, 5u);
-    EXPECT_EQ(back.update_window, 8u);
+    EXPECT_EQ(j.at("update"), json({{"mode", "sample-every-N"}, {"n", 5}}));
     EXPECT_EQ(back.queue_depth, 32u);
     EXPECT_EQ(back.queue_overflow, BindingOverflow::DropOldest);
     EXPECT_EQ(back.validate, d.validate);
@@ -172,11 +171,46 @@ TEST(BindingDeclaration, RejectsInvalid) {
     EXPECT_THROW(parse(json{{"on_error", "assign-fallback"}}), BindingError);
     EXPECT_THROW(parse(json{{"stale_after", 0}}), BindingError);
     EXPECT_THROW(parse(json{{"stale_after", -1.5}}), BindingError);
+    EXPECT_THROW(parse(json{{"stale_after",
+                             std::numeric_limits<double>::infinity()}}),
+                 BindingError);
     EXPECT_THROW(parse(json{{"$schema", "avui.binding/v2"}}), BindingError);
+    EXPECT_THROW(parse(json{{"$schema", 2}}), BindingError);
+    EXPECT_THROW(parse(json{{"type", ""}}), BindingError);
+    EXPECT_THROW(parse(json{{"update", json::array()}}), BindingError);
     EXPECT_THROW(parse(json{{"update", json{{"mode", "sometimes"}}}}),
+                 BindingError);
+    EXPECT_THROW(parse(json{{"update",
+                             json{{"mode", "sample-every-N"}}}}),
+                 BindingError);
+    EXPECT_THROW(parse(json{{"update",
+                             json{{"mode", "sample-every-N"}, {"n", -1}}}}),
+                 BindingError);
+    EXPECT_THROW(parse(json{{"update", json{{"mode", "window"}}}}),
+                 BindingError);
+    EXPECT_THROW(parse(json{{"update", json{{"mode", "window"},
+                                              {"window", 0.0}}}}),
+                 BindingError);
+    EXPECT_THROW(parse(json{{"queue", json::array()}}), BindingError);
+    EXPECT_THROW(parse(json{{"location", json::array()}}), BindingError);
+    EXPECT_THROW(parse(json{{"location", json{{"line", -1}}}}), BindingError);
+    EXPECT_THROW(parse(json{{"fallback", json::binary({1, 2, 3})}}),
                  BindingError);
     EXPECT_THROW(BindingDeclaration::from_json(json{{"source", "model:m"}}),
                  BindingError); // missing id/target
+}
+
+TEST(BindingDeclaration, WindowRoundTripUsesPositiveSeconds) {
+    const json source{{"id", "b"},
+                      {"source", "model:m"},
+                      {"target", "widget:w.text"},
+                      {"update", json{{"mode", "window"},
+                                      {"window", 0.125}}}};
+    const BindingDeclaration declaration =
+        BindingDeclaration::from_json(source);
+    EXPECT_EQ(declaration.update_mode, UpdateMode::Window);
+    EXPECT_DOUBLE_EQ(declaration.update_window_seconds, 0.125);
+    EXPECT_EQ(declaration.to_json().at("update"), source.at("update"));
 }
 
 TEST(BindingRefParsing, NamespacedReferences) {
@@ -286,6 +320,33 @@ TEST_F(BindingFixture, ProviderJsonPointerPathUsesRfc6901Tokens) {
     EXPECT_DOUBLE_EQ(w.value().get(), 42.0);
     EXPECT_EQ(b.counters().updates, 1u);
     EXPECT_EQ(b.counters().errors, 0u);
+}
+
+TEST_F(BindingFixture, WindowModeSelectsProviderPathForEverySample) {
+    TestStep flood;
+    flood.kind = TestStep::Kind::Flood;
+    flood.value = json{{"metric", {{"value", 7}}}};
+    flood.count = 3;
+    ProviderConfig feed_config = provider_config("feed");
+    feed_config.default_merge = "append";
+    manager.add(std::make_unique<TestProvider>(
+        std::move(feed_config), std::vector<TestStep>{flood}));
+    ObjectModel& target = object("target", json{{"values", nullptr}});
+    BindingDeclaration d = decl("window-path",
+                                "provider:feed.metric.value",
+                                "model:target.values");
+    d.type = "array";
+    d.update_mode = UpdateMode::Window;
+    d.update_window_seconds = 0.05;
+    Binding& binding = engine.add(std::move(d));
+
+    manager.start("feed");
+    pump();
+    EXPECT_EQ(target.value_at("values"), nullptr);
+    advance_to(50);
+
+    EXPECT_EQ(target.value_at("values"), json::array({7, 7, 7}));
+    EXPECT_EQ(binding.counters().updates, 1u);
 }
 
 TEST_F(BindingFixture, ReverseLookupFollowsOnlyActiveUpstreamProviderPaths) {
@@ -1017,6 +1078,36 @@ TEST_F(QueueFixture, LatestValueModeDeliversOnlyTheNewest) {
     EXPECT_EQ(b->queue_counters().delivered, 1u);
     EXPECT_EQ(dst_value(), 5);
     EXPECT_EQ(b->counters().updates, 1u);
+}
+
+TEST_F(QueueFixture, WindowModeCollectsUntilItsMonotonicDeadline) {
+    ObjectModel& m = src();
+    dst_model_ = &dst();
+    BindingDeclaration d = decl("b", "model:src.v", "model:dst.v");
+    d.type = "array";
+    d.update_mode = UpdateMode::Window;
+    d.update_window_seconds = 0.05;
+    auto b = bind(std::move(d));
+
+    for (int value = 1; value <= 3; ++value) {
+        m.set_field("v", value);
+    }
+    app.drain(4096);
+    EXPECT_EQ(dst_value(), 0);
+    clock.advance_ms(49);
+    EXPECT_EQ(app.scheduler().run_due(), 0u);
+    clock.advance_ms(1);
+    EXPECT_EQ(app.scheduler().run_due(), 1u);
+    app.drain(4096);
+
+    EXPECT_EQ(dst_value(), json::array({1, 2, 3}));
+    EXPECT_EQ(b->queue_counters().delivered, 1u);
+    EXPECT_EQ(b->counters().updates, 1u);
+
+    m.set_field("v", 4);
+    EXPECT_EQ(app.scheduler().pending_count(), 1u);
+    b->detach();
+    EXPECT_EQ(app.scheduler().pending_count(), 0u);
 }
 
 TEST_F(QueueFixture, PauseUpstreamRefusesCounted) {

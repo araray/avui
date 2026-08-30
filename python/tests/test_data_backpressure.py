@@ -101,28 +101,28 @@ def test_window_aggregates_values_and_preserves_first_envelope_facts() -> None:
         BindingQueueConfig(
             depth=10,
             mode=UpdateMode.WINDOW,
-            window=4,
             overflow=BindingOverflow.DROP_OLDEST,
         )
     )
     for index in range(9):
         queue.push(envelope(index))
     first = queue.pop()
-    second = queue.pop()
-    third = queue.pop()
     assert first is not None and first.value == [
         {"seq": 0},
         {"seq": 1},
         {"seq": 2},
         {"seq": 3},
+        {"seq": 4},
+        {"seq": 5},
+        {"seq": 6},
+        {"seq": 7},
+        {"seq": 8},
     ]
     assert first.sequence == 0 and first.timestamp_ms == 0
     assert first.wall_timestamp_ms == 1000
     assert first.quality is SampleQuality.DEGRADED
     assert first.metadata == {"origin": 0}
-    assert second is not None and len(second.value) == 4
-    assert third is not None and third.value == [{"seq": 8}]
-    assert queue.pop() is None and queue.counters.delivered == 3
+    assert queue.pop() is None and queue.counters.delivered == 1
 
 
 def test_flood_stays_bounded_with_exact_queue_accounting() -> None:
@@ -152,7 +152,5 @@ def test_configuration_and_push_types_are_closed() -> None:
         BindingQueueConfig(depth=0)
     with pytest.raises(ValueError, match="sample_n"):
         BindingQueueConfig(sample_n=0)
-    with pytest.raises(ValueError, match="window"):
-        BindingQueueConfig(window=0)
     with pytest.raises(TypeError, match="Sample"):
         BindingQueue().push(object())  # type: ignore[arg-type]
