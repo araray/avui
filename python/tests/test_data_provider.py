@@ -46,7 +46,10 @@ from avui.runtime import (
     Application,
     Event,
     Lane,
+    Message,
+    PostResult,
     VirtualClock,
+    lane_capacity,
 )
 from avui.widget import PresentationState
 
@@ -256,9 +259,7 @@ def test_callable_parallel_overlap_honors_cap() -> None:
     assert provider.callable_counters.skipped == 1
 
     release.set()
-    assert wait_until(
-        application, lambda: provider.callable_counters.completed == 2
-    )
+    assert wait_until(application, lambda: provider.callable_counters.completed == 2)
     assert received
 
 
@@ -591,6 +592,108 @@ def test_append_concat_preserves_non_batch_envelopes() -> None:
     settle(application)
 
     assert [sample.value for sample in received] == ["notice-1", "notice-2"]
+
+
+def _evict_oldest_provider_message(application: Application) -> None:
+    for index in range(lane_capacity(Lane.PROVIDER)):
+        assert (
+            application.queue.post(
+                Message(
+                    Lane.PROVIDER,
+                    lambda: None,
+                    coalesce_key=f"fanout-filler:{index}",
+                )
+            )
+            is PostResult.ACCEPTED
+        )
+
+
+def test_latest_fanout_recovers_after_admitted_callback_is_evicted() -> None:
+    clock = VirtualClock()
+    application = Application("latest-recovery", clock)
+    manager = ProviderManager(application)
+    provider = ManualPush(ProviderConfig("latest"))
+    manager.add(provider)
+    received: list[Sample] = []
+    manager.subscribe("latest", received.append)
+    manager.start("latest")
+    settle(application)
+
+    provider.emit(PollResult.good("kept"))
+    _evict_oldest_provider_message(application)
+    clock.advance(50)
+    settle(application)
+
+    assert [sample.value for sample in received] == ["kept"]
+    assert manager.counters.sample_recovered == 1
+
+
+def test_latest_fanout_recovers_after_queue_rejection() -> None:
+    clock = VirtualClock()
+    application = Application("latest-rejection", clock)
+    manager = ProviderManager(application)
+    provider = ManualPush(ProviderConfig("latest"))
+    manager.add(provider)
+    received: list[Sample] = []
+    manager.subscribe("latest", received.append)
+    manager.start("latest")
+    settle(application)
+
+    application.queue.set_shutdown_admission(True)
+    provider.emit(PollResult.good("retained"))
+    assert manager.counters.sample_queue_rejected == 1
+    application.queue.set_shutdown_admission(False)
+    clock.advance(50)
+    settle(application)
+
+    assert [sample.value for sample in received] == ["retained"]
+    assert manager.counters.sample_recovered == 1
+
+
+def test_state_fanout_recovers_evicted_transitions_in_order() -> None:
+    clock = VirtualClock()
+    application = Application("state-recovery", clock)
+    manager = ProviderManager(application)
+    provider = StaticProvider(ProviderConfig("fixed"), 1)
+    manager.add(provider)
+    received: list[Event] = []
+    manager.subscribe_state("fixed", received.append)
+
+    manager.start("fixed")
+    _evict_oldest_provider_message(application)
+    clock.advance(50)
+    settle(application)
+
+    assert [event.payload["to"] for event in received] == ["starting", "ready"]
+    assert manager.counters.state_recovered == 1
+
+
+def test_append_fanout_recovers_pending_before_ordered_overflow() -> None:
+    clock = VirtualClock()
+    application = Application("append-recovery", clock)
+    manager = ProviderManager(application)
+    provider = ManualPush(
+        ProviderConfig(
+            "batches",
+            coalesce=CoalesceMode.APPEND_CONCAT,
+            default_merge="append",
+        )
+    )
+    manager.add(provider)
+    received: list[Sample] = []
+    manager.subscribe("batches", received.append)
+    manager.start("batches")
+    settle(application)
+
+    provider.emit(PollResult.good([0] * 10_000, replace=False))
+    provider.emit(PollResult.good([1], replace=False))
+    _evict_oldest_provider_message(application)
+    clock.advance(50)
+    settle(application)
+
+    assert [len(sample.value) for sample in received] == [10_000, 1]
+    assert received[1].value == [1]
+    assert manager.counters.sample_recovered >= 1
 
 
 def test_stop_discards_pending_and_late_samples_with_accounting() -> None:

@@ -22,6 +22,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -37,6 +38,22 @@
 #include <avui/runtime/event.hpp>
 
 namespace avui::data {
+
+inline constexpr std::size_t kProviderOrderedFanoutCapacity = 1024;
+inline constexpr std::size_t kProviderOrderedFanoutBatch = 128;
+inline constexpr std::size_t kProviderStateFanoutCapacity = 64;
+inline constexpr std::int64_t kProviderFanoutRecoveryMs = 50;
+
+struct ProviderManagerCounters {
+    std::uint64_t sample_queue_rejected = 0;
+    std::uint64_t state_queue_rejected = 0;
+    std::uint64_t sample_recovered = 0;
+    std::uint64_t state_recovered = 0;
+    std::uint64_t ordered_dropped = 0;
+    std::uint64_t state_dropped = 0;
+
+    nlohmann::json to_json() const;
+};
 
 class ProviderManager {
   public:
@@ -70,6 +87,7 @@ class ProviderManager {
     // Deterministic enumeration (sorted ids).
     std::vector<std::string> provider_ids() const;
     std::size_t size() const { return providers_.size(); }
+    const ProviderManagerCounters& counters() const { return counters_; }
 
     // One acquisition per provider (AVUI-DAT-004): start() runs the
     // provider's acquisition exactly once per start/stop cycle regardless
@@ -108,17 +126,22 @@ class ProviderManager {
   private:
     struct Entry {
         std::unique_ptr<Provider> provider;
-        Scope* scope = nullptr;     // owned by the parent scope tree
+        Scope* scope = nullptr; // owned by the parent scope tree
         // One bounded latest-value or append-concat slot. Append batches stop
         // merging at the record-buffer bound and subsequent envelopes use
         // ordinary bounded queue admission until this slot drains.
         std::optional<Sample> pending;
         bool append_concat_sealed = false;
-        std::vector<std::pair<SubscriptionId,
-                              std::function<void(const Sample&)>>>
+        std::deque<Sample> ordered_samples;
+        bool ordered_posted = false;
+        std::deque<Event> pending_states;
+        bool state_posted = false;
+        Scheduler::TimerId fanout_timer = 0;
+        std::vector<
+            std::pair<SubscriptionId, std::function<void(const Sample&)>>>
             sample_subs;
-        std::vector<std::pair<SubscriptionId,
-                              std::function<void(const Event&)>>>
+        std::vector<
+            std::pair<SubscriptionId, std::function<void(const Event&)>>>
             state_subs;
     };
 
@@ -126,6 +149,15 @@ class ProviderManager {
     void publish_state_change(Provider& provider,
                               const ProviderStateChange& change);
     void publish_sample(Provider& provider, PollResult result);
+    void post_state_fanout(std::string_view provider_id);
+    void deliver_state_fanout(std::string_view provider_id, bool recovered);
+    void enqueue_ordered_sample(Entry& entry, Sample sample);
+    void post_ordered_fanout(std::string_view provider_id);
+    void deliver_ordered_fanout(std::string_view provider_id, bool recovered);
+    void deliver_pending_sample(std::string_view provider_id, bool recovered);
+    void arm_fanout_recovery(std::string_view provider_id);
+    void maybe_cancel_fanout_recovery(Entry& entry);
+    void recover_fanout(std::string_view provider_id);
     Entry& entry_of(const Provider& provider);
     Entry& entry_of(std::string_view id);
 
@@ -134,6 +166,7 @@ class ProviderManager {
     std::map<std::string, Entry> providers_; // sorted = deterministic
     SubscriptionId next_sub_id_ = 1;
     std::function<void(const Event&)> state_observer_;
+    ProviderManagerCounters counters_;
     // Deterministic jitter stream (DS:DATA-015): fixed seed so virtual-time
     // tests are reproducible; shared across providers in deterministic
     // call order.

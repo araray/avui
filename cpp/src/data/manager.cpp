@@ -10,22 +10,24 @@
 namespace avui::data {
 namespace {
 
-constexpr std::size_t kAppendConcatMaxRecords =
-    RecordBuffer::kDefaultCapacity;
+constexpr std::size_t kAppendConcatMaxRecords = RecordBuffer::kDefaultCapacity;
 
 int quality_rank(SampleQuality quality) {
     switch (quality) {
-    case SampleQuality::Good: return 0;
-    case SampleQuality::Stale: return 1;
-    case SampleQuality::Degraded: return 2;
-    case SampleQuality::Error: return 3;
+    case SampleQuality::Good:
+        return 0;
+    case SampleQuality::Stale:
+        return 1;
+    case SampleQuality::Degraded:
+        return 2;
+    case SampleQuality::Error:
+        return 3;
     }
     return 0;
 }
 
 std::uint64_t metadata_count(const nlohmann::json& metadata,
-                             std::string_view key,
-                             std::uint64_t fallback = 0) {
+                             std::string_view key, std::uint64_t fallback = 0) {
     const auto value = metadata.find(std::string(key));
     if (value == metadata.end()) {
         return fallback;
@@ -68,9 +70,9 @@ Sample append_concat(const Sample& first, const Sample& latest) {
     metadata["sequence_last"] = latest.sequence;
     metadata["records"] = combined.value.size();
     for (const std::string_view key : {"malformed", "skipped", "short_rows"}) {
-        const std::uint64_t count = saturated_add(
-            metadata_count(first.metadata, key),
-            metadata_count(latest.metadata, key), saturated);
+        const std::uint64_t count =
+            saturated_add(metadata_count(first.metadata, key),
+                          metadata_count(latest.metadata, key), saturated);
         if (count > 0) {
             metadata[std::string(key)] = count;
         }
@@ -84,6 +86,15 @@ Sample append_concat(const Sample& first, const Sample& latest) {
 
 } // namespace
 
+nlohmann::json ProviderManagerCounters::to_json() const {
+    return {{"sample_queue_rejected", sample_queue_rejected},
+            {"state_queue_rejected", state_queue_rejected},
+            {"sample_recovered", sample_recovered},
+            {"state_recovered", state_recovered},
+            {"ordered_dropped", ordered_dropped},
+            {"state_dropped", state_dropped}};
+}
+
 ProviderManager::ProviderManager(Application& app)
     : app_(app),
       emitter_([this] { return app_.next_sequence(); }, app.clock(),
@@ -92,6 +103,13 @@ ProviderManager::ProviderManager(Application& app)
 ProviderManager::~ProviderManager() {
     *alive_ = false;
     shutdown();
+    for (auto& [id, entry] : providers_) {
+        (void)id;
+        if (entry.fanout_timer != 0) {
+            app_.scheduler().cancel(entry.fanout_timer);
+            entry.fanout_timer = 0;
+        }
+    }
 }
 
 void ProviderManager::add(std::unique_ptr<Provider> provider) {
@@ -157,8 +175,7 @@ ProviderContext ProviderManager::make_context(Entry& entry) {
     ctx.queue = &app_.queue();
     ctx.scope = entry.scope;
     ctx.uniform = [this] {
-        return std::uniform_real_distribution<double>(0.0, 1.0)(
-            jitter_engine_);
+        return std::uniform_real_distribution<double>(0.0, 1.0)(jitter_engine_);
     };
     ctx.on_state_change = [this](Provider& p, const ProviderStateChange& c) {
         publish_state_change(p, c);
@@ -189,8 +206,14 @@ void ProviderManager::stop(std::string_view id, std::string reason) {
     if (entry.pending.has_value()) {
         entry.provider->note_dropped_post();
     }
+    for (std::size_t index = 0; index < entry.ordered_samples.size(); ++index) {
+        entry.provider->note_dropped_post();
+    }
     entry.pending.reset();
     entry.append_concat_sealed = false;
+    entry.ordered_samples.clear();
+    entry.ordered_posted = false;
+    maybe_cancel_fanout_recovery(entry);
     // The application root owns provider scopes. A normal application
     // shutdown tears down and destroys those children before an embedding
     // necessarily destroys its ProviderManager. The provider's registered
@@ -206,17 +229,15 @@ void ProviderManager::stop(std::string_view id, std::string reason) {
     }
 }
 
-ProviderRefreshResult
-ProviderManager::request_refresh(std::string_view id) {
+ProviderRefreshResult ProviderManager::request_refresh(std::string_view id) {
     Entry& entry = entry_of(id);
     Provider& provider = *entry.provider;
     if (shutdown_) {
-        return ProviderRefreshResult::failed(
-            "provider manager is shut down");
+        return ProviderRefreshResult::failed("provider manager is shut down");
     }
     if (!provider.supports_manual_refresh()) {
-        return ProviderRefreshResult::failed(
-            "provider '" + provider.id() + "' is not manually refreshable");
+        return ProviderRefreshResult::failed("provider '" + provider.id() +
+                                             "' is not manually refreshable");
     }
     if (provider.state() == ProviderState::CREATED ||
         provider.state() == ProviderState::STOPPED) {
@@ -282,8 +303,8 @@ bool ProviderManager::unsubscribe(SubscriptionId id) {
     return false;
 }
 
-void ProviderManager::publish_state_change(
-    Provider& provider, const ProviderStateChange& change) {
+void ProviderManager::publish_state_change(Provider& provider,
+                                           const ProviderStateChange& change) {
     // AVUI-DAT-007: every transition publishes provider.state.changed with
     // the provider address, previous/current state, reason code, and error
     // digest where applicable.
@@ -293,13 +314,12 @@ void ProviderManager::publish_state_change(
         {"from", json_spelling(change.from)},
         {"to", json_spelling(change.to)},
         {"reason", change.reason},
-        {"error",
-         change.error_digest.empty()
-             ? nlohmann::json(nullptr)
-             : nlohmann::json(change.error_digest)},
+        {"error", change.error_digest.empty()
+                      ? nlohmann::json(nullptr)
+                      : nlohmann::json(change.error_digest)},
         {"restarts", change.restart_count}};
-    const Event event = emitter_.emit("provider.state.changed", payload,
-                                      provider.address());
+    const Event event =
+        emitter_.emit("provider.state.changed", payload, provider.address());
     if (state_observer_) {
         state_observer_(event);
     }
@@ -309,28 +329,222 @@ void ProviderManager::publish_state_change(
     if (entry.state_subs.empty()) {
         return;
     }
+    if (entry.pending_states.size() == kProviderStateFanoutCapacity) {
+        entry.pending_states.pop_front();
+        entry.provider->note_dropped_post();
+        ++counters_.state_dropped;
+    }
+    entry.pending_states.push_back(event);
+    post_state_fanout(provider.id());
+    arm_fanout_recovery(provider.id());
+}
+
+void ProviderManager::post_state_fanout(std::string_view provider_id) {
+    Entry& entry = entry_of(provider_id);
+    if (entry.state_posted || entry.pending_states.empty()) {
+        return;
+    }
+    entry.state_posted = true;
+    const std::string id(provider_id);
     std::weak_ptr<bool> alive(alive_);
-    Message msg;
-    msg.lane = Lane::Provider;
-    const std::string id = provider.id();
-    msg.fn = [this, alive, id, event] {
+    Message message;
+    message.lane = Lane::Provider;
+    message.coalesce_key = "provider-state:" + id;
+    message.fn = [this, alive, id] {
         auto keep = alive.lock();
-        if (!keep || !*keep) {
-            return;
-        }
-        auto it = providers_.find(id);
-        if (it == providers_.end()) {
-            return;
-        }
-        const auto subs = it->second.state_subs; // snapshot: callbacks may
-                                                 // unsubscribe reentrantly
-        for (const auto& [sub_id, cb] : subs) {
-            cb(event);
+        if (keep && *keep) {
+            deliver_state_fanout(id, false);
         }
     };
-    if (app_.queue().post(std::move(msg)) == PostResult::Rejected) {
-        entry.provider->note_dropped_post();
+    if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
+        entry.state_posted = false;
+        ++counters_.state_queue_rejected;
     }
+}
+
+void ProviderManager::deliver_state_fanout(std::string_view provider_id,
+                                           bool recovered) {
+    auto found = providers_.find(std::string(provider_id));
+    if (found == providers_.end()) {
+        return;
+    }
+    Entry& entry = found->second;
+    entry.state_posted = false;
+    std::deque<Event> events;
+    events.swap(entry.pending_states);
+    if (recovered && !events.empty()) {
+        ++counters_.state_recovered;
+    }
+    for (const Event& event : events) {
+        const auto subscribers = entry.state_subs;
+        for (const auto& [subscription_id, callback] : subscribers) {
+            (void)subscription_id;
+            callback(event);
+        }
+    }
+    if (!entry.pending_states.empty()) {
+        post_state_fanout(provider_id);
+        arm_fanout_recovery(provider_id);
+    }
+    maybe_cancel_fanout_recovery(entry);
+}
+
+void ProviderManager::enqueue_ordered_sample(Entry& entry, Sample sample) {
+    if (entry.ordered_samples.size() == kProviderOrderedFanoutCapacity) {
+        entry.ordered_samples.pop_front();
+        entry.provider->note_dropped_post();
+        ++counters_.ordered_dropped;
+    }
+    entry.ordered_samples.push_back(std::move(sample));
+}
+
+void ProviderManager::post_ordered_fanout(std::string_view provider_id) {
+    Entry& entry = entry_of(provider_id);
+    if (entry.pending.has_value() || entry.ordered_posted ||
+        entry.ordered_samples.empty()) {
+        return;
+    }
+    entry.ordered_posted = true;
+    const std::string id(provider_id);
+    std::weak_ptr<bool> alive(alive_);
+    Message message;
+    message.lane = Lane::Provider;
+    message.coalesce_key = "provider-ordered:" + id;
+    message.fn = [this, alive, id] {
+        auto keep = alive.lock();
+        if (keep && *keep) {
+            deliver_ordered_fanout(id, false);
+        }
+    };
+    if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
+        entry.ordered_posted = false;
+        ++counters_.sample_queue_rejected;
+    }
+}
+
+void ProviderManager::deliver_ordered_fanout(std::string_view provider_id,
+                                             bool recovered) {
+    auto found = providers_.find(std::string(provider_id));
+    if (found == providers_.end()) {
+        return;
+    }
+    Entry& entry = found->second;
+    entry.ordered_posted = false;
+    if (entry.pending.has_value()) {
+        maybe_cancel_fanout_recovery(entry);
+        return;
+    }
+
+    std::vector<Sample> samples;
+    const std::size_t take =
+        std::min(kProviderOrderedFanoutBatch, entry.ordered_samples.size());
+    samples.reserve(take);
+    for (std::size_t index = 0; index < take; ++index) {
+        samples.push_back(std::move(entry.ordered_samples.front()));
+        entry.ordered_samples.pop_front();
+    }
+    if (recovered && !samples.empty()) {
+        ++counters_.sample_recovered;
+    }
+    for (const Sample& sample : samples) {
+        if (entry.provider->state() == ProviderState::STOPPING ||
+            entry.provider->state() == ProviderState::STOPPED) {
+            entry.provider->note_dropped_post();
+            continue;
+        }
+        entry.provider->note_sample_posted();
+        const auto subscribers = entry.sample_subs;
+        for (const auto& [subscription_id, callback] : subscribers) {
+            (void)subscription_id;
+            callback(sample);
+        }
+    }
+    if (!entry.ordered_samples.empty()) {
+        post_ordered_fanout(provider_id);
+        arm_fanout_recovery(provider_id);
+    }
+    maybe_cancel_fanout_recovery(entry);
+}
+
+void ProviderManager::deliver_pending_sample(std::string_view provider_id,
+                                             bool recovered) {
+    auto found = providers_.find(std::string(provider_id));
+    if (found == providers_.end() || !found->second.pending.has_value()) {
+        return;
+    }
+    Entry& entry = found->second;
+    Sample sample = std::move(*entry.pending);
+    entry.pending.reset();
+    entry.append_concat_sealed = false;
+    if (entry.provider->state() == ProviderState::STOPPING ||
+        entry.provider->state() == ProviderState::STOPPED) {
+        entry.provider->note_dropped_post();
+    } else {
+        if (recovered) {
+            ++counters_.sample_recovered;
+        }
+        entry.provider->note_sample_posted();
+        const auto subscribers = entry.sample_subs;
+        for (const auto& [subscription_id, callback] : subscribers) {
+            (void)subscription_id;
+            callback(sample);
+        }
+    }
+    post_ordered_fanout(provider_id);
+    if (!entry.ordered_samples.empty()) {
+        arm_fanout_recovery(provider_id);
+    }
+    maybe_cancel_fanout_recovery(entry);
+}
+
+void ProviderManager::arm_fanout_recovery(std::string_view provider_id) {
+    Entry& entry = entry_of(provider_id);
+    if (entry.fanout_timer != 0 ||
+        (!entry.pending.has_value() && entry.ordered_samples.empty() &&
+         entry.pending_states.empty())) {
+        return;
+    }
+    const std::string id(provider_id);
+    std::weak_ptr<bool> alive(alive_);
+    entry.fanout_timer = app_.scheduler().call_later(
+        kProviderFanoutRecoveryMs, [this, alive, id] {
+            auto keep = alive.lock();
+            if (keep && *keep) {
+                recover_fanout(id);
+            }
+        });
+}
+
+void ProviderManager::maybe_cancel_fanout_recovery(Entry& entry) {
+    if (entry.fanout_timer == 0 || entry.pending.has_value() ||
+        !entry.ordered_samples.empty() || !entry.pending_states.empty()) {
+        return;
+    }
+    // Once a due timer has moved to lane 3 it can no longer be cancelled.
+    // Keep its id until that harmless callback runs so a second timer is not
+    // armed and then accidentally cleared by the first callback.
+    if (app_.scheduler().cancel(entry.fanout_timer)) {
+        entry.fanout_timer = 0;
+    }
+}
+
+void ProviderManager::recover_fanout(std::string_view provider_id) {
+    auto found = providers_.find(std::string(provider_id));
+    if (found == providers_.end()) {
+        return;
+    }
+    Entry& entry = found->second;
+    entry.fanout_timer = 0;
+    if (!entry.pending_states.empty()) {
+        deliver_state_fanout(provider_id, true);
+    }
+    if (entry.pending.has_value()) {
+        deliver_pending_sample(provider_id, true);
+    }
+    if (!entry.ordered_samples.empty() && !entry.pending.has_value()) {
+        deliver_ordered_fanout(provider_id, true);
+    }
+    arm_fanout_recovery(provider_id);
 }
 
 void ProviderManager::publish_sample(Provider& provider, PollResult result) {
@@ -351,9 +565,9 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
     sample.timestamp_ms = app_.clock().now_ms(); // monotonic (AVUI-DAT-009)
     sample.sequence = provider.next_sequence();
     sample.source_id = provider.address();
-    sample.quality = !result.ok          ? SampleQuality::Error
-                     : result.degraded   ? SampleQuality::Degraded
-                                         : SampleQuality::Good;
+    sample.quality = !result.ok        ? SampleQuality::Error
+                     : result.degraded ? SampleQuality::Degraded
+                                       : SampleQuality::Good;
     sample.metadata = result.metadata.is_object() ? result.metadata
                                                   : nlohmann::json::object();
     if (result.exit_code.has_value()) {
@@ -373,37 +587,33 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
         return; // no consumers: the acquisition still ran (AVUI-DAT-004)
     }
 
-    std::weak_ptr<bool> alive(alive_);
-    Message msg;
-    msg.lane = Lane::Provider;
     const std::string id = provider.id();
     if (provider.config().coalesce == CoalesceMode::LatestValue) {
         // Latest-value coalescing (Table 7.9 `coalesce`): the pending slot
         // always carries the NEWEST envelope, so a coalesced post upgrades
         // the queued delivery instead of resurrecting a stale one.
         entry.pending = sample;
-        msg.coalesce_key = "provider-sample:" + id;
-        msg.fn = [this, alive, id] {
+        std::weak_ptr<bool> alive(alive_);
+        Message message;
+        message.lane = Lane::Provider;
+        message.coalesce_key = "provider-sample:" + id;
+        message.fn = [this, alive, id] {
             auto keep = alive.lock();
-            if (!keep || !*keep) {
-                return;
-            }
-            auto it = providers_.find(id);
-            if (it == providers_.end() || !it->second.pending.has_value()) {
-                return;
-            }
-            const Sample s = *it->second.pending;
-            it->second.pending.reset();
-            it->second.provider->note_sample_posted();
-            const auto subs = it->second.sample_subs; // snapshot
-            for (const auto& [sub_id, cb] : subs) {
-                cb(s);
+            if (keep && *keep) {
+                deliver_pending_sample(id, false);
             }
         };
+        if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
+            ++counters_.sample_queue_rejected;
+        }
+        arm_fanout_recovery(id);
+        return;
     } else if (provider.config().coalesce == CoalesceMode::AppendConcat &&
                sample.value.is_array()) {
         bool use_pending = false;
-        if (!entry.pending.has_value()) {
+        if (!entry.ordered_samples.empty()) {
+            enqueue_ordered_sample(entry, std::move(sample));
+        } else if (!entry.pending.has_value()) {
             entry.pending = sample;
             entry.append_concat_sealed =
                 sample.value.size() >= kAppendConcatMaxRecords;
@@ -418,85 +628,32 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
                     entry.pending->value.size() >= kAppendConcatMaxRecords;
                 use_pending = true;
             } else {
-                // Keep the already queued aggregate bounded. This envelope
-                // uses ordinary lane admission, and later arrivals do the
-                // same until the aggregate drains, preserving record order.
                 entry.append_concat_sealed = true;
+                enqueue_ordered_sample(entry, std::move(sample));
             }
+        } else {
+            enqueue_ordered_sample(entry, std::move(sample));
         }
         if (use_pending) {
-            msg.coalesce_key = "provider-batch:" + id;
-            msg.fn = [this, alive, id] {
+            std::weak_ptr<bool> alive(alive_);
+            Message message;
+            message.lane = Lane::Provider;
+            message.coalesce_key = "provider-batch:" + id;
+            message.fn = [this, alive, id] {
                 auto keep = alive.lock();
-                if (!keep || !*keep) {
-                    return;
-                }
-                auto it = providers_.find(id);
-                if (it == providers_.end() ||
-                    !it->second.pending.has_value()) {
-                    return;
-                }
-                const Sample selected = *it->second.pending;
-                it->second.pending.reset();
-                it->second.append_concat_sealed = false;
-                it->second.provider->note_sample_posted();
-                const auto subs = it->second.sample_subs;
-                for (const auto& [sub_id, cb] : subs) {
-                    cb(selected);
+                if (keep && *keep) {
+                    deliver_pending_sample(id, false);
                 }
             };
-        } else {
-            msg.fn = [this, alive, id, sample = std::move(sample)] {
-                auto keep = alive.lock();
-                if (!keep || !*keep) {
-                    return;
-                }
-                auto it = providers_.find(id);
-                if (it == providers_.end()) {
-                    return;
-                }
-                if (it->second.provider->state() == ProviderState::STOPPING ||
-                    it->second.provider->state() == ProviderState::STOPPED) {
-                    it->second.provider->note_dropped_post();
-                    return;
-                }
-                it->second.provider->note_sample_posted();
-                const auto subs = it->second.sample_subs;
-                for (const auto& [sub_id, cb] : subs) {
-                    cb(sample);
-                }
-            };
+            if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
+                ++counters_.sample_queue_rejected;
+            }
         }
     } else {
-        // Explicit none, plus non-batch values under append-concat: every
-        // envelope is delivered through ordinary bounded lane admission.
-        msg.fn = [this, alive, id, sample = std::move(sample)] {
-            auto keep = alive.lock();
-            if (!keep || !*keep) {
-                return;
-            }
-            auto it = providers_.find(id);
-            if (it == providers_.end()) {
-                return;
-            }
-            if (it->second.provider->state() == ProviderState::STOPPING ||
-                it->second.provider->state() == ProviderState::STOPPED) {
-                it->second.provider->note_dropped_post();
-                return;
-            }
-            it->second.provider->note_sample_posted();
-            const auto subs = it->second.sample_subs; // snapshot
-            for (const auto& [sub_id, cb] : subs) {
-                cb(sample);
-            }
-        };
+        enqueue_ordered_sample(entry, std::move(sample));
     }
-    const PostResult posted = app_.queue().post(std::move(msg));
-    if (posted == PostResult::Rejected) {
-        entry.provider->note_dropped_post();
-        entry.pending.reset();
-        entry.append_concat_sealed = false;
-    }
+    post_ordered_fanout(id);
+    arm_fanout_recovery(id);
 }
 
 } // namespace avui::data

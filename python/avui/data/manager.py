@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import random
 from typing import Any
 from urllib.parse import quote
@@ -50,11 +51,33 @@ _QUALITY_RANK = {
 }
 _APPEND_COUNTERS = ("malformed", "skipped", "short_rows")
 _MAX_U64 = 2**64 - 1
+PROVIDER_ORDERED_FANOUT_CAPACITY = 1024
+PROVIDER_ORDERED_FANOUT_BATCH = 128
+PROVIDER_STATE_FANOUT_CAPACITY = 64
+PROVIDER_FANOUT_RECOVERY_MS = 50
 
 
-def _metadata_count(
-    metadata: dict[str, Any], key: str, fallback: int = 0
-) -> int:
+@dataclass(frozen=True, slots=True)
+class ProviderManagerCounters:
+    sample_queue_rejected: int = 0
+    state_queue_rejected: int = 0
+    sample_recovered: int = 0
+    state_recovered: int = 0
+    ordered_dropped: int = 0
+    state_dropped: int = 0
+
+    def to_json(self) -> dict[str, int]:
+        return {
+            "sample_queue_rejected": self.sample_queue_rejected,
+            "state_queue_rejected": self.state_queue_rejected,
+            "sample_recovered": self.sample_recovered,
+            "state_recovered": self.state_recovered,
+            "ordered_dropped": self.ordered_dropped,
+            "state_dropped": self.state_dropped,
+        }
+
+
+def _metadata_count(metadata: dict[str, Any], key: str, fallback: int = 0) -> int:
     value = metadata.get(key, fallback)
     return value if type(value) is int and value >= 0 else fallback
 
@@ -112,6 +135,11 @@ class _Entry:
     scope: Scope
     pending: Sample | None = None
     append_concat_sealed: bool = False
+    ordered_samples: deque[Sample] = field(default_factory=deque)
+    ordered_posted: bool = False
+    pending_states: deque[Event] = field(default_factory=deque)
+    state_posted: bool = False
+    fanout_timer: int | None = None
     sample_subscribers: list[tuple[int, SampleSubscriber]] = field(default_factory=list)
     state_subscribers: list[tuple[int, StateSubscriber]] = field(default_factory=list)
 
@@ -142,6 +170,7 @@ class ProviderManager:
         self._jitter = random.Random(0xA701)
         self._shutdown = False
         self._alive = True
+        self._counters = ProviderManagerCounters()
 
     @property
     def application(self) -> Application:
@@ -158,6 +187,16 @@ class ProviderManager:
     @property
     def size(self) -> int:
         return len(self._entries)
+
+    @property
+    def counters(self) -> ProviderManagerCounters:
+        return self._counters
+
+    def _bump(self, name: str, amount: int = 1) -> None:
+        self._counters = replace(
+            self._counters,
+            **{name: getattr(self._counters, name) + amount},
+        )
 
     @property
     def provider_ids(self) -> tuple[str, ...]:
@@ -254,8 +293,13 @@ class ProviderManager:
         entry.provider.stop(reason)
         if entry.pending is not None:
             entry.provider._note_dropped_post()
+        for _sample in entry.ordered_samples:
+            entry.provider._note_dropped_post()
         entry.pending = None
         entry.append_concat_sealed = False
+        entry.ordered_samples.clear()
+        entry.ordered_posted = False
+        self._maybe_cancel_fanout_recovery(entry)
         if not entry.scope.torn_down:
             entry.scope.teardown()
 
@@ -293,8 +337,15 @@ class ProviderManager:
         self._alive = False
         self._state_observer = None
         for entry in self._entries.values():
+            if entry.fanout_timer is not None:
+                self.scheduler.cancel(entry.fanout_timer)
+                entry.fanout_timer = None
             entry.pending = None
             entry.append_concat_sealed = False
+            entry.ordered_samples.clear()
+            entry.ordered_posted = False
+            entry.pending_states.clear()
+            entry.state_posted = False
             entry.sample_subscribers.clear()
             entry.state_subscribers.clear()
 
@@ -355,21 +406,173 @@ class ProviderManager:
         entry = self._entry(provider.id)
         if not entry.state_subscribers:
             return
-
-        def deliver_state(
-            provider_id: str = provider.id, selected: Event = event
-        ) -> None:
-            if not self._alive:
-                return
-            selected_entry = self._entries.get(provider_id)
-            if selected_entry is None:
-                return
-            for _identifier, callback in tuple(selected_entry.state_subscribers):
-                callback(selected)
-
-        posted = self._application.queue.post(Message(Lane.PROVIDER, deliver_state))
-        if posted is PostResult.REJECTED:
+        if len(entry.pending_states) == PROVIDER_STATE_FANOUT_CAPACITY:
+            entry.pending_states.popleft()
             provider._note_dropped_post()
+            self._bump("state_dropped")
+        entry.pending_states.append(event)
+        self._post_state_fanout(provider.id)
+        self._arm_fanout_recovery(provider.id)
+
+    def _post_state_fanout(self, provider_id: str) -> None:
+        entry = self._entry(provider_id)
+        if entry.state_posted or not entry.pending_states:
+            return
+        entry.state_posted = True
+
+        def deliver_state(selected_id: str = provider_id) -> None:
+            if self._alive:
+                self._deliver_state_fanout(selected_id, recovered=False)
+
+        posted = self.queue.post(
+            Message(
+                Lane.PROVIDER,
+                deliver_state,
+                coalesce_key=f"provider-state:{provider_id}",
+            )
+        )
+        if posted is PostResult.REJECTED:
+            entry.state_posted = False
+            self._bump("state_queue_rejected")
+
+    def _deliver_state_fanout(self, provider_id: str, *, recovered: bool) -> None:
+        entry = self._entries.get(provider_id)
+        if entry is None:
+            return
+        entry.state_posted = False
+        events = tuple(entry.pending_states)
+        entry.pending_states.clear()
+        if recovered and events:
+            self._bump("state_recovered")
+        for event in events:
+            for _identifier, callback in tuple(entry.state_subscribers):
+                callback(event)
+        if entry.pending_states:
+            self._post_state_fanout(provider_id)
+            self._arm_fanout_recovery(provider_id)
+        self._maybe_cancel_fanout_recovery(entry)
+
+    def _enqueue_ordered_sample(self, entry: _Entry, sample: Sample) -> None:
+        if len(entry.ordered_samples) == PROVIDER_ORDERED_FANOUT_CAPACITY:
+            entry.ordered_samples.popleft()
+            entry.provider._note_dropped_post()
+            self._bump("ordered_dropped")
+        entry.ordered_samples.append(sample)
+
+    def _post_ordered_fanout(self, provider_id: str) -> None:
+        entry = self._entry(provider_id)
+        if (
+            entry.pending is not None
+            or entry.ordered_posted
+            or not entry.ordered_samples
+        ):
+            return
+        entry.ordered_posted = True
+
+        def deliver_ordered(selected_id: str = provider_id) -> None:
+            if self._alive:
+                self._deliver_ordered_fanout(selected_id, recovered=False)
+
+        posted = self.queue.post(
+            Message(
+                Lane.PROVIDER,
+                deliver_ordered,
+                coalesce_key=f"provider-ordered:{provider_id}",
+            )
+        )
+        if posted is PostResult.REJECTED:
+            entry.ordered_posted = False
+            self._bump("sample_queue_rejected")
+
+    def _deliver_ordered_fanout(self, provider_id: str, *, recovered: bool) -> None:
+        entry = self._entries.get(provider_id)
+        if entry is None:
+            return
+        entry.ordered_posted = False
+        if entry.pending is not None:
+            self._maybe_cancel_fanout_recovery(entry)
+            return
+        samples = tuple(
+            entry.ordered_samples.popleft()
+            for _index in range(
+                min(PROVIDER_ORDERED_FANOUT_BATCH, len(entry.ordered_samples))
+            )
+        )
+        if recovered and samples:
+            self._bump("sample_recovered")
+        for sample in samples:
+            if entry.provider.state in {
+                ProviderState.STOPPING,
+                ProviderState.STOPPED,
+            }:
+                entry.provider._note_dropped_post()
+                continue
+            entry.provider._note_sample_posted()
+            for _identifier, callback in tuple(entry.sample_subscribers):
+                callback(sample)
+        if entry.ordered_samples:
+            self._post_ordered_fanout(provider_id)
+            self._arm_fanout_recovery(provider_id)
+        self._maybe_cancel_fanout_recovery(entry)
+
+    def _deliver_pending_sample(self, provider_id: str, *, recovered: bool) -> None:
+        entry = self._entries.get(provider_id)
+        if entry is None or entry.pending is None:
+            return
+        sample = entry.pending
+        entry.pending = None
+        entry.append_concat_sealed = False
+        if entry.provider.state in {
+            ProviderState.STOPPING,
+            ProviderState.STOPPED,
+        }:
+            entry.provider._note_dropped_post()
+        else:
+            if recovered:
+                self._bump("sample_recovered")
+            entry.provider._note_sample_posted()
+            for _identifier, callback in tuple(entry.sample_subscribers):
+                callback(sample)
+        self._post_ordered_fanout(provider_id)
+        if entry.ordered_samples:
+            self._arm_fanout_recovery(provider_id)
+        self._maybe_cancel_fanout_recovery(entry)
+
+    def _arm_fanout_recovery(self, provider_id: str) -> None:
+        entry = self._entry(provider_id)
+        if entry.fanout_timer is not None or not (
+            entry.pending is not None or entry.ordered_samples or entry.pending_states
+        ):
+            return
+
+        def recover(selected_id: str = provider_id) -> None:
+            if self._alive:
+                self._recover_fanout(selected_id)
+
+        entry.fanout_timer = self.scheduler.call_later(
+            PROVIDER_FANOUT_RECOVERY_MS, recover
+        )
+
+    def _maybe_cancel_fanout_recovery(self, entry: _Entry) -> None:
+        if entry.fanout_timer is None or (
+            entry.pending is not None or entry.ordered_samples or entry.pending_states
+        ):
+            return
+        if self.scheduler.cancel(entry.fanout_timer):
+            entry.fanout_timer = None
+
+    def _recover_fanout(self, provider_id: str) -> None:
+        entry = self._entries.get(provider_id)
+        if entry is None:
+            return
+        entry.fanout_timer = None
+        if entry.pending_states:
+            self._deliver_state_fanout(provider_id, recovered=True)
+        if entry.pending is not None:
+            self._deliver_pending_sample(provider_id, recovered=True)
+        if entry.ordered_samples and entry.pending is None:
+            self._deliver_ordered_fanout(provider_id, recovered=True)
+        self._arm_fanout_recovery(provider_id)
 
     def _sample_metadata(self, result: PollResult) -> dict[str, Any]:
         metadata = deepcopy(result.metadata)
@@ -419,33 +622,30 @@ class ProviderManager:
             entry.pending = sample
 
             def deliver_latest(provider_id: str = provider.id) -> None:
-                if not self._alive:
-                    return
-                selected_entry = self._entries.get(provider_id)
-                if selected_entry is None or selected_entry.pending is None:
-                    return
-                selected = selected_entry.pending
-                selected_entry.pending = None
-                selected_entry.provider._note_sample_posted()
-                for _identifier, callback in tuple(selected_entry.sample_subscribers):
-                    callback(selected)
+                if self._alive:
+                    self._deliver_pending_sample(provider_id, recovered=False)
 
             message = Message(
                 Lane.PROVIDER,
                 deliver_latest,
                 coalesce_key=f"provider-sample:{provider.id}",
             )
+            posted = self.queue.post(message)
+            if posted is PostResult.REJECTED:
+                self._bump("sample_queue_rejected")
+            self._arm_fanout_recovery(provider.id)
+            return
         elif (
             provider.config.coalesce is CoalesceMode.APPEND_CONCAT
             and type(sample.value) is list
         ):
             use_pending = False
             sample_size = len(sample.value)
-            if entry.pending is None:
+            if entry.ordered_samples:
+                self._enqueue_ordered_sample(entry, sample)
+            elif entry.pending is None:
                 entry.pending = sample
-                entry.append_concat_sealed = (
-                    sample_size >= DEFAULT_RECORD_CAPACITY
-                )
+                entry.append_concat_sealed = sample_size >= DEFAULT_RECORD_CAPACITY
                 use_pending = True
             elif not entry.append_concat_sealed:
                 pending_value = entry.pending.value
@@ -453,8 +653,7 @@ class ProviderManager:
                     raise TypeError("append-concat pending value is not an array")
                 if (
                     len(pending_value) <= DEFAULT_RECORD_CAPACITY
-                    and sample_size
-                    <= DEFAULT_RECORD_CAPACITY - len(pending_value)
+                    and sample_size <= DEFAULT_RECORD_CAPACITY - len(pending_value)
                 ):
                     entry.pending = _append_concat(entry.pending, sample)
                     entry.append_concat_sealed = (
@@ -462,86 +661,38 @@ class ProviderManager:
                     )
                     use_pending = True
                 else:
-                    # Keep the queued aggregate bounded. Later envelopes use
-                    # ordinary admission until it drains, preserving order.
                     entry.append_concat_sealed = True
+                    self._enqueue_ordered_sample(entry, sample)
+            else:
+                self._enqueue_ordered_sample(entry, sample)
 
             if use_pending:
 
                 def deliver_batch(provider_id: str = provider.id) -> None:
-                    if not self._alive:
-                        return
-                    selected_entry = self._entries.get(provider_id)
-                    if selected_entry is None or selected_entry.pending is None:
-                        return
-                    selected = selected_entry.pending
-                    selected_entry.pending = None
-                    selected_entry.append_concat_sealed = False
-                    selected_entry.provider._note_sample_posted()
-                    for _identifier, callback in tuple(
-                        selected_entry.sample_subscribers
-                    ):
-                        callback(selected)
+                    if self._alive:
+                        self._deliver_pending_sample(provider_id, recovered=False)
 
                 message = Message(
                     Lane.PROVIDER,
                     deliver_batch,
                     coalesce_key=f"provider-batch:{provider.id}",
                 )
-            else:
-
-                def deliver_unmerged_batch(
-                    provider_id: str = provider.id,
-                    selected: Sample = sample,
-                ) -> None:
-                    if not self._alive:
-                        return
-                    selected_entry = self._entries.get(provider_id)
-                    if selected_entry is None:
-                        return
-                    if selected_entry.provider.state in {
-                        ProviderState.STOPPING,
-                        ProviderState.STOPPED,
-                    }:
-                        selected_entry.provider._note_dropped_post()
-                        return
-                    selected_entry.provider._note_sample_posted()
-                    for _identifier, callback in tuple(
-                        selected_entry.sample_subscribers
-                    ):
-                        callback(selected)
-
-                message = Message(Lane.PROVIDER, deliver_unmerged_batch)
+                posted = self.queue.post(message)
+                if posted is PostResult.REJECTED:
+                    self._bump("sample_queue_rejected")
         else:
-
-            def deliver_all(
-                provider_id: str = provider.id, selected: Sample = sample
-            ) -> None:
-                if not self._alive:
-                    return
-                selected_entry = self._entries.get(provider_id)
-                if selected_entry is None:
-                    return
-                if selected_entry.provider.state in {
-                    ProviderState.STOPPING,
-                    ProviderState.STOPPED,
-                }:
-                    selected_entry.provider._note_dropped_post()
-                    return
-                selected_entry.provider._note_sample_posted()
-                for _identifier, callback in tuple(selected_entry.sample_subscribers):
-                    callback(selected)
-
-            message = Message(Lane.PROVIDER, deliver_all)
-        posted = self._application.queue.post(message)
-        if posted is PostResult.REJECTED:
-            provider._note_dropped_post()
-            entry.pending = None
-            entry.append_concat_sealed = False
+            self._enqueue_ordered_sample(entry, sample)
+        self._post_ordered_fanout(provider.id)
+        self._arm_fanout_recovery(provider.id)
 
 
 __all__ = [
+    "PROVIDER_FANOUT_RECOVERY_MS",
+    "PROVIDER_ORDERED_FANOUT_BATCH",
+    "PROVIDER_ORDERED_FANOUT_CAPACITY",
+    "PROVIDER_STATE_FANOUT_CAPACITY",
     "ProviderManager",
+    "ProviderManagerCounters",
     "SampleSubscriber",
     "StateObserver",
     "StateSubscriber",

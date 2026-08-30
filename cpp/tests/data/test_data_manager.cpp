@@ -19,7 +19,8 @@ namespace {
 
 class ManualPush final : public Provider {
   public:
-    explicit ManualPush(ProviderConfig config) : Provider(std::move(config)) {
+    explicit ManualPush(ProviderConfig config)
+        : Provider(std::move(config)) {
         mutable_config().mode = ProviderMode::Push;
     }
     void emit(PollResult result) { deliver(std::move(result)); }
@@ -35,8 +36,8 @@ struct ManagerFixture : ::testing::Test {
     void add_static(std::string id, nlohmann::json value) {
         ProviderConfig config;
         config.id = std::move(id);
-        manager.add(
-            std::make_unique<StaticProvider>(std::move(config), std::move(value)));
+        manager.add(std::make_unique<StaticProvider>(std::move(config),
+                                                     std::move(value)));
     }
 
     ManualPush* add_push(std::string id) {
@@ -49,8 +50,20 @@ struct ManagerFixture : ::testing::Test {
     }
 };
 
+void evict_oldest_provider_message(Application& app) {
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        Message filler;
+        filler.lane = Lane::Provider;
+        filler.coalesce_key = "fanout-filler:" + std::to_string(index);
+        filler.fn = [] {};
+        ASSERT_EQ(app.queue().post(std::move(filler)), PostResult::Accepted);
+    }
+}
+
 TEST_F(ManagerFixture, AddressAssignment) {
-    // file 02 §3.5: providers are addressable as avui://app/{app}/provider/{id}.
+    // file 02 §3.5: providers are addressable as
+    // avui://app/{app}/provider/{id}.
     add_static("container_stats", 1);
     const std::string address = manager.address_of("container_stats");
     EXPECT_EQ(address, "avui://app/ops/provider/container_stats");
@@ -177,16 +190,15 @@ TEST_F(ManagerFixture, AppendConcatCoalescesRecordBatchesInOrder) {
     first.malformed = 1;
     first.metadata["skipped"] = 2;
     raw->emit(std::move(first));
-    PollResult second = PollResult::good(
-        nlohmann::json::array({{{"id", 3}}}), false);
+    PollResult second =
+        PollResult::good(nlohmann::json::array({{{"id", 3}}}), false);
     second.metadata["short_rows"] = 1;
     raw->emit(std::move(second));
     pump();
 
     ASSERT_EQ(got.size(), 1u);
     EXPECT_EQ(got[0].value,
-              nlohmann::json::array(
-                  {{{"id", 1}}, {{"id", 2}}, {{"id", 3}}}));
+              nlohmann::json::array({{{"id", 1}}, {{"id", 2}}, {{"id", 3}}}));
     EXPECT_EQ(got[0].sequence, 2u);
     EXPECT_EQ(got[0].quality, SampleQuality::Degraded);
     EXPECT_EQ(got[0].metadata.at("coalesced_batches"), 2);
@@ -212,8 +224,7 @@ TEST_F(ManagerFixture, AppendConcatSealsAtTheRecordBufferBound) {
                       [&got](const Sample& s) { got.push_back(s); });
     manager.start("bounded-batches");
 
-    nlohmann::json full =
-        std::vector<int>(RecordBuffer::kDefaultCapacity, 0);
+    nlohmann::json full = std::vector<int>(RecordBuffer::kDefaultCapacity, 0);
     raw->emit(PollResult::good(std::move(full), false));
     raw->emit(PollResult::good(nlohmann::json::array({1}), false));
     pump();
@@ -243,6 +254,88 @@ TEST_F(ManagerFixture, AppendConcatPreservesNonBatchEnvelopes) {
     ASSERT_EQ(got.size(), 2u);
     EXPECT_EQ(got[0].value, "notice-1");
     EXPECT_EQ(got[1].value, "notice-2");
+}
+
+TEST_F(ManagerFixture, LatestFanoutRecoversAfterAdmittedCallbackIsEvicted) {
+    ManualPush* provider = add_push("latest-recovery");
+    std::vector<Sample> got;
+    manager.subscribe("latest-recovery",
+                      [&got](const Sample& sample) { got.push_back(sample); });
+    manager.start("latest-recovery");
+    pump();
+
+    provider->emit(PollResult::good("kept"));
+    evict_oldest_provider_message(app);
+    clock.advance_ms(kProviderFanoutRecoveryMs);
+    pump();
+
+    ASSERT_EQ(got.size(), 1u);
+    EXPECT_EQ(got[0].value, "kept");
+    EXPECT_EQ(manager.counters().sample_recovered, 1u);
+}
+
+TEST_F(ManagerFixture, LatestFanoutRecoversAfterQueueRejection) {
+    ManualPush* provider = add_push("latest-rejection");
+    std::vector<Sample> got;
+    manager.subscribe("latest-rejection",
+                      [&got](const Sample& sample) { got.push_back(sample); });
+    manager.start("latest-rejection");
+    pump();
+
+    app.queue().set_shutdown_admission(true);
+    provider->emit(PollResult::good("retained"));
+    EXPECT_EQ(manager.counters().sample_queue_rejected, 1u);
+    app.queue().set_shutdown_admission(false);
+    clock.advance_ms(kProviderFanoutRecoveryMs);
+    pump();
+
+    ASSERT_EQ(got.size(), 1u);
+    EXPECT_EQ(got[0].value, "retained");
+    EXPECT_EQ(manager.counters().sample_recovered, 1u);
+}
+
+TEST_F(ManagerFixture, StateFanoutRecoversEvictedTransitionsInOrder) {
+    add_static("state-recovery", 1);
+    std::vector<Event> got;
+    manager.subscribe_state(
+        "state-recovery", [&got](const Event& event) { got.push_back(event); });
+
+    manager.start("state-recovery");
+    evict_oldest_provider_message(app);
+    clock.advance_ms(kProviderFanoutRecoveryMs);
+    pump();
+
+    ASSERT_EQ(got.size(), 2u);
+    EXPECT_EQ(got[0].payload.at("to"), "starting");
+    EXPECT_EQ(got[1].payload.at("to"), "ready");
+    EXPECT_EQ(manager.counters().state_recovered, 1u);
+}
+
+TEST_F(ManagerFixture, AppendFanoutRecoversPendingBeforeOrderedOverflow) {
+    ProviderConfig config;
+    config.id = "append-recovery";
+    config.coalesce = CoalesceMode::AppendConcat;
+    config.default_merge = "append";
+    auto provider = std::make_unique<ManualPush>(std::move(config));
+    auto* raw = provider.get();
+    manager.add(std::move(provider));
+    std::vector<Sample> got;
+    manager.subscribe("append-recovery",
+                      [&got](const Sample& sample) { got.push_back(sample); });
+    manager.start("append-recovery");
+    pump();
+
+    raw->emit(PollResult::good(
+        std::vector<int>(RecordBuffer::kDefaultCapacity, 0), false));
+    raw->emit(PollResult::good(nlohmann::json::array({1}), false));
+    evict_oldest_provider_message(app);
+    clock.advance_ms(kProviderFanoutRecoveryMs);
+    pump();
+
+    ASSERT_EQ(got.size(), 2u);
+    EXPECT_EQ(got[0].value.size(), RecordBuffer::kDefaultCapacity);
+    EXPECT_EQ(got[1].value, nlohmann::json::array({1}));
+    EXPECT_GE(manager.counters().sample_recovered, 1u);
 }
 
 TEST_F(ManagerFixture, StopDiscardsPendingAndQueuedSamplesWithAccounting) {
@@ -290,8 +383,8 @@ TEST_F(ManagerFixture, StateSubscriberFanOutOverLane2) {
     // (D01:DAT-009); delivery is queue-mediated.
     add_static("st", 1);
     std::vector<Event> changes;
-    manager.subscribe_state("st",
-                            [&changes](const Event& e) { changes.push_back(e); });
+    manager.subscribe_state(
+        "st", [&changes](const Event& e) { changes.push_back(e); });
     manager.start("st");
     EXPECT_TRUE(changes.empty()); // nothing until the queue drains
     pump();

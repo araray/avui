@@ -93,7 +93,14 @@ from .provider import (
     RetryConfig,
     legal_provider_transition,
 )
-from .manager import ProviderManager
+from .manager import (
+    PROVIDER_FANOUT_RECOVERY_MS,
+    PROVIDER_ORDERED_FANOUT_BATCH,
+    PROVIDER_ORDERED_FANOUT_CAPACITY,
+    PROVIDER_STATE_FANOUT_CAPACITY,
+    ProviderManager,
+    ProviderManagerCounters,
+)
 from .providers import (
     CallableCancellation,
     CallableExecutor,
@@ -414,6 +421,10 @@ __all__ = [
     "ParserPipeline",
     "ParserSpec",
     "PollResult",
+    "PROVIDER_FANOUT_RECOVERY_MS",
+    "PROVIDER_ORDERED_FANOUT_BATCH",
+    "PROVIDER_ORDERED_FANOUT_CAPACITY",
+    "PROVIDER_STATE_FANOUT_CAPACITY",
     "Provider",
     "ProviderConfig",
     "ProviderContext",
@@ -422,6 +433,7 @@ __all__ = [
     "ProviderFactory",
     "ProviderFactoryServices",
     "ProviderManager",
+    "ProviderManagerCounters",
     "ProviderMode",
     "ProviderReason",
     "ProviderRefreshResult",
