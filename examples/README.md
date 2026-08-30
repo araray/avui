@@ -74,6 +74,7 @@ Press `Ctrl-X` to quit any interactive example.
 | [`python/tag_queries.py`](python/tag_queries.py) | Type registry, compiled tag selectors, and reusable matching |
 | [`python/agent_diff_review.py`](python/agent_diff_review.py) | Bounded unified-diff model, inline/side projections, changed spans, and inspection |
 | [`python/agent_task_graph.py`](python/agent_task_graph.py) | Headless graph/detail rendering, task dependencies and states, semantic navigation, frozen tag selection, capability-checked batch retry, and inspection |
+| [`python/operations_palette.py`](python/operations_palette.py) | One live shared-query catalog over commands, aliases, providers, and widgets; disabled reasons, typed argument entry, sensitive-input redaction, headless painting, invocation, and recent actions |
 
 Run any script against the source checkout:
 
@@ -84,6 +85,7 @@ PYTHONPATH=python python examples/python/command_registry.py
 PYTHONPATH=python python examples/python/tag_queries.py
 PYTHONPATH=python python examples/python/agent_diff_review.py
 PYTHONPATH=python python examples/python/agent_task_graph.py
+PYTHONPATH=python python examples/python/operations_palette.py
 ```
 
 ## C++ library examples

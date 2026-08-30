@@ -120,7 +120,7 @@ requirement applies to both.
 | AVUI-CLI-011…012 | Version/schema discovery and no terminal side effects for tooling | Done | Done | Tooling is machine-readable and terminal-inert. |
 | AVUI-CLI-013 | Optional control adapter enablement posture | Done | Done | Disabled-by-default/removable build and validation posture exists; adapter operations remain under AVUI-CTL-001…002. |
 | AVUI-CLI-014 | Optional `avui new` scaffolding | Deferred / optional | Deferred / optional | Not selected for the current practical pet-project roadmap. |
-| AVUI-CLI-015 | Optional editor snippets, gallery generation, and codemods | Deferred / optional | Deferred / optional | Six runnable hand-authored dashboards compose 20 bounded command/stream providers through multiple model bindings into table, list, tree, text, progress, status, and nested container surfaces. Six Python and two C++ consumer examples additionally exercise the public library API; the task-graph example composes rendering, semantic commands, tag selection, group operations, and host capability policy. Gallery regression tests enforce provider count, displayed-source coverage, widget diversity, and layout composition. Generation/codemod tooling is not selected. |
+| AVUI-CLI-015 | Optional editor snippets, gallery generation, and codemods | Deferred / optional | Deferred / optional | Six runnable hand-authored dashboards compose 20 bounded command/stream providers through multiple model bindings into table, list, tree, text, progress, status, and nested container surfaces. Seven Python and two C++ consumer examples additionally exercise the public library API; the operations-palette example composes the live cross-object catalog, shared queries, honest disablement, typed arguments, redaction, rendering, invocation, and recency. Gallery regression tests enforce provider count, displayed-source coverage, widget diversity, and layout composition. Generation/codemod tooling is not selected. |
 
 ## Tags, selections, and agent profile
 
@@ -171,14 +171,14 @@ requirement applies to both.
 | M1 — Headless rendering | **Done** | Backend abstraction, Unicode, canvas/display list, diff, frame pipeline, goldens. |
 | M2 — Layout and interaction | **Done** | Layouts, styling, input/events, focus, commands, tags. |
 | M3 — Widgets and data | **Done** | Baseline widgets, providers/parsers, models, bindings, transforms, virtualization. |
-| M4 — Declarative CLI and native backends | **Active** | Declarative pipeline/runner, the complete POSIX/Windows backend mechanism set, cross-platform owned process execution, and managed terminal suspension/reacquisition are implemented. Remaining work is limited to locally specified CLI/runtime gaps plus platform-CI proof; missing-format features stay spec-gated. |
+| M4 — Declarative CLI and native backends | **Partial / spec-gated** | Declarative pipeline/runner, the complete POSIX/Windows backend mechanism set, cross-platform owned process execution, and managed terminal suspension/reacquisition are implemented. A fresh audit found no remaining honest self-contained CLI/runtime slice: migration lacks a second schema/transform chain, reload lacks the control/state protocol, record/replay lacks the persisted display-stream format, and complete panic/safe-mode recovery lacks the crash-report/diagnostic-export contracts. Platform CI is separately deferred at the owner's request. |
 | M5 — Staged catalog and group operations | **Partial** | Locally specified staged widgets/layouts/selections are implemented; snapshot/export/control/telemetry clauses remain gated. |
 | M6 — Isolation, ABI, host, and agent/control capabilities | **Partial / spec-gated** | The locally specified `agent-repl` profile, transcript, composer, tool inspector, bounded diff viewer, and agent/task graph are implemented. `agent-approval` plus isolation/ABI/control/persistence/security portions require their missing owning chapters. |
 
 ## Current implementation queue
 
-1. Audit and close remaining locally specified CLI/runtime gaps that do not depend on missing chapters; keep `agent-approval`, control, persistence, and security-owned behavior spec-gated.
-2. Resume snapshots, control protocols, IPC/host, bindings, and observability when their owning specifications exist.
+1. Keep completed product surfaces exercised through substantial runnable examples and close concrete local defects as they are found; do not work on CI for now.
+2. Resume migration, reload, record/replay, panic/safe-mode recovery, snapshots, control protocols, IPC/host, bindings, and observability when their owning formats and protocols exist.
 
 Native-platform CI proof remains a known AVUI-PORT-001 gap but is explicitly
 outside the current work queue at the owner's request.

@@ -8901,3 +8901,35 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   matrix remains Partial. Next product work is a fresh audit of remaining
   locally specified runtime/CLI gaps. CI remains outside the work queue at the
   owner's request.
+
+### M4k-82 — operations-palette consumer example and remaining-CLI audit (COMPLETE example; M4 PARTIAL / SPEC-GATED)
+
+- Re-audited every remaining partial CLI/runtime row against files 07 and 09.
+  There is no honest self-contained command left to implement from the
+  available contracts: `config migrate` has no second schema revision or
+  transform/destination contract; `reload` depends on the missing control
+  endpoint and instance-state protocol; record/replay depends on file 13's
+  persisted display-list format and header; and complete panic/safe-mode
+  recovery depends on the crash-report summary/redaction and diagnostic-export
+  contracts. Do not add flag-only shells, identity migrations, ad-hoc state
+  discovery, or private recording formats. CI remains explicitly deferred by
+  the owner.
+- Added `examples/python/operations_palette.py`, a substantive standalone
+  consumer of the public API. It composes a live `CommandRegistry`, alias,
+  enabled and capability-denied handlers, two READY providers, tagged mounted
+  widgets, the shared-query `OperationsPaletteCatalog`, and
+  `OperationsPaletteBinding`. It demonstrates command/provider/widget
+  projections, exact disabled reasons, alias defaults, the typed form in a
+  deterministic headless paint, sensitive input-journal/inspection/render
+  redaction, successful invocation, and recent-action ordering without
+  printing the raw secret.
+- `examples/README.md` and `docs/progress_matrix.md` now list seven Python and
+  two C++ library consumers and describe the new composition. The M4 milestone
+  is marked Partial/spec-gated rather than Active with a nonexistent local CLI
+  queue. Current practical work is product-local hardening and substantial
+  runnable examples until one of the missing owning specifications arrives;
+  no CI work is selected.
+- Verification: the standalone example succeeds; the four example/gallery
+  regression tests pass; repository Ruff passes; strict mypy passes over the
+  160 package files plus the new consumer; package/test/example byte
+  compilation, generated-schema drift, and diff checks are clean.
