@@ -485,6 +485,32 @@ def test_owner_unmount_retains_dependent_overlay_through_queued_cleanup() -> Non
     assert log[-1] == "dispose:owner"
 
 
+def test_owner_unmount_closes_dependent_overlays_topmost_first() -> None:
+    queue = RuntimeQueue()
+    log: list[str] = []
+    tree_owner = tree(queue)
+    owner = tree_owner.mount_root(RecordingWidget("owner", log, "View"))
+    tree_owner.mount_owned_overlay_root(
+        owner, RecordingWidget("lower", log, "Dialog")
+    )
+    tree_owner.mount_owned_overlay_root(
+        owner, RecordingWidget("upper", log, "Dialog")
+    )
+    queue.drain()
+    log.clear()
+
+    assert tree_owner.unmount("owner") is owner
+    queue.drain()
+    assert log == [
+        "unmount:upper",
+        "dispose:upper",
+        "unmount:lower",
+        "dispose:lower",
+        "unmount:owner",
+    ]
+    tree_owner.dispose(owner)
+
+
 def test_shutdown_unmounts_and_disposes_every_widget_before_scope_teardown() -> None:
     class HostileCleanup(RecordingWidget):
         def on_unmount(self) -> None:

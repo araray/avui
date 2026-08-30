@@ -416,6 +416,28 @@ TEST_F(LifecycleFixture,
     EXPECT_EQ(log.back(), "dispose:owner");
 }
 
+TEST_F(LifecycleFixture, OwnerUnmountClosesDependentOverlaysTopmostFirst) {
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    Widget& owner = tree.mount_root(
+        std::make_unique<RecordingWidget>("owner", log, "View"));
+    tree.mount_owned_overlay_root(
+        owner, std::make_unique<RecordingWidget>("lower", log, "Dialog"));
+    tree.mount_owned_overlay_root(
+        owner, std::make_unique<RecordingWidget>("upper", log, "Dialog"));
+    queue.drain();
+    log.clear();
+
+    auto owned = tree.unmount("owner");
+    ASSERT_NE(owned, nullptr);
+    queue.drain();
+
+    EXPECT_EQ(log, (std::vector<std::string>{
+                       "unmount:upper", "dispose:upper", "unmount:lower",
+                       "dispose:lower", "unmount:owner"}));
+    tree.dispose(*owned);
+}
+
 TEST_F(LifecycleFixture,
        ShutdownUnmountsAndDisposesEveryWidgetBeforeScopeTeardown) {
     class HostileCleanup final : public RecordingWidget {

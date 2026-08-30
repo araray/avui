@@ -750,9 +750,9 @@ class WidgetTree:
         widget = claim[0]
 
         dependents = [
-            overlay_id
-            for overlay_id, owner_id in self._overlay_owners.items()
-            if owner_id == identifier
+            root.identifier
+            for root in reversed(self._roots)
+            if self._overlay_owners.get(root.identifier) == identifier
         ]
         for overlay_id in dependents:
             self._unmount(

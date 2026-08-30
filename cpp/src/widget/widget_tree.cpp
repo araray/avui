@@ -361,9 +361,12 @@ std::unique_ptr<Widget> WidgetTree::unmount_impl(
     // Dependent overlays close first. Focus restoration can therefore land
     // on the still-mounted invoker before its own relocation is evaluated.
     std::vector<std::string> dependents;
-    for (const auto& [overlay_id, owner_id] : overlay_owners_) {
-        if (owner_id == id) {
-            dependents.push_back(overlay_id);
+    for (auto root = roots_.rbegin(); root != roots_.rend(); ++root) {
+        const std::string overlay_id((*root)->id());
+        const auto owner = overlay_owners_.find(overlay_id);
+        if (owner != overlay_owners_.end() && owner->second == id) {
+            // Reverse root order is topmost-to-lowest overlay stack order.
+            dependents.push_back(std::move(overlay_id));
         }
     }
     for (const std::string& overlay_id : dependents) {
