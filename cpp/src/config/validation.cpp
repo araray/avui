@@ -714,6 +714,16 @@ DeclarativeCatalog core_declarative_catalog() {
                              "text.paste",
                              "text.select",
                              "text.submit",
+                             "composer.cancel",
+                             "composer.complete",
+                             "composer.completion.apply",
+                             "composer.external_editor",
+                             "composer.history.next",
+                             "composer.history.previous",
+                             "composer.redo",
+                             "composer.submit",
+                             "composer.template.expand",
+                             "composer.undo",
                              "transcript.block.toggle",
                              "transcript.timestamps.toggle",
                              "view.follow_toggle",
@@ -734,7 +744,7 @@ DeclarativeCatalog core_declarative_catalog() {
         "list-view",       "menu",         "radio-group",
         "select",          "table",        "text-area",
         "text-input",      "text-view",    "toggle",
-        "tree-view",       "agent-transcript"};
+        "tree-view",       "agent-composer", "agent-transcript"};
     return catalog;
 }
 

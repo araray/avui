@@ -46,6 +46,14 @@ TEST(TextSanitize, ControlCharCaretNotation) {
     EXPECT_EQ(sanitize("a\xC2\x9B" "b", opts), "a\xEF\xBF\xBD" "b");
 }
 
+TEST(TextSanitize, DropPolicyCanPreserveStructuralTabsAndNewlines) {
+    SanitizeOptions opts;
+    opts.control = ControlPolicy::Drop;
+    opts.preserve_tabs = true;
+    const std::string source("a\0\tb\r\nc", 8);
+    EXPECT_EQ(sanitize(source, opts), "a\tb\nc");
+}
+
 TEST(TextSanitize, AnsiCsiStripped) {
     EXPECT_EQ(sanitize("\x1B[31mred\x1B[0m"), "red");
     EXPECT_EQ(sanitize("\x1B[1;42;7H" "x"), "x");

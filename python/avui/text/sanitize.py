@@ -18,18 +18,22 @@ _BELL = 0x07
 class ControlPolicy(str, Enum):
     REPLACEMENT_CHAR = "replacement-char"
     CARET_NOTATION = "caret-notation"
+    DROP = "drop"
 
 
 @dataclass(frozen=True, slots=True)
 class SanitizeOptions:
     control: ControlPolicy = ControlPolicy.REPLACEMENT_CHAR
     tab_width: int = 8
+    preserve_tabs: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.control, ControlPolicy):
             raise ValueError("control must be a ControlPolicy")
         if type(self.tab_width) is not int or not 0 <= self.tab_width <= 255:
             raise ValueError("tab_width must be in range 0..255")
+        if type(self.preserve_tabs) is not bool:
+            raise TypeError("preserve_tabs must be a boolean")
 
 
 def _source_bytes(value: str | bytes) -> bytes:
@@ -90,6 +94,8 @@ def _ansi_sequence_length(data: bytes, index: int) -> int:
 
 
 def _control_text(codepoint: int, options: SanitizeOptions) -> tuple[str, int]:
+    if options.control is ControlPolicy.DROP:
+        return "", 0
     if options.control is ControlPolicy.CARET_NOTATION and codepoint < 0x80:
         suffix = "?" if codepoint == 0x7F else chr(ord("@") + codepoint)
         return "^" + suffix, 2
@@ -115,6 +121,10 @@ def sanitize(value: str | bytes, options: SanitizeOptions | None = None) -> str:
             codepoint = 0xFFFD
             index += decoded.length if decoded.status is DecodeStatus.INVALID else 1
         if codepoint == ord("\t"):
+            if selected.preserve_tabs:
+                output.append("\t")
+                column += tab_width - (column % tab_width)
+                continue
             spaces = tab_width - (column % tab_width)
             output.append(" " * spaces)
             column += spaces

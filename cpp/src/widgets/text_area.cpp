@@ -594,15 +594,23 @@ std::string TextArea::selected_text() const {
 }
 
 void TextArea::set_text(std::string_view bytes) {
-    applying_edit_ = true;
-    buffer_->set_text(bytes);
-    applying_edit_ = false;
+    on_text_will_change();
+    try {
+        applying_edit_ = true;
+        buffer_->set_text(bytes);
+        applying_edit_ = false;
+    } catch (...) {
+        applying_edit_ = false;
+        on_text_change_cancelled();
+        throw;
+    }
     cursor_ = TextLocation{buffer_->line(0).id, 0};
     selection_anchor_.reset();
     top_line_id_ = cursor_.line_id;
     top_wrap_row_ = 0;
     horizontal_scroll_ = 0;
     ensure_cursor_visible();
+    on_text_did_change();
 }
 
 bool TextArea::editable(std::string& reason) const {
@@ -629,6 +637,7 @@ bool TextArea::replace_selection(std::string_view replacement) {
     const auto range =
         has_selection() ? selection() : std::make_pair(cursor_, cursor_);
     TextBufferPoint result;
+    on_text_will_change();
     try {
         applying_edit_ = true;
         result = buffer_->replace(
@@ -638,6 +647,7 @@ bool TextArea::replace_selection(std::string_view replacement) {
         applying_edit_ = false;
     } catch (const std::exception& error) {
         applying_edit_ = false;
+        on_text_change_cancelled();
         diagnose(command_error("edit", error.what()));
         return false;
     }
@@ -649,6 +659,7 @@ bool TextArea::replace_selection(std::string_view replacement) {
     set_interaction("editing", "editing");
     set_interaction("selecting", "idle");
     announce_changed();
+    on_text_did_change();
     return true;
 }
 
@@ -824,7 +835,13 @@ bool TextArea::paste_clipboard() {
         diagnose(command_error("paste", "clipboard read failed"));
         return false;
     }
-    return insert(std::move(*text_value));
+    const std::size_t source_bytes = text_value->size();
+    return paste_text(std::move(*text_value), false, false, source_bytes);
+}
+
+bool TextArea::paste_text(std::string text_value, bool, bool,
+                          std::size_t) {
+    return insert(std::move(text_value));
 }
 
 bool TextArea::scroll_rows(std::int64_t delta) {
@@ -1133,6 +1150,14 @@ void TextArea::paint_row(Painter& painter, const VisibleRow& row,
         }
     }
 
+    const Style marked = extra_marked_style();
+    for (std::size_t index = row.row.grapheme_start;
+         index < row.row.grapheme_end && index < styles.size(); ++index) {
+        if (extra_marked_location(source.id, index)) {
+            styles[index] = styles[index].merge(marked);
+        }
+    }
+
     if (line_numbers_.get() && row.wrap_index == 0) {
         const std::string number = std::to_string(row.line_index + 1);
         const std::int32_t gutter = static_cast<std::int32_t>(gutter_width());
@@ -1270,7 +1295,10 @@ void TextArea::register_commands() {
     ensure("text.copy", "Copy text");
     ensure("text.cut", "Cut text");
     ensure("text.paste", "Paste text",
-           {{"text", commands::ArgKind::String, false, true}});
+           {{"text", commands::ArgKind::String, false, true},
+            {"bracketed", commands::ArgKind::Boolean, false},
+            {"truncated", commands::ArgKind::Boolean, false},
+            {"size", commands::ArgKind::Integer, false}});
     ensure("view.scroll_line", "Scroll text by rows",
            {{"delta", commands::ArgKind::Integer, true}});
     ensure("view.scroll_page", "Scroll text by pages",
@@ -1420,7 +1448,12 @@ void TextArea::register_commands() {
         [this](const commands::CommandContext& context) {
             const bool changed =
                 context.args.contains("text")
-                    ? insert(context.args.at("text").get<std::string>())
+                    ? paste_text(
+                          context.args.at("text").get<std::string>(),
+                          context.args.value("bracketed", false),
+                          context.args.value("truncated", false),
+                          static_cast<std::size_t>(std::max<std::int64_t>(
+                              0, context.args.value<std::int64_t>("size", 0))))
                     : paste_clipboard();
             return changed ? commands::CommandResult::completed()
                            : commands::CommandResult::failed(
@@ -1507,7 +1540,12 @@ void TextArea::register_input_handlers() {
             if (!guard.expired()) {
                 context.dispatch_command(
                     "text.paste",
-                    {{"text", context.event().payload.value("text", "")}});
+                    {{"text", context.event().payload.value("text", "")},
+                     {"bracketed", true},
+                     {"truncated",
+                      context.event().payload.value("truncated", false)},
+                     {"size", context.event().payload.value<std::int64_t>(
+                                  "size", 0)}});
                 context.mark_handled();
             }
         }));
@@ -1515,6 +1553,9 @@ void TextArea::register_input_handlers() {
         *this, "input.key.pressed",
         [this, guard](events::EventContext& context) {
             if (guard.expired()) {
+                return;
+            }
+            if (!use_direct_key_handler()) {
                 return;
             }
             const std::string key = context.event().payload.value("key", "");

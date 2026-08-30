@@ -21,7 +21,7 @@
 
 namespace avui::widgets {
 
-class TextArea final : public Widget {
+class TextArea : public Widget {
   public:
     explicit TextArea(WidgetConfig config);
     TextArea(WidgetConfig config, std::shared_ptr<TextBuffer> buffer);
@@ -54,7 +54,7 @@ class TextArea final : public Widget {
     void clear_selection();
     std::string selected_text() const;
 
-    bool insert(std::string text);
+    virtual bool insert(std::string text);
     bool erase_backward();
     bool erase_forward();
     bool move_horizontal(int delta, bool extend_selection = false);
@@ -64,7 +64,7 @@ class TextArea final : public Widget {
     bool move_document_edge(bool end, bool extend_selection = false);
     bool copy_selection();
     bool cut_selection();
-    bool paste_clipboard();
+    virtual bool paste_clipboard();
 
     bool scroll_rows(std::int64_t delta);
     bool scroll_pages(std::int64_t pages);
@@ -96,6 +96,24 @@ class TextArea final : public Widget {
 
   protected:
     std::optional<Cursor> on_cursor_request() const override;
+
+    // Specializations such as agent-composer keep the complete TextArea
+    // editing path while adding atomic undo and stricter paste admission.
+    virtual void on_text_will_change() {}
+    virtual void on_text_did_change() {}
+    virtual void on_text_change_cancelled() {}
+    virtual bool paste_text(std::string text, bool bracketed,
+                            bool transport_truncated,
+                            std::size_t source_bytes);
+    // Returning false lets keymaps run before the widget-type default key
+    // action. TextArea retains its historical direct handler; specializations
+    // whose chords are profile-configurable opt out.
+    virtual bool use_direct_key_handler() const { return true; }
+    virtual bool extra_marked_location(std::uint64_t, std::size_t) const {
+        return false;
+    }
+    virtual Style extra_marked_style() const { return resolved_style(); }
+    void diagnose(std::string message) const;
 
   private:
     struct Anchor {
@@ -149,7 +167,6 @@ class TextArea final : public Widget {
     void register_commands();
     void register_input_handlers();
     void detach_runtime_services();
-    void diagnose(std::string message) const;
 
     std::shared_ptr<TextBuffer> buffer_;
     std::uint64_t buffer_observer_ = 0;

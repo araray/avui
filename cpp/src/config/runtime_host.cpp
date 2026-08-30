@@ -26,6 +26,7 @@
 #include <avui/tags/index.hpp>
 #include <avui/widget/registry.hpp>
 #include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/agent_composer.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/dialog.hpp>
 
@@ -581,6 +582,25 @@ class DeclarativeRuntimeHost::Impl {
         tree_config.clipboard = config_.clipboard;
         tree_config.item_renderers = config_.item_renderers;
         tree_config.canvas_renderers = config_.canvas_renderers;
+        tree_config.agent_completions = config_.agent_completions;
+        tree_config.prompt_templates = config_.prompt_templates;
+        if (config_.composer_editor_activity) {
+            owned_composer_editor_ =
+                std::make_unique<widgets::CallbackComposerExternalEditor>(
+                    [this](std::string_view draft) {
+                        if (session_ == nullptr) {
+                            throw std::logic_error(
+                                "composer editor requires an active runtime session");
+                        }
+                        std::optional<std::string> edited;
+                        session_->suspend_for([this, draft, &edited] {
+                            edited = config_.composer_editor_activity(
+                                std::string(draft));
+                        });
+                        return edited;
+                    });
+            tree_config.composer_editor = owned_composer_editor_.get();
+        }
         tree_config.transforms = transform_graph_->registry().get();
         tree_config.bindings = &binding_graph_->engine();
         tree_config.providers = &provider_graph_->manager();
@@ -913,6 +933,8 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<layout::LayoutEngine> layout_engine_;
     std::unique_ptr<widgets::DialogConfirmationService> owned_confirmations_;
     widgets::ModalConfirmationService* confirmations_ = nullptr;
+    std::unique_ptr<widgets::ComposerExternalEditorService>
+        owned_composer_editor_;
     std::unique_ptr<WidgetTree> tree_;
     std::unique_ptr<InterruptController> interrupts_;
     std::unique_ptr<RuntimeCommandGraph> command_graph_;

@@ -23,11 +23,16 @@ enum class ControlPolicy {
     ReplacementChar, // control chars render as U+FFFD
     CaretNotation,   // C0 controls render as ^@..^_, DEL as ^?; C1 (which has
                      // no caret form) still renders as U+FFFD
+    Drop,            // remove controls entirely (editor/paste admission)
 };
 
 struct SanitizeOptions {
     ControlPolicy control = ControlPolicy::ReplacementChar;
     std::uint8_t tab_width = 8; // decode-time expansion (AVUI-TXT-002)
+    // The display pipeline expands tabs by default. Editors may preserve a
+    // literal tab through admission and let TextBuffer perform the ordinary
+    // decode-time expansion when it materializes the line.
+    bool preserve_tabs = false;
 };
 
 // Sanitize one untrusted byte string into display-safe UTF-8:

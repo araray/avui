@@ -21,6 +21,7 @@
 #include <avui/style/engine.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_transcript.hpp>
+#include <avui/widgets/agent_composer.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/dialog.hpp>
 #include <avui/widgets/label.hpp>
@@ -129,6 +130,18 @@ views:
   main:
     children:
       - {type: agent-transcript, id: root, timestamp_mode: relative}
+)yaml");
+}
+
+ConstructionPlan composer_plan() {
+    return plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Composer Host, id: com.example.composer-host, profile: agent-repl}
+settings: {target_fps: 60}
+views:
+  main:
+    children:
+      - {type: agent-composer, id: root, history_capacity: 7, max_paste_bytes: 4096}
 )yaml");
 }
 
@@ -370,6 +383,60 @@ TEST(ConfigRuntimeHost, ControlZRunsManagedSuspensionAndRestoresTheView) {
     EXPECT_GE(backend.commits_succeeded(), 2u);
 
     EXPECT_NE(host.request_shutdown("suspension test complete"),
+              PostResult::Rejected);
+    (void)host.run_cycle();
+}
+
+TEST(ConfigRuntimeHost,
+     ComposerExternalEditorAlwaysUsesManagedSuspensionAndFullRepair) {
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost* active_host = nullptr;
+    bool editor_called = false;
+    RuntimeHostConfig config;
+    config.composer_editor_activity =
+        [&](std::string draft) -> std::optional<std::string> {
+        editor_called = true;
+        EXPECT_NE(active_host, nullptr);
+        if (active_host == nullptr) {
+            return std::nullopt;
+        }
+        EXPECT_EQ(active_host->application().state(), AppState::SUSPENDED);
+        EXPECT_TRUE(active_host->application().queue().runtime_suspended());
+        EXPECT_FALSE(backend.initialized());
+        EXPECT_EQ(active_host->focus().scope_depth(), 0u);
+        EXPECT_EQ(draft, "review this");
+        backend.resize(Size{68, 13});
+        return draft + "\nfrom editor";
+    };
+    DeclarativeRuntimeHost host(composer_plan(), backend, clock,
+                                std::move(config));
+    active_host = &host;
+    host.start();
+    auto* composer =
+        dynamic_cast<widgets::AgentComposer*>(host.widgets().find("root"));
+    ASSERT_NE(composer, nullptr);
+    EXPECT_EQ(composer->inspect()["agent_composer"]["history_capacity"], 7);
+    EXPECT_EQ(composer->inspect()["agent_composer"]["max_paste_bytes"], 4096);
+    EXPECT_TRUE(composer->insert("review this"));
+
+    EXPECT_TRUE(composer->open_external_editor());
+
+    EXPECT_TRUE(editor_called);
+    EXPECT_EQ(composer->value(), "review this\nfrom editor");
+    EXPECT_TRUE(composer->paste_region().has_value());
+    EXPECT_EQ(host.application().state(), AppState::RUNNING);
+    EXPECT_TRUE(backend.initialized());
+    EXPECT_FALSE(host.application().queue().runtime_suspended());
+    ASSERT_NE(host.session().capabilities(), nullptr);
+    EXPECT_EQ(host.session().capabilities()->size, (Size{68, 13}));
+    EXPECT_EQ(host.pipeline().viewport(), (Size{68, 13}));
+    EXPECT_EQ(host.focus().scope_depth(), 1u);
+    ASSERT_NE(host.focus().focused(), nullptr);
+    EXPECT_EQ(host.focus().focused()->id(), "root");
+    EXPECT_GE(backend.commits_succeeded(), 2u);
+
+    EXPECT_NE(host.request_shutdown("composer editor test complete"),
               PostResult::Rejected);
     (void)host.run_cycle();
 }

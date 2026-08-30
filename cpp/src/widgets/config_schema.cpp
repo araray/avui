@@ -262,6 +262,51 @@ json agent_transcript_schema() {
          {"highlight", defaulted({{"type", "array"}}, json::array())}});
 }
 
+json agent_composer_schema() {
+    return widget_schema(
+        "agent-composer",
+        {{"wrap", bindable(enum_rule({"none", "char", "word"}, "word"))},
+         {"align", bindable(enum_rule({"left", "center", "right"}, "left"))},
+         {"line_numbers", bindable(boolean_rule(false))},
+         {"selectable", bindable(boolean_rule(true))},
+         {"history_capacity",
+          bindable(defaulted({{"type", "integer"},
+                              {"minimum", 1},
+                              {"maximum", 10000}},
+                             500))},
+         {"undo_capacity",
+          bindable(defaulted({{"type", "integer"},
+                              {"minimum", 1},
+                              {"maximum", 10000}},
+                             100))},
+         {"undo_bytes",
+          bindable(defaulted({{"type", "integer"},
+                              {"minimum", 1},
+                              {"maximum", 64 << 20}},
+                             8 << 20))},
+         {"max_paste_bytes",
+          bindable(defaulted({{"type", "integer"},
+                              {"minimum", 1},
+                              {"maximum", (1 << 20) - 1}},
+                             256 << 10))},
+         {"completion_budget_ms",
+          bindable(defaulted({{"type", "integer"},
+                              {"minimum", 1},
+                              {"maximum", 5000}},
+                             200))},
+         {"completion_candidates",
+          bindable(defaulted({{"type", "integer"},
+                              {"minimum", 1},
+                              {"maximum", 1000}},
+                             200))},
+         {"completion_adapter",
+          bindable(defaulted({{"type", "string"}, {"maxLength", 128}}, ""))},
+         {"highlight_transform",
+          bindable(defaulted({{"type", "string"}, {"maxLength", 128}}, ""))},
+         {"persist_draft", bindable(boolean_rule(false))},
+         {"highlight", defaulted({{"type", "array"}}, json::array())}});
+}
+
 json progress_bar_schema() {
     return widget_schema(
         "progress-bar",
@@ -659,6 +704,7 @@ json scroll_view_schema() {
 
 const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
     static const std::map<std::string, json> schemas = {
+        {"agent-composer", agent_composer_schema()},
         {"agent-transcript", agent_transcript_schema()},
         {"button", button_schema()},
         {"canvas", canvas_schema()},

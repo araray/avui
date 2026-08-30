@@ -18,7 +18,7 @@ from avui.commands import (
 from avui.core import Availability, Enablement, Point, Rect, Size
 from avui.events import EventContext, EventRouter
 from avui.layout import LayoutContext
-from avui.render import Attr, Cursor, CursorShape, Painter
+from avui.render import Attr, Cursor, CursorShape, Painter, Style
 from avui.text import grapheme_clusters, grapheme_count, grapheme_width, graphemes
 from avui.widget import (
     ClipboardService,
@@ -700,9 +700,13 @@ class TextArea(Widget):
         return "\n".join(output)
 
     def set_text(self, value: str | bytes) -> None:
+        self._on_text_will_change()
         self._applying_edit = True
         try:
             self._buffer.set_text(value)
+        except BaseException:
+            self._on_text_change_cancelled()
+            raise
         finally:
             self._applying_edit = False
         self._cursor = TextLocation(self._buffer.line(0).id)
@@ -712,6 +716,16 @@ class TextArea(Widget):
         self._top_wrap_row = 0
         self._horizontal_scroll = 0
         self._ensure_cursor_visible()
+        self._on_text_did_change()
+
+    def _on_text_will_change(self) -> None:
+        pass
+
+    def _on_text_did_change(self) -> None:
+        pass
+
+    def _on_text_change_cancelled(self) -> None:
+        pass
 
     def _editable_reason(self) -> str | None:
         if self.enablement is Enablement.DISABLED:
@@ -728,6 +742,7 @@ class TextArea(Widget):
         if replacement in ("", b"") and not self.has_selection:
             return False
         start, end = self.selection if self.has_selection else (self._cursor, self._cursor)
+        self._on_text_will_change()
         self._applying_edit = True
         try:
             result = self._buffer.replace(
@@ -736,6 +751,7 @@ class TextArea(Widget):
                 replacement,
             )
         except (IndexError, OverflowError, TypeError, ValueError) as error:
+            self._on_text_change_cancelled()
             self._diagnose(self._command_error("edit", str(error)))
             return False
         finally:
@@ -748,6 +764,7 @@ class TextArea(Widget):
         self.set_interaction("editing", "editing")
         self.set_interaction("selecting", "idle")
         self._announce_changed()
+        self._on_text_did_change()
         return True
 
     def insert(self, value: str | bytes) -> bool:
@@ -946,7 +963,33 @@ class TextArea(Widget):
         if not isinstance(value, str):
             self._diagnose(self._command_error("paste", "clipboard read failed"))
             return False
+        return self._paste_text(
+            value,
+            bracketed=False,
+            transport_truncated=False,
+            source_bytes=len(value.encode("utf-8")),
+        )
+
+    def _paste_text(
+        self,
+        value: str,
+        *,
+        bracketed: bool,
+        transport_truncated: bool,
+        source_bytes: int,
+    ) -> bool:
+        del bracketed, transport_truncated, source_bytes
         return self.insert(value)
+
+    def _use_direct_key_handler(self) -> bool:
+        return True
+
+    def _extra_marked_location(self, line_id: int, grapheme: int) -> bool:
+        del line_id, grapheme
+        return False
+
+    def _extra_marked_style(self) -> Style:
+        return self.resolved_style()
 
     def scroll_rows(self, delta: int) -> bool:
         delta = _signed(
@@ -1257,6 +1300,11 @@ class TextArea(Widget):
                 for index in range(begin, min(finish, len(styles))):
                     styles[index] = styles[index].merge(selected)
 
+        marked = self._extra_marked_style()
+        for index in range(row.row.grapheme_start, min(row.row.grapheme_end, len(styles))):
+            if self._extra_marked_location(source.id, index):
+                styles[index] = styles[index].merge(marked)
+
         if self.line_numbers and row.wrap_index == 0:
             number = str(row.line_index + 1)
             gutter = self._gutter_width()
@@ -1408,7 +1456,12 @@ class TextArea(Widget):
             (
                 "text.paste",
                 "Paste text",
-                (ArgField("text", ArgKind.STRING, sensitive=True),),
+                (
+                    ArgField("text", ArgKind.STRING, sensitive=True),
+                    ArgField("bracketed", ArgKind.BOOLEAN),
+                    ArgField("truncated", ArgKind.BOOLEAN),
+                    ArgField("size", ArgKind.INTEGER),
+                ),
             ),
             (
                 "view.scroll_line",
@@ -1579,7 +1632,12 @@ class TextArea(Widget):
             selected: TextArea, context: CommandContext
         ) -> CommandResult:
             changed = (
-                selected.insert(str(context.args["text"]))
+                selected._paste_text(
+                    str(context.args["text"]),
+                    bracketed=bool(context.args.get("bracketed", False)),
+                    transport_truncated=bool(context.args.get("truncated", False)),
+                    source_bytes=max(0, int(context.args.get("size", 0))),
+                )
                 if "text" in context.args
                 else selected.paste_clipboard()
             )
@@ -1738,13 +1796,21 @@ class TextArea(Widget):
             if selected is None:
                 return
             context.dispatch_command(
-                "text.paste", {"text": _payload_string(context, "text")}
+                "text.paste",
+                {
+                    "text": _payload_string(context, "text"),
+                    "bracketed": True,
+                    "truncated": bool(context.event.payload.get("truncated", False)),
+                    "size": int(context.event.payload.get("size", 0)),
+                },
             )
             context.mark_handled()
 
         def key_input(context: EventContext) -> None:
             selected = owner()
             if selected is None:
+                return
+            if not selected._use_direct_key_handler():
                 return
             key = _payload_string(context, "key")
             command: tuple[str, dict[str, Any] | None] | None = None

@@ -8488,3 +8488,58 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   implement the bounded `agent-composer` and its history/completion/template
   seams under AVUI-AGT-006, leaving approval/control/persistence/security
   clauses gated where files 10, 13, and 14 own their formats.
+
+### M4k-73 — bounded `agent-composer` (COMPLETE AVUI-AGT-006…008; AVUI-AGT-003/022 PARTIAL; 1180 CTest / 1227 Python tests green with 5 native-Windows skips; M6 PARTIAL)
+
+- C++ and Python now expose matching native `AgentComposer` widgets registered
+  under the stable `agent-composer` name for the `agent-repl` and `trusted`
+  profiles. The widget specializes the ordinary `TextArea`, remains inside the
+  shared widget/property/command/inspection/accessibility/rendering systems,
+  and has closed declarative schemas plus public library exports.
+- Editing is grapheme-domain and multiline, with a 500-entry default bounded
+  history ring, scratch-draft restoration, count- and byte-bounded undo/redo,
+  exact pending-submit snapshots, and sync or async submission. Completion of
+  an older async submission clears only its captured draft; edits made while it
+  is pending are preserved.
+- Paste is strict and atomic. Every path strips terminal escapes and controls
+  while retaining structural LF/tab, rejects truncated or oversized input at a
+  configurable 256 KiB default below the generic 1 MiB transport ceiling,
+  inserts one undo atom, marks the pasted range, and never submits. The shared
+  sanitizer gained an explicit drop-control policy and tab-preservation option;
+  ordinary text controls retain their previous behavior.
+- Completion providers and highlight transforms are stable-name runtime
+  registrations rather than serialized callbacks. Completion runs through the
+  scheduler/runtime completion lane, defaults to a 200 ms deadline and 200
+  retained candidates, supports cancellation, and degrades to normal editing
+  with bounded diagnostics on timeout, saturation, or failure. Highlighting is
+  inline and bounded. Plain-data prompt-template assets perform bounded scalar
+  parameter expansion into an editable draft.
+- External editing uses the managed runtime suspension contract. The
+  declarative C++ host wires the service through `RuntimeSession::suspend_for`,
+  and both direct-embedding APIs expose managed editor adapters. Real headless
+  acceptance tests prove application/queue/focus suspension, committed output,
+  terminal release, capability and size rediscovery, full-frame repair, and
+  sanitized reread before replacement.
+- Composer commands cover submit, cancel, history, undo/redo, completion,
+  template expansion, and external editing. Default profile bindings include
+  Enter submission, Ctrl+J newline, Alt+Up/Down history, Ctrl+Z/Shift+Ctrl+Z,
+  Ctrl+Space completion, and Esc cancellation. State inspection exposes
+  bounded counters without inventing a parallel event taxonomy; successful
+  submission uses the existing `text.submitted` event.
+- `docs/progress_matrix.md` now accounts for the completed AGT-006, AGT-007,
+  and AGT-008 rows, narrows AGT-003 to four remaining stable widget types, and
+  records the optional adapter seam under AGT-022. Composer history/draft are
+  declared sensitive, but actual snapshot persistence remains correctly gated
+  on missing file 13; approval/control/security formats remain gated on files
+  10 and 14.
+- Coverage includes registry bounds, templates, multiline grapheme editing,
+  history and scratch restoration, undo/redo, strict paste rejection/marking,
+  cancellable and timed-out completion, highlighting, lifecycle commands,
+  profile/schema construction, managed suspension, and pending-draft
+  preservation. Final gates: warning-clean `scripts/build.sh`; 1180/1180
+  CTest; 1227 Python tests passed with the existing 3 ConPTY and 2 Job Object
+  native-Windows skips; repository Ruff; strict mypy over 156 package files;
+  byte compilation; generated-schema drift check; and clean
+  `git diff --check`. Next: implement the locally specified
+  `agent-tool-inspector` (AVUI-AGT-013), reusing the generic bounded streaming
+  chain and leaving capability-checked cancel/retry gated where required.

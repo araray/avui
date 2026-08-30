@@ -37,6 +37,11 @@ class NamedRegistration:
 _SCHEMAS = builtin_widget_config_schemas()
 _WIDGETS = (
     WidgetRegistration(
+        "agent-composer",
+        focusable=True,
+        config_schema=_SCHEMAS["agent-composer"],
+    ),
+    WidgetRegistration(
         "agent-transcript",
         focusable=True,
         config_schema=_SCHEMAS["agent-transcript"],
@@ -134,6 +139,16 @@ _TRANSFORMS = tuple(
 _COMMANDS = tuple(
     NamedRegistration(name)
     for name in (
+        "composer.cancel",
+        "composer.complete",
+        "composer.completion.apply",
+        "composer.external_editor",
+        "composer.history.next",
+        "composer.history.previous",
+        "composer.redo",
+        "composer.submit",
+        "composer.template.expand",
+        "composer.undo",
         "app.diagnostics_dump",
         "app.force_quit_confirmation",
         "app.interrupt",

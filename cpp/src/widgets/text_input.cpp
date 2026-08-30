@@ -751,7 +751,10 @@ void TextInput::register_commands() {
     ensure("text.copy", "Copy text");
     ensure("text.cut", "Cut text");
     ensure("text.paste", "Paste text",
-           {{"text", commands::ArgKind::String, false, true}});
+           {{"text", commands::ArgKind::String, false, true},
+            {"bracketed", commands::ArgKind::Boolean, false},
+            {"truncated", commands::ArgKind::Boolean, false},
+            {"size", commands::ArgKind::Integer, false}});
     ensure("text.submit", "Submit text");
 
     std::weak_ptr<int> guard = alive_;

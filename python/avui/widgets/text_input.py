@@ -838,7 +838,12 @@ class TextInput(Widget):
             (
                 "text.paste",
                 "Paste text",
-                (ArgField("text", ArgKind.STRING, sensitive=True),),
+                (
+                    ArgField("text", ArgKind.STRING, sensitive=True),
+                    ArgField("bracketed", ArgKind.BOOLEAN),
+                    ArgField("truncated", ArgKind.BOOLEAN),
+                    ArgField("size", ArgKind.INTEGER),
+                ),
             ),
             ("text.submit", "Submit text", ()),
         )

@@ -52,6 +52,9 @@ class TransformRegistry;
 }
 namespace widgets {
 class ModalConfirmationService;
+class AgentCompletionRegistry;
+class PromptTemplateRegistry;
+class ComposerExternalEditorService;
 class TextValidatorRegistry;
 class ClipboardService;
 class CanvasRendererRegistry;
@@ -103,6 +106,11 @@ class WidgetTree {
         // non-owning and must outlive the tree.
         data::BindingEngine* bindings = nullptr;
         data::ProviderManager* providers = nullptr;
+        // Agent-composer registered-only extension seams (AVUI-AGT-006…008).
+        // All are non-owning and must outlive the tree.
+        const widgets::AgentCompletionRegistry* agent_completions = nullptr;
+        const widgets::PromptTemplateRegistry* prompt_templates = nullptr;
+        widgets::ComposerExternalEditorService* composer_editor = nullptr;
         // Widget diagnostics (long-running commands, missing runtime
         // services, formatting failures). Messages are display-safe digests.
         std::function<void(std::string)> diagnostic_sink;
@@ -159,6 +167,15 @@ class WidgetTree {
     data::BindingEngine* binding_engine() const { return config_.bindings; }
     data::ProviderManager* provider_manager() const {
         return config_.providers;
+    }
+    const widgets::AgentCompletionRegistry* agent_completion_registry() const {
+        return config_.agent_completions;
+    }
+    const widgets::PromptTemplateRegistry* prompt_template_registry() const {
+        return config_.prompt_templates;
+    }
+    widgets::ComposerExternalEditorService* composer_external_editor() const {
+        return config_.composer_editor;
     }
     std::int64_t command_warning_ms() const {
         return config_.command_warning_ms;

@@ -94,6 +94,8 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "tree.expand",
         "transcript.block.toggle",
         "transcript.timestamps.toggle",
+        "composer.submit",
+        "composer.external_editor",
         "widget.activate",
     } <= catalog.command_names
     assert catalog.child_container_types == {
@@ -110,7 +112,9 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert "label" not in catalog.focusable_widget_types
     assert "agent-transcript" in catalog.widget_types
     assert "agent-transcript" in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 29
+    assert "agent-composer" in catalog.widget_types
+    assert "agent-composer" in catalog.focusable_widget_types
+    assert len(catalog.widget_config_schemas) == 30
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -203,6 +207,37 @@ views:
     for profile in ("agent-repl", "trusted"):
         selected = registry_validate(source.replace("PROFILE", profile))
         assert selected.ok
+
+
+def test_agent_composer_is_gated_and_uses_closed_bounded_configuration() -> None:
+    source = """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: PROFILE}
+views:
+  main:
+    children:
+      - {type: agent-composer, id: composer, history_capacity: 20, max_paste_bytes: 4096, completion_adapter: local.words}
+"""
+    dashboard = registry_validate(source.replace("PROFILE", "dashboard"))
+    assert diagnostic_count(dashboard, "AVC-REGISTRY-PROFILE-DENIED") == 1
+    for profile in ("agent-repl", "trusted"):
+        assert registry_validate(source.replace("PROFILE", profile)).ok
+
+    invalid = {
+        "type": "agent-composer",
+        "id": "composer",
+        "max_paste_bytes": 1 << 20,
+        "surprise": True,
+    }
+    diagnostics = validate_schema_fragment(
+        SourceDocument(invalid),
+        invalid,
+        dict(core_declarative_catalog().widget_config_schemas["agent-composer"]),
+    )
+    assert {item.code for item in diagnostics} == {
+        "AVC-STRUCTURE-RANGE",
+        "AVC-STRUCTURE-UNKNOWN",
+    }
 
 
 def test_dialog_is_agent_profiled_and_action_commands_are_referenced() -> None:

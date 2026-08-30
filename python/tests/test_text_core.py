@@ -186,6 +186,12 @@ def test_sanitize_tabs_controls_and_invalid_utf8() -> None:
     assert sanitize(b"\xc0\xaf") == "\ufffd\ufffd"
     assert sanitize("a\ud800b") == "a\ufffdb"
 
+    dropped = SanitizeOptions(
+        control=ControlPolicy.DROP,
+        preserve_tabs=True,
+    )
+    assert sanitize(b"a\x00\tb\r\nc", dropped) == "a\tb\nc"
+
 
 def test_sanitize_strips_ansi_osc_and_string_sequences() -> None:
     assert sanitize(b"\x1b[31mred\x1b[0m") == "red"

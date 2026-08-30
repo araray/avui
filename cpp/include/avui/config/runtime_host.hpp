@@ -44,10 +44,13 @@ namespace style {
 class StyleEngine;
 }
 namespace widgets {
+class AgentCompletionRegistry;
 class ClipboardService;
 class CanvasRendererRegistry;
+class ComposerExternalEditorService;
 class ItemRendererRegistry;
 class ModalConfirmationService;
+class PromptTemplateRegistry;
 class TextValidatorRegistry;
 }
 } // namespace avui
@@ -122,6 +125,14 @@ struct RuntimeHostConfig {
     widgets::ClipboardService* clipboard = nullptr;
     widgets::ItemRendererRegistry* item_renderers = nullptr;
     widgets::CanvasRendererRegistry* canvas_renderers = nullptr;
+
+    // Agent-composer executable hooks remain runtime-only registrations.
+    // Registries must outlive the host. External editor activity is always
+    // invoked inside RuntimeSession's managed suspension and full repair.
+    const widgets::AgentCompletionRegistry* agent_completions = nullptr;
+    const widgets::PromptTemplateRegistry* prompt_templates = nullptr;
+    std::function<std::optional<std::string>(std::string)>
+        composer_editor_activity;
 
     // Agent-profile status-line projection. When absent, the exact hint is
     // retained in runtime diagnostics; applications with a StatusBar should

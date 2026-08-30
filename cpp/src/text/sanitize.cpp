@@ -84,6 +84,9 @@ std::size_t ansi_sequence_length(std::string_view bytes, std::size_t i) {
 
 void emit_control(char32_t cp, const SanitizeOptions& opts, std::string& out,
                   std::uint32_t& col) {
+    if (opts.control == ControlPolicy::Drop) {
+        return;
+    }
     if (opts.control == ControlPolicy::CaretNotation && cp < 0x80) {
         // Caret notation covers C0 (0x00-0x1F -> ^@ .. ^_) and DEL (^?).
         out.push_back('^');
@@ -121,6 +124,11 @@ std::string sanitize(std::string_view bytes, const SanitizeOptions& opts) {
         }
 
         if (cp == '\t') {
+            if (opts.preserve_tabs) {
+                out.push_back('\t');
+                col += tab_width - (col % tab_width);
+                continue;
+            }
             // Tabs expand at decode time, never at paint time (AVUI-TXT-002).
             const std::uint32_t spaces = tab_width - (col % tab_width);
             out.append(spaces, ' ');

@@ -479,6 +479,41 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
     """Return the schema documents attached to the typed registrations."""
 
     schemas: dict[str, dict[str, Any]] = {
+        "agent-composer": _widget_schema(
+            "agent-composer",
+            {
+                "wrap": _bindable(_enum(["none", "char", "word"], "word")),
+                "align": _bindable(_enum(["left", "center", "right"], "left")),
+                "line_numbers": _bindable(_boolean(False)),
+                "selectable": _bindable(_boolean(True)),
+                "history_capacity": _bindable(
+                    {**_integer(500, 1), "maximum": 10_000}
+                ),
+                "undo_capacity": _bindable(
+                    {**_integer(100, 1), "maximum": 10_000}
+                ),
+                "undo_bytes": _bindable(
+                    {**_integer(8 << 20, 1), "maximum": 64 << 20}
+                ),
+                "max_paste_bytes": _bindable(
+                    {**_integer(256 << 10, 1), "maximum": (1 << 20) - 1}
+                ),
+                "completion_budget_ms": _bindable(
+                    {**_integer(200, 1), "maximum": 5_000}
+                ),
+                "completion_candidates": _bindable(
+                    {**_integer(200, 1), "maximum": 1_000}
+                ),
+                "completion_adapter": _bindable(
+                    _defaulted({"type": "string", "maxLength": 128}, "")
+                ),
+                "highlight_transform": _bindable(
+                    _defaulted({"type": "string", "maxLength": 128}, "")
+                ),
+                "persist_draft": _bindable(_boolean(False)),
+                "highlight": _defaulted({"type": "array"}, []),
+            },
+        ),
         "agent-transcript": _widget_schema(
             "agent-transcript",
             {

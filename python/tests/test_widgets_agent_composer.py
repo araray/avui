@@ -1,0 +1,374 @@
+"""Bounded agent composer editing, adapters, and lifecycle contracts."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+
+from avui.backend import HeadlessBackend, HeadlessConfig
+from avui.commands import CommandContext, CommandRegistry, CommandStatus
+from avui.core import Rect, Size
+from avui.data import TransformPlacement, TransformRegistry, TransformResult
+from avui.render import FramePipeline, Paintable, Painter
+from avui.runtime import (
+    AppState,
+    Application,
+    EventEmitter,
+    PostResult,
+    RuntimeQueue,
+    RuntimeSession,
+    Scheduler,
+    VirtualClock,
+)
+from avui.widget import PropertyError, WidgetConfig, WidgetRegistry, WidgetTree, WidgetTreeConfig
+from avui.widgets import (
+    AgentCompletionCandidate,
+    AgentCompletionRegistration,
+    AgentCompletionRegistry,
+    AgentCompletionResult,
+    AgentComposer,
+    AgentComposerConfig,
+    CallbackComposerExternalEditor,
+    ComposerExternalEditorService,
+    ManagedComposerExternalEditor,
+    PromptTemplateAsset,
+    PromptTemplateRegistry,
+    register_agent_profile_widgets,
+)
+
+
+class _TextRoot(Paintable):
+    def __init__(self) -> None:
+        self.rect = Rect()
+
+    def measure(self, available: Size) -> Size:
+        return available
+
+    def arrange(self, final_rect: Rect) -> None:
+        self.rect = final_rect
+
+    def paint(self, painter: Painter) -> None:
+        painter.write_text(self.rect.origin, "composer session")
+
+
+@dataclass(slots=True)
+class ComposerHarness:
+    clock: VirtualClock
+    queue: RuntimeQueue
+    scheduler: Scheduler
+    commands: CommandRegistry
+    tree: WidgetTree
+    diagnostics: list[str]
+
+    def mount(
+        self,
+        config: AgentComposerConfig | None = None,
+    ) -> AgentComposer:
+        composer = AgentComposer(WidgetConfig("composer"), config)
+        self.tree.mount_root(composer)
+        self.queue.drain()
+        return composer
+
+
+def composer_harness(
+    *,
+    completions: AgentCompletionRegistry | None = None,
+    templates: PromptTemplateRegistry | None = None,
+    editor: ComposerExternalEditorService | None = None,
+    transforms: TransformRegistry | None = None,
+) -> ComposerHarness:
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    sequence = 0
+
+    def next_sequence() -> int:
+        nonlocal sequence
+        sequence += 1
+        return sequence
+
+    commands = CommandRegistry(EventEmitter(next_sequence, clock, "composer-test"))
+    diagnostics: list[str] = []
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            scheduler=scheduler,
+            transform_registry=transforms,
+            command_registry=commands,
+            diagnostic_sink=diagnostics.append,
+            agent_completion_registry=completions,
+            prompt_template_registry=templates,
+            composer_external_editor=editor,
+        )
+    )
+    return ComposerHarness(clock, queue, scheduler, commands, tree, diagnostics)
+
+
+def test_config_template_and_completion_registries_are_bounded_plain_data() -> None:
+    with pytest.raises(PropertyError, match="paste"):
+        AgentComposerConfig(max_paste_bytes=1 << 20)
+    with pytest.raises(ValueError, match="stable name"):
+        PromptTemplateAsset("bad name", "text")
+
+    templates = PromptTemplateRegistry()
+    templates.add(
+        PromptTemplateAsset(
+            "review.diff",
+            "Review {{path}} with severity {{severity}}.",
+            ("path", "severity"),
+        )
+    )
+    assert templates.names == ("review.diff",)
+    assert templates.expand(
+        "review.diff", {"path": "src/main.cpp", "severity": 2}
+    ) == "Review src/main.cpp with severity 2."
+    with pytest.raises(ValueError, match="missing"):
+        templates.expand("review.diff", {"path": "src/main.cpp"})
+
+    completions = AgentCompletionRegistry()
+    registration = AgentCompletionRegistration(
+        "local.words", "local", lambda _request, _sink: None
+    )
+    completions.add(registration)
+    assert completions.lookup("local.words") is registration
+    with pytest.raises(ValueError, match="duplicate"):
+        completions.add(registration)
+
+
+def test_multiline_grapheme_undo_redo_and_bounded_history_recall() -> None:
+    composer = AgentComposer(
+        WidgetConfig("composer"),
+        AgentComposerConfig(history_capacity=2, undo_capacity=3),
+    )
+    assert composer.insert("a\u0301\n🙂")
+    assert composer.undo() and composer.value == ""
+    assert composer.redo() and composer.value == "a\u0301\n🙂"
+    assert composer.submit()
+    assert composer.insert("second") and composer.submit()
+    assert composer.insert("third") and composer.submit()
+    assert composer.history == ("second", "third")
+
+    composer.insert("scratch")
+    assert composer.history_previous() and composer.value == "third"
+    assert composer.history_previous() and composer.value == "second"
+    assert not composer.history_previous()
+    assert composer.history_next() and composer.value == "third"
+    assert composer.history_next() and composer.value == "scratch"
+    assert not composer.history_next()
+
+
+def test_paste_is_atomic_sanitized_marked_never_submitted_and_rejects_oversize() -> None:
+    composer = AgentComposer(
+        WidgetConfig("composer"), AgentComposerConfig(max_paste_bytes=64)
+    )
+    assert composer.paste(
+        "\x1b[31mred\x00\tline\nnext",
+        bracketed=True,
+    )
+    # Tabs survive the paste sanitizer and are then expanded by TextBuffer's
+    # normal display-text normalization at the active tab stop.
+    assert composer.value == "red     line\nnext"
+    assert composer.history == ()
+    assert composer.undo_depth == 1
+    assert composer.paste_region is not None and composer.paste_region.bracketed
+    assert composer.stripped_paste_codepoints >= 2
+    assert composer.undo() and composer.value == ""
+
+    assert not composer.paste("x" * 65)
+    assert not composer.paste("ok", transport_truncated=True, source_bytes=2)
+    assert composer.rejected_pastes == 2
+    assert composer.value == ""
+
+
+def test_registered_completion_is_async_bounded_cancellable_and_degrades_on_timeout() -> None:
+    requests: list[Any] = []
+    cancelled = 0
+    completions = AgentCompletionRegistry()
+
+    def complete(request: Any, sink: Any) -> None:
+        requests.append(request)
+        sink(
+            AgentCompletionResult.success(
+                [
+                    AgentCompletionCandidate("alpha", "Alpha"),
+                    AgentCompletionCandidate("beta", "Beta"),
+                    AgentCompletionCandidate("gamma", "Gamma"),
+                ]
+            )
+        )
+        return None
+
+    def stall(request: Any, _sink: Any) -> Any:
+        requests.append(request)
+
+        def cancel() -> None:
+            nonlocal cancelled
+            cancelled += 1
+
+        return cancel
+
+    completions.add(AgentCompletionRegistration("local.complete", "local", complete))
+    completions.add(AgentCompletionRegistration("local.stall", "local", stall))
+    harness = composer_harness(completions=completions)
+    composer = harness.mount(
+        AgentComposerConfig(
+            completion_adapter="local.complete", completion_candidates=2
+        )
+    )
+    composer.insert("al")
+    assert composer.request_completion() and composer.completion_pending
+    assert requests[-1].text == "al" and requests[-1].candidate_limit == 2
+    harness.queue.drain()
+    assert not composer.completion_pending
+    assert [item.insert_text for item in composer.completion_candidates] == [
+        "alpha",
+        "beta",
+    ]
+    assert composer.apply_completion(1) and composer.value == "albeta"
+
+    assert composer.properties.assign_config("completion_adapter", "local.stall")
+    assert composer.properties.assign_config("completion_budget_ms", 10)
+    assert composer.request_completion()
+    composer.insert("!")
+    assert not composer.completion_pending and cancelled == 1
+    assert composer.request_completion()
+    harness.clock.advance_ms(10)
+    harness.scheduler.run_due()
+    harness.queue.drain()
+    assert not composer.completion_pending and cancelled == 2
+    assert any("request timed out" in message for message in harness.diagnostics)
+
+
+def test_registered_highlighting_templates_and_managed_external_editor_remain_editable() -> None:
+    transforms = TransformRegistry()
+    transforms.add(
+        "prompt.highlights",
+        lambda value, _args: TransformResult.success(
+            [{"name": "warning", "needle": "TODO", "case_sensitive": True}]
+            if "TODO" in value["text"]
+            else []
+        ),
+    )
+    transforms.add(
+        "prompt.worker",
+        lambda value, _args: TransformResult.success(value),
+        placement=TransformPlacement.MANAGED_WORKER,
+    )
+    templates = PromptTemplateRegistry()
+    templates.add(PromptTemplateAsset("fix.todo", "Fix {{item}}", ("item",)))
+    editor = CallbackComposerExternalEditor(
+        lambda draft: draft + "\n\x1b[31mTODO\x00"
+    )
+    harness = composer_harness(
+        templates=templates, editor=editor, transforms=transforms
+    )
+    composer = harness.mount(
+        AgentComposerConfig(highlight_transform="prompt.highlights")
+    )
+    assert composer.expand_template("fix.todo", {"item": "tests"})
+    assert composer.insert("!") and composer.value == "Fix tests!"
+    assert composer.open_external_editor()
+    assert composer.value == "Fix tests!\nTODO"
+    assert composer.paste_region is not None
+    assert [rule.name for rule in composer.highlights] == ["warning"]
+
+    assert composer.properties.assign_config("highlight_transform", "prompt.worker")
+    assert composer.insert("?")
+    assert composer.highlights == ()
+    assert any("managed-worker" in message for message in harness.diagnostics)
+
+
+def test_commands_and_builtin_registration_attach_and_detach_exactly_once() -> None:
+    templates = PromptTemplateRegistry()
+    templates.add(PromptTemplateAsset("hello", "Hello"))
+    harness = composer_harness(templates=templates)
+    composer = harness.mount()
+    context = CommandContext(target=composer)
+    assert harness.commands.is_registered("composer.submit")
+    result = harness.commands.invoke(
+        "composer.template.expand", {"name": "hello"}, context
+    )
+    assert result.status is CommandStatus.COMPLETED and composer.value == "Hello"
+    assert harness.commands.invoke("composer.submit", {}, context).status is CommandStatus.COMPLETED
+    assert composer.history == ("Hello",)
+
+    assert harness.tree.unmount("composer") is composer
+    harness.queue.drain()
+    assert harness.commands.invoke("composer.undo", {}, context).status is CommandStatus.DISABLED
+    assert harness.tree.dispose(composer)
+
+    registry = WidgetRegistry()
+    assert register_agent_profile_widgets(registry).ok
+    metadata = registry.lookup("agent-composer")
+    assert metadata is not None and metadata.focusable
+    assert isinstance(
+        registry.create("agent-composer", WidgetConfig("created")), AgentComposer
+    )
+
+
+def test_async_submission_keeps_the_exact_submitted_snapshot_and_never_loses_new_edits() -> None:
+    harness = composer_harness()
+    composer = harness.mount()
+    completions: list[Any] = []
+    cancelled = 0
+
+    def submit(_draft: str, done: Any) -> Any:
+        completions.append(done)
+
+        def cancel() -> None:
+            nonlocal cancelled
+            cancelled += 1
+
+        return cancel
+
+    composer.set_submission_handler(submit)
+    composer.insert("first")
+    assert composer.submit() and composer.submission_pending
+    composer.insert(" plus-new-edit")
+    completions[-1](True, "")
+    harness.queue.drain()
+    assert composer.history == ("first",)
+    assert composer.value == "first plus-new-edit"
+
+    assert composer.submit() and composer.submission_pending
+    assert composer.cancel_or_clear()
+    assert not composer.submission_pending and cancelled == 1
+    assert composer.value == "first plus-new-edit"
+
+
+def test_managed_python_editor_adapter_releases_and_fully_repairs_runtime_session() -> None:
+    clock = VirtualClock()
+    application = Application("composer-managed-editor", clock)
+    backend = HeadlessBackend(HeadlessConfig(Size(20, 5), backend_version="test"))
+    pipeline = FramePipeline(backend, clock)
+    pipeline.mount("root", _TextRoot())
+    session = RuntimeSession(application, backend, pipeline)
+    session.start()
+    activity_called = False
+
+    def edit(draft: str) -> str:
+        nonlocal activity_called
+        activity_called = True
+        assert application.state is AppState.SUSPENDED
+        assert application.queue.runtime_suspended
+        assert not backend.initialized
+        backend.resize(Size(24, 6))
+        return draft + "\nmanaged"
+
+    editor = ManagedComposerExternalEditor(session, edit)
+    harness = composer_harness(editor=editor)
+    composer = harness.mount()
+    composer.insert("draft")
+    assert composer.open_external_editor()
+    assert activity_called and composer.value == "draft\nmanaged"
+    assert application.state is AppState.RUNNING and backend.initialized
+    assert session.capabilities is not None
+    assert session.capabilities.size == Size(24, 6)
+    assert pipeline.viewport == Size(24, 6)
+    assert backend.commits_succeeded == 2
+
+    assert session.request_shutdown("done") is PostResult.ACCEPTED
+    session.run_cycle()
+    session.close()

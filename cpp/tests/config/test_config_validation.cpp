@@ -113,6 +113,7 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.widget_types.count("menu"));
     EXPECT_TRUE(catalog.widget_types.count("select"));
     EXPECT_TRUE(catalog.widget_types.count("agent-transcript"));
+    EXPECT_TRUE(catalog.widget_types.count("agent-composer"));
     EXPECT_TRUE(catalog.provider_types.count("command-stream"));
     EXPECT_TRUE(catalog.provider_types.count("http"));
     EXPECT_TRUE(catalog.model_types.count("selection"));
@@ -131,6 +132,8 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.command_names.count("status.refresh"));
     EXPECT_TRUE(catalog.command_names.count("transcript.block.toggle"));
     EXPECT_TRUE(catalog.command_names.count("transcript.timestamps.toggle"));
+    EXPECT_TRUE(catalog.command_names.count("composer.submit"));
+    EXPECT_TRUE(catalog.command_names.count("composer.external_editor"));
     EXPECT_TRUE(catalog.child_container_types.count("stack"));
     EXPECT_TRUE(catalog.child_container_types.count("tabs"));
     EXPECT_TRUE(catalog.child_container_types.count("split"));
@@ -165,6 +168,44 @@ application: {name: Demo, id: com.example.demo, profile: trusted}
 views: {main: {children: [{type: agent-transcript, id: transcript}]}}
 )YAML");
     EXPECT_TRUE(trusted.ok());
+}
+
+TEST(ConfigValidation, AgentComposerIsGatedAndItsBoundsAreClosed) {
+    const SourceResult dashboard = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views: {main: {children: [{type: agent-composer, id: composer}]}}
+)YAML");
+    EXPECT_EQ(diagnostic_count(dashboard, "AVC-REGISTRY-PROFILE-DENIED"),
+              1u);
+
+    const SourceResult agent = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+views:
+  main:
+    children:
+      - {type: agent-composer, id: composer, history_capacity: 20, max_paste_bytes: 4096, completion_adapter: local.words}
+)YAML");
+    EXPECT_TRUE(agent.ok());
+
+    SourceResult invalid = parse_document(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+views:
+  main:
+    children:
+      - {type: agent-composer, id: composer, max_paste_bytes: 1048576, surprise: true}
+)YAML");
+    ASSERT_TRUE(invalid.document.has_value());
+    const DeclarativeCatalog catalog = core_declarative_catalog();
+    const nlohmann::json& schema =
+        catalog.widget_config_schemas.at("agent-composer");
+    const auto diagnostics = validate_schema_fragment(
+        *invalid.document,
+        invalid.document->value.at("views").at("main").at("children").at(0),
+        schema, "/views/main/children/0");
+    EXPECT_EQ(diagnostics.size(), 2u);
 }
 
 TEST(ConfigValidation, SelectionSurfacesUseAgentReplAndTrustedProfiles) {

@@ -39,6 +39,11 @@ from .widget import DuplicateIdError, Widget, WidgetError
 if TYPE_CHECKING:
     from avui.data import BindingEngine, ProviderManager
     from avui.style import StyleEngine
+    from avui.widgets.agent_composer import (
+        AgentCompletionRegistry,
+        ComposerExternalEditorService,
+        PromptTemplateRegistry,
+    )
     from avui.widgets.canvas_widget import CanvasRendererRegistry
 
 
@@ -80,6 +85,9 @@ class WidgetTreeConfig:
     canvas_renderer_registry: CanvasRendererRegistry | None = None
     binding_engine: BindingEngine | None = None
     provider_manager: ProviderManager | None = None
+    agent_completion_registry: AgentCompletionRegistry | None = None
+    prompt_template_registry: PromptTemplateRegistry | None = None
+    composer_external_editor: ComposerExternalEditorService | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
@@ -149,6 +157,35 @@ class WidgetTreeConfig:
             if not isinstance(self.provider_manager, ProviderManager):
                 raise TypeError(
                     "widget tree provider manager must be a ProviderManager or None"
+                )
+        if (
+            self.agent_completion_registry is not None
+            or self.prompt_template_registry is not None
+            or self.composer_external_editor is not None
+        ):
+            from avui.widgets.agent_composer import (
+                AgentCompletionRegistry,
+                ComposerExternalEditorService,
+                PromptTemplateRegistry,
+            )
+
+            if self.agent_completion_registry is not None and not isinstance(
+                self.agent_completion_registry, AgentCompletionRegistry
+            ):
+                raise TypeError(
+                    "widget tree completion registry must be typed or None"
+                )
+            if self.prompt_template_registry is not None and not isinstance(
+                self.prompt_template_registry, PromptTemplateRegistry
+            ):
+                raise TypeError(
+                    "widget tree prompt template registry must be typed or None"
+                )
+            if self.composer_external_editor is not None and not isinstance(
+                self.composer_external_editor, ComposerExternalEditorService
+            ):
+                raise TypeError(
+                    "widget tree composer editor must own managed suspension"
                 )
         if (
             self.router is not None
@@ -314,6 +351,18 @@ class WidgetTree:
     @property
     def provider_manager(self) -> ProviderManager | None:
         return self._config.provider_manager
+
+    @property
+    def agent_completion_registry(self) -> AgentCompletionRegistry | None:
+        return self._config.agent_completion_registry
+
+    @property
+    def prompt_template_registry(self) -> PromptTemplateRegistry | None:
+        return self._config.prompt_template_registry
+
+    @property
+    def composer_external_editor(self) -> ComposerExternalEditorService | None:
+        return self._config.composer_external_editor
 
     @property
     def address_prefix(self) -> str:
