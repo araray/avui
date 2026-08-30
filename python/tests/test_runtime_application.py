@@ -174,6 +174,34 @@ def test_shutdown_observer_failure_cannot_skip_cleanup() -> None:
     assert any("transition observer" in error for error in application.cleanup_errors)
 
 
+def test_scope_cleanup_aggregate_retains_every_failure() -> None:
+    application = Application("test-app")
+    enable_first_frame(application)
+    application.run_startup()
+    restored = False
+
+    def fail_first() -> None:
+        raise RuntimeError("first cleanup")
+
+    def fail_second() -> None:
+        raise ValueError("second cleanup")
+
+    def restore(_application: Application) -> None:
+        nonlocal restored
+        restored = True
+
+    application.root_scope.on_cleanup(fail_first)
+    application.root_scope.on_cleanup(fail_second)
+    application.set_step_hook("restore_terminal", restore)
+    application.run_shutdown("quit")
+
+    assert application.state is AppState.TERMINATED
+    assert restored
+    assert len(application.cleanup_errors) == 2
+    assert "second cleanup" in application.cleanup_errors[0]
+    assert "first cleanup" in application.cleanup_errors[1]
+
+
 def test_drain_drives_input_and_virtual_clock_timers() -> None:
     clock = VirtualClock()
     application = Application("test-app", clock)

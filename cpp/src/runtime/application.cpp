@@ -50,6 +50,16 @@ constexpr bool kLegal[kStates][kStates] = {
 // default 3 s).
 constexpr std::int64_t kShutdownGraceMs = 3000;
 
+std::string exception_message(const std::exception_ptr& error) {
+    try {
+        std::rethrow_exception(error);
+    } catch (const std::exception& known) {
+        return known.what();
+    } catch (...) {
+        return "non-standard exception";
+    }
+}
+
 } // namespace
 
 Application::Application(std::string app_id)
@@ -345,7 +355,24 @@ void Application::run_shutdown(std::string reason) {
         return;
     }
 
-    transition(AppState::STOPPING, shutdown_reason_);
+    try {
+        transition(AppState::STOPPING, shutdown_reason_);
+    } catch (const std::exception& error) {
+        // transition() commits state before notifying observers. A hostile
+        // observer must not strand the application before restoration.
+        if (state_ != AppState::STOPPING) {
+            throw;
+        }
+        cleanup_errors_.push_back(
+            std::string("shutdown transition observer failed: ") +
+            error.what());
+    } catch (...) {
+        if (state_ != AppState::STOPPING) {
+            throw;
+        }
+        cleanup_errors_.push_back(
+            "shutdown transition observer failed: non-standard exception");
+    }
 
     // Cleanup errors are aggregated, never fatal to the sequence
     // (AVUI-RUN-031): every step runs even when an earlier step failed, so
@@ -353,9 +380,18 @@ void Application::run_shutdown(std::string reason) {
     for (const auto& name : shutdown_step_names()) {
         try {
             run_step(name, default_shutdown_action(name));
+        } catch (const ScopeCleanupError& error) {
+            for (const auto& nested : error.errors()) {
+                cleanup_errors_.push_back(
+                    std::string("shutdown step '") + name +
+                    "' failed: " + exception_message(nested));
+            }
         } catch (const std::exception& e) {
             cleanup_errors_.push_back(std::string("shutdown step '") + name +
                                       "' failed: " + e.what());
+        } catch (...) {
+            cleanup_errors_.push_back(std::string("shutdown step '") + name +
+                                      "' failed: non-standard exception");
         }
     }
 }

@@ -10,7 +10,7 @@ from threading import Lock
 from .clock import Clock, SystemClock
 from .queue import DRAIN_CYCLE_BUDGET, RuntimeQueue
 from .scheduler import Scheduler
-from .scope import Scope, ScopeKind
+from .scope import Scope, ScopeCleanupError, ScopeKind
 from .view import ViewRegistry
 from .widget_worker import WidgetWorkerFacility
 
@@ -383,6 +383,11 @@ class Application:
                     self._default_shutdown_action(selected)
 
                 self._run_step(name, action)
+            except ScopeCleanupError as error:
+                self._cleanup_errors.extend(
+                    f"shutdown step {name!r} failed: {nested}"
+                    for nested in error.errors
+                )
             except BaseException as error:
                 self._cleanup_errors.append(f"shutdown step {name!r} failed: {error}")
 

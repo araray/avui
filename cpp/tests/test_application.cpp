@@ -192,6 +192,46 @@ TEST(Application, CleanupErrorsAreAggregatedNotFatal) {
     EXPECT_EQ(executed.back(), "apply_exit_policy");
 }
 
+TEST(Application, ShutdownObserverFailureCannotSkipCleanup) {
+    avui::Application app("test-app");
+    confirm_first_frame(app);
+    app.add_lifecycle_observer([](const avui::LifecycleNotification& note) {
+        if (note.to == avui::AppState::STOPPING) {
+            throw std::runtime_error("observer exploded");
+        }
+    });
+    app.run_startup();
+
+    EXPECT_NO_THROW(app.run_shutdown("quit"));
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(app.root_scope().torn_down());
+    ASSERT_EQ(app.cleanup_errors().size(), 1u);
+    EXPECT_NE(app.cleanup_errors()[0].find("transition observer"),
+              std::string::npos);
+}
+
+TEST(Application, ScopeCleanupAggregateRetainsEveryFailure) {
+    avui::Application app("test-app");
+    confirm_first_frame(app);
+    app.run_startup();
+    app.root_scope().on_cleanup(
+        [] { throw std::runtime_error("first cleanup"); });
+    app.root_scope().on_cleanup(
+        [] { throw std::invalid_argument("second cleanup"); });
+    bool restored = false;
+    app.set_step_hook("restore_terminal",
+                      [&](avui::Application&) { restored = true; });
+
+    EXPECT_NO_THROW(app.run_shutdown("quit"));
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(restored);
+    ASSERT_EQ(app.cleanup_errors().size(), 2u);
+    EXPECT_NE(app.cleanup_errors()[0].find("second cleanup"),
+              std::string::npos);
+    EXPECT_NE(app.cleanup_errors()[1].find("first cleanup"),
+              std::string::npos);
+}
+
 TEST(Application, DrainOnceDrivesQueueAndScheduler) {
     avui::VirtualClock clock;
     avui::Application app("test-app", clock);
