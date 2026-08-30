@@ -89,6 +89,7 @@ ViewWorkerSupervisor::ViewWorkerSupervisor(
 
 ViewWorkerSupervisor::~ViewWorkerSupervisor() {
     shutting_down_ = true;
+    callback_lifetime_.reset();
     for (auto& [id, entry] : entries_) {
         (void)id;
         cancel_all_timers(entry);
@@ -220,15 +221,27 @@ void ViewWorkerSupervisor::spawn(Entry& entry) {
     }
     const std::uint64_t generation = entry.generation;
     const std::string view_id = entry.config.view_id;
+    const std::weak_ptr<std::uint8_t> lifetime = callback_lifetime_;
     ViewWorkerTransportCallbacks callbacks;
-    callbacks.on_frame = [this, view_id, generation](IpcFrame frame) {
+    callbacks.on_frame = [this, view_id, generation,
+                          lifetime](IpcFrame frame) {
+        if (lifetime.expired()) {
+            return;
+        }
         handle_frame(view_id, generation, std::move(frame));
     };
     callbacks.on_decode_error =
-        [this, view_id, generation](IpcDecodeError error) {
+        [this, view_id, generation, lifetime](IpcDecodeError error) {
+            if (lifetime.expired()) {
+                return;
+            }
             handle_decode_error(view_id, generation, error);
         };
-    callbacks.on_exit = [this, view_id, generation](ViewWorkerExit exit) {
+    callbacks.on_exit = [this, view_id, generation,
+                         lifetime](ViewWorkerExit exit) {
+        if (lifetime.expired()) {
+            return;
+        }
         handle_exit(view_id, generation, exit);
     };
     try {

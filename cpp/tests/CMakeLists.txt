@@ -27,6 +27,7 @@ add_executable(avui_tests
     test_runtime_ipc.cpp
     test_view_lifecycle.cpp
     test_worker_supervisor.cpp
+    test_worker_process.cpp
     test_runtime_session.cpp
     test_render_style.cpp
     test_render_cell_canvas.cpp
@@ -122,6 +123,21 @@ add_executable(avui_tests
 )
 add_executable(avui_exec_test_helper data/exec_test_helper.cpp)
 avui_set_warnings(avui_exec_test_helper)
+if(UNIX)
+    add_executable(avui_view_worker_process_helper
+        runtime/view_worker_process_helper.cpp)
+    target_link_libraries(avui_view_worker_process_helper PRIVATE avui_core)
+    avui_set_warnings(avui_view_worker_process_helper)
+    add_executable(avui_view_worker_parent_harness
+        runtime/view_worker_parent_harness.cpp)
+    target_link_libraries(avui_view_worker_parent_harness PRIVATE avui_core)
+    avui_set_warnings(avui_view_worker_parent_harness)
+    add_dependencies(avui_tests avui_view_worker_process_helper
+        avui_view_worker_parent_harness)
+    target_compile_definitions(avui_tests PRIVATE
+        AVUI_VIEW_WORKER_PROCESS_HELPER="$<TARGET_FILE:avui_view_worker_process_helper>"
+        AVUI_VIEW_WORKER_PARENT_HARNESS="$<TARGET_FILE:avui_view_worker_parent_harness>")
+endif()
 add_dependencies(avui_tests avui_exec_test_helper)
 target_link_libraries(avui_tests PRIVATE avui_core GTest::gtest_main)
 avui_set_warnings(avui_tests)

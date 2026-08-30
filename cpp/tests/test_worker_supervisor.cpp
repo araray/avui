@@ -240,4 +240,22 @@ TEST(WorkerSupervisor, TransportWriteFailureFailsClosedWithoutEscaping) {
     EXPECT_EQ(fixture.app.views().state("metrics"), avui::ViewState::WIP);
 }
 
+TEST(WorkerSupervisor, LateTransportCallbacksAreInertAfterDestruction) {
+    ReadyFixture fixture;
+    fixture.add_and_start();
+    ASSERT_EQ(fixture.states.size(), 1u);
+    const auto state = fixture.states[0];
+    fixture.supervisor.reset();
+
+    EXPECT_NO_THROW(state->callbacks.on_frame(
+        {0, avui::IpcMessageType::Ping,
+         avui::encode_ipc_json({{"$schema", "avui.ipc.ping/v1"},
+                                {"nonce", 1},
+                                {"ts_ms", 0}})}));
+    EXPECT_NO_THROW(state->callbacks.on_decode_error(
+        {avui::IpcErrorCode::InvalidPayload, false}));
+    EXPECT_NO_THROW(state->callbacks.on_exit({0, 0}));
+    EXPECT_EQ(fixture.app.views().state("metrics"), avui::ViewState::WIP);
+}
+
 } // namespace

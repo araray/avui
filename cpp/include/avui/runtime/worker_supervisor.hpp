@@ -161,6 +161,8 @@ private:
     Spawner spawner_;
     std::map<std::string, Entry> entries_;
     std::vector<FrameObserver> frame_observers_;
+    std::shared_ptr<std::uint8_t> callback_lifetime_ =
+        std::make_shared<std::uint8_t>(0);
     bool shutting_down_ = false;
 };
 

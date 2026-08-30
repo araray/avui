@@ -614,6 +614,13 @@ handling, observable health, and graceful shutdown escalation are implemented
 (AVUI-RUN-023 complete; AVUI-RUN-017 partial). Native process transports,
 stdio/terminal-handle isolation, and parent-death enforcement are next; **M6
 PARTIAL**.
+M6a-5 completes the real POSIX isolated-View process transport in C++ and
+Python: spawn-equivalent creation, private bounded framed socket I/O,
+redirected standard streams, descriptor allowlisting, process-group teardown,
+parent-channel EOF, Linux `PR_SET_PDEATHSIG`, worker-side endpoints, and
+runtime-writer callback delivery are implemented and exercised against real
+children (AVUI-RUN-017 partial; AVUI-RUN-030/031 advanced). The native Windows
+CreateProcess/Job Object transport is next; **M6 PARTIAL**.
 
 ## 1. What AVUI is
 
@@ -9244,3 +9251,49 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   I/O, redirected standard streams/no terminal handles, parent-death pipe EOF
   plus Linux `prctl` and Windows Job Object enforcement, callback delivery on
   the Application writer, and real-process teardown/restart tests.
+
+### M6a-5 — real POSIX isolated-View process transport (COMPLETE POSIX; AVUI-RUN-017 PARTIAL; M6 PARTIAL)
+
+- Both realizations now provide a concrete POSIX spawner/transport beneath the
+  M6a-4 supervisor. C++ calls `posix_spawnp` directly; Python calls
+  `os.posix_spawnp` through a single-threaded launcher that applies cwd and
+  Linux parent-death policy before `execvpe`. Neither path uses fork from the
+  multithreaded UI process.
+- Each worker receives one private full-duplex Unix socket at fixed descriptor
+  3. All traffic uses the exact bounded Schema 4.1 encoder/decoder and the
+  configured 256-message outbound delivery queue. Dedicated reader, writer,
+  and reaper threads never invoke supervisor code directly: frame, decoder-
+  error, and exit callbacks enter the thread-safe Application queue and execute
+  later on its writer. Runtime-queue rejection and socket failure kill the
+  worker rather than silently dropping state.
+- Spawn file actions redirect stdin, stdout, and stderr to `/dev/null`, create
+  a fresh process group, apply cwd before exec, and close every descriptor
+  above the single IPC allowlist entry. This prevents inherited terminal
+  handles while preserving explicit argv/environment execution with no shell.
+- The socket doubles as the parent-life channel: worker-side blocking
+  `ViewWorkerChildConnection` helpers return EOF when the parent disappears.
+  Linux helpers additionally arm `PR_SET_PDEATHSIG(SIGKILL)` and compare the
+  post-prctl parent pid to close the startup race. Python's launcher guarantees
+  this before the target exec; C++ workers initialize it when opening the AVUI
+  child endpoint.
+- Transport teardown shuts down the socket, terminates or kills the owned
+  process group, reaps the child exactly once, wakes and joins reader/writer/
+  waiter threads, and posts a typed exit. C++ supervisor callbacks now carry a
+  weak lifetime token, making already-queued late transport callbacks inert
+  after supervisor destruction rather than retaining a dangling pointer.
+- Real child helpers in both languages prove HELLO/WELCOME across the actual
+  socket, metric delivery, non-terminal standard streams, cwd application,
+  CONTROL-driven clean exit, and no retained pid. Separate abrupt-parent
+  harnesses call `_exit` to bypass destructors and prove the Linux worker is
+  killed. Deterministic supervisor coverage also proves late callbacks are
+  inert after destruction.
+- Final local gates: warning-clean native build; 1237/1237 CTest; 1276 Python
+  tests passed with the existing 3 ConPTY and 2 Job Object native-Windows
+  skips; repository Ruff; strict mypy over 173 package/example sources; byte
+  compilation; generated-schema drift; terminal-boundary and diff checks.
+  CI files and workflows remain untouched at the owner's explicit request.
+- AVUI-RUN-017 remains Partial only at the native transport layer: next add
+  matching Windows suspended `CreateProcess` plus inherited-handle allowlist,
+  `/dev/null` equivalents, kill-on-close Job Object ownership, bounded framed
+  pipe I/O, writer-queue delivery, and real Windows-capable unit seams. Native
+  Windows execution proof is deliberately not being pursued through CI now.

@@ -103,6 +103,13 @@ from .worker_supervisor import (
     ViewWorkerTransport,
     ViewWorkerTransportCallbacks,
 )
+from .worker_process import (
+    PosixViewWorkerTransport,
+    ViewWorkerChildConnection,
+    ViewWorkerProcessError,
+    ViewWorkerProcessOptions,
+    make_posix_view_worker_spawner,
+)
 
 __all__ = [
     "DRAIN_CYCLE_BUDGET",
@@ -157,6 +164,7 @@ __all__ = [
     "Message",
     "MAX_QUEUE_CAPACITY",
     "PostResult",
+    "PosixViewWorkerTransport",
     "QueueCounters",
     "RuntimeCycle",
     "RuntimeQueue",
@@ -179,8 +187,11 @@ __all__ = [
     "ViewState",
     "ViewTransition",
     "ViewWorkerConfig",
+    "ViewWorkerChildConnection",
     "ViewWorkerExit",
     "ViewWorkerFrameObserver",
+    "ViewWorkerProcessError",
+    "ViewWorkerProcessOptions",
     "ViewWorkerSpawner",
     "ViewWorkerStatus",
     "ViewWorkerSupervisor",
@@ -191,6 +202,7 @@ __all__ = [
     "encode_ipc_frame",
     "encode_ipc_json",
     "make_ipc_error_frame",
+    "make_posix_view_worker_spawner",
     "ipc_hello_from_json",
     "ipc_hello_to_json",
     "ipc_welcome_from_json",
