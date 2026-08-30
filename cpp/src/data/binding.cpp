@@ -1036,7 +1036,7 @@ void Binding::detach() {
     if (!enabled_ && sample_sub_ == 0 && state_sub_ == 0 && model_sub_ == 0 &&
         target_observer_ == 0 && target_model_sub_ == 0 &&
         source_widget_observer_ == 0 && stale_timer_ == 0 &&
-        window_timer_ == 0) {
+        window_timer_ == 0 && pump_recovery_timer_ == 0) {
         *alive_ = false;
         return; // idempotent
     }
@@ -1050,6 +1050,7 @@ void Binding::detach() {
     }
     *alive_ = false;
     enabled_ = false;
+    pump_posted_ = false;
     if (stale_timer_ != 0 && services_.scheduler != nullptr) {
         services_.scheduler->cancel(stale_timer_);
         stale_timer_ = 0;
@@ -1057,6 +1058,10 @@ void Binding::detach() {
     if (window_timer_ != 0 && services_.scheduler != nullptr) {
         services_.scheduler->cancel(window_timer_);
         window_timer_ = 0;
+    }
+    if (pump_recovery_timer_ != 0 && services_.scheduler != nullptr) {
+        services_.scheduler->cancel(pump_recovery_timer_);
+        pump_recovery_timer_ = 0;
     }
     if (sample_sub_ != 0 && context_.providers != nullptr) {
         context_.providers->unsubscribe(sample_sub_);
@@ -1184,7 +1189,7 @@ void Binding::request_pump() {
 }
 
 void Binding::post_pump() {
-    if (pump_posted_ || services_.queue == nullptr) {
+    if (pump_posted_ || services_.queue == nullptr || !enabled_) {
         return;
     }
     pump_posted_ = true;
@@ -1194,12 +1199,57 @@ void Binding::post_pump() {
     msg.coalesce_key = "binding-drain:" + decl_.id;
     msg.fn = [this, alive] {
         if (auto keep = alive.lock(); keep && *keep) {
-            pump_posted_ = false;
-            pump();
+            deliver_pump(false);
         }
     };
     if (services_.queue->post(std::move(msg)) == PostResult::Rejected) {
         pump_posted_ = false;
+        ++counters_.pump_queue_rejected;
+    }
+    arm_pump_recovery();
+}
+
+void Binding::deliver_pump(bool recovered) {
+    pump_posted_ = false;
+    if (!enabled_ || queue_.size() == 0 || worker_in_flight_) {
+        maybe_cancel_pump_recovery();
+        return;
+    }
+    if (recovered) {
+        ++counters_.pump_recovered;
+    }
+    pump();
+    maybe_cancel_pump_recovery();
+}
+
+void Binding::arm_pump_recovery() {
+    if (services_.scheduler == nullptr || pump_recovery_timer_ != 0 ||
+        !enabled_ || queue_.size() == 0 || worker_in_flight_) {
+        return;
+    }
+    std::weak_ptr<bool> alive(alive_);
+    pump_recovery_timer_ = services_.scheduler->call_later(
+        kBindingPumpRecoveryMs, [this, alive] {
+            if (auto keep = alive.lock(); keep && *keep) {
+                recover_pump();
+            }
+        });
+}
+
+void Binding::maybe_cancel_pump_recovery() {
+    if (services_.scheduler == nullptr || pump_recovery_timer_ == 0 ||
+        (enabled_ && queue_.size() != 0 && !worker_in_flight_)) {
+        return;
+    }
+    if (services_.scheduler->cancel(pump_recovery_timer_)) {
+        pump_recovery_timer_ = 0;
+    }
+}
+
+void Binding::recover_pump() {
+    pump_recovery_timer_ = 0;
+    if (enabled_ && queue_.size() != 0 && !worker_in_flight_) {
+        deliver_pump(true);
     }
 }
 

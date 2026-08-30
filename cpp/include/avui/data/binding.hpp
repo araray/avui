@@ -68,6 +68,8 @@ namespace data {
 class Provider;
 class ProviderManager;
 
+inline constexpr std::int64_t kBindingPumpRecoveryMs = 50;
+
 class BindingError : public std::runtime_error {
   public:
     using std::runtime_error::runtime_error;
@@ -394,6 +396,8 @@ class Binding {
         std::uint64_t worker_submitted = 0;
         std::uint64_t worker_rejected = 0;
         std::uint64_t worker_completed = 0;
+        std::uint64_t pump_queue_rejected = 0;
+        std::uint64_t pump_recovered = 0;
         std::uint64_t worker_queue_rejected = 0;
         std::uint64_t worker_timed_out = 0;
         std::uint64_t worker_late_discarded = 0;
@@ -427,6 +431,10 @@ class Binding {
     // --- delivery ---
     void request_pump();
     void post_pump();
+    void deliver_pump(bool recovered);
+    void arm_pump_recovery();
+    void maybe_cancel_pump_recovery();
+    void recover_pump();
     void pump();
     // Returns true when the sample continues asynchronously on the managed
     // transform executor; the pump then preserves per-binding order by
@@ -497,6 +505,7 @@ class Binding {
     std::uint64_t source_widget_observer_ = 0;
     Scheduler::TimerId stale_timer_ = 0;
     Scheduler::TimerId window_timer_ = 0;
+    Scheduler::TimerId pump_recovery_timer_ = 0;
 
     std::string last_error_; // display-safe summary for the error marker
     Counters counters_;

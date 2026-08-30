@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from avui.data import (
+    BINDING_PUMP_RECOVERY_MS,
     Binding,
     BindingContext,
     BindingDeclaration,
@@ -833,6 +834,85 @@ def test_scope_teardown_detaches_and_invalidates_an_already_posted_pump() -> Non
     assert not binding.enabled
     assert target.value_at("value") == 0
     assert binding.queue_counters.delivered == 0
+    binding.detach()
+
+
+def test_rejected_binding_pump_recovers_pending_update() -> None:
+    clock = VirtualClock()
+    application = Application("rejected-pump", clock)
+    models = ModelRegistry("rejected-pump")
+    source = ObjectModel("source", {"value": 0})
+    target = ObjectModel("target", {"value": 0})
+    models.add(source)
+    models.add(target)
+    binding = Binding(
+        BindingDeclaration(
+            "rejected", "model:source.value", "model:target.value", type="int"
+        ),
+        BindingContext(models=models),
+        BindingServices(
+            application.queue,
+            clock,
+            scheduler=application.scheduler,
+        ),
+        TransformRegistry.with_builtins(),
+    )
+
+    application.queue.set_shutdown_admission(True)
+    source.set_field("value", 17)
+    assert binding.counters.pump_queue_rejected == 1
+    assert binding.queue_counters.delivered == 0
+    assert target.value_at("value") == 0
+
+    application.queue.set_shutdown_admission(False)
+    clock.advance_ms(BINDING_PUMP_RECOVERY_MS)
+    application.drain(4096)
+
+    assert target.value_at("value") == 17
+    assert binding.queue_counters.delivered == 1
+    assert binding.counters.pump_recovered == 1
+    binding.detach()
+
+
+def test_evicted_binding_pump_recovers_pending_update() -> None:
+    clock = VirtualClock()
+    application = Application("evicted-pump", clock)
+    models = ModelRegistry("evicted-pump")
+    source = ObjectModel("source", {"value": 0})
+    target = ObjectModel("target", {"value": 0})
+    models.add(source)
+    models.add(target)
+    binding = Binding(
+        BindingDeclaration(
+            "evicted", "model:source.value", "model:target.value", type="int"
+        ),
+        BindingContext(models=models),
+        BindingServices(
+            application.queue,
+            clock,
+            scheduler=application.scheduler,
+        ),
+        TransformRegistry.with_builtins(),
+    )
+
+    source.set_field("value", 23)
+    for index in range(lane_capacity(Lane.PROVIDER)):
+        assert application.queue.post(
+            Message(
+                Lane.PROVIDER,
+                lambda: None,
+                coalesce_key=f"binding-filler:{index}",
+            )
+        ) is PostResult.ACCEPTED
+    assert binding.queue_counters.delivered == 0
+
+    clock.advance_ms(BINDING_PUMP_RECOVERY_MS)
+    application.drain(4096)
+
+    assert target.value_at("value") == 23
+    assert binding.queue_counters.delivered == 1
+    assert binding.counters.pump_queue_rejected == 0
+    assert binding.counters.pump_recovered == 1
     binding.detach()
 
 

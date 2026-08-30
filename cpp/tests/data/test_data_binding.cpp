@@ -1207,6 +1207,51 @@ struct QueueFixture : ::testing::Test {
     ObjectModel* dst_model_ = nullptr;
 };
 
+TEST_F(QueueFixture, RejectedPumpRecoversPendingUpdate) {
+    ObjectModel& m = src();
+    dst_model_ = &dst();
+    auto b = bind(decl("rejected", "model:src.v", "model:dst.v"));
+
+    app.queue().set_shutdown_admission(true);
+    m.set_field("v", 17);
+    EXPECT_EQ(b->counters().pump_queue_rejected, 1u);
+    EXPECT_EQ(b->queue_counters().delivered, 0u);
+    EXPECT_EQ(dst_value(), 0);
+
+    app.queue().set_shutdown_admission(false);
+    clock.advance_ms(kBindingPumpRecoveryMs);
+    app.drain(4096);
+
+    EXPECT_EQ(dst_value(), 17);
+    EXPECT_EQ(b->queue_counters().delivered, 1u);
+    EXPECT_EQ(b->counters().pump_recovered, 1u);
+}
+
+TEST_F(QueueFixture, EvictedPumpRecoversPendingUpdate) {
+    ObjectModel& m = src();
+    dst_model_ = &dst();
+    auto b = bind(decl("evicted", "model:src.v", "model:dst.v"));
+
+    m.set_field("v", 23);
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        Message filler;
+        filler.lane = Lane::Provider;
+        filler.coalesce_key = "binding-filler:" + std::to_string(index);
+        filler.fn = [] {};
+        EXPECT_EQ(app.queue().post(std::move(filler)), PostResult::Accepted);
+    }
+    EXPECT_EQ(b->queue_counters().delivered, 0u);
+
+    clock.advance_ms(kBindingPumpRecoveryMs);
+    app.drain(4096);
+
+    EXPECT_EQ(dst_value(), 23);
+    EXPECT_EQ(b->queue_counters().delivered, 1u);
+    EXPECT_EQ(b->counters().pump_queue_rejected, 0u);
+    EXPECT_EQ(b->counters().pump_recovered, 1u);
+}
+
 TEST_F(QueueFixture, DropOldestEvictsCounted) {
     ObjectModel& m = src();
     dst_model_ = &dst();

@@ -293,6 +293,7 @@ from .binding_resolution import (
     resolve_binding,
 )
 from .binding_runtime import (
+    BINDING_PUMP_RECOVERY_MS,
     MAX_BINDING_ERRORS,
     Binding,
     BindingCounters,
@@ -303,6 +304,7 @@ from .binding_engine import BindingEngine
 
 __all__ = [
     "BINDING_SCHEMA",
+    "BINDING_PUMP_RECOVERY_MS",
     "BackoffKind",
     "BindingOverflow",
     "Binding",

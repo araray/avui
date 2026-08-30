@@ -59,6 +59,7 @@ from .transforms import TransformPlacement, TransformRegistry
 
 
 MAX_BINDING_ERRORS = 32
+BINDING_PUMP_RECOVERY_MS = 50
 _UNSET = object()
 
 BindingErrorSink: TypeAlias = Callable[[BindingErrorRecord], None]
@@ -122,6 +123,8 @@ class BindingCounters:
     worker_submitted: int = 0
     worker_rejected: int = 0
     worker_completed: int = 0
+    pump_queue_rejected: int = 0
+    pump_recovered: int = 0
     worker_queue_rejected: int = 0
     worker_timed_out: int = 0
     worker_late_discarded: int = 0
@@ -281,6 +284,7 @@ class Binding:
         self._last_target_model_value: object = _UNSET
         self._stale_timer = 0
         self._window_timer = 0
+        self._pump_recovery_timer = 0
         self._last_error = ""
         self._counters = BindingCounters()
         self._counter_lock = RLock()
@@ -424,10 +428,12 @@ class Binding:
             and not self._target_model_subscription
             and not self._stale_timer
             and not self._window_timer
+            and not self._pump_recovery_timer
         ):
             return
         self._enabled = False
         self._generation += 1
+        self._pump_posted = False
         if self._worker_run is not None:
             scheduler = self._services.scheduler
             if self._worker_run.timeout_timer and scheduler is not None:
@@ -448,6 +454,9 @@ class Binding:
         if self._window_timer and self._services.scheduler is not None:
             self._services.scheduler.cancel(self._window_timer)
             self._window_timer = 0
+        if self._pump_recovery_timer and self._services.scheduler is not None:
+            self._services.scheduler.cancel(self._pump_recovery_timer)
+            self._pump_recovery_timer = 0
         model = self._resolved.source_model
         if self._model_subscription and model is not None:
             model.unsubscribe(self._model_subscription)
@@ -682,8 +691,7 @@ class Binding:
         def run() -> None:
             if not self._enabled or generation != self._generation:
                 return
-            self._pump_posted = False
-            self._pump()
+            self._deliver_pump(recovered=False)
 
         result = self._services.queue.post(
             Message(
@@ -694,6 +702,57 @@ class Binding:
         )
         if result is PostResult.REJECTED:
             self._pump_posted = False
+            self._bump("pump_queue_rejected")
+        self._arm_pump_recovery()
+
+    def _deliver_pump(self, *, recovered: bool) -> None:
+        self._pump_posted = False
+        if not self._enabled or self._queue.empty or self._worker_in_flight:
+            self._maybe_cancel_pump_recovery()
+            return
+        if recovered:
+            self._bump("pump_recovered")
+        self._pump()
+        self._maybe_cancel_pump_recovery()
+
+    def _arm_pump_recovery(self) -> None:
+        scheduler = self._services.scheduler
+        if (
+            scheduler is None
+            or self._pump_recovery_timer
+            or not self._enabled
+            or self._queue.empty
+            or self._worker_in_flight
+        ):
+            return
+        owner = weakref.ref(self)
+
+        def recover() -> None:
+            binding = owner()
+            if binding is not None:
+                binding._recover_pump()
+
+        self._pump_recovery_timer = scheduler.call_later(
+            BINDING_PUMP_RECOVERY_MS,
+            recover,
+            self._services.scope,
+        )
+
+    def _maybe_cancel_pump_recovery(self) -> None:
+        scheduler = self._services.scheduler
+        if (
+            scheduler is None
+            or not self._pump_recovery_timer
+            or (self._enabled and not self._queue.empty and not self._worker_in_flight)
+        ):
+            return
+        if scheduler.cancel(self._pump_recovery_timer):
+            self._pump_recovery_timer = 0
+
+    def _recover_pump(self) -> None:
+        self._pump_recovery_timer = 0
+        if self._enabled and not self._queue.empty and not self._worker_in_flight:
+            self._deliver_pump(recovered=True)
 
     def _pump(self) -> None:
         if self._worker_in_flight:
@@ -1107,6 +1166,7 @@ class Binding:
 
 
 __all__ = [
+    "BINDING_PUMP_RECOVERY_MS",
     "MAX_BINDING_ERRORS",
     "Binding",
     "BindingCounters",
