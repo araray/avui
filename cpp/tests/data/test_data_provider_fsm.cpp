@@ -183,6 +183,32 @@ TEST_F(FsmFixture, EveryTransitionPublishesSequenceNumberedEvent) {
     EXPECT_LT(events[2].seq, events[3].seq);
 }
 
+TEST(ProviderFsm, StateObserverMayRemoveItselfDuringDelivery) {
+    VirtualClock clock;
+    Application app{"observer", clock};
+    ProviderManager manager{app};
+    ProviderConfig config;
+    config.id = "fixed";
+    manager.add(std::make_unique<StaticProvider>(std::move(config), 7));
+
+    std::size_t calls = 0;
+    auto lifetime = std::make_shared<int>(1);
+    const std::weak_ptr<int> weak_lifetime = lifetime;
+    manager.set_state_observer(
+        [&manager, &calls, held = lifetime,
+         weak_lifetime](const Event&) {
+            ++calls;
+            manager.set_state_observer({});
+            EXPECT_FALSE(weak_lifetime.expired());
+            EXPECT_EQ(*held, 1);
+        });
+    lifetime.reset();
+
+    manager.start("fixed");
+    EXPECT_EQ(calls, 1u);
+    EXPECT_TRUE(weak_lifetime.expired());
+}
+
 TEST_F(FsmFixture, StaleAfterCrossingAndRecovery) {
     // Table 7.3 READY → STALE (guard: last-good exists) and STALE → READY
     // on a new good sample; monotonic evaluation only (AVUI-DAT-039).

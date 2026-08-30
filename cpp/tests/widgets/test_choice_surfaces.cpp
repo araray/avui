@@ -462,6 +462,26 @@ TEST_F(ChoiceFixture, BoundOperationsPaletteRefreshesRecentStateBeforeOpen) {
     EXPECT_TRUE(found_recent);
 }
 
+TEST_F(ChoiceFixture, PaletteModelRefreshMayRemoveItselfDuringDelivery) {
+    auto owner = std::make_unique<CommandPalette>(config("self-refresh"));
+    CommandPalette& palette = mount(std::move(owner));
+    std::size_t calls = 0;
+    auto lifetime = std::make_shared<int>(1);
+    const std::weak_ptr<int> weak_lifetime = lifetime;
+    palette.set_model_refresh(
+        [&palette, &calls, held = lifetime, weak_lifetime] {
+            ++calls;
+            palette.set_model_refresh({});
+            EXPECT_FALSE(weak_lifetime.expired());
+            EXPECT_EQ(*held, 1);
+        });
+    lifetime.reset();
+
+    EXPECT_TRUE(palette.open_popup());
+    EXPECT_EQ(calls, 1u);
+    EXPECT_TRUE(weak_lifetime.expired());
+}
+
 TEST(ChoiceSurfaces, SubmenuValidationIsAtomicAndBounded) {
     data::KeyedListModel model("menu", "id");
     model.replace_all({item("root", "Root")});

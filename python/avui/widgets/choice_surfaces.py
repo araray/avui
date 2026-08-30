@@ -1292,12 +1292,13 @@ class ChoiceSurface(DataWidget):
                 "mounted overlay/focus services"
             )
             return False
+        model_refresh = self._model_refresh
         if (
             self._kind is ChoiceSurfaceKind.COMMAND_PALETTE
-            and self._model_refresh is not None
+            and model_refresh is not None
         ):
             try:
-                self._model_refresh()
+                model_refresh()
             except Exception as error:
                 self._diagnose(
                     f"{self._kind.value} {self.identifier!r} could not "

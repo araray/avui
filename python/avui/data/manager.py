@@ -449,8 +449,9 @@ class ProviderManager:
             "restarts": change.restart_count,
         }
         event = self._emitter.emit("provider.state.changed", payload, provider.address)
-        if self._state_observer is not None:
-            self._state_observer(event)
+        state_observer = self._state_observer
+        if state_observer is not None:
+            state_observer(event)
         entry = self._entry(provider.id)
         if not entry.state_subscribers:
             return

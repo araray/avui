@@ -965,7 +965,8 @@ void Table::notify_binding_filter_observers() {
     for (const std::uint64_t id : ids) {
         const auto observer = binding_filter_observers_.find(id);
         if (observer != binding_filter_observers_.end()) {
-            observer->second();
+            const auto callback = observer->second;
+            callback();
         }
     }
 }

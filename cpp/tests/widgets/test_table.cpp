@@ -491,6 +491,32 @@ TEST_F(TableFixture,
     EXPECT_EQ(mounted.resolved_widths().at("name"), old_name_width + 2);
 }
 
+TEST(Table, BindingFilterObserverMayRemoveItselfDuringDelivery) {
+    data::TableModel model("binding", "id", standard_columns());
+    replace(model, {row("a", "apple", 1)});
+    Table table(config("binding"), model);
+    std::size_t calls = 0;
+    std::uint64_t observer_id = 0;
+    auto lifetime = std::make_shared<int>(1);
+    const std::weak_ptr<int> weak_lifetime = lifetime;
+    observer_id = table.add_binding_filter_observer(
+        [&table, &calls, &observer_id, held = lifetime, weak_lifetime] {
+            ++calls;
+            EXPECT_TRUE(table.remove_binding_filter_observer(observer_id));
+            EXPECT_FALSE(weak_lifetime.expired());
+            EXPECT_EQ(*held, 1);
+        });
+    lifetime.reset();
+
+    std::string error;
+    EXPECT_TRUE(table.assign_binding_filter("apple", error));
+    EXPECT_TRUE(error.empty());
+    EXPECT_EQ(calls, 1u);
+    EXPECT_TRUE(weak_lifetime.expired());
+    EXPECT_TRUE(table.assign_binding_filter("banana", error));
+    EXPECT_EQ(calls, 1u);
+}
+
 TEST(Table, SampledAutowidthIsStickyUntilDebouncedVisibleOverflow) {
     data::TableModel model("auto", "id",
                            {{"id", "string", "fixed(3)", true, true},

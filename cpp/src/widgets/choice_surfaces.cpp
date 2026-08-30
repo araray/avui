@@ -1394,9 +1394,10 @@ bool ChoiceSurface::open_popup() {
                  "' cannot open without mounted overlay/focus services");
         return false;
     }
-    if (kind_ == ChoiceSurfaceKind::CommandPalette && model_refresh_) {
+    const auto model_refresh = model_refresh_;
+    if (kind_ == ChoiceSurfaceKind::CommandPalette && model_refresh) {
         try {
-            model_refresh_();
+            model_refresh();
         } catch (const std::exception& error) {
             diagnose(std::string(kind_name(kind_)) + " '" + std::string(id()) +
                      "' could not refresh its model: " + error.what());

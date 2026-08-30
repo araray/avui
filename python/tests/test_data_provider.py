@@ -415,6 +415,22 @@ def test_state_events_are_synchronous_sequenced_and_lane_bindable() -> None:
     assert observed[-2].ts_ms == 1234
 
 
+def test_state_observer_may_remove_itself_during_delivery() -> None:
+    application = Application("observer", VirtualClock())
+    manager = ProviderManager(application)
+    calls = 0
+
+    def observe(_event: Event) -> None:
+        nonlocal calls
+        calls += 1
+        manager.set_state_observer(None)
+
+    manager.set_state_observer(observe)
+    manager.add(StaticProvider(ProviderConfig("fixed"), 7))
+    manager.start("fixed")
+    assert calls == 1
+
+
 def test_manager_fans_one_acquisition_to_isolated_identical_envelopes() -> None:
     clock = VirtualClock(777)
     application = Application("ops team", clock)

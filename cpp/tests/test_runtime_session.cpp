@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -330,6 +331,33 @@ TEST(RuntimeSession, ManagedSuspensionReacquiresAndRepairsInOrder) {
     EXPECT_EQ(fixture.backend.commits_succeeded(), 2u);
     EXPECT_EQ(session.run_cycle().queue_messages, 1u);
     EXPECT_EQ(provider_deliveries, (std::vector<std::string>{"delivered"}));
+
+    (void)session.request_shutdown("done");
+    (void)session.run_cycle();
+}
+
+TEST(RuntimeSession, SuspensionHookMayReplaceItselfDuringDelivery) {
+    Fixture fixture;
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline};
+    std::size_t calls = 0;
+    auto lifetime = std::make_shared<int>(1);
+    const std::weak_ptr<int> weak_lifetime = lifetime;
+    session.set_suspension_hooks(avui::RuntimeSuspensionHooks{
+        [&session, &calls, held = lifetime, weak_lifetime] {
+            ++calls;
+            session.set_suspension_hooks({});
+            EXPECT_FALSE(weak_lifetime.expired());
+            EXPECT_EQ(*held, 1);
+        },
+        {},
+        {},
+    });
+    lifetime.reset();
+    session.start();
+
+    session.suspend_for([] {});
+    EXPECT_EQ(calls, 1u);
+    EXPECT_TRUE(weak_lifetime.expired());
 
     (void)session.request_shutdown("done");
     (void)session.run_cycle();

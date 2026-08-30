@@ -397,8 +397,9 @@ void ProviderManager::publish_state_change(Provider& provider,
         {"restarts", change.restart_count}};
     const Event event =
         emitter_.emit("provider.state.changed", payload, provider.address());
-    if (state_observer_) {
-        state_observer_(event);
+    const auto state_observer = state_observer_;
+    if (state_observer) {
+        state_observer(event);
     }
     // The bindable fan-out rides lane 2 like every provider-originated
     // delivery (AVUI-DAT-001).

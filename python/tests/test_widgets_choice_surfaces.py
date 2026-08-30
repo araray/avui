@@ -541,6 +541,23 @@ def test_bound_operations_palette_refreshes_recent_state_before_open() -> None:
     catalog.close()
 
 
+def test_palette_model_refresh_may_remove_itself_during_delivery() -> None:
+    palette = CommandPalette(WidgetConfig("self-refresh"))
+    harness = mounted(palette)
+    calls = 0
+
+    def refresh() -> None:
+        nonlocal calls
+        calls += 1
+        palette.set_model_refresh(None)
+
+    palette.set_model_refresh(refresh)
+    assert palette.open_popup()
+    assert calls == 1
+    assert palette.popup_open
+    harness.router.dispatch_input(harness.key("Escape"))
+
+
 def test_failed_item_command_keeps_popup_open_with_bounded_diagnostic() -> None:
     def configure(commands: CommandRegistry) -> None:
         assert commands.register_command("app.fail", "Fail")

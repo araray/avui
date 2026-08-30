@@ -520,6 +520,22 @@ def test_binding_filter_shapes_are_atomic_observable_and_validated() -> None:
     assert table.remove_binding_filter_observer(observer)
 
 
+def test_binding_filter_observer_may_remove_itself_during_delivery() -> None:
+    table = Table(WidgetConfig("binding"), table_model())
+    calls = 0
+    observer = 0
+
+    def observe() -> None:
+        nonlocal calls
+        calls += 1
+        assert table.remove_binding_filter_observer(observer)
+
+    observer = table.add_binding_filter_observer(observe)
+    assert table.assign_binding_filter("apple") == (True, "")
+    assert table.assign_binding_filter("banana") == (True, "")
+    assert calls == 1
+
+
 def test_two_dimensional_keyboard_pointer_selection_and_activation_converge() -> None:
     source = table_model()
     runtime = harness()

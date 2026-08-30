@@ -258,10 +258,12 @@ class RuntimeSession:
         )
         self._terminal_released_for_suspension = False
 
-        if self._suspension_hooks.reacquired is not None:
-            self._suspension_hooks.reacquired(self._capabilities)
-        if self._suspension_hooks.resume is not None:
-            self._suspension_hooks.resume()
+        reacquired = self._suspension_hooks.reacquired
+        if reacquired is not None:
+            reacquired(self._capabilities)
+        resume = self._suspension_hooks.resume
+        if resume is not None:
+            resume()
 
         self._pipeline.request_full_repair()
         repaired = self._pipeline.render_frame_now()
@@ -286,8 +288,9 @@ class RuntimeSession:
         self._backend.shutdown()
         self._backend_started = False
         self._app.transition(AppState.SUSPENDED, "managed suspension")
-        if self._suspension_hooks.pause is not None:
-            self._suspension_hooks.pause()
+        pause = self._suspension_hooks.pause
+        if pause is not None:
+            pause()
 
     def _finish_managed_suspension(self) -> None:
         try:

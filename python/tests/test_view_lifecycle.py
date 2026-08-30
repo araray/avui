@@ -176,6 +176,24 @@ def test_atomic_switch_publishes_after_both_states_and_damages_once() -> None:
     assert isinstance(beta_scroll, dict) and beta_scroll["lines"] == 320
 
 
+def test_full_damage_sink_may_remove_itself_during_delivery() -> None:
+    app = Application("damage", VirtualClock())
+    views = app.views
+    views.set_mode(ViewLifecycleMode.ISOLATION_WARMTH)
+    views.add("alpha")
+    views.transition("alpha", ViewState.AVAILABLE, "warm")
+    calls = 0
+
+    def damage() -> None:
+        nonlocal calls
+        calls += 1
+        views.set_full_damage_sink(None)
+
+    views.set_full_damage_sink(damage)
+    assert views.activate("alpha", "show")
+    assert calls == 1
+
+
 def test_wip_deadline_is_monotonic_and_fails_retained_state_closed() -> None:
     clock = VirtualClock()
     app = Application("wip", clock)

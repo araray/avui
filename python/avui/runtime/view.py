@@ -494,8 +494,9 @@ class ViewRegistry:
                     self._observer_failures += 1
 
     def _damage_once(self) -> None:
-        if self._full_damage_sink is not None:
-            self._full_damage_sink()
+        full_damage_sink = self._full_damage_sink
+        if full_damage_sink is not None:
+            full_damage_sink()
 
     def transition(self, view_id: str, target: ViewState, reason: str) -> None:
         if not isinstance(target, ViewState):

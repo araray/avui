@@ -475,8 +475,9 @@ void ViewRegistry::publish(std::vector<Event> events) {
 }
 
 void ViewRegistry::damage_once() {
-    if (full_damage_sink_) {
-        full_damage_sink_();
+    const auto full_damage_sink = full_damage_sink_;
+    if (full_damage_sink) {
+        full_damage_sink();
     }
 }
 

@@ -4,6 +4,7 @@
 #include <array>
 #include <map>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -161,6 +162,31 @@ TEST(ViewLifecycle, AtomicSwitchPublishesAfterBothStatesAndDamagesOnce) {
     views.transition("beta", ViewState::INACTIVE, "reap failed worker");
     EXPECT_FALSE(views.stale("beta"));
     EXPECT_EQ(views.retained_state("beta")["scroll"]["lines"], 320);
+}
+
+TEST(ViewLifecycle, FullDamageSinkMayRemoveItselfDuringDelivery) {
+    avui::VirtualClock clock;
+    avui::Application app("damage", clock);
+    auto& views = app.views();
+    views.set_mode(ViewLifecycleMode::IsolationWarmth);
+    views.add("alpha");
+    views.transition("alpha", ViewState::AVAILABLE, "warm");
+
+    std::size_t calls = 0;
+    auto lifetime = std::make_shared<int>(1);
+    const std::weak_ptr<int> weak_lifetime = lifetime;
+    views.set_full_damage_sink(
+        [&views, &calls, held = lifetime, weak_lifetime] {
+            ++calls;
+            views.set_full_damage_sink({});
+            EXPECT_FALSE(weak_lifetime.expired());
+            EXPECT_EQ(*held, 1);
+        });
+    lifetime.reset();
+
+    EXPECT_TRUE(views.activate("alpha", "show"));
+    EXPECT_EQ(calls, 1u);
+    EXPECT_TRUE(weak_lifetime.expired());
 }
 
 TEST(ViewLifecycle, WipDeadlineIsMonotonicAndFailsRetainedStateClosed) {

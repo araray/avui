@@ -144,11 +144,13 @@ void RuntimeSession::resume_from_suspension() {
     effective_input_modes_ = backend_.set_input_modes(config_.input_modes);
     terminal_released_for_suspension_ = false;
 
-    if (suspension_hooks_.reacquired) {
-        suspension_hooks_.reacquired(*capabilities_);
+    const auto reacquired = suspension_hooks_.reacquired;
+    if (reacquired) {
+        reacquired(*capabilities_);
     }
-    if (suspension_hooks_.resume) {
-        suspension_hooks_.resume();
+    const auto resume = suspension_hooks_.resume;
+    if (resume) {
+        resume();
     }
 
     pipeline_.request_full_repair();
@@ -185,8 +187,9 @@ void RuntimeSession::suspend_for(
         backend_.shutdown();
         backend_started_ = false;
         app_.transition(AppState::SUSPENDED, "managed suspension");
-        if (suspension_hooks_.pause) {
-            suspension_hooks_.pause();
+        const auto pause = suspension_hooks_.pause;
+        if (pause) {
+            pause();
         }
         external_activity();
     } catch (...) {

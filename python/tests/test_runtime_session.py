@@ -366,6 +366,25 @@ def test_managed_suspension_releases_reacquires_and_repairs_in_order() -> None:
     session.close()
 
 
+def test_suspension_hook_may_replace_itself_during_delivery() -> None:
+    fixture = Fixture()
+    session = fixture.session()
+    calls = 0
+
+    def pause() -> None:
+        nonlocal calls
+        calls += 1
+        session.set_suspension_hooks(RuntimeSuspensionHooks())
+
+    session.set_suspension_hooks(RuntimeSuspensionHooks(pause=pause))
+    session.start()
+    session.suspend_for(lambda: None)
+    assert calls == 1
+    session.request_shutdown("done")
+    session.run_cycle()
+    session.close()
+
+
 def test_managed_suspension_clear_policy_repairs_after_activity_failure() -> None:
     fixture = Fixture()
     session = fixture.session(
