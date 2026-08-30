@@ -967,8 +967,13 @@ Binding::Binding(BindingDeclaration declaration, BindingContext context,
     if (decl_.type.empty()) {
         decl_.type = resolved_.effective_type;
     }
+    if (resolved_.source_adapter != nullptr) {
+        source_adapter_ = *resolved_.source_adapter;
+        resolved_.source_adapter = &source_adapter_;
+    }
     if (resolved_.target_adapter != nullptr) {
         target_adapter_ = *resolved_.target_adapter;
+        resolved_.target_adapter = &target_adapter_;
     }
     subscribe_source();
 }
@@ -1024,9 +1029,9 @@ void Binding::subscribe_source() {
         });
         break;
     case BindingRef::Kind::Widget:
-        if (resolved_.source_adapter->observe != nullptr &&
+        if (source_adapter_.observe != nullptr &&
             decl_.direction != BindingDirection::OneWayToSource) {
-            const PropertyAdapter* adapter = resolved_.source_adapter;
+            const PropertyAdapter* adapter = &source_adapter_;
             source_widget_observer_ = adapter->observe([this, alive, adapter] {
                 if (auto keep = alive.lock(); keep && *keep) {
                     push_value(adapter->current(), 0);
@@ -1107,9 +1112,8 @@ void Binding::detach() {
         target_adapter_.unobserve(target_observer_);
         target_observer_ = 0;
     }
-    if (source_widget_observer_ != 0 && resolved_.source_adapter != nullptr &&
-        resolved_.source_adapter->unobserve != nullptr) {
-        resolved_.source_adapter->unobserve(source_widget_observer_);
+    if (source_widget_observer_ != 0 && source_adapter_.unobserve != nullptr) {
+        source_adapter_.unobserve(source_widget_observer_);
         source_widget_observer_ = 0;
     }
 }
@@ -1121,8 +1125,8 @@ void Binding::synchronize() {
     if (resolved_.source.kind == BindingRef::Kind::Model) {
         on_model_change();
     } else if (resolved_.source.kind == BindingRef::Kind::Widget &&
-               resolved_.source_adapter != nullptr) {
-        push_value(resolved_.source_adapter->current(), 0);
+               source_adapter_.current != nullptr) {
+        push_value(source_adapter_.current(), 0);
     }
     // Providers are normally started after declarative graph construction.
     // Their first good Sample flows through the existing subscription path.
@@ -1689,8 +1693,8 @@ void Binding::write_back(const nlohmann::json& value) {
         ok = resolved_.source_model->set_value_at(resolved_.source.path, value,
                                                   error);
     } else if (resolved_.source.kind == BindingRef::Kind::Widget &&
-               resolved_.source_adapter != nullptr) {
-        ok = resolved_.source_adapter->assign(value, error);
+               source_adapter_.assign != nullptr) {
+        ok = source_adapter_.assign(value, error);
     }
     applying_ = false;
     if (!ok) {

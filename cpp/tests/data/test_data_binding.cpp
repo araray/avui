@@ -1083,6 +1083,35 @@ TEST_F(BindingFixture, OneWayToSourceWritesBackOnly) {
     EXPECT_DOUBLE_EQ(w.value().get(), 9.0); // still no forward flow
 }
 
+TEST_F(BindingFixture, WidgetBindingOwnsResolvedAdaptersAcrossRegistryMutation) {
+    BoundPanel& source = panel("source");
+    BoundPanel& target = panel("target");
+    BoundPanel& replacement = panel("replacement");
+    BindingDeclaration d =
+        decl("widget-snapshot", "widget:source.value", "widget:target.value");
+    d.direction = BindingDirection::TwoWay;
+    Binding& binding = engine.add(std::move(d));
+
+    // Re-exposing the same endpoint mutates registry storage. An established
+    // binding must retain the adapter it resolved, just as Python retains the
+    // original PropertyAdapter object.
+    widgets.expose("source", "value",
+                   make_property_adapter<double>(
+                       replacement.value(), "float", json_to_double,
+                       [](const double& value) { return json(value); }));
+
+    source.value().set(31.0);
+    pump();
+    EXPECT_DOUBLE_EQ(target.value().get(), 31.0);
+    EXPECT_DOUBLE_EQ(replacement.value().get(), 0.0);
+
+    target.value().set(64.0);
+    pump();
+    EXPECT_DOUBLE_EQ(source.value().get(), 64.0);
+    EXPECT_DOUBLE_EQ(replacement.value().get(), 0.0);
+    EXPECT_EQ(binding.counters().errors, 0u);
+}
+
 // --- record-batch merge into models (Table 7.13, AVUI-DAT-024) ---
 
 TEST_F(BindingFixture, ProviderBatchUpsertMergesIntoTableModel) {

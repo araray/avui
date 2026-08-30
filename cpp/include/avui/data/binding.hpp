@@ -485,8 +485,11 @@ class Binding {
     BindingServices services_;
     ResolvedBinding resolved_;
 
-    PropertyAdapter target_adapter_; // widget targets (copied: the registry
-                                     // may outlive the widget)
+    // Widget endpoint adapters are owned by each active binding. Registry
+    // replacement or removal affects later resolution only and cannot
+    // invalidate an established subscription or write-back path.
+    PropertyAdapter source_adapter_;
+    PropertyAdapter target_adapter_;
 
     BindingQueue queue_;
     bool pump_posted_ = false;

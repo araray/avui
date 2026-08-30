@@ -1284,6 +1284,37 @@ def test_two_way_widget_sources_use_the_same_echo_guard() -> None:
     assert binding.queue_counters.delivered == 1
 
 
+def test_widget_binding_retains_resolved_adapters_across_registry_mutation() -> None:
+    fixture = Fixture()
+    source = fixture.progress("source")
+    target = fixture.progress("target")
+    replacement = fixture.progress("replacement")
+    binding = fixture.bind(
+        BindingDeclaration(
+            "widget-snapshot",
+            "widget:source.value",
+            "widget:target.value",
+            direction=BindingDirection.TWO_WAY,
+        )
+    )
+    replacement_value = replacement.properties.find("value")
+    assert replacement_value is not None
+    fixture.widgets.expose(
+        "source", "value", make_property_adapter(replacement_value)
+    )
+
+    source.set_value(31.0)
+    fixture.drain()
+    assert target.value == 31.0
+    assert replacement.value == 0.0
+
+    target.set_value(64.0)
+    fixture.drain()
+    assert source.value == 64.0
+    assert replacement.value == 0.0
+    assert binding.counters.errors == 0
+
+
 def test_reverse_write_failure_is_diagnosed_without_mutating_the_source() -> None:
     fixture = Fixture()
     source = ScalarModel("source", "float", 1.0)
