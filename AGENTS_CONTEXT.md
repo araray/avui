@@ -75,13 +75,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `827b3ef` (`build: remove unused confy
-  integration`). The native core now links its actual JSON dependency directly
-  and no longer exposes or builds a third-party-only configuration smoke path.
-- The preceding `fe1fbc2`, `4f51874`, and `538f9d9` slices removed the fake MCP
-  adapter and placeholder test, enforced exact binding identities, and closed
-  endpoint registration.
-- Current full gates: warning-clean build; **1409/1409 CTest**; **1432 Python
+- Latest implementation commit: `48e6549` (`feat(cli): retain runner without
+  terminal backend`). `AVUI_BUILD_ANSI_VT=OFF` now removes only interactive
+  acquisition; the native runner retains every backend-neutral CLI mode and
+  reports the missing interactive backend without touching a terminal.
+- The preceding `827b3ef` and `fe1fbc2` slices removed the unused confy link
+  path and the unimplemented MCP adapter stub.
+- Current full gates: warning-clean build; **1409/1409 CTest**; **1434 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
 - CI/workflow changes remain explicitly out of scope. Next: continue with
@@ -11240,3 +11240,27 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   skips**; Ruff over project Python/examples; strict mypy over 167 package
   files; and clean diff checks. The one removed native test covered `confy`
   itself, not AVUI. No CI or workflow file was touched.
+
+### M5b-74 — backend-neutral runner survives ANSI/VT removal (COMPLETE AVUI-ARCH-002/003, AVUI-BCK-005/010, AVUI-CLI-001/002 HARDENING)
+
+- `AVUI_BUILD_ANSI_VT=OFF` previously removed `avui-run` entirely even though
+  document validation, safe mode, render-once, layout explanation, and most of
+  doctor are backend-neutral core capabilities. This broke the independently
+  removable-backend boundary and the standalone delivery form.
+- `avui-run` is now always built. With ANSI/VT present it retains the existing
+  native interactive path; without it, the runner links only `avui_core`, keeps
+  every backend-neutral mode, reports headless/ANSI build availability honestly
+  in doctor, and rejects only interactive startup with exit 2 before runtime or
+  terminal acquisition.
+- The default test build compiles a second core-only runner from the same
+  sources and exercises help, safe mode, render-once, JSON layout explanation,
+  JSON doctor reporting, and escape-free interactive refusal. A POSIX PTY
+  acceptance test now also starts the real ANSI/VT runner, waits for its first
+  frame, sends the unshadowable F10 quit chord, and proves clean exit plus
+  restoration through one complete interactive lifecycle.
+- Verification is green: an actual `AVUI_BUILD_ANSI_VT=OFF` configuration
+  exposes an `avui-run` target with no ANSI/VT/curses/terminfo link; warning-
+  clean full build; full **1409/1409 CTest**; full **1434 Python tests passed
+  with 18 existing platform skips**; Ruff over project Python/examples; strict
+  mypy over 167 package files; and clean diff checks. No CI or workflow file
+  was touched.

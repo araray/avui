@@ -48,7 +48,10 @@ scripts/test.sh                 # ctest + pytest
 ```
 
 CMake options: `AVUI_BUILD_TESTS` (ON), `AVUI_BUILD_EXAMPLES` (ON), and
-`AVUI_BUILD_ANSI_VT` (ON). The retired `AVUI_ENABLE_CONFY` option is rejected
+`AVUI_BUILD_ANSI_VT` (ON). Disabling ANSI/VT removes only interactive terminal
+acquisition: `avui-run` still builds with validation, safe mode, render-once,
+layout explanation, and doctor support, and rejects an interactive launch with
+a typed environment error. The retired `AVUI_ENABLE_CONFY` option is rejected
 because AVUI's canonical configuration pipeline does not use `confy-cpp`.
 `AVUI_ENABLE_MCP` is also rejected explicitly: the protocol-neutral control
 contract belongs to missing specification file 10, and AVUI does not expose a
