@@ -309,6 +309,9 @@ std::uint64_t CommandRegistry::add_handler(std::string command_id,
                                            EnabledPredicate enabled,
                                            CommandHandler handler,
                                            DisabledReason disabled_reason) {
+    if (!handler) {
+        throw CommandError("command handler must be callable");
+    }
     const std::uint64_t id = next_handler_id_++;
     handlers_.emplace_back(std::move(command_id),
                            HandlerEntry{id, tier, std::move(scope_id),
@@ -372,8 +375,9 @@ CommandRegistry::query_enablement(std::string_view id,
     bool has_handler = false;
     bool has_scope_match = false;
     std::string reason;
+    const auto handlers = handlers_;
     for (const HandlerTier tier : order) {
-        for (const auto& [cmd, h] : handlers_) {
+        for (const auto& [cmd, h] : handlers) {
             if (cmd != resolved->command_id || h.tier != tier) {
                 continue;
             }
@@ -492,9 +496,10 @@ CommandResult CommandRegistry::invoke(std::string_view id, nlohmann::json args,
     static constexpr HandlerTier order[] = {HandlerTier::Application,
                                             HandlerTier::ViewScope,
                                             HandlerTier::WidgetLocal};
+    const auto handlers = handlers_;
     const HandlerEntry* selected = nullptr;
     for (const HandlerTier tier : order) {
-        for (const auto& [cmd, h] : handlers_) {
+        for (const auto& [cmd, h] : handlers) {
             if (cmd != resolved->command_id || h.tier != tier ||
                 !tier_matches(h, ctx)) {
                 continue;

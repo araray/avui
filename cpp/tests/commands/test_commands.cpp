@@ -351,6 +351,32 @@ TEST_F(CommandsFixture, LifecycleObserverDeliveryUsesAStableSnapshot) {
               (std::vector<std::string>{"command.completed"}));
 }
 
+TEST_F(CommandsFixture, InvocationOwnsAStableHandlerSnapshot) {
+    reg.register_command("app.quit", "Quit");
+    EXPECT_THROW(reg.add_handler("app.quit", HandlerTier::Application, "",
+                                 nullptr, {}),
+                 CommandError);
+
+    int calls = 0;
+    const std::uint64_t handler = reg.add_handler(
+        "app.quit", HandlerTier::Application, "", nullptr,
+        [&](const CommandContext&) {
+            ++calls;
+            return CommandResult::completed();
+        });
+    reg.add_observer([&](const Event& event) {
+        if (event.type == "command.invoked") {
+            EXPECT_TRUE(reg.remove_handler(handler));
+        }
+    });
+
+    EXPECT_EQ(reg.invoke("app.quit", nullptr, ctx()).status,
+              CommandStatus::Completed);
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(reg.invoke("app.quit", nullptr, ctx()).status,
+              CommandStatus::Disabled);
+}
+
 TEST_F(CommandsFixture, WidgetLocalHandlersCanDetachWithTheirWidget) {
     reg.register_command("widget.activate", "Activate widget");
     int calls = 0;

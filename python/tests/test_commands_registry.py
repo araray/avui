@@ -288,3 +288,43 @@ def test_lifecycle_observer_delivery_uses_a_stable_snapshot() -> None:
     )
     assert second_events == ["command.invoked"]
     assert late_events == ["command.completed"]
+
+
+def test_invocation_owns_a_stable_handler_snapshot() -> None:
+    harness = Harness()
+    registry = harness.registry
+    assert registry.register_command("app.quit", "Quit")
+    try:
+        registry.add_handler(
+            "app.quit", HandlerTier.APPLICATION, "", None, None  # type: ignore[arg-type]
+        )
+    except TypeError as error:
+        assert "handler must be callable" in str(error)
+    else:
+        raise AssertionError("empty command handler was accepted")
+
+    calls = 0
+
+    def execute(_context: CommandContext) -> CommandResult:
+        nonlocal calls
+        calls += 1
+        return CommandResult.completed()
+
+    handler = registry.add_handler(
+        "app.quit", HandlerTier.APPLICATION, "", None, execute
+    )
+
+    def detach(event: Event) -> None:
+        if event.type == "command.invoked":
+            assert registry.remove_handler(handler)
+
+    registry.add_observer(detach)
+    assert (
+        registry.invoke("app.quit", None, harness.context()).status
+        is CommandStatus.COMPLETED
+    )
+    assert calls == 1
+    assert (
+        registry.invoke("app.quit", None, harness.context()).status
+        is CommandStatus.DISABLED
+    )

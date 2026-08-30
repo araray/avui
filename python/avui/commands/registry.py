@@ -486,7 +486,7 @@ class CommandRegistry:
         self, command_id: str, context: CommandContext
     ) -> _HandlerEntry | None:
         for tier in HandlerTier:
-            for registered_id, entry in self._handlers:
+            for registered_id, entry in tuple(self._handlers):
                 if (
                     registered_id != command_id
                     or entry.tier is not tier
@@ -510,7 +510,7 @@ class CommandRegistry:
         has_scope_match = False
         reason = ""
         for tier in HandlerTier:
-            for registered_id, entry in self._handlers:
+            for registered_id, entry in tuple(self._handlers):
                 if registered_id != resolved.command_id or entry.tier is not tier:
                     continue
                 has_handler = True
