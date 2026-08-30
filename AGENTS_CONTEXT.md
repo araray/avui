@@ -75,22 +75,21 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `934a213` (`fix(runtime): guard queued style
-  and tag services`). Native `TagIndex` and `StyleEngine` queue helpers now
-  carry weak service-lifetime guards, so an accepted callback becomes inert
-  if its target service is destroyed before the Internal lane drains.
-- `DamageSet` now has object-identity lifetime tokens with copy/move semantics
-  that preserve value behavior without aliasing lifetimes. A queued theme
-  change skips an expired optional damage target but still applies atomically
-  to a live style engine. Tag notification ordering and the documented node-
-  lifetime precondition are unchanged.
-- Current full gates: warning-clean build; **1393/1393 CTest**; **1418 Python
+- Latest implementation commit: `d62589b` (`fix(runtime): snapshot mutable
+  callbacks during delivery`). Provider state observers, View full-damage
+  sinks, managed-suspension hooks, CommandPalette model refresh, and Table
+  binding-filter observers now retain the selected callable through the
+  current delivery in C++.
+- A callback may remove or replace its own slot without destroying its active
+  `std::function`; the mutation affects the next applicable delivery. Python
+  now snapshots the same slots explicitly so both runtimes document and test
+  identical reentrant timing.
+- Current full gates: warning-clean build; **1398/1398 CTest**; **1423 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
-- CI/workflow changes remain explicitly out of scope. Next: continue the
-  concrete non-spec-gated runtime audit at remaining queued callbacks that
-  carry external non-owning targets; do not revisit completed tag/style or
-  lifecycle ownership paths without a new reproducible defect.
+- CI/workflow changes remain explicitly out of scope. Next: continue only with
+  concrete, reproducible, non-spec-gated product defects; retain this
+  per-delivery snapshot rule for any new replaceable callback API.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11015,3 +11014,28 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: continue the queue-capture audit for concrete external non-owning
   targets in the remaining runtime helper APIs. CI remains deferred by
   explicit request.
+
+### M5b-62 — remaining mutable callback slots retain delivery ownership (COMPLETE AVUI-RUN-006/027, AVUI-DAT-001…009, AVUI-WID-007…032 HARDENING)
+
+- Five native replaceable callback seams still invoked their owning
+  `std::function` directly: the ProviderManager state observer, ViewRegistry
+  full-damage sink, RuntimeSession pause/reacquired/resume hooks,
+  CommandPalette model refresh, and Table binding-filter observers. A callback
+  that cleared or replaced its own registration could therefore destroy the
+  callable while its invocation was still active.
+- Each delivery now copies the selected callable before invoking it. Mutation
+  takes effect at the next applicable delivery point; RuntimeSession snapshots
+  each suspension phase separately, preserving the existing rule that an
+  earlier phase may replace a later hook for the same suspension cycle.
+  Python uses explicit local snapshots for the corresponding single slots;
+  Table already had equivalent local ownership there.
+- Mirrored regressions cover self-removal/replacement at all five seams.
+  Native tests additionally hold a callback-only lifetime sentinel and prove
+  it remains live until the callback returns, then expires immediately.
+- Verification is green: warning-clean full native build; full **1398/1398
+  CTest**; full **1423 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with concrete, reproducible, non-spec-gated product
+  defects. Any new replaceable callback slot must retain a per-delivery
+  snapshot by construction.
