@@ -75,6 +75,7 @@ add_executable(avui_tests
     widgets/test_button.cpp
     widgets/test_form_controls.cpp
     widgets/test_choice_surfaces.cpp
+    widgets/test_operations_palette.cpp
     widgets/test_dialog.cpp
     widgets/test_progress_bar.cpp
     widgets/test_status_surfaces.cpp

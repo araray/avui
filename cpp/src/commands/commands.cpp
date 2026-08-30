@@ -200,6 +200,16 @@ CommandRegistry::alias_metadata(std::string_view id) const {
     return alias == nullptr ? nullptr : &alias->metadata;
 }
 
+std::vector<CommandRegistry::AliasMetadata>
+CommandRegistry::alias_metadata() const {
+    std::vector<AliasMetadata> output;
+    output.reserve(aliases_.size());
+    for (const AliasEntry& alias : aliases_) {
+        output.push_back(alias.metadata);
+    }
+    return output;
+}
+
 std::optional<CommandRegistry::ResolvedInvocation>
 CommandRegistry::resolve_invocation(std::string_view id, nlohmann::json args,
                                     CommandContext context,

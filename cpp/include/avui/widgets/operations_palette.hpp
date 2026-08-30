@@ -1,0 +1,102 @@
+// Composed operations catalog for the ordinary CommandPalette — file 09
+// §10.5.3 (ungated portion of AVUI-AGT-023).
+//
+// The catalog projects command metadata, live providers, and mounted widgets
+// into one bounded KeyedListModel. Every object is matched by the shared file
+// 08 predicate engine; the palette therefore does not own a second selector
+// grammar. Command enablement is queried without execution and disabled rows
+// remain present with an exact reason. Approval and audit routing remain in
+// the host command policy owned by missing specification files 10/13/14.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include <avui/commands/commands.hpp>
+#include <avui/data/models.hpp>
+#include <avui/tags/predicate.hpp>
+
+namespace avui {
+class WidgetTree;
+namespace data {
+class ProviderManager;
+}
+namespace widgets {
+
+inline constexpr std::size_t kDefaultOperationsRecentCapacity = 20;
+inline constexpr std::size_t kMaxOperationsRecentCapacity = 256;
+inline constexpr std::size_t kDefaultOperationsCatalogItems = 16'384;
+inline constexpr std::size_t kMaxOperationsCatalogItems = 65'536;
+
+enum class OperationObjectKind : std::uint8_t {
+    Command,
+    Provider,
+    Widget,
+};
+
+const char* to_string(OperationObjectKind kind) noexcept;
+
+struct OperationsPaletteOptions {
+    std::size_t recent_capacity = kDefaultOperationsRecentCapacity;
+    std::size_t max_items = kDefaultOperationsCatalogItems;
+};
+
+struct OperationsPaletteProjection {
+    std::vector<nlohmann::json> records;
+    std::vector<tags::Diagnostic> diagnostics;
+    std::size_t command_count = 0;
+    std::size_t provider_count = 0;
+    std::size_t widget_count = 0;
+    bool truncated = false;
+    bool query_valid = true;
+
+    bool ok() const noexcept { return query_valid; }
+};
+
+class OperationsPaletteCatalog {
+  public:
+    // All supplied services are non-owning and must outlive the catalog.
+    // Provider/tree sources are optional so embedders can expose the command
+    // slice independently without fabricating unavailable objects.
+    OperationsPaletteCatalog(commands::CommandRegistry& commands,
+                             const data::ProviderManager* providers = nullptr,
+                             const WidgetTree* widgets = nullptr,
+                             OperationsPaletteOptions options = {});
+    ~OperationsPaletteCatalog();
+
+    OperationsPaletteCatalog(const OperationsPaletteCatalog&) = delete;
+    OperationsPaletteCatalog&
+    operator=(const OperationsPaletteCatalog&) = delete;
+
+    OperationsPaletteProjection
+    project(std::string_view query,
+            const commands::CommandContext& context = {}) const;
+    OperationsPaletteProjection
+    populate(data::KeyedListModel& model, std::string_view query,
+             const commands::CommandContext& context = {}) const;
+
+    const std::vector<std::string>& recent_commands() const noexcept {
+        return recent_commands_;
+    }
+    const OperationsPaletteOptions& options() const noexcept {
+        return options_;
+    }
+
+  private:
+    void observe(const Event& event);
+
+    commands::CommandRegistry& commands_;
+    const data::ProviderManager* providers_ = nullptr;
+    const WidgetTree* widgets_ = nullptr;
+    OperationsPaletteOptions options_;
+    std::uint64_t observer_id_ = 0;
+    std::vector<std::string> recent_commands_; // newest first, bounded
+};
+
+} // namespace widgets
+} // namespace avui

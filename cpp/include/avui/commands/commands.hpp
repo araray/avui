@@ -196,6 +196,7 @@ class CommandRegistry {
     bool remove_alias(std::string_view id);
     bool is_alias(std::string_view id) const;
     const AliasMetadata* alias_metadata(std::string_view id) const;
+    std::vector<AliasMetadata> alias_metadata() const;
     // Checks the full alias chain, target metadata, and merged fixed argument
     // schema without executing an enablement predicate or handler.
     bool validate_alias(std::string_view id, std::string& error) const;

@@ -8820,3 +8820,34 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   warning-clean native target builds. Next within this milestone: project
   command/provider/widget records through the shared predicate matcher, then
   add the typed argument-entry state before invocation.
+
+### M4k-80 — unified cross-object operations catalog (AVUI-AGT-023 PARTIAL; M4 ACTIVE)
+
+- C++ and Python now expose matching `OperationsPaletteCatalog`, options, and
+  projection APIs. The catalog composes into an ordinary `KeyedListModel` (and
+  therefore the existing `CommandPalette`) instead of introducing a second
+  palette widget or a second query language. It has explicit recent-result and
+  total-result bounds with closed hard maxima.
+- One projection includes registered commands, declarative aliases, live
+  providers, and mounted widgets. Synthetic `operation:command`,
+  `operation:provider`, and `operation:widget` tags coexist with searchable
+  object IDs/names, provider lifecycle tags, and widgets' actual typed tags and
+  pseudo-states. Every query is compiled by the shared file-08 targeting
+  predicate and returns its structured diagnostics on invalid input.
+- Command rows carry the semantic command address, empty invocation arguments,
+  typed argument-schema metadata, registration provenance, recent status, and
+  the exact non-executing `EnablementResult`. Provider and widget rows expose
+  lifecycle/presentation availability and an honest disabled reason while
+  remaining discoverable. Successful command invocation updates a bounded,
+  deduplicated newest-first recent slice through the ordinary command observer.
+- Command registries gained read-only alias enumeration so the projection uses
+  the same registration state as invocation. Focused C++ and Python catalog
+  tests prove cross-object tag/ID/type filtering, aliases, provider state,
+  widget provenance, capability reasons, typed argument metadata, invalid-query
+  diagnostics, recent ordering, keyed-model population, and truncation.
+  Warning-clean native compilation, focused Ruff, strict mypy, and both focused
+  tests are green.
+- Next product slice: add interactive typed argument entry and validation before
+  invoking command records. Approval/audit behavior stays behind the host seams
+  until files 10/13/14 define it. CI work is explicitly outside the current
+  queue at the owner's request.

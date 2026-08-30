@@ -351,6 +351,10 @@ class CommandRegistry:
         entry = self._lookup_alias(alias_id)
         return None if entry is None else deepcopy(entry.metadata)
 
+    @property
+    def aliases(self) -> tuple[AliasMetadata, ...]:
+        return tuple(deepcopy(entry.metadata) for entry in self._aliases)
+
     def _resolve_invocation(
         self, command_id: str, args: Any, context: CommandContext
     ) -> tuple[_ResolvedInvocation | None, str]:

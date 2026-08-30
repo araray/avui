@@ -1,0 +1,141 @@
+// Cross-object operations catalog — file 09 §10.5.3, AVUI-AGT-023.
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <memory>
+#include <string>
+
+#include <avui/data/manager.hpp>
+#include <avui/data/providers.hpp>
+#include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/label.hpp>
+#include <avui/widgets/operations_palette.hpp>
+
+namespace avui::widgets::test {
+namespace {
+
+const nlohmann::json* record(const OperationsPaletteProjection& projection,
+                             std::string_view id) {
+    const auto found =
+        std::find_if(projection.records.begin(), projection.records.end(),
+                     [id](const nlohmann::json& item) {
+                         return item.value("id", "") == id;
+                     });
+    return found == projection.records.end() ? nullptr : &*found;
+}
+
+TEST(OperationsPalette,
+     SharedQueryProjectsCommandsProvidersWidgetsReasonsArgumentsAndRecent) {
+    VirtualClock clock;
+    Application application("operations", clock);
+    EventEmitter emitter{[&] { return application.next_sequence(); }, clock,
+                         "operations-test"};
+    commands::CommandRegistry commands{emitter};
+    ASSERT_TRUE(commands.register_command(
+        "app.run", "Run task",
+        {commands::ArgField{"count", commands::ArgKind::Integer, true}}));
+    ASSERT_TRUE(commands.register_command("app.blocked", "Deploy safely"));
+    commands.add_handler("app.run", commands::HandlerTier::Application, "",
+                         nullptr, [](const commands::CommandContext&) {
+                             return commands::CommandResult::completed();
+                         });
+    commands.add_handler(
+        "app.blocked", commands::HandlerTier::Application, "",
+        [](const commands::CommandContext&) { return false; },
+        [](const commands::CommandContext&) {
+            return commands::CommandResult::completed();
+        },
+        [](const commands::CommandContext&) {
+            return "missing capability process.execute";
+        });
+    ASSERT_TRUE(commands.register_alias("run-now", "app.run", {}, {}, "Run now",
+                                        "configured shortcut"));
+
+    data::ProviderManager providers(application);
+    data::ProviderConfig provider_config;
+    provider_config.id = "metrics";
+    providers.add(std::make_unique<data::StaticProvider>(provider_config, 42));
+
+    WidgetTree::Config tree_config;
+    tree_config.queue = &application.queue();
+    tree_config.commands = &commands;
+    WidgetTree tree(std::move(tree_config));
+    WidgetConfig label_config;
+    label_config.id = "status";
+    auto label = std::make_unique<Label>(label_config);
+    label->assign_tag("user:critical", tags::Provenance::Code);
+    Label* target = label.get();
+    tree.mount_root(std::move(label));
+    application.drain(4096);
+
+    OperationsPaletteCatalog catalog(commands, &providers, &tree,
+                                     OperationsPaletteOptions{2, 128});
+    commands::CommandContext context;
+    context.target = target;
+    context.view_id = "main";
+    context.scope_id = "main";
+
+    OperationsPaletteProjection commands_only =
+        catalog.project("operation:command", context);
+    ASSERT_TRUE(commands_only.ok());
+    EXPECT_EQ(commands_only.command_count, 3u);
+    EXPECT_EQ(commands_only.records.size(), 3u);
+    const nlohmann::json* blocked =
+        record(commands_only, "command:app.blocked");
+    ASSERT_NE(blocked, nullptr);
+    EXPECT_EQ(blocked->at("disabled"), true);
+    EXPECT_EQ(blocked->at("disabled_reason"),
+              "missing capability process.execute");
+    const nlohmann::json* run = record(commands_only, "command:app.run");
+    ASSERT_NE(run, nullptr);
+    EXPECT_EQ(run->at("argument_schema").at(0).at("kind"), "integer");
+    EXPECT_EQ(run->at("argument_schema").at(0).at("required"), true);
+
+    const OperationsPaletteProjection provider =
+        catalog.project("#metrics", context);
+    ASSERT_TRUE(provider.ok());
+    ASSERT_EQ(provider.records.size(), 1u);
+    EXPECT_EQ(provider.records.front().at("kind"), "provider");
+    EXPECT_EQ(provider.records.front().at("label"),
+              "Provider · metrics [created]");
+
+    const OperationsPaletteProjection by_tag =
+        catalog.project("user:critical", context);
+    ASSERT_TRUE(by_tag.ok());
+    ASSERT_EQ(by_tag.records.size(), 1u);
+    EXPECT_EQ(by_tag.records.front().at("id"), "widget:status");
+    const OperationsPaletteProjection by_type =
+        catalog.project("type:Label", context);
+    ASSERT_TRUE(by_type.ok());
+    ASSERT_EQ(by_type.records.size(), 1u);
+    EXPECT_EQ(by_type.records.front().at("kind"), "widget");
+
+    const OperationsPaletteProjection invalid = catalog.project("(", context);
+    EXPECT_FALSE(invalid.ok());
+    EXPECT_TRUE(invalid.records.empty());
+    EXPECT_FALSE(invalid.diagnostics.empty());
+
+    EXPECT_EQ(commands.invoke("app.run", {{"count", 1}}, context).status,
+              commands::CommandStatus::Completed);
+    const OperationsPaletteProjection recent = catalog.project("", context);
+    ASSERT_FALSE(recent.records.empty());
+    EXPECT_EQ(recent.records.front().at("id"), "command:app.run");
+    EXPECT_EQ(recent.records.front().at("recent"), true);
+    EXPECT_EQ(catalog.recent_commands(), (std::vector<std::string>{"app.run"}));
+
+    data::KeyedListModel model("operations", "id");
+    const OperationsPaletteProjection populated =
+        catalog.populate(model, "operation:provider", context);
+    ASSERT_TRUE(populated.ok());
+    EXPECT_EQ(model.size(), 1u);
+    EXPECT_EQ(model.at(0).at("id"), "provider:metrics");
+
+    OperationsPaletteCatalog bounded(commands, &providers, &tree,
+                                     OperationsPaletteOptions{0, 2});
+    const OperationsPaletteProjection limited = bounded.project("", context);
+    EXPECT_EQ(limited.records.size(), 2u);
+    EXPECT_TRUE(limited.truncated);
+}
+
+} // namespace
+} // namespace avui::widgets::test
