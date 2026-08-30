@@ -82,8 +82,31 @@ TEST(TransformRegistry, BuiltinCoverage) {
                          json({{"path", "a.b"}}))
                   .value,
               7);
+    EXPECT_EQ(reg->apply("path", json({{"a/b", json::array({{{"~name", 9}}})}}),
+                         json({{"path", "/a~1b/0/~0name"}}))
+                  .value,
+              9);
     EXPECT_TRUE(reg->apply("path", json::object(), json({{"path", "missing"}}))
                     .value.is_null());
+    EXPECT_FALSE(reg->apply("path", json::object(),
+                            json({{"path", std::string(513, 'a')}}))
+                     .ok);
+    std::string unicode_path;
+    for (std::size_t index = 0; index < 512; ++index) {
+        unicode_path += "é";
+    }
+    EXPECT_TRUE(reg->apply("path", json::object(), json({{"path", unicode_path}}))
+                    .ok);
+    unicode_path += "é";
+    EXPECT_FALSE(
+        reg->apply("path", json::object(), json({{"path", unicode_path}})).ok);
+    std::string too_many_segments = "a";
+    for (std::size_t index = 1; index < 129; ++index) {
+        too_many_segments += ".a";
+    }
+    EXPECT_FALSE(reg->apply("path", json::object(),
+                            json({{"path", too_many_segments}}))
+                     .ok);
     EXPECT_EQ(reg->apply("coalesce", json(), json({{"default", "n/a"}})).value,
               "n/a");
     EXPECT_EQ(reg->apply("coalesce", json("x")).value, "x");

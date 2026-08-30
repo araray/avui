@@ -64,6 +64,28 @@ def test_scalar_model_validates_paths_and_isolates_mutable_values() -> None:
         model.value_at("net.")
 
 
+def test_model_paths_support_exact_json_pointer_tokens() -> None:
+    model = ScalarModel(
+        "document",
+        "object",
+        {
+            "items": [{"a/b": {"~name": "first"}}],
+            "0": "object-field",
+        },
+    )
+
+    assert model.value_at("/items/0/a~1b/~0name") == "first"
+    assert model.value_at("/0") == "object-field"
+    assert model.value_at("/items/00") is None
+    assert model.value_at("/items/-") is None
+    assert model.set_value_at("/items/0/a~1b/~0name", "updated")
+    assert model.value_at("/items/0/a~1b/~0name") == "updated"
+    with pytest.raises(ModelError, match="cannot set path"):
+        model.set_value_at("/missing/leaf", True)
+    with pytest.raises(ModelError, match="invalid escape"):
+        model.value_at("/items/~2")
+
+
 def test_scalar_validator_rejects_without_mutation() -> None:
     model = ScalarModel(
         "percent",

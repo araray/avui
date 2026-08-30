@@ -45,7 +45,9 @@ from .binding_resolution import BindingContext, ResolvedBinding, resolve_binding
 from .freshness import evaluate_provider_freshness, presentation_for_evaluation
 from .models import (
     JsonValue,
+    JsonPointerSegment,
     MergePolicy,
+    ModelPathSegment,
     ModelError,
     json_type_matches,
     json_type_name,
@@ -129,9 +131,32 @@ class _TransformOutcome:
     transform_index: int | None = None
 
 
-def _path_value(value: JsonValue, path: tuple[str | int, ...]) -> JsonValue:
+def _path_value(
+    value: JsonValue, path: tuple[ModelPathSegment, ...]
+) -> JsonValue:
     current: JsonValue = value
     for segment in path:
+        if isinstance(segment, JsonPointerSegment):
+            if isinstance(current, dict):
+                if segment.token not in current:
+                    return None
+                current = current[segment.token]
+                continue
+            if isinstance(current, list):
+                token = segment.token
+                if (
+                    not token
+                    or (len(token) > 1 and token.startswith("0"))
+                    or not token.isascii()
+                    or not token.isdigit()
+                ):
+                    return None
+                index = int(token)
+                if index >= len(current):
+                    return None
+                current = current[index]
+                continue
+            return None
         if type(segment) is int:
             if type(current) is not list or segment >= len(current):
                 return None

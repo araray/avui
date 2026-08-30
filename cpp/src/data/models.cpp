@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <set>
 
 #include <avui/core/address.hpp>
@@ -21,6 +22,25 @@ bool usable_record_key(const nlohmann::json& key) noexcept {
            key.is_number_unsigned() ||
            (key.is_number_float() &&
             std::isfinite(key.get<nlohmann::json::number_float_t>()));
+}
+
+std::optional<std::size_t>
+pointer_array_index(std::string_view token) noexcept {
+    if (token.empty() || (token.size() > 1 && token.front() == '0')) {
+        return std::nullopt;
+    }
+    std::size_t value = 0;
+    for (const char character : token) {
+        if (character < '0' || character > '9') {
+            return std::nullopt;
+        }
+        const std::size_t digit = static_cast<std::size_t>(character - '0');
+        if (value > (std::numeric_limits<std::size_t>::max() - digit) / 10) {
+            return std::nullopt;
+        }
+        value = value * 10 + digit;
+    }
+    return value;
 }
 } // namespace
 
@@ -111,6 +131,36 @@ std::string json_type_name(const nlohmann::json& value) {
 
 std::vector<PathSegment> split_path(std::string_view path) {
     std::vector<PathSegment> out;
+    if (!path.empty() && path.front() == '/') {
+        std::size_t start = 1;
+        while (true) {
+            const std::size_t end = path.find('/', start);
+            const std::string_view raw = path.substr(start, end - start);
+            std::string decoded;
+            decoded.reserve(raw.size());
+            for (std::size_t index = 0; index < raw.size(); ++index) {
+                if (raw[index] != '~') {
+                    decoded.push_back(raw[index]);
+                    continue;
+                }
+                if (index + 1 >= raw.size() ||
+                    (raw[index + 1] != '0' && raw[index + 1] != '1')) {
+                    throw ModelError("JSON Pointer path: invalid escape in '" +
+                                     std::string(path) + "'");
+                }
+                decoded.push_back(raw[++index] == '0' ? '~' : '/');
+            }
+            PathSegment segment;
+            segment.field = std::move(decoded);
+            segment.pointer_token = true;
+            out.push_back(std::move(segment));
+            if (end == std::string_view::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+        return out;
+    }
     std::size_t i = 0;
     const std::size_t n = path.size();
     while (i < n) {
@@ -170,6 +220,25 @@ const nlohmann::json* json_path_get(const nlohmann::json& root,
                                     const std::vector<PathSegment>& path) {
     const nlohmann::json* cur = &root;
     for (const PathSegment& seg : path) {
+        if (seg.pointer_token) {
+            if (cur->is_object()) {
+                const auto found = cur->find(seg.field);
+                if (found == cur->end()) {
+                    return nullptr;
+                }
+                cur = &*found;
+                continue;
+            }
+            if (cur->is_array()) {
+                const auto index = pointer_array_index(seg.field);
+                if (!index.has_value() || *index >= cur->size()) {
+                    return nullptr;
+                }
+                cur = &(*cur)[*index];
+                continue;
+            }
+            return nullptr;
+        }
         if (seg.index.has_value()) {
             if (!cur->is_array() || *seg.index >= cur->size()) {
                 return nullptr;
@@ -194,6 +263,25 @@ bool json_path_set(nlohmann::json& root, const std::vector<PathSegment>& path,
     nlohmann::json* cur = &root;
     for (std::size_t i = 0; i + 1 < path.size(); ++i) {
         const PathSegment& seg = path[i];
+        if (seg.pointer_token) {
+            if (cur->is_object()) {
+                const auto found = cur->find(seg.field);
+                if (found == cur->end()) {
+                    return false;
+                }
+                cur = &*found;
+                continue;
+            }
+            if (cur->is_array()) {
+                const auto index = pointer_array_index(seg.field);
+                if (!index.has_value() || *index >= cur->size()) {
+                    return false;
+                }
+                cur = &(*cur)[*index];
+                continue;
+            }
+            return false;
+        }
         if (seg.index.has_value()) {
             if (!cur->is_array() || *seg.index >= cur->size()) {
                 return false; // never grow arrays implicitly
@@ -213,6 +301,21 @@ bool json_path_set(nlohmann::json& root, const std::vector<PathSegment>& path,
         }
     }
     const PathSegment& last = path.back();
+    if (last.pointer_token) {
+        if (cur->is_object()) {
+            (*cur)[last.field] = value;
+            return true;
+        }
+        if (cur->is_array()) {
+            const auto index = pointer_array_index(last.field);
+            if (!index.has_value() || *index >= cur->size()) {
+                return false;
+            }
+            (*cur)[*index] = value;
+            return true;
+        }
+        return false;
+    }
     if (last.index.has_value()) {
         if (!cur->is_array() || *last.index >= cur->size()) {
             return false;

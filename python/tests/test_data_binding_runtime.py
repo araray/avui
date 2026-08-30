@@ -140,6 +140,29 @@ def test_provider_path_flows_through_lane_two_to_widget_property() -> None:
     assert_presentation(gauge, PresentationState.NORMAL)
 
 
+def test_provider_json_pointer_path_uses_rfc6901_tokens() -> None:
+    fixture = Fixture()
+    provider = StaticProvider(
+        ProviderConfig("feed"), {"items": [{"percent/value": 42}]}
+    )
+    fixture.providers.add(provider)
+    gauge = fixture.progress("gauge")
+    binding = fixture.bind(
+        BindingDeclaration(
+            "pointer-gauge",
+            "provider:feed./items/0/percent~1value",
+            "widget:gauge.value",
+        )
+    )
+
+    fixture.providers.start("feed")
+    fixture.drain()
+
+    assert gauge.value == 42.0
+    assert binding.counters.updates == 1
+    assert binding.counters.errors == 0
+
+
 def test_binding_stale_window_overrides_provider_window_at_exact_crossing() -> None:
     fixture = Fixture()
     provider = StaticProvider(

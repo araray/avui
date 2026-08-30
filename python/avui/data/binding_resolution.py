@@ -21,6 +21,7 @@ from .models import (
     MergePolicy,
     Model,
     ModelError,
+    ModelPathSegment,
     ModelRegistry,
     RecordModel,
     split_model_path,
@@ -97,7 +98,7 @@ class CompiledTransform:
 class ResolvedBinding:
     source: BindingRef
     target: BindingRef
-    source_path: tuple[str | int, ...]
+    source_path: tuple[ModelPathSegment, ...]
     chain: tuple[CompiledTransform, ...]
     effective_type: str
     provider: Provider | None = None

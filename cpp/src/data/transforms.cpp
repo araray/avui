@@ -199,6 +199,9 @@ namespace {
 
 using nlohmann::json;
 
+constexpr std::size_t kMaxTransformPath = 512;
+constexpr std::size_t kMaxTransformPathSegments = 128;
+
 TransformResult need_number(const json& v, std::string_view fn) {
     return TransformResult::failure("transform.type: " + std::string(fn) +
                                     " expects a number, got " +
@@ -461,8 +464,18 @@ std::shared_ptr<TransformRegistry> TransformRegistry::with_builtins() {
     // --- safe path selection / default-coalesce ---
     r.add("path", [](const json& in, const json& args) {
         const std::string p = arg_string(args, "path");
+        if (utf8_scalar_count(p) > kMaxTransformPath) {
+            return TransformResult::failure(
+                "transform.path: model path exceeds 512 characters");
+        }
         try {
-            const json* hit = json_path_get(in, split_path(p));
+            const auto path = split_path(p);
+            if (path.size() > kMaxTransformPathSegments) {
+                return TransformResult::failure(
+                    "transform.path: model path exceeds the segment ceiling "
+                    "(128)");
+            }
+            const json* hit = json_path_get(in, path);
             if (hit == nullptr) {
                 return TransformResult::success(json()); // missing → null
             }

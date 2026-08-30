@@ -197,14 +197,42 @@ def json_type_name(value: object) -> str:
     return "object"
 
 
-def split_model_path(path: str) -> tuple[str | int, ...]:
-    """Parse the shared dotted/bracket model path into segments."""
+@dataclass(frozen=True, slots=True)
+class JsonPointerSegment:
+    """One decoded RFC 6901 token, resolved against its JSON container."""
+
+    token: str
+
+
+ModelPathSegment: TypeAlias = str | int | JsonPointerSegment
+
+
+def split_model_path(path: str) -> tuple[ModelPathSegment, ...]:
+    """Parse a dotted/bracket model path or an RFC 6901 JSON Pointer."""
 
     if not isinstance(path, str):
         raise TypeError("model path must be a string")
     if not path:
         return ()
-    output: list[str | int] = []
+    if path.startswith("/"):
+        pointer: list[ModelPathSegment] = []
+        for raw in path[1:].split("/"):
+            decoded: list[str] = []
+            index = 0
+            while index < len(raw):
+                if raw[index] != "~":
+                    decoded.append(raw[index])
+                    index += 1
+                    continue
+                if index + 1 >= len(raw) or raw[index + 1] not in "01":
+                    raise ModelError(
+                        f"JSON Pointer path: invalid escape in {path!r}"
+                    )
+                decoded.append("~" if raw[index + 1] == "0" else "/")
+                index += 2
+            pointer.append(JsonPointerSegment("".join(decoded)))
+        return tuple(pointer)
+    output: list[ModelPathSegment] = []
     index = 0
     expect_segment = True
     while index < len(path):
@@ -243,9 +271,35 @@ def split_model_path(path: str) -> tuple[str | int, ...]:
 _MISSING = object()
 
 
-def _path_get(root: JsonValue, path: tuple[str | int, ...]) -> JsonValue | object:
+def _pointer_index(token: str) -> int | None:
+    if (
+        not token
+        or (len(token) > 1 and token.startswith("0"))
+        or not token.isascii()
+        or not token.isdigit()
+    ):
+        return None
+    return int(token)
+
+
+def _path_get(
+    root: JsonValue, path: tuple[ModelPathSegment, ...]
+) -> JsonValue | object:
     current: JsonValue = root
     for segment in path:
+        if isinstance(segment, JsonPointerSegment):
+            if isinstance(current, dict):
+                if segment.token not in current:
+                    return _MISSING
+                current = current[segment.token]
+                continue
+            if isinstance(current, list):
+                index = _pointer_index(segment.token)
+                if index is None or index >= len(current):
+                    return _MISSING
+                current = current[index]
+                continue
+            return _MISSING
         if isinstance(segment, int):
             if not isinstance(current, list) or segment >= len(current):
                 return _MISSING
@@ -258,7 +312,7 @@ def _path_get(root: JsonValue, path: tuple[str | int, ...]) -> JsonValue | objec
 
 
 def _path_set(
-    root: JsonValue, path: tuple[str | int, ...], value: JsonValue
+    root: JsonValue, path: tuple[ModelPathSegment, ...], value: JsonValue
 ) -> tuple[bool, JsonValue]:
     if not path:
         return (True, deepcopy(value))
@@ -266,6 +320,19 @@ def _path_set(
     current: JsonValue = next_root
     for offset, segment in enumerate(path[:-1]):
         following = path[offset + 1]
+        if isinstance(segment, JsonPointerSegment):
+            if isinstance(current, dict):
+                if segment.token not in current:
+                    return (False, root)
+                current = current[segment.token]
+                continue
+            if isinstance(current, list):
+                index = _pointer_index(segment.token)
+                if index is None or index >= len(current):
+                    return (False, root)
+                current = current[index]
+                continue
+            return (False, root)
         if isinstance(segment, int):
             if not isinstance(current, list) or segment >= len(current):
                 return (False, root)
@@ -277,6 +344,17 @@ def _path_set(
             current[segment] = [] if isinstance(following, int) else {}
         current = current[segment]
     final = path[-1]
+    if isinstance(final, JsonPointerSegment):
+        if isinstance(current, dict):
+            current[final.token] = deepcopy(value)
+            return (True, next_root)
+        if isinstance(current, list):
+            index = _pointer_index(final.token)
+            if index is None or index >= len(current):
+                return (False, root)
+            current[index] = deepcopy(value)
+            return (True, next_root)
+        return (False, root)
     if isinstance(final, int):
         if not isinstance(current, list) or final >= len(current):
             return (False, root)

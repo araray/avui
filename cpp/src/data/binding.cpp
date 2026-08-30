@@ -334,6 +334,10 @@ BindingRef parse_binding_ref(std::string_view text) {
     }
     if (dot != std::string_view::npos) {
         ref.path = std::string(rest.substr(dot + 1));
+        if (ref.path.empty()) {
+            throw BindingError("binding reference '" + std::string(text) +
+                               "': empty property path");
+        }
     }
     return ref;
 }

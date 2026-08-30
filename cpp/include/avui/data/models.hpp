@@ -88,13 +88,17 @@ bool json_type_matches(const nlohmann::json& value,
 // received/expected types).
 std::string json_type_name(const nlohmann::json& value);
 
-// One path segment of a dotted/bracket path: `.field` or `[index]`.
+// One path segment of either a dotted/bracket path (`.field`, `[index]`) or
+// an RFC 6901 JSON Pointer. Pointer tokens are resolved against the current
+// JSON container, so a numeric token can name an object field or an array
+// index without losing JSON Pointer semantics.
 struct PathSegment {
-    std::string field;        // empty when `index` applies
+    std::string field; // dotted field or decoded pointer token
     std::optional<std::size_t> index;
+    bool pointer_token = false;
 };
 
-// Parses `a.b[0].c` spellings (dotted fields plus numeric brackets).
+// Parses `a.b[0].c` or RFC 6901 `/a/b/0/c` spellings.
 // Throws ModelError on malformed paths.
 std::vector<PathSegment> split_path(std::string_view path);
 

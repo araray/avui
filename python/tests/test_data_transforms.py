@@ -77,6 +77,12 @@ def test_builtin_numeric_format_path_projection_and_boolean_coverage() -> None:
         registry.apply("path", {"a": {"rows": [4, 7]}}, {"path": "a.rows[1]"}).value
         == 7
     )
+    assert (
+        registry.apply(
+            "path", {"a/b": [{"~name": 9}]}, {"path": "/a~1b/0/~0name"}
+        ).value
+        == 9
+    )
     assert registry.apply("path", {}, {"path": "missing"}).value is None
     assert registry.apply("coalesce", None, {"default": "n/a"}).value == "n/a"
     assert registry.apply("coalesce", "x").value == "x"
@@ -156,3 +162,13 @@ def test_transform_inputs_outputs_and_arguments_are_defensively_bounded() -> Non
     too_deep = ".".join("a" for _ in range(129))
     bounded = TransformRegistry.with_builtins().apply("path", {}, {"path": too_deep})
     assert not bounded.ok and "segment ceiling" in bounded.error
+    too_long = TransformRegistry.with_builtins().apply(
+        "path", {}, {"path": "a" * 513}
+    )
+    assert not too_long.ok and "512 characters" in too_long.error
+    assert TransformRegistry.with_builtins().apply(
+        "path", {}, {"path": "é" * 512}
+    ).ok
+    assert not TransformRegistry.with_builtins().apply(
+        "path", {}, {"path": "é" * 513}
+    ).ok

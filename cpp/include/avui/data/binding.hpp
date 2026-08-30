@@ -150,8 +150,9 @@ struct BindingDeclaration {
     static BindingDeclaration from_json(const nlohmann::json& j); // throws BindingError
 };
 
-// A namespaced reference plus path: `provider:cpu_load.value.percent` →
-// {Provider, "cpu_load", "value.percent"}.
+// A namespaced reference plus dotted or JSON Pointer path:
+// `provider:cpu_load.value.percent` → {Provider, "cpu_load", "value.percent"}
+// and `provider:feed./items/0` → {Provider, "feed", "/items/0"}.
 struct BindingRef {
     enum class Kind : std::uint8_t { Provider, Model, Widget };
     Kind kind;

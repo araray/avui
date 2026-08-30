@@ -12,6 +12,13 @@ import time
 from typing import Any
 import weakref
 
+from .models import (
+    JsonPointerSegment,
+    ModelError,
+    ModelPathSegment,
+    split_model_path,
+)
+
 MAX_TRANSFORM_NAME = 256
 MAX_TRANSFORM_PATH = 512
 MAX_TRANSFORM_PATH_SEGMENTS = 128
@@ -199,55 +206,45 @@ def _arg_string(args: Mapping[str, Any], key: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _path_segments(path: str) -> tuple[str | int, ...]:
+def _path_segments(path: str) -> tuple[ModelPathSegment, ...]:
     if len(path) > MAX_TRANSFORM_PATH:
         raise TransformError(f"model path exceeds {MAX_TRANSFORM_PATH} characters")
-    output: list[str | int] = []
-    index = 0
-    while index < len(path):
-        start = index
-        while index < len(path) and path[index] not in ".[":
-            index += 1
-        field = path[start:index]
-        if field:
-            output.append(field)
-            if index < len(path) and path[index] == ".":
-                index += 1
-        elif index >= len(path) or path[index] != "[":
-            raise TransformError(f"model path has an empty segment in {path!r}")
-        else:
-            index += 1
-            start = index
-            while index < len(path) and path[index] != "]":
-                if not path[index].isascii() or not path[index].isdigit():
-                    raise TransformError(
-                        f"model path has a non-numeric index in {path!r}"
-                    )
-                index += 1
-            if index >= len(path) or index == start:
-                raise TransformError(
-                    f"model path has an unterminated or empty index in {path!r}"
-                )
-            output.append(int(path[start:index]))
-            index += 1
-            if index < len(path):
-                if path[index] not in ".[":
-                    raise TransformError(
-                        f"model path expected '.' after an index in {path!r}"
-                    )
-                if path[index] == ".":
-                    index += 1
-        if len(output) > MAX_TRANSFORM_PATH_SEGMENTS:
-            raise TransformError(
-                "model path exceeds the segment ceiling "
-                f"({MAX_TRANSFORM_PATH_SEGMENTS})"
-            )
-    return tuple(output)
+    try:
+        output = split_model_path(path)
+    except ModelError as error:
+        raise TransformError(str(error)) from error
+    if len(output) > MAX_TRANSFORM_PATH_SEGMENTS:
+        raise TransformError(
+            "model path exceeds the segment ceiling "
+            f"({MAX_TRANSFORM_PATH_SEGMENTS})"
+        )
+    return output
 
 
 def _path_get(value: Any, path: str) -> Any:
     current = value
     for segment in _path_segments(path):
+        if isinstance(segment, JsonPointerSegment):
+            if isinstance(current, Mapping):
+                if segment.token not in current:
+                    return None
+                current = current[segment.token]
+                continue
+            if isinstance(current, list):
+                token = segment.token
+                if (
+                    not token
+                    or (len(token) > 1 and token.startswith("0"))
+                    or not token.isascii()
+                    or not token.isdigit()
+                ):
+                    return None
+                index = int(token)
+                if index >= len(current):
+                    return None
+                current = current[index]
+                continue
+            return None
         if isinstance(segment, int):
             if not isinstance(current, list) or segment >= len(current):
                 return None

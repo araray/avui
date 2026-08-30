@@ -187,9 +187,11 @@ TEST(BindingRefParsing, NamespacedReferences) {
     EXPECT_EQ(ref.node(), "provider:cpu_load.value.percent");
     EXPECT_EQ(parse_binding_ref("widget:w.text").kind, BindingRef::Kind::Widget);
     EXPECT_EQ(parse_binding_ref("model:m").path, "");
+    EXPECT_EQ(parse_binding_ref("provider:feed./items/0").path, "/items/0");
     EXPECT_THROW(parse_binding_ref("cpu_load.value"), BindingError); // no ns
     EXPECT_THROW(parse_binding_ref("thing:x"), BindingError);        // bad ns
     EXPECT_THROW(parse_binding_ref("model:"), BindingError);         // empty id
+    EXPECT_THROW(parse_binding_ref("model:m."), BindingError); // empty path
 }
 
 // --- the engine fixture ---
@@ -265,6 +267,23 @@ TEST_F(BindingFixture, OneWayProviderToWidgetScalar) {
     EXPECT_GT(w.properties().invalidation_count(),
               invalidations_before); // AVUI-STA-003 through the seam
     EXPECT_EQ(w.presentation_state(), PresentationState::Normal);
+    EXPECT_EQ(b.counters().updates, 1u);
+    EXPECT_EQ(b.counters().errors, 0u);
+}
+
+TEST_F(BindingFixture, ProviderJsonPointerPathUsesRfc6901Tokens) {
+    manager.add(std::make_unique<StaticProvider>(
+        provider_config("feed"),
+        json{{"items", json::array({json{{"percent/value", 42}}})}}));
+    BoundPanel& w = panel("panel");
+
+    Binding& b = engine.add(decl("b-pointer",
+                                 "provider:feed./items/0/percent~1value",
+                                 "widget:panel.value"));
+    manager.start("feed");
+    pump();
+
+    EXPECT_DOUBLE_EQ(w.value().get(), 42.0);
     EXPECT_EQ(b.counters().updates, 1u);
     EXPECT_EQ(b.counters().errors, 0u);
 }

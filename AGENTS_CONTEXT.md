@@ -9792,3 +9792,33 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   out-of-tree wheel invocation, and diff checks. The progress matrix's public
   API example count was also corrected to ten Python and two C++ examples. No
   CI or workflow file was touched.
+
+### M5b-19 — exact dotted/JSON Pointer model and binding paths (COMPLETE AVUI-DAT-015…034 HARDENING)
+
+- A direct file-06 audit found two non-gated gaps behind the previously green
+  binding surface. C++ accepted a trailing-dot reference such as `model:m.`
+  while Python rejected its empty property path, and neither realization
+  implemented the RFC 6901 JSON Pointer alternative explicitly promised by
+  Table 7.19 for source extraction.
+- The shared model-path layer now parses both existing dotted/bracket notation
+  and RFC 6901 pointers. Pointer tokens decode `~0`/`~1`, reject malformed
+  escapes, preserve numeric object keys, select canonical array indexes only,
+  reject leading-zero/`-` array tokens for lookup, and perform bounded existing-
+  container traversal for assignment. Dotted-path creation behavior is
+  unchanged. Python exposes typed `JsonPointerSegment`/`ModelPathSegment`
+  values; C++ carries the same token distinction in `PathSegment`.
+- Bindings accept the unambiguous `provider:id./pointer/tokens` spelling and
+  extract provider samples through it in both runtimes, including escaped `/`
+  keys. C++ now also rejects empty dotted paths at the inert reference parser,
+  matching Python before graph construction.
+- The registered `path` transform reuses the same pointer semantics in both
+  runtimes. C++ additionally gained the Python realization's existing 512-
+  character and 128-segment ceilings, closing an unbounded transform-argument
+  path. Missing pointer targets remain total null results; malformed pointer
+  syntax remains a typed transform/model diagnostic.
+- Focused evidence is green: 80 Python model/binding/transform tests, 49 native
+  model/binding/transform tests, a warning-clean native rebuild, focused Ruff,
+  strict mypy over
+  the complete Python data package, and diff checks. `docs/progress_matrix.md`
+  now records the exact dual path syntax under AVUI-DAT-015…034. No CI or
+  workflow file was touched.

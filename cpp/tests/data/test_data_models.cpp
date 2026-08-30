@@ -35,15 +35,34 @@ TEST(ModelPaths, SplitGetSet) {
     EXPECT_EQ(json_path_get(doc, split_path("a.missing")), nullptr);
     EXPECT_EQ(json_path_get(doc, split_path("a.b[9]")), nullptr);
 
+    const auto pointer = split_path("/a/b/2/c");
+    ASSERT_EQ(pointer.size(), 4u);
+    EXPECT_TRUE(pointer[0].pointer_token);
+    ASSERT_NE(json_path_get(doc, pointer), nullptr);
+    EXPECT_EQ(*json_path_get(doc, pointer), 42);
+    const json escaped = {{"a/b", {{"~key", 7}}}, {"0", "object-field"}};
+    ASSERT_NE(json_path_get(escaped, split_path("/a~1b/~0key")), nullptr);
+    EXPECT_EQ(*json_path_get(escaped, split_path("/a~1b/~0key")), 7);
+    ASSERT_NE(json_path_get(escaped, split_path("/0")), nullptr);
+    EXPECT_EQ(*json_path_get(escaped, split_path("/0")), "object-field");
+    EXPECT_EQ(json_path_get(doc, split_path("/a/b/02")), nullptr);
+    EXPECT_EQ(json_path_get(doc, split_path("/a/b/-")), nullptr);
+
     json target = json::object();
     ASSERT_TRUE(json_path_set(target, split_path("x.y"), 7));
     EXPECT_EQ(target, json({{"x", {{"y", 7}}}}));
+    json pointer_target = doc;
+    ASSERT_TRUE(json_path_set(pointer_target, pointer, 43));
+    EXPECT_EQ(*json_path_get(pointer_target, pointer), 43);
+    EXPECT_FALSE(
+        json_path_set(pointer_target, split_path("/missing/leaf"), 1));
     // Arrays never grow implicitly.
     EXPECT_FALSE(json_path_set(target, split_path("x.arr[3]"), 1));
     // Malformed paths are rejected, never reinterpreted.
     EXPECT_THROW((void)split_path("a..b"), ModelError);
     EXPECT_THROW((void)split_path("a[x]"), ModelError);
     EXPECT_THROW((void)split_path("a[1"), ModelError);
+    EXPECT_THROW((void)split_path("/a/~2"), ModelError);
 }
 
 TEST(ModelTypes, JsonTypeMatches) {
