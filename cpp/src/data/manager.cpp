@@ -92,7 +92,10 @@ nlohmann::json ProviderManagerCounters::to_json() const {
             {"sample_recovered", sample_recovered},
             {"state_recovered", state_recovered},
             {"ordered_dropped", ordered_dropped},
-            {"state_dropped", state_dropped}};
+            {"state_dropped", state_dropped},
+            {"flow_pauses", flow_pauses},
+            {"flow_resumes", flow_resumes},
+            {"flow_deferred", flow_deferred}};
 }
 
 ProviderManager::ProviderManager(Application& app)
@@ -270,8 +273,59 @@ ProviderManager::subscribe(std::string_view provider_id,
                            std::function<void(const Sample&)> callback) {
     Entry& entry = entry_of(provider_id);
     const SubscriptionId id = next_sub_id_++;
-    entry.sample_subs.emplace_back(id, std::move(callback));
+    entry.sample_subs.push_back(Entry::SampleSubscription{
+        id,
+        [callback = std::move(callback)](const Sample& sample) {
+            callback(sample);
+            return SampleDisposition::Accepted;
+        },
+        std::nullopt});
     return id;
+}
+
+ProviderManager::SubscriptionId ProviderManager::subscribe_flow(
+    std::string_view provider_id,
+    std::function<SampleDisposition(const Sample&)> callback) {
+    Entry& entry = entry_of(provider_id);
+    if (!entry.provider->supports_flow_control()) {
+        throw ProviderError(to_string(entry.provider->state()),
+                            "subscribe with pause-upstream (flow control "
+                            "unsupported)",
+                            entry.provider->id());
+    }
+    const SubscriptionId id = next_sub_id_++;
+    entry.sample_subs.push_back(
+        Entry::SampleSubscription{id, std::move(callback), std::nullopt});
+    return id;
+}
+
+bool ProviderManager::resume(SubscriptionId id) {
+    for (auto& [provider_id, entry] : providers_) {
+        (void)provider_id;
+        auto found =
+            std::find_if(entry.sample_subs.begin(), entry.sample_subs.end(),
+                         [id](const Entry::SampleSubscription& sub) {
+                             return sub.id == id;
+                         });
+        if (found == entry.sample_subs.end() || !found->deferred.has_value()) {
+            continue;
+        }
+        const Sample sample = *found->deferred;
+        const auto callback = found->callback;
+        if (callback(sample) == SampleDisposition::Pause) {
+            return false;
+        }
+        found = std::find_if(entry.sample_subs.begin(), entry.sample_subs.end(),
+                             [id](const Entry::SampleSubscription& sub) {
+                                 return sub.id == id;
+                             });
+        if (found != entry.sample_subs.end()) {
+            found->deferred.reset();
+        }
+        resume_provider_if_clear(entry);
+        return true;
+    }
+    return false;
 }
 
 ProviderManager::SubscriptionId
@@ -285,17 +339,22 @@ ProviderManager::subscribe_state(std::string_view provider_id,
 
 bool ProviderManager::unsubscribe(SubscriptionId id) {
     for (auto& [pid, entry] : providers_) {
-        const auto erase_from = [id](auto& subs) {
-            const auto it =
-                std::find_if(subs.begin(), subs.end(),
-                             [id](const auto& s) { return s.first == id; });
-            if (it == subs.end()) {
-                return false;
-            }
-            subs.erase(it);
+        (void)pid;
+        const auto sample =
+            std::find_if(entry.sample_subs.begin(), entry.sample_subs.end(),
+                         [id](const Entry::SampleSubscription& sub) {
+                             return sub.id == id;
+                         });
+        if (sample != entry.sample_subs.end()) {
+            entry.sample_subs.erase(sample);
+            resume_provider_if_clear(entry);
             return true;
-        };
-        if (erase_from(entry.sample_subs) || erase_from(entry.state_subs)) {
+        }
+        const auto state =
+            std::find_if(entry.state_subs.begin(), entry.state_subs.end(),
+                         [id](const auto& sub) { return sub.first == id; });
+        if (state != entry.state_subs.end()) {
+            entry.state_subs.erase(state);
             return true;
         }
     }
@@ -461,11 +520,7 @@ void ProviderManager::deliver_ordered_fanout(std::string_view provider_id,
             continue;
         }
         entry.provider->note_sample_posted();
-        const auto subscribers = entry.sample_subs;
-        for (const auto& [subscription_id, callback] : subscribers) {
-            (void)subscription_id;
-            callback(sample);
-        }
+        fanout_sample(entry, sample);
     }
     maybe_cancel_fanout_recovery(entry);
 }
@@ -488,13 +543,61 @@ void ProviderManager::deliver_pending_sample(std::string_view provider_id,
             ++counters_.sample_recovered;
         }
         entry.provider->note_sample_posted();
-        const auto subscribers = entry.sample_subs;
-        for (const auto& [subscription_id, callback] : subscribers) {
-            (void)subscription_id;
-            callback(sample);
-        }
+        fanout_sample(entry, sample);
     }
     maybe_cancel_fanout_recovery(entry);
+}
+
+void ProviderManager::fanout_sample(Entry& entry, const Sample& sample) {
+    std::vector<SubscriptionId> ids;
+    ids.reserve(entry.sample_subs.size());
+    for (const auto& sub : entry.sample_subs) {
+        ids.push_back(sub.id);
+    }
+    for (const SubscriptionId id : ids) {
+        auto found =
+            std::find_if(entry.sample_subs.begin(), entry.sample_subs.end(),
+                         [id](const Entry::SampleSubscription& sub) {
+                             return sub.id == id;
+                         });
+        if (found == entry.sample_subs.end()) {
+            continue;
+        }
+        if (found->deferred.has_value()) {
+            // A flow-controlled provider cannot legally produce another
+            // sample until this subscription resumes.
+            entry.provider->note_dropped_post();
+            continue;
+        }
+        const auto callback = found->callback;
+        if (callback(sample) != SampleDisposition::Pause) {
+            continue;
+        }
+        found = std::find_if(entry.sample_subs.begin(), entry.sample_subs.end(),
+                             [id](const Entry::SampleSubscription& sub) {
+                                 return sub.id == id;
+                             });
+        if (found == entry.sample_subs.end()) {
+            continue;
+        }
+        found->deferred = sample;
+        ++counters_.flow_deferred;
+        if (!entry.provider->flow_paused() && entry.provider->pause_flow()) {
+            ++counters_.flow_pauses;
+        }
+    }
+}
+
+void ProviderManager::resume_provider_if_clear(Entry& entry) {
+    const bool blocked =
+        std::any_of(entry.sample_subs.begin(), entry.sample_subs.end(),
+                    [](const Entry::SampleSubscription& sub) {
+                        return sub.deferred.has_value();
+                    });
+    if (!blocked && entry.provider->flow_paused() &&
+        entry.provider->resume_flow()) {
+        ++counters_.flow_resumes;
+    }
 }
 
 void ProviderManager::arm_fanout_recovery(std::string_view provider_id) {

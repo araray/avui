@@ -351,6 +351,7 @@ class Provider(ABC):
         self._last_poll_start_ms = 0
         self._poll_timer = 0
         self._stale_timer = 0
+        self._flow_paused = False
 
     @property
     def id(self) -> str:
@@ -450,6 +451,7 @@ class Provider(ABC):
             raise ProviderError(self._state, "start", self.id)
         restarting = self._state is ProviderState.STOPPED
         self._context = context
+        self._flow_paused = False
         if restarting:
             self._increment_counter("restarts")
             self._counters = replace(self._counters, consecutive_failures=0)
@@ -489,6 +491,7 @@ class Provider(ABC):
         if context is not None:
             context.scope.cancel()
         self.on_stop()
+        self._flow_paused = False
         self._transition(ProviderState.STOPPED, ProviderReason.TEARDOWN_COMPLETE)
         self._context = None
 
@@ -499,6 +502,10 @@ class Provider(ABC):
         if not self.supports_manual_refresh():
             return ProviderRefreshResult.failed(
                 f"provider {self.id!r} is not manually refreshable"
+            )
+        if self._flow_paused:
+            return ProviderRefreshResult.skipped(
+                f"provider {self.id!r} is flow-controlled"
             )
         if self._state not in {
             ProviderState.READY,
@@ -513,6 +520,43 @@ class Provider(ABC):
             self._context.scheduler.cancel(self._poll_timer)
             self._poll_timer = 0
         return self._execute_poll()
+
+    def supports_flow_control(self) -> bool:
+        return self.mode is ProviderMode.PULL and not self.self_scheduled()
+
+    @property
+    def flow_paused(self) -> bool:
+        return self._flow_paused
+
+    def pause_flow(self) -> bool:
+        if not self.supports_flow_control():
+            return False
+        if self._flow_paused:
+            return True
+        if self._state in {ProviderState.STOPPING, ProviderState.STOPPED}:
+            return False
+        self._flow_paused = True
+        context = self._context
+        if self._poll_timer and context is not None:
+            context.scheduler.cancel(self._poll_timer)
+            self._poll_timer = 0
+        self.on_flow_paused()
+        return True
+
+    def resume_flow(self) -> bool:
+        if not self.supports_flow_control() or not self._flow_paused:
+            return False
+        self._flow_paused = False
+        self.on_flow_resumed()
+        if (
+            self.mode is ProviderMode.PULL
+            and not self.self_scheduled()
+            and self._config.interval_ms is not None
+            and self._context is not None
+            and self._state not in {ProviderState.STOPPING, ProviderState.STOPPED}
+        ):
+            self._schedule_next_poll()
+        return True
 
     def poll(self) -> PollResult:
         raise ProviderError(self._state, "poll (not a pull provider)", self.id)
@@ -557,6 +601,12 @@ class Provider(ABC):
         return None
 
     def on_stop(self) -> None:
+        return None
+
+    def on_flow_paused(self) -> None:
+        return None
+
+    def on_flow_resumed(self) -> None:
         return None
 
     def self_scheduled(self) -> bool:
@@ -642,7 +692,7 @@ class Provider(ABC):
 
     def _schedule_initial_poll(self) -> None:
         context = self._context
-        if self.mode is not ProviderMode.PULL or context is None:
+        if self.mode is not ProviderMode.PULL or context is None or self._flow_paused:
             return
         delay = 0 if self._config.run_on_start else self._config.initial_delay_ms
 
@@ -653,7 +703,7 @@ class Provider(ABC):
 
     def _schedule_next_poll(self) -> None:
         context = self._context
-        if self._config.interval_ms is None or context is None:
+        if self._flow_paused or self._config.interval_ms is None or context is None:
             return
         base = (
             self._last_poll_start_ms
@@ -670,7 +720,7 @@ class Provider(ABC):
 
     def _schedule_retry_or_probe(self) -> None:
         context = self._context
-        if context is None:
+        if self._flow_paused or context is None:
             return
         delay = (
             self._config.retry.cap_ms
@@ -685,6 +735,10 @@ class Provider(ABC):
 
     def _execute_poll(self) -> ProviderRefreshResult:
         self._poll_timer = 0
+        if self._flow_paused:
+            return ProviderRefreshResult.skipped(
+                f"provider {self.id!r} is flow-controlled"
+            )
         if self._state is ProviderState.FAILED:
             self.note_probe_entered()
         if self._state not in {

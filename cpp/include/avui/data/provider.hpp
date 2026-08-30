@@ -305,6 +305,17 @@ class Provider {
     }
     virtual ProviderRefreshResult request_refresh();
 
+    // Cooperative acquisition backpressure used by binding
+    // `pause-upstream`. Scheduler-driven pull providers support it in the
+    // base; self-scheduled/push providers opt in only when their concrete
+    // acquisition loop can stop without losing data.
+    virtual bool supports_flow_control() const {
+        return config_.mode == ProviderMode::Pull && !self_scheduled();
+    }
+    bool flow_paused() const { return flow_paused_; }
+    bool pause_flow();
+    bool resume_flow();
+
     // --- pull acquisition surface (§7.1.1) ---
     // Pull providers override; the base throws (not a pull provider).
     virtual PollResult poll();
@@ -342,6 +353,8 @@ class Provider {
     // is classified as an initialization error (STARTING → FAILED).
     virtual void on_start();
     virtual void on_stop();
+    virtual void on_flow_paused();
+    virtual void on_flow_resumed();
     void start_failed(std::string error_digest); // STARTING → FAILED
 
     // True for providers that drive their own scheduler registration
@@ -417,6 +430,7 @@ class Provider {
 
     Scheduler::TimerId poll_timer_ = 0;   // next scheduled poll/retry/probe
     Scheduler::TimerId stale_timer_ = 0;  // stale_after evaluation
+    bool flow_paused_ = false;
     // Liveness token for scope-teardown and timer callbacks (the M3a
     // weak-token pattern): callbacks no-op after the provider is gone.
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);

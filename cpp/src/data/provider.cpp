@@ -174,6 +174,7 @@ void Provider::start(ProviderContext context) {
     }
     ctx_ = std::move(context);
     has_context_ = true;
+    flow_paused_ = false;
     if (state_ == ProviderState::STOPPED) {
         // Explicit re-start (Table 7.3): fresh acquisition cycle, restart
         // counter incremented; failure/backoff state resets below.
@@ -224,6 +225,10 @@ ProviderRefreshResult Provider::request_refresh() {
         return ProviderRefreshResult::failed("provider '" + id() +
                                              "' is not manually refreshable");
     }
+    if (flow_paused_) {
+        return ProviderRefreshResult::skipped("provider '" + id() +
+                                              "' is flow-controlled");
+    }
     if (state_ != ProviderState::READY && state_ != ProviderState::STALE &&
         state_ != ProviderState::DEGRADED && state_ != ProviderState::FAILED) {
         return ProviderRefreshResult::failed(
@@ -235,6 +240,39 @@ ProviderRefreshResult Provider::request_refresh() {
         poll_timer_ = 0;
     }
     return execute_poll();
+}
+
+bool Provider::pause_flow() {
+    if (!supports_flow_control()) {
+        return false;
+    }
+    if (flow_paused_) {
+        return true;
+    }
+    if (state_ == ProviderState::STOPPING || state_ == ProviderState::STOPPED) {
+        return false;
+    }
+    flow_paused_ = true;
+    if (poll_timer_ != 0 && has_context_ && ctx_.scheduler != nullptr) {
+        ctx_.scheduler->cancel(poll_timer_);
+        poll_timer_ = 0;
+    }
+    on_flow_paused();
+    return true;
+}
+
+bool Provider::resume_flow() {
+    if (!supports_flow_control() || !flow_paused_) {
+        return false;
+    }
+    flow_paused_ = false;
+    on_flow_resumed();
+    if (config_.mode == ProviderMode::Pull && !self_scheduled() &&
+        config_.interval_ms.has_value() && has_context_ &&
+        state_ != ProviderState::STOPPING && state_ != ProviderState::STOPPED) {
+        schedule_next_poll();
+    }
+    return true;
 }
 
 void Provider::stop_impl(const std::string& reason) {
@@ -250,6 +288,7 @@ void Provider::stop_impl(const std::string& reason) {
         ctx_.scope->cancel();
     }
     on_stop();
+    flow_paused_ = false;
     transition(ProviderState::STOPPED, provider_reason::kTeardownComplete);
     // TODO(spec file 13): flush final counters to the observability feed;
     // they remain readable via counters() meanwhile.
@@ -300,6 +339,8 @@ void Provider::start_failed(std::string error_digest) {
 
 void Provider::on_start() {}
 void Provider::on_stop() {}
+void Provider::on_flow_paused() {}
+void Provider::on_flow_resumed() {}
 
 std::int64_t Provider::now_ms() const {
     return has_context_ && ctx_.scheduler != nullptr ? ctx_.scheduler->now_ms()
@@ -405,7 +446,7 @@ void Provider::cancel_timers() {
 }
 
 void Provider::schedule_initial_poll() {
-    if (config_.mode != ProviderMode::Pull) {
+    if (config_.mode != ProviderMode::Pull || flow_paused_) {
         return;
     }
     // Table 7.9: run_on_start runs once immediately at READY, independent
@@ -423,7 +464,7 @@ void Provider::schedule_initial_poll() {
 }
 
 void Provider::schedule_next_poll() {
-    if (!config_.interval_ms.has_value() || !has_context_ ||
+    if (flow_paused_ || !config_.interval_ms.has_value() || !has_context_ ||
         ctx_.scheduler == nullptr) {
         return; // one-shot provider: completed after the first poll (§7.1.1)
     }
@@ -442,7 +483,7 @@ void Provider::schedule_next_poll() {
 }
 
 void Provider::schedule_retry_or_probe() {
-    if (!has_context_ || ctx_.scheduler == nullptr) {
+    if (flow_paused_ || !has_context_ || ctx_.scheduler == nullptr) {
         return;
     }
     // After retry.max consecutive failures the provider downgrades to the
@@ -461,6 +502,10 @@ void Provider::schedule_retry_or_probe() {
 
 ProviderRefreshResult Provider::execute_poll() {
     poll_timer_ = 0;
+    if (flow_paused_) {
+        return ProviderRefreshResult::skipped("provider '" + id() +
+                                              "' is flow-controlled");
+    }
     if (state_ == ProviderState::FAILED) {
         // A firing under FAILED IS the slow-probe attempt (Table 7.3:
         // FAILED → DEGRADED, "probe attempt entered").

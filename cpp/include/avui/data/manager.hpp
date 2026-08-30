@@ -44,6 +44,8 @@ inline constexpr std::size_t kProviderOrderedFanoutBatch = 128;
 inline constexpr std::size_t kProviderStateFanoutCapacity = 64;
 inline constexpr std::int64_t kProviderFanoutRecoveryMs = 50;
 
+enum class SampleDisposition : std::uint8_t { Accepted, Pause };
+
 struct ProviderManagerCounters {
     std::uint64_t sample_queue_rejected = 0;
     std::uint64_t state_queue_rejected = 0;
@@ -51,6 +53,9 @@ struct ProviderManagerCounters {
     std::uint64_t state_recovered = 0;
     std::uint64_t ordered_dropped = 0;
     std::uint64_t state_dropped = 0;
+    std::uint64_t flow_pauses = 0;
+    std::uint64_t flow_resumes = 0;
+    std::uint64_t flow_deferred = 0;
 
     nlohmann::json to_json() const;
 };
@@ -111,6 +116,14 @@ class ProviderManager {
     // Sample subscribers receive the Schema 7.1 envelope on lane-2 drain.
     SubscriptionId subscribe(std::string_view provider_id,
                              std::function<void(const Sample&)> callback);
+    // Backpressure-aware subscription used by bindings declaring
+    // `pause-upstream`. The provider must advertise real flow control.
+    SubscriptionId
+    subscribe_flow(std::string_view provider_id,
+                   std::function<SampleDisposition(const Sample&)> callback);
+    // Retry the one sample retained for a paused subscription after its
+    // binding queue frees capacity.
+    bool resume(SubscriptionId id);
     // State subscribers receive provider.state.changed events (the
     // bindable transition stream, D01:DAT-009).
     SubscriptionId subscribe_state(std::string_view provider_id,
@@ -125,6 +138,11 @@ class ProviderManager {
 
   private:
     struct Entry {
+        struct SampleSubscription {
+            SubscriptionId id = 0;
+            std::function<SampleDisposition(const Sample&)> callback;
+            std::optional<Sample> deferred;
+        };
         std::unique_ptr<Provider> provider;
         Scope* scope = nullptr; // owned by the parent scope tree
         // One bounded latest-value or append-concat slot. Append batches stop
@@ -135,9 +153,7 @@ class ProviderManager {
         std::deque<Sample> ordered_samples;
         std::deque<Event> pending_states;
         Scheduler::TimerId fanout_timer = 0;
-        std::vector<
-            std::pair<SubscriptionId, std::function<void(const Sample&)>>>
-            sample_subs;
+        std::vector<SampleSubscription> sample_subs;
         std::vector<
             std::pair<SubscriptionId, std::function<void(const Event&)>>>
             state_subs;
@@ -159,6 +175,8 @@ class ProviderManager {
     void arm_fanout_recovery(std::string_view provider_id);
     void maybe_cancel_fanout_recovery(Entry& entry);
     void recover_fanout(std::string_view provider_id);
+    void fanout_sample(Entry& entry, const Sample& sample);
+    void resume_provider_if_clear(Entry& entry);
     Entry& entry_of(const Provider& provider);
     Entry& entry_of(std::string_view id);
 

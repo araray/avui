@@ -26,6 +26,7 @@ from avui.widget.presentation import PresentationState
 from avui.widget.property import PropertyAssignStatus
 
 from .backpressure import (
+    BindingOverflow,
     BindingPush,
     BindingQueue,
     BindingQueueConfig,
@@ -44,6 +45,7 @@ from .binding import (
 )
 from .binding_resolution import BindingContext, ResolvedBinding, resolve_binding
 from .freshness import evaluate_provider_freshness, presentation_for_evaluation
+from .manager import SampleDisposition
 from .models import (
     JsonValue,
     JsonPointerSegment,
@@ -221,6 +223,18 @@ class Binding:
         if not isinstance(services, BindingServices):
             raise TypeError("binding runtime requires BindingServices")
         resolved = resolve_binding(declaration, context, transforms)
+        if declaration.queue_overflow is BindingOverflow.PAUSE_UPSTREAM:
+            if resolved.source.kind is not BindingRefKind.PROVIDER:
+                raise BindingError(
+                    f"binding {declaration.id!r}: pause-upstream requires "
+                    "a provider source"
+                )
+            if resolved.provider is None or not resolved.provider.supports_flow_control():
+                provider_id = resolved.source.id
+                raise BindingError(
+                    f"binding {declaration.id!r}: provider {provider_id!r} does "
+                    "not support pause-upstream flow control"
+                )
         if (
             (
                 declaration.stale_after is not None
@@ -360,7 +374,12 @@ class Binding:
             providers = self._context.providers
             if providers is None:
                 raise RuntimeError("resolved provider binding lost its manager")
-            self._sample_subscription = providers.subscribe(
+            subscribe = (
+                providers.subscribe_flow
+                if self._queue.config.overflow is BindingOverflow.PAUSE_UPSTREAM
+                else providers.subscribe
+            )
+            self._sample_subscription = subscribe(
                 self._resolved.source.id, self._on_sample
             )
             self._state_subscription = providers.subscribe_state(
@@ -484,9 +503,9 @@ class Binding:
         self._last_source_model_value = _UNSET
         self._last_target_model_value = _UNSET
 
-    def _on_sample(self, sample: Sample) -> None:
+    def _on_sample(self, sample: Sample) -> SampleDisposition:
         if not self._enabled:
-            return
+            return SampleDisposition.ACCEPTED
         error = sample.metadata.get("error")
         if sample.quality is SampleQuality.ERROR and isinstance(error, str):
             self._last_error = error
@@ -495,9 +514,11 @@ class Binding:
         self.refresh_freshness()
         if sample.quality is not SampleQuality.GOOD:
             self._bump("error_samples")
-            return
-        if self._queue.push(sample) is not BindingPush.PAUSE_REQUESTED:
-            self._request_pump()
+            return SampleDisposition.ACCEPTED
+        if self._queue.push(sample) is BindingPush.PAUSE_REQUESTED:
+            return SampleDisposition.PAUSE
+        self._request_pump()
+        return SampleDisposition.ACCEPTED
 
     def _request_pump(self) -> None:
         if self._queue.config.mode is not UpdateMode.WINDOW:
@@ -757,11 +778,25 @@ class Binding:
     def _pump(self) -> None:
         if self._worker_in_flight:
             return
+        window = self._queue.config.mode is UpdateMode.WINDOW
+
+        def resume_upstream() -> None:
+            providers = self._context.providers
+            if (
+                self._sample_subscription
+                and self._queue.config.overflow is BindingOverflow.PAUSE_UPSTREAM
+                and providers is not None
+            ):
+                providers.resume(self._sample_subscription)
+
         while self._enabled:
             sample = self._queue.pop()
             if sample is None:
                 return
+            resume_upstream()
             if self._deliver(sample):
+                return
+            if window:
                 return
 
     def _deliver(self, sample: Sample) -> bool:

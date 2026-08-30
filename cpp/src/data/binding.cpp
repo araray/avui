@@ -30,7 +30,6 @@ bool binding_direction_from_string(std::string_view s,
     if (s == "one-way-to-source") {
         out = BindingDirection::OneWayToSource; return true;
     }
-    if (s == "two-way") { out = BindingDirection::TwoWay; return true; }
     return false;
 }
 
@@ -914,6 +913,19 @@ Binding::Binding(BindingDeclaration declaration, BindingContext context,
               ? UpdateMode::EverySample
               : decl_.update_mode,
           decl_.sample_n}) {
+    if (decl_.queue_overflow == BindingOverflow::PauseUpstream) {
+        if (resolved_.source.kind != BindingRef::Kind::Provider ||
+            resolved_.provider == nullptr) {
+            throw BindingError("binding '" + decl_.id +
+                               "': pause-upstream requires a provider source");
+        }
+        if (!resolved_.provider->supports_flow_control()) {
+            throw BindingError(
+                "binding '" + decl_.id + "': provider '" +
+                resolved_.provider->id() +
+                "' does not support pause-upstream flow control");
+        }
+    }
     const bool needs_worker =
         std::any_of(resolved_.chain.begin(), resolved_.chain.end(),
                     [](const CompiledTransform& transform) {
@@ -978,12 +990,23 @@ void Binding::subscribe_source() {
     std::weak_ptr<bool> alive(alive_);
     switch (resolved_.source.kind) {
     case BindingRef::Kind::Provider:
-        sample_sub_ = context_.providers->subscribe(
-            resolved_.source.id, [this, alive](const Sample& sample) {
-                if (auto keep = alive.lock(); keep && *keep) {
-                    on_sample(sample);
-                }
-            });
+        if (queue_.config().overflow == BindingOverflow::PauseUpstream) {
+            sample_sub_ = context_.providers->subscribe_flow(
+                resolved_.source.id, [this, alive](const Sample& sample) {
+                    if (auto keep = alive.lock(); keep && *keep) {
+                        return on_sample(sample) ? SampleDisposition::Accepted
+                                                 : SampleDisposition::Pause;
+                    }
+                    return SampleDisposition::Accepted;
+                });
+        } else {
+            sample_sub_ = context_.providers->subscribe(
+                resolved_.source.id, [this, alive](const Sample& sample) {
+                    if (auto keep = alive.lock(); keep && *keep) {
+                        (void)on_sample(sample);
+                    }
+                });
+        }
         state_sub_ = context_.providers->subscribe_state(
             resolved_.source.id, [this, alive](const Event& event) {
                 if (auto keep = alive.lock(); keep && *keep) {
@@ -1106,7 +1129,7 @@ void Binding::synchronize() {
 
 // --- source events ---
 
-void Binding::on_sample(const Sample& sample) {
+bool Binding::on_sample(const Sample& sample) {
     // Sample quality participates in freshness (Table 7.20); track the
     // display-safe error summary for the error marker.
     if (sample.quality == SampleQuality::Error &&
@@ -1118,22 +1141,20 @@ void Binding::on_sample(const Sample& sample) {
     }
     refresh_freshness();
     if (!enabled_ || decl_.direction == BindingDirection::OneWayToSource) {
-        return;
+        return true;
     }
     if (sample.quality != SampleQuality::Good) {
         // Degraded/stale/error envelopes are presentation territory
         // (Table 7.20), never assigned over the last-good value.
         ++counters_.error_samples;
-        return;
+        return true;
     }
     const BindingPush pushed = queue_.push(sample);
     if (pushed == BindingPush::PauseRequested) {
-        // pause-upstream: M3d providers expose no flow-control surface, so
-        // the refusal is counted by the queue and the sample dropped
-        // (recorded decision; provider flow control is future work).
-        return;
+        return false;
     }
     request_pump();
+    return true;
 }
 
 void Binding::on_state_event(const Event& event) {
@@ -1257,13 +1278,27 @@ void Binding::pump() {
     if (worker_in_flight_) {
         return;
     }
+    const bool window = queue_.config().mode == UpdateMode::Window;
+    const auto resume_upstream = [this] {
+        if (sample_sub_ != 0 &&
+            queue_.config().overflow == BindingOverflow::PauseUpstream &&
+            context_.providers != nullptr) {
+            (void)context_.providers->resume(sample_sub_);
+        }
+    };
     Sample sample;
     while (queue_.pop(sample)) {
+        resume_upstream();
         if (deliver(sample)) {
             return; // preserve per-binding ordering until worker completion
         }
         if (!enabled_) {
             return; // disable-binding fired mid-pump
+        }
+        if (window) {
+            // A deferred sample starts a fresh declared window; it must not
+            // be pulled into the window that just closed.
+            return;
         }
     }
 }
@@ -2045,3 +2080,4 @@ BindingServices BindingEngine::services() {
 }
 
 } // namespace avui::data
+    if (s == "two-way") { out = BindingDirection::TwoWay; return true; }

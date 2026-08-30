@@ -21,6 +21,7 @@ from avui.data import (
     BindingOverflow,
     BindingServices,
     CallableProvider,
+    CoalesceMode,
     ColumnMeta,
     ErrorPolicy,
     MergePolicy,
@@ -28,8 +29,10 @@ from avui.data import (
     NullPolicy,
     ObjectModel,
     PollResult,
+    Provider,
     ProviderConfig,
     ProviderManager,
+    ProviderMode,
     RetryConfig,
     ScalarModel,
     StaticProvider,
@@ -133,6 +136,34 @@ class Fixture:
         return predicate()
 
 
+class CooperativePushProvider(Provider):
+    def __init__(self, identifier: str) -> None:
+        super().__init__(
+            ProviderConfig(
+                identifier,
+                mode=ProviderMode.PUSH,
+                coalesce=CoalesceMode.NONE,
+            )
+        )
+        self.pauses = 0
+        self.resumes = 0
+
+    def supports_flow_control(self) -> bool:
+        return True
+
+    def emit(self, value: object) -> bool:
+        if self.flow_paused:
+            return False
+        self._deliver(PollResult.good(value))
+        return True
+
+    def on_flow_paused(self) -> None:
+        self.pauses += 1
+
+    def on_flow_resumed(self) -> None:
+        self.resumes += 1
+
+
 def assert_presentation(widget: ProgressBar, expected: PresentationState) -> None:
     assert widget.presentation_state is expected
 
@@ -160,6 +191,55 @@ def test_provider_path_flows_through_lane_two_to_widget_property() -> None:
     assert binding.queue_counters.pushed == 1
     assert binding.queue_counters.delivered == 1
     assert_presentation(gauge, PresentationState.NORMAL)
+
+
+def test_pause_upstream_defers_and_resumes_without_loss() -> None:
+    fixture = Fixture()
+    provider = CooperativePushProvider("flow")
+    fixture.providers.add(provider)
+    target = fixture.models.add(ObjectModel("target", {"v": 0}))
+    binding = fixture.bind(
+        BindingDeclaration(
+            "flow-binding",
+            "provider:flow",
+            "model:target.v",
+            update_mode=UpdateMode.EVERY_SAMPLE,
+            queue_depth=1,
+            queue_overflow=BindingOverflow.PAUSE_UPSTREAM,
+        )
+    )
+
+    fixture.providers.start("flow")
+    assert provider.emit(1)
+    assert provider.emit(2)
+    fixture.drain()
+
+    assert target.value_at("v") == 2
+    assert binding.queue_counters.pause_requests == 1
+    assert binding.queue_counters.delivered == 2
+    assert provider.pauses == 1
+    assert provider.resumes == 1
+    assert not provider.flow_paused
+    assert fixture.providers.counters.flow_deferred == 1
+    assert fixture.providers.counters.flow_pauses == 1
+    assert fixture.providers.counters.flow_resumes == 1
+
+
+def test_pause_upstream_rejects_non_provider_source() -> None:
+    fixture = Fixture()
+    fixture.models.add(ObjectModel("source", {"v": 1}))
+    fixture.models.add(ObjectModel("target", {"v": 0}))
+    with pytest.raises(BindingError, match="requires a provider source"):
+        fixture.bind(
+            BindingDeclaration(
+                "bad-flow",
+                "model:source.v",
+                "model:target.v",
+                update_mode=UpdateMode.EVERY_SAMPLE,
+                queue_depth=1,
+                queue_overflow=BindingOverflow.PAUSE_UPSTREAM,
+            )
+        )
 
 
 def test_provider_json_pointer_path_uses_rfc6901_tokens() -> None:

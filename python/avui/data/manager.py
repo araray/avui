@@ -6,6 +6,7 @@ from collections import deque
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from enum import Enum
 import random
 from typing import Any
 from urllib.parse import quote
@@ -38,7 +39,12 @@ from .provider import (
 from .sample import Sample, SampleQuality, valid_provider_address
 
 
-SampleSubscriber = Callable[[Sample], None]
+class SampleDisposition(str, Enum):
+    ACCEPTED = "accepted"
+    PAUSE = "pause"
+
+
+SampleSubscriber = Callable[[Sample], SampleDisposition | None]
 StateSubscriber = Callable[[Event], None]
 StateObserver = Callable[[Event], None]
 
@@ -65,6 +71,9 @@ class ProviderManagerCounters:
     state_recovered: int = 0
     ordered_dropped: int = 0
     state_dropped: int = 0
+    flow_pauses: int = 0
+    flow_resumes: int = 0
+    flow_deferred: int = 0
 
     def to_json(self) -> dict[str, int]:
         return {
@@ -74,6 +83,9 @@ class ProviderManagerCounters:
             "state_recovered": self.state_recovered,
             "ordered_dropped": self.ordered_dropped,
             "state_dropped": self.state_dropped,
+            "flow_pauses": self.flow_pauses,
+            "flow_resumes": self.flow_resumes,
+            "flow_deferred": self.flow_deferred,
         }
 
 
@@ -130,6 +142,13 @@ def _append_concat(first: Sample, latest: Sample) -> Sample:
 
 
 @dataclass(slots=True)
+class _SampleSubscription:
+    identifier: int
+    callback: SampleSubscriber
+    deferred: Sample | None = None
+
+
+@dataclass(slots=True)
 class _Entry:
     provider: Provider
     scope: Scope
@@ -138,7 +157,7 @@ class _Entry:
     ordered_samples: deque[Sample] = field(default_factory=deque)
     pending_states: deque[Event] = field(default_factory=deque)
     fanout_timer: int | None = None
-    sample_subscribers: list[tuple[int, SampleSubscriber]] = field(default_factory=list)
+    sample_subscribers: list[_SampleSubscription] = field(default_factory=list)
     state_subscribers: list[tuple[int, StateSubscriber]] = field(default_factory=list)
 
 
@@ -353,8 +372,41 @@ class ProviderManager:
             raise TypeError("provider sample subscriber must be callable")
         entry = self._entry(provider_id)
         identifier = self._next_subscription_id()
-        entry.sample_subscribers.append((identifier, callback))
+        entry.sample_subscribers.append(_SampleSubscription(identifier, callback))
         return identifier
+
+    def subscribe_flow(self, provider_id: str, callback: SampleSubscriber) -> int:
+        if not callable(callback):
+            raise TypeError("provider sample subscriber must be callable")
+        entry = self._entry(provider_id)
+        if not entry.provider.supports_flow_control():
+            raise ProviderError(
+                entry.provider.state,
+                "subscribe with pause-upstream (flow control unsupported)",
+                entry.provider.id,
+            )
+        identifier = self._next_subscription_id()
+        entry.sample_subscribers.append(_SampleSubscription(identifier, callback))
+        return identifier
+
+    def resume(self, identifier: int) -> bool:
+        for entry in self._entries.values():
+            subscriber = next(
+                (
+                    candidate
+                    for candidate in entry.sample_subscribers
+                    if candidate.identifier == identifier
+                ),
+                None,
+            )
+            if subscriber is None or subscriber.deferred is None:
+                continue
+            if subscriber.callback(subscriber.deferred) is SampleDisposition.PAUSE:
+                return False
+            subscriber.deferred = None
+            self._resume_provider_if_clear(entry)
+            return True
+        return False
 
     def subscribe_state(self, provider_id: str, callback: StateSubscriber) -> int:
         if not callable(callback):
@@ -368,14 +420,15 @@ class ProviderManager:
         if type(identifier) is not int or identifier <= 0:
             return False
         for entry in self._entries.values():
-            for subscribers in (
-                entry.sample_subscribers,
-                entry.state_subscribers,
-            ):
-                for index, (candidate, _callback) in enumerate(subscribers):
-                    if candidate == identifier:
-                        del subscribers[index]
-                        return True
+            for index, subscriber in enumerate(entry.sample_subscribers):
+                if subscriber.identifier == identifier:
+                    del entry.sample_subscribers[index]
+                    self._resume_provider_if_clear(entry)
+                    return True
+            for index, (candidate, _callback) in enumerate(entry.state_subscribers):
+                if candidate == identifier:
+                    del entry.state_subscribers[index]
+                    return True
         return False
 
     def set_state_observer(self, observer: StateObserver | None) -> None:
@@ -514,8 +567,7 @@ class ProviderManager:
                 entry.provider._note_dropped_post()
                 continue
             entry.provider._note_sample_posted()
-            for _identifier, callback in tuple(entry.sample_subscribers):
-                callback(sample)
+            self._fanout_sample(entry, sample)
         self._maybe_cancel_fanout_recovery(entry)
 
     def _deliver_pending_sample(self, provider_id: str, *, recovered: bool) -> None:
@@ -534,9 +586,44 @@ class ProviderManager:
             if recovered:
                 self._bump("sample_recovered")
             entry.provider._note_sample_posted()
-            for _identifier, callback in tuple(entry.sample_subscribers):
-                callback(sample)
+            self._fanout_sample(entry, sample)
         self._maybe_cancel_fanout_recovery(entry)
+
+    def _fanout_sample(self, entry: _Entry, sample: Sample) -> None:
+        identifiers = tuple(
+            subscriber.identifier for subscriber in entry.sample_subscribers
+        )
+        for identifier in identifiers:
+            subscriber = next(
+                (
+                    candidate
+                    for candidate in entry.sample_subscribers
+                    if candidate.identifier == identifier
+                ),
+                None,
+            )
+            if subscriber is None:
+                continue
+            if subscriber.deferred is not None:
+                entry.provider._note_dropped_post()
+                continue
+            if subscriber.callback(sample) is not SampleDisposition.PAUSE:
+                continue
+            subscriber.deferred = sample
+            self._bump("flow_deferred")
+            if not entry.provider.flow_paused and entry.provider.pause_flow():
+                self._bump("flow_pauses")
+
+    def _resume_provider_if_clear(self, entry: _Entry) -> None:
+        if (
+            not any(
+                subscriber.deferred is not None
+                for subscriber in entry.sample_subscribers
+            )
+            and entry.provider.flow_paused
+            and entry.provider.resume_flow()
+        ):
+            self._bump("flow_resumes")
 
     def _arm_fanout_recovery(self, provider_id: str) -> None:
         entry = self._entry(provider_id)
@@ -695,6 +782,7 @@ __all__ = [
     "PROVIDER_STATE_FANOUT_CAPACITY",
     "ProviderManager",
     "ProviderManagerCounters",
+    "SampleDisposition",
     "SampleSubscriber",
     "StateObserver",
     "StateSubscriber",

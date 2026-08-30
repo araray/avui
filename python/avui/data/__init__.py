@@ -102,6 +102,7 @@ from .manager import (
     PROVIDER_STATE_FANOUT_CAPACITY,
     ProviderManager,
     ProviderManagerCounters,
+    SampleDisposition,
 )
 from .providers import (
     CallableCancellation,
@@ -440,6 +441,7 @@ __all__ = [
     "ProviderFactoryServices",
     "ProviderManager",
     "ProviderManagerCounters",
+    "SampleDisposition",
     "ProviderMode",
     "ProviderReason",
     "ProviderRefreshResult",

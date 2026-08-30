@@ -82,6 +82,34 @@ class BoundPanel final : public DataWidget {
     Property<double> value_;
 };
 
+class CooperativePushProvider final : public Provider {
+  public:
+    explicit CooperativePushProvider(ProviderConfig config)
+        : Provider(std::move(config)) {
+        mutable_config().mode = ProviderMode::Push;
+        mutable_config().coalesce = CoalesceMode::None;
+    }
+
+    bool supports_flow_control() const override { return true; }
+    bool emit(nlohmann::json value) {
+        if (flow_paused()) {
+            return false;
+        }
+        deliver(PollResult::good(std::move(value)));
+        return true;
+    }
+    std::uint64_t pauses() const { return pauses_; }
+    std::uint64_t resumes() const { return resumes_; }
+
+  protected:
+    void on_flow_paused() override { ++pauses_; }
+    void on_flow_resumed() override { ++resumes_; }
+
+  private:
+    std::uint64_t pauses_ = 0;
+    std::uint64_t resumes_ = 0;
+};
+
 BindingDeclaration decl(std::string id, std::string source,
                         std::string target) {
     BindingDeclaration d;
@@ -1335,24 +1363,44 @@ TEST_F(QueueFixture, WindowModeCollectsUntilItsMonotonicDeadline) {
     EXPECT_EQ(app.scheduler().pending_count(), 0u);
 }
 
-TEST_F(QueueFixture, PauseUpstreamRefusesCounted) {
+TEST_F(QueueFixture, PauseUpstreamRejectsNonProviderSource) {
     ObjectModel& m = src();
     dst_model_ = &dst();
     BindingDeclaration d = decl("b", "model:src.v", "model:dst.v");
     d.update_mode = UpdateMode::EverySample;
     d.queue_depth = 1;
     d.queue_overflow = BindingOverflow::PauseUpstream;
-    auto b = bind(std::move(d));
+    EXPECT_THROW(bind(std::move(d)), BindingError);
+    (void)m;
+}
 
-    for (int i = 1; i <= 3; ++i) {
-        m.set_field("v", i);
-    }
-    // The refusals are counted (AVUI-DAT-028); M3d providers expose no
-    // flow-control surface, so refused samples drop (recorded decision).
-    EXPECT_EQ(b->queue_counters().pause_requests, 2u);
-    app.drain(4096);
-    EXPECT_EQ(b->queue_counters().delivered, 1u);
-    EXPECT_EQ(dst_value(), 1);
+TEST_F(BindingFixture, PauseUpstreamDefersAndResumesWithoutLoss) {
+    ProviderConfig config = provider_config("flow");
+    auto provider = std::make_unique<CooperativePushProvider>(config);
+    CooperativePushProvider* raw = provider.get();
+    manager.add(std::move(provider));
+    ObjectModel& target = object("target", json{{"v", 0}});
+    BindingDeclaration d =
+        decl("flow-binding", "provider:flow", "model:target.v");
+    d.update_mode = UpdateMode::EverySample;
+    d.queue_depth = 1;
+    d.queue_overflow = BindingOverflow::PauseUpstream;
+    Binding& binding = engine.add(std::move(d));
+
+    manager.start("flow");
+    ASSERT_TRUE(raw->emit(1));
+    ASSERT_TRUE(raw->emit(2));
+    pump();
+
+    EXPECT_EQ(target.value_at("v"), 2);
+    EXPECT_EQ(binding.queue_counters().pause_requests, 1u);
+    EXPECT_EQ(binding.queue_counters().delivered, 2u);
+    EXPECT_EQ(raw->pauses(), 1u);
+    EXPECT_EQ(raw->resumes(), 1u);
+    EXPECT_FALSE(raw->flow_paused());
+    EXPECT_EQ(manager.counters().flow_deferred, 1u);
+    EXPECT_EQ(manager.counters().flow_pauses, 1u);
+    EXPECT_EQ(manager.counters().flow_resumes, 1u);
 }
 
 TEST_F(QueueFixture, AppendMergeUpgradesToEverySample) {

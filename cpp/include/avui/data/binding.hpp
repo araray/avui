@@ -422,7 +422,9 @@ class Binding {
 
     // --- source side ---
     void subscribe_source();
-    void on_sample(const Sample& sample);
+    // False asks a flow-aware provider subscription to retain the sample and
+    // pause acquisition until the binding pump frees capacity.
+    bool on_sample(const Sample& sample);
     void on_state_event(const Event& event);
     void on_model_change();
     void on_target_property_change();
