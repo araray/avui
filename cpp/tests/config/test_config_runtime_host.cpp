@@ -598,6 +598,71 @@ views:
     EXPECT_EQ(result->text_property().get(), "app.diagnostics_dump");
 }
 
+TEST(ConfigRuntimeHost, CollapsedWidgetDiagnosticIsDirectAndEpochBounded) {
+    const ConstructionPlan plan = plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Collapse, id: com.example.collapse, profile: core}
+views:
+  main:
+    children:
+      - type: stack
+        id: root
+        tracks: [cells(1)]
+        children:
+          - type: frame
+            id: panel
+            title: Tiny
+            children:
+              - {type: label, id: panel-content, text: Hidden by collapse}
+)yaml");
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{80, 24}, "1.0", 16});
+    events::ChannelHub channels;
+    RuntimeHostConfig config;
+    config.providers.channels = &channels;
+    DeclarativeRuntimeHost host(plan, backend, clock, std::move(config));
+
+    std::vector<Event> collapsed;
+    auto subscription = channels.subscribe(
+        host.application().root_scope(), "widget.collapsed", nullptr,
+        [&collapsed](const Event& event, const tags::TaggableNode*) {
+            if (event.payload.at("widget_id") == "panel") {
+                collapsed.push_back(event);
+            }
+        });
+    ASSERT_TRUE(subscription.ok());
+
+    host.start();
+    ASSERT_EQ(collapsed.size(), 1u);
+    const Widget* panel = host.widgets().find("panel");
+    ASSERT_NE(panel, nullptr);
+    EXPECT_EQ(collapsed[0].phase, EventPhase::Direct);
+    EXPECT_EQ(collapsed[0].target,
+              std::optional<std::string>(panel->address()));
+    EXPECT_EQ(collapsed[0].payload.at("widget_id"), "panel");
+    EXPECT_EQ(collapsed[0].payload.at("geometry_epoch"),
+              host.pipeline().epoch());
+
+    // A repaint in the same geometry epoch must not emit again.
+    clock.advance_ms(40);
+    host.pipeline().invalidate_all();
+    ASSERT_TRUE(host.pipeline().render_frame().has_value());
+    EXPECT_EQ(collapsed.size(), 1u);
+
+    // Resize is the geometry-epoch boundary. The fixed one-cell track keeps
+    // the frame collapsed, so exactly one new direct diagnostic is emitted.
+    clock.advance_ms(40);
+    backend.resize(Size{81, 24});
+    ASSERT_TRUE(host.pipeline().render_frame().has_value());
+    ASSERT_EQ(collapsed.size(), 2u);
+    EXPECT_EQ(collapsed[1].phase, EventPhase::Direct);
+    EXPECT_EQ(collapsed[1].payload.at("widget_id"), "panel");
+    EXPECT_EQ(collapsed[1].payload.at("geometry_epoch"),
+              host.pipeline().epoch());
+    EXPECT_NE(collapsed[1].payload.at("geometry_epoch"),
+              collapsed[0].payload.at("geometry_epoch"));
+}
+
 TEST(ConfigRuntimeHost, RejectsMissingOrAmbiguousViewBeforeBackendAcquisition) {
     const ConstructionPlan multiple = plan_from(R"(
 schema: avui.app/v1

@@ -85,7 +85,9 @@ public:
     }
     // `widget.collapsed` sink (AVUI-LAY-006): invoked once per collapsed
     // widget per geometry epoch, never per frame.
-    void set_collapse_sink(std::function<void(const std::string& node_id)> sink) {
+    void set_collapse_sink(
+        std::function<void(const std::string& node_id,
+                           std::uint64_t geometry_epoch)> sink) {
         collapse_sink_ = std::move(sink);
     }
 
@@ -102,7 +104,7 @@ public:
 private:
     Config config_;
     std::function<void(const OscillationDiagnostic&)> sink_;
-    std::function<void(const std::string&)> collapse_sink_;
+    std::function<void(const std::string&, std::uint64_t)> collapse_sink_;
     std::map<std::string, Rect> last_stable_;
     CollapseTracker collapse_tracker_;
 };

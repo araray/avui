@@ -587,6 +587,10 @@ def test_layout_adapter_measure_arrange_paint_and_collapse() -> None:
 
     first.arrange(Rect.from_xywh(0, 0, 1, 1))
     assert not first.collapsed
+    first.set_box_model(BoxModel(border=EdgeSizes.uniform(1)))
+    first.arrange(Rect.from_xywh(0, 0, 1, 1))
+    assert first.collapsed
+    assert first.inspect()["too_small"] is True
 
 
 def test_typed_widget_events_are_stamped_by_the_configured_factory() -> None:

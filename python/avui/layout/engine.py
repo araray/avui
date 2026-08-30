@@ -151,7 +151,7 @@ class LayoutEngine:
     def __init__(self, config: LayoutEngineConfig | None = None) -> None:
         self._config = config or LayoutEngineConfig()
         self._oscillation_sink: Callable[[OscillationDiagnostic], None] | None = None
-        self._collapse_sink: Callable[[str], None] | None = None
+        self._collapse_sink: Callable[[str, int], None] | None = None
         self._last_stable: dict[str, Rect] = {}
         self._collapse_tracker = CollapseTracker()
 
@@ -170,7 +170,7 @@ class LayoutEngine:
             raise TypeError("oscillation sink must be callable or None")
         self._oscillation_sink = sink
 
-    def set_collapse_sink(self, sink: Callable[[str], None] | None) -> None:
+    def set_collapse_sink(self, sink: Callable[[str, int], None] | None) -> None:
         if sink is not None and not callable(sink):
             raise TypeError("collapse sink must be callable or None")
         self._collapse_sink = sink
@@ -259,7 +259,7 @@ class LayoutEngine:
             if self._collapse_tracker.note(identifier, context.epoch, True):
                 reported.append(identifier)
                 if self._collapse_sink is not None:
-                    self._collapse_sink(identifier)
+                    self._collapse_sink(identifier, context.epoch)
         return LayoutResult(
             False,
             len(snapshots),

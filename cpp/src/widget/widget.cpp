@@ -745,6 +745,7 @@ nlohmann::json Widget::inspect() const {
         {"clips_children", clips_children_},
         {"mounted", mounted()},
         {"stale", stale_projection_},
+        {"too_small", collapsed_},
         {"frame",
          {{"x", frame_.origin.x},
           {"y", frame_.origin.y},

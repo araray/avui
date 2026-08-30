@@ -532,15 +532,20 @@ class DeclarativeRuntimeHost::Impl {
                 publish_direct(emitter_.emit("layout.oscillation",
                                              diagnostic.to_json()));
             });
-        layout_engine_->set_collapse_sink([this](const std::string& id) {
-            Widget* widget = tree_ != nullptr ? tree_->find(id) : nullptr;
-            publish_routed(
-                emitter_.emit("widget.collapsed", {{"widget_id", id}},
-                              widget != nullptr
-                                  ? std::optional<std::string>(widget->address())
-                                  : std::nullopt),
-                widget);
-        });
+        layout_engine_->set_collapse_sink(
+            [this](const std::string& id, std::uint64_t geometry_epoch) {
+                Widget* widget = tree_ != nullptr ? tree_->find(id) : nullptr;
+                publish_direct(
+                    emitter_.emit(
+                        "widget.collapsed",
+                        {{"widget_id", id},
+                         {"geometry_epoch", geometry_epoch}},
+                        widget != nullptr
+                            ? std::optional<std::string>(widget->address())
+                            : std::nullopt,
+                        EventPhase::Direct),
+                    widget);
+            });
 
         view_scope_ = &app_.root_scope().create_child(
             ScopeKind::View, "view:" + selected_view_id_);

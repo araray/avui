@@ -156,21 +156,33 @@ TEST(LayoutFallback, EngineCollectsCollapsedWidgets) {
         avui::layout::Length::cells(1)};
     auto& leaf = root.add_leaf("tiny", Size{5, 5});
     leaf.box.border = avui::layout::EdgeSizes::uniform(1);
-    std::vector<std::string> collapsed_events;
+    std::vector<std::pair<std::string, std::uint64_t>> collapsed_events;
     LayoutEngine engine;
-    engine.set_collapse_sink(
-        [&](const std::string& id) { collapsed_events.push_back(id); });
+    engine.set_collapse_sink([&](const std::string& id, std::uint64_t epoch) {
+        collapsed_events.emplace_back(id, epoch);
+    });
     LayoutContext ctx;
     ctx.epoch = 3;
     LayoutResult r = engine.run(ctx, root, Size{30, 10});
     EXPECT_TRUE(r.settled);
     // The leaf's frame is 30x1; border 1 per side leaves no content cell.
     ASSERT_EQ(r.collapsed_nodes, std::vector<std::string>{"tiny"});
-    EXPECT_EQ(collapsed_events, std::vector<std::string>{"tiny"});
+    EXPECT_EQ(collapsed_events,
+              (std::vector<std::pair<std::string, std::uint64_t>>{
+                  {"tiny", 3}}));
     // Re-running in the same epoch does not re-report.
     LayoutResult again = engine.run(ctx, root, Size{30, 10});
     EXPECT_TRUE(again.collapsed_nodes.empty());
     EXPECT_EQ(collapsed_events.size(), 1u);
+    // A new geometry epoch reports the still-collapsed widget again and
+    // carries that exact epoch through the sink.
+    ctx.epoch = 4;
+    LayoutResult next_epoch = engine.run(ctx, root, Size{30, 10});
+    ASSERT_EQ(next_epoch.collapsed_nodes,
+              std::vector<std::string>{"tiny"});
+    ASSERT_EQ(collapsed_events.size(), 2u);
+    EXPECT_EQ(collapsed_events.back(),
+              (std::pair<std::string, std::uint64_t>{"tiny", 4}));
 }
 
 } // namespace

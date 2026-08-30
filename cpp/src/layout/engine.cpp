@@ -205,7 +205,7 @@ LayoutResult LayoutEngine::run(LayoutContext& ctx, LayoutNode& root,
         if (collapse_tracker_.note(id, ctx.epoch, true)) {
             result.collapsed_nodes.push_back(id);
             if (collapse_sink_) {
-                collapse_sink_(id);
+                collapse_sink_(id, ctx.epoch);
             }
         }
     }

@@ -381,6 +381,14 @@ TEST_F(LifecycleFixture, InspectionIsReadOnlyAndComplete) {
     EXPECT_TRUE(role_tag_found);
     // Read-only: inspecting twice yields identical output and no marks.
     EXPECT_EQ(w.inspect(), before);
+
+    layout::BoxModel box;
+    box.border = layout::EdgeSizes::uniform(1);
+    w.set_box_model(box);
+    layout::LayoutContext context;
+    w.arrange(context, Rect{0, 0, 1, 1});
+    EXPECT_TRUE(w.collapsed());
+    EXPECT_TRUE(w.inspect().at("too_small").get<bool>());
 }
 
 TEST_F(LifecycleFixture, InteractionDimensionsValidateDeclaredValues) {

@@ -571,6 +571,11 @@ content rect unless the explicit overflow policy is disabled, widget-local
 bounds remain hard in all cases, nested drops reach frame metrics, and strict
 mode rejects ancestor-chain violations in both runtimes (AVUI-REN-004; **M5
 ACTIVE**).
+M5b-10 closes the collapsed-widget diagnostic gap: layout sinks carry the
+exact geometry epoch, runtime delivery is direct rather than routed,
+`widget.collapsed` includes widget identity plus epoch, same-epoch repaints are
+deduplicated, and widget inspection exposes the `too_small` projection in both
+runtimes (AVUI-LAY-006; **M5 ACTIVE**).
 M5c-1 replaces the staged Flex/Grid layout stubs with complete deterministic
 policies and real container widgets, including alignment, weighted growth and
 shrink, explicit/implicit grid tracks and spans, inspection, live bindings,
@@ -9499,3 +9504,38 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   strict mypy over all package/example sources; package/test/example/script
   byte compilation; generated-schema drift; unfinished-code and diff checks.
   No CI or workflow file was touched, per the owner's explicit instruction.
+
+### M5b-10 — geometry-epoch collapsed-widget diagnostics (COMPLETE AVUI-LAY-006; M5 PARTIAL / SPEC-GATED)
+
+- The per-widget `CollapseTracker` already suppressed repeats within one
+  geometry epoch, but the public layout-engine sink discarded the epoch. The
+  declarative runtime therefore could not include it in the diagnostic and
+  incorrectly sent `widget.collapsed` through capture/target/bubble routing,
+  despite Table 5.9 requiring direct delivery.
+- C++ and Python collapse sinks now receive `(widget_id, geometry_epoch)` from
+  the exact `LayoutContext` that produced the collapsed geometry. Re-running
+  layout in that epoch remains silent; a resize epoch reports a still-collapsed
+  widget once again with the new exact value.
+- The native declarative host now publishes `widget.collapsed` through the
+  direct event path. Its diagnostic payload contains `widget_id` and
+  `geometry_epoch`, its target remains the canonical widget address, and its
+  originating widget is still available to typed channel selectors.
+- Common Widget inspection now exposes `too_small` in both runtimes, backed by
+  the same resolved-box collapse state that controls border-only/dot painting.
+  This makes the required flag observable without re-running layout.
+- Mirrored engine tests cover exact sink arguments, same-epoch suppression,
+  and next-epoch re-emission. Widget tests cover the inspection projection. A
+  native declarative-runtime integration test constructs a genuinely collapsed
+  Frame and proves direct phase, canonical target/payload, no duplicate on an
+  ordinary repaint, and one new event after a resize epoch.
+- Final local verification is green: warning-clean native build; 1251/1251
+  CTest; 1294 Python tests passed with 6 native-Windows skips; repository Ruff;
+  strict mypy over all 178 package/example sources; package/test/example/script
+  byte compilation; generated-schema drift; changed-hunk unfinished-code and
+  terminal-boundary scans; and diff checks. The installed clang-format 14
+  whole-tree script still reports extensive pre-existing style drift in
+  untouched files, so no whole-tree formatting claim is made. No CI or
+  workflow file was touched, per the owner's explicit instruction.
+- AVUI-LAY-006 is now complete at the engine, retained Widget, inspection, and
+  declarative-runtime event boundaries. Continue the current product-local
+  hardening/example queue; CI remains deferred.

@@ -983,3 +983,30 @@ def test_layout_engine_settle_oscillation_fallback_and_gates() -> None:
     assert one_pass.passes == 1 and one_pass.oscillated and not one_pass.settled
     too_small = LayoutEngine().run(LayoutContext(epoch=3), stable, Size(19, 5))
     assert too_small.too_small and too_small.passes == 0 and too_small.epoch == 3
+
+
+def test_layout_engine_reports_collapsed_widgets_with_exact_epoch() -> None:
+    root = MockContainer(
+        "root", StackLayout(tracks=[Length.cells(1)])
+    )
+    leaf = root.add_leaf("tiny", Size(5, 5))
+    leaf.box = BoxModel(border=EdgeSizes.uniform(1))
+    collapsed_events: list[tuple[str, int]] = []
+    engine = LayoutEngine(LayoutEngineConfig(min_size=None))
+    engine.set_collapse_sink(
+        lambda identifier, epoch: collapsed_events.append((identifier, epoch))
+    )
+
+    context = LayoutContext(epoch=3)
+    first = engine.run(context, root, Size(30, 10))
+    assert first.collapsed_nodes == ("tiny",)
+    assert collapsed_events == [("tiny", 3)]
+
+    same_epoch = engine.run(context, root, Size(30, 10))
+    assert same_epoch.collapsed_nodes == ()
+    assert collapsed_events == [("tiny", 3)]
+
+    context.epoch = 4
+    next_epoch = engine.run(context, root, Size(30, 10))
+    assert next_epoch.collapsed_nodes == ("tiny",)
+    assert collapsed_events == [("tiny", 3), ("tiny", 4)]

@@ -974,6 +974,7 @@ class Widget(Paintable):
             "clips_children": self._clips_children,
             "mounted": self.mounted,
             "stale": self._stale,
+            "too_small": self._collapsed,
             "frame": {
                 "x": self._frame.origin.x,
                 "y": self._frame.origin.y,
