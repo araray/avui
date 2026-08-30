@@ -171,6 +171,8 @@ struct FileSpec {
     ParserSpec parser;
     std::string encoding = "utf-8";
     std::string errors = "replace";
+    std::uint16_t tab_width = 8;
+    std::uint64_t max_parse_bytes = kDefaultMaxParseBytes;
     std::optional<std::uint32_t> max_parallel;
 };
 

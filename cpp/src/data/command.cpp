@@ -148,15 +148,26 @@ std::string command_declaration_error(const CommandSpec& spec) {
         spec.errors != "ignore") {
         return "errors must be strict, replace, or ignore";
     }
+    if (spec.tab_width > kMaxParserTabWidth) {
+        return "tab_width must be in range 0..255";
+    }
+    if (spec.max_parse_bytes == 0 ||
+        spec.max_parse_bytes > kMaxParseBytes) {
+        return "max_parse_bytes must be in range 1.." +
+               std::to_string(kMaxParseBytes);
+    }
     return {};
 }
 
-std::string safe_diagnostic_text(std::string_view bytes) {
+std::string safe_diagnostic_text(std::string_view bytes,
+                                 std::uint16_t tab_width = 8) {
     std::string decoded;
     std::string pending;
     std::string error;
     (void)decode_utf8(bytes, "replace", pending, true, decoded, error);
-    return sanitize_for_parsing(decoded);
+    return sanitize_for_parsing(
+        decoded, ParserSpec{},
+        static_cast<std::uint8_t>(tab_width == 0 ? 1 : tab_width));
 }
 
 bool append_bounded(std::string_view value, std::size_t limit,
@@ -635,31 +646,22 @@ bool CommandProvider::start_run() {
                 result.error = "process execution callback failed: internal";
             }
             result.stderr_head = safe_diagnostic_text(
-                redactor.redact_text(result.stderr_head));
-            result.error =
-                safe_diagnostic_text(redactor.redact_text(result.error));
+                redactor.redact_text(result.stderr_head),
+                declaration.tab_width);
+            result.error = safe_diagnostic_text(
+                redactor.redact_text(result.error), declaration.tab_width);
             // §7.4.1: declared decode policy → sanitize → parse
             // (AVUI-DAT-021/023). Invalid UTF-8 under strict policy is a
             // run-level data failure; replacement/ignore remain total.
             const std::string redacted_bytes =
                 redactor.redact_explicit_values(result.stdout_bytes);
             result.stdout_bytes.clear();
-            auto parser = RecordParser::create(declaration.parser);
-            std::string decoded;
-            std::string decode_pending;
-            std::string decode_error;
-            const bool decoded_ok =
-                decode_utf8(redacted_bytes, declaration.errors,
-                            decode_pending, true, decoded, decode_error);
-            ParseOutcome parsed;
-            if (decoded_ok) {
-                parser->feed(
-                    sanitize_for_parsing(decoded, declaration.parser));
-                parsed = parser->finish();
-            } else {
-                parsed.run_error = true;
-                parsed.error = std::move(decode_error);
-            }
+            ParserPipeline pipeline(
+                declaration.parser, declaration.encoding,
+                declaration.errors, declaration.tab_width,
+                declaration.max_parse_bytes);
+            pipeline.feed_bytes(redacted_bytes);
+            ParseOutcome parsed = pipeline.finish();
 
             PollResult out;
             out.duration_ms = result.duration_ms;
@@ -901,6 +903,10 @@ void CommandStreamProvider::on_stop() {
 void CommandStreamProvider::spawn() {
     stream_->cancel = std::make_shared<ProcessCancellation>();
     stream_->streaming = true;
+    stream_->parser_failed = false;
+    stream_->malformed_pending = 0;
+    stream_->skipped_pending = 0;
+    stream_->short_rows_pending = 0;
 
     const CommandSpec declaration = spec_;
     const std::int64_t timeout_ms = config().timeout_ms;
@@ -1000,16 +1006,17 @@ void CommandStreamProvider::spawn() {
                     return;
                 }
             }
-            auto parser = RecordParser::create(declaration.parser);
-            IncrementalParserSanitizer sanitizer(
-                8, parser_preserves_lexical_tabs(declaration.parser));
+            ParserPipeline pipeline(
+                declaration.parser, declaration.encoding,
+                declaration.errors, declaration.tab_width,
+                declaration.max_parse_bytes);
             // Stage-1 batching state (Table 7.16: 512 lines / 50 ms).
             std::uint64_t batch_lines = 0;
             std::int64_t batch_start = steady_ms();
             std::uint64_t counted_malformed = 0;
-            std::string decode_pending;
-            std::string decode_error;
-            bool decode_failed = false;
+            std::uint64_t counted_skipped = 0;
+            std::uint64_t counted_short_rows = 0;
+            bool parse_failed = false;
 
             const auto ingest = [&](nlohmann::json& rec) {
                 // The §7.5.1 bounded buffer; the block policy applies
@@ -1046,20 +1053,13 @@ void CommandStreamProvider::spawn() {
                 [&](std::string_view chunk) {
                     // §7.4.1 declared incremental decode → sanitize → parse,
                     // worker-side (AVUI-DAT-023).
-                    if (decode_failed) {
+                    if (parse_failed) {
                         return;
                     }
                     const std::string safe = stream_redactor.push(chunk);
-                    std::string decoded;
-                    if (!decode_utf8(safe, declaration.errors,
-                                     decode_pending, false, decoded,
-                                     decode_error)) {
-                        decode_failed = true;
-                        shared->cancel->request();
-                        return;
-                    }
-                    parser->feed(sanitizer.feed(decoded));
-                    std::vector<nlohmann::json> recs = parser->take_records();
+                    pipeline.feed_bytes(safe);
+                    std::vector<nlohmann::json> recs =
+                        pipeline.take_records();
                     batch_lines += recs.size();
                     for (auto& rec : recs) {
                         redactor.redact_explicit_values(rec);
@@ -1067,8 +1067,19 @@ void CommandStreamProvider::spawn() {
                     }
                     // Malformed counts are first-class (AVUI-DAT-022).
                     shared->malformed_pending +=
-                        parser->malformed() - counted_malformed;
-                    counted_malformed = parser->malformed();
+                        pipeline.parser().malformed() - counted_malformed;
+                    counted_malformed = pipeline.parser().malformed();
+                    shared->skipped_pending +=
+                        pipeline.parser().skipped() - counted_skipped;
+                    counted_skipped = pipeline.parser().skipped();
+                    shared->short_rows_pending +=
+                        pipeline.parser().short_rows() - counted_short_rows;
+                    counted_short_rows = pipeline.parser().short_rows();
+                    if (pipeline.parser().has_run_error()) {
+                        parse_failed = true;
+                        shared->parser_failed = true;
+                        shared->cancel->request();
+                    }
                     const std::int64_t now = steady_ms();
                     if (batch_lines >= 512 || now - batch_start >= 50) {
                         batch_lines = 0;
@@ -1086,28 +1097,22 @@ void CommandStreamProvider::spawn() {
                 result.error = "process execution callback failed: internal";
             }
             {
-                std::string decoded_tail;
                 const std::string redacted_tail = stream_redactor.finish();
-                if (!decode_failed &&
-                    !decode_utf8(redacted_tail, declaration.errors,
-                                 decode_pending, true, decoded_tail,
-                                 decode_error)) {
-                    decode_failed = true;
+                if (!parse_failed && !redacted_tail.empty()) {
+                    pipeline.feed_bytes(redacted_tail);
                 }
-                if (!decoded_tail.empty()) {
-                    parser->feed(sanitizer.feed(decoded_tail));
-                }
-                parser->feed(sanitizer.finish());
                 // Final flush of the parser tail.
-                ParseOutcome tail = parser->finish();
+                ParseOutcome tail = pipeline.finish();
                 shared->malformed_pending += tail.malformed - counted_malformed;
+                shared->skipped_pending += tail.skipped - counted_skipped;
+                shared->short_rows_pending +=
+                    tail.short_rows - counted_short_rows;
                 for (auto& rec : tail.records) {
                     redactor.redact_explicit_values(rec);
                     ingest(rec);
                 }
-                if (decode_failed) {
-                    result.error = decode_error;
-                } else if (tail.run_error) {
+                if (tail.run_error) {
+                    shared->parser_failed = true;
                     // Run-level parse failure (jsonl strict, budget):
                     // surfaced as the stream's error (redacted at the
                     // recording boundary in on_stream_end, AVUI-DAT-040).
@@ -1116,9 +1121,10 @@ void CommandStreamProvider::spawn() {
             }
             result.stdout_bytes.clear();
             result.stderr_head = safe_diagnostic_text(
-                redactor.redact_text(result.stderr_head));
-            result.error =
-                safe_diagnostic_text(redactor.redact_text(result.error));
+                redactor.redact_text(result.stderr_head),
+                declaration.tab_width);
+            result.error = safe_diagnostic_text(
+                redactor.redact_text(result.error), declaration.tab_width);
             ++shared->batches;
             post_flush();
             post_end(std::move(result));
@@ -1145,14 +1151,29 @@ void CommandStreamProvider::on_records_batch() {
         stream_->buffer.consume_oldest(stream_->buffer.size());
     }
     stream_->cv.notify_all(); // block-policy producers may resume
-    if (records.empty()) {
+    // A run-level parser failure owns its accounting on the typed failure
+    // sample below. Do not emit an empty success immediately before it.
+    if (records.empty() && stream_->parser_failed.load()) {
+        return;
+    }
+    const std::uint64_t malformed = stream_->malformed_pending.exchange(0);
+    const std::uint64_t skipped = stream_->skipped_pending.exchange(0);
+    const std::uint64_t short_rows =
+        stream_->short_rows_pending.exchange(0);
+    if (records.empty() && malformed == 0 && skipped == 0 && short_rows == 0) {
         return;
     }
     PollResult out;
     out.ok = true;
     out.replace = false; // append merge (Table 7.13)
     out.value = std::move(records);
-    out.malformed = stream_->malformed_pending.exchange(0);
+    out.malformed = malformed;
+    if (skipped > 0) {
+        out.metadata["skipped"] = skipped;
+    }
+    if (short_rows > 0) {
+        out.metadata["short_rows"] = short_rows;
+    }
     deliver(std::move(out));
 }
 
@@ -1170,6 +1191,25 @@ void CommandStreamProvider::on_stream_end(ExecResult result) {
                               result.exit_code) != spec_.ok_exit_codes.end() &&
                     result.error.empty();
     if (ok) {
+        const std::uint64_t malformed =
+            stream_->malformed_pending.exchange(0);
+        const std::uint64_t skipped = stream_->skipped_pending.exchange(0);
+        const std::uint64_t short_rows =
+            stream_->short_rows_pending.exchange(0);
+        if (malformed > 0 || skipped > 0 || short_rows > 0) {
+            PollResult accounting;
+            accounting.ok = true;
+            accounting.replace = false;
+            accounting.value = nlohmann::json::array();
+            accounting.malformed = malformed;
+            if (skipped > 0) {
+                accounting.metadata["skipped"] = skipped;
+            }
+            if (short_rows > 0) {
+                accounting.metadata["short_rows"] = short_rows;
+            }
+            deliver(std::move(accounting));
+        }
         // A stream that ended cleanly restarts at the declared interval
         // (from completion); without an interval it is complete.
         if (config().interval_ms.has_value()) {
@@ -1188,6 +1228,16 @@ void CommandStreamProvider::on_stream_end(ExecResult result) {
     PollResult failure;
     failure.ok = false;
     failure.duration_ms = result.duration_ms;
+    failure.malformed = stream_->malformed_pending.exchange(0);
+    const std::uint64_t skipped = stream_->skipped_pending.exchange(0);
+    const std::uint64_t short_rows =
+        stream_->short_rows_pending.exchange(0);
+    if (skipped > 0) {
+        failure.metadata["skipped"] = skipped;
+    }
+    if (short_rows > 0) {
+        failure.metadata["short_rows"] = short_rows;
+    }
     if (result.outcome == ExecOutcome::Exited) {
         failure.exit_code = result.exit_code;
     }

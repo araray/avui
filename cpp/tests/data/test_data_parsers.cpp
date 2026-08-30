@@ -179,6 +179,82 @@ TEST(Parsers, IncrementalFeedAcrossChunks) {
     EXPECT_EQ(outcome.records[0].at("a"), 2);
 }
 
+TEST(Parsers, BoundedPipelineOwnsDecodeSanitizeAndParserLifecycle) {
+    ParserSpec raw;
+    raw.kind = "raw";
+    ParserPipeline pipeline(raw);
+    const std::string input =
+        std::string("price=") + "\xE2\x82\xAC" +
+        "\x1b]52;c;hidden\x1b\\\nafter\tvalue\n";
+    for (const char byte : input) {
+        pipeline.feed_bytes(std::string_view(&byte, 1));
+    }
+    const ParseOutcome outcome = pipeline.finish();
+    ASSERT_EQ(outcome.records.size(), 2u);
+    EXPECT_EQ(outcome.records[0].at("line"), "price=€");
+    EXPECT_EQ(outcome.records[1].at("line"), "after   value");
+    EXPECT_THROW(pipeline.feed_bytes("late"), ParserError);
+    EXPECT_THROW(pipeline.finish(), ParserError);
+
+    ParserPipeline strict(raw, "utf-8", "strict");
+    strict.feed_bytes("ok\n");
+    strict.feed_bytes(std::string(1, static_cast<char>(0xFF)));
+    const ParseOutcome strict_outcome = strict.finish();
+    ASSERT_TRUE(strict_outcome.run_error);
+    EXPECT_EQ(strict_outcome.malformed, 1u);
+    ASSERT_EQ(strict_outcome.records.size(), 1u);
+    EXPECT_EQ(strict_outcome.records[0].at("line"), "ok");
+
+    ParserPipeline bounded(raw, "utf-8", "replace", 8, 3);
+    bounded.feed_bytes("abcd");
+    const ParseOutcome overflow = bounded.finish();
+    EXPECT_TRUE(overflow.run_error);
+    EXPECT_EQ(overflow.malformed, 1u);
+    EXPECT_NE(overflow.error.find("exceeded 3 bytes"), std::string::npos);
+}
+
+TEST(Parsers, StreamBudgetCheckpointsOnlyAtLogicalRecordBoundaries) {
+    ParserSpec raw;
+    raw.kind = "raw";
+    ParserPipeline lines(raw, "utf-8", "replace", 8, 4);
+    lines.feed_bytes("a\n");
+    ASSERT_EQ(lines.take_records().size(), 1u);
+    EXPECT_TRUE(lines.checkpoint_stream_progress());
+    EXPECT_EQ(lines.bytes_since_checkpoint(), 0u);
+    lines.feed_bytes("b\n");
+    EXPECT_FALSE(lines.finish().run_error);
+
+    ParserPipeline partial(raw, "utf-8", "replace", 8, 4);
+    partial.feed_bytes("abc");
+    EXPECT_FALSE(partial.checkpoint_stream_progress());
+    partial.feed_bytes("de");
+    EXPECT_TRUE(partial.finish().run_error);
+
+    ParserSpec json;
+    json.kind = "json";
+    ParserPipeline document(json, "utf-8", "replace", 8, 8);
+    document.feed_bytes("{\n");
+    EXPECT_FALSE(document.checkpoint_stream_progress());
+
+    ParserSpec multiline_regex;
+    multiline_regex.kind = "regex";
+    multiline_regex.options = {{"pattern", ".*"}, {"multiline", true}};
+    ParserPipeline multiline(multiline_regex, "utf-8", "replace", 8, 5);
+    multiline.feed_bytes("a\n");
+    EXPECT_FALSE(multiline.checkpoint_stream_progress());
+    multiline.feed_bytes("b\nc\n");
+    EXPECT_TRUE(multiline.finish().run_error);
+
+    ParserSpec csv;
+    csv.kind = "csv";
+    ParserPipeline quoted(csv, "utf-8", "replace", 8, 16);
+    quoted.feed_bytes("\"open\n");
+    EXPECT_FALSE(quoted.checkpoint_stream_progress());
+    quoted.feed_bytes("close\",x\n");
+    ASSERT_EQ(quoted.take_records().size(), 1u);
+    EXPECT_TRUE(quoted.checkpoint_stream_progress());
+}
+
 TEST(Parsers, RegexBudgetCutsOffCatastrophicPattern) {
     // AVUI-DAT-022: a pattern exceeding the per-record budget aborts the
     // parse with a "pattern too slow" run-level error — never a hang.

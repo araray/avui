@@ -532,6 +532,22 @@ class BlockingFileSecretProvider final : public secrets::SecretProvider {
     bool released_ = false;
 };
 
+TEST_F(ProvidersFixture, FileParserDeclarationBoundsFailClosed) {
+    TempFile file("data\n");
+    FileSpec zero_budget;
+    zero_budget.path = file.path();
+    zero_budget.max_parse_bytes = 0;
+    EXPECT_THROW(FileProvider(base_config("zero-parser-budget"), zero_budget),
+                 ProviderError);
+
+    FileSpec oversized_tab;
+    oversized_tab.path = file.path();
+    oversized_tab.tab_width = 256;
+    EXPECT_THROW(FileProvider(base_config("oversized-parser-tab"),
+                              oversized_tab),
+                 ProviderError);
+}
+
 TEST_F(ProvidersFixture, FileReadOneShot) {
     TempFile file("line1\nline2\n");
     manager.add(std::make_unique<FileProvider>(
@@ -967,6 +983,44 @@ TEST_F(ProvidersFixture, FileTailPreservesSplitUtf8AndBoundsItsBuffer) {
     EXPECT_EQ(bounded.buffer().dropped(), 3u);
     EXPECT_EQ(bounded.buffer().ingested(), 5u);
     EXPECT_EQ(bounded.config().coalesce, CoalesceMode::AppendConcat);
+}
+
+TEST_F(ProvidersFixture, FileParserBudgetSpansOnlyUnfinishedTailWork) {
+    TempFile document("{\n");
+    FileSpec document_spec;
+    document_spec.path = document.path();
+    document_spec.mode = FileMode::Tail;
+    document_spec.max_bytes = 4;
+    document_spec.max_parse_bytes = 5;
+    document_spec.parser.kind = "json";
+    FileProvider bounded_document(base_config("bounded-document"),
+                                  std::move(document_spec));
+
+    const PollResult partial = bounded_document.poll();
+    EXPECT_TRUE(partial.ok);
+    EXPECT_TRUE(partial.no_sample);
+    document.append("\"a\"\n");
+    const PollResult overflow = bounded_document.poll();
+    EXPECT_FALSE(overflow.ok);
+    EXPECT_EQ(overflow.malformed, 1u);
+    EXPECT_NE(overflow.error.find("parser input exceeded 5 bytes"),
+              std::string::npos);
+
+    TempFile lines("a\n");
+    FileSpec line_spec;
+    line_spec.path = lines.path();
+    line_spec.mode = FileMode::Tail;
+    line_spec.max_bytes = 4;
+    line_spec.max_parse_bytes = 3;
+    line_spec.parser.kind = "lines";
+    FileProvider checkpointed(base_config("checkpointed-lines"),
+                              std::move(line_spec));
+    ASSERT_TRUE(checkpointed.poll().ok);
+    lines.append("b\n");
+    const PollResult next = checkpointed.poll();
+    ASSERT_TRUE(next.ok) << next.error;
+    ASSERT_EQ(next.value.size(), 1u);
+    EXPECT_EQ(next.value.at(0).at("line"), "b");
 }
 
 TEST_F(ProvidersFixture, FileTailSanitizesControlStringsAcrossSweeps) {

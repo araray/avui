@@ -74,6 +74,8 @@ struct CommandSpec {
     ParserSpec parser;               // default: raw
     std::string encoding = "utf-8";  // native core currently supports UTF-8
     std::string errors = "replace";  // strict | replace | ignore
+    std::uint16_t tab_width = 8;      // 0 aliases one cell; maximum 255
+    std::uint64_t max_parse_bytes = kDefaultMaxParseBytes;
     std::string sandbox_hook;        // optional (§7.3.6); must be registered
     RedactionPolicy redaction;       // AVUI-DAT-040
 
@@ -181,6 +183,9 @@ struct StreamShared {
     std::condition_variable cv; // block-policy backpressure wait
     std::atomic<bool> flush_posted{false};
     std::atomic<std::uint64_t> malformed_pending{0};
+    std::atomic<std::uint64_t> skipped_pending{0};
+    std::atomic<std::uint64_t> short_rows_pending{0};
+    std::atomic<bool> parser_failed{false};
     std::atomic<std::uint64_t> batches{0};
     std::atomic<bool> streaming{false};
     std::shared_ptr<ProcessCancellation> cancel;

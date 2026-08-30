@@ -293,6 +293,18 @@ def test_pipeline_strict_decode_limit_and_tsv_separator_behavior() -> None:
     raw = parse_bytes(b"a\tb\n", ParserSpec("raw"))
     assert raw.records == ({"line": "a       b"},)
 
+    multiline = ParserPipeline(
+        ParserSpec("regex", {"pattern": ".*", "multiline": True}),
+        max_bytes=5,
+    )
+    multiline.feed_bytes(b"a\n")
+    assert not multiline.checkpoint_stream_progress()
+    multiline.feed_bytes(b"b\nc\n")
+    multiline_overflow = multiline.finish()
+    assert multiline_overflow.run_error
+    assert multiline_overflow.malformed == 1
+    assert "exceeded 5 bytes" in multiline_overflow.error
+
 
 @pytest.mark.parametrize(
     ("pattern", "subject", "matched", "text"),

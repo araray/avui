@@ -1075,6 +1075,13 @@ class _RegexParser(RecordParser):
             ) from error
         self._document: list[str] = []
 
+    @property
+    def can_checkpoint_stream_progress(self) -> bool:
+        # Multiline mode is a whole-document parser: every physical line is
+        # retained until finish(), so a long-lived source must keep charging
+        # all bytes against the same parser-work window.
+        return not self._multiline and super().can_checkpoint_stream_progress
+
     def _process_line(self, line: str) -> None:
         if self._multiline:
             self._document.append(line + "\n")

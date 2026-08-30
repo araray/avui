@@ -10138,3 +10138,44 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   workflow file was touched.
 - Next: continue the product-local audit for concrete non-spec-gated gaps; CI
   remains explicitly out of scope at the owner's request.
+
+### M5b-31 — bounded native parser pipeline and stream accounting (COMPLETE AVUI-DAT-021…023/027 HARDENING)
+
+- A provider-parity audit found that native file tails bounded each filesystem
+  sweep but not parser-owned state retained across sweeps. An unfinished JSON
+  document, multiline regex subject, or quoted CSV record could therefore grow
+  beyond the declared work window. Native command/file paths also duplicated
+  decode/sanitize/parser glue instead of sharing Python's already public
+  bounded pipeline.
+- Added the public C++ `ParserPipeline` and `parse_bytes` surfaces with an exact
+  raw-byte work ceiling, incremental strict/replace/ignore UTF-8 decoding,
+  fixed-memory hostile-control sanitization, parser-aware tab handling, total
+  record parsing, drainable records, typed lifecycle errors, and explicit
+  logical-record checkpoints. Direct command/file APIs now expose validated
+  `tab_width` and `max_parse_bytes` controls matching Python without inventing
+  new serialized configuration keys.
+- Snapshot commands, command streams, whole-file reads, and file tails now use
+  the same native pipeline. Tail checkpoints reset the work window only after
+  real record/counter progress and only when the parser retains no incomplete
+  logical record; whole-document JSON, multiline regex, open quoted records,
+  split UTF-8, and split sanitizer state therefore remain cumulatively bounded
+  across arbitrary source chunks and sweeps.
+- Parser objects now reject feed/finish after completion and ignore further
+  input after a run error. C++ CSV, JSON, and multiline-regex parsers publish
+  their true checkpoint safety; Python multiline regex now does the same.
+- Native command streams now carry malformed, skipped, and short-row deltas
+  through the bounded provider path even when no record was emitted. A parser
+  failure owns those counters on its typed failure sample rather than emitting
+  a misleading empty success first; clean accounting-only streams still
+  publish an observable empty append batch.
+- Regression coverage proves byte-at-a-time UTF-8/control sanitization,
+  pipeline lifecycle and size failures, safe/unsafe checkpoint boundaries,
+  bounded whole-document tails across sweeps, progressing line-tail rearming,
+  command and command-stream parser-limit failures, declaration rejection, and
+  recordless stream accounting. Verification is green: warning-clean native
+  build; full **1315/1315 CTest**; full **1360 Python tests passed with 18
+  existing platform skips**; repository Ruff; strict mypy over 167 package
+  files; and clean diff checks. No CI or workflow file was touched.
+- Next: continue auditing non-spec-gated provider/runtime gaps, especially
+  completion-post rejection and lifecycle recovery outside the callable path;
+  CI remains explicitly out of scope at the owner's request.

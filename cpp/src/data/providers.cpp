@@ -96,8 +96,7 @@ struct FileAcquisition {
                     EvictionPolicy eviction,
                     std::shared_ptr<secrets::SecretProvider> secrets)
         : spec_(std::move(spec)), secrets_(std::move(secrets)),
-          buffer_(capacity, eviction),
-          tail_sanitizer_(8, parser_preserves_lexical_tabs(spec_.parser)) {
+          buffer_(capacity, eviction) {
         if (spec_.mode == FileMode::Tail) {
             reset_tail_parser();
         }
@@ -118,10 +117,7 @@ struct FileAcquisition {
     std::uint64_t tail_device_ = 0;
     std::uint64_t tail_inode_ = 0;
     bool tail_identity_known_ = false;
-    std::unique_ptr<RecordParser> tail_parser_;
-    IncrementalParserSanitizer tail_sanitizer_;
-    std::string tail_decode_pending_;
-    std::string tail_decoded_pending_;
+    std::unique_ptr<ParserPipeline> tail_pipeline_;
     std::uint64_t tail_counted_malformed_ = 0;
     std::uint64_t tail_counted_skipped_ = 0;
     std::uint64_t tail_counted_short_rows_ = 0;
@@ -607,7 +603,20 @@ FileProvider::FileProvider(
             "CREATED", "configure (errors must be strict|replace|ignore)",
             mutable_config().id);
     }
-    (void)RecordParser::create(spec_.parser);
+    if (spec_.tab_width > kMaxParserTabWidth) {
+        throw ProviderError("CREATED",
+                            "configure (tab_width must be in range 0..255)",
+                            mutable_config().id);
+    }
+    if (spec_.max_parse_bytes == 0 ||
+        spec_.max_parse_bytes > kMaxParseBytes) {
+        throw ProviderError(
+            "CREATED", "configure (max_parse_bytes must be in range 1.." +
+                           std::to_string(kMaxParseBytes) + ")",
+            mutable_config().id);
+    }
+    (void)ParserPipeline(spec_.parser, spec_.encoding, spec_.errors,
+                         spec_.tab_width, spec_.max_parse_bytes);
     if (spec_.max_parallel.has_value() && *spec_.max_parallel == 0) {
         throw ProviderError(
             "CREATED", "configure (max_parallel must be positive)",
@@ -656,10 +665,9 @@ FileProvider::FileProvider(
                    EvictionPolicy::DropOldest, std::move(secrets)) {}
 
 void FileAcquisition::reset_tail_parser() {
-    tail_parser_ = RecordParser::create(spec_.parser);
-    tail_sanitizer_.reset();
-    tail_decode_pending_.clear();
-    tail_decoded_pending_.clear();
+    tail_pipeline_ = std::make_unique<ParserPipeline>(
+        spec_.parser, spec_.encoding, spec_.errors, spec_.tab_width,
+        spec_.max_parse_bytes);
     tail_counted_malformed_ = 0;
     tail_counted_skipped_ = 0;
     tail_counted_short_rows_ = 0;
@@ -1031,20 +1039,10 @@ PollResult FileAcquisition::poll(const std::atomic<bool>* run_cancel) {
             cancelled_result.no_sample = true;
             return cancelled_result;
         }
-        std::string decoded;
-        std::string decode_pending;
-        std::string decode_error;
-        if (!decode_utf8(content, spec_.errors, decode_pending, true, decoded,
-                         decode_error)) {
-            PollResult r = PollResult::failure(decode_error);
-            r.metadata["path"] = spec_.path;
-            r.metadata["bytes"] = content.size();
-            return r;
-        }
-        auto parser = RecordParser::create(spec_.parser);
-        parser->feed(sanitize_for_parsing(
-            redactor.redact_explicit_values(decoded), spec_.parser));
-        ParseOutcome parsed = parser->finish();
+        ParserPipeline pipeline(spec_.parser, spec_.encoding, spec_.errors,
+                                spec_.tab_width, spec_.max_parse_bytes);
+        pipeline.feed_bytes(redactor.redact_explicit_values(content));
+        ParseOutcome parsed = pipeline.finish();
         redact_records(parsed.records, redactor);
         const std::size_t record_count = parsed.records.size();
         PollResult r;
@@ -1097,39 +1095,38 @@ PollResult FileAcquisition::poll(const std::atomic<bool>* run_cancel) {
     std::string parse_error;
 
     const auto collect_incremental = [&] {
-        std::vector<nlohmann::json> ready = tail_parser_->take_records();
+        RecordParser& parser = tail_pipeline_->parser();
+        std::vector<nlohmann::json> ready = tail_pipeline_->take_records();
+        const std::uint64_t malformed_delta =
+            parser.malformed() - tail_counted_malformed_;
+        const std::uint64_t skipped_delta =
+            parser.skipped() - tail_counted_skipped_;
+        const std::uint64_t short_rows_delta =
+            parser.short_rows() - tail_counted_short_rows_;
+        const bool progressed = !ready.empty() || malformed_delta > 0 ||
+                                skipped_delta > 0 || short_rows_delta > 0;
         records.insert(records.end(),
                        std::make_move_iterator(ready.begin()),
                        std::make_move_iterator(ready.end()));
-        malformed += tail_parser_->malformed() - tail_counted_malformed_;
-        skipped += tail_parser_->skipped() - tail_counted_skipped_;
-        short_rows += tail_parser_->short_rows() - tail_counted_short_rows_;
-        tail_counted_malformed_ = tail_parser_->malformed();
-        tail_counted_skipped_ = tail_parser_->skipped();
-        tail_counted_short_rows_ = tail_parser_->short_rows();
+        malformed += malformed_delta;
+        skipped += skipped_delta;
+        short_rows += short_rows_delta;
+        tail_counted_malformed_ = parser.malformed();
+        tail_counted_skipped_ = parser.skipped();
+        tail_counted_short_rows_ = parser.short_rows();
+        return progressed;
     };
 
     if (rotated) {
-        std::string decoded_tail;
-        std::string decode_error;
-        if (!decode_utf8({}, spec_.errors, tail_decode_pending_, true,
-                         decoded_tail, decode_error)) {
-            parse_error = std::move(decode_error);
-        } else {
-            tail_decoded_pending_ += tail_sanitizer_.feed(
-                redactor.redact_explicit_values(decoded_tail));
-            tail_decoded_pending_ += tail_sanitizer_.finish();
-            tail_parser_->feed(tail_decoded_pending_);
-            ParseOutcome finished = tail_parser_->finish();
-            records.insert(records.end(),
-                           std::make_move_iterator(finished.records.begin()),
-                           std::make_move_iterator(finished.records.end()));
-            malformed += finished.malformed - tail_counted_malformed_;
-            skipped += finished.skipped - tail_counted_skipped_;
-            short_rows += finished.short_rows - tail_counted_short_rows_;
-            if (finished.run_error) {
-                parse_error = redactor.redact_text(finished.error);
-            }
+        ParseOutcome finished = tail_pipeline_->finish();
+        records.insert(records.end(),
+                       std::make_move_iterator(finished.records.begin()),
+                       std::make_move_iterator(finished.records.end()));
+        malformed += finished.malformed - tail_counted_malformed_;
+        skipped += finished.skipped - tail_counted_skipped_;
+        short_rows += finished.short_rows - tail_counted_short_rows_;
+        if (finished.run_error) {
+            parse_error = redactor.redact_text(finished.error);
         }
         reset_tail_parser();
     }
@@ -1190,40 +1187,13 @@ PollResult FileAcquisition::poll(const std::atomic<bool>* run_cancel) {
     const std::uint64_t offset_before = tail_offset_;
     tail_offset_ += content.size();
     const std::size_t read_bytes = content.size();
-    std::string decoded;
-    std::string decode_error;
-    if (!decode_utf8(content, spec_.errors, tail_decode_pending_, false,
-                     decoded, decode_error)) {
+    tail_pipeline_->feed_bytes(redactor.redact_explicit_values(content));
+    const bool progressed = collect_incremental();
+    if (tail_pipeline_->parser().has_run_error()) {
+        parse_error = redactor.redact_text(tail_pipeline_->parser().error());
         reset_tail_parser();
-        PollResult failure = PollResult::failure(decode_error);
-        failure.metadata["path"] = spec_.path;
-        failure.metadata["offset_before"] = offset_before;
-        failure.metadata["bytes"] = read_bytes;
-        failure.metadata["rotated"] = rotated;
-        return failure;
-    }
-    tail_decoded_pending_ += tail_sanitizer_.feed(
-        redactor.redact_explicit_values(decoded));
-    if (tail_decoded_pending_.size() > spec_.max_bytes) {
-        reset_tail_parser();
-        PollResult failure = PollResult::failure(
-            "file tail parser input exceeded max_bytes " +
-            std::to_string(spec_.max_bytes));
-        failure.metadata["path"] = spec_.path;
-        failure.metadata["offset_before"] = offset_before;
-        failure.metadata["bytes"] = read_bytes;
-        return failure;
-    }
-    const std::size_t newline = tail_decoded_pending_.rfind('\n');
-    if (newline != std::string::npos) {
-        std::string complete = tail_decoded_pending_.substr(0, newline + 1);
-        tail_decoded_pending_.erase(0, newline + 1);
-        tail_parser_->feed(complete);
-    }
-    collect_incremental();
-    if (tail_parser_->has_run_error()) {
-        parse_error = redactor.redact_text(tail_parser_->error());
-        reset_tail_parser();
+    } else if (progressed) {
+        (void)tail_pipeline_->checkpoint_stream_progress();
     }
     redact_records(records, redactor);
     std::vector<nlohmann::json> retained =

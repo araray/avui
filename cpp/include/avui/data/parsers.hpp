@@ -34,6 +34,11 @@
 
 namespace avui::data {
 
+inline constexpr std::uint64_t kDefaultMaxParseBytes =
+    8u * 1024u * 1024u;
+inline constexpr std::uint64_t kMaxParseBytes = 0x7FFF'FFFFu;
+inline constexpr std::uint16_t kMaxParserTabWidth = 255;
+
 // Parser-kind configuration errors (bad options, unknown kind, uncompilable
 // pattern) — thrown at declaration time, never per record.
 class ParserError : public std::runtime_error {
@@ -157,6 +162,11 @@ class RecordParser {
     bool has_run_error() const { return run_error_; }
     const std::string& error() const { return run_error_message_; }
 
+    // True only when the parser retains no incomplete logical record. A
+    // long-lived source may re-arm its parser-work byte budget at this exact
+    // boundary; whole-document and open multiline parsers return false.
+    virtual bool can_checkpoint_stream_progress() const;
+
     // Flush the partial tail and report the final outcome.
     ParseOutcome finish();
 
@@ -177,6 +187,7 @@ class RecordParser {
     void note_malformed() { ++malformed_; }
     void note_short_row() { ++short_rows_; }
     bool run_error() const { return run_error_; }
+    void require_active() const;
     // attach `_raw` when keep_raw is on (structured parsers only).
     nlohmann::json with_raw(nlohmann::json record, std::string_view raw) const;
 
@@ -190,7 +201,53 @@ class RecordParser {
     std::string run_error_message_;
 
   private:
+    friend class ParserPipeline;
+
     std::string pending_; // partial trailing line
+    bool finished_ = false;
 };
+
+// Fixed decode -> hostile-control sanitization -> total-parser facade for
+// untrusted bytes. The byte ceiling bounds retained parser work across
+// arbitrary chunks, including whole-document and multiline parser state.
+// Long-lived sources may checkpoint only after the parser proves that no
+// incomplete logical record remains.
+class ParserPipeline {
+  public:
+    explicit ParserPipeline(
+        ParserSpec spec, std::string encoding = "utf-8",
+        std::string errors = "replace", std::uint16_t tab_width = 8,
+        std::uint64_t max_bytes = kDefaultMaxParseBytes);
+
+    RecordParser& parser() { return *parser_; }
+    const RecordParser& parser() const { return *parser_; }
+
+    void feed_bytes(std::string_view chunk);
+    void feed_record(nlohmann::json record);
+    std::vector<nlohmann::json> take_records();
+    bool checkpoint_stream_progress();
+    ParseOutcome finish();
+
+    std::uint64_t bytes_since_checkpoint() const { return bytes_; }
+    std::uint64_t max_bytes() const { return max_bytes_; }
+
+  private:
+    void require_active() const;
+    void fail(std::string message, bool malformed);
+
+    std::unique_ptr<RecordParser> parser_;
+    IncrementalParserSanitizer sanitizer_;
+    std::string errors_;
+    std::string decode_pending_;
+    std::uint64_t max_bytes_ = kDefaultMaxParseBytes;
+    std::uint64_t bytes_ = 0;
+    bool finished_ = false;
+};
+
+ParseOutcome parse_bytes(
+    std::string_view value, const ParserSpec& spec,
+    std::string encoding = "utf-8", std::string errors = "replace",
+    std::uint16_t tab_width = 8,
+    std::uint64_t max_bytes = kDefaultMaxParseBytes);
 
 } // namespace avui::data

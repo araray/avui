@@ -243,6 +243,10 @@ RecordParser::RecordParser(std::string kind, bool keep_raw)
     : kind_(std::move(kind)), keep_raw_(keep_raw) {}
 
 void RecordParser::feed(std::string_view text) {
+    require_active();
+    if (run_error_) {
+        return;
+    }
     pending_ += text;
     std::size_t start = 0;
     for (;;) {
@@ -268,6 +272,10 @@ void RecordParser::feed(std::string_view text) {
 }
 
 void RecordParser::feed_record(nlohmann::json record) {
+    require_active();
+    if (run_error_) {
+        return;
+    }
     // Only passthrough accepts structured input; everything else counts it
     // as a non-conforming structure (totality, AVUI-DAT-022).
     emit_error("structured record fed to a text parser", record.dump());
@@ -286,6 +294,8 @@ void RecordParser::process_tail(std::string_view tail) {
 }
 
 ParseOutcome RecordParser::finish() {
+    require_active();
+    finished_ = true;
     if (!run_error_) {
         // process_tail runs even on an EMPTY tail: derived parsers may hold
         // open state (an unterminated CSV quoted field, an incomplete JSON
@@ -304,6 +314,16 @@ ParseOutcome RecordParser::finish() {
     outcome.run_error = run_error_;
     outcome.error = run_error_message_;
     return outcome;
+}
+
+bool RecordParser::can_checkpoint_stream_progress() const {
+    return pending_.empty();
+}
+
+void RecordParser::require_active() const {
+    if (finished_) {
+        throw ParserError("cannot operate on finished " + kind_ + " parser");
+    }
 }
 
 void RecordParser::set_run_error(std::string message) {
@@ -326,6 +346,120 @@ nlohmann::json RecordParser::with_raw(nlohmann::json record,
         record["_raw"] = raw;
     }
     return record;
+}
+
+// --- bounded byte pipeline ---
+
+ParserPipeline::ParserPipeline(ParserSpec spec, std::string encoding,
+                               std::string errors,
+                               std::uint16_t tab_width,
+                               std::uint64_t max_bytes)
+    : parser_(RecordParser::create(spec)),
+      sanitizer_(
+          static_cast<std::uint8_t>(tab_width == 0 ? 1 : tab_width),
+          parser_preserves_lexical_tabs(spec)),
+      errors_(std::move(errors)), max_bytes_(max_bytes) {
+    if (encoding != "utf-8" && encoding != "utf8") {
+        throw ParserError("parser encoding must be utf-8 in the native core");
+    }
+    if (errors_ != "strict" && errors_ != "replace" &&
+        errors_ != "ignore") {
+        throw ParserError("parser errors must be strict, replace, or ignore");
+    }
+    if (tab_width > kMaxParserTabWidth) {
+        throw ParserError("parser tab_width must be in range 0..255");
+    }
+    if (max_bytes_ == 0 || max_bytes_ > kMaxParseBytes) {
+        throw ParserError("parser max_bytes must be in range 1.." +
+                          std::to_string(kMaxParseBytes));
+    }
+}
+
+void ParserPipeline::require_active() const {
+    if (finished_) {
+        throw ParserError("cannot operate on a finished parser pipeline");
+    }
+}
+
+void ParserPipeline::fail(std::string message, bool malformed) {
+    if (parser_->run_error_) {
+        return;
+    }
+    if (malformed) {
+        ++parser_->malformed_;
+    }
+    parser_->set_run_error(std::move(message));
+}
+
+void ParserPipeline::feed_bytes(std::string_view chunk) {
+    require_active();
+    if (parser_->has_run_error()) {
+        return;
+    }
+    if (chunk.size() > max_bytes_ - bytes_) {
+        bytes_ = max_bytes_;
+        fail("parser input exceeded " + std::to_string(max_bytes_) +
+                 " bytes",
+             true);
+        return;
+    }
+    bytes_ += chunk.size();
+    std::string decoded;
+    std::string error;
+    if (!decode_utf8(chunk, errors_, decode_pending_, false, decoded, error)) {
+        fail(std::move(error), true);
+        return;
+    }
+    parser_->feed(sanitizer_.feed(decoded));
+}
+
+void ParserPipeline::feed_record(nlohmann::json record) {
+    require_active();
+    if (!parser_->has_run_error()) {
+        parser_->feed_record(std::move(record));
+    }
+}
+
+std::vector<nlohmann::json> ParserPipeline::take_records() {
+    return parser_->take_records();
+}
+
+bool ParserPipeline::checkpoint_stream_progress() {
+    require_active();
+    if (parser_->has_run_error()) {
+        throw ParserError("cannot checkpoint a failed parser pipeline");
+    }
+    if (!parser_->can_checkpoint_stream_progress()) {
+        return false;
+    }
+    bytes_ = 0;
+    return true;
+}
+
+ParseOutcome ParserPipeline::finish() {
+    require_active();
+    finished_ = true;
+    if (!parser_->has_run_error()) {
+        std::string decoded;
+        std::string error;
+        if (!decode_utf8({}, errors_, decode_pending_, true, decoded, error)) {
+            fail(std::move(error), true);
+        } else {
+            parser_->feed(sanitizer_.feed(decoded));
+            parser_->feed(sanitizer_.finish());
+        }
+    }
+    return parser_->finish();
+}
+
+ParseOutcome parse_bytes(std::string_view value, const ParserSpec& spec,
+                         std::string encoding, std::string errors,
+                         std::uint16_t tab_width,
+                         std::uint64_t max_bytes) {
+    ParserPipeline pipeline(spec, std::move(encoding), std::move(errors),
+                            tab_width, max_bytes);
+    pipeline.feed_bytes(value);
+    return pipeline.finish();
 }
 
 // --- option helpers ---
@@ -671,6 +805,10 @@ class CsvParser final : public RecordParser {
         }
     }
 
+    bool can_checkpoint_stream_progress() const override {
+        return RecordParser::can_checkpoint_stream_progress() && !in_quote_;
+    }
+
   private:
     void complete_record(std::string_view raw) {
         fields_.push_back(std::move(cur_field_));
@@ -760,6 +898,8 @@ class JsonParser final : public RecordParser {
             emit_record(*value);
         }
     }
+
+    bool can_checkpoint_stream_progress() const override { return false; }
 
   private:
     nlohmann::json* navigate(nlohmann::json& doc) {
@@ -906,6 +1046,10 @@ class RegexParser final : public RecordParser {
         if (!tail.empty()) {
             process_line(tail);
         }
+    }
+
+    bool can_checkpoint_stream_progress() const override {
+        return !multiline_ && RecordParser::can_checkpoint_stream_progress();
     }
 
   private:
@@ -1120,6 +1264,10 @@ class PassthroughParser final : public RecordParser {
     // Records arrive already structured (callable/combined providers);
     // non-conforming structures become counted `_error` records.
     void feed_record(nlohmann::json record) override {
+        require_active();
+        if (run_error()) {
+            return;
+        }
         if (record.is_object()) {
             emit(std::move(record));
         } else {

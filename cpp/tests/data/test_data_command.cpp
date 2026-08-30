@@ -225,6 +225,27 @@ TEST_F(CommandFixture, CommandHonorsDeclaredUtf8ErrorPolicies) {
     EXPECT_EQ(ignore->front().value.at(0).at("line"), "ab");
 }
 
+TEST_F(CommandFixture, CommandParserWorkLimitIsTypedAndCounted) {
+    CommandSpec spec = argv_spec({"/fake"});
+    spec.max_output = 64;
+    spec.max_parse_bytes = 3;
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink&) { return exited(0, "abcd"); };
+    manager.add(std::make_unique<CommandProvider>(
+        base_config("bounded-command-parser"), std::move(spec), exec, fn));
+    auto* got = watch("bounded-command-parser");
+    manager.start("bounded-command-parser");
+    pump();
+
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().quality, SampleQuality::Error);
+    EXPECT_EQ(got->front().metadata.at("malformed"), 1u);
+    EXPECT_NE(got->front().metadata.at("error").get<std::string>().find(
+                  "parser input exceeded 3 bytes"),
+              std::string::npos);
+}
+
 TEST_F(CommandFixture, CommandPreservesTsvDelimitersThroughSanitization) {
     CommandSpec spec = argv_spec({"/fake"});
     spec.parser = ParserSpec{"tsv", {{"header", true}}, std::nullopt};
@@ -781,6 +802,14 @@ TEST(CommandProviderConfig, ExecutionDeclarationIsClosedAndValidated) {
     zero_output.max_output = 0;
     invalid.push_back(std::move(zero_output));
 
+    CommandSpec zero_parse_budget = valid();
+    zero_parse_budget.max_parse_bytes = 0;
+    invalid.push_back(std::move(zero_parse_budget));
+
+    CommandSpec oversized_tab = valid();
+    oversized_tab.tab_width = 256;
+    invalid.push_back(std::move(oversized_tab));
+
     CommandSpec empty_exit_codes = valid();
     empty_exit_codes.ok_exit_codes.clear();
     invalid.push_back(std::move(empty_exit_codes));
@@ -947,6 +976,56 @@ TEST_F(CommandFixture, CommandStreamStrictDecodeFailureIsTyped) {
               std::string::npos);
     EXPECT_EQ(manager.lookup("strict-stream")->state(),
               ProviderState::DEGRADED);
+}
+
+TEST_F(CommandFixture, CommandStreamParserWorkLimitCancelsTheRun) {
+    CommandSpec spec = argv_spec({"/fake-stream"});
+    spec.max_output = 64;
+    spec.max_parse_bytes = 3;
+    ExecFn fn = [](const ExecSpec&,
+                   std::shared_ptr<ProcessCancellation> cancel,
+                   const OutputChunkSink& sink) {
+        sink("ab");
+        sink("cd");
+        ExecResult result;
+        result.outcome = cancel->requested() ? ExecOutcome::Cancelled
+                                              : ExecOutcome::Exited;
+        return result;
+    };
+    manager.add(std::make_unique<CommandStreamProvider>(
+        base_config("bounded-stream-parser"), std::move(spec), exec, fn));
+    auto* got = watch("bounded-stream-parser");
+    manager.start("bounded-stream-parser");
+    pump();
+
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    EXPECT_EQ(got->front().quality, SampleQuality::Error);
+    EXPECT_EQ(got->front().metadata.at("malformed"), 1u);
+    EXPECT_NE(got->front().metadata.at("error").get<std::string>().find(
+                  "parser input exceeded 3 bytes"),
+              std::string::npos);
+}
+
+TEST_F(CommandFixture, CommandStreamSurfacesAccountingWithoutRecords) {
+    CommandSpec spec = argv_spec({"/fake-stream"});
+    spec.parser = ParserSpec{
+        "regex", {{"pattern", "^keep$"}, {"on_nomatch", "skip"}}, std::nullopt};
+    ExecFn fn = [](const ExecSpec&, std::shared_ptr<ProcessCancellation>,
+                   const OutputChunkSink& sink) {
+        sink("discarded\n");
+        return exited(0);
+    };
+    manager.add(std::make_unique<CommandStreamProvider>(
+        base_config("accounting-only-stream"), std::move(spec), exec, fn));
+    auto* got = watch("accounting-only-stream");
+    manager.start("accounting-only-stream");
+    pump();
+
+    ASSERT_TRUE(wait_until([&] { return !got->empty(); }));
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().quality, SampleQuality::Good);
+    EXPECT_TRUE(got->front().value.empty());
+    EXPECT_EQ(got->front().metadata.at("skipped"), 1u);
 }
 
 TEST_F(CommandFixture, CommandStreamFailureIsCountedAndRetried) {
