@@ -490,6 +490,85 @@ TEST_F(CommandFixture, SandboxFailuresCannotEchoResolvedSecrets) {
     EXPECT_NE(recorded.find("***REDACTED***"), std::string::npos);
 }
 
+TEST_F(CommandFixture, CommandDeadlineCancelsAndDiscardsLateCompletion) {
+    std::atomic<bool> entered{false};
+    std::atomic<bool> observed_cancel{false};
+    ProviderConfig config = base_config("command-deadline");
+    config.timeout_ms = 50;
+    config.retry.base_ms = 1000;
+    config.retry.cap_ms = 1000;
+    ExecFn fn = [&](const ExecSpec&,
+                    std::shared_ptr<ProcessCancellation> cancel,
+                    const OutputChunkSink&) {
+        entered = true;
+        while (!cancel->requested()) {
+            std::this_thread::sleep_for(1ms);
+        }
+        observed_cancel = true;
+        return exited(0, "too late\n");
+    };
+    auto* provider = new CommandProvider(
+        std::move(config), argv_spec({"/fake"}), exec, std::move(fn));
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("command-deadline");
+    manager.start("command-deadline");
+    ASSERT_TRUE(wait_until([&] { return entered.load(); }));
+
+    advance_to(50);
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().quality, SampleQuality::Error);
+    EXPECT_TRUE(got->front().metadata.value("timeout", false));
+    EXPECT_EQ(provider->overlap_counters().timed_out, 1u);
+    EXPECT_EQ(provider->overlap_counters().late_discarded, 1u);
+    EXPECT_EQ(provider->overlap_counters().parallel_active, 0u);
+    ASSERT_TRUE(wait_until([&] { return observed_cancel.load(); }));
+    EXPECT_EQ(got->size(), 1u);
+}
+
+TEST_F(CommandFixture, CommandLaneRejectionRecoversAtRunDeadline) {
+    std::atomic<bool> entered{false};
+    std::atomic<bool> release{false};
+    ProviderConfig config = base_config("command-lane-full");
+    config.timeout_ms = 50;
+    config.retry.base_ms = 1000;
+    config.retry.cap_ms = 1000;
+    ExecFn fn = [&](const ExecSpec&,
+                    std::shared_ptr<ProcessCancellation>,
+                    const OutputChunkSink&) {
+        entered = true;
+        while (!release.load()) {
+            std::this_thread::sleep_for(1ms);
+        }
+        return exited(0, "undeliverable\n");
+    };
+    auto* provider = new CommandProvider(
+        std::move(config), argv_spec({"/fake"}), exec, std::move(fn));
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("command-lane-full");
+    manager.start("command-lane-full");
+    ASSERT_TRUE(wait_until([&] { return entered.load(); }));
+
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        ASSERT_EQ(app.queue().post(Message{[] {}, Lane::Provider, "", false, 0}),
+                  PostResult::Accepted);
+    }
+    release = true;
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (provider->overlap_counters().queue_rejected == 0 &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    ASSERT_EQ(provider->overlap_counters().queue_rejected, 1u);
+    EXPECT_EQ(provider->overlap_counters().parallel_active, 1u);
+
+    advance_to(50);
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_TRUE(got->front().metadata.value("timeout", false));
+    EXPECT_EQ(provider->overlap_counters().parallel_active, 0u);
+    EXPECT_EQ(provider->overlap_counters().timed_out, 1u);
+}
+
 // --- overlap policies (Table 7.10) ---
 
 // A fake whose run blocks until released; records invocations.

@@ -104,6 +104,9 @@ struct OverlapCounters {
     std::uint64_t rebinding_cancels = 0; // §7.3.3 rebind cancellations
     std::uint32_t parallel_active = 0;   // gauge
     std::uint64_t executor_rejected = 0; // bounded-executor submission skips
+    std::uint64_t queue_rejected = 0; // completion rejected by lane 2
+    std::uint64_t timed_out = 0;      // provider deadline recovery
+    std::uint64_t late_discarded = 0; // cancelled/timed-out completions
 
     nlohmann::json to_json() const;
 };
@@ -122,7 +125,7 @@ class CommandProvider final : public Provider {
                     std::shared_ptr<secrets::SecretProvider> secrets = nullptr);
 
     const CommandSpec& command_spec() const { return spec_; }
-    const OverlapCounters& overlap_counters() const { return overlap_; }
+    OverlapCounters overlap_counters() const;
 
     bool supports_manual_refresh() const override { return true; }
     ProviderRefreshResult request_refresh() override;
@@ -143,10 +146,12 @@ class CommandProvider final : public Provider {
   private:
     struct RunState {
         std::shared_ptr<ProcessCancellation> cancel;
+        Scheduler::TimerId timeout_timer = 0;
     };
 
     ProviderRefreshResult run_due();
     bool start_run();
+    void on_run_timeout(std::uint64_t run_id);
     void schedule_after_run(bool ok);
     // interval_from: start (Table 7.9): the next due time is measured from
     // THIS run's start, so the periodic timer is re-armed at each firing and
@@ -163,6 +168,7 @@ class CommandProvider final : public Provider {
     std::map<std::string, std::string> params_;
 
     OverlapCounters overlap_;
+    std::shared_ptr<std::atomic<std::uint64_t>> queue_rejected_;
     std::uint32_t in_flight_ = 0;
     bool queued_run_ = false;
     std::uint64_t next_run_id_ = 1;

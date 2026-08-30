@@ -20,7 +20,10 @@ nlohmann::json OverlapCounters::to_json() const {
                           {"killed_overlap", killed_overlap},
                           {"rebinding_cancels", rebinding_cancels},
                           {"parallel_active", parallel_active},
-                          {"executor_rejected", executor_rejected}};
+                          {"executor_rejected", executor_rejected},
+                          {"queue_rejected", queue_rejected},
+                          {"timed_out", timed_out},
+                          {"late_discarded", late_discarded}};
 }
 
 namespace {
@@ -377,7 +380,8 @@ CommandProvider::CommandProvider(ProviderConfig config, CommandSpec spec,
       executor_(std::move(executor)),
       fn_(std::move(fn)),
       sandbox_hooks_(sandbox_hooks),
-      secrets_(std::move(secrets)) {
+      secrets_(std::move(secrets)),
+      queue_rejected_(std::make_shared<std::atomic<std::uint64_t>>(0)) {
     const auto reject = [this](const std::string& what) {
         throw ProviderError("CREATED", "configure (" + what + ")", id());
     };
@@ -419,6 +423,12 @@ CommandProvider::CommandProvider(ProviderConfig config, CommandSpec spec,
     }
     // Declaration-time validation of the parser spec (AVUI-DAT-021).
     (void)RecordParser::create(spec_.parser);
+}
+
+OverlapCounters CommandProvider::overlap_counters() const {
+    OverlapCounters counters = overlap_;
+    counters.queue_rejected = queue_rejected_->load();
+    return counters;
 }
 
 void CommandProvider::set_param(std::string name, std::string value) {
@@ -490,7 +500,15 @@ void CommandProvider::on_stop() {
     for (auto& [run_id, run] : runs_) {
         (void)run_id;
         run.cancel->request();
+        if (run.timeout_timer != 0) {
+            scheduler().cancel(run.timeout_timer);
+        }
     }
+    overlap_.late_discarded += runs_.size();
+    runs_.clear();
+    in_flight_ = 0;
+    queued_run_ = false;
+    overlap_.parallel_active = 0;
 }
 
 ProviderRefreshResult CommandProvider::run_due() {
@@ -549,7 +567,7 @@ ProviderRefreshResult CommandProvider::run_due() {
 
 bool CommandProvider::start_run() {
     const std::uint64_t run_id = next_run_id_++;
-    RunState run{std::make_shared<ProcessCancellation>()};
+    RunState run{std::make_shared<ProcessCancellation>(), 0};
     auto cancel = run.cancel;
     runs_.emplace(run_id, std::move(run));
     ++in_flight_;
@@ -570,14 +588,16 @@ bool CommandProvider::start_run() {
     std::weak_ptr<bool> alive = alive_token();
     Queue* queue = ctx()->queue;
     ExecFn fn = fn_;
+    const std::shared_ptr<std::atomic<std::uint64_t>> queue_rejected =
+        queue_rejected_;
 
     const bool submitted = executor_->try_submit(
         [declaration, params, timeout_ms, secret_provider, sandbox,
-         sandbox_hook, cancel, fn = std::move(fn), queue,
+         sandbox_hook, cancel, fn = std::move(fn), queue, queue_rejected,
          alive = std::move(alive), this, run_id]() mutable {
-            auto complete = [queue, alive, this, run_id](PollResult out,
-                                                         bool cancelled) {
-                queue->post(Message{
+            auto complete = [queue, queue_rejected, alive, this,
+                             run_id](PollResult out, bool cancelled) {
+                const PostResult posted = queue->post(Message{
                     [alive, this, run_id, out = std::move(out),
                      cancelled]() mutable {
                         auto keep = alive.lock();
@@ -587,6 +607,9 @@ bool CommandProvider::start_run() {
                         on_run_complete(run_id, std::move(out), cancelled);
                     },
                     Lane::Provider, "", false, 0});
+                if (posted == PostResult::Rejected) {
+                    ++*queue_rejected;
+                }
             };
             if (cancel->requested()) {
                 complete({}, true);
@@ -734,24 +757,66 @@ bool CommandProvider::start_run() {
         schedule_after_run(false);
         return false;
     }
+    std::weak_ptr<bool> timeout_alive = alive_token();
+    runs_.at(run_id).timeout_timer = scheduler().call_later(
+        config().timeout_ms,
+        [this, timeout_alive = std::move(timeout_alive), run_id] {
+            if (auto keep = timeout_alive.lock(); keep && *keep) {
+                on_run_timeout(run_id);
+            }
+        });
     return true;
+}
+
+void CommandProvider::on_run_timeout(std::uint64_t run_id) {
+    const auto found = runs_.find(run_id);
+    if (found == runs_.end()) {
+        return;
+    }
+    const bool already_cancelled = found->second.cancel->requested();
+    found->second.cancel->request();
+    found->second.timeout_timer = 0;
+    runs_.erase(found);
+    in_flight_ = static_cast<std::uint32_t>(runs_.size());
+    overlap_.parallel_active = in_flight_;
+    ++overlap_.late_discarded;
+
+    if (already_cancelled) {
+        return;
+    }
+
+    ++overlap_.timed_out;
+    PollResult failure = PollResult::failure(
+        "command timed out after " + std::to_string(config().timeout_ms) +
+        " ms");
+    failure.metadata["timeout"] = true;
+    deliver(std::move(failure));
+    schedule_after_run(false);
 }
 
 void CommandProvider::on_run_complete(std::uint64_t run_id, PollResult result,
                                       bool cancelled) {
-    runs_.erase(run_id);
-    if (in_flight_ > 0) {
-        --in_flight_;
+    const auto found = runs_.find(run_id);
+    if (found == runs_.end()) {
+        return;
     }
+    if (found->second.timeout_timer != 0) {
+        scheduler().cancel(found->second.timeout_timer);
+    }
+    cancelled = cancelled || found->second.cancel->requested();
+    runs_.erase(found);
+    in_flight_ = static_cast<std::uint32_t>(runs_.size());
     overlap_.parallel_active = in_flight_;
     if (state() == ProviderState::STOPPING ||
         state() == ProviderState::STOPPED) {
+        ++overlap_.late_discarded;
         return; // Table 7.3 cleanup: post-stop deliveries dropped
     }
     if (cancelled) {
         // Cancellation, not failure (AVUI-RUN-036 / Table 7.10 kill): no
         // failure accounting, last-good stays frozen; the successor run is
         // already scheduled by the policy path that cancelled this one.
+        ++overlap_.late_discarded;
         return;
     }
     const bool ok = result.ok;

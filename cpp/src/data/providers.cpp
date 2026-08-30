@@ -138,6 +138,8 @@ nlohmann::json FileProviderCounters::to_json() const {
             {"killed_overlap", killed_overlap},
             {"executor_rejected", executor_rejected},
             {"queue_rejected", queue_rejected},
+            {"timed_out", timed_out},
+            {"late_discarded", late_discarded},
             {"active", active}};
 }
 
@@ -706,7 +708,11 @@ void FileProvider::on_stop() {
     for (auto& [run_id, run] : runs_) {
         (void)run_id;
         run.cancel->store(true);
+        if (run.timeout_timer != 0) {
+            scheduler().cancel(run.timeout_timer);
+        }
     }
+    file_counters_.late_discarded += runs_.size();
     runs_.clear();
     queued_run_ = false;
     file_counters_.active = 0;
@@ -801,7 +807,7 @@ ProviderRefreshResult FileProvider::run_due() {
 bool FileProvider::start_run() {
     const std::uint64_t run_id = next_run_id_++;
     auto cancel = std::make_shared<std::atomic<bool>>(false);
-    runs_.emplace(run_id, RunState{cancel});
+    runs_.emplace(run_id, RunState{cancel, 0});
     file_counters_.active = static_cast<std::uint32_t>(runs_.size());
     note_poll_started();
 
@@ -847,7 +853,43 @@ bool FileProvider::start_run() {
         schedule_after_run(false);
         return false;
     }
+    std::weak_ptr<bool> timeout_alive = alive_token();
+    runs_.at(run_id).timeout_timer = scheduler().call_later(
+        config().timeout_ms,
+        [this, timeout_alive = std::move(timeout_alive), run_id] {
+            if (auto keep = timeout_alive.lock(); keep && *keep) {
+                on_run_timeout(run_id);
+            }
+        });
     return true;
+}
+
+void FileProvider::on_run_timeout(std::uint64_t run_id) {
+    const auto found = runs_.find(run_id);
+    if (found == runs_.end()) {
+        return;
+    }
+    const bool already_cancelled = found->second.cancel->exchange(true);
+    found->second.timeout_timer = 0;
+    runs_.erase(found);
+    file_counters_.active = static_cast<std::uint32_t>(runs_.size());
+    ++file_counters_.late_discarded;
+
+    if (already_cancelled) {
+        if (queued_run_ && runs_.empty()) {
+            queued_run_ = false;
+            (void)start_run();
+        }
+        return;
+    }
+
+    ++file_counters_.timed_out;
+    PollResult failure = PollResult::failure(
+        "file operation timed out after " +
+        std::to_string(config().timeout_ms) + " ms");
+    failure.metadata["timeout"] = true;
+    deliver(std::move(failure));
+    schedule_after_run(false);
 }
 
 void FileProvider::on_run_complete(std::uint64_t run_id, PollResult result) {
@@ -855,14 +897,19 @@ void FileProvider::on_run_complete(std::uint64_t run_id, PollResult result) {
     if (found == runs_.end()) {
         return;
     }
+    if (found->second.timeout_timer != 0) {
+        scheduler().cancel(found->second.timeout_timer);
+    }
     const bool cancelled = found->second.cancel->load();
     runs_.erase(found);
     file_counters_.active = static_cast<std::uint32_t>(runs_.size());
     if (state() == ProviderState::STOPPING ||
         state() == ProviderState::STOPPED) {
+        ++file_counters_.late_discarded;
         return;
     }
     if (cancelled) {
+        ++file_counters_.late_discarded;
         if (queued_run_ && runs_.empty()) {
             queued_run_ = false;
             (void)start_run();

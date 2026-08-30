@@ -608,6 +608,83 @@ TEST_F(ProvidersFixture, FileSecretLookupRunsOffTheUiWriter) {
     EXPECT_EQ(provider->file_counters().records, 1u);
 }
 
+TEST_F(ProvidersFixture, FileDeadlineRecoversFromNonCooperativeSecretLookup) {
+    TempFile file("late file read\n");
+    auto secrets =
+        std::make_shared<BlockingFileSecretProvider>(file.path());
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    ProviderConfig config = base_config("file-deadline");
+    config.timeout_ms = 50;
+    config.retry.base_ms = 1000;
+    config.retry.cap_ms = 1000;
+    FileSpec spec;
+    spec.path = "${secret:vault/path}";
+    auto* provider = new FileProvider(
+        std::move(config), std::move(spec), RecordBuffer::kDefaultCapacity,
+        EvictionPolicy::DropOldest, secrets, executor);
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("file-deadline");
+    manager.start("file-deadline");
+    pump();
+    ASSERT_TRUE(secrets->wait_until_entered());
+
+    advance_to(50);
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_EQ(got->front().quality, SampleQuality::Error);
+    EXPECT_TRUE(got->front().metadata.value("timeout", false));
+    EXPECT_EQ(provider->file_counters().timed_out, 1u);
+    EXPECT_EQ(provider->file_counters().late_discarded, 1u);
+    EXPECT_EQ(provider->file_counters().active, 0u);
+
+    secrets->release();
+    ASSERT_TRUE(wait_until([&] {
+        return executor->counters().completed == 1 &&
+               executor->pending() == 0;
+    }));
+    EXPECT_EQ(got->size(), 1u);
+}
+
+TEST_F(ProvidersFixture, FileLaneRejectionRecoversAtRunDeadline) {
+    TempFile file("undeliverable file read\n");
+    auto secrets =
+        std::make_shared<BlockingFileSecretProvider>(file.path());
+    auto executor = std::make_shared<ThreadExecutor>(1, 4);
+    ProviderConfig config = base_config("file-lane-full");
+    config.timeout_ms = 50;
+    config.retry.base_ms = 1000;
+    config.retry.cap_ms = 1000;
+    FileSpec spec;
+    spec.path = "${secret:vault/path}";
+    auto* provider = new FileProvider(
+        std::move(config), std::move(spec), RecordBuffer::kDefaultCapacity,
+        EvictionPolicy::DropOldest, secrets, executor);
+    manager.add(std::unique_ptr<Provider>(provider));
+    auto* got = watch("file-lane-full");
+    manager.start("file-lane-full");
+    pump();
+    ASSERT_TRUE(secrets->wait_until_entered());
+
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        ASSERT_EQ(app.queue().post(Message{[] {}, Lane::Provider, "", false, 0}),
+                  PostResult::Accepted);
+    }
+    secrets->release();
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (provider->file_counters().queue_rejected == 0 &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    ASSERT_EQ(provider->file_counters().queue_rejected, 1u);
+    EXPECT_EQ(provider->file_counters().active, 1u);
+
+    advance_to(50);
+    ASSERT_EQ(got->size(), 1u);
+    EXPECT_TRUE(got->front().metadata.value("timeout", false));
+    EXPECT_EQ(provider->file_counters().active, 0u);
+    EXPECT_EQ(provider->file_counters().timed_out, 1u);
+}
+
 TEST_F(ProvidersFixture, FileQueueOverlapIsDepthOneAndCounted) {
     TempFile file("queued read\n");
     auto secrets =

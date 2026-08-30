@@ -191,6 +191,8 @@ struct FileProviderCounters {
     std::uint64_t killed_overlap = 0;
     std::uint64_t executor_rejected = 0;
     std::uint64_t queue_rejected = 0;
+    std::uint64_t timed_out = 0;
+    std::uint64_t late_discarded = 0;
     std::uint32_t active = 0;
 
     nlohmann::json to_json() const;
@@ -237,10 +239,12 @@ class FileProvider final : public Provider {
   private:
     struct RunState {
         std::shared_ptr<std::atomic<bool>> cancel;
+        Scheduler::TimerId timeout_timer = 0;
     };
 
     ProviderRefreshResult run_due();
     bool start_run();
+    void on_run_timeout(std::uint64_t run_id);
     void on_run_complete(std::uint64_t run_id, PollResult result);
     void schedule_after_run(bool ok);
     void arm_periodic_from_start();
