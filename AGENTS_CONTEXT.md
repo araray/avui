@@ -1866,8 +1866,11 @@ M3d interpretation decisions (recorded by the implementing agent):
 - **pause-upstream**: implemented end to end for providers that advertise
   cooperative flow control. The manager retains one refused sample per
   subscription, pauses acquisition, and retries that exact sample when the
-  binding pump frees capacity. Unsupported provider, model, and widget sources
-  are rejected during binding construction instead of silently dropping.
+  binding pump frees capacity. Samples already admitted to the provider
+  manager before the pause stay in its bounded mailbox; sample fan-out stops
+  while paused and resumes in order, so an in-flight burst is not discarded.
+  Unsupported provider, model, and widget sources are rejected during binding
+  construction instead of silently dropping.
 - **Cycle detection granularity**: over ALL bindings at (object, path)
   nodes; two-way/to-source bindings contribute the reverse (write-back)
   edge. A cycle counts only when it spans ≥2 distinct bindings — a single
@@ -10493,6 +10496,30 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   schedule an immediately due one-shot, verify `run_due()` returns with the
   timer still pending, drain the pressure, and prove the retained callback
   fires exactly once.
+- Verification is green: warning-clean full native build; full **1343/1343
+  CTest**; full **1387 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
+
+### M5b-43 — lossless in-flight flow-controlled bursts (COMPLETE AVUI-DAT-028 HARDENING)
+
+- Cooperative flow control initially retained the exact refused sample, but
+  provider fan-out callbacks already queued before the pause could continue
+  consuming later envelopes. Because the subscription already owned one
+  deferred sample, those additional in-flight envelopes were counted and
+  dropped even though the provider stopped producing as soon as it observed
+  the pause.
+- Both provider managers now leave pending and ordered sample mailboxes intact
+  while the provider is flow-paused. State transitions remain independently
+  deliverable. Recovery timers do not churn against paused sample work, and a
+  successful resume posts one coalesced lane-2 recovery pass that drains the
+  retained burst in bounded batches, stopping immediately if capacity asks for
+  another pause.
+- The mirrored integration regression now emits five samples before the writer
+  drains a depth-one binding. All five arrive in order through two exact
+  pause/resume cycles, and the provider reports zero dropped posts.
 - Verification is green: warning-clean full native build; full **1343/1343
   CTest**; full **1387 Python tests passed with 18 existing platform skips**;
   Ruff over project Python/examples; strict mypy over 167 package files; and
