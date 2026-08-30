@@ -75,14 +75,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `88d0682` (`fix(data): retain resolved widget
-  binding adapters`). Native bindings now own both resolved widget endpoint
-  adapters, so registry replacement/removal cannot redirect or invalidate an
-  established forward, observer, detach, or write-back path.
-- The preceding `74eced2` slice closed and hardened the sandbox-hook registry;
-  `ffe0187` and `92c6d74` made plain-text rendering provider-inert and added
-  native/Python static safe mode.
-- Current full gates: warning-clean build; **1408/1408 CTest**; **1431 Python
+- Latest implementation commit: `a94948a` (`fix(data): unwind partial binding
+  construction`). Native binding construction now unwinds an accepted source
+  subscription if a later target subscription fails, preserves the original
+  exception, and keeps destructor cleanup non-throwing.
+- The preceding `88d0682` and `74eced2` slices made active widget endpoint
+  adapters stable across registry mutation and closed/hardened sandbox-hook
+  registration and invocation.
+- Current full gates: warning-clean build; **1409/1409 CTest**; **1432 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
 - CI/workflow changes remain explicitly out of scope. Next: continue with
@@ -11157,5 +11157,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   endpoints without touching the replacement.
 - Verification is green: warning-clean full native build; full **1408/1408
   CTest**; full **1431 Python tests passed with 18 existing platform skips**;
+  repository Ruff; strict mypy over 167 package files; and clean diff checks.
+  No CI or workflow file was touched.
+
+### M5b-69 — atomic binding subscription construction (COMPLETE AVUI-DAT-032/033, AVUI-RUN-030 HARDENING)
+
+- Native `Binding` construction subscribed the source before observing a
+  two-way target. If that later extension callback threw, C++ did not run the
+  destructor for the incomplete object and left the accepted source observer
+  registered; Python already performed explicit constructor unwind.
+- Native construction now catches subscription-stage failure, invalidates the
+  shared delivery lifetime, detaches all accepted artifacts, and rethrows the
+  original failure. The destructor is explicitly non-throwing and contains
+  extension cleanup faults after making retained callbacks inert.
+- Mirrored tests install a target adapter whose observer registration fails
+  after the source observer is accepted, then prove the original exception,
+  zero retained source observers, and no engine insertion.
+- Verification is green: warning-clean full native build; full **1409/1409
+  CTest**; full **1432 Python tests passed with 18 existing platform skips**;
   repository Ruff; strict mypy over 167 package files; and clean diff checks.
   No CI or workflow file was touched.
