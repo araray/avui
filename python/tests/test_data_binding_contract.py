@@ -238,6 +238,8 @@ def test_widget_binding_registry_is_explicit_sorted_and_type_aware() -> None:
     registry = WidgetBindingRegistry()
     registry.register_widget("z-label", label)
     registry.register_widget("a-progress", progress)
+    with pytest.raises(BindingError, match="duplicate widget"):
+        registry.register_widget("z-label", label)
     registry.expose("z-label", "text", adapter)
     assert registry.widget_ids() == ("a-progress", "z-label")
     assert registry.widget("z-label") is label

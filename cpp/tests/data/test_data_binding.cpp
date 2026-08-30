@@ -259,6 +259,32 @@ TEST(BindingRefParsing, NamespacedReferences) {
     EXPECT_THROW(parse_binding_ref("model:m."), BindingError); // empty path
 }
 
+TEST(WidgetBindingRegistry, RejectsInvalidAndDuplicateEndpointRegistrations) {
+    WidgetBindingRegistry registry;
+    BoundPanel first("panel", registry);
+    EXPECT_THROW((void)BoundPanel("panel", registry), BindingError);
+    EXPECT_THROW(registry.register_widget("", &first), BindingError);
+    EXPECT_THROW(registry.register_widget("null", nullptr), BindingError);
+
+    PropertyAdapter valid = make_property_adapter<double>(
+        first.value(), "float", json_to_double,
+        [](const double& value) { return json(value); });
+    EXPECT_THROW(registry.expose("panel", "", valid), BindingError);
+
+    PropertyAdapter missing_type = valid;
+    missing_type.type.clear();
+    EXPECT_THROW(registry.expose("panel", "missing-type", missing_type),
+                 BindingError);
+    PropertyAdapter missing_assign = valid;
+    missing_assign.assign = {};
+    EXPECT_THROW(registry.expose("panel", "missing-assign", missing_assign),
+                 BindingError);
+    PropertyAdapter unpaired = valid;
+    unpaired.unobserve = {};
+    EXPECT_THROW(registry.expose("panel", "unpaired", unpaired), BindingError);
+    EXPECT_EQ(registry.widget_ids(), std::vector<std::string>({"panel"}));
+}
+
 // --- the engine fixture ---
 
 struct BindingFixture : ::testing::Test {

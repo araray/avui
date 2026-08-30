@@ -594,10 +594,17 @@ PropertyAdapter make_property_adapter(PropertyBase& property) {
 // --- WidgetBindingRegistry ---
 
 void WidgetBindingRegistry::register_widget(std::string id, Widget* widget) {
+    if (id.empty()) {
+        throw BindingError("widget binding registry: id must be non-empty");
+    }
     if (widget == nullptr) {
         throw BindingError("widget binding registry: null widget");
     }
-    widgets_[std::move(id)].widget = widget;
+    if (widgets_.find(id) != widgets_.end()) {
+        throw BindingError("widget binding registry: duplicate widget '" + id +
+                           "'");
+    }
+    widgets_.emplace(std::move(id), Entry{widget, {}});
 }
 
 void WidgetBindingRegistry::unregister_widget(std::string_view id) {
@@ -606,6 +613,22 @@ void WidgetBindingRegistry::unregister_widget(std::string_view id) {
 
 void WidgetBindingRegistry::expose(std::string widget_id, std::string property,
                                    PropertyAdapter adapter) {
+    if (property.empty()) {
+        throw BindingError(
+            "widget binding registry: property name must be non-empty");
+    }
+    if (adapter.type.empty()) {
+        throw BindingError("widget binding registry: property adapter type "
+                           "must be non-empty");
+    }
+    if (adapter.assign == nullptr || adapter.current == nullptr) {
+        throw BindingError("widget binding registry: property adapter requires "
+                           "assign and current callbacks");
+    }
+    if ((adapter.observe == nullptr) != (adapter.unobserve == nullptr)) {
+        throw BindingError("widget binding registry: property adapter observe "
+                           "and unobserve callbacks must be paired");
+    }
     auto it = widgets_.find(widget_id);
     if (it == widgets_.end()) {
         throw BindingError("widget binding registry: unknown widget '" +

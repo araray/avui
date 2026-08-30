@@ -649,10 +649,11 @@ class WidgetBindingRegistry:
         if not isinstance(widget, Widget):
             raise TypeError("widget binding registry requires a Widget")
         existing = self._widgets.get(identifier)
-        if existing is None:
-            self._widgets[identifier] = _WidgetBindingEntry(widget)
-        else:
-            existing.widget = widget
+        if existing is not None:
+            raise BindingError(
+                f"widget binding registry: duplicate widget {identifier!r}"
+            )
+        self._widgets[identifier] = _WidgetBindingEntry(widget)
 
     def unregister_widget(self, identifier: str) -> bool:
         if not isinstance(identifier, str):
