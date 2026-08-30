@@ -478,22 +478,48 @@ def test_run_delegates_to_native_runner_with_stable_flags(
     ]
 
 
-def test_run_forwards_safe_mode_as_an_inert_native_flag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_run_safe_mode_is_in_process_and_provider_inert(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = tmp_path / "app.yaml"
-    write_config(config, minimal_source())
-    calls: list[list[str]] = []
-    monkeypatch.setattr(cli, "_native_runner", lambda: Path("/native/avui-run"))
-
-    def invoke(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
-        assert check is False
-        calls.append(command)
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(cli.subprocess, "run", invoke)
+    marker = tmp_path / "provider-must-not-run"
+    write_config(
+        config,
+        minimal_source(
+            "providers:\n"
+            f"  job: {{type: command, argv: [/usr/bin/touch, {marker}]}}\n"
+            "commands:\n"
+            "  refresh: {command: command:app.quit}\n"
+            "views:\n"
+            "  main:\n"
+            "    children: [{type: label, id: greeting, text: hello}]\n"
+        ),
+    )
+    monkeypatch.setattr(
+        cli,
+        "_native_runner",
+        lambda: pytest.fail("safe mode must not locate the native runner"),
+    )
     assert main(["run", str(config), "--safe-mode"]) == 0
-    assert calls == [["/native/avui-run", str(config), "--safe-mode"]]
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out == (
+        "AVUI safe mode\n"
+        "configuration: valid\n"
+        "application: com.example.demo\n"
+        "profile: core\n"
+        "classification: executable\n"
+        "views: 1\n"
+        "widgets: 1\n"
+        "providers: disabled (1 declared)\n"
+        "commands: disabled (1 declared)\n"
+        "plugins: disabled (0 declared)\n"
+        "control transports: disabled\n"
+        "terminal: not acquired\n"
+    )
+    assert not marker.exists()
 
 
 def test_explain_layout_delegates_with_stable_tooling_flags(

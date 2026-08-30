@@ -409,7 +409,64 @@ def _native_runner() -> Path | None:
     return development if development.is_file() else None
 
 
+def _declared_count(value: Any, key: str) -> int:
+    if not isinstance(value, dict):
+        return 0
+    declared = value.get(key)
+    return len(declared) if isinstance(declared, (dict, list)) else 0
+
+
+def _run_safe_mode(args: argparse.Namespace) -> int:
+    values = vars(args).copy()
+    values.update(
+        trust=TrustStance.INSPECT_ONLY.value,
+        no_shell=True,
+    )
+    load_args = argparse.Namespace(**values)
+    try:
+        result = _load(load_args)
+    except ValueError as error:
+        sys.stderr.write(f"avui: {error}\n")
+        return 2
+    if not result.ok or result.plan is None:
+        _write_diagnostics(result, args.config, sys.stderr)
+        return _exit_code(result)
+
+    plan = result.plan.to_json()
+    application = plan.get("application")
+    declarations = plan.get("declarations")
+    if not isinstance(application, dict):
+        sys.stderr.write("avui: construction plan has no application metadata\n")
+        return 2
+    classification = _classification(result)
+    artifact = "executable" if classification["executable_artifact"] else "inert"
+    try:
+        sys.stdout.write(
+            "AVUI safe mode\n"
+            "configuration: valid\n"
+            f"application: {application.get('id', '')}\n"
+            f"profile: {application.get('profile', '')}\n"
+            f"classification: {artifact}\n"
+            f"views: {_declared_count(plan, 'views')}\n"
+            f"widgets: {_declared_count(plan, 'widgets')}\n"
+            "providers: disabled "
+            f"({_declared_count(plan, 'provider_order')} declared)\n"
+            "commands: disabled "
+            f"({_declared_count(plan, 'command_order')} declared)\n"
+            "plugins: disabled "
+            f"({_declared_count(declarations, 'plugins')} declared)\n"
+            "control transports: disabled\n"
+            "terminal: not acquired\n"
+        )
+    except (OSError, UnicodeError) as error:
+        sys.stderr.write(f"avui: cannot write safe-mode report: {error}\n")
+        return 2
+    return 0
+
+
 def _run(args: argparse.Namespace) -> int:
+    if args.safe_mode:
+        return _run_safe_mode(args)
     runner = _native_runner()
     if runner is None:
         sys.stderr.write(
