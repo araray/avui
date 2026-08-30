@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from avui.widgets.canvas_widget import CanvasRendererRegistry
     from avui.widgets.agent_tool_inspector import ToolActionService
     from avui.widgets.agent_diff_view import DiffReviewActionService
+    from avui.widgets.agent_graph import AgentTaskActionService
 
 
 WidgetEventFactory = Callable[[str, JsonValue, str], Event]
@@ -92,6 +93,7 @@ class WidgetTreeConfig:
     composer_external_editor: ComposerExternalEditorService | None = None
     tool_action_service: ToolActionService | None = None
     diff_review_action_service: DiffReviewActionService | None = None
+    agent_task_action_service: AgentTaskActionService | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
@@ -204,6 +206,13 @@ class WidgetTreeConfig:
             if not isinstance(self.diff_review_action_service, DiffReviewActionService):
                 raise TypeError(
                     "widget tree diff action service must own approval routing"
+                )
+        if self.agent_task_action_service is not None:
+            from avui.widgets.agent_graph import AgentTaskActionService
+
+            if not isinstance(self.agent_task_action_service, AgentTaskActionService):
+                raise TypeError(
+                    "widget tree agent task action service must own capability routing"
                 )
         if (
             self.router is not None
@@ -389,6 +398,10 @@ class WidgetTree:
     @property
     def diff_review_action_service(self) -> DiffReviewActionService | None:
         return self._config.diff_review_action_service
+
+    @property
+    def agent_task_action_service(self) -> AgentTaskActionService | None:
+        return self._config.agent_task_action_service
 
     @property
     def address_prefix(self) -> str:

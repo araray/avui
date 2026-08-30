@@ -13,6 +13,7 @@
 #include <avui/tags/selection.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_graph.hpp>
+#include <avui/widgets/builtins.hpp>
 
 namespace avui::widgets::test {
 namespace {
@@ -294,6 +295,18 @@ TEST(AgentGraph, FrozenTagSelectionBatchRetryUsesPerTargetChecks) {
               (std::vector<std::string>{"retry-me"}));
     EXPECT_GE(actions.retry_checks, 3u); // enablement plus execution recheck
     EXPECT_EQ(mounted.inspect()["tag_selection_interop"], true);
+}
+
+TEST(AgentGraph, BuiltinRegistrationIsFocusableAndConstructible) {
+    WidgetRegistry registry;
+    ASSERT_TRUE(register_builtin_widgets(registry).ok);
+    const WidgetRegistration* metadata = registry.lookup("agent-graph");
+    ASSERT_NE(metadata, nullptr);
+    EXPECT_TRUE(metadata->focusable);
+    EXPECT_FALSE(metadata->child_container);
+    std::unique_ptr<Widget> created =
+        registry.create("agent-graph", config("created"));
+    EXPECT_NE(dynamic_cast<AgentGraph*>(created.get()), nullptr);
 }
 
 } // namespace

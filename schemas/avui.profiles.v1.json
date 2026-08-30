@@ -33,6 +33,7 @@
         "allow": [
           "agent-composer",
           "agent-diff-view",
+          "agent-graph",
           "agent-tool-inspector",
           "agent-transcript",
           "button",
@@ -301,6 +302,7 @@
         "allow": [
           "agent-composer",
           "agent-diff-view",
+          "agent-graph",
           "agent-tool-inspector",
           "agent-transcript",
           "button",

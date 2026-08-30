@@ -534,6 +534,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
             "agent-diff-view",
             {"mode": _bindable(_enum(["inline", "side-by-side"], "inline"))},
         ),
+        "agent-graph": _widget_schema("agent-graph", {}),
         "label": _widget_schema(
             "label",
             {

@@ -97,6 +97,17 @@ from .agent_diff_view import (
     DiffReviewRequest,
     DiffViewMode,
 )
+from .agent_graph import (
+    AgentGraph,
+    AgentGraphConfig,
+    AgentGraphError,
+    AgentGraphModel,
+    AgentGraphNode,
+    AgentGraphNodeKind,
+    AgentTaskActionService,
+    AgentTaskState,
+    agent_task_state_marker,
+)
 from .button import Button, ButtonVariant
 from .canvas_widget import (
     MAX_CANVAS_ACCESSIBILITY_BYTES,
@@ -277,6 +288,14 @@ __all__ = [
     "AgentDiffModel",
     "AgentDiffView",
     "AgentDiffViewConfig",
+    "AgentGraph",
+    "AgentGraphConfig",
+    "AgentGraphError",
+    "AgentGraphModel",
+    "AgentGraphNode",
+    "AgentGraphNodeKind",
+    "AgentTaskActionService",
+    "AgentTaskState",
     "AgentTranscript",
     "AgentTranscriptConfig",
     "AgentTranscriptModel",
@@ -506,4 +525,5 @@ __all__ = [
     "tabs_widget_registrations",
     "truncate_graphemes",
     "visible_rows",
+    "agent_task_state_marker",
 ]

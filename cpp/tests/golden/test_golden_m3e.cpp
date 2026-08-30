@@ -17,6 +17,7 @@
 #include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/agent_tool_inspector.hpp>
 #include <avui/widgets/agent_diff_view.hpp>
+#include <avui/widgets/agent_graph.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/containers.hpp>
@@ -624,6 +625,113 @@ TEST(GoldenM3e, AgentDiffInlineAndSideBySideReachHeadlessDisplayList) {
     tree.note_frame_committed();
     harness.app().drain(128);
     harness.expect_golden("m4_agent_diff_view");
+}
+
+TEST(GoldenM3e, AgentTaskGraphStatesEdgesAndDetailReachHeadlessDisplayList) {
+    Harness harness({108, 14});
+    WidgetConfig graph_config;
+    graph_config.id = "agent-graph";
+    auto graph = std::make_unique<widgets::AgentGraph>(std::move(graph_config));
+    auto* selected = graph.get();
+    const auto add = [&graph](widgets::AgentGraphNode node) {
+        std::string error;
+        EXPECT_TRUE(graph->model().add_node(std::move(node), error)) << error;
+    };
+    widgets::AgentGraphNode coordinator;
+    coordinator.task_id = "coordinator";
+    coordinator.label = "Coordinate release";
+    coordinator.kind = widgets::AgentGraphNodeKind::Agent;
+    coordinator.state = widgets::AgentTaskState::Running;
+    coordinator.origin = "session:local";
+    coordinator.log_link = "transcript:coordinator";
+    coordinator.started_ms = 0;
+    add(std::move(coordinator));
+
+    const auto child = [&add](std::string id, std::string label,
+                              widgets::AgentTaskState state,
+                              std::vector<std::string> dependencies = {}) {
+        widgets::AgentGraphNode node;
+        node.task_id = std::move(id);
+        node.label = std::move(label);
+        node.state = state;
+        node.delegated_by = "coordinator";
+        node.dependencies = std::move(dependencies);
+        node.origin = "agent:planner";
+        node.log_link = "transcript:" + node.task_id;
+        node.started_ms = 20;
+        node.detail = "Retained task detail with dependency and log routing.";
+        if (state == widgets::AgentTaskState::WaitingApproval)
+            node.approval_id = "approval:filesystem-write";
+        if (state == widgets::AgentTaskState::Succeeded)
+            node.finished_ms = 60;
+        if (state == widgets::AgentTaskState::Failed)
+            node.finished_ms = 90;
+        if (state == widgets::AgentTaskState::Cancelled)
+            node.finished_ms = 75;
+        add(std::move(node));
+    };
+    child("queued", "Queue integration tests", widgets::AgentTaskState::Pending);
+    child("approval", "Approve fixture update",
+          widgets::AgentTaskState::WaitingApproval, {"queued"});
+    child("compiled", "Compile native runtime",
+          widgets::AgentTaskState::Succeeded, {"queued"});
+    child("failed", "Repair Windows lane", widgets::AgentTaskState::Failed,
+          {"compiled"});
+    child("cancelled", "Discard obsolete probe",
+          widgets::AgentTaskState::Cancelled, {"compiled"});
+
+    tags::TagIndex tag_index;
+    style::Theme theme;
+    theme.name = "agent-graph-golden";
+    theme.version = "1.0.0";
+    theme.defaults.fg =
+        style::ColorRef{Color::rgb(215, 225, 235), std::nullopt};
+    tags::TypeRegistry types;
+    for (const std::string type : {"View", "AgentGraph", "TreeView",
+                                   "TextView", "AgentTaskTarget"})
+        types.register_type(type);
+    style::ThemeCompileResult compiled = style::compile_theme(theme, &types);
+    ASSERT_TRUE(compiled.ok());
+    style::StyleEngine styles(std::move(*compiled.theme), m3e_caps());
+    layout::LayoutEngine layout{layout::LayoutEngine::Config{4, std::nullopt}};
+    commands::CommandRegistry commands{harness.emitter()};
+
+    WidgetTree::Config tree_config;
+    tree_config.queue = &harness.app().queue();
+    tree_config.commands = &commands;
+    tree_config.tag_index = &tag_index;
+    tree_config.style_engine = &styles;
+    tree_config.pipeline = &harness.pipeline();
+    tree_config.emitter = &harness.emitter();
+    tree_config.address_prefix = "avui://app/golden/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    Widget& root = tree.mount_root(std::move(graph));
+    harness.app().drain(128);
+    commands::CommandContext context;
+    context.target = selected;
+    ASSERT_EQ(commands.invoke("task.branch.toggle", nlohmann::json::object(),
+                              context)
+                  .status,
+              commands::CommandStatus::Completed);
+    ASSERT_EQ(commands.invoke("task.cursor.move", {{"delta", 4}}, context)
+                  .status,
+              commands::CommandStatus::Completed);
+    ASSERT_TRUE(selected->tree_view().scroll_rows(-100));
+    harness.pipeline().set_style_engine(&styles);
+    harness.pipeline().set_layout_root(&root, &layout);
+    harness.app().drain(128);
+    ASSERT_TRUE(harness.render());
+    tree.note_frame_committed();
+    harness.app().drain(128);
+    ASSERT_EQ(commands.invoke("task.cursor.move", {{"delta", -2}}, context)
+                  .status,
+              commands::CommandStatus::Completed);
+    harness.advance_ms(34);
+    ASSERT_TRUE(harness.render());
+    tree.note_frame_committed();
+    harness.app().drain(128);
+    harness.expect_golden("m4_agent_graph");
 }
 
 } // namespace

@@ -272,6 +272,10 @@ json agent_diff_view_schema() {
         {{"mode", bindable(enum_rule({"inline", "side-by-side"}, "inline"))}});
 }
 
+json agent_graph_schema() {
+    return widget_schema("agent-graph", {});
+}
+
 json agent_composer_schema() {
     return widget_schema(
         "agent-composer",
@@ -716,6 +720,7 @@ const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
     static const std::map<std::string, json> schemas = {
         {"agent-composer", agent_composer_schema()},
         {"agent-diff-view", agent_diff_view_schema()},
+        {"agent-graph", agent_graph_schema()},
         {"agent-tool-inspector", agent_tool_inspector_schema()},
         {"agent-transcript", agent_transcript_schema()},
         {"button", button_schema()},

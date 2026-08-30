@@ -23,6 +23,7 @@
 #include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/agent_composer.hpp>
 #include <avui/widgets/agent_diff_view.hpp>
+#include <avui/widgets/agent_graph.hpp>
 #include <avui/widgets/agent_tool_inspector.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/dialog.hpp>
@@ -168,6 +169,18 @@ views:
   main:
     children:
       - {type: agent-diff-view, id: root, mode: side-by-side}
+)yaml");
+}
+
+ConstructionPlan agent_graph_plan() {
+    return plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Task Graph Host, id: com.example.task-graph, profile: agent-repl}
+settings: {target_fps: 60}
+views:
+  main:
+    children:
+      - {type: agent-graph, id: root}
 )yaml");
 }
 
@@ -366,6 +379,21 @@ TEST(ConfigRuntimeHost, AgentDiffViewConstructsThroughDeclarativeHost) {
     EXPECT_EQ(diff->presentation_state(), PresentationState::Empty);
     EXPECT_FALSE(host.commands().is_enabled("diff.apply", {}));
     EXPECT_NE(host.request_shutdown("diff view test complete"),
+              PostResult::Rejected);
+    (void)host.run_cycle();
+}
+
+TEST(ConfigRuntimeHost, AgentGraphConstructsThroughDeclarativeHost) {
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{80, 16}, "1.0", 16});
+    DeclarativeRuntimeHost host(agent_graph_plan(), backend, clock);
+    host.start();
+    auto* graph =
+        dynamic_cast<widgets::AgentGraph*>(host.widgets().find("root"));
+    ASSERT_NE(graph, nullptr);
+    EXPECT_EQ(graph->presentation_state(), PresentationState::Empty);
+    EXPECT_FALSE(host.commands().is_enabled("task.retry", {}));
+    EXPECT_NE(host.request_shutdown("agent graph test complete"),
               PostResult::Rejected);
     (void)host.run_cycle();
 }

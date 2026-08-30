@@ -549,6 +549,7 @@ def generated_profiles() -> Json:
     agent_profile_widgets = [
         "agent-composer",
         "agent-diff-view",
+        "agent-graph",
         "agent-tool-inspector",
         "agent-transcript",
     ]
