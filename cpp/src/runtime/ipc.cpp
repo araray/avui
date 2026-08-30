@@ -1,9 +1,11 @@
 #include <avui/runtime/ipc.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <set>
 #include <utility>
 
 namespace avui {
@@ -69,6 +71,75 @@ void validate_frame(const IpcFrame& frame, std::size_t max_frame) {
         throw IpcCodecError(IpcErrorCode::OversizeFrame,
                             "IPC payload exceeds max_frame");
     }
+}
+
+bool valid_token(std::string_view value, std::size_t max_bytes) {
+    return !value.empty() && value.size() <= max_bytes &&
+           value.find('\0') == std::string_view::npos;
+}
+
+void validate_capabilities(const std::vector<std::string>& capabilities) {
+    if (capabilities.size() > 256) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::InvalidPayload,
+                                "IPC capability list exceeds 256 entries");
+    }
+    std::set<std::string> seen;
+    for (const std::string& capability : capabilities) {
+        if (!valid_token(capability, 128) || !seen.insert(capability).second) {
+            throw IpcHandshakeError(
+                IpcHandshakeErrorCode::InvalidPayload,
+                "IPC capabilities must be unique non-empty bounded strings");
+        }
+    }
+}
+
+void require_exact_keys(const nlohmann::json& payload,
+                        const std::set<std::string>& expected) {
+    if (!payload.is_object() || payload.size() != expected.size()) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::InvalidPayload,
+                                "IPC handshake payload shape is invalid");
+    }
+    for (const auto& [key, value] : payload.items()) {
+        (void)value;
+        if (expected.count(key) == 0) {
+            throw IpcHandshakeError(IpcHandshakeErrorCode::InvalidPayload,
+                                    "IPC handshake payload has unknown fields");
+        }
+    }
+}
+
+std::vector<std::string>
+parse_capabilities(const nlohmann::json& value) {
+    if (!value.is_array()) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::InvalidPayload,
+                                "IPC capabilities must be an array");
+    }
+    std::vector<std::string> capabilities;
+    capabilities.reserve(value.size());
+    for (const auto& item : value) {
+        if (!item.is_string()) {
+            throw IpcHandshakeError(IpcHandshakeErrorCode::InvalidPayload,
+                                    "IPC capability must be a string");
+        }
+        capabilities.push_back(item.get<std::string>());
+    }
+    validate_capabilities(capabilities);
+    return capabilities;
+}
+
+void validate_handshake_object(const nlohmann::json& value,
+                               const char* field) {
+    std::size_t nodes = 0;
+    if (!value.is_object() ||
+        !exact_json(value, 0, 64, nodes, 100'000)) {
+        throw IpcHandshakeError(
+            IpcHandshakeErrorCode::InvalidPayload,
+            std::string("IPC ") + field + " must be exact bounded JSON");
+    }
+}
+
+std::string codec_capability(IpcPayloadCodec codec) {
+    return std::string("codec:") + to_string(codec);
 }
 
 } // namespace
@@ -318,6 +389,275 @@ IpcFrame make_ipc_error_frame(const IpcDecodeError& error) {
         {"fatal", error.fatal},
     };
     return {0, IpcMessageType::Error, encode_ipc_json(payload)};
+}
+
+std::string to_string(IpcProtocolVersion version) {
+    return std::to_string(version.major) + "." +
+           std::to_string(version.minor);
+}
+
+bool ipc_protocol_version_from_string(std::string_view value,
+                                      IpcProtocolVersion& out) noexcept {
+    const std::size_t dot = value.find('.');
+    if (dot == std::string_view::npos || dot == 0 ||
+        dot + 1 == value.size() || value.find('.', dot + 1) !=
+                                     std::string_view::npos) {
+        return false;
+    }
+    unsigned int major = 0;
+    unsigned int minor = 0;
+    const auto major_result = std::from_chars(
+        value.data(), value.data() + dot, major);
+    const auto minor_result = std::from_chars(
+        value.data() + dot + 1, value.data() + value.size(), minor);
+    if (major_result.ec != std::errc{} ||
+        major_result.ptr != value.data() + dot ||
+        minor_result.ec != std::errc{} ||
+        minor_result.ptr != value.data() + value.size() ||
+        major > std::numeric_limits<std::uint16_t>::max() ||
+        minor > std::numeric_limits<std::uint16_t>::max()) {
+        return false;
+    }
+    out = {static_cast<std::uint16_t>(major),
+           static_cast<std::uint16_t>(minor)};
+    return true;
+}
+
+const char* to_string(IpcPeerRole role) noexcept {
+    switch (role) {
+    case IpcPeerRole::ViewWorker: return "view-worker";
+    case IpcPeerRole::ProviderWorker: return "provider-worker";
+    case IpcPeerRole::HostClient: return "host-client";
+    }
+    return "unknown";
+}
+
+bool ipc_peer_role_from_string(std::string_view value,
+                               IpcPeerRole& out) noexcept {
+    if (value == "view-worker") {
+        out = IpcPeerRole::ViewWorker;
+        return true;
+    }
+    if (value == "provider-worker") {
+        out = IpcPeerRole::ProviderWorker;
+        return true;
+    }
+    if (value == "host-client") {
+        out = IpcPeerRole::HostClient;
+        return true;
+    }
+    return false;
+}
+
+const char* to_string(IpcPayloadCodec codec) noexcept {
+    switch (codec) {
+    case IpcPayloadCodec::MessagePack: return "messagepack";
+    case IpcPayloadCodec::Cbor: return "cbor";
+    case IpcPayloadCodec::Json: return "json";
+    }
+    return "unknown";
+}
+
+bool ipc_payload_codec_from_string(std::string_view value,
+                                   IpcPayloadCodec& out) noexcept {
+    if (value == "messagepack") {
+        out = IpcPayloadCodec::MessagePack;
+        return true;
+    }
+    if (value == "cbor") {
+        out = IpcPayloadCodec::Cbor;
+        return true;
+    }
+    if (value == "json") {
+        out = IpcPayloadCodec::Json;
+        return true;
+    }
+    return false;
+}
+
+IpcHandshakeError::IpcHandshakeError(IpcHandshakeErrorCode code,
+                                     std::string message)
+    : std::runtime_error(std::move(message)), code_(code) {}
+
+nlohmann::json ipc_hello_to_json(const IpcHello& hello) {
+    IpcPeerRole parsed_role{};
+    if (!valid_token(hello.peer_id, 256) || hello.pid <= 0 ||
+        !ipc_peer_role_from_string(to_string(hello.role), parsed_role)) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::InvalidPayload,
+                                "IPC HELLO identity or pid is invalid");
+    }
+    validate_capabilities(hello.capabilities);
+    return {{"$schema", "avui.ipc.hello/v1"},
+            {"role", to_string(hello.role)},
+            {"peer_id", hello.peer_id},
+            {"pid", hello.pid},
+            {"protocol", to_string(hello.protocol)},
+            {"capabilities", hello.capabilities}};
+}
+
+IpcHello ipc_hello_from_json(const nlohmann::json& payload) {
+    require_exact_keys(payload,
+                       {"$schema", "role", "peer_id", "pid", "protocol",
+                        "capabilities"});
+    if (payload["$schema"] != "avui.ipc.hello/v1" ||
+        !payload["role"].is_string() ||
+        !payload["peer_id"].is_string() ||
+        !payload["pid"].is_number_integer() ||
+        !payload["protocol"].is_string()) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::InvalidPayload,
+                                "IPC HELLO field types are invalid");
+    }
+    IpcHello hello;
+    if (!ipc_peer_role_from_string(payload["role"].get<std::string>(),
+                                   hello.role) ||
+        !ipc_protocol_version_from_string(
+            payload["protocol"].get<std::string>(), hello.protocol)) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::InvalidPayload,
+                                "IPC HELLO role or protocol is invalid");
+    }
+    hello.peer_id = payload["peer_id"].get<std::string>();
+    hello.pid = payload["pid"].get<std::int64_t>();
+    hello.capabilities = parse_capabilities(payload["capabilities"]);
+    (void)ipc_hello_to_json(hello);
+    return hello;
+}
+
+nlohmann::json ipc_welcome_to_json(const IpcWelcome& welcome) {
+    IpcPayloadCodec parsed_codec{};
+    if (!valid_token(welcome.run_id, 256) ||
+        !valid_token(welcome.theme_digest, 512) ||
+        !ipc_payload_codec_from_string(to_string(welcome.codec),
+                                       parsed_codec)) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::InvalidPayload,
+                                "IPC WELCOME identity fields are invalid");
+    }
+    validate_handshake_object(welcome.view_spec, "view_spec");
+    validate_handshake_object(welcome.config_subset, "config_subset");
+    validate_capabilities(welcome.capabilities);
+    return {{"$schema", "avui.ipc.welcome/v1"},
+            {"protocol", to_string(welcome.protocol)},
+            {"codec", to_string(welcome.codec)},
+            {"compression", welcome.compression},
+            {"run_id", welcome.run_id},
+            {"view_spec", welcome.view_spec},
+            {"config_subset", welcome.config_subset},
+            {"theme_digest", welcome.theme_digest},
+            {"capabilities", welcome.capabilities}};
+}
+
+IpcWelcome ipc_welcome_from_json(const nlohmann::json& payload) {
+    require_exact_keys(
+        payload,
+        {"$schema", "protocol", "codec", "compression", "run_id",
+         "view_spec", "config_subset", "theme_digest", "capabilities"});
+    if (payload["$schema"] != "avui.ipc.welcome/v1" ||
+        !payload["protocol"].is_string() ||
+        !payload["codec"].is_string() ||
+        !payload["compression"].is_boolean() ||
+        !payload["run_id"].is_string() ||
+        !payload["theme_digest"].is_string()) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::InvalidPayload,
+                                "IPC WELCOME field types are invalid");
+    }
+    IpcWelcome welcome;
+    if (!ipc_protocol_version_from_string(
+            payload["protocol"].get<std::string>(), welcome.protocol) ||
+        !ipc_payload_codec_from_string(payload["codec"].get<std::string>(),
+                                       welcome.codec)) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::InvalidPayload,
+                                "IPC WELCOME protocol or codec is invalid");
+    }
+    welcome.compression = payload["compression"].get<bool>();
+    welcome.run_id = payload["run_id"].get<std::string>();
+    welcome.view_spec = payload["view_spec"];
+    welcome.config_subset = payload["config_subset"];
+    welcome.theme_digest = payload["theme_digest"].get<std::string>();
+    welcome.capabilities = parse_capabilities(payload["capabilities"]);
+    (void)ipc_welcome_to_json(welcome);
+    return welcome;
+}
+
+IpcWelcome negotiate_ipc_hello(const IpcHello& hello,
+                               const IpcHandshakeConfig& config) {
+    (void)ipc_hello_to_json(hello);
+    if (hello.protocol.major != config.protocol.major) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::MajorMismatch,
+                                "IPC protocol major versions do not match");
+    }
+    if (config.codecs.empty()) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::NoCommonCodec,
+                                "IPC runtime has no enabled safe codec");
+    }
+    std::set<IpcPayloadCodec> unique_codecs;
+    for (const IpcPayloadCodec codec : config.codecs) {
+        IpcPayloadCodec parsed{};
+        if (!ipc_payload_codec_from_string(to_string(codec), parsed) ||
+            codec != IpcPayloadCodec::Json ||
+            !unique_codecs.insert(codec).second) {
+            throw IpcHandshakeError(
+                IpcHandshakeErrorCode::InvalidPayload,
+                "IPC enabled codecs must be unique implemented safe values");
+        }
+    }
+    validate_capabilities(config.capabilities);
+    for (const auto& [capability, minimum] : config.capability_min_minor) {
+        if (!valid_token(capability, 128)) {
+            throw IpcHandshakeError(
+                IpcHandshakeErrorCode::InvalidPayload,
+                "IPC capability-version declaration is invalid");
+        }
+        (void)minimum;
+    }
+
+    std::optional<IpcPayloadCodec> selected_codec;
+    for (const IpcPayloadCodec codec : config.codecs) {
+        const std::string capability = codec_capability(codec);
+        if (std::find(hello.capabilities.begin(), hello.capabilities.end(),
+                      capability) != hello.capabilities.end()) {
+            selected_codec = codec;
+            break;
+        }
+    }
+    if (!selected_codec.has_value()) {
+        throw IpcHandshakeError(IpcHandshakeErrorCode::NoCommonCodec,
+                                "IPC peers share no safe payload codec");
+    }
+
+    const std::uint16_t accepted_minor =
+        std::min(hello.protocol.minor, config.protocol.minor);
+    std::vector<std::string> enabled;
+    for (const std::string& capability : config.capabilities) {
+        if (std::find(hello.capabilities.begin(), hello.capabilities.end(),
+                      capability) == hello.capabilities.end()) {
+            continue;
+        }
+        const auto introduced = config.capability_min_minor.find(capability);
+        if (introduced == config.capability_min_minor.end() ||
+            introduced->second <= accepted_minor) {
+            enabled.push_back(capability);
+        }
+    }
+    const std::string selected_capability =
+        codec_capability(*selected_codec);
+    if (std::find(enabled.begin(), enabled.end(), selected_capability) ==
+        enabled.end()) {
+        enabled.push_back(selected_capability);
+    }
+    std::sort(enabled.begin(), enabled.end());
+    const bool compression =
+        config.compression &&
+        std::find(enabled.begin(), enabled.end(), "compression:zstd") !=
+            enabled.end();
+    IpcWelcome welcome{{config.protocol.major, accepted_minor},
+                       *selected_codec,
+                       compression,
+                       config.run_id,
+                       config.view_spec,
+                       config.config_subset,
+                       config.theme_digest,
+                       std::move(enabled)};
+    (void)ipc_welcome_to_json(welcome);
+    return welcome;
 }
 
 IpcDeliveryQueue::IpcDeliveryQueue(std::size_t capacity,

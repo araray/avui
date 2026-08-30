@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from collections import deque
+from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum, IntEnum
 import json
 import math
-from typing import Final
+import re
+from types import MappingProxyType
+from typing import Final, Mapping
 
 
 DEFAULT_MAX_FRAME: Final = 32 * 1024 * 1024
@@ -15,6 +18,7 @@ ABSOLUTE_MAX_FRAME: Final = 0xFFFF_FFFF
 DEFAULT_QUEUE_CAPACITY: Final = 256
 MAX_QUEUE_CAPACITY: Final = 65_536
 COMPRESSED_FLAG: Final = 0x01
+_PROTOCOL: Final = re.compile(r"([0-9]{1,5})\.([0-9]{1,5})")
 
 
 class IpcMessageType(IntEnum):
@@ -347,6 +351,383 @@ def make_ipc_error_frame(error: IpcDecodeError) -> IpcFrame:
     )
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class IpcProtocolVersion:
+    major: int = 1
+    minor: int = 0
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.major) is not int
+            or type(self.minor) is not int
+            or not 0 <= self.major <= 0xFFFF
+            or not 0 <= self.minor <= 0xFFFF
+        ):
+            raise ValueError("IPC protocol components must be uint16 values")
+
+    def __str__(self) -> str:
+        return f"{self.major}.{self.minor}"
+
+    @classmethod
+    def parse(cls, value: str) -> IpcProtocolVersion:
+        if not isinstance(value, str):
+            raise TypeError("IPC protocol version must be text")
+        matched = _PROTOCOL.fullmatch(value)
+        if matched is None:
+            raise ValueError("IPC protocol version must be major.minor")
+        return cls(int(matched.group(1)), int(matched.group(2)))
+
+
+class IpcPeerRole(str, Enum):
+    VIEW_WORKER = "view-worker"
+    PROVIDER_WORKER = "provider-worker"
+    HOST_CLIENT = "host-client"
+
+
+class IpcPayloadCodec(str, Enum):
+    MESSAGEPACK = "messagepack"
+    CBOR = "cbor"
+    JSON = "json"
+
+
+def _validate_token(value: object, field: str, max_bytes: int) -> str:
+    if (
+        not isinstance(value, str)
+        or not value
+        or "\x00" in value
+        or len(value.encode("utf-8")) > max_bytes
+    ):
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.INVALID_PAYLOAD,
+            f"IPC {field} must be non-empty bounded text",
+        )
+    return value
+
+
+def _validate_capabilities(capabilities: object) -> tuple[str, ...]:
+    if not isinstance(capabilities, (list, tuple)) or len(capabilities) > 256:
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.INVALID_PAYLOAD,
+            "IPC capabilities must contain at most 256 entries",
+        )
+    selected = tuple(
+        _validate_token(capability, "capability", 128)
+        for capability in capabilities
+    )
+    if len(set(selected)) != len(selected):
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.INVALID_PAYLOAD,
+            "IPC capabilities must be unique",
+        )
+    return selected
+
+
+@dataclass(frozen=True, slots=True)
+class IpcHello:
+    role: IpcPeerRole
+    peer_id: str
+    pid: int
+    protocol: IpcProtocolVersion = IpcProtocolVersion()
+    capabilities: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.role, IpcPeerRole):
+            raise TypeError("IPC HELLO role must be typed")
+        object.__setattr__(
+            self, "peer_id", _validate_token(self.peer_id, "peer_id", 256)
+        )
+        if type(self.pid) is not int or self.pid <= 0:
+            raise IpcHandshakeError(
+                IpcHandshakeErrorCode.INVALID_PAYLOAD,
+                "IPC HELLO pid must be positive",
+            )
+        if not isinstance(self.protocol, IpcProtocolVersion):
+            raise TypeError("IPC HELLO protocol must be typed")
+        object.__setattr__(
+            self, "capabilities", _validate_capabilities(self.capabilities)
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class IpcWelcome:
+    protocol: IpcProtocolVersion
+    codec: IpcPayloadCodec
+    compression: bool
+    run_id: str
+    view_spec: Mapping[str, object]
+    config_subset: Mapping[str, object]
+    theme_digest: str
+    capabilities: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.protocol, IpcProtocolVersion):
+            raise TypeError("IPC WELCOME protocol must be typed")
+        if not isinstance(self.codec, IpcPayloadCodec):
+            raise TypeError("IPC WELCOME codec must be typed")
+        if type(self.compression) is not bool:
+            raise TypeError("IPC WELCOME compression must be boolean")
+        object.__setattr__(
+            self, "run_id", _validate_token(self.run_id, "run_id", 256)
+        )
+        object.__setattr__(
+            self,
+            "theme_digest",
+            _validate_token(self.theme_digest, "theme_digest", 512),
+        )
+        selected_view = _handshake_object(self.view_spec, "view_spec")
+        selected_config = _handshake_object(self.config_subset, "config_subset")
+        object.__setattr__(self, "view_spec", MappingProxyType(selected_view))
+        object.__setattr__(
+            self, "config_subset", MappingProxyType(selected_config)
+        )
+        object.__setattr__(
+            self, "capabilities", _validate_capabilities(self.capabilities)
+        )
+
+
+class IpcHandshakeErrorCode(str, Enum):
+    INVALID_PAYLOAD = "invalid-payload"
+    MAJOR_MISMATCH = "major-mismatch"
+    NO_COMMON_CODEC = "no-common-codec"
+
+
+class IpcHandshakeError(RuntimeError):
+    def __init__(self, code: IpcHandshakeErrorCode, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True, slots=True)
+class IpcHandshakeConfig:
+    run_id: str
+    theme_digest: str
+    protocol: IpcProtocolVersion = IpcProtocolVersion()
+    codecs: tuple[IpcPayloadCodec, ...] = (IpcPayloadCodec.JSON,)
+    capabilities: tuple[str, ...] = ()
+    capability_min_minor: Mapping[str, int] = MappingProxyType({})
+    compression: bool = False
+    view_spec: Mapping[str, object] = MappingProxyType({})
+    config_subset: Mapping[str, object] = MappingProxyType({})
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.protocol, IpcProtocolVersion):
+            raise TypeError("IPC handshake protocol must be typed")
+        selected_codecs = tuple(self.codecs)
+        if not selected_codecs or any(
+            not isinstance(codec, IpcPayloadCodec)
+            or codec is not IpcPayloadCodec.JSON
+            for codec in selected_codecs
+        ):
+            raise IpcHandshakeError(
+                IpcHandshakeErrorCode.NO_COMMON_CODEC,
+                "IPC runtime must enable an implemented safe codec",
+            )
+        if len(set(selected_codecs)) != len(selected_codecs):
+            raise IpcHandshakeError(
+                IpcHandshakeErrorCode.INVALID_PAYLOAD,
+                "IPC enabled codecs must be unique",
+            )
+        if type(self.compression) is not bool:
+            raise TypeError("IPC compression availability must be boolean")
+        selected_capabilities = _validate_capabilities(self.capabilities)
+        minimums: dict[str, int] = {}
+        for capability, minor in self.capability_min_minor.items():
+            selected = _validate_token(capability, "capability", 128)
+            if type(minor) is not int or not 0 <= minor <= 0xFFFF:
+                raise IpcHandshakeError(
+                    IpcHandshakeErrorCode.INVALID_PAYLOAD,
+                    "IPC capability minimum minor must be uint16",
+                )
+            minimums[selected] = minor
+        object.__setattr__(self, "codecs", selected_codecs)
+        object.__setattr__(self, "capabilities", selected_capabilities)
+        object.__setattr__(
+            self, "capability_min_minor", MappingProxyType(minimums)
+        )
+        object.__setattr__(
+            self, "run_id", _validate_token(self.run_id, "run_id", 256)
+        )
+        object.__setattr__(
+            self,
+            "theme_digest",
+            _validate_token(self.theme_digest, "theme_digest", 512),
+        )
+        object.__setattr__(
+            self,
+            "view_spec",
+            MappingProxyType(_handshake_object(self.view_spec, "view_spec")),
+        )
+        object.__setattr__(
+            self,
+            "config_subset",
+            MappingProxyType(
+                _handshake_object(self.config_subset, "config_subset")
+            ),
+        )
+
+
+def _handshake_object(value: object, field: str) -> dict[str, object]:
+    if not isinstance(value, Mapping):
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.INVALID_PAYLOAD,
+            f"IPC {field} must be an object",
+        )
+    selected = deepcopy(dict(value))
+    _validate_json_value(selected, 0, 64, [0], 100_000)
+    return selected
+
+
+def ipc_hello_to_json(hello: IpcHello) -> dict[str, object]:
+    if not isinstance(hello, IpcHello):
+        raise TypeError("IPC HELLO encoder requires an IpcHello")
+    return {
+        "$schema": "avui.ipc.hello/v1",
+        "role": hello.role.value,
+        "peer_id": hello.peer_id,
+        "pid": hello.pid,
+        "protocol": str(hello.protocol),
+        "capabilities": list(hello.capabilities),
+    }
+
+
+def ipc_hello_from_json(payload: object) -> IpcHello:
+    expected = {
+        "$schema",
+        "role",
+        "peer_id",
+        "pid",
+        "protocol",
+        "capabilities",
+    }
+    if not isinstance(payload, dict) or set(payload) != expected:
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.INVALID_PAYLOAD,
+            "IPC HELLO payload shape is invalid",
+        )
+    if payload["$schema"] != "avui.ipc.hello/v1":
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.INVALID_PAYLOAD,
+            "IPC HELLO schema is unsupported",
+        )
+    try:
+        role = IpcPeerRole(payload["role"])
+        protocol = IpcProtocolVersion.parse(payload["protocol"])
+    except (TypeError, ValueError) as error:
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.INVALID_PAYLOAD,
+            "IPC HELLO role or protocol is invalid",
+        ) from error
+    capabilities = _validate_capabilities(payload["capabilities"])
+    return IpcHello(role, payload["peer_id"], payload["pid"], protocol, capabilities)
+
+
+def ipc_welcome_to_json(welcome: IpcWelcome) -> dict[str, object]:
+    if not isinstance(welcome, IpcWelcome):
+        raise TypeError("IPC WELCOME encoder requires an IpcWelcome")
+    return {
+        "$schema": "avui.ipc.welcome/v1",
+        "protocol": str(welcome.protocol),
+        "codec": welcome.codec.value,
+        "compression": welcome.compression,
+        "run_id": welcome.run_id,
+        "view_spec": dict(welcome.view_spec),
+        "config_subset": dict(welcome.config_subset),
+        "theme_digest": welcome.theme_digest,
+        "capabilities": list(welcome.capabilities),
+    }
+
+
+def ipc_welcome_from_json(payload: object) -> IpcWelcome:
+    expected = {
+        "$schema",
+        "protocol",
+        "codec",
+        "compression",
+        "run_id",
+        "view_spec",
+        "config_subset",
+        "theme_digest",
+        "capabilities",
+    }
+    if not isinstance(payload, dict) or set(payload) != expected:
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.INVALID_PAYLOAD,
+            "IPC WELCOME payload shape is invalid",
+        )
+    if payload["$schema"] != "avui.ipc.welcome/v1":
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.INVALID_PAYLOAD,
+            "IPC WELCOME schema is unsupported",
+        )
+    try:
+        protocol = IpcProtocolVersion.parse(payload["protocol"])
+        codec = IpcPayloadCodec(payload["codec"])
+    except (TypeError, ValueError) as error:
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.INVALID_PAYLOAD,
+            "IPC WELCOME protocol or codec is invalid",
+        ) from error
+    return IpcWelcome(
+        protocol,
+        codec,
+        payload["compression"],
+        payload["run_id"],
+        payload["view_spec"],
+        payload["config_subset"],
+        payload["theme_digest"],
+        _validate_capabilities(payload["capabilities"]),
+    )
+
+
+def negotiate_ipc_hello(
+    hello: IpcHello, config: IpcHandshakeConfig
+) -> IpcWelcome:
+    if not isinstance(hello, IpcHello) or not isinstance(
+        config, IpcHandshakeConfig
+    ):
+        raise TypeError("IPC negotiation requires typed HELLO and configuration")
+    if hello.protocol.major != config.protocol.major:
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.MAJOR_MISMATCH,
+            "IPC protocol major versions do not match",
+        )
+    selected_codec = next(
+        (
+            codec
+            for codec in config.codecs
+            if f"codec:{codec.value}" in hello.capabilities
+        ),
+        None,
+    )
+    if selected_codec is None:
+        raise IpcHandshakeError(
+            IpcHandshakeErrorCode.NO_COMMON_CODEC,
+            "IPC peers share no safe payload codec",
+        )
+    accepted_minor = min(hello.protocol.minor, config.protocol.minor)
+    enabled = sorted(
+        capability
+        for capability in config.capabilities
+        if capability in hello.capabilities
+        and config.capability_min_minor.get(capability, 0) <= accepted_minor
+    )
+    selected_capability = f"codec:{selected_codec.value}"
+    if selected_capability not in enabled:
+        enabled.append(selected_capability)
+        enabled.sort()
+    compression = config.compression and "compression:zstd" in enabled
+    return IpcWelcome(
+        IpcProtocolVersion(config.protocol.major, accepted_minor),
+        selected_codec,
+        compression,
+        config.run_id,
+        config.view_spec,
+        config.config_subset,
+        config.theme_digest,
+        tuple(enabled),
+    )
+
+
 class IpcCoalescing(str, Enum):
     NONE = "none"
     APPEND_CONCAT = "append-concat"
@@ -474,11 +855,24 @@ __all__ = [
     "IpcErrorCode",
     "IpcFrame",
     "IpcFrameDecoder",
+    "IpcHandshakeConfig",
+    "IpcHandshakeError",
+    "IpcHandshakeErrorCode",
+    "IpcHello",
     "IpcMessageType",
+    "IpcPayloadCodec",
+    "IpcPeerRole",
+    "IpcProtocolVersion",
     "IpcQueueCounters",
     "IpcQueuedFrame",
+    "IpcWelcome",
     "decode_ipc_json",
     "encode_ipc_frame",
     "encode_ipc_json",
     "make_ipc_error_frame",
+    "ipc_hello_from_json",
+    "ipc_hello_to_json",
+    "ipc_welcome_from_json",
+    "ipc_welcome_to_json",
+    "negotiate_ipc_hello",
 ]

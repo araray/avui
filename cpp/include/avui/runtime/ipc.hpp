@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -130,6 +131,93 @@ decode_ipc_json(const std::vector<std::uint8_t>& payload,
                 std::size_t max_depth = 64,
                 std::size_t max_nodes = 100'000);
 IpcFrame make_ipc_error_frame(const IpcDecodeError& error);
+
+struct IpcProtocolVersion {
+    std::uint16_t major = 1;
+    std::uint16_t minor = 0;
+
+    friend bool operator==(const IpcProtocolVersion& lhs,
+                           const IpcProtocolVersion& rhs) noexcept {
+        return lhs.major == rhs.major && lhs.minor == rhs.minor;
+    }
+};
+
+std::string to_string(IpcProtocolVersion version);
+bool ipc_protocol_version_from_string(std::string_view value,
+                                      IpcProtocolVersion& out) noexcept;
+
+enum class IpcPeerRole : std::uint8_t {
+    ViewWorker,
+    ProviderWorker,
+    HostClient,
+};
+
+const char* to_string(IpcPeerRole role) noexcept;
+bool ipc_peer_role_from_string(std::string_view value,
+                               IpcPeerRole& out) noexcept;
+
+enum class IpcPayloadCodec : std::uint8_t {
+    MessagePack,
+    Cbor,
+    Json,
+};
+
+const char* to_string(IpcPayloadCodec codec) noexcept;
+bool ipc_payload_codec_from_string(std::string_view value,
+                                   IpcPayloadCodec& out) noexcept;
+
+struct IpcHello {
+    IpcPeerRole role = IpcPeerRole::ViewWorker;
+    std::string peer_id;
+    std::int64_t pid = 0;
+    IpcProtocolVersion protocol;
+    std::vector<std::string> capabilities;
+};
+
+struct IpcWelcome {
+    IpcProtocolVersion protocol;
+    IpcPayloadCodec codec = IpcPayloadCodec::Json;
+    bool compression = false;
+    std::string run_id;
+    nlohmann::json view_spec = nlohmann::json::object();
+    nlohmann::json config_subset = nlohmann::json::object();
+    std::string theme_digest;
+    std::vector<std::string> capabilities;
+};
+
+enum class IpcHandshakeErrorCode : std::uint8_t {
+    InvalidPayload,
+    MajorMismatch,
+    NoCommonCodec,
+};
+
+class IpcHandshakeError : public std::runtime_error {
+public:
+    IpcHandshakeError(IpcHandshakeErrorCode code, std::string message);
+    IpcHandshakeErrorCode code() const noexcept { return code_; }
+
+private:
+    IpcHandshakeErrorCode code_;
+};
+
+struct IpcHandshakeConfig {
+    IpcProtocolVersion protocol;
+    std::vector<IpcPayloadCodec> codecs{IpcPayloadCodec::Json};
+    std::vector<std::string> capabilities;
+    std::map<std::string, std::uint16_t> capability_min_minor;
+    bool compression = false;
+    std::string run_id;
+    nlohmann::json view_spec = nlohmann::json::object();
+    nlohmann::json config_subset = nlohmann::json::object();
+    std::string theme_digest;
+};
+
+nlohmann::json ipc_hello_to_json(const IpcHello& hello);
+IpcHello ipc_hello_from_json(const nlohmann::json& payload);
+nlohmann::json ipc_welcome_to_json(const IpcWelcome& welcome);
+IpcWelcome ipc_welcome_from_json(const nlohmann::json& payload);
+IpcWelcome negotiate_ipc_hello(const IpcHello& hello,
+                               const IpcHandshakeConfig& config);
 
 enum class IpcCoalescing : std::uint8_t {
     None,

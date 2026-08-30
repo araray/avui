@@ -14,12 +14,24 @@ from avui.runtime import (
     IpcErrorCode,
     IpcFrame,
     IpcFrameDecoder,
+    IpcHandshakeConfig,
+    IpcHandshakeError,
+    IpcHandshakeErrorCode,
+    IpcHello,
     IpcMessageType,
+    IpcPayloadCodec,
+    IpcPeerRole,
+    IpcProtocolVersion,
     IpcQueuedFrame,
     decode_ipc_json,
     encode_ipc_frame,
     encode_ipc_json,
+    ipc_hello_from_json,
+    ipc_hello_to_json,
+    ipc_welcome_from_json,
+    ipc_welcome_to_json,
     make_ipc_error_frame,
+    negotiate_ipc_hello,
 )
 
 
@@ -154,3 +166,59 @@ def test_delivery_queue_coalesces_before_applying_backpressure() -> None:
     assert queue.counters.coalesced == 2
     assert queue.counters.backpressure == 1
     assert queue.counters.dropped == 0
+
+
+def test_hello_welcome_round_trip_is_strict_and_versioned() -> None:
+    hello = IpcHello(
+        IpcPeerRole.VIEW_WORKER,
+        "view:metrics",
+        4242,
+        IpcProtocolVersion(1, 3),
+        ("codec:json", "vm-delta", "future-feature"),
+    )
+    encoded_hello = ipc_hello_to_json(hello)
+    assert ipc_hello_from_json(encoded_hello) == hello
+
+    config = IpcHandshakeConfig(
+        protocol=IpcProtocolVersion(1, 2),
+        capabilities=("vm-delta", "future-feature"),
+        capability_min_minor={"vm-delta": 1, "future-feature": 3},
+        run_id="run-17",
+        view_spec={"view": "metrics"},
+        config_subset={"refresh_ms": 1000},
+        theme_digest="sha256:theme",
+    )
+    welcome = negotiate_ipc_hello(hello, config)
+    assert welcome.protocol == IpcProtocolVersion(1, 2)
+    assert welcome.codec is IpcPayloadCodec.JSON
+    assert welcome.capabilities == ("codec:json", "vm-delta")
+    assert ipc_welcome_from_json(ipc_welcome_to_json(welcome)) == welcome
+
+    encoded_hello["unknown"] = True
+    with pytest.raises(IpcHandshakeError):
+        ipc_hello_from_json(encoded_hello)
+
+
+def test_handshake_rejects_major_mismatch_and_missing_codec() -> None:
+    hello = IpcHello(
+        IpcPeerRole.VIEW_WORKER,
+        "view:logs",
+        7,
+        IpcProtocolVersion(2, 0),
+        ("codec:json",),
+    )
+    config = IpcHandshakeConfig("run", "digest")
+    with pytest.raises(IpcHandshakeError) as mismatch:
+        negotiate_ipc_hello(hello, config)
+    assert mismatch.value.code is IpcHandshakeErrorCode.MAJOR_MISMATCH
+
+    no_codec = IpcHello(
+        IpcPeerRole.VIEW_WORKER,
+        "view:logs",
+        7,
+        IpcProtocolVersion(1, 0),
+        ("codec:messagepack",),
+    )
+    with pytest.raises(IpcHandshakeError) as unsupported:
+        negotiate_ipc_hello(no_codec, config)
+    assert unsupported.value.code is IpcHandshakeErrorCode.NO_COMMON_CODEC

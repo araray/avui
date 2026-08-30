@@ -602,6 +602,11 @@ safe versioned JSON payloads, oversize-before-allocation rejection,
 recoverable malformed-frame accounting/error replies, coalescing, and explicit
 backpressure are implemented (AVUI-RUN-018/022; RUN-019/023 PARTIAL). The
 HELLO/WELCOME connection and process supervisor are next; **M6 PARTIAL**.
+M6a-3 completes strict HELLO/WELCOME negotiation in both runtimes: typed peer
+roles, identities, pids, major/minor compatibility, safe codec selection,
+minor-version capability degradation, compression negotiation, and bounded
+run/view/config/theme context are implemented (AVUI-RUN-019/020). The native
+process connection and supervisor are next; **M6 PARTIAL**.
 
 ## 1. What AVUI is
 
@@ -9160,3 +9165,31 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   3 ConPTY and 2 Job Object native-Windows skips; repository Ruff; strict mypy
   over 170 package/example sources; byte compilation; generated-schema drift;
   terminal-boundary and diff checks. CI remains explicitly untouched.
+
+### M6a-3 — strict HELLO/WELCOME negotiation (COMPLETE AVUI-RUN-019/020; M6 PARTIAL)
+
+- C++ and Python now share typed protocol versions, peer roles
+  (`view-worker`, `provider-worker`, `host-client`), safe payload-codec names,
+  HELLO/WELCOME records, handshake configuration, and typed failure classes.
+  Each payload has an exact closed field set and its own `$schema` identifier;
+  identities, pid, capabilities, run/theme fields, and nested view/config
+  objects are type-, count-, byte-, and JSON-structure-bounded.
+- Negotiation rejects a protocol-major mismatch and a missing common safe
+  codec before accepting the peer. The selected protocol minor is the lower
+  endpoint value; capabilities carry declared introduction minors and are
+  enabled only when both peers advertise them and the negotiated minor can
+  support them. Codec capability and optional zstd availability are recorded
+  explicitly in WELCOME rather than inferred.
+- AVUI currently selects the exact bounded JSON codec already implemented in
+  M6a-2. This satisfies the safe serialization requirement without adding a
+  pickle/native-object/code-carrying path. MessagePack and CBOR remain
+  recognized wire names for future compatibility, but runtime configuration
+  rejects them until concrete bounded codecs exist.
+- Round-trip tests cover strict closed HELLO/WELCOME schemas, role/identity,
+  run/view/config/theme projection, JSON codec selection, lower-minor feature
+  disabling, major mismatch, no-common-codec rejection, and typed error codes
+  in both runtimes. Final local gates: warning-clean native build; 1228/1228
+  CTest; 1268 Python tests passed with the existing 3 ConPTY and 2 Job Object
+  native-Windows skips; repository Ruff; strict mypy over 170 package/example
+  sources; byte compilation; generated-schema drift; terminal-boundary and
+  diff checks. CI remains explicitly untouched.

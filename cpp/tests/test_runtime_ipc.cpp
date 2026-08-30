@@ -150,4 +150,65 @@ TEST(RuntimeIpc, DeliveryQueueCoalescesBeforeApplyingBackpressure) {
     EXPECT_EQ(queue.counters().dropped, 0u);
 }
 
+TEST(RuntimeIpc, HelloWelcomeRoundTripIsStrictAndVersioned) {
+    const avui::IpcHello hello{
+        avui::IpcPeerRole::ViewWorker,
+        "view:metrics",
+        4242,
+        {1, 3},
+        {"codec:json", "vm-delta", "future-feature"},
+    };
+    const auto hello_json = avui::ipc_hello_to_json(hello);
+    const auto parsed_hello = avui::ipc_hello_from_json(hello_json);
+    EXPECT_EQ(parsed_hello.peer_id, hello.peer_id);
+    EXPECT_EQ(parsed_hello.protocol, hello.protocol);
+
+    avui::IpcHandshakeConfig config;
+    config.protocol = {1, 2};
+    config.capabilities = {"vm-delta", "future-feature"};
+    config.capability_min_minor = {{"vm-delta", 1},
+                                   {"future-feature", 3}};
+    config.run_id = "run-17";
+    config.view_spec = {{"view", "metrics"}};
+    config.config_subset = {{"refresh_ms", 1000}};
+    config.theme_digest = "sha256:theme";
+    const auto welcome = avui::negotiate_ipc_hello(hello, config);
+    EXPECT_EQ(welcome.protocol, (avui::IpcProtocolVersion{1, 2}));
+    EXPECT_EQ(welcome.codec, avui::IpcPayloadCodec::Json);
+    EXPECT_EQ(welcome.capabilities,
+              (std::vector<std::string>{"codec:json", "vm-delta"}));
+    EXPECT_EQ(avui::ipc_welcome_from_json(
+                  avui::ipc_welcome_to_json(welcome)).run_id,
+              "run-17");
+
+    auto extra = hello_json;
+    extra["unknown"] = true;
+    EXPECT_THROW(avui::ipc_hello_from_json(extra),
+                 avui::IpcHandshakeError);
+}
+
+TEST(RuntimeIpc, HandshakeRejectsMajorMismatchAndMissingCodec) {
+    avui::IpcHello hello{avui::IpcPeerRole::ViewWorker,
+                         "view:logs", 7, {2, 0}, {"codec:json"}};
+    avui::IpcHandshakeConfig config;
+    config.protocol = {1, 0};
+    config.run_id = "run";
+    config.theme_digest = "digest";
+    try {
+        (void)avui::negotiate_ipc_hello(hello, config);
+        FAIL() << "expected major-version rejection";
+    } catch (const avui::IpcHandshakeError& error) {
+        EXPECT_EQ(error.code(), avui::IpcHandshakeErrorCode::MajorMismatch);
+    }
+
+    hello.protocol = {1, 0};
+    hello.capabilities = {"codec:messagepack"};
+    try {
+        (void)avui::negotiate_ipc_hello(hello, config);
+        FAIL() << "expected codec rejection";
+    } catch (const avui::IpcHandshakeError& error) {
+        EXPECT_EQ(error.code(), avui::IpcHandshakeErrorCode::NoCommonCodec);
+    }
+}
+
 } // namespace
