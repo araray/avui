@@ -10709,3 +10709,26 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue only with locally reproducible implementation gaps. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-52 — render/layout/property sinks retain delivery ownership (COMPLETE AVUI-STA-003/006, AVUI-LAY-006/009, AVUI-REN-007 HARDENING)
+
+- The remaining native single-callback delivery seams in the semantic core
+  invoked their stored `std::function` directly. Property invalidation and
+  diagnostics, layout oscillation/collapse reporting, and committed-frame
+  observation could therefore destroy an executing closure when a sink
+  detached or replaced itself. Python was memory-safe but now expresses the
+  same explicit local-snapshot rule.
+- Both realizations retain the evaluated callback for each delivery. Mutation
+  becomes visible to later invalidations, diagnostics, layout reports, or
+  frames without changing the callback already in flight. Collapse delivery
+  snapshots per collapsed widget, preserving the existing rule that removal
+  on one report suppresses later reports in the same run.
+- Mirrored regressions detach every affected sink from inside its callback,
+  prove the current notification completes once, and prove later eligible
+  notifications observe the removal.
+- Verification is green: warning-clean full native build; full **1365/1365
+  CTest**; full **1403 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
