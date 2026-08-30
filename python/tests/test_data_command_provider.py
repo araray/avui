@@ -30,7 +30,7 @@ from avui.data import (
     SandboxHookRegistry,
 )
 from avui.data.execution import OutputChunkSink, StderrLogSink
-from avui.runtime import Application, VirtualClock
+from avui.runtime import Application, Lane, Message, VirtualClock, lane_capacity
 
 
 @pytest.fixture
@@ -281,6 +281,83 @@ def test_rebinding_cancels_inflight_and_immediately_runs_new_argv(
     assert runs.cancelled == 1
     assert samples[-1].value == [{"line": "two"}]
     assert provider.overlap_counters.rebinding_cancels == 1
+    assert provider.overlap_counters.parallel_active == 0
+
+
+def test_command_deadline_cancels_and_discards_late_completion(
+    executor_factory: Callable[[int], CommandExecutor],
+) -> None:
+    runs = BlockingRuns(blocked_runs=1)
+    provider = CommandProvider(
+        ProviderConfig(
+            "deadline",
+            timeout_ms=50,
+            retry=RetryConfig(base_ms=1_000, cap_ms=1_000),
+            jitter=0.0,
+        ),
+        CommandSpec(("/fake",)),
+        executor=executor_factory(1),
+        execute=runs.execute,
+    )
+    clock, application, _manager, samples = _fixture(provider)
+    _wait_until(application, lambda: runs.started(1))
+
+    clock.advance(50)
+    application.drain(4096)
+    assert len(samples) == 1
+    assert samples[0].quality is SampleQuality.ERROR
+    assert samples[0].metadata["timeout"] is True
+    assert provider.overlap_counters.timed_out == 1
+    assert provider.overlap_counters.late_discarded == 1
+    assert provider.overlap_counters.parallel_active == 0
+    _wait_until(application, lambda: runs.cancelled == 1)
+    assert len(samples) == 1
+
+
+def test_command_evicted_completion_recovers_at_deadline(
+    executor_factory: Callable[[int], CommandExecutor],
+) -> None:
+    runs = BlockingRuns(blocked_runs=1)
+    executor = executor_factory(1)
+    provider = CommandProvider(
+        ProviderConfig(
+            "evicted-completion",
+            timeout_ms=50,
+            retry=RetryConfig(base_ms=1_000, cap_ms=1_000),
+            jitter=0.0,
+        ),
+        CommandSpec(("/fake",)),
+        executor=executor,
+        execute=runs.execute,
+    )
+    clock, application, _manager, samples = _fixture(provider)
+    _wait_until(application, lambda: runs.started(1))
+
+    capacity = lane_capacity(Lane.PROVIDER)
+    for _ in range(capacity):
+        application.queue.post(Message(Lane.PROVIDER, lambda: None))
+    runs.release.set()
+    deadline = time.monotonic() + 2
+    while (
+        application.queue.counters(Lane.PROVIDER).dropped == 0
+        and time.monotonic() < deadline
+    ):
+        time.sleep(0.002)
+    assert application.queue.counters(Lane.PROVIDER).dropped == 1
+
+    for index in range(capacity):
+        application.queue.post(
+            Message(
+                Lane.PROVIDER,
+                lambda: None,
+                coalesce_key=f"evict-command-{index}",
+            )
+        )
+    clock.advance(50)
+    application.drain(4096)
+    assert len(samples) == 1
+    assert samples[0].metadata["timeout"] is True
+    assert provider.overlap_counters.timed_out == 1
     assert provider.overlap_counters.parallel_active == 0
 
 

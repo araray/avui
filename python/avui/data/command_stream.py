@@ -764,6 +764,8 @@ class CommandStreamCounters:
     queue_rejected: int = 0
     rebinding_cancels: int = 0
     executor_rejected: int = 0
+    timed_out: int = 0
+    late_discarded: int = 0
     active: int = 0
 
     def __post_init__(self) -> None:
@@ -776,6 +778,8 @@ class CommandStreamCounters:
             "queue_rejected",
             "rebinding_cancels",
             "executor_rejected",
+            "timed_out",
+            "late_discarded",
             "active",
         ):
             value = getattr(self, name)
@@ -792,6 +796,8 @@ class CommandStreamCounters:
             "queue_rejected": self.queue_rejected,
             "rebinding_cancels": self.rebinding_cancels,
             "executor_rejected": self.executor_rejected,
+            "timed_out": self.timed_out,
+            "late_discarded": self.late_discarded,
             "active": self.active,
         }
 
@@ -814,6 +820,7 @@ class StreamBufferSnapshot:
 class _RunState:
     task: CommandStreamTask
     generation: int
+    timeout_timer: int
 
 
 _DEFAULT_EXECUTOR_LOCK = threading.Lock()
@@ -904,6 +911,7 @@ class CommandStreamProvider(Provider):
         self._generation = 0
         self._next_run_id = 1
         self._runs: dict[int, _RunState] = {}
+        self._superseded_runs: set[int] = set()
         self._rebind_pending = False
         self._streaming = False
         self._flush_posted = False
@@ -961,11 +969,14 @@ class CommandStreamProvider(Provider):
             return
         self._drain_records(self._generation)
         in_flight = tuple(
-            run for run in self._runs.values() if not run.task.future.done()
+            (run_id, run)
+            for run_id, run in self._runs.items()
+            if not run.task.future.done()
         )
         if in_flight:
             self._bump("rebinding_cancels")
-            for run in in_flight:
+            for run_id, run in in_flight:
+                self._superseded_runs.add(run_id)
                 run.task.cancel()
         self._generation += 1
         with self._condition:
@@ -993,7 +1004,11 @@ class CommandStreamProvider(Provider):
         # until completion, while this provider must not retain stale runs.
         for run in tuple(self._runs.values()):
             run.task.cancel()
+            if run.timeout_timer:
+                self.provider_scheduler.cancel(run.timeout_timer)
+        discarded = len(self._runs)
         self._runs.clear()
+        self._superseded_runs.clear()
         self._generation += 1
         self._rebind_pending = False
         with self._condition:
@@ -1004,8 +1019,14 @@ class CommandStreamProvider(Provider):
             self._pending_skipped = 0
             self._pending_short_rows = 0
             self._buffer.clear()
+            self._stream_counters = replace(
+                self._stream_counters,
+                active=0,
+                late_discarded=(
+                    self._stream_counters.late_discarded + discarded
+                ),
+            )
             self._condition.notify_all()
-        self._update_active()
 
     def _schedule_spawn(self, delay_ms: int) -> None:
         if self._poll_timer and self._context is not None:
@@ -1061,7 +1082,12 @@ class CommandStreamProvider(Provider):
             return
         run_id = self._next_run_id
         self._next_run_id += 1
-        self._runs[run_id] = _RunState(task, generation)
+        timeout_timer = self.provider_scheduler.call_later(
+            self.config.timeout_ms,
+            lambda: self._on_run_timeout(run_id),
+            self.provider_scope,
+        )
+        self._runs[run_id] = _RunState(task, generation, timeout_timer)
         with self._condition:
             if generation == self._accepting_generation:
                 self._streaming = True
@@ -1071,7 +1097,7 @@ class CommandStreamProvider(Provider):
             context = self._context
             if context is None:
                 return
-            context.queue.post(
+            result = context.queue.post(
                 Message(
                     Lane.PROVIDER,
                     self._drain_completed_runs,
@@ -1079,6 +1105,8 @@ class CommandStreamProvider(Provider):
                     replace_on_coalesce=True,
                 )
             )
+            if result is PostResult.REJECTED:
+                self._bump("queue_rejected")
 
         task.future.add_done_callback(completed)
 
@@ -1187,8 +1215,11 @@ class CommandStreamProvider(Provider):
             if state.task.future.done()
         )
         completed = tuple(self._runs.pop(run_id) for run_id in ready)
+        self._superseded_runs.difference_update(ready)
         self._update_active()
         for state in completed:
+            if state.timeout_timer:
+                self.provider_scheduler.cancel(state.timeout_timer)
             try:
                 result = state.task.future.result()
             except CancelledError:
@@ -1215,6 +1246,52 @@ class CommandStreamProvider(Provider):
                     self.note_probe_entered()
                 self._spawn()
 
+    def _on_run_timeout(self, run_id: int) -> None:
+        run = self._runs.pop(run_id, None)
+        if run is None:
+            return
+        superseded = (
+            run_id in self._superseded_runs
+            or run.generation != self._generation
+        )
+        self._superseded_runs.discard(run_id)
+        run.task.cancel()
+        self._bump("late_discarded")
+        self._update_active()
+
+        if superseded:
+            if self._rebind_pending and not self._runs:
+                self._rebind_pending = False
+                if self.state in {
+                    ProviderState.READY,
+                    ProviderState.STALE,
+                    ProviderState.DEGRADED,
+                    ProviderState.FAILED,
+                }:
+                    if self.state is ProviderState.FAILED:
+                        self.note_probe_entered()
+                    self._spawn()
+            return
+
+        self._generation += 1
+        with self._condition:
+            self._accepting_generation = self._generation
+            self._streaming = False
+            self._flush_posted = False
+            self._pending_malformed = 0
+            self._pending_skipped = 0
+            self._pending_short_rows = 0
+            self._buffer.clear()
+            self._condition.notify_all()
+        self._bump("timed_out")
+        failure = PollResult.failure(
+            f"command stream timed out after {self.config.timeout_ms} ms"
+        )
+        failure.metadata["timeout"] = True
+        failure.metadata["outcome"] = ExecOutcome.TIMEOUT.value
+        self._deliver(failure)
+        self._schedule_restart()
+
     def _on_stream_end(
         self, generation: int, result: CommandStreamRunResult
     ) -> None:
@@ -1222,10 +1299,12 @@ class CommandStreamProvider(Provider):
             ProviderState.STOPPING,
             ProviderState.STOPPED,
         }:
+            self._bump("late_discarded")
             return
         with self._condition:
             self._streaming = False
         if result.cancelled:
+            self._bump("late_discarded")
             return
         if result.poll is None:
             if self.config.interval_ms is not None:

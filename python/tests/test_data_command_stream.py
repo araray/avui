@@ -42,7 +42,7 @@ from avui.data import (
 )
 from avui.data.execution import OutputChunkSink, OutputIdleSink, StderrLogSink
 from avui.data.redaction import REDACTION_MASK
-from avui.runtime import Application, VirtualClock
+from avui.runtime import Application, Lane, Message, VirtualClock, lane_capacity
 from avui.secrets import (
     SecretError,
     SecretProbeResult,
@@ -642,6 +642,151 @@ def test_rebinding_cancels_old_stream_and_publishes_only_new_parameter(
     assert records == [{"line": "new"}]
     assert seen[:2] == ["old", "new"]
     assert provider.stream_counters.rebinding_cancels == 1
+
+
+def test_stream_deadline_isolates_late_worker_from_restart(
+    executor_factory: Callable[[int, int | None], CommandStreamExecutor],
+) -> None:
+    attempts = 0
+    lock = threading.Lock()
+    first_cancelled = threading.Event()
+    release_first = threading.Event()
+    first_finished = threading.Event()
+    second_started = threading.Event()
+    release_second = threading.Event()
+
+    def execute(
+        _spec: ExecSpec,
+        token: ProcessCancellation,
+        stdout: OutputChunkSink | None,
+        _stderr: StderrLogSink | None,
+        _idle: OutputIdleSink | None,
+    ) -> ExecResult:
+        nonlocal attempts
+        with lock:
+            attempts += 1
+            selected = attempts
+        assert stdout is not None
+        if selected == 1:
+            while not token.requested:
+                time.sleep(0.002)
+            first_cancelled.set()
+            release_first.wait(3)
+            stdout(b"old generation\n")
+            first_finished.set()
+            return _exited(2, error="old failure")
+        second_started.set()
+        release_second.wait(3)
+        stdout(b"new generation\n")
+        return _exited()
+
+    executor = executor_factory(2, 2)
+    provider = CommandStreamProvider(
+        ProviderConfig(
+            "stream-deadline",
+            timeout_ms=50,
+            retry=RetryConfig(base_ms=10, cap_ms=10),
+            jitter=0.0,
+        ),
+        CommandSpec(("/fake",), parser=ParserSpec("lines")),
+        executor=executor,
+        execute=execute,
+    )
+    clock, application, _manager, samples = _fixture(provider)
+    _wait_until(application, lambda: attempts == 1)
+
+    clock.advance(50)
+    application.drain(4096)
+    assert first_cancelled.wait(2)
+    assert len(samples) == 1
+    assert samples[0].metadata["timeout"] is True
+    assert provider.stream_counters.timed_out == 1
+    assert provider.stream_counters.late_discarded == 1
+
+    clock.advance(10)
+    _wait_until(application, second_started.is_set)
+    assert provider.alive_and_streaming
+    assert provider.stream_counters.active == 1
+
+    release_first.set()
+    assert first_finished.wait(2)
+    deadline = time.monotonic() + 2
+    while executor.active != 1 and time.monotonic() < deadline:
+        time.sleep(0.002)
+    assert executor.active == 1
+    application.drain(4096)
+    assert provider.alive_and_streaming
+    assert provider.stream_counters.active == 1
+    assert len(samples) == 1
+
+    release_second.set()
+    _wait_until(application, lambda: len(samples) == 2)
+    assert samples[-1].value == [{"line": "new generation"}]
+    assert not provider.alive_and_streaming
+    assert provider.stream_counters.active == 0
+
+
+def test_stream_evicted_completion_recovers_at_deadline(
+    executor_factory: Callable[[int, int | None], CommandStreamExecutor],
+) -> None:
+    started = threading.Event()
+    release = threading.Event()
+    executor = executor_factory(1, 1)
+
+    def execute(
+        _spec: ExecSpec,
+        _token: ProcessCancellation,
+        stdout: OutputChunkSink | None,
+        _stderr: StderrLogSink | None,
+        _idle: OutputIdleSink | None,
+    ) -> ExecResult:
+        started.set()
+        release.wait(3)
+        assert stdout is not None
+        stdout(b"undeliverable\n")
+        return _exited()
+
+    provider = CommandStreamProvider(
+        ProviderConfig(
+            "stream-evicted",
+            timeout_ms=50,
+            retry=RetryConfig(base_ms=1_000, cap_ms=1_000),
+            jitter=0.0,
+        ),
+        CommandSpec(("/fake",), parser=ParserSpec("lines")),
+        executor=executor,
+        execute=execute,
+    )
+    clock, application, _manager, samples = _fixture(provider)
+    _wait_until(application, started.is_set)
+
+    capacity = lane_capacity(Lane.PROVIDER)
+    for _ in range(capacity):
+        application.queue.post(Message(Lane.PROVIDER, lambda: None))
+    release.set()
+    deadline = time.monotonic() + 2
+    while (
+        executor.active
+        or application.queue.counters(Lane.PROVIDER).dropped < 2
+    ) and time.monotonic() < deadline:
+        time.sleep(0.002)
+    assert executor.active == 0
+    assert application.queue.counters(Lane.PROVIDER).dropped >= 2
+    for index in range(capacity):
+        application.queue.post(
+            Message(
+                Lane.PROVIDER,
+                lambda: None,
+                coalesce_key=f"evict-stream-{index}",
+            )
+        )
+
+    clock.advance(50)
+    application.drain(4096)
+    assert len(samples) == 1
+    assert samples[0].metadata["timeout"] is True
+    assert provider.stream_counters.timed_out == 1
+    assert provider.stream_counters.active == 0
 
 
 def test_stop_restart_discards_late_old_generation(

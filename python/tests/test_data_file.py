@@ -38,7 +38,7 @@ from avui.data import (
     run_file_read,
 )
 from avui.data.redaction import REDACTION_MASK
-from avui.runtime import Application, VirtualClock
+from avui.runtime import Application, Lane, Message, VirtualClock, lane_capacity
 from avui.secrets import (
     SecretError,
     SecretProbeResult,
@@ -61,6 +61,26 @@ class MapSecrets(SecretProvider):
 
     def configured_providers(self) -> tuple[str, ...]:
         return tuple(sorted({provider for provider, _path in self.values}))
+
+    def probe(self, provider: str) -> SecretProbeResult:
+        return SecretProbeResult.reachable_result()
+
+
+class BlockingSecrets(SecretProvider):
+    def __init__(self, resolved_path: str) -> None:
+        self.resolved_path = resolved_path
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def resolve(self, provider: str, path: str) -> SecretResult:
+        self.entered.set()
+        self.release.wait(3)
+        if provider != "vault" or path != "path":
+            return SecretResult.failure(SecretError.NOT_FOUND)
+        return SecretResult.success(self.resolved_path)
+
+    def configured_providers(self) -> tuple[str, ...]:
+        return ("vault",)
 
     def probe(self, provider: str) -> SecretProbeResult:
         return SecretProbeResult.reachable_result()
@@ -532,3 +552,95 @@ def test_file_executor_rejection_is_a_typed_provider_failure(
     assert "queue full" in samples[0].metadata["error"]
     assert provider.file_counters.executor_rejected == 1
     release.set()
+
+
+def test_file_deadline_recovers_from_noncooperative_secret_lookup(
+    tmp_path: Path,
+    executor_factory: Callable[[int, int | None], FileExecutor],
+) -> None:
+    path = tmp_path / "deadline.log"
+    path.write_text("too late\n", encoding="utf-8")
+    secrets = BlockingSecrets(str(path))
+    executor = executor_factory(1, 1)
+    provider = FileProvider(
+        ProviderConfig(
+            "file-deadline",
+            timeout_ms=50,
+            retry=RetryConfig(base_ms=1_000, cap_ms=1_000),
+            jitter=0.0,
+        ),
+        FileSpec("${secret:vault/path}"),
+        executor=executor,
+        secret_provider=secrets,
+    )
+    clock, application, _manager, samples = _fixture(provider)
+    application.drain(4096)
+    assert secrets.entered.wait(2)
+
+    clock.advance(50)
+    application.drain(4096)
+    assert len(samples) == 1
+    assert samples[0].quality.value == "error"
+    assert samples[0].metadata["timeout"] is True
+    assert provider.file_counters.timed_out == 1
+    assert provider.file_counters.late_discarded == 1
+    assert provider.file_counters.active == 0
+
+    secrets.release.set()
+    deadline = time.monotonic() + 2
+    while executor.active and time.monotonic() < deadline:
+        application.drain(4096)
+        time.sleep(0.002)
+    application.drain(4096)
+    assert executor.active == 0
+    assert len(samples) == 1
+
+
+def test_file_evicted_completion_recovers_at_deadline(
+    tmp_path: Path,
+    executor_factory: Callable[[int, int | None], FileExecutor],
+) -> None:
+    path = tmp_path / "evicted.log"
+    path.write_text("undeliverable\n", encoding="utf-8")
+    secrets = BlockingSecrets(str(path))
+    provider = FileProvider(
+        ProviderConfig(
+            "file-evicted",
+            timeout_ms=50,
+            retry=RetryConfig(base_ms=1_000, cap_ms=1_000),
+            jitter=0.0,
+        ),
+        FileSpec("${secret:vault/path}"),
+        executor=executor_factory(1, 1),
+        secret_provider=secrets,
+    )
+    clock, application, _manager, samples = _fixture(provider)
+    application.drain(4096)
+    assert secrets.entered.wait(2)
+
+    capacity = lane_capacity(Lane.PROVIDER)
+    for _ in range(capacity):
+        application.queue.post(Message(Lane.PROVIDER, lambda: None))
+    secrets.release.set()
+    deadline = time.monotonic() + 2
+    while (
+        application.queue.counters(Lane.PROVIDER).dropped == 0
+        and time.monotonic() < deadline
+    ):
+        time.sleep(0.002)
+    assert application.queue.counters(Lane.PROVIDER).dropped == 1
+    for index in range(capacity):
+        application.queue.post(
+            Message(
+                Lane.PROVIDER,
+                lambda: None,
+                coalesce_key=f"evict-file-{index}",
+            )
+        )
+
+    clock.advance(50)
+    application.drain(4096)
+    assert len(samples) == 1
+    assert samples[0].metadata["timeout"] is True
+    assert provider.file_counters.timed_out == 1
+    assert provider.file_counters.active == 0

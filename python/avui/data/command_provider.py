@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 import threading
 from types import MappingProxyType
 
-from avui.runtime import Lane, Message
+from avui.runtime import Lane, Message, PostResult
 from avui.secrets import SecretProvider, SecretResolutionLimits
 
 from .command import (
@@ -49,6 +49,9 @@ class OverlapCounters:
     rebinding_cancels: int = 0
     parallel_active: int = 0
     executor_rejected: int = 0
+    queue_rejected: int = 0
+    timed_out: int = 0
+    late_discarded: int = 0
 
     def __post_init__(self) -> None:
         for name in (
@@ -59,6 +62,9 @@ class OverlapCounters:
             "rebinding_cancels",
             "parallel_active",
             "executor_rejected",
+            "queue_rejected",
+            "timed_out",
+            "late_discarded",
         ):
             value = getattr(self, name)
             if type(value) is not int or value < 0:
@@ -73,6 +79,9 @@ class OverlapCounters:
             "rebinding_cancels": self.rebinding_cancels,
             "parallel_active": self.parallel_active,
             "executor_rejected": self.executor_rejected,
+            "queue_rejected": self.queue_rejected,
+            "timed_out": self.timed_out,
+            "late_discarded": self.late_discarded,
         }
 
 
@@ -80,6 +89,7 @@ class OverlapCounters:
 class _RunState:
     task: CommandTask
     generation: int
+    timeout_timer: int
 
 
 _DEFAULT_EXECUTOR_LOCK = threading.Lock()
@@ -161,7 +171,9 @@ class CommandProvider(Provider):
         self._stderr_log = stderr_log
         self._params: dict[str, str] = {}
         self._overlap = OverlapCounters()
+        self._counter_lock = threading.RLock()
         self._runs: dict[int, _RunState] = {}
+        self._superseded_runs: set[int] = set()
         self._next_run_id = 1
         self._queued_run = False
         self._generation = 0
@@ -179,7 +191,8 @@ class CommandProvider(Provider):
 
     @property
     def overlap_counters(self) -> OverlapCounters:
-        return self._overlap
+        with self._counter_lock:
+            return self._overlap
 
     def supports_manual_refresh(self) -> bool:
         return True
@@ -195,10 +208,15 @@ class CommandProvider(Provider):
         self._params[name] = value
         if self._context is None:
             return
-        current = self._current_runs()
+        current = tuple(
+            (run_id, run)
+            for run_id, run in self._runs.items()
+            if run.generation == self._generation
+        )
         if current:
             self._bump("rebinding_cancels")
-            for run in current:
+            for run_id, run in current:
+                self._superseded_runs.add(run_id)
                 run.task.cancel()
         self._queued_run = False
         self._schedule_due(0, rebind=True)
@@ -211,11 +229,21 @@ class CommandProvider(Provider):
         self._schedule_due(delay)
 
     def on_stop(self) -> None:
-        for run in self._current_runs():
+        for run in tuple(self._runs.values()):
             run.task.cancel()
+            if run.timeout_timer:
+                self.provider_scheduler.cancel(run.timeout_timer)
+        discarded = len(self._runs)
+        self._runs.clear()
+        self._superseded_runs.clear()
         self._queued_run = False
         self._generation += 1
-        self._update_active_gauge()
+        with self._counter_lock:
+            self._overlap = replace(
+                self._overlap,
+                parallel_active=0,
+                late_discarded=self._overlap.late_discarded + discarded,
+            )
 
     def request_refresh(self) -> ProviderRefreshResult:
         if self.state not in {
@@ -302,7 +330,10 @@ class CommandProvider(Provider):
                         f"provider {self.id!r} refresh skipped at parallel cap"
                     )
             elif policy is OverlapPolicy.KILL:
-                for run in active:
+                for run_id, run in self._runs.items():
+                    if run.generation != self._generation:
+                        continue
+                    self._superseded_runs.add(run_id)
                     run.task.cancel()
                     self._bump("killed_overlap")
         if self._start_run():
@@ -336,14 +367,21 @@ class CommandProvider(Provider):
             return False
         run_id = self._next_run_id
         self._next_run_id += 1
-        self._runs[run_id] = _RunState(task, self._generation)
+        timeout_timer = self.provider_scheduler.call_later(
+            self.config.timeout_ms,
+            lambda: self._on_run_timeout(run_id),
+            self.provider_scope,
+        )
+        self._runs[run_id] = _RunState(
+            task, self._generation, timeout_timer
+        )
         self._update_active_gauge()
 
         def completed(_future: object) -> None:
             context = self._context
             if context is None:
                 return
-            context.queue.post(
+            result = context.queue.post(
                 Message(
                     Lane.PROVIDER,
                     self._drain_completed_runs,
@@ -351,6 +389,8 @@ class CommandProvider(Provider):
                     replace_on_coalesce=True,
                 )
             )
+            if result is PostResult.REJECTED:
+                self._bump("queue_rejected")
 
         task.future.add_done_callback(completed)
         return True
@@ -362,8 +402,11 @@ class CommandProvider(Provider):
             if state.task.future.done()
         )
         completed = tuple(self._runs.pop(run_id) for run_id in ready)
+        self._superseded_runs.difference_update(ready)
         self._update_active_gauge()
         for state in completed:
+            if state.timeout_timer:
+                self.provider_scheduler.cancel(state.timeout_timer)
             try:
                 result = state.task.future.result()
             except CancelledError:
@@ -379,13 +422,34 @@ class CommandProvider(Provider):
                 )
             self._on_run_complete(state.generation, result)
 
+    def _on_run_timeout(self, run_id: int) -> None:
+        run = self._runs.pop(run_id, None)
+        if run is None:
+            return
+        already_cancelled = run_id in self._superseded_runs
+        self._superseded_runs.discard(run_id)
+        run.task.cancel()
+        self._update_active_gauge()
+        self._bump("late_discarded")
+        if already_cancelled:
+            return
+        self._bump("timed_out")
+        failure = PollResult.failure(
+            f"command timed out after {self.config.timeout_ms} ms"
+        )
+        failure.metadata["timeout"] = True
+        self._deliver(failure)
+        self._schedule_after_run(False)
+
     def _on_run_complete(self, generation: int, result: CommandRunResult) -> None:
         if generation != self._generation or self.state in {
             ProviderState.STOPPING,
             ProviderState.STOPPED,
         }:
+            self._bump("late_discarded")
             return
         if result.cancelled:
+            self._bump("late_discarded")
             return
         ok = result.poll.ok
         self._deliver(result.poll)
@@ -429,15 +493,17 @@ class CommandProvider(Provider):
         )
 
     def _update_active_gauge(self) -> None:
-        self._overlap = replace(
-            self._overlap, parallel_active=len(self._current_runs())
-        )
+        with self._counter_lock:
+            self._overlap = replace(
+                self._overlap, parallel_active=len(self._current_runs())
+            )
 
     def _bump(self, name: str, amount: int = 1) -> None:
-        self._overlap = replace(
-            self._overlap,
-            **{name: getattr(self._overlap, name) + amount},
-        )
+        with self._counter_lock:
+            self._overlap = replace(
+                self._overlap,
+                **{name: getattr(self._overlap, name) + amount},
+            )
 
 
 __all__ = [

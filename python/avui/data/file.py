@@ -671,6 +671,8 @@ class FileProviderCounters:
     killed_overlap: int = 0
     executor_rejected: int = 0
     queue_rejected: int = 0
+    timed_out: int = 0
+    late_discarded: int = 0
     active: int = 0
 
     def __post_init__(self) -> None:
@@ -687,6 +689,8 @@ class FileProviderCounters:
             "killed_overlap",
             "executor_rejected",
             "queue_rejected",
+            "timed_out",
+            "late_discarded",
             "active",
         ):
             value = getattr(self, name)
@@ -701,6 +705,7 @@ class FileProviderCounters:
 class _FileRunState:
     task: FileTask
     generation: int
+    timeout_timer: int
 
 
 _DEFAULT_FILE_EXECUTOR_LOCK = threading.Lock()
@@ -787,6 +792,7 @@ class FileProvider(Provider):
         self._generation = 0
         self._accepting_generation = 0
         self._runs: dict[int, _FileRunState] = {}
+        self._superseded_runs: set[int] = set()
         self._next_run_id = 1
         self._tail_timer = 0
         self._queued_read = False
@@ -876,7 +882,11 @@ class FileProvider(Provider):
             self._tail_timer = 0
         for run in tuple(self._runs.values()):
             run.task.cancel()
+            if run.timeout_timer:
+                self.provider_scheduler.cancel(run.timeout_timer)
+        discarded = len(self._runs)
         self._runs.clear()
+        self._superseded_runs.clear()
         self._queued_read = False
         self._generation += 1
         with self._condition:
@@ -884,8 +894,14 @@ class FileProvider(Provider):
             self._flush_posted = False
             self._clear_pending_locked()
             self._buffer.clear()
+            self._file_counters = replace(
+                self._file_counters,
+                active=0,
+                late_discarded=(
+                    self._file_counters.late_discarded + discarded
+                ),
+            )
             self._condition.notify_all()
-        self._update_active()
 
     def _cancel_poll_timer(self) -> None:
         if self._poll_timer and self._context is not None:
@@ -959,7 +975,10 @@ class FileProvider(Provider):
                         f"provider {self.id!r} refresh skipped at parallel cap"
                     )
             elif policy is OverlapPolicy.KILL:
-                for run in active:
+                for run_id, run in self._runs.items():
+                    if run.generation != self._generation:
+                        continue
+                    self._superseded_runs.add(run_id)
                     run.task.cancel()
                     self._bump("killed_overlap")
         if self._start_run():
@@ -1027,14 +1046,19 @@ class FileProvider(Provider):
             return False
         run_id = self._next_run_id
         self._next_run_id += 1
-        self._runs[run_id] = _FileRunState(task, generation)
+        timeout_timer = self.provider_scheduler.call_later(
+            self.config.timeout_ms,
+            lambda: self._on_run_timeout(run_id),
+            self.provider_scope,
+        )
+        self._runs[run_id] = _FileRunState(task, generation, timeout_timer)
         self._update_active()
 
         def completed(_future: object) -> None:
             context = self._context
             if context is None:
                 return
-            context.queue.post(
+            result = context.queue.post(
                 Message(
                     Lane.PROVIDER,
                     self._drain_completed_runs,
@@ -1042,6 +1066,8 @@ class FileProvider(Provider):
                     replace_on_coalesce=True,
                 )
             )
+            if result is PostResult.REJECTED:
+                self._bump("queue_rejected")
 
         task.future.add_done_callback(completed)
         return True
@@ -1163,8 +1189,11 @@ class FileProvider(Provider):
             if state.task.future.done()
         )
         completed = tuple(self._runs.pop(run_id) for run_id in ready)
+        self._superseded_runs.difference_update(ready)
         self._update_active()
         for state in completed:
+            if state.timeout_timer:
+                self.provider_scheduler.cancel(state.timeout_timer)
             try:
                 result = state.task.future.result()
             except CancelledError:
@@ -1175,13 +1204,44 @@ class FileProvider(Provider):
                 )
             self._on_run_complete(state.generation, result)
 
+    def _on_run_timeout(self, run_id: int) -> None:
+        run = self._runs.pop(run_id, None)
+        if run is None:
+            return
+        already_cancelled = run_id in self._superseded_runs
+        self._superseded_runs.discard(run_id)
+        run.task.cancel()
+        self._update_active()
+        self._bump("late_discarded")
+        if already_cancelled:
+            if self._queued_read and not self._current_runs():
+                self._queued_read = False
+                self._start_run()
+            return
+
+        self._bump("timed_out")
+        failure = PollResult.failure(
+            f"file operation timed out after {self.config.timeout_ms} ms"
+        )
+        failure.metadata["timeout"] = True
+        self._deliver(failure)
+        if self._spec.mode is FileMode.READ:
+            self._schedule_read_after(False)
+        else:
+            self._schedule_tail_after(False)
+
     def _on_run_complete(self, generation: int, result: FileRunResult) -> None:
         if generation != self._generation or self.state in {
             ProviderState.STOPPING,
             ProviderState.STOPPED,
         }:
+            self._bump("late_discarded")
             return
         if result.cancelled:
+            self._bump("late_discarded")
+            if self._queued_read and not self._current_runs():
+                self._queued_read = False
+                self._start_run()
             return
         facts = result.facts
         with self._condition:
@@ -1250,7 +1310,7 @@ class FileProvider(Provider):
         return tuple(
             state
             for state in self._runs.values()
-            if state.generation == self._generation and not state.task.future.done()
+            if state.generation == self._generation
         )
 
     def _update_active(self) -> None:
