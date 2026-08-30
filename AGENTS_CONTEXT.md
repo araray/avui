@@ -10664,3 +10664,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue only with locally reproducible implementation gaps. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-50 — command selection owns its callback (COMPLETE AVUI-CMD-001/002 HARDENING)
+
+- Native invocation selected a pointer into the live handler vector, then
+  emitted `command.invoked` before calling it. A lifecycle observer removing
+  that selected handler invalidated the pointer; registration from an
+  enablement predicate could likewise invalidate an active selection/query
+  traversal. Python retained the selected object but did not yet define
+  mutation timing for enablement iteration.
+- Both runtimes now select and query against stable handler snapshots. Once an
+  invocation selects a handler, observer-side registration changes cannot
+  invalidate or replace it; they affect the next invocation. Native handler
+  registration also rejects an empty callback before consuming an ID.
+- Mirrored regressions remove the selected handler from the
+  `command.invoked` observer, prove the current invocation completes exactly
+  once, and prove the following invocation sees the removal.
+- Verification is green: warning-clean full native build; full **1359/1359
+  CTest**; full **1398 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
