@@ -10574,3 +10574,27 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue only with locally reproducible implementation gaps. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-46 — shutdown observers cannot strand cleanup (COMPLETE AVUI-RUN-026/030/031 HARDENING)
+
+- Native shutdown transitioned to `STOPPING` before notifying lifecycle
+  observers. If an observer threw, the exception escaped before the ordered
+  shutdown steps began; the application then remained `STOPPING`, and every
+  later shutdown request returned as idempotent. Python already contained
+  this path and completed cleanup.
+- Native `run_shutdown()` now recognizes an observer failure after the state
+  commit, records it as a cleanup error, and continues the full cancellation,
+  unmount, diagnostic, restoration, termination, and exit-policy sequence.
+  Non-`std::exception` observer and step failures are contained too.
+- Scope aggregate failures are flattened into one application cleanup record
+  per underlying exception in both runtimes. This preserves the actual error
+  set while still completing terminal restoration and marking the application
+  terminated. Mirrored regressions inject two root-scope cleanup failures and
+  prove both remain visible after the restoration hook; native coverage also
+  mirrors the hostile shutdown-observer case.
+- Verification is green: warning-clean full native build; full **1352/1352
+  CTest**; full **1391 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
