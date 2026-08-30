@@ -10732,3 +10732,26 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue only with locally reproducible implementation gaps. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-53 — dynamic focus/view/sequence providers retain delivery ownership (COMPLETE AVUI-REN-007, AVUI-EVT-006, AVUI-FOC-006 HARDENING)
+
+- The last runtime-configurable native providers in the interaction/render
+  path were still invoked from their owning `std::function`: frame sequence
+  source, router active-view provider, and focus event/diagnostic delivery.
+  Replacing one from inside itself could destroy the running closure. Python
+  was memory-safe but now makes the same snapshot timing explicit.
+- Both realizations retain each evaluated provider for the current call.
+  Replacement becomes visible on the following frame, key context, focus
+  event, or diagnostic. Native frame-pipeline configuration now also rejects
+  an empty sequence source before losing the valid existing provider.
+- Mirrored regressions replace the frame sequence source during sequence
+  allocation, clear the view provider while producing a command context, and
+  detach focus delivery/diagnostics during their own calls. Current and next
+  values are asserted exactly.
+- Verification is green: warning-clean full native build; full **1367/1367
+  CTest**; full **1405 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: return to broader non-spec-gated runtime/provider gaps; the mutable
+  callback-lifetime audit is complete. CI remains explicitly out of scope at
+  the owner's request.
