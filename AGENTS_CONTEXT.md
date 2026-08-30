@@ -8797,3 +8797,26 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   checks. Next product slice: implement the ungated search, visible enablement,
   and typed-argument portions of AVUI-AGT-023 while leaving approval/audit
   routing spec-gated on files 10/13/14.
+
+### M4k-79 — explainable palette enablement foundation (AVUI-AGT-023 PARTIAL; M4 ACTIVE)
+
+- C++ and Python command registries now expose matching immutable
+  `EnablementResult` queries. The query never invokes a handler and returns a
+  stable display reason for unresolved aliases/unregistered commands, missing
+  handlers, wrong focus scope, predicate denial, or an enablement-check
+  failure. Handlers may supply a context-sensitive disabled-reason callback,
+  allowing the host policy that owns a capability check to explain it without
+  moving authority into the palette.
+- The ordinary Select/Menu/CommandPalette choice substrate consumes that exact
+  query once per row and presents the returned reason in both painted and
+  accessibility output. Explicit model reasons remain an intentional override.
+  Tests prove predicates run but handlers do not, precedence still falls
+  through to later enabled handlers, scope mismatch is distinguished from
+  policy denial, and a palette/menu row shows the host-supplied reason.
+- The command metadata list now has a read-only enumeration seam for the next
+  dependency: generating the unified operations catalog without duplicating
+  command registration state. Focused native command/choice tests and 19
+  focused Python tests pass; focused Ruff and strict mypy are clean, and the
+  warning-clean native target builds. Next within this milestone: project
+  command/provider/widget records through the shared predicate matcher, then
+  add the typed argument-entry state before invocation.

@@ -131,6 +131,14 @@ enum class HandlerTier : std::uint8_t { Application, ViewScope, WidgetLocal };
 
 using EnabledPredicate = std::function<bool(const CommandContext&)>;
 using CommandHandler = std::function<CommandResult(const CommandContext&)>;
+using DisabledReason = std::function<std::string(const CommandContext&)>;
+
+struct EnablementResult {
+    bool enabled = false;
+    // Empty only when enabled. Disabled results always carry a stable,
+    // display-safe explanation suitable for menus and command palettes.
+    std::string reason;
+};
 
 // --- the registry ---
 
@@ -165,6 +173,7 @@ class CommandRegistry {
         std::vector<ArgField> arg_schema;
     };
     const Metadata* lookup(std::string_view id) const;
+    const std::vector<Metadata>& metadata() const noexcept { return commands_; }
 
     // Declarative command aliases are data-only adapters: fixed arguments and
     // an optional live target resolver forwarding to a registered semantic
@@ -203,13 +212,19 @@ class CommandRegistry {
     // registration order.
     std::uint64_t add_handler(std::string command_id, HandlerTier tier,
                               std::string scope_id, EnabledPredicate enabled,
-                              CommandHandler handler);
+                              CommandHandler handler,
+                              DisabledReason disabled_reason = {});
     bool remove_handler(std::uint64_t handler_id);
 
     // --- enablement query WITHOUT execution (AVUI-CMD-002) ---
     // True when some handler in precedence order reports enabled for the
     // context. Never runs a handler body.
     bool is_enabled(std::string_view id, const CommandContext& ctx) const;
+    // Matching non-executing query with an honest disabled reason. Predicate
+    // and reason failures are contained as unavailable state rather than
+    // escaping into presentation code.
+    EnablementResult query_enablement(std::string_view id,
+                                      const CommandContext& ctx) const;
 
     // --- invocation ---
     // Validates args against the schema, selects the first enabled handler
@@ -234,6 +249,7 @@ class CommandRegistry {
         std::string scope_id;
         EnabledPredicate enabled; // may be null
         CommandHandler handler;
+        DisabledReason disabled_reason; // may be null
     };
 
     struct PendingInvocation {

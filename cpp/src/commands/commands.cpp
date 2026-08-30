@@ -297,12 +297,14 @@ std::uint64_t CommandRegistry::add_handler(std::string command_id,
                                            HandlerTier tier,
                                            std::string scope_id,
                                            EnabledPredicate enabled,
-                                           CommandHandler handler) {
+                                           CommandHandler handler,
+                                           DisabledReason disabled_reason) {
     const std::uint64_t id = next_handler_id_++;
     handlers_.emplace_back(std::move(command_id),
                            HandlerEntry{id, tier, std::move(scope_id),
                                         std::move(enabled),
-                                        std::move(handler)});
+                                        std::move(handler),
+                                        std::move(disabled_reason)});
     return id;
 }
 
@@ -341,28 +343,63 @@ bool CommandRegistry::tier_matches(const HandlerEntry& h,
 
 bool CommandRegistry::is_enabled(std::string_view id,
                                  const CommandContext& ctx) const {
+    return query_enablement(id, ctx).enabled;
+}
+
+EnablementResult
+CommandRegistry::query_enablement(std::string_view id,
+                                  const CommandContext& ctx) const {
     std::string error;
     auto resolved = resolve_invocation(id, nullptr, ctx, error);
     if (!resolved.has_value()) {
-        return false;
+        return {false, error.empty() ? "command is unregistered" : error};
     }
     // Precedence application-global → view/scope → widget-local (§5.6.7);
     // predicates only — handlers never execute here (AVUI-CMD-002).
     static constexpr HandlerTier order[] = {HandlerTier::Application,
                                             HandlerTier::ViewScope,
                                             HandlerTier::WidgetLocal};
+    bool has_handler = false;
+    bool has_scope_match = false;
+    std::string reason;
     for (const HandlerTier tier : order) {
         for (const auto& [cmd, h] : handlers_) {
-            if (cmd != resolved->command_id || h.tier != tier ||
-                !tier_matches(h, resolved->context)) {
+            if (cmd != resolved->command_id || h.tier != tier) {
                 continue;
             }
-            if (!h.enabled || h.enabled(resolved->context)) {
-                return true;
+            has_handler = true;
+            if (!tier_matches(h, resolved->context)) {
+                continue;
+            }
+            has_scope_match = true;
+            try {
+                if (!h.enabled || h.enabled(resolved->context)) {
+                    return {true, {}};
+                }
+                if (reason.empty() && h.disabled_reason) {
+                    reason = h.disabled_reason(resolved->context);
+                }
+            } catch (const std::exception&) {
+                if (reason.empty()) {
+                    reason = "enablement check failed";
+                }
+            } catch (...) {
+                if (reason.empty()) {
+                    reason = "enablement check failed";
+                }
             }
         }
     }
-    return false;
+    if (!reason.empty()) {
+        return {false, std::move(reason)};
+    }
+    if (!has_handler) {
+        return {false, "no handler registered"};
+    }
+    if (!has_scope_match) {
+        return {false, "wrong focus scope"};
+    }
+    return {false, "command unavailable"};
 }
 
 Event CommandRegistry::emit_command_event(std::string type,

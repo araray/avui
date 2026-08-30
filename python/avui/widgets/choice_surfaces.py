@@ -746,28 +746,22 @@ class ChoiceSurface(DataWidget):
             trace_id=self._invoker_trace_id,
         )
 
-    def _command_enabled(self, item: _ChoiceItem) -> bool:
-        if not item.command:
-            return True
-        return self._commands is not None and self._commands.is_enabled(
-            item.command, self._command_context()
-        )
-
     def _selectable(self, item: _ChoiceItem) -> tuple[bool, str]:
         if item.separator:
             return False, "separator"
         if item.explicit_disabled:
             return False, item.disabled_reason or "disabled"
-        if not self._command_enabled(item):
-            return (
-                False,
-                item.disabled_reason
-                or (
-                    "command registry unavailable"
-                    if self._commands is None
-                    else "command unavailable"
-                ),
-            )
+        enablement = (
+            self._commands.query_enablement(item.command, self._command_context())
+            if item.command and self._commands is not None
+            else None
+        )
+        if item.command and (enablement is None or not enablement.enabled):
+            if item.disabled_reason:
+                return False, item.disabled_reason
+            if enablement is None:
+                return False, "command registry unavailable"
+            return False, enablement.reason
         return True, ""
 
     def _reconcile_cursor(self, previous: StableKey | None) -> None:

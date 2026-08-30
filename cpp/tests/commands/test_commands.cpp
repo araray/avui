@@ -90,9 +90,15 @@ TEST_F(CommandsFixture, EnablementQueryableWithoutExecution) {
         [&handler_calls](const CommandContext&) {
             ++handler_calls;
             return CommandResult::completed();
+        },
+        [](const CommandContext&) {
+            return "missing capability network.http";
         });
 
-    EXPECT_FALSE(reg.is_enabled("view.next", ctx()));
+    const EnablementResult enablement =
+        reg.query_enablement("view.next", ctx());
+    EXPECT_FALSE(enablement.enabled);
+    EXPECT_EQ(enablement.reason, "missing capability network.http");
     EXPECT_EQ(predicate_calls, 1);
     EXPECT_EQ(handler_calls, 0); // AVUI-CMD-002: no execution
 
@@ -100,6 +106,8 @@ TEST_F(CommandsFixture, EnablementQueryableWithoutExecution) {
     EXPECT_EQ(r.status, CommandStatus::Disabled);
     EXPECT_EQ(handler_calls, 0); // disabled handler never ran
     EXPECT_TRUE(events.empty()); // no command.invoked for a disabled command
+    EXPECT_EQ(reg.query_enablement("missing.command", ctx()).reason,
+              "unregistered command 'missing.command'");
 }
 
 TEST_F(CommandsFixture, DeclarativeAliasesMergeArgsAndOverrideTargetContext) {
@@ -219,11 +227,24 @@ TEST_F(CommandsFixture, HandlerPrecedenceFallsToNextWhenDisabled) {
     reg.invoke("overlay.dismiss", nullptr, ctx());
     EXPECT_EQ(fired, (std::vector<std::string>{"view"}));
 
-    // Scope narrowing: a ViewScope handler for another view does not match.
+    // A disabled global handler explains unavailability even when a later
+    // view-scoped handler does not match.
     CommandContext other = ctx();
     other.view_id = "settings";
     other.scope_id = "settings";
-    EXPECT_FALSE(reg.is_enabled("overlay.dismiss", other));
+    EnablementResult enablement =
+        reg.query_enablement("overlay.dismiss", other);
+    EXPECT_FALSE(enablement.enabled);
+    EXPECT_EQ(enablement.reason, "command unavailable");
+
+    ASSERT_TRUE(reg.register_command("view.only", "View only"));
+    reg.add_handler("view.only", HandlerTier::ViewScope, "main", nullptr,
+                    [](const CommandContext&) {
+                        return CommandResult::completed();
+                    });
+    enablement = reg.query_enablement("view.only", other);
+    EXPECT_FALSE(enablement.enabled);
+    EXPECT_EQ(enablement.reason, "wrong focus scope");
 }
 
 TEST_F(CommandsFixture, CorrelationIdsPropagateToEvents) {

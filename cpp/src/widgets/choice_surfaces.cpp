@@ -712,21 +712,6 @@ std::optional<std::size_t> ChoiceSurface::current_projected_row() const {
     return std::nullopt;
 }
 
-bool ChoiceSurface::command_enabled(const Item& item) const {
-    if (item.command.empty()) {
-        return true;
-    }
-    if (commands_ == nullptr) {
-        return false;
-    }
-    commands::CommandContext context;
-    context.target = this;
-    context.view_id = invoker_view_id_;
-    context.scope_id = invoker_scope_id_;
-    context.trace_id = invoker_trace_id_;
-    return commands_->is_enabled(item.command, context);
-}
-
 bool ChoiceSurface::selectable(const Item& item, std::string* reason) const {
     if (item.separator) {
         if (reason != nullptr) {
@@ -741,12 +726,21 @@ bool ChoiceSurface::selectable(const Item& item, std::string* reason) const {
         }
         return false;
     }
-    if (!command_enabled(item)) {
+    commands::EnablementResult enablement{true, {}};
+    if (!item.command.empty() && commands_ == nullptr) {
+        enablement = {false, "command registry unavailable"};
+    } else if (!item.command.empty()) {
+        commands::CommandContext context;
+        context.target = this;
+        context.view_id = invoker_view_id_;
+        context.scope_id = invoker_scope_id_;
+        context.trace_id = invoker_trace_id_;
+        enablement = commands_->query_enablement(item.command, context);
+    }
+    if (!enablement.enabled) {
         if (reason != nullptr) {
-            *reason = item.disabled_reason.empty()
-                          ? (commands_ == nullptr ? "command registry unavailable"
-                                                  : "command unavailable")
-                          : item.disabled_reason;
+            *reason = item.disabled_reason.empty() ? enablement.reason
+                                                   : item.disabled_reason;
         }
         return false;
     }

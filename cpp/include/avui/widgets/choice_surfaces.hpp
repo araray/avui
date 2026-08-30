@@ -117,7 +117,6 @@ class ChoiceSurface : public DataWidget {
     const Item* current_item() const;
     std::optional<std::size_t> current_projected_row() const;
     bool selectable(const Item& item, std::string* reason = nullptr) const;
-    bool command_enabled(const Item& item) const;
     void keep_cursor_visible();
     void reset_to_first_selectable();
     bool set_cursor_at(std::size_t depth, std::size_t projected_row,

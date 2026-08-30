@@ -280,15 +280,14 @@ def test_menu_predicate_disablement_skips_without_executing() -> None:
             "",
             blocked_enabled,
             blocked,
+            lambda _context: "needs a session",
         )
         commands.add_handler("app.ready", HandlerTier.VIEW_SCOPE, "main", None, ready)
 
-    blocked_item = item("blocked", "Blocked action", "app.blocked")
-    blocked_item["disabled_reason"] = "needs a session"
     model = keyed_model(
         "actions",
         [
-            blocked_item,
+            item("blocked", "Blocked action", "app.blocked"),
             item("divider", "divider"),
             item("ready", "Ready action", "app.ready"),
         ],

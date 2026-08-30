@@ -178,6 +178,13 @@ class HandlerTier(IntEnum):
 
 EnabledPredicate = Callable[[CommandContext], bool]
 CommandHandler = Callable[[CommandContext], CommandResult]
+DisabledReason = Callable[[CommandContext], str]
+
+
+@dataclass(frozen=True, slots=True)
+class EnablementResult:
+    enabled: bool
+    reason: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +216,7 @@ class _HandlerEntry:
     scope_id: str
     enabled: EnabledPredicate | None
     handler: CommandHandler
+    disabled_reason: DisabledReason | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,6 +291,10 @@ class CommandRegistry:
             (metadata for metadata in self._commands if metadata.id == command_id),
             None,
         )
+
+    @property
+    def metadata(self) -> tuple[CommandMetadata, ...]:
+        return tuple(self._commands)
 
     def is_registered(self, command_id: str) -> bool:
         return self.lookup(command_id) is not None
@@ -419,6 +431,7 @@ class CommandRegistry:
         scope_id: str,
         enabled: EnabledPredicate | None,
         handler: CommandHandler,
+        disabled_reason: DisabledReason | None = None,
     ) -> int:
         if not isinstance(command_id, str) or not isinstance(scope_id, str):
             raise TypeError("command handler ID and scope must be strings")
@@ -428,13 +441,20 @@ class CommandRegistry:
             raise TypeError("command enablement predicate must be callable or None")
         if not callable(handler):
             raise TypeError("command handler must be callable")
+        if disabled_reason is not None and not callable(disabled_reason):
+            raise TypeError("command disabled reason must be callable or None")
         registration_id = self._next_handler_id
         self._next_handler_id += 1
         self._handlers.append(
             (
                 command_id,
                 _HandlerEntry(
-                    registration_id, tier, scope_id, enabled, handler
+                    registration_id,
+                    tier,
+                    scope_id,
+                    enabled,
+                    handler,
+                    disabled_reason,
                 ),
             )
         )
@@ -474,10 +494,40 @@ class CommandRegistry:
         return None
 
     def is_enabled(self, command_id: str, context: CommandContext) -> bool:
+        return self.query_enablement(command_id, context).enabled
+
+    def query_enablement(
+        self, command_id: str, context: CommandContext
+    ) -> EnablementResult:
         resolved, _error = self._resolve_invocation(command_id, None, context)
-        return resolved is not None and self._select_handler(
-            resolved.command_id, resolved.context
-        ) is not None
+        if resolved is None:
+            return EnablementResult(False, _error or "command is unregistered")
+        has_handler = False
+        has_scope_match = False
+        reason = ""
+        for tier in HandlerTier:
+            for registered_id, entry in self._handlers:
+                if registered_id != resolved.command_id or entry.tier is not tier:
+                    continue
+                has_handler = True
+                if not self._tier_matches(entry, resolved.context):
+                    continue
+                has_scope_match = True
+                try:
+                    if entry.enabled is None or entry.enabled(resolved.context):
+                        return EnablementResult(True)
+                    if not reason and entry.disabled_reason is not None:
+                        reason = entry.disabled_reason(resolved.context)
+                except Exception:
+                    if not reason:
+                        reason = "enablement check failed"
+        if reason:
+            return EnablementResult(False, reason)
+        if not has_handler:
+            return EnablementResult(False, "no handler registered")
+        if not has_scope_match:
+            return EnablementResult(False, "wrong focus scope")
+        return EnablementResult(False, "command unavailable")
 
     def _emit_command_event(
         self,

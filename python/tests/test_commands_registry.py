@@ -103,12 +103,33 @@ def test_enablement_queries_do_not_execute_handlers() -> None:
         return CommandResult.completed()
 
     registry.add_handler(
-        "view.next", HandlerTier.APPLICATION, "", enabled, handler
+        "view.next",
+        HandlerTier.APPLICATION,
+        "",
+        enabled,
+        handler,
+        lambda _context: "missing capability network.http",
     )
-    assert not registry.is_enabled("view.next", harness.context())
+    enablement = registry.query_enablement("view.next", harness.context())
+    assert not enablement.enabled
+    assert enablement.reason == "missing capability network.http"
     assert predicate_calls == 1 and handler_calls == 0
     assert registry.invoke("view.next", None, harness.context()).status is CommandStatus.DISABLED
     assert handler_calls == 0 and not harness.events
+    assert (
+        registry.query_enablement("missing.command", harness.context()).reason
+        == "unregistered command 'missing.command'"
+    )
+    assert registry.register_command("view.only", "View only")
+    registry.add_handler(
+        "view.only",
+        HandlerTier.VIEW_SCOPE,
+        "main",
+        None,
+        lambda _context: CommandResult.completed(),
+    )
+    other = CommandContext(target=harness.target, view_id="settings", scope_id="settings")
+    assert registry.query_enablement("view.only", other).reason == "wrong focus scope"
 
 
 def test_aliases_merge_override_target_validate_and_detect_cycles() -> None:

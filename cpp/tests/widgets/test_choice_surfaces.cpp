@@ -234,6 +234,9 @@ TEST_F(ChoiceFixture, MenuDisplaysPredicateDisablementWithoutExecuting) {
         [&](const commands::CommandContext&) {
             ++blocked_calls;
             return commands::CommandResult::completed();
+        },
+        [](const commands::CommandContext&) {
+            return "needs a session";
         });
     commands.add_handler(
         "app.ready", commands::HandlerTier::ViewScope, "main", nullptr,
@@ -242,10 +245,9 @@ TEST_F(ChoiceFixture, MenuDisplaysPredicateDisablementWithoutExecuting) {
             return commands::CommandResult::completed();
         });
 
-    auto blocked = item("blocked", "Blocked action", "app.blocked");
-    blocked["disabled_reason"] = "needs a session";
     data::KeyedListModel& model = keyed_model(
-        "actions", {blocked, item("divider", "divider"),
+        "actions", {item("blocked", "Blocked action", "app.blocked"),
+                    item("divider", "divider"),
                     item("ready", "Ready action", "app.ready")});
     auto owner = std::make_unique<Menu>(config("actions"), model);
     ASSERT_TRUE(owner->set_separators({"divider"}));
