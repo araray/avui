@@ -8763,3 +8763,37 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   ungated work is native-platform CI proof, especially the Windows conditional
   backend/process lanes under AVUI-PORT-001; do not invent `agent-approval` or
   missing control/persistence/security contracts.
+
+### M4k-78 — exact optional-provider registry (COMPLETE AVUI-DAT-010; 1204 CTest / 1243 Python tests green with 5 native-Windows skips; M4 ACTIVE)
+
+- The core provider registry now contains exactly the ten mandatory Table 7.7
+  implementations. C++ and Python no longer advertise `http` or
+  `stream-socket` through throw-only/inert registrations. Those stable names
+  become declaratively valid only when an embedding supplies a concrete
+  extension registration, matching their `optional-capability` applicability.
+- C++ `config::declarative_catalog(widgets, providers)` snapshots the exact
+  live widget and provider registries without invoking factories. Python's
+  matching helper accepts either inert registration metadata or a live
+  `ProviderRegistry`. The same snapshot can therefore govern stages 6–10 and
+  the same live provider registry can govern runtime construction, eliminating
+  validation/runtime registry drift.
+- An end-to-end native regression registers a concrete test HTTP provider,
+  passes it through registry/reference/semantic/security validation and inert
+  construction with zero factory calls, then injects that exact registry into
+  the live provider graph and proves one acquisition/sample. Shared
+  conformance expectations now treat an absent HTTP extension as an
+  unregistered type; the cross-stage profile-override fixture uses a real core
+  command provider under the restricted profile instead of relying on an
+  absent extension.
+- `docs/progress_matrix.md` now describes AVUI-DAT-010 as the full provider
+  applicability matrix and records the optional-extension rule. It also records
+  the owner's explicit decision to defer CI work; the implementation queue no
+  longer selects platform CI as the next slice.
+- The foundational correction landed as `0b94555`. Final local gates after the
+  integration/conformance follow-up: warning-clean native build; 1204/1204
+  CTest; 1243 Python tests passed with the existing 3 ConPTY and 2 Job Object
+  native-Windows skips; repository Ruff; strict mypy over 159 package files;
+  package/test/example byte compilation; generated-schema drift and clean diff
+  checks. Next product slice: implement the ungated search, visible enablement,
+  and typed-argument portions of AVUI-AGT-023 while leaving approval/audit
+  routing spec-gated on files 10/13/14.

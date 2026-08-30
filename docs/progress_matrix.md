@@ -39,7 +39,7 @@ requirement applies to both.
 | AVUI-CPP-001 | C++17 core floor with newer language features gated | Done | N/A | CMake enforces C++17 and warning-clean builds. |
 | AVUI-PY-001 | Pure Python 3.11+ realization with no C++ runtime dependency | N/A | Done | Package and test suite run independently of the C++ library. |
 | AVUI-ABI-001 | Stable C ABI plus C, Rust, Go, C#, Swift bindings and optional `avui-host` | Not started | N/A | **Spec-gated** on file 11 and the M6 protocol/host work. |
-| AVUI-PORT-001 | Linux, macOS, and Windows as first-class platforms | Done | Partial | C++ and Python now implement Windows VT/legacy/hosted-ConPTY tiering as well as POSIX paths. The remaining gap is platform CI proof, including native-Windows execution of the Python conditional lane. |
+| AVUI-PORT-001 | Linux, macOS, and Windows as first-class platforms | Done | Partial | C++ and Python now implement Windows VT/legacy/hosted-ConPTY tiering as well as POSIX paths. The remaining gap is platform CI proof, including native-Windows execution of the Python conditional lane; CI work is explicitly deferred for now. |
 | AVUI-PORT-002 | Contracted degraded behavior for dumb/remote terminals | Done | Done | Refusal/render-once and bounded capability discovery paths are implemented and tested. |
 | AVUI-API-001…002 | Stable IDs, typed public APIs, and no import-time terminal ownership | Done | Done | Core surfaces use stable names/types; construction and imports remain inert. |
 | AVUI-DOM-001…009 | Application/view/widget identity, ownership, geometry, selectors, and tree invariants | Done | Done | Implemented in the runtime, widget tree, layout, address, and selector layers. |
@@ -89,7 +89,7 @@ requirement applies to both.
 | AVUI-WID-034…035 | Custom painter/config/inspection and safe execution/delegation | Partial | Partial | Pure bounded painting, schema construction, and inspection exist; persistence migration and managed-worker delegation clauses remain. |
 | AVUI-WID-036 | Optional submenu surface | Done | Done | Implemented as part of the staged menu/choice surface. |
 | AVUI-DAT-001…009 | Sample envelope, provider lifecycle/manager, retries, freshness, registry | Done | Done | Static/callable/timer/test providers and lifecycle accounting are complete. |
-| AVUI-DAT-010 | Closed system-provider surface | Done | Done | Published load/memory provider names are implemented; the current native system realization is Linux `/proc`, and no broader counter shape is yet pinned. |
+| AVUI-DAT-010 | Provider type registry and applicability matrix | Done | Done | All ten mandatory Table 7.7 provider types are real implementations. Optional `http` and `stream-socket` names are absent unless an embedding registers a concrete extension factory; exact injected registries drive inert validation and live construction, preventing advertised throw-only stubs. The current `system` realization exposes the published Linux `/proc` load/memory surface; no broader counter shape is pinned. |
 | AVUI-DAT-011…013 | Command execution, secrets, redaction, sandbox hooks, typed failures | Done | Done | Managed cross-platform execution and closed command configuration are covered. |
 | AVUI-DAT-014 | Process-tree ownership and cancellation | Done | Done | Both realizations use POSIX process groups and native Windows kill-on-close Job Objects, with suspended assignment before execution, bounded output, timeout/cancellation, and descendant termination coverage. |
 | AVUI-DAT-015…035 | Parsers, bounded buffers, command/stream/file/channel/combined providers, models, binding queues | Done | Done | Shared parser corpora and bounded provider/model/binding suites cover the complete current matrix. |
@@ -177,9 +177,10 @@ requirement applies to both.
 
 ## Current implementation queue
 
-1. Add native-platform CI proof where practical, especially the conditional Windows backend/process lanes tracked by AVUI-PORT-001.
+1. Complete the locally specified portion of AVUI-AGT-023: unified command/provider/widget palette search, visible enablement reasons, and typed argument validation. Keep approval and audit routing gated by files 10/13/14.
 2. Audit and close remaining locally specified CLI/runtime gaps that do not depend on missing chapters; keep `agent-approval`, control, persistence, and security-owned behavior spec-gated.
 3. Resume snapshots, control protocols, IPC/host, bindings, and observability when their owning specifications exist.
+4. Native-platform CI proof remains a known AVUI-PORT-001 gap but is explicitly deferred for now.
 
 The detailed milestone-by-milestone handoff and exact recent test evidence live
 in [`AGENTS_CONTEXT.md`](../AGENTS_CONTEXT.md).

@@ -6,9 +6,11 @@
 #include <vector>
 
 #include <avui/config/provider_runtime.hpp>
+#include <avui/data/registry.hpp>
 #include <avui/events/channels.hpp>
 #include <avui/runtime/event.hpp>
 #include <avui/runtime/scheduler.hpp>
+#include <avui/widgets/builtins.hpp>
 
 namespace avui::config::test {
 namespace {
@@ -248,6 +250,88 @@ views: {}
     EXPECT_EQ(observed, secret_provider);
     EXPECT_EQ(observed_reference, "${secret:vault/key}");
     ASSERT_NE(graph->find("fixed"), nullptr);
+}
+
+TEST(ConfigProviderRuntime,
+     OptionalProviderUsesOneExactRegistryFromValidationThroughAcquisition) {
+    WidgetRegistry widgets;
+    ASSERT_TRUE(widgets::register_builtin_widgets(widgets).ok);
+    data::ProviderRegistry providers = data::make_core_provider_registry();
+    std::size_t factory_calls = 0;
+    data::ProviderRegistration http;
+    http.name = "http";
+    http.mode = data::ProviderMode::Pull;
+    http.default_merge = "replace";
+    http.optional_capability = true;
+    http.origin = "extension:test-http";
+    http.factory = [&](data::ProviderConfig config,
+                       const nlohmann::json& declaration,
+                       data::ProviderFactoryServices) {
+        ++factory_calls;
+        return std::make_unique<data::StaticProvider>(
+            std::move(config), declaration.at("url"));
+    };
+    ASSERT_TRUE(providers.add(std::move(http)).ok);
+
+    const DeclarativeCatalog catalog =
+        declarative_catalog(widgets, providers);
+    SourceResult stage = parse_app_source(R"(
+schema: avui.app/v1
+application: {name: Network Extension, id: com.example.network, profile: trusted}
+settings: {capabilities: [network.http]}
+providers:
+  endpoint: {type: http, url: "https://example.invalid/status"}
+views: {}
+)",                                      "provider-extension-test.yaml");
+    ASSERT_TRUE(stage.document.has_value());
+
+    RegistryValidationOptions registry_options;
+    registry_options.catalog = catalog;
+    stage = validate_app_registry(std::move(*stage.document),
+                                  registry_options);
+    ASSERT_TRUE(stage.ok());
+    stage = validate_app_references(std::move(*stage.document),
+                                    registry_options);
+    ASSERT_TRUE(stage.ok());
+
+    SemanticValidationOptions semantic_options;
+    semantic_options.catalog = catalog;
+    stage = validate_app_semantics(std::move(*stage.document),
+                                   semantic_options);
+    ASSERT_TRUE(stage.ok());
+
+    SecurityValidationOptions security_options;
+    security_options.trust = TrustStance::Trusted;
+    security_options.granted_capabilities.insert("network.http");
+    security_options.check_file_permissions = false;
+    stage = validate_app_security(std::move(*stage.document),
+                                  security_options);
+    ASSERT_TRUE(stage.ok());
+
+    ConstructionPlanOptions construction_options;
+    construction_options.catalog = catalog;
+    ConstructionResult constructed = build_app_construction_plan(
+        std::move(*stage.document), construction_options);
+    ASSERT_TRUE(constructed.ok());
+    EXPECT_EQ(factory_calls, 0u);
+
+    RuntimeProviderServices services;
+    services.registry = &providers;
+    VirtualClock clock;
+    Application application("network-extension", clock);
+    auto graph = instantiate_provider_graph(*constructed.plan, application,
+                                            services);
+    EXPECT_EQ(factory_calls, 1u);
+
+    std::vector<data::Sample> samples;
+    graph->manager().subscribe(
+        "endpoint", [&](const data::Sample& sample) {
+            samples.push_back(sample);
+        });
+    graph->start();
+    application.drain(4096);
+    ASSERT_EQ(samples.size(), 1u);
+    EXPECT_EQ(samples.front().value, "https://example.invalid/status");
 }
 
 TEST(ConfigProviderRuntime, PullCombinedPollsLatestMemberSnapshot) {

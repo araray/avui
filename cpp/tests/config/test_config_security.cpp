@@ -348,10 +348,10 @@ TEST(ConfigSecurity, FileEntryPointUsesOneProfileOverrideAcrossStages) {
     TempConfig config(R"(
 schema: avui.app/v1
 application: {name: Demo, id: com.example.demo, profile: trusted}
-providers: {web: {type: http, url: "https://example.invalid"}}
+providers: {job: {type: command, argv: [/bin/true]}}
 )");
     RegistryValidationOptions registry;
-    registry.profile_override = "core";
+    registry.profile_override = "restricted";
     const SourceResult result =
         load_security_validated_app(config.path(), {}, {}, registry, {}, {});
     EXPECT_EQ(diagnostic_count(result, "AVC-REGISTRY-PROFILE-DENIED"), 1u);

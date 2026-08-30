@@ -368,13 +368,13 @@ def test_file_entry_point_uses_one_profile_override_across_stages(
         """
 schema: avui.app/v1
 application: {name: Demo, id: com.example.demo, profile: trusted}
-providers: {web: {type: http, url: "https://example.invalid"}}
+providers: {job: {type: command, argv: [/bin/true]}}
 """,
         encoding="utf-8",
     )
     result = load_security_validated_app(
         config,
-        registry_options=RegistryValidationOptions(profile_override="core"),
+        registry_options=RegistryValidationOptions(profile_override="restricted"),
     )
     assert diagnostic_count(result, "AVC-REGISTRY-PROFILE-DENIED") == 1
     assert diagnostic_count(result, "AVC-SECURITY-CAPABILITY") == 1
