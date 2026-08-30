@@ -339,6 +339,11 @@ AgentComposer::validate_config(AgentComposerConfig config) {
         throw std::invalid_argument(
             "agent composer completion limit must be in [1, 1000]");
     }
+    if (config.submission_timeout_ms <= 0 ||
+        config.submission_timeout_ms > 300000) {
+        throw std::invalid_argument(
+            "agent composer submission timeout must be in [1, 300000] ms");
+    }
     if ((!config.completion_adapter.empty() &&
          !valid_name(config.completion_adapter)) ||
         (!config.highlight_transform.empty() &&
@@ -390,7 +395,8 @@ AgentComposer::AgentComposer(WidgetConfig config,
           registered_name(std::move(composer.highlight_transform),
                           "agent-composer.highlight_transform")),
       persist_draft_(&properties(), "persist_draft",
-                     boolean_property(composer.persist_draft)) {
+                     boolean_property(composer.persist_draft)),
+      submission_timeout_ms_(composer.submission_timeout_ms) {
     set_wrap(TextWrap::Word);
     history_capacity_.add_observer(
         [this](std::int64_t, std::int64_t) { trim_history(); });
@@ -920,14 +926,37 @@ bool AgentComposer::submit() {
         set_text("");
         return true;
     }
+    if (scheduler_ == nullptr || tree() == nullptr) {
+        diagnose("agent-composer.submit: scheduler is required for async "
+                 "submission");
+        return false;
+    }
     const std::uint64_t request_id = ++next_submission_id_;
     pending_submission_id_ = request_id;
     submission_pending_ = true;
     pending_submission_draft_ = draft;
     std::weak_ptr<int> guard = composer_alive_;
-    Queue* queue = tree() != nullptr ? &tree()->queue() : nullptr;
+    Queue* queue = &tree()->queue();
     const std::string coalesce_key =
         "agent-composer-submission:" + std::string(id());
+    submission_timer_ = scheduler_->call_later(
+        submission_timeout_ms_, [this, guard, request_id] {
+            if (guard.expired() || !submission_pending_ ||
+                pending_submission_id_ != request_id) {
+                return;
+            }
+            submission_timeouts_.fetch_add(1, std::memory_order_relaxed);
+            if (submission_cancel_) {
+                try {
+                    submission_cancel_();
+                } catch (const std::exception& error) {
+                    diagnose("agent-composer.submit: cancellation failed: " +
+                             std::string(error.what()));
+                }
+                submission_cancel_ = {};
+            }
+            finish_submission(request_id, false, "submission timed out");
+        });
     try {
         submission_cancel_ = submission_handler_(
             draft, [this, guard, queue, request_id,
@@ -945,12 +974,13 @@ bool AgentComposer::submit() {
                         finish_submission(request_id, ok, std::move(error));
                     }
                 };
-                (void)queue->post(std::move(message));
+                if (queue->post(std::move(message)) == PostResult::Rejected) {
+                    dropped_submission_results_.fetch_add(
+                        1, std::memory_order_relaxed);
+                }
             });
     } catch (const std::exception& error) {
-        submission_pending_ = false;
-        pending_submission_draft_.clear();
-        diagnose("agent-composer.submit: " + std::string(error.what()));
+        finish_submission(request_id, false, error.what());
         return false;
     }
     return true;
@@ -961,7 +991,12 @@ void AgentComposer::finish_submission(std::uint64_t request_id, bool ok,
     if (!submission_pending_ || pending_submission_id_ != request_id) {
         return;
     }
+    if (scheduler_ != nullptr && submission_timer_ != 0) {
+        scheduler_->cancel(submission_timer_);
+    }
+    submission_timer_ = 0;
     submission_pending_ = false;
+    pending_submission_id_ = 0;
     submission_cancel_ = {};
     if (!ok) {
         pending_submission_draft_.clear();
@@ -983,6 +1018,10 @@ void AgentComposer::cancel_submission() {
         return;
     }
     const std::uint64_t request_id = pending_submission_id_;
+    if (scheduler_ != nullptr && submission_timer_ != 0) {
+        scheduler_->cancel(submission_timer_);
+    }
+    submission_timer_ = 0;
     if (submission_cancel_) {
         try {
             submission_cancel_();
@@ -993,6 +1032,7 @@ void AgentComposer::cancel_submission() {
     }
     submission_cancel_ = {};
     submission_pending_ = false;
+    pending_submission_id_ = 0;
     pending_submission_draft_.clear();
     (void)request_id;
 }
@@ -1332,7 +1372,12 @@ nlohmann::json AgentComposer::inspect() const {
         {"dropped_completion_results",
          dropped_completion_results_.load(std::memory_order_relaxed)},
         {"highlight_transform", highlight_transform_.get()},
+        {"submission_timeout_ms", submission_timeout_ms_},
         {"submission_pending", submission_pending_},
+        {"submission_timeouts",
+         submission_timeouts_.load(std::memory_order_relaxed)},
+        {"dropped_submission_results",
+         dropped_submission_results_.load(std::memory_order_relaxed)},
         {"persist_draft", persist_draft_.get()},
         {"template_registry", templates_ != nullptr},
         {"external_editor", editor_ != nullptr},

@@ -10227,8 +10227,8 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   facility were the three paths where an admitted lane-2 completion could be
   rejected or subsequently evicted while consumer-owned active state remained
   unresolved. Model notifications have no worker-run lifecycle to strand;
-  theme reload still merits a separate admitted-eviction hardening pass even
-  though explicit post rejection already clears its in-flight state.
+  theme reload completions use the non-evicting Internal lane, and explicit
+  post rejection already clears their in-flight state for the next poll.
 - Managed binding transforms now assign one generation and configurable
   writer-scheduler deadline to every accepted invocation. Normal completion
   cancels the deadline; expiry emits a typed `transform.worker_timeout` record
@@ -10258,6 +10258,32 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   tests passed with 18 existing platform skips**; repository Ruff; strict mypy
   over 167 package files; and clean diff checks. No CI or workflow file was
   touched.
-- Next: harden admitted theme-reload completion eviction, then continue the
-  product-local audit for other asynchronous state machines. CI remains
+- Next: continue the product-local audit for other asynchronous state
+  machines; theme reload and model notifications need no recovery change. CI
+  remains explicitly out of scope at the owner's request.
+
+### M5b-34 — bounded composer submission completion (COMPLETE AVUI-AGT-006 HARDENING)
+
+- Audited the remaining `agent-composer` asynchronous path and found that its
+  submission handler differed from the already-bounded completion adapter: a
+  rejected or admitted-then-evicted lane-2 result left `submission_pending`
+  set indefinitely and kept the composer busy.
+- Handler-backed submissions now require the mounted scheduler and own a
+  validated, code-configurable 30-second default deadline (bounded to five
+  minutes). Normal completion and explicit cancellation clear the timer;
+  expiry invokes the handler cancellation callback, retains the exact draft,
+  clears pending state, diagnoses `submission timed out`, and rejects any late
+  generation. Rejected result posts and timeouts are independently inspectable.
+  The free-threaded Python counters are lock-protected.
+- Deterministic native and Python regressions enqueue a successful submission
+  result, evict that already-admitted callback from the provider lane, advance
+  the virtual deadline, and prove the composer becomes editable with its draft
+  and history intact. Verification is green: warning-clean native build; full
+  **1328/1328 CTest**; **1370 unaffected Python tests plus the two CLI tests on
+  immediate rerun** (the first concurrent gate raced the native linker and saw
+  a temporary non-executable output file), with 18 existing platform skips;
+  repository Ruff; and strict mypy over 167 package files.
+- Next: finish the async-state audit at the post-resolution button-confirmation
+  handoff and the buffered Python channel-provider flush. A confirmation
+  recovery must not impose a timeout on the user's decision itself. CI remains
   explicitly out of scope at the owner's request.

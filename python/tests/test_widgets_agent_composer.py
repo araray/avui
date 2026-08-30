@@ -16,11 +16,14 @@ from avui.runtime import (
     AppState,
     Application,
     EventEmitter,
+    Lane,
+    Message,
     PostResult,
     RuntimeQueue,
     RuntimeSession,
     Scheduler,
     VirtualClock,
+    lane_capacity,
 )
 from avui.widget import PropertyError, WidgetConfig, WidgetRegistry, WidgetTree, WidgetTreeConfig
 from avui.widgets import (
@@ -336,6 +339,47 @@ def test_async_submission_keeps_the_exact_submitted_snapshot_and_never_loses_new
     assert composer.cancel_or_clear()
     assert not composer.submission_pending and cancelled == 1
     assert composer.value == "first plus-new-edit"
+
+
+def test_evicted_submission_completion_times_out_without_losing_the_draft() -> None:
+    harness = composer_harness()
+    composer = harness.mount(AgentComposerConfig(submission_timeout_ms=25))
+    completion: Any = None
+    cancelled = 0
+
+    def submit(_draft: str, done: Any) -> Any:
+        nonlocal completion
+        completion = done
+
+        def cancel() -> None:
+            nonlocal cancelled
+            cancelled += 1
+
+        return cancel
+
+    composer.set_submission_handler(submit)
+    composer.insert("keep this draft")
+    assert composer.submit() and completion is not None
+    completion(True, "")
+    for index in range(lane_capacity(Lane.PROVIDER)):
+        assert harness.queue.post(
+            Message(
+                Lane.PROVIDER,
+                lambda: None,
+                coalesce_key=f"evict-composer-submission:{index}",
+            )
+        ) is not PostResult.REJECTED
+
+    harness.clock.advance_ms(25)
+    harness.scheduler.run_due()
+    harness.queue.drain()
+
+    assert not composer.submission_pending and cancelled == 1
+    assert composer.history == () and composer.value == "keep this draft"
+    state = composer.inspect()["agent_composer"]
+    assert state["submission_timeouts"] == 1
+    assert state["dropped_submission_results"] == 0
+    assert any("submission timed out" in message for message in harness.diagnostics)
 
 
 def test_managed_python_editor_adapter_releases_and_fully_repairs_runtime_session() -> None:

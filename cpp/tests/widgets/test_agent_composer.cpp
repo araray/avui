@@ -323,8 +323,11 @@ TEST(AgentComposer, CommandsAndBuiltinRegistrationAttachAndDetach) {
 
 TEST(AgentComposer, AsyncSubmissionPreservesSnapshotAndNewerEdits) {
     Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
     WidgetTree::Config tree_config;
     tree_config.queue = &queue;
+    tree_config.scheduler = &scheduler;
     WidgetTree tree(std::move(tree_config));
     auto owner = std::make_unique<AgentComposer>(config("composer"));
     AgentComposer& composer = static_cast<AgentComposer&>(
@@ -357,6 +360,68 @@ TEST(AgentComposer, AsyncSubmissionPreservesSnapshotAndNewerEdits) {
     EXPECT_FALSE(composer.submission_pending());
     EXPECT_EQ(cancelled, 1);
     EXPECT_EQ(composer.value(), "first plus-new-edit");
+}
+
+TEST(AgentComposer, EvictedSubmissionCompletionTimesOutAndRestoresComposer) {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    WidgetTree::Config tree_config;
+    tree_config.queue = &queue;
+    tree_config.scheduler = &scheduler;
+    std::vector<std::string> diagnostics;
+    tree_config.diagnostic_sink = [&diagnostics](std::string message) {
+        diagnostics.push_back(std::move(message));
+    };
+    WidgetTree tree(std::move(tree_config));
+    AgentComposerConfig options;
+    options.submission_timeout_ms = 25;
+    auto owner = std::make_unique<AgentComposer>(config("composer"), options);
+    AgentComposer& composer = static_cast<AgentComposer&>(
+        tree.mount_root(std::move(owner)));
+    queue.drain();
+
+    AgentComposer::SubmissionDone completion;
+    int cancelled = 0;
+    composer.set_submission_handler(
+        [&completion, &cancelled](std::string,
+                                  AgentComposer::SubmissionDone done) {
+            completion = std::move(done);
+            return AgentComposer::SubmissionCancel(
+                [&cancelled] { ++cancelled; });
+        });
+    ASSERT_TRUE(composer.insert("keep this draft"));
+    ASSERT_TRUE(composer.submit());
+    ASSERT_TRUE(completion);
+    completion(true, "");
+
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        Message filler;
+        filler.lane = Lane::Provider;
+        filler.coalesce_key =
+            "evict-composer-submission:" + std::to_string(index);
+        filler.fn = [] {};
+        EXPECT_NE(queue.post(std::move(filler)), PostResult::Rejected);
+    }
+
+    clock.advance_ms(25);
+    scheduler.run_due();
+    queue.drain();
+
+    EXPECT_FALSE(composer.submission_pending());
+    EXPECT_EQ(cancelled, 1);
+    EXPECT_TRUE(composer.history().empty());
+    EXPECT_EQ(composer.value(), "keep this draft");
+    const nlohmann::json state = composer.inspect().at("agent_composer");
+    EXPECT_EQ(state.at("submission_timeouts"), 1);
+    EXPECT_EQ(state.at("dropped_submission_results"), 0);
+    EXPECT_NE(std::find_if(diagnostics.begin(), diagnostics.end(),
+                           [](const std::string& message) {
+                               return message.find("submission timed out") !=
+                                      std::string::npos;
+                           }),
+              diagnostics.end());
 }
 
 } // namespace

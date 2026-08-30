@@ -37,6 +37,7 @@ inline constexpr std::size_t kDefaultComposerUndoBytes = 8u << 20;
 inline constexpr std::size_t kDefaultComposerPasteBytes = 256u << 10;
 inline constexpr std::int64_t kDefaultComposerCompletionBudgetMs = 200;
 inline constexpr std::size_t kDefaultComposerCompletionCandidates = 200;
+inline constexpr std::int64_t kDefaultComposerSubmissionTimeoutMs = 30000;
 inline constexpr std::size_t kMaximumComposerPasteBytes = (1u << 20) - 1;
 
 struct AgentComposerConfig {
@@ -48,6 +49,8 @@ struct AgentComposerConfig {
         kDefaultComposerCompletionBudgetMs;
     std::size_t completion_candidates =
         kDefaultComposerCompletionCandidates;
+    std::int64_t submission_timeout_ms =
+        kDefaultComposerSubmissionTimeoutMs;
     std::string completion_adapter;
     std::string highlight_transform;
     bool persist_draft = false;
@@ -312,10 +315,15 @@ class AgentComposer final : public TextArea {
 
     SubmissionHandler submission_handler_;
     SubmissionCancel submission_cancel_;
+    std::int64_t submission_timeout_ms_ =
+        kDefaultComposerSubmissionTimeoutMs;
+    Scheduler::TimerId submission_timer_ = 0;
     bool submission_pending_ = false;
     std::uint64_t pending_submission_id_ = 0;
     std::uint64_t next_submission_id_ = 0;
     std::string pending_submission_draft_;
+    std::atomic<std::uint64_t> submission_timeouts_{0};
+    std::atomic<std::uint64_t> dropped_submission_results_{0};
 
     std::optional<ComposerPasteRegion> paste_region_;
     std::uint64_t rejected_pastes_ = 0;

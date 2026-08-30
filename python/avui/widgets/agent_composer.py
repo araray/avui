@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from threading import Lock
 from typing import Any
 import weakref
 
@@ -48,6 +49,7 @@ DEFAULT_COMPOSER_UNDO_BYTES = 8 << 20
 DEFAULT_COMPOSER_PASTE_BYTES = 256 << 10
 DEFAULT_COMPOSER_COMPLETION_BUDGET_MS = 200
 DEFAULT_COMPOSER_COMPLETION_CANDIDATES = 200
+DEFAULT_COMPOSER_SUBMISSION_TIMEOUT_MS = 30_000
 MAX_COMPOSER_PASTE_BYTES = (1 << 20) - 1
 
 _MAX_TEMPLATE_BYTES = 1 << 20
@@ -89,6 +91,7 @@ class AgentComposerConfig:
     max_paste_bytes: int = DEFAULT_COMPOSER_PASTE_BYTES
     completion_budget_ms: int = DEFAULT_COMPOSER_COMPLETION_BUDGET_MS
     completion_candidates: int = DEFAULT_COMPOSER_COMPLETION_CANDIDATES
+    submission_timeout_ms: int = DEFAULT_COMPOSER_SUBMISSION_TIMEOUT_MS
     completion_adapter: str = ""
     highlight_transform: str = ""
     persist_draft: bool = False
@@ -100,6 +103,7 @@ class AgentComposerConfig:
         _bounded(self.max_paste_bytes, 1, MAX_COMPOSER_PASTE_BYTES, "max_paste_bytes")
         _bounded(self.completion_budget_ms, 1, 5_000, "completion_budget_ms")
         _bounded(self.completion_candidates, 1, 1_000, "completion_candidates")
+        _bounded(self.submission_timeout_ms, 1, 300_000, "submission_timeout_ms")
         _stable_name(self.completion_adapter, "completion_adapter")
         _stable_name(self.highlight_transform, "highlight_transform")
         if type(self.persist_draft) is not bool:
@@ -474,14 +478,19 @@ class AgentComposer(TextArea):
         self._completion_cancel: CompletionCancel | None = None
         self._completion_candidates: tuple[AgentCompletionCandidate, ...] = ()
         self._next_completion_id = 0
+        self._async_counter_lock = Lock()
         self._dropped_completion_results = 0
 
         self._submission_handler: SubmissionHandler | None = None
         self._submission_cancel: SubmissionCancel | None = None
+        self._submission_timeout_ms = selected.submission_timeout_ms
+        self._submission_timer = 0
         self._submission_pending = False
         self._pending_submission_id = 0
         self._next_submission_id = 0
         self._pending_submission_draft = ""
+        self._submission_timeouts = 0
+        self._dropped_submission_results = 0
 
         self._paste_region: ComposerPasteRegion | None = None
         self._rejected_pastes = 0
@@ -871,7 +880,8 @@ class AgentComposer(TextArea):
                 )
             )
             if posted is PostResult.REJECTED:
-                selected._dropped_completion_results += 1
+                with selected._async_counter_lock:
+                    selected._dropped_completion_results += 1
 
         request = AgentCompletionRequest(
             request_id,
@@ -1006,6 +1016,11 @@ class AgentComposer(TextArea):
             self.emit_event("text.submitted", {"value": draft})
             self.set_text("")
             return True
+        if self._scheduler is None or self.tree is None:
+            self._diagnose(
+                "agent-composer.submit: scheduler is required for async submission"
+            )
+            return False
         self._next_submission_id += 1
         request_id = self._next_submission_id
         self._pending_submission_id = request_id
@@ -1015,10 +1030,35 @@ class AgentComposer(TextArea):
         queue = self.tree.queue if self.tree is not None else None
         coalesce_key = f"agent-composer-submission:{self.identifier}"
 
+        def timeout() -> None:
+            selected = owner()
+            if (
+                selected is None
+                or not selected._submission_pending
+                or selected._pending_submission_id != request_id
+            ):
+                return
+            with selected._async_counter_lock:
+                selected._submission_timeouts += 1
+            if selected._submission_cancel is not None:
+                try:
+                    selected._submission_cancel()
+                except Exception as error:
+                    selected._diagnose(
+                        f"agent-composer.submit: cancellation failed: {error}"
+                    )
+                selected._submission_cancel = None
+            selected._finish_submission(request_id, False, "submission timed out")
+
+        self._submission_timer = self._scheduler.call_later(
+            self._submission_timeout_ms, timeout, self.widget_scope
+        )
+
         def done(ok: bool, error: str = "") -> None:
             if type(ok) is not bool or not isinstance(error, str):
                 raise TypeError("submission completion requires boolean status and text error")
-            if queue is None or owner() is None:
+            selected = owner()
+            if queue is None or selected is None:
                 return
 
             def finish() -> None:
@@ -1026,7 +1066,7 @@ class AgentComposer(TextArea):
                 if selected is not None:
                     selected._finish_submission(request_id, ok, error)
 
-            queue.post(
+            posted = queue.post(
                 Message(
                     Lane.PROVIDER,
                     finish,
@@ -1034,6 +1074,9 @@ class AgentComposer(TextArea):
                     replace_on_coalesce=True,
                 )
             )
+            if posted is PostResult.REJECTED:
+                with selected._async_counter_lock:
+                    selected._dropped_submission_results += 1
 
         try:
             cancel = self._submission_handler(draft, done)
@@ -1041,16 +1084,18 @@ class AgentComposer(TextArea):
                 raise TypeError("submission cancellation must be callable or None")
             self._submission_cancel = cancel
         except Exception as error:
-            self._submission_pending = False
-            self._pending_submission_draft = ""
-            self._diagnose(f"agent-composer.submit: {error}")
+            self._finish_submission(request_id, False, str(error))
             return False
         return True
 
     def _finish_submission(self, request_id: int, ok: bool, error: str) -> None:
         if not self._submission_pending or self._pending_submission_id != request_id:
             return
+        if self._scheduler is not None and self._submission_timer:
+            self._scheduler.cancel(self._submission_timer)
+        self._submission_timer = 0
         self._submission_pending = False
+        self._pending_submission_id = 0
         self._submission_cancel = None
         if not ok:
             self._pending_submission_draft = ""
@@ -1067,6 +1112,9 @@ class AgentComposer(TextArea):
     def _cancel_submission(self) -> None:
         if not self._submission_pending:
             return
+        if self._scheduler is not None and self._submission_timer:
+            self._scheduler.cancel(self._submission_timer)
+        self._submission_timer = 0
         if self._submission_cancel is not None:
             try:
                 self._submission_cancel()
@@ -1076,6 +1124,7 @@ class AgentComposer(TextArea):
                 )
         self._submission_cancel = None
         self._submission_pending = False
+        self._pending_submission_id = 0
         self._pending_submission_draft = ""
 
     def cancel_or_clear(self) -> bool:
@@ -1374,6 +1423,10 @@ class AgentComposer(TextArea):
 
     def inspect(self) -> dict[str, Any]:
         output = super().inspect()
+        with self._async_counter_lock:
+            dropped_completion_results = self._dropped_completion_results
+            submission_timeouts = self._submission_timeouts
+            dropped_submission_results = self._dropped_submission_results
         output["accessibility"]["description"] = (
             "prompt composer; submission pending"
             if self._submission_pending
@@ -1419,9 +1472,12 @@ class AgentComposer(TextArea):
                 {"display": candidate.display, "detail": candidate.detail}
                 for candidate in self._completion_candidates
             ],
-            "dropped_completion_results": self._dropped_completion_results,
+            "dropped_completion_results": dropped_completion_results,
             "highlight_transform": self._highlight_transform.get(),
+            "submission_timeout_ms": self._submission_timeout_ms,
             "submission_pending": self._submission_pending,
+            "submission_timeouts": submission_timeouts,
+            "dropped_submission_results": dropped_submission_results,
             "persist_draft": self._persist_draft.get(),
             "template_registry": self._templates is not None,
             "external_editor": self._editor is not None,
