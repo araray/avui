@@ -1863,9 +1863,11 @@ M3d interpretation decisions (recorded by the implementing agent):
   coalescing would silently collapse record batches (AVUI-DAT-028
   stream/log rule, applied at runtime since the schema default is
   latest-value).
-- **pause-upstream**: M3d providers expose no flow-control surface, so a
-  refused push is counted (`pause_requests`) and the sample dropped;
-  provider flow control is future work.
+- **pause-upstream**: implemented end to end for providers that advertise
+  cooperative flow control. The manager retains one refused sample per
+  subscription, pauses acquisition, and retries that exact sample when the
+  binding pump frees capacity. Unsupported provider, model, and widget sources
+  are rejected during binding construction instead of silently dropping.
 - **Cycle detection granularity**: over ALL bindings at (object, path)
   nodes; two-way/to-source bindings contribute the reverse (write-back)
   edge. A cycle counts only when it spans ≥2 distinct bindings — a single
@@ -10446,3 +10448,32 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   remaining matrix items are predominantly gated by the absent snapshot,
   control, ABI, and traceability specifications; CI remains explicitly out of
   scope at the owner's request.
+
+### M5b-41 — cooperative binding flow control (COMPLETE AVUI-DAT-028 HARDENING)
+
+- `pause-upstream` previously returned a counted refusal from the bounded
+  binding queue but every caller dropped that sample. It is now a real,
+  capability-checked contract in both runtimes. Scheduler-driven pull
+  providers pause their next acquisition in the Provider base; self-scheduled
+  and push providers opt in only when their concrete source can stop without
+  loss.
+- ProviderManager now offers a flow-aware subscription. When a binding queue
+  is full, the manager retains the exact refused sample per subscription,
+  pauses the provider, and retries the retained sample as soon as the binding
+  pump pops an envelope. Acquisition resumes only after every paused
+  subscription has accepted its retained sample. Public manager counters
+  expose pauses, resumes, and deferred samples.
+- Bindings reject `pause-upstream` during construction for model/widget
+  sources and providers without flow-control capability. This removes the old
+  false-lossless configuration path. Window bindings resume into a fresh
+  declared window, while every-sample bindings preserve exact order.
+- Mirrored integration tests use a cooperative push provider to fill a
+  depth-one binding, prove the second sample is deferred rather than dropped,
+  and verify exact pause/resume accounting and final delivery. Validation tests
+  cover unsupported non-provider sources.
+- Verification is green: warning-clean full native build; full **1342/1342
+  CTest**; full **1386 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
