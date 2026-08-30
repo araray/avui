@@ -113,6 +113,7 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.widget_types.count("menu"));
     EXPECT_TRUE(catalog.widget_types.count("select"));
     EXPECT_TRUE(catalog.widget_types.count("agent-transcript"));
+    EXPECT_TRUE(catalog.widget_types.count("agent-tool-inspector"));
     EXPECT_TRUE(catalog.widget_types.count("agent-composer"));
     EXPECT_TRUE(catalog.provider_types.count("command-stream"));
     EXPECT_TRUE(catalog.provider_types.count("http"));
@@ -134,6 +135,8 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.command_names.count("transcript.timestamps.toggle"));
     EXPECT_TRUE(catalog.command_names.count("composer.submit"));
     EXPECT_TRUE(catalog.command_names.count("composer.external_editor"));
+    EXPECT_TRUE(catalog.command_names.count("tool.cancel"));
+    EXPECT_TRUE(catalog.command_names.count("tool.retry"));
     EXPECT_TRUE(catalog.child_container_types.count("stack"));
     EXPECT_TRUE(catalog.child_container_types.count("tabs"));
     EXPECT_TRUE(catalog.child_container_types.count("split"));
@@ -206,6 +209,26 @@ views:
         invalid.document->value.at("views").at("main").at("children").at(0),
         schema, "/views/main/children/0");
     EXPECT_EQ(diagnostics.size(), 2u);
+}
+
+TEST(ConfigValidation, AgentToolInspectorIsGatedToAgentAndTrustedProfiles) {
+    const SourceResult dashboard = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views: {main: {children: [{type: agent-tool-inspector, id: tools}]}}
+)YAML");
+    EXPECT_EQ(diagnostic_count(dashboard, "AVC-REGISTRY-PROFILE-DENIED"),
+              1u);
+
+    for (const std::string profile : {"agent-repl", "trusted"}) {
+        const SourceResult selected = registry_validate(
+            "schema: avui.app/v1\napplication: {name: Demo, id: "
+            "com.example.demo, profile: " +
+            profile +
+            "}\nviews: {main: {children: [{type: agent-tool-inspector, "
+            "id: tools}]}}\n");
+        EXPECT_TRUE(selected.ok());
+    }
 }
 
 TEST(ConfigValidation, SelectionSurfacesUseAgentReplAndTrustedProfiles) {

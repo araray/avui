@@ -76,6 +76,15 @@ from .agent_composer import (
     PromptTemplateAsset,
     PromptTemplateRegistry,
 )
+from .agent_tool_inspector import (
+    AgentToolInspector,
+    AgentToolInspectorConfig,
+    AgentToolInspectorModel,
+    AgentToolInspectorStream,
+    ToolActionService,
+    ToolCallRecord,
+    ToolCallStatus,
+)
 from .button import Button, ButtonVariant
 from .canvas_widget import (
     MAX_CANVAS_ACCESSIBILITY_BYTES,
@@ -255,7 +264,14 @@ __all__ = [
     "AgentTranscriptConfig",
     "AgentTranscriptModel",
     "AgentTranscriptStream",
+    "AgentToolInspector",
+    "AgentToolInspectorConfig",
+    "AgentToolInspectorModel",
+    "AgentToolInspectorStream",
     "BASELINE_WIDGET_NAMES",
+    "ToolActionService",
+    "ToolCallRecord",
+    "ToolCallStatus",
     "CANVAS_WIDGET_NAMES",
     "Button",
     "ButtonVariant",

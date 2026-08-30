@@ -52,6 +52,7 @@ class ItemRendererRegistry;
 class ModalConfirmationService;
 class PromptTemplateRegistry;
 class TextValidatorRegistry;
+class ToolActionService;
 }
 } // namespace avui
 
@@ -131,6 +132,7 @@ struct RuntimeHostConfig {
     // invoked inside RuntimeSession's managed suspension and full repair.
     const widgets::AgentCompletionRegistry* agent_completions = nullptr;
     const widgets::PromptTemplateRegistry* prompt_templates = nullptr;
+    widgets::ToolActionService* tool_actions = nullptr;
     std::function<std::optional<std::string>(std::string)>
         composer_editor_activity;
 

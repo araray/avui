@@ -22,6 +22,7 @@
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/agent_composer.hpp>
+#include <avui/widgets/agent_tool_inspector.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/dialog.hpp>
 #include <avui/widgets/label.hpp>
@@ -142,6 +143,18 @@ views:
   main:
     children:
       - {type: agent-composer, id: root, history_capacity: 7, max_paste_bytes: 4096}
+)yaml");
+}
+
+ConstructionPlan tool_inspector_plan() {
+    return plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Tool Inspector Host, id: com.example.tool-inspector, profile: agent-repl}
+settings: {target_fps: 60}
+views:
+  main:
+    children:
+      - {type: agent-tool-inspector, id: root}
 )yaml");
 }
 
@@ -309,6 +322,21 @@ TEST(ConfigRuntimeHost, AgentProfileInterruptCancelsScopeAndQuitChordConfirms) {
     EXPECT_FALSE(host.interrupts().confirmation_pending());
 
     EXPECT_NE(host.request_shutdown("agent interrupt test complete"),
+              PostResult::Rejected);
+    (void)host.run_cycle();
+}
+
+TEST(ConfigRuntimeHost, AgentToolInspectorConstructsThroughDeclarativeHost) {
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{80, 16}, "1.0", 16});
+    DeclarativeRuntimeHost host(tool_inspector_plan(), backend, clock);
+    host.start();
+    auto* inspector = dynamic_cast<widgets::AgentToolInspector*>(
+        host.widgets().find("root"));
+    ASSERT_NE(inspector, nullptr);
+    EXPECT_EQ(inspector->presentation_state(), PresentationState::Empty);
+    EXPECT_FALSE(host.commands().is_enabled("tool.cancel", {}));
+    EXPECT_NE(host.request_shutdown("tool inspector test complete"),
               PostResult::Rejected);
     (void)host.run_cycle();
 }

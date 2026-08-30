@@ -13,6 +13,7 @@ from avui.widget_schemas import builtin_widget_config_schemas
 
 from .agent_transcript import AgentTranscript
 from .agent_composer import AgentComposer
+from .agent_tool_inspector import AgentToolInspector
 from .button import Button
 from .canvas_widget import CanvasWidget
 from .choice_surfaces import CommandPalette, Menu, Select
@@ -88,7 +89,11 @@ TABS_WIDGET_NAMES = ("tabs",)
 
 SPLIT_WIDGET_NAMES = ("split",)
 
-AGENT_PROFILE_WIDGET_NAMES = ("agent-composer", "agent-transcript")
+AGENT_PROFILE_WIDGET_NAMES = (
+    "agent-composer",
+    "agent-tool-inspector",
+    "agent-transcript",
+)
 
 
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
@@ -176,6 +181,7 @@ def split_widget_registrations() -> tuple[WidgetRegistration, ...]:
 def agent_profile_widget_registrations() -> tuple[WidgetRegistration, ...]:
     definitions = (
         ("agent-composer", "AgentComposer", AgentComposer, False, True),
+        ("agent-tool-inspector", "AgentToolInspector", AgentToolInspector, False, True),
         ("agent-transcript", "AgentTranscript", AgentTranscript, False, True),
     )
     return _registrations(definitions)

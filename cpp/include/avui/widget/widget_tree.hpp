@@ -55,6 +55,7 @@ class ModalConfirmationService;
 class AgentCompletionRegistry;
 class PromptTemplateRegistry;
 class ComposerExternalEditorService;
+class ToolActionService;
 class TextValidatorRegistry;
 class ClipboardService;
 class CanvasRendererRegistry;
@@ -111,6 +112,8 @@ class WidgetTree {
         const widgets::AgentCompletionRegistry* agent_completions = nullptr;
         const widgets::PromptTemplateRegistry* prompt_templates = nullptr;
         widgets::ComposerExternalEditorService* composer_editor = nullptr;
+        // Capability/approval-owning tool-call action seam (AVUI-AGT-013).
+        widgets::ToolActionService* tool_actions = nullptr;
         // Widget diagnostics (long-running commands, missing runtime
         // services, formatting failures). Messages are display-safe digests.
         std::function<void(std::string)> diagnostic_sink;
@@ -176,6 +179,9 @@ class WidgetTree {
     }
     widgets::ComposerExternalEditorService* composer_external_editor() const {
         return config_.composer_editor;
+    }
+    widgets::ToolActionService* tool_action_service() const {
+        return config_.tool_actions;
     }
     std::int64_t command_warning_ms() const {
         return config_.command_warning_ms;

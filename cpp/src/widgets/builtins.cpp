@@ -5,6 +5,7 @@
 
 #include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/agent_composer.hpp>
+#include <avui/widgets/agent_tool_inspector.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/canvas_widget.hpp>
 #include <avui/widgets/choice_surfaces.hpp>
@@ -48,6 +49,7 @@ WidgetRegistration registration(std::string name, std::string type_name) {
         value.name == "text-area" || value.name == "text-input" ||
         value.name == "text-view" || value.name == "agent-transcript" ||
         value.name == "agent-composer" ||
+        value.name == "agent-tool-inspector" ||
         value.name == "toggle" ||
         value.name == "tree-view";
     value.configured_factory =
@@ -67,7 +69,7 @@ WidgetRegistration registration(std::string name, std::string type_name) {
 
 const std::vector<std::string>& builtin_widget_names() {
     static const std::vector<std::string> names = {
-        "agent-composer", "agent-transcript", "button",       "canvas",       "checkbox",
+        "agent-composer", "agent-tool-inspector", "agent-transcript", "button",       "canvas",       "checkbox",
         "command-palette", "dialog",       "dock",            "flex",
         "frame",           "grid",         "label",           "list-view",
         "menu",
@@ -93,6 +95,8 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
     registrations.reserve(builtin_widget_names().size());
     registrations.push_back(registration<AgentComposer>(
         "agent-composer", "AgentComposer"));
+    registrations.push_back(registration<AgentToolInspector>(
+        "agent-tool-inspector", "AgentToolInspector"));
     registrations.push_back(registration<AgentTranscript>(
         "agent-transcript", "AgentTranscript"));
     registrations.push_back(registration<Button>("button", "Button"));

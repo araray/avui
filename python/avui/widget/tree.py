@@ -45,6 +45,7 @@ if TYPE_CHECKING:
         PromptTemplateRegistry,
     )
     from avui.widgets.canvas_widget import CanvasRendererRegistry
+    from avui.widgets.agent_tool_inspector import ToolActionService
 
 
 WidgetEventFactory = Callable[[str, JsonValue, str], Event]
@@ -88,6 +89,7 @@ class WidgetTreeConfig:
     agent_completion_registry: AgentCompletionRegistry | None = None
     prompt_template_registry: PromptTemplateRegistry | None = None
     composer_external_editor: ComposerExternalEditorService | None = None
+    tool_action_service: ToolActionService | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
@@ -186,6 +188,13 @@ class WidgetTreeConfig:
             ):
                 raise TypeError(
                     "widget tree composer editor must own managed suspension"
+                )
+        if self.tool_action_service is not None:
+            from avui.widgets.agent_tool_inspector import ToolActionService
+
+            if not isinstance(self.tool_action_service, ToolActionService):
+                raise TypeError(
+                    "widget tree tool action service must own capability checks"
                 )
         if (
             self.router is not None
@@ -363,6 +372,10 @@ class WidgetTree:
     @property
     def composer_external_editor(self) -> ComposerExternalEditorService | None:
         return self._config.composer_external_editor
+
+    @property
+    def tool_action_service(self) -> ToolActionService | None:
+        return self._config.tool_action_service
 
     @property
     def address_prefix(self) -> str:

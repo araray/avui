@@ -726,6 +726,11 @@ DeclarativeCatalog core_declarative_catalog() {
                              "composer.undo",
                              "transcript.block.toggle",
                              "transcript.timestamps.toggle",
+                             "tool.cancel",
+                             "tool.cursor.down",
+                             "tool.cursor.up",
+                             "tool.detail.toggle",
+                             "tool.retry",
                              "view.follow_toggle",
                              "view.scroll_document",
                              "view.scroll_horizontal",
@@ -744,7 +749,8 @@ DeclarativeCatalog core_declarative_catalog() {
         "list-view",       "menu",         "radio-group",
         "select",          "table",        "text-area",
         "text-input",      "text-view",    "toggle",
-        "tree-view",       "agent-composer", "agent-transcript"};
+        "tree-view",       "agent-composer", "agent-tool-inspector",
+        "agent-transcript"};
     return catalog;
 }
 

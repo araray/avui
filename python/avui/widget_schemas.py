@@ -529,6 +529,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
                 "highlight": _defaulted({"type": "array"}, []),
             },
         ),
+        "agent-tool-inspector": _widget_schema("agent-tool-inspector", {}),
         "label": _widget_schema(
             "label",
             {

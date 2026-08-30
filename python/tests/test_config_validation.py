@@ -96,6 +96,8 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "transcript.timestamps.toggle",
         "composer.submit",
         "composer.external_editor",
+        "tool.cancel",
+        "tool.retry",
         "widget.activate",
     } <= catalog.command_names
     assert catalog.child_container_types == {
@@ -114,7 +116,9 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert "agent-transcript" in catalog.focusable_widget_types
     assert "agent-composer" in catalog.widget_types
     assert "agent-composer" in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 30
+    assert "agent-tool-inspector" in catalog.widget_types
+    assert "agent-tool-inspector" in catalog.focusable_widget_types
+    assert len(catalog.widget_config_schemas) == 31
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -238,6 +242,23 @@ views:
         "AVC-STRUCTURE-RANGE",
         "AVC-STRUCTURE-UNKNOWN",
     }
+
+
+def test_agent_tool_inspector_is_gated_to_agent_and_trusted_profiles() -> None:
+    source = """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: PROFILE}
+views:
+  main:
+    children:
+      - {type: agent-tool-inspector, id: tools}
+"""
+    assert diagnostic_count(
+        registry_validate(source.replace("PROFILE", "dashboard")),
+        "AVC-REGISTRY-PROFILE-DENIED",
+    ) == 1
+    for profile in ("agent-repl", "trusted"):
+        assert registry_validate(source.replace("PROFILE", profile)).ok
 
 
 def test_dialog_is_agent_profiled_and_action_commands_are_referenced() -> None:

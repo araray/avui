@@ -8586,3 +8586,62 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   already-audited `agent-tool-inspector` implementation (AVUI-AGT-013) with
   the transcript trace-ID prerequisite already committed; do not invent the
   capability/approval policy owned by missing files 10 and 14.
+
+### M4k-75 — bounded `agent-tool-inspector` (COMPLETE AVUI-AGT-013/021; AVUI-AGT-003/022 PARTIAL; 1187 CTest / 1232 Python tests green with 5 native-Windows skips; M6 PARTIAL)
+
+- C++ and Python now expose matching `AgentToolInspectorModel`,
+  `AgentToolInspectorStream`, and `AgentToolInspector` APIs under the stable
+  `agent-tool-inspector` registration. The generated profile matrix admits it
+  only in `agent-repl` and `trusted`; both registry construction and the C++
+  declarative host are tested. Table 10.1 now has three implemented profile
+  types and three remaining (`approval-dialog`, `diff-review`, `agent-graph`).
+- Each retained call has a stable call ID, tool name, canonical
+  `command:<registered-name>` address, arguments redacted before storage,
+  RUNNING/SUCCEEDED/FAILED/CANCELLED state, monotonic start/end duration,
+  independently bounded sanitized stdout/stderr/result detail, preview and
+  truncation/drop metadata, a display-safe error digest, and a trace ID shared
+  with transcript tool blocks and future audit records. Empty values render as
+  `(empty)` while redacted values retain an explicit redaction marker and
+  inspection boolean; raw secrets never enter the model.
+- The widget is an ordinary `DataWidget` composed from the existing virtualized
+  `Table` and bounded `TextView`. The table presents all required summary
+  fields; the independently scrollable detail area shows the selected call's
+  retained bounded content. A 250 ms scheduler tick updates only live monotonic
+  duration projections. Empty/unavailable/error presentation uses the shared
+  data-widget state machine and suppresses child painting. A committed
+  `m4_agent_tool_inspector.jsonl` headless golden covers all four statuses,
+  redacted and empty fields, trace IDs, duration, and open detail rendering.
+- Tool lifecycle input has one normalized structured-event shape and no private
+  fast path. `AgentToolInspectorStream` feeds the generic bounded
+  `EventStreamAdapter` with `sequence` ordering, then drains bounded batches
+  into the model. Event `kind` is one of `started`, `stdout`, `stderr`,
+  `result`, `succeeded`, `failed`, or `cancelled`; every event carries
+  `call_id`, and `started` additionally carries `tool_name`,
+  `command_address`, `arguments`, `trace_id`, and `monotonic_ms`. Terminal
+  events carry `monotonic_ms`; output events carry `text`. Adapter overflow,
+  malformed input, sequence gaps/missing records, and late drops remain
+  counted, inspected, and visibly materialized as a synthetic stream-loss row.
+- `tool.cancel` and `tool.retry` are ordinary semantic commands. A new
+  runtime-only `ToolActionService` seam is injectable through direct
+  `WidgetTree` construction and `RuntimeHostConfig` (and through Python's
+  `WidgetTreeConfig`). It owns real scope cancellation, retry routing, and the
+  effective capability/approval policy. Command enablement calls `can_cancel`
+  or `can_retry`, and the handler rechecks immediately before action. With no
+  service or grant the command is disabled/fails closed. This completes the
+  locally specifiable inspector behavior without inventing the grant and audit
+  formats owned by missing files 10 and 14.
+- `docs/progress_matrix.md` records AVUI-AGT-013 and AVUI-AGT-021 complete,
+  narrows AVUI-AGT-003 to three remaining stable widgets, and retains
+  AVUI-AGT-022 partial only for package/plugin discovery and trust enforcement.
+  Tests cover bounds, redaction-before-recording, legal transitions, monotonic
+  duration, whole-call eviction, generic adapter gaps and flood accounting,
+  host capability rechecks, ordinary command lifecycle, registry/profile
+  gating, declarative host construction, composed detail presentation, and the
+  headless golden. Final gates: warning-clean native build; 1187/1187 CTest;
+  1232 Python tests passed with the existing 3 ConPTY and 2 Job Object
+  native-Windows skips; Ruff over project-owned Python; strict mypy over 157
+  package files; package/test/example byte compilation; generated-schema drift
+  and diff checks. Next dependency-first slice: implement the bounded
+  `diff-review` (AVUI-AGT-014) presentation and review commands while keeping
+  actual approved-apply routing behind the same host capability/approval seam
+  until files 10 and 14 define policy.

@@ -32,6 +32,7 @@
       "widgets": {
         "allow": [
           "agent-composer",
+          "agent-tool-inspector",
           "agent-transcript",
           "button",
           "canvas",
@@ -298,6 +299,7 @@
       "widgets": {
         "allow": [
           "agent-composer",
+          "agent-tool-inspector",
           "agent-transcript",
           "button",
           "canvas",

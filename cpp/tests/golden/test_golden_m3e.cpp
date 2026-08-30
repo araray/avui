@@ -15,6 +15,7 @@
 #include <avui/tags/index.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_transcript.hpp>
+#include <avui/widgets/agent_tool_inspector.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/containers.hpp>
@@ -486,6 +487,67 @@ TEST(GoldenM3e, AgentTranscriptStatusCorpusReachesHeadlessDisplayList) {
     tree.note_frame_committed();
     harness.app().drain(128);
     harness.expect_golden("m4_agent_transcript_statuses");
+}
+
+TEST(GoldenM3e, AgentToolInspectorStatusesAndDetailReachHeadlessDisplayList) {
+    Harness harness({140, 18});
+    WidgetConfig inspector_config;
+    inspector_config.id = "agent-tool-inspector";
+    auto inspector = std::make_unique<widgets::AgentToolInspector>(
+        std::move(inspector_config));
+    auto& model = inspector->model();
+    model.begin_call("call-running", "shell", "tool.run",
+                     {{"token", "hidden"}, {"path", "/workspace"}},
+                     "trace-running", 0);
+    model.append_stdout("call-running", "checking files");
+    model.begin_call("call-ok", "search", "tool.search", {}, "trace-ok", 5);
+    model.set_result("call-ok", {{"matches", 7}});
+    model.finish_call("call-ok", widgets::ToolCallStatus::Succeeded, 19);
+    model.begin_call("call-failed", "write", "tool.write",
+                     {{"path", "/readonly"}}, "trace-failed", 20);
+    model.append_stderr("call-failed", "authorization=hidden");
+    model.finish_call("call-failed", widgets::ToolCallStatus::Failed, 42,
+                      "permission denied");
+    model.begin_call("call-cancel", "fetch", "tool.fetch", {},
+                     "trace-cancel", 50);
+    model.finish_call("call-cancel", widgets::ToolCallStatus::Cancelled, 51);
+    inspector->set_detail_open(true);
+
+    tags::TagIndex tag_index;
+    style::Theme theme;
+    theme.name = "agent-tool-inspector-golden";
+    theme.version = "1.0.0";
+    theme.defaults.fg =
+        style::ColorRef{Color::rgb(210, 220, 230), std::nullopt};
+    tags::TypeRegistry types;
+    types.register_type("View");
+    types.register_type("AgentToolInspector");
+    types.register_type("Table");
+    types.register_type("TextView");
+    style::ThemeCompileResult compiled = style::compile_theme(theme, &types);
+    ASSERT_TRUE(compiled.ok());
+    style::StyleEngine styles(std::move(*compiled.theme), m3e_caps());
+    layout::LayoutEngine layout{layout::LayoutEngine::Config{4, std::nullopt}};
+
+    WidgetTree::Config tree_config;
+    tree_config.queue = &harness.app().queue();
+    tree_config.scheduler = &harness.app().scheduler();
+    tree_config.tag_index = &tag_index;
+    tree_config.style_engine = &styles;
+    tree_config.pipeline = &harness.pipeline();
+    tree_config.emitter = &harness.emitter();
+    tree_config.address_prefix = "avui://app/golden/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    Widget& root = tree.mount_root(std::move(inspector));
+    harness.pipeline().set_style_engine(&styles);
+    harness.pipeline().set_layout_root(&root, &layout);
+    harness.app().drain(128);
+    harness.advance_ms(75);
+    ASSERT_TRUE(harness.render());
+    tree.note_frame_committed();
+    harness.app().drain(128);
+    harness.expect_golden("m4_agent_tool_inspector");
 }
 
 } // namespace

@@ -546,7 +546,11 @@ def generated_profiles() -> Json:
     ]
     staged_selection_widgets = ["command-palette", "menu", "select"]
     staged_dialog_widgets = ["dialog"]
-    agent_profile_widgets = ["agent-composer", "agent-transcript"]
+    agent_profile_widgets = [
+        "agent-composer",
+        "agent-tool-inspector",
+        "agent-transcript",
+    ]
     dashboard_widgets = sorted(baseline_widgets + staged_dashboard_widgets)
     agent_widgets = sorted(
         dashboard_widgets

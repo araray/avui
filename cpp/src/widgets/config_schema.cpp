@@ -262,6 +262,10 @@ json agent_transcript_schema() {
          {"highlight", defaulted({{"type", "array"}}, json::array())}});
 }
 
+json agent_tool_inspector_schema() {
+    return widget_schema("agent-tool-inspector", {});
+}
+
 json agent_composer_schema() {
     return widget_schema(
         "agent-composer",
@@ -705,6 +709,7 @@ json scroll_view_schema() {
 const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
     static const std::map<std::string, json> schemas = {
         {"agent-composer", agent_composer_schema()},
+        {"agent-tool-inspector", agent_tool_inspector_schema()},
         {"agent-transcript", agent_transcript_schema()},
         {"button", button_schema()},
         {"canvas", canvas_schema()},
