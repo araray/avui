@@ -198,9 +198,7 @@ def _collect_linux_cpu(read_file: SystemFileRead) -> PollResult:
         system_ticks = _checked_add(counters[2], counters[5], counters[6])
         idle_ticks = _checked_add(counters[3], counters[4])
         other_ticks = counters[7]
-        total_ticks = _checked_add(
-            user_ticks, system_ticks, idle_ticks, other_ticks
-        )
+        total_ticks = _checked_add(user_ticks, system_ticks, idle_ticks, other_ticks)
         logical_count = sum(
             1
             for line in lines
@@ -266,9 +264,7 @@ def _collect_linux_memory(read_file: SystemFileRead) -> PollResult:
         )
         if available > total:
             raise ValueError("available exceeds total")
-        cached = _checked_add(
-            values.get("Cached", 0), values.get("SReclaimable", 0)
-        )
+        cached = _checked_add(values.get("Cached", 0), values.get("SReclaimable", 0))
         value = {
             "total_bytes": total,
             "available_bytes": available,
@@ -344,9 +340,7 @@ def _collect_filesystem(spec: SystemSpec) -> PollResult:
         scale = facts.f_frsize or facts.f_bsize
         total = _checked_scale(facts.f_blocks, scale, "filesystem total")
         free = _checked_scale(facts.f_bfree, scale, "filesystem free")
-        available = _checked_scale(
-            facts.f_bavail, scale, "filesystem available"
-        )
+        available = _checked_scale(facts.f_bavail, scale, "filesystem available")
         if free > total or available > total:
             raise ValueError("filesystem counters exceed total")
         readonly_flag = getattr(os, "ST_RDONLY", 1)
@@ -477,6 +471,115 @@ class _MibIfRow(ctypes.Structure):
         ("dwOutQLen", wintypes.DWORD),
         ("dwDescrLen", wintypes.DWORD),
         ("bDescr", wintypes.BYTE * 256),
+    ]
+
+
+class _DarwinVmStatistics64(ctypes.Structure):
+    _fields_ = [
+        ("free_count", ctypes.c_uint32),
+        ("active_count", ctypes.c_uint32),
+        ("inactive_count", ctypes.c_uint32),
+        ("wire_count", ctypes.c_uint32),
+        ("zero_fill_count", ctypes.c_uint64),
+        ("reactivations", ctypes.c_uint64),
+        ("pageins", ctypes.c_uint64),
+        ("pageouts", ctypes.c_uint64),
+        ("faults", ctypes.c_uint64),
+        ("cow_faults", ctypes.c_uint64),
+        ("lookups", ctypes.c_uint64),
+        ("hits", ctypes.c_uint64),
+        ("purges", ctypes.c_uint64),
+        ("purgeable_count", ctypes.c_uint32),
+        ("speculative_count", ctypes.c_uint32),
+        ("decompressions", ctypes.c_uint64),
+        ("compressions", ctypes.c_uint64),
+        ("swapins", ctypes.c_uint64),
+        ("swapouts", ctypes.c_uint64),
+        ("compressor_page_count", ctypes.c_uint32),
+        ("throttled_count", ctypes.c_uint32),
+        ("external_page_count", ctypes.c_uint32),
+        ("internal_page_count", ctypes.c_uint32),
+        ("total_uncompressed_pages_in_compressor", ctypes.c_uint64),
+        ("swapped_count", ctypes.c_uint64),
+    ]
+
+
+class _DarwinXswUsage(ctypes.Structure):
+    _fields_ = [
+        ("xsu_total", ctypes.c_uint64),
+        ("xsu_avail", ctypes.c_uint64),
+        ("xsu_used", ctypes.c_uint64),
+        ("xsu_pagesize", ctypes.c_uint32),
+        ("xsu_encrypted", ctypes.c_int32),
+    ]
+
+
+class _DarwinProcTaskInfo(ctypes.Structure):
+    _fields_ = [
+        ("pti_virtual_size", ctypes.c_uint64),
+        ("pti_resident_size", ctypes.c_uint64),
+        ("pti_total_user", ctypes.c_uint64),
+        ("pti_total_system", ctypes.c_uint64),
+        ("pti_threads_user", ctypes.c_uint64),
+        ("pti_threads_system", ctypes.c_uint64),
+        ("pti_policy", ctypes.c_int32),
+        ("pti_faults", ctypes.c_int32),
+        ("pti_pageins", ctypes.c_int32),
+        ("pti_cow_faults", ctypes.c_int32),
+        ("pti_messages_sent", ctypes.c_int32),
+        ("pti_messages_received", ctypes.c_int32),
+        ("pti_syscalls_mach", ctypes.c_int32),
+        ("pti_syscalls_unix", ctypes.c_int32),
+        ("pti_csw", ctypes.c_int32),
+        ("pti_threadnum", ctypes.c_int32),
+        ("pti_numrunning", ctypes.c_int32),
+        ("pti_priority", ctypes.c_int32),
+    ]
+
+
+class _DarwinSockaddr(ctypes.Structure):
+    _fields_ = [
+        ("sa_len", ctypes.c_uint8),
+        ("sa_family", ctypes.c_uint8),
+        ("sa_data", ctypes.c_char * 14),
+    ]
+
+
+class _DarwinIfAddrs(ctypes.Structure):
+    pass
+
+
+_DarwinIfAddrs._fields_ = [
+    ("ifa_next", ctypes.POINTER(_DarwinIfAddrs)),
+    ("ifa_name", ctypes.c_char_p),
+    ("ifa_flags", ctypes.c_uint32),
+    ("ifa_addr", ctypes.POINTER(_DarwinSockaddr)),
+    ("ifa_netmask", ctypes.POINTER(_DarwinSockaddr)),
+    ("ifa_dstaddr", ctypes.POINTER(_DarwinSockaddr)),
+    ("ifa_data", ctypes.c_void_p),
+]
+
+
+class _DarwinIfDataPrefix(ctypes.Structure):
+    _fields_ = [
+        ("ifi_type", ctypes.c_uint8),
+        ("ifi_typelen", ctypes.c_uint8),
+        ("ifi_physical", ctypes.c_uint8),
+        ("ifi_addrlen", ctypes.c_uint8),
+        ("ifi_hdrlen", ctypes.c_uint8),
+        ("ifi_recvquota", ctypes.c_uint8),
+        ("ifi_xmitquota", ctypes.c_uint8),
+        ("ifi_unused1", ctypes.c_uint8),
+        ("ifi_mtu", ctypes.c_uint32),
+        ("ifi_metric", ctypes.c_uint32),
+        ("ifi_baudrate", ctypes.c_uint32),
+        ("ifi_ipackets", ctypes.c_uint32),
+        ("ifi_ierrors", ctypes.c_uint32),
+        ("ifi_opackets", ctypes.c_uint32),
+        ("ifi_oerrors", ctypes.c_uint32),
+        ("ifi_collisions", ctypes.c_uint32),
+        ("ifi_ibytes", ctypes.c_uint32),
+        ("ifi_obytes", ctypes.c_uint32),
     ]
 
 
@@ -667,12 +770,16 @@ def _collect_windows_filesystem(spec: SystemSpec) -> PollResult:
         available = ctypes.c_ulonglong()
         total = ctypes.c_ulonglong()
         free = ctypes.c_ulonglong()
-        if not query(
-            spec.path,
-            ctypes.byref(available),
-            ctypes.byref(total),
-            ctypes.byref(free),
-        ) or free.value > total.value or available.value > total.value:
+        if (
+            not query(
+                spec.path,
+                ctypes.byref(available),
+                ctypes.byref(total),
+                ctypes.byref(free),
+            )
+            or free.value > total.value
+            or available.value > total.value
+        ):
             raise OSError("GetDiskFreeSpaceExW")
         value = {
             "path": spec.path,
@@ -692,7 +799,11 @@ def _collect_windows_network() -> PollResult:
     try:
         iphlpapi = _windows_library("iphlpapi")
         query = iphlpapi.GetIfTable
-        query.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.ULONG), wintypes.BOOL]
+        query.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(wintypes.ULONG),
+            wintypes.BOOL,
+        ]
         query.restype = wintypes.DWORD
         size = wintypes.ULONG()
         if query(None, ctypes.byref(size), False) != 122 or size.value < 4:
@@ -735,6 +846,316 @@ def _collect_windows_network() -> PollResult:
     return PollResult(value=value, metadata=_metadata(metric))
 
 
+def _darwin_library(name: str) -> Any:
+    try:
+        return ctypes.CDLL(name, use_errno=True)
+    except (AttributeError, OSError, TypeError) as error:
+        raise OSError("macOS system library unavailable") from error
+
+
+def _darwin_sysctl_into(library: Any, name: bytes, value: Any) -> bool:
+    query = library.sysctlbyname
+    query.argtypes = [
+        ctypes.c_char_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_size_t),
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+    ]
+    query.restype = ctypes.c_int
+    size = ctypes.c_size_t(ctypes.sizeof(value))
+    return query(
+        name, ctypes.byref(value), ctypes.byref(size), None, 0
+    ) == 0 and size.value == ctypes.sizeof(value)
+
+
+def _collect_darwin_cpu() -> PollResult:
+    metric = SystemMetric.CPU
+    library: Any | None = None
+    raw_info = ctypes.POINTER(ctypes.c_int32)()
+    allocated_bytes = 0
+    released = True
+    failed = False
+    value: dict[str, int] = {}
+    try:
+        library = _darwin_library("/usr/lib/libSystem.B.dylib")
+        host_self = library.mach_host_self
+        host_self.argtypes = []
+        host_self.restype = ctypes.c_uint32
+        query = library.host_processor_info
+        query.argtypes = [
+            ctypes.c_uint32,
+            ctypes.c_int32,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.POINTER(ctypes.c_int32)),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        query.restype = ctypes.c_int32
+        processor_count = ctypes.c_uint32()
+        info_count = ctypes.c_uint32()
+        query_status = query(
+            host_self(),
+            2,
+            ctypes.byref(processor_count),
+            ctypes.byref(raw_info),
+            ctypes.byref(info_count),
+        )
+        if raw_info and info_count.value > 0:
+            allocated_bytes = info_count.value * ctypes.sizeof(ctypes.c_int32)
+        if query_status != 0:
+            raise OSError("host_processor_info")
+        required = processor_count.value * 4
+        if (
+            not 0 < processor_count.value <= _MAX_INTERFACES
+            or info_count.value != required
+            or not raw_info
+        ):
+            raise ValueError("invalid CPU topology")
+        counters = ctypes.cast(raw_info, ctypes.POINTER(ctypes.c_uint32))
+        user_ticks = 0
+        system_ticks = 0
+        idle_ticks = 0
+        for index in range(processor_count.value):
+            base = index * 4
+            user_ticks = _checked_add(
+                user_ticks, int(counters[base]), int(counters[base + 3])
+            )
+            system_ticks = _checked_add(system_ticks, int(counters[base + 1]))
+            idle_ticks = _checked_add(idle_ticks, int(counters[base + 2]))
+        tick_hz = os.sysconf("SC_CLK_TCK")
+        if type(tick_hz) is not int or tick_hz <= 0:
+            raise ValueError("invalid CPU clock")
+        value = {
+            "logical_count": processor_count.value,
+            "tick_hz": tick_hz,
+            "user_ticks": user_ticks,
+            "system_ticks": system_ticks,
+            "idle_ticks": idle_ticks,
+            "other_ticks": 0,
+            "total_ticks": _checked_add(user_ticks, system_ticks, idle_ticks),
+        }
+    except (AttributeError, OSError, OverflowError, TypeError, ValueError):
+        failed = True
+    finally:
+        if library is not None and raw_info and allocated_bytes > 0:
+            try:
+                task_self = ctypes.c_uint32.in_dll(library, "mach_task_self_").value
+                release = library.vm_deallocate
+                release.argtypes = [
+                    ctypes.c_uint32,
+                    ctypes.c_size_t,
+                    ctypes.c_size_t,
+                ]
+                release.restype = ctypes.c_int32
+                address = ctypes.cast(raw_info, ctypes.c_void_p).value
+                released = (
+                    address is not None
+                    and release(task_self, address, allocated_bytes) == 0
+                )
+            except (AttributeError, OSError, TypeError, ValueError):
+                released = False
+    if failed or not released:
+        return _failure(metric, "system: CPU counter query failed")
+    return PollResult(value=value, metadata=_metadata(metric))
+
+
+def _collect_darwin_memory() -> PollResult:
+    metric = SystemMetric.MEMORY
+    try:
+        library = _darwin_library("/usr/lib/libSystem.B.dylib")
+        total = ctypes.c_uint64()
+        if not _darwin_sysctl_into(library, b"hw.memsize", total) or total.value <= 0:
+            raise OSError("hw.memsize")
+
+        host_self = library.mach_host_self
+        host_self.argtypes = []
+        host_self.restype = ctypes.c_uint32
+        query = library.host_statistics64
+        query.argtypes = [
+            ctypes.c_uint32,
+            ctypes.c_int32,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        query.restype = ctypes.c_int32
+        stats = _DarwinVmStatistics64()
+        count = ctypes.c_uint32(ctypes.sizeof(stats) // ctypes.sizeof(ctypes.c_int32))
+        if query(host_self(), 4, ctypes.byref(stats), ctypes.byref(count)) != 0:
+            raise OSError("host_statistics64")
+        required_count = (
+            _DarwinVmStatistics64.external_page_count.offset
+            + ctypes.sizeof(ctypes.c_uint32)
+        ) // ctypes.sizeof(ctypes.c_int32)
+        if count.value < required_count:
+            raise ValueError("truncated virtual memory statistics")
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        if type(page_size) is not int or page_size <= 0:
+            raise ValueError("invalid page size")
+        free_bytes = _checked_scale(stats.free_count, page_size, "free memory")
+        available_bytes = min(
+            total.value,
+            _checked_scale(
+                _checked_add(stats.free_count, stats.inactive_count),
+                page_size,
+                "available memory",
+            ),
+        )
+        cached_bytes = min(
+            total.value,
+            _checked_scale(stats.external_page_count, page_size, "cached memory"),
+        )
+        swap = _DarwinXswUsage()
+        if (
+            not _darwin_sysctl_into(library, b"vm.swapusage", swap)
+            or swap.xsu_avail > swap.xsu_total
+            or swap.xsu_used > swap.xsu_total
+        ):
+            raise OSError("vm.swapusage")
+        value = {
+            "total_bytes": total.value,
+            "available_bytes": available_bytes,
+            "used_bytes": total.value - available_bytes,
+            "free_bytes": min(total.value, free_bytes),
+            "cached_bytes": cached_bytes,
+            "swap_total_bytes": swap.xsu_total,
+            "swap_free_bytes": swap.xsu_avail,
+        }
+    except (AttributeError, OSError, OverflowError, TypeError, ValueError):
+        return _failure(metric, "system: memory counter query failed")
+    return PollResult(value=value, metadata=_metadata(metric))
+
+
+def _collect_darwin_process() -> PollResult:
+    metric = SystemMetric.PROCESS
+    try:
+        import resource
+
+        library = _darwin_library("/usr/lib/libproc.dylib")
+        query = library.proc_pidinfo
+        query.argtypes = [
+            ctypes.c_int32,
+            ctypes.c_int32,
+            ctypes.c_uint64,
+            ctypes.c_void_p,
+            ctypes.c_int32,
+        ]
+        query.restype = ctypes.c_int32
+        info = _DarwinProcTaskInfo()
+        pid = os.getpid()
+        if (
+            query(pid, 4, 0, ctypes.byref(info), ctypes.sizeof(info))
+            != ctypes.sizeof(info)
+            or info.pti_threadnum <= 0
+        ):
+            raise OSError("proc_pidinfo")
+        usage = resource.getrusage(resource.RUSAGE_SELF)
+        value = {
+            "pid": pid,
+            "parent_pid": os.getppid(),
+            "resident_bytes": info.pti_resident_size,
+            "virtual_bytes": info.pti_virtual_size,
+            "thread_count": info.pti_threadnum,
+            "user_cpu_ms": _bounded_uint(round(usage.ru_utime * 1000), "user CPU"),
+            "system_cpu_ms": _bounded_uint(round(usage.ru_stime * 1000), "system CPU"),
+        }
+    except (
+        AttributeError,
+        ImportError,
+        OSError,
+        OverflowError,
+        TypeError,
+        ValueError,
+    ):
+        return _failure(metric, "system: process counter query failed")
+    return PollResult(value=value, metadata=_metadata(metric))
+
+
+def _collect_darwin_network() -> PollResult:
+    metric = SystemMetric.NETWORK
+    head = ctypes.POINTER(_DarwinIfAddrs)()
+    library: Any | None = None
+    failed = False
+    interfaces: list[dict[str, object]] = []
+    rx_total = 0
+    tx_total = 0
+    try:
+        library = _darwin_library("/usr/lib/libSystem.B.dylib")
+        query = library.getifaddrs
+        query.argtypes = [ctypes.POINTER(ctypes.POINTER(_DarwinIfAddrs))]
+        query.restype = ctypes.c_int32
+        if query(ctypes.byref(head)) != 0 or not head:
+            raise OSError("getifaddrs")
+        cursor = head
+        scanned = 0
+        names: set[str] = set()
+        while cursor:
+            scanned += 1
+            if scanned > _MAX_INTERFACES * 8:
+                raise ValueError("interface list exceeds bound")
+            entry = cursor.contents
+            if (
+                entry.ifa_addr
+                and entry.ifa_addr.contents.sa_family == 18
+                and entry.ifa_data
+                and entry.ifa_name
+            ):
+                encoded_name = bytes(entry.ifa_name)
+                name = encoded_name.decode("utf-8", errors="strict")
+                if (
+                    not name
+                    or len(encoded_name) > _MAX_INTERFACE_NAME_BYTES
+                    or name in names
+                    or len(interfaces) >= _MAX_INTERFACES
+                ):
+                    raise ValueError("invalid interface name")
+                names.add(name)
+                counters = ctypes.cast(
+                    entry.ifa_data, ctypes.POINTER(_DarwinIfDataPrefix)
+                ).contents
+                rx_total = _checked_add(rx_total, int(counters.ifi_ibytes))
+                tx_total = _checked_add(tx_total, int(counters.ifi_obytes))
+                interfaces.append(
+                    {
+                        "name": name,
+                        "rx_bytes": int(counters.ifi_ibytes),
+                        "tx_bytes": int(counters.ifi_obytes),
+                    }
+                )
+            cursor = entry.ifa_next
+        if not interfaces:
+            raise ValueError("no network interfaces")
+        interfaces.sort(key=lambda row: str(row["name"]))
+    except (
+        AttributeError,
+        OSError,
+        OverflowError,
+        TypeError,
+        UnicodeDecodeError,
+        ValueError,
+    ):
+        failed = True
+    finally:
+        if library is not None and head:
+            try:
+                release = library.freeifaddrs
+                release.argtypes = [ctypes.POINTER(_DarwinIfAddrs)]
+                release.restype = None
+                release(head)
+            except (AttributeError, OSError, TypeError):
+                failed = True
+    if failed:
+        return _failure(metric, "system: network counter query failed")
+    return PollResult(
+        value={
+            "interface_count": len(interfaces),
+            "rx_bytes": rx_total,
+            "tx_bytes": tx_total,
+            "interfaces": interfaces,
+        },
+        metadata=_metadata(metric),
+    )
+
+
 def collect_system_metric(
     spec: SystemSpec,
     *,
@@ -760,6 +1181,21 @@ def collect_system_metric(
         return _failure(
             spec.metric,
             "system: legacy Linux metric is unavailable on Windows",
+        )
+    if sys.platform == "darwin":
+        if spec.metric is SystemMetric.CPU:
+            return _collect_darwin_cpu()
+        if spec.metric is SystemMetric.MEMORY:
+            return _collect_darwin_memory()
+        if spec.metric is SystemMetric.PROCESS:
+            return _collect_darwin_process()
+        if spec.metric is SystemMetric.FILESYSTEM:
+            return _collect_filesystem(spec)
+        if spec.metric is SystemMetric.NETWORK:
+            return _collect_darwin_network()
+        return _failure(
+            spec.metric,
+            "system: legacy Linux metric is unavailable on macOS",
         )
     if spec.metric is SystemMetric.FILESYSTEM:
         return _collect_filesystem(spec)

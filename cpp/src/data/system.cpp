@@ -13,6 +13,301 @@
 
 #include <avui/text/utf8.hpp>
 
+#ifdef __APPLE__
+#include <ifaddrs.h>
+#include <libproc.h>
+#include <mach/mach.h>
+#include <mach/mach_host.h>
+#include <mach/processor_info.h>
+#include <mach/vm_statistics.h>
+#include <net/if.h>
+#include <sys/resource.h>
+#include <sys/statvfs.h>
+#include <sys/sysctl.h>
+#include <unistd.h>
+#endif
+
+#ifdef __APPLE__
+
+namespace avui::data {
+namespace {
+
+extern const std::size_t kMaxInterfaces;
+extern const std::size_t kMaxInterfaceNameBytes;
+
+PollResult system_failure(SystemMetric metric, std::string message);
+PollResult system_good(SystemMetric metric, nlohmann::json value,
+                       std::uint64_t bytes);
+bool checked_multiply(std::uint64_t left, std::uint64_t right,
+                      std::uint64_t& output);
+bool checked_add(std::uint64_t left, std::uint64_t right,
+                 std::uint64_t& output);
+bool add_to(std::uint64_t value, std::uint64_t& total);
+
+PollResult collect_darwin_cpu() {
+    natural_t processor_count = 0;
+    processor_info_array_t raw_info = nullptr;
+    mach_msg_type_number_t info_count = 0;
+    const kern_return_t queried = ::host_processor_info(
+        ::mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &processor_count,
+        &raw_info, &info_count);
+    if (queried != KERN_SUCCESS || raw_info == nullptr ||
+        processor_count == 0 || processor_count > kMaxInterfaces ||
+        info_count !=
+            processor_count * PROCESSOR_CPU_LOAD_INFO_COUNT) {
+        if (raw_info != nullptr) {
+            (void)::vm_deallocate(
+                ::mach_task_self(), reinterpret_cast<vm_address_t>(raw_info),
+                static_cast<vm_size_t>(info_count) * sizeof(integer_t));
+        }
+        return system_failure(SystemMetric::Cpu,
+                              "system: CPU counter query failed");
+    }
+
+    const auto* cpu_info =
+        reinterpret_cast<processor_cpu_load_info_t>(raw_info);
+    std::uint64_t user = 0;
+    std::uint64_t system = 0;
+    std::uint64_t idle = 0;
+    bool valid = true;
+    for (natural_t index = 0; index < processor_count; ++index) {
+        valid = valid &&
+                add_to(cpu_info[index].cpu_ticks[CPU_STATE_USER], user) &&
+                add_to(cpu_info[index].cpu_ticks[CPU_STATE_NICE], user) &&
+                add_to(cpu_info[index].cpu_ticks[CPU_STATE_SYSTEM], system) &&
+                add_to(cpu_info[index].cpu_ticks[CPU_STATE_IDLE], idle);
+    }
+    const kern_return_t released = ::vm_deallocate(
+        ::mach_task_self(), reinterpret_cast<vm_address_t>(raw_info),
+        static_cast<vm_size_t>(info_count) * sizeof(integer_t));
+    std::uint64_t total = 0;
+    valid = valid && released == KERN_SUCCESS && add_to(user, total) &&
+            add_to(system, total) && add_to(idle, total);
+    const long ticks = ::sysconf(_SC_CLK_TCK);
+    if (!valid || ticks <= 0) {
+        return system_failure(SystemMetric::Cpu,
+                              "system: malformed CPU counters");
+    }
+    return system_good(
+        SystemMetric::Cpu,
+        nlohmann::json{{"logical_count", processor_count},
+                       {"tick_hz", static_cast<std::uint64_t>(ticks)},
+                       {"user_ticks", user},
+                       {"system_ticks", system},
+                       {"idle_ticks", idle},
+                       {"other_ticks", 0},
+                       {"total_ticks", total}},
+        0);
+}
+
+PollResult collect_darwin_memory() {
+    std::uint64_t total = 0;
+    std::size_t total_size = sizeof(total);
+    if (::sysctlbyname("hw.memsize", &total, &total_size, nullptr, 0) != 0 ||
+        total_size != sizeof(total) || total == 0) {
+        return system_failure(SystemMetric::Memory,
+                              "system: physical memory query failed");
+    }
+
+    vm_statistics64_data_t stats{};
+    mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+    if (::host_statistics64(
+            ::mach_host_self(), HOST_VM_INFO64,
+            reinterpret_cast<host_info64_t>(&stats), &count) != KERN_SUCCESS ||
+        count < HOST_VM_INFO64_REV1_COUNT) {
+        return system_failure(SystemMetric::Memory,
+                              "system: virtual memory query failed");
+    }
+    const long page_size_value = ::sysconf(_SC_PAGESIZE);
+    if (page_size_value <= 0) {
+        return system_failure(SystemMetric::Memory,
+                              "system: memory page size unavailable");
+    }
+    const std::uint64_t page_size =
+        static_cast<std::uint64_t>(page_size_value);
+    std::uint64_t available_pages = stats.free_count;
+    if (!add_to(stats.inactive_count, available_pages)) {
+        return system_failure(SystemMetric::Memory,
+                              "system: memory counters overflow");
+    }
+    std::uint64_t free_bytes = 0;
+    std::uint64_t available_bytes = 0;
+    std::uint64_t cached_bytes = 0;
+    if (!checked_multiply(stats.free_count, page_size, free_bytes) ||
+        !checked_multiply(available_pages, page_size, available_bytes) ||
+        !checked_multiply(stats.external_page_count, page_size,
+                          cached_bytes)) {
+        return system_failure(SystemMetric::Memory,
+                              "system: memory counters overflow");
+    }
+    available_bytes = std::min(available_bytes, total);
+    free_bytes = std::min(free_bytes, total);
+    cached_bytes = std::min(cached_bytes, total);
+
+    xsw_usage swap{};
+    std::size_t swap_size = sizeof(swap);
+    if (::sysctlbyname("vm.swapusage", &swap, &swap_size, nullptr, 0) != 0 ||
+        swap_size != sizeof(swap) || swap.xsu_avail > swap.xsu_total ||
+        swap.xsu_used > swap.xsu_total) {
+        return system_failure(SystemMetric::Memory,
+                              "system: swap counter query failed");
+    }
+    return system_good(
+        SystemMetric::Memory,
+        nlohmann::json{{"total_bytes", total},
+                       {"available_bytes", available_bytes},
+                       {"used_bytes", total - available_bytes},
+                       {"free_bytes", free_bytes},
+                       {"cached_bytes", cached_bytes},
+                       {"swap_total_bytes", swap.xsu_total},
+                       {"swap_free_bytes", swap.xsu_avail}},
+        0);
+}
+
+std::uint64_t darwin_timeval_ms(const timeval& value, bool& ok) {
+    if (value.tv_sec < 0 || value.tv_usec < 0) {
+        ok = false;
+        return 0;
+    }
+    std::uint64_t seconds = 0;
+    std::uint64_t result = 0;
+    if (!checked_multiply(static_cast<std::uint64_t>(value.tv_sec), 1000,
+                          seconds) ||
+        !checked_add(seconds, static_cast<std::uint64_t>(value.tv_usec) / 1000,
+                     result)) {
+        ok = false;
+        return 0;
+    }
+    return result;
+}
+
+PollResult collect_darwin_process() {
+    const pid_t pid = ::getpid();
+    const pid_t parent_pid = ::getppid();
+    proc_taskinfo info{};
+    if (pid <= 0 || parent_pid < 0 ||
+        ::proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, sizeof(info)) !=
+            static_cast<int>(sizeof(info)) ||
+        info.pti_threadnum <= 0) {
+        return system_failure(SystemMetric::Process,
+                              "system: process counter query failed");
+    }
+    rusage usage{};
+    if (::getrusage(RUSAGE_SELF, &usage) != 0) {
+        return system_failure(SystemMetric::Process,
+                              "system: process CPU query failed");
+    }
+    bool valid = true;
+    const std::uint64_t user_ms = darwin_timeval_ms(usage.ru_utime, valid);
+    const std::uint64_t system_ms = darwin_timeval_ms(usage.ru_stime, valid);
+    if (!valid) {
+        return system_failure(SystemMetric::Process,
+                              "system: process CPU counters overflow");
+    }
+    return system_good(
+        SystemMetric::Process,
+        nlohmann::json{
+            {"pid", static_cast<std::uint64_t>(pid)},
+            {"parent_pid", static_cast<std::uint64_t>(parent_pid)},
+            {"resident_bytes", info.pti_resident_size},
+            {"virtual_bytes", info.pti_virtual_size},
+            {"thread_count", static_cast<std::uint64_t>(info.pti_threadnum)},
+            {"user_cpu_ms", user_ms},
+            {"system_cpu_ms", system_ms}},
+        0);
+}
+
+PollResult collect_darwin_filesystem(const SystemSpec& spec) {
+    struct statvfs stats {};
+    if (::statvfs(spec.path.c_str(), &stats) != 0) {
+        return system_failure(SystemMetric::Filesystem,
+                              "system: filesystem counter query failed");
+    }
+    const std::uint64_t scale = stats.f_frsize != 0 ? stats.f_frsize
+                                                    : stats.f_bsize;
+    std::uint64_t total = 0;
+    std::uint64_t free = 0;
+    std::uint64_t available = 0;
+    if (!checked_multiply(stats.f_blocks, scale, total) ||
+        !checked_multiply(stats.f_bfree, scale, free) ||
+        !checked_multiply(stats.f_bavail, scale, available) || free > total ||
+        available > total) {
+        return system_failure(SystemMetric::Filesystem,
+                              "system: filesystem counters overflow");
+    }
+    PollResult result = system_good(
+        SystemMetric::Filesystem,
+        nlohmann::json{{"path", spec.path},
+                       {"total_bytes", total},
+                       {"used_bytes", total - free},
+                       {"free_bytes", free},
+                       {"available_bytes", available},
+                       {"readonly", (stats.f_flag & ST_RDONLY) != 0}},
+        0);
+    result.metadata["path"] = spec.path;
+    return result;
+}
+
+PollResult collect_darwin_network() {
+    ifaddrs* head = nullptr;
+    if (::getifaddrs(&head) != 0 || head == nullptr) {
+        return system_failure(SystemMetric::Network,
+                              "system: network counter query failed");
+    }
+    std::vector<nlohmann::json> rows;
+    std::uint64_t receive_total = 0;
+    std::uint64_t transmit_total = 0;
+    bool valid = true;
+    for (const ifaddrs* entry = head; entry != nullptr;
+         entry = entry->ifa_next) {
+        if (entry->ifa_addr == nullptr || entry->ifa_data == nullptr ||
+            entry->ifa_name == nullptr ||
+            entry->ifa_addr->sa_family != AF_LINK) {
+            continue;
+        }
+        const std::string_view name(entry->ifa_name);
+        const auto* counters = static_cast<const if_data*>(entry->ifa_data);
+        if (name.empty() || name.size() > kMaxInterfaceNameBytes ||
+            !text::is_valid_utf8(name) || rows.size() >= kMaxInterfaces ||
+            !add_to(counters->ifi_ibytes, receive_total) ||
+            !add_to(counters->ifi_obytes, transmit_total)) {
+            valid = false;
+            break;
+        }
+        rows.push_back(nlohmann::json{{"name", std::string(name)},
+                                      {"rx_bytes", counters->ifi_ibytes},
+                                      {"tx_bytes", counters->ifi_obytes}});
+    }
+    ::freeifaddrs(head);
+    if (!valid || rows.empty()) {
+        return system_failure(SystemMetric::Network,
+                              "system: malformed network counters");
+    }
+    std::sort(rows.begin(), rows.end(), [](const nlohmann::json& left,
+                                           const nlohmann::json& right) {
+        return left.at("name").get_ref<const std::string&>() <
+               right.at("name").get_ref<const std::string&>();
+    });
+    for (std::size_t index = 1; index < rows.size(); ++index) {
+        if (rows[index - 1].at("name") == rows[index].at("name")) {
+            return system_failure(SystemMetric::Network,
+                                  "system: duplicate network interface");
+        }
+    }
+    return system_good(
+        SystemMetric::Network,
+        nlohmann::json{{"interface_count", rows.size()},
+                       {"rx_bytes", receive_total},
+                       {"tx_bytes", transmit_total},
+                       {"interfaces", std::move(rows)}},
+        0);
+}
+
+} // namespace
+} // namespace avui::data
+
+#endif
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -38,16 +333,20 @@
 namespace avui::data {
 namespace {
 
+#ifdef __linux__
 constexpr std::size_t kMaxSystemFileBytes = 1024 * 1024;
+#endif
 constexpr std::size_t kMaxInterfaces = 1024;
 constexpr std::size_t kMaxInterfaceNameBytes = 256;
 constexpr std::size_t kMaxSystemPathBytes = 4096;
 
+#ifdef __linux__
 struct TextRead {
     bool ok = false;
     std::string text;
     std::uint64_t bytes = 0;
 };
+#endif
 
 PollResult system_failure(SystemMetric metric, std::string message) {
     PollResult result = PollResult::failure(std::move(message));
@@ -65,6 +364,7 @@ PollResult system_good(SystemMetric metric, nlohmann::json value,
     return result;
 }
 
+#ifdef __linux__
 TextRead read_bounded(const char* path,
                       std::size_t limit = kMaxSystemFileBytes) {
     std::ifstream input(path, std::ios::binary);
@@ -143,6 +443,7 @@ bool parse_u64(std::string_view text, std::uint64_t& value) {
     const auto parsed = std::from_chars(begin, end, value);
     return parsed.ec == std::errc{} && parsed.ptr == end;
 }
+#endif
 
 bool checked_add(std::uint64_t left, std::uint64_t right,
                  std::uint64_t& output) {
@@ -931,6 +1232,19 @@ PollResult SystemProvider::poll() {
     case SystemMetric::Process: return collect_process();
     case SystemMetric::Filesystem: return collect_filesystem(spec_);
     case SystemMetric::Network: return collect_network();
+    }
+#elif defined(__APPLE__)
+    switch (spec_.metric) {
+    case SystemMetric::Cpu: return collect_darwin_cpu();
+    case SystemMetric::Memory: return collect_darwin_memory();
+    case SystemMetric::Process: return collect_darwin_process();
+    case SystemMetric::Filesystem: return collect_darwin_filesystem(spec_);
+    case SystemMetric::Network: return collect_darwin_network();
+    case SystemMetric::LoadAverage:
+    case SystemMetric::MemoryInfo:
+        return system_failure(
+            spec_.metric,
+            "system: legacy Linux metric is unavailable on macOS");
     }
 #elif defined(_WIN32)
     switch (spec_.metric) {

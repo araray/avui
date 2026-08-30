@@ -9702,3 +9702,32 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   Implement them against Mach/libproc/statvfs/getifaddrs, add conditional live
   tests plus non-macOS compile/seam evidence where practical, then restore
   AVUI-DAT-010/M3 to Done. CI remains explicitly out of scope.
+
+### M5b-15 — native macOS system-provider categories (AVUI-DAT-010 COMPLETE; M3 COMPLETE)
+
+- C++ and Python now complete the portable `system` provider on macOS with
+  the same stable snapshot shapes used on Linux and Windows. CPU snapshots
+  aggregate per-processor Mach load counters and release the returned VM
+  allocation. Memory combines `hw.memsize`, 64-bit Mach VM statistics, page
+  size, and swap usage with checked arithmetic and conserved used/available
+  totals. Current-process memory/thread facts come from libproc while CPU time
+  uses the process resource API. Filesystem and bounded/sorted link-interface
+  counters use native POSIX/Darwin structures.
+- Linux-only `loadavg` and raw `meminfo` views now fail closed with typed
+  metadata on both macOS and Windows; `cpu` remains the portable default.
+  macOS links libproc only in the existing `APPLE` product branch.
+- Native-conditional C++ and Python integration tests assert all five live
+  categories and the legacy failure boundary. Always-runnable Python ABI tests
+  pin the exact public Darwin VM, swap, task-info, and interface-prefix layouts.
+  The full C++ collector passes a warning-as-error x86-64 Darwin target compile
+  through Zig; the Windows collector simultaneously retains its strict MinGW
+  compile evidence.
+- Focused local evidence is green: warning-clean Linux native build; 11 native
+  system/registry tests; 16 Python system/ABI tests with 12 expected native-
+  platform skips on Linux; focused Ruff and strict mypy; Python bytecode
+  compilation; and strict Darwin/Windows cross-compilation. No CI or workflow
+  file was touched.
+- AVUI-DAT-010 is honestly Done in both runtimes again and M3 is restored to
+  Complete. AVUI-PORT-001 remains Partial only for native execution evidence,
+  which the owner has explicitly deferred together with all CI work. Continue
+  with substantial runnable examples and concrete product-local defects.

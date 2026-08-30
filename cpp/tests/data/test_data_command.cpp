@@ -887,6 +887,47 @@ TEST(SystemProviderTest, UnknownMetricFailsConstruction) {
 }
 #endif
 
+#ifdef __APPLE__
+TEST(SystemProviderMacOS, CoreMetricCategoriesExposeClosedSnapshots) {
+    const auto poll = [](SystemMetric metric) {
+        ProviderConfig config;
+        config.id = std::string("macos-") + to_string(metric);
+        SystemProvider provider(std::move(config), SystemSpec{metric, {}});
+        return provider.poll();
+    };
+
+    const PollResult cpu = poll(SystemMetric::Cpu);
+    ASSERT_TRUE(cpu.ok) << cpu.error;
+    EXPECT_EQ(cpu.value.at("total_ticks").get<std::uint64_t>(),
+              cpu.value.at("user_ticks").get<std::uint64_t>() +
+                  cpu.value.at("system_ticks").get<std::uint64_t>() +
+                  cpu.value.at("idle_ticks").get<std::uint64_t>() +
+                  cpu.value.at("other_ticks").get<std::uint64_t>());
+
+    const PollResult memory = poll(SystemMetric::Memory);
+    ASSERT_TRUE(memory.ok) << memory.error;
+    EXPECT_EQ(memory.value.at("used_bytes").get<std::uint64_t>() +
+                  memory.value.at("available_bytes").get<std::uint64_t>(),
+              memory.value.at("total_bytes").get<std::uint64_t>());
+
+    const PollResult process = poll(SystemMetric::Process);
+    ASSERT_TRUE(process.ok) << process.error;
+    EXPECT_GT(process.value.at("pid").get<std::uint64_t>(), 0u);
+    EXPECT_GE(process.value.at("thread_count").get<std::uint64_t>(), 1u);
+
+    const PollResult filesystem = poll(SystemMetric::Filesystem);
+    ASSERT_TRUE(filesystem.ok) << filesystem.error;
+    EXPECT_EQ(filesystem.value.at("used_bytes").get<std::uint64_t>() +
+                  filesystem.value.at("free_bytes").get<std::uint64_t>(),
+              filesystem.value.at("total_bytes").get<std::uint64_t>());
+
+    const PollResult network = poll(SystemMetric::Network);
+    ASSERT_TRUE(network.ok) << network.error;
+    EXPECT_EQ(network.value.at("interface_count").get<std::size_t>(),
+              network.value.at("interfaces").size());
+}
+#endif
+
 #ifdef _WIN32
 TEST(SystemProviderWindows, CoreMetricCategoriesExposeClosedSnapshots) {
     const auto poll = [](SystemMetric metric) {

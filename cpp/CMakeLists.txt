@@ -170,6 +170,9 @@ target_link_libraries(avui_core PRIVATE yaml-cpp)
 if(WIN32)
     target_link_libraries(avui_core PRIVATE iphlpapi psapi)
 endif()
+if(APPLE)
+    target_link_libraries(avui_core PRIVATE proc)
+endif()
 
 # --- Direct ANSI/VT backend: separate terminal-dependent target ---
 if(AVUI_BUILD_ANSI_VT AND (UNIX OR WIN32))
