@@ -258,4 +258,118 @@ TEST(WorkerSupervisor, LateTransportCallbacksAreInertAfterDestruction) {
     EXPECT_EQ(fixture.app.views().state("metrics"), avui::ViewState::WIP);
 }
 
+TEST(WorkerSupervisor, ViewModelFullDeltaDesyncAndRecoveryAreRevisioned) {
+    ReadyFixture fixture;
+    fixture.add_and_start();
+    fixture.hello();
+    std::vector<avui::IpcFrame> observed;
+    fixture.supervisor->add_frame_observer(
+        [&observed](std::string_view, const avui::IpcFrame& frame) {
+            observed.push_back(frame);
+        });
+
+    const avui::IpcVmFull full = avui::make_ipc_vm_full(
+        "metrics", "table", 7,
+        nlohmann::json{{"rows", {{{"id", "a"}}}}});
+    fixture.states[0]->callbacks.on_frame(
+        {0, avui::IpcMessageType::VmFull,
+         avui::encode_ipc_json(avui::ipc_vm_full_to_json(full))});
+    ASSERT_TRUE(
+        fixture.supervisor->view_model_revision("metrics", "table")
+            .has_value());
+    EXPECT_EQ(*fixture.supervisor->view_model_revision("metrics", "table"),
+              7u);
+    ASSERT_FALSE(observed.empty());
+    EXPECT_EQ(observed.back().type, avui::IpcMessageType::VmFull);
+
+    const avui::IpcVmDelta delta{
+        "metrics", "table", 7,
+        nlohmann::json::array({{{"op", "append"}, {"rows", {}}}})};
+    fixture.states[0]->callbacks.on_frame(
+        {0, avui::IpcMessageType::VmDelta,
+         avui::encode_ipc_json(avui::ipc_vm_delta_to_json(delta))});
+    EXPECT_EQ(*fixture.supervisor->view_model_revision("metrics", "table"),
+              8u);
+    EXPECT_EQ(observed.back().type, avui::IpcMessageType::VmDelta);
+
+    const std::size_t observed_count = observed.size();
+    const avui::IpcVmDelta stale{
+        "metrics", "table", 4,
+        nlohmann::json::array({{{"op", "meta"}}})};
+    fixture.states[0]->callbacks.on_frame(
+        {0, avui::IpcMessageType::VmDelta,
+         avui::encode_ipc_json(avui::ipc_vm_delta_to_json(stale))});
+    EXPECT_EQ(observed.size(), observed_count);
+    EXPECT_EQ(*fixture.supervisor->view_model_revision("metrics", "table"),
+              8u);
+    ASSERT_EQ(fixture.states[0]->sent.back().type,
+              avui::IpcMessageType::VmRequest);
+    const avui::IpcVmRequest request = avui::ipc_vm_request_from_json(
+        avui::decode_ipc_json(fixture.states[0]->sent.back().payload));
+    EXPECT_EQ(request.reason, avui::IpcVmRequestReason::Desync);
+    EXPECT_EQ(request.component, "table");
+
+    const avui::IpcVmFull recovered =
+        avui::make_ipc_vm_full("metrics", "table", 2,
+                               nlohmann::json{{"rows", {}}});
+    fixture.states[0]->callbacks.on_frame(
+        {0, avui::IpcMessageType::VmFull,
+         avui::encode_ipc_json(avui::ipc_vm_full_to_json(recovered))});
+    EXPECT_EQ(*fixture.supervisor->view_model_revision("metrics", "table"),
+              2u);
+    const auto inspected = fixture.supervisor->inspect()["workers"][0];
+    EXPECT_EQ(inspected["view_model_desyncs"], 1);
+    EXPECT_EQ(inspected["view_models"],
+              nlohmann::json::array({{{"component", "table"},
+                                      {"revision", 2},
+                                      {"synchronized", true}}}));
+}
+
+TEST(WorkerSupervisor, InvalidViewModelIsRecoverableAndRestartRequestsRevive) {
+    ReadyFixture fixture;
+    fixture.add_and_start();
+    fixture.hello();
+    const avui::IpcVmFull full = avui::make_ipc_vm_full(
+        "metrics", "table", 5, nlohmann::json{{"rows", {}}});
+    fixture.states[0]->callbacks.on_frame(
+        {0, avui::IpcMessageType::VmFull,
+         avui::encode_ipc_json(avui::ipc_vm_full_to_json(full))});
+    nlohmann::json corrupted = avui::ipc_vm_full_to_json(full);
+    corrupted["crc32"] = full.crc32 + 1;
+    fixture.states[0]->callbacks.on_frame(
+        {0, avui::IpcMessageType::VmFull,
+         avui::encode_ipc_json(corrupted)});
+    EXPECT_EQ(fixture.supervisor->status("metrics"),
+              avui::ViewWorkerStatus::Running);
+    EXPECT_EQ(fixture.states[0]->sent.back().type,
+              avui::IpcMessageType::Error);
+    EXPECT_EQ(fixture.supervisor->inspect()["workers"][0]
+                                           ["invalid_view_model_payloads"],
+              1);
+    const avui::IpcVmDelta valid_after_error{
+        "metrics", "table", 5,
+        nlohmann::json::array({{{"op", "meta"}}})};
+    fixture.states[0]->callbacks.on_frame(
+        {0, avui::IpcMessageType::VmDelta,
+         avui::encode_ipc_json(
+             avui::ipc_vm_delta_to_json(valid_after_error))});
+    EXPECT_EQ(*fixture.supervisor->view_model_revision("metrics", "table"),
+              6u);
+
+    fixture.states[0]->callbacks.on_exit({7, 0});
+    fixture.advance(100);
+    fixture.hello(1);
+    ASSERT_EQ(fixture.states[1]->sent.back().type,
+              avui::IpcMessageType::VmRequest);
+    const avui::IpcVmRequest revive = avui::ipc_vm_request_from_json(
+        avui::decode_ipc_json(fixture.states[1]->sent.back().payload));
+    EXPECT_EQ(revive.reason, avui::IpcVmRequestReason::Revive);
+    EXPECT_EQ(revive.component, "table");
+    EXPECT_TRUE(fixture.supervisor->request_view_model(
+        "metrics", "table", avui::IpcVmRequestReason::Resize));
+    const avui::IpcVmRequest resize = avui::ipc_vm_request_from_json(
+        avui::decode_ipc_json(fixture.states[1]->sent.back().payload));
+    EXPECT_EQ(resize.reason, avui::IpcVmRequestReason::Resize);
+}
+
 } // namespace

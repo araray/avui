@@ -12,14 +12,21 @@ from types import MappingProxyType
 from .clock import Clock
 from .ipc import (
     IpcDecodeError,
+    IpcCodecError,
     IpcEnqueueResult,
+    IpcErrorCode,
     IpcFrame,
     IpcHandshakeConfig,
     IpcMessageType,
     IpcPeerRole,
+    IpcVmRequest,
+    IpcVmRequestReason,
     decode_ipc_json,
     encode_ipc_json,
     ipc_hello_from_json,
+    ipc_vm_delta_from_json,
+    ipc_vm_full_from_json,
+    ipc_vm_request_to_json,
     ipc_welcome_to_json,
     make_ipc_error_frame,
     negotiate_ipc_hello,
@@ -223,6 +230,10 @@ class _Entry:
     restart_timer: int = 0
     terminate_timer: int = 0
     kill_timer: int = 0
+    view_model_revisions: dict[str, int] = field(default_factory=dict)
+    synchronized_components: set[str] = field(default_factory=set)
+    invalid_view_model_payloads: int = 0
+    view_model_desyncs: int = 0
 
 
 class ViewWorkerSupervisor:
@@ -291,6 +302,24 @@ class ViewWorkerSupervisor:
             raise TypeError("worker frame observer must be callable")
         self._frame_observers.append(observer)
 
+    def view_model_revision(self, view_id: str, component: str) -> int | None:
+        entry = self._require(view_id)
+        selected = _bounded_text(component, "component", 256)
+        return entry.view_model_revisions.get(selected)
+
+    def request_view_model(
+        self,
+        view_id: str,
+        component: str,
+        reason: IpcVmRequestReason,
+    ) -> bool:
+        entry = self._require(view_id)
+        request = IpcVmRequest(view_id, component, reason)
+        if entry.transport is None or not entry.handshaken:
+            return False
+        entry.synchronized_components.discard(request.component)
+        return self._send_vm_request(entry, request)
+
     def start(self, view_id: str) -> None:
         entry = self._require(view_id)
         if self._shutting_down:
@@ -318,6 +347,7 @@ class ViewWorkerSupervisor:
         entry.last_pong_ms = None
         entry.next_restart_ms = None
         entry.generation += 1
+        entry.synchronized_components.clear()
         if self._views.state(entry.config.view_id) is not ViewState.WIP:
             self._views.begin_wip(entry.config.view_id, "worker handshake")
         generation = entry.generation
@@ -372,6 +402,14 @@ class ViewWorkerSupervisor:
             if frame.message_type is IpcMessageType.PONG:
                 self._handle_pong(entry, frame)
                 return
+            if frame.message_type in {
+                IpcMessageType.VM_FULL,
+                IpcMessageType.VM_DELTA,
+            } and not self._handle_view_model(entry, frame):
+                return
+            if frame.message_type is IpcMessageType.VM_REQUEST:
+                self._handle_invalid_view_model(entry)
+                return
             for observer in tuple(self._frame_observers):
                 try:
                     observer(view_id, frame)
@@ -405,7 +443,88 @@ class ViewWorkerSupervisor:
         entry.status = ViewWorkerStatus.RUNNING
         entry.last_pong_ms = self._clock.now_ms
         self._views.complete_wip(entry.config.view_id, "worker ready")
+        for component in sorted(entry.view_model_revisions):
+            if not self._send_vm_request(
+                entry,
+                IpcVmRequest(
+                    entry.config.view_id,
+                    component,
+                    IpcVmRequestReason.REVIVE,
+                ),
+            ):
+                return
         self._arm_heartbeat(entry)
+
+    def _send_vm_request(
+        self, entry: _Entry, request: IpcVmRequest
+    ) -> bool:
+        return self._send(
+            entry,
+            IpcFrame(
+                IpcMessageType.VM_REQUEST,
+                encode_ipc_json(ipc_vm_request_to_json(request)),
+            ),
+        )
+
+    def _handle_invalid_view_model(self, entry: _Entry) -> None:
+        entry.invalid_view_model_payloads += 1
+        self._send(
+            entry,
+            make_ipc_error_frame(
+                IpcDecodeError(IpcErrorCode.INVALID_PAYLOAD)
+            ),
+        )
+
+    def _request_desync(self, entry: _Entry, component: str) -> None:
+        entry.view_model_desyncs += 1
+        entry.synchronized_components.discard(component)
+        self._send_vm_request(
+            entry,
+            IpcVmRequest(
+                entry.config.view_id,
+                component,
+                IpcVmRequestReason.DESYNC,
+            ),
+        )
+
+    def _handle_view_model(self, entry: _Entry, frame: IpcFrame) -> bool:
+        if frame.compressed:
+            self._handle_invalid_view_model(entry)
+            return False
+        try:
+            payload = decode_ipc_json(frame.payload)
+            if frame.message_type is IpcMessageType.VM_FULL:
+                full = ipc_vm_full_from_json(payload)
+                if full.view_id != entry.config.view_id:
+                    self._handle_invalid_view_model(entry)
+                    return False
+                current = entry.view_model_revisions.get(full.component)
+                if (
+                    full.component in entry.synchronized_components
+                    and current is not None
+                    and full.revision < current
+                ):
+                    self._request_desync(entry, full.component)
+                    return False
+                entry.view_model_revisions[full.component] = full.revision
+                entry.synchronized_components.add(full.component)
+                return True
+            delta = ipc_vm_delta_from_json(payload)
+            if delta.view_id != entry.config.view_id:
+                self._handle_invalid_view_model(entry)
+                return False
+            current = entry.view_model_revisions.get(delta.component)
+            if (
+                delta.component not in entry.synchronized_components
+                or current != delta.base_revision
+            ):
+                self._request_desync(entry, delta.component)
+                return False
+            entry.view_model_revisions[delta.component] = delta.revision
+            return True
+        except IpcCodecError:
+            self._handle_invalid_view_model(entry)
+            return False
 
     @staticmethod
     def _heartbeat_nonce(frame: IpcFrame, schema: str) -> int:
@@ -484,6 +603,7 @@ class ViewWorkerSupervisor:
         self._cancel_timer(entry, "kill_timer")
         transport = entry.transport
         entry.transport = None
+        entry.synchronized_components.clear()
         if transport is not None:
             try:
                 transport.close()
@@ -602,6 +722,7 @@ class ViewWorkerSupervisor:
         entry.handshaken = False
         entry.failure_pending = False
         entry.pending_nonce = None
+        entry.synchronized_components.clear()
         entry.last_failure = reason
         if self._views.contains(entry.config.view_id) and self._views.state(
             entry.config.view_id
@@ -751,6 +872,7 @@ class ViewWorkerSupervisor:
             entry.status = ViewWorkerStatus.STOPPED
             entry.handshaken = False
             entry.failure_pending = False
+            entry.synchronized_components.clear()
 
     def inspect(self) -> dict[str, object]:
         workers: list[dict[str, object]] = []
@@ -773,6 +895,21 @@ class ViewWorkerSupervisor:
                     "restart_max_attempts": entry.config.restart_max_attempts,
                     "next_restart_ms": entry.next_restart_ms,
                     "last_failure": entry.last_failure,
+                    "view_models": [
+                        {
+                            "component": component,
+                            "revision": revision,
+                            "synchronized": component
+                            in entry.synchronized_components,
+                        }
+                        for component, revision in sorted(
+                            entry.view_model_revisions.items()
+                        )
+                    ],
+                    "invalid_view_model_payloads": (
+                        entry.invalid_view_model_payloads
+                    ),
+                    "view_model_desyncs": entry.view_model_desyncs,
                 }
             )
         return {

@@ -629,6 +629,12 @@ endpoints, and final-frame-before-exit ordering are implemented. Portable seam
 tests, native-Windows conditional integration tests, and strict MinGW
 cross-compilation cover the platform code without adding CI work. AVUI-RUN-017
 is complete; revisioned View-model transfer is next (**M6 PARTIAL**).
+M6a-7 completes revisioned isolated View-model transfer in C++ and Python:
+strict bounded `VM_FULL`/`VM_DELTA`/`VM_REQUEST` payloads, canonical CRC32,
+per-component revision arbitration, stale/out-of-order delta rejection,
+automatic desync/revive/resize requests, accepted-frame-only delivery, and
+recoverable malformed-payload accounting are implemented (AVUI-RUN-021;
+**M6 PARTIAL / SPEC-GATED**).
 
 ## 1. What AVUI is
 
@@ -9353,3 +9359,46 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `VM_REQUEST(desync)` recovery over this completed connection. Native Windows
   execution in a Windows environment remains tracked as AVUI-PORT-001 evidence,
   not as missing transport implementation, and CI remains deferred.
+
+### M6a-7 — revisioned isolated View-model transfer (COMPLETE AVUI-RUN-021; M6 PARTIAL / SPEC-GATED)
+
+- C++ and Python now expose matching typed `IpcVmFull`, `IpcVmDelta`, and
+  `IpcVmRequest` contracts with exact closed `avui.ipc.vm-*/v1` JSON schemas.
+  View/component identities and uint64 revisions are bounded; delta lists are
+  non-empty, structurally bounded exact JSON and admit only the seven specified
+  `append`, `replace`, `upsert`, `evict`, `set`, `index`, and `meta` operation
+  names. Full snapshots carry and verify a standard CRC32 over canonical compact
+  UTF-8 JSON, with matching fixed cross-runtime vectors.
+- The isolated-View supervisor is the revision arbiter. It accepts an
+  authoritative full snapshot, then delivers a delta to ordinary consumers
+  only when its `base_revision` exactly matches the synchronized component.
+  Mismatched or out-of-order deltas and stale full snapshots are discarded,
+  never reach observers, clear synchronization, and emit
+  `VM_REQUEST(desync)`. A subsequent valid full snapshot is authoritative and
+  restores delivery.
+- Revision state is retained when a worker exits so the last accepted model
+  remains identifiable while the View is stale. A successfully restarted
+  worker receives one `VM_REQUEST(revive)` for every known component; runtime
+  consumers can request the same refresh path explicitly for `resize`.
+  Inspection reports each component revision/synchronization state plus bounded
+  malformed-payload and desynchronization counters.
+- Invalid schema, view identity, compression usage, operation, or CRC is a
+  recoverable `InvalidPayload`: it is counted, answered with the fixed safe
+  `ERROR` frame, not applied, and does not close an otherwise usable
+  connection. Worker-originated `VM_REQUEST` is rejected under the same
+  direction rule. Transport write failure still follows the supervisor's
+  existing fail-closed behavior.
+- Mirrored codec and supervisor tests cover all operation/request names,
+  canonical CRC, strict schemas, full→delta revision advancement, stale delta
+  rejection, lower-revision full recovery after desync, malformed CRC recovery
+  followed by valid traffic, restart revive, manual resize refresh, inspection,
+  and accepted-frame-only observer delivery.
+- Final local verification is green: warning-clean native build; 1244/1244
+  CTest; 1285 Python tests passed with 6 native-Windows skips; repository Ruff;
+  strict mypy over all 174 package/example sources; package/test/example/script
+  byte compilation; generated-schema drift; unfinished-code and diff checks.
+  No CI or workflow file was touched, per the owner's explicit instruction.
+- All locally specified M6 isolation requirements are now implemented. Keep
+  completed capabilities exercised through substantial runnable examples and
+  close concrete local defects. The remaining ABI/host/control/persistence/
+  security work stays gated by missing files 10–14; CI remains deferred.

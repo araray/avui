@@ -132,6 +132,49 @@ decode_ipc_json(const std::vector<std::uint8_t>& payload,
                 std::size_t max_nodes = 100'000);
 IpcFrame make_ipc_error_frame(const IpcDecodeError& error);
 
+enum class IpcVmRequestReason : std::uint8_t {
+    Desync,
+    Revive,
+    Resize,
+};
+
+const char* to_string(IpcVmRequestReason reason) noexcept;
+bool ipc_vm_request_reason_from_string(std::string_view value,
+                                       IpcVmRequestReason& out) noexcept;
+
+struct IpcVmFull {
+    std::string view_id;
+    std::string component;
+    std::uint64_t revision = 0;
+    nlohmann::json model;
+    std::uint32_t crc32 = 0;
+};
+
+struct IpcVmDelta {
+    std::string view_id;
+    std::string component;
+    std::uint64_t base_revision = 0;
+    nlohmann::json operations = nlohmann::json::array();
+
+    std::uint64_t revision() const noexcept { return base_revision + 1; }
+};
+
+struct IpcVmRequest {
+    std::string view_id;
+    std::string component;
+    IpcVmRequestReason reason = IpcVmRequestReason::Desync;
+};
+
+std::uint32_t ipc_view_model_crc32(const nlohmann::json& model);
+IpcVmFull make_ipc_vm_full(std::string view_id, std::string component,
+                           std::uint64_t revision, nlohmann::json model);
+nlohmann::json ipc_vm_full_to_json(const IpcVmFull& value);
+IpcVmFull ipc_vm_full_from_json(const nlohmann::json& payload);
+nlohmann::json ipc_vm_delta_to_json(const IpcVmDelta& value);
+IpcVmDelta ipc_vm_delta_from_json(const nlohmann::json& payload);
+nlohmann::json ipc_vm_request_to_json(const IpcVmRequest& value);
+IpcVmRequest ipc_vm_request_from_json(const nlohmann::json& payload);
+
 struct IpcProtocolVersion {
     std::uint16_t major = 1;
     std::uint16_t minor = 0;

@@ -14,6 +14,8 @@ from avui.runtime import (
     IpcMessageType,
     IpcPeerRole,
     IpcProtocolVersion,
+    IpcVmDelta,
+    IpcVmRequestReason,
     ViewLifecycleMode,
     ViewState,
     ViewWorkerConfig,
@@ -26,7 +28,11 @@ from avui.runtime import (
     decode_ipc_json,
     encode_ipc_json,
     ipc_hello_to_json,
+    ipc_vm_delta_to_json,
+    ipc_vm_full_to_json,
+    ipc_vm_request_from_json,
     ipc_welcome_from_json,
+    make_ipc_vm_full,
 )
 
 
@@ -265,4 +271,123 @@ def test_transport_write_failure_fails_closed_without_escaping() -> None:
     assert fixture.states[0].kill_calls == 1
     assert fixture.supervisor.status("metrics") is ViewWorkerStatus.AWAITING_EXIT
     assert fixture.application.views.state("metrics") is ViewState.WIP
+    fixture.supervisor.close()
+
+
+def test_view_model_full_delta_desync_and_recovery_are_revisioned() -> None:
+    fixture = Fixture()
+    fixture.add_and_start()
+    fixture.hello()
+    observed: list[IpcFrame] = []
+    fixture.supervisor.add_frame_observer(
+        lambda _view_id, frame: observed.append(frame)
+    )
+
+    full = make_ipc_vm_full(
+        "metrics", "table", 7, {"rows": [{"id": "a"}]}
+    )
+    fixture.states[0].callbacks.on_frame(
+        IpcFrame(
+            IpcMessageType.VM_FULL,
+            encode_ipc_json(ipc_vm_full_to_json(full)),
+        )
+    )
+    assert fixture.supervisor.view_model_revision("metrics", "table") == 7
+    assert observed[-1].message_type is IpcMessageType.VM_FULL
+
+    delta = IpcVmDelta(
+        "metrics", "table", 7, ({"op": "append", "rows": []},)
+    )
+    fixture.states[0].callbacks.on_frame(
+        IpcFrame(
+            IpcMessageType.VM_DELTA,
+            encode_ipc_json(ipc_vm_delta_to_json(delta)),
+        )
+    )
+    assert fixture.supervisor.view_model_revision("metrics", "table") == 8
+    assert int(observed[-1].message_type) == int(IpcMessageType.VM_DELTA)
+
+    observed_count = len(observed)
+    stale = IpcVmDelta("metrics", "table", 4, ({"op": "meta"},))
+    fixture.states[0].callbacks.on_frame(
+        IpcFrame(
+            IpcMessageType.VM_DELTA,
+            encode_ipc_json(ipc_vm_delta_to_json(stale)),
+        )
+    )
+    assert len(observed) == observed_count
+    assert fixture.supervisor.view_model_revision("metrics", "table") == 8
+    request_frame = fixture.states[0].sent[-1]
+    assert request_frame.message_type is IpcMessageType.VM_REQUEST
+    request = ipc_vm_request_from_json(decode_ipc_json(request_frame.payload))
+    assert request.reason is IpcVmRequestReason.DESYNC
+    assert request.component == "table"
+
+    recovered = make_ipc_vm_full("metrics", "table", 2, {"rows": []})
+    fixture.states[0].callbacks.on_frame(
+        IpcFrame(
+            IpcMessageType.VM_FULL,
+            encode_ipc_json(ipc_vm_full_to_json(recovered)),
+        )
+    )
+    assert fixture.supervisor.view_model_revision("metrics", "table") == 2
+    inspected = fixture.supervisor.inspect()["workers"]
+    assert isinstance(inspected, list)
+    assert inspected[0]["view_model_desyncs"] == 1
+    assert inspected[0]["view_models"] == [
+        {"component": "table", "revision": 2, "synchronized": True}
+    ]
+    fixture.supervisor.close()
+
+
+def test_invalid_view_model_is_recoverable_and_restart_requests_revive() -> None:
+    fixture = Fixture()
+    fixture.add_and_start()
+    fixture.hello()
+    full = make_ipc_vm_full("metrics", "table", 5, {"rows": []})
+    fixture.states[0].callbacks.on_frame(
+        IpcFrame(
+            IpcMessageType.VM_FULL,
+            encode_ipc_json(ipc_vm_full_to_json(full)),
+        )
+    )
+    corrupted = ipc_vm_full_to_json(full)
+    corrupted["crc32"] = full.crc32 + 1
+    fixture.states[0].callbacks.on_frame(
+        IpcFrame(IpcMessageType.VM_FULL, encode_ipc_json(corrupted))
+    )
+    assert fixture.supervisor.status("metrics") is ViewWorkerStatus.RUNNING
+    assert fixture.states[0].sent[-1].message_type is IpcMessageType.ERROR
+    inspected = fixture.supervisor.inspect()["workers"]
+    assert isinstance(inspected, list)
+    assert inspected[0]["invalid_view_model_payloads"] == 1
+    fixture.states[0].callbacks.on_frame(
+        IpcFrame(
+            IpcMessageType.VM_DELTA,
+            encode_ipc_json(
+                ipc_vm_delta_to_json(
+                    IpcVmDelta(
+                        "metrics", "table", 5, ({"op": "meta"},)
+                    )
+                )
+            ),
+        )
+    )
+    assert fixture.supervisor.view_model_revision("metrics", "table") == 6
+
+    fixture.states[0].callbacks.on_exit(ViewWorkerExit(7, 0))
+    fixture.advance(100)
+    fixture.hello(1)
+    revive_frame = fixture.states[1].sent[-1]
+    assert revive_frame.message_type is IpcMessageType.VM_REQUEST
+    revive = ipc_vm_request_from_json(decode_ipc_json(revive_frame.payload))
+    assert revive.reason is IpcVmRequestReason.REVIVE
+    assert revive.component == "table"
+    assert fixture.supervisor.request_view_model(
+        "metrics", "table", IpcVmRequestReason.RESIZE
+    )
+    resize = ipc_vm_request_from_json(
+        decode_ipc_json(fixture.states[1].sent[-1].payload)
+    )
+    assert resize.reason is IpcVmRequestReason.RESIZE
     fixture.supervisor.close()

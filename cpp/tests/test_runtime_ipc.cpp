@@ -119,6 +119,53 @@ TEST(RuntimeIpc, JsonCodecRequiresExactVersionedObjects) {
     EXPECT_THROW(avui::decode_ipc_json(scalar), avui::IpcCodecError);
 }
 
+TEST(RuntimeIpc, ViewModelPayloadsAreStrictRevisionedAndCrcChecked) {
+    const nlohmann::json model = {
+        {"rows", {{{"id", "a"}, {"value", 1}}}}};
+    const avui::IpcVmFull full =
+        avui::make_ipc_vm_full("metrics", "table", 7, model);
+    EXPECT_EQ(full.crc32, 645'213'766u);
+    EXPECT_EQ(avui::ipc_view_model_crc32(model), full.crc32);
+    const avui::IpcVmFull parsed_full =
+        avui::ipc_vm_full_from_json(avui::ipc_vm_full_to_json(full));
+    EXPECT_EQ(parsed_full.view_id, full.view_id);
+    EXPECT_EQ(parsed_full.component, full.component);
+    EXPECT_EQ(parsed_full.revision, full.revision);
+    EXPECT_EQ(parsed_full.model, full.model);
+
+    const avui::IpcVmDelta delta{
+        "metrics", "table", 7,
+        {{{"op", "append"}}, {{"op", "replace"}},
+         {{"op", "upsert"}}, {{"op", "evict"}},
+         {{"op", "set"}}, {{"op", "index"}}, {{"op", "meta"}}}};
+    const avui::IpcVmDelta parsed_delta =
+        avui::ipc_vm_delta_from_json(avui::ipc_vm_delta_to_json(delta));
+    EXPECT_EQ(parsed_delta.base_revision, 7u);
+    EXPECT_EQ(parsed_delta.revision(), 8u);
+    EXPECT_EQ(parsed_delta.operations, delta.operations);
+
+    for (const avui::IpcVmRequestReason reason :
+         {avui::IpcVmRequestReason::Desync,
+          avui::IpcVmRequestReason::Revive,
+          avui::IpcVmRequestReason::Resize}) {
+        const avui::IpcVmRequest request{"metrics", "table", reason};
+        const avui::IpcVmRequest parsed = avui::ipc_vm_request_from_json(
+            avui::ipc_vm_request_to_json(request));
+        EXPECT_EQ(parsed.view_id, request.view_id);
+        EXPECT_EQ(parsed.component, request.component);
+        EXPECT_EQ(parsed.reason, request.reason);
+    }
+
+    nlohmann::json corrupted = avui::ipc_vm_full_to_json(full);
+    corrupted["crc32"] = full.crc32 + 1;
+    EXPECT_THROW(avui::ipc_vm_full_from_json(corrupted),
+                 avui::IpcCodecError);
+    EXPECT_THROW(
+        avui::ipc_vm_delta_to_json({"metrics", "table", 8,
+                                    nlohmann::json::array()}),
+        avui::IpcCodecError);
+}
+
 TEST(RuntimeIpc, DeliveryQueueCoalescesBeforeApplyingBackpressure) {
     avui::IpcDeliveryQueue queue(2, 64);
     EXPECT_EQ(queue.enqueue({{0, IpcMessageType::Metric, {'a'}},

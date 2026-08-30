@@ -11,6 +11,7 @@ import math
 import re
 from types import MappingProxyType
 from typing import Final, Mapping
+import zlib
 
 
 DEFAULT_MAX_FRAME: Final = 32 * 1024 * 1024
@@ -348,6 +349,282 @@ def make_ipc_error_frame(error: IpcDecodeError) -> IpcFrame:
                 "fatal": error.fatal,
             }
         ),
+    )
+
+
+class IpcVmRequestReason(str, Enum):
+    DESYNC = "desync"
+    REVIVE = "revive"
+    RESIZE = "resize"
+
+
+_VM_OPERATIONS: Final = frozenset(
+    {"append", "replace", "upsert", "evict", "set", "index", "meta"}
+)
+
+
+def _vm_token(value: object, field: str) -> str:
+    if (
+        not isinstance(value, str)
+        or not value
+        or "\x00" in value
+        or len(value.encode("utf-8")) > 256
+    ):
+        raise IpcCodecError(
+            IpcErrorCode.INVALID_PAYLOAD,
+            f"IPC View-model {field} must be bounded text",
+        )
+    return value
+
+
+def _vm_revision(value: object, field: str) -> int:
+    if type(value) is not int or not 0 <= value <= 2**64 - 1:
+        raise IpcCodecError(
+            IpcErrorCode.INVALID_PAYLOAD,
+            f"IPC View-model {field} must be uint64",
+        )
+    return value
+
+
+def _canonical_json_value(value: object) -> bytes:
+    _validate_json_value(value, 0, 64, [0], 100_000)
+    try:
+        return json.dumps(
+            value,
+            allow_nan=False,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError) as error:
+        raise IpcCodecError(
+            IpcErrorCode.INVALID_PAYLOAD,
+            "IPC View-model value cannot be serialized",
+        ) from error
+
+
+def ipc_view_model_crc32(model: object) -> int:
+    """Return the Schema 4.1 CRC32 over canonical exact JSON bytes."""
+
+    return zlib.crc32(_canonical_json_value(model)) & 0xFFFF_FFFF
+
+
+@dataclass(frozen=True, slots=True)
+class IpcVmFull:
+    view_id: str
+    component: str
+    revision: int
+    model: object
+    crc32: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "view_id", _vm_token(self.view_id, "View ID"))
+        object.__setattr__(
+            self, "component", _vm_token(self.component, "component")
+        )
+        object.__setattr__(
+            self, "revision", _vm_revision(self.revision, "revision")
+        )
+        selected_model = deepcopy(self.model)
+        expected = ipc_view_model_crc32(selected_model)
+        if type(self.crc32) is not int or self.crc32 != expected:
+            raise IpcCodecError(
+                IpcErrorCode.INVALID_PAYLOAD,
+                "IPC VM_FULL CRC32 mismatch",
+            )
+        object.__setattr__(self, "model", selected_model)
+
+
+@dataclass(frozen=True, slots=True)
+class IpcVmDelta:
+    view_id: str
+    component: str
+    base_revision: int
+    operations: tuple[Mapping[str, object], ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "view_id", _vm_token(self.view_id, "View ID"))
+        object.__setattr__(
+            self, "component", _vm_token(self.component, "component")
+        )
+        base_revision = _vm_revision(self.base_revision, "base revision")
+        if base_revision == 2**64 - 1:
+            raise IpcCodecError(
+                IpcErrorCode.INVALID_PAYLOAD,
+                "IPC VM_DELTA revision would overflow",
+            )
+        if not isinstance(self.operations, tuple) or not self.operations:
+            raise IpcCodecError(
+                IpcErrorCode.INVALID_PAYLOAD,
+                "IPC VM_DELTA operations must be a non-empty tuple",
+            )
+        copied_operations: list[dict[str, object]] = []
+        for operation in self.operations:
+            if not isinstance(operation, Mapping):
+                raise IpcCodecError(
+                    IpcErrorCode.INVALID_PAYLOAD,
+                    "IPC VM_DELTA operation must be an object",
+                )
+            copied = deepcopy(dict(operation))
+            if copied.get("op") not in _VM_OPERATIONS:
+                raise IpcCodecError(
+                    IpcErrorCode.INVALID_PAYLOAD,
+                    "IPC VM_DELTA operation name is invalid",
+                )
+            copied_operations.append(copied)
+        _validate_json_value(copied_operations, 0, 64, [0], 100_000)
+        selected = tuple(
+            MappingProxyType(operation) for operation in copied_operations
+        )
+        object.__setattr__(self, "base_revision", base_revision)
+        object.__setattr__(self, "operations", selected)
+
+    @property
+    def revision(self) -> int:
+        return self.base_revision + 1
+
+
+@dataclass(frozen=True, slots=True)
+class IpcVmRequest:
+    view_id: str
+    component: str
+    reason: IpcVmRequestReason
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "view_id", _vm_token(self.view_id, "View ID"))
+        object.__setattr__(
+            self, "component", _vm_token(self.component, "component")
+        )
+        if not isinstance(self.reason, IpcVmRequestReason):
+            raise IpcCodecError(
+                IpcErrorCode.INVALID_PAYLOAD,
+                "IPC VM_REQUEST reason must be typed",
+            )
+
+
+def make_ipc_vm_full(
+    view_id: str, component: str, revision: int, model: object
+) -> IpcVmFull:
+    selected = deepcopy(model)
+    return IpcVmFull(
+        view_id,
+        component,
+        revision,
+        selected,
+        ipc_view_model_crc32(selected),
+    )
+
+
+def ipc_vm_full_to_json(value: IpcVmFull) -> dict[str, object]:
+    if not isinstance(value, IpcVmFull):
+        raise TypeError("VM_FULL encoder requires IpcVmFull")
+    return {
+        "$schema": "avui.ipc.vm-full/v1",
+        "view": value.view_id,
+        "component": value.component,
+        "revision": value.revision,
+        "model": deepcopy(value.model),
+        "crc32": value.crc32,
+    }
+
+
+def ipc_vm_full_from_json(payload: object) -> IpcVmFull:
+    selected = _validate_json_object(payload)
+    if set(selected) != {
+        "$schema",
+        "view",
+        "component",
+        "revision",
+        "model",
+        "crc32",
+    } or selected["$schema"] != "avui.ipc.vm-full/v1":
+        raise IpcCodecError(
+            IpcErrorCode.INVALID_PAYLOAD, "invalid VM_FULL payload"
+        )
+    return IpcVmFull(
+        _vm_token(selected["view"], "View ID"),
+        _vm_token(selected["component"], "component"),
+        _vm_revision(selected["revision"], "revision"),
+        selected["model"],
+        _vm_revision(selected["crc32"], "CRC32"),
+    )
+
+
+def ipc_vm_delta_to_json(value: IpcVmDelta) -> dict[str, object]:
+    if not isinstance(value, IpcVmDelta):
+        raise TypeError("VM_DELTA encoder requires IpcVmDelta")
+    return {
+        "$schema": "avui.ipc.vm-delta/v1",
+        "view": value.view_id,
+        "component": value.component,
+        "base_revision": value.base_revision,
+        "operations": [dict(operation) for operation in value.operations],
+    }
+
+
+def ipc_vm_delta_from_json(payload: object) -> IpcVmDelta:
+    selected = _validate_json_object(payload)
+    if set(selected) != {
+        "$schema",
+        "view",
+        "component",
+        "base_revision",
+        "operations",
+    } or selected["$schema"] != "avui.ipc.vm-delta/v1":
+        raise IpcCodecError(
+            IpcErrorCode.INVALID_PAYLOAD, "invalid VM_DELTA payload"
+        )
+    operations = selected["operations"]
+    if not isinstance(operations, list):
+        raise IpcCodecError(
+            IpcErrorCode.INVALID_PAYLOAD,
+            "VM_DELTA operations must be an array",
+        )
+    parsed_operations: list[Mapping[str, object]] = []
+    for operation in operations:
+        if not isinstance(operation, dict):
+            raise IpcCodecError(
+                IpcErrorCode.INVALID_PAYLOAD,
+                "VM_DELTA operation must be an object",
+            )
+        parsed_operations.append(operation)
+    return IpcVmDelta(
+        _vm_token(selected["view"], "View ID"),
+        _vm_token(selected["component"], "component"),
+        _vm_revision(selected["base_revision"], "base revision"),
+        tuple(parsed_operations),
+    )
+
+
+def ipc_vm_request_to_json(value: IpcVmRequest) -> dict[str, object]:
+    if not isinstance(value, IpcVmRequest):
+        raise TypeError("VM_REQUEST encoder requires IpcVmRequest")
+    return {
+        "$schema": "avui.ipc.vm-request/v1",
+        "view": value.view_id,
+        "component": value.component,
+        "reason": value.reason.value,
+    }
+
+
+def ipc_vm_request_from_json(payload: object) -> IpcVmRequest:
+    selected = _validate_json_object(payload)
+    if set(selected) != {"$schema", "view", "component", "reason"} or selected[
+        "$schema"
+    ] != "avui.ipc.vm-request/v1":
+        raise IpcCodecError(
+            IpcErrorCode.INVALID_PAYLOAD, "invalid VM_REQUEST payload"
+        )
+    try:
+        reason = IpcVmRequestReason(selected["reason"])
+    except (TypeError, ValueError) as error:
+        raise IpcCodecError(
+            IpcErrorCode.INVALID_PAYLOAD, "invalid VM_REQUEST reason"
+        ) from error
+    return IpcVmRequest(
+        _vm_token(selected["view"], "View ID"),
+        _vm_token(selected["component"], "component"),
+        reason,
     )
 
 

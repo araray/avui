@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -101,6 +102,12 @@ public:
     void stop(std::string_view view_id, std::string reason);
     void shutdown_all(std::string reason);
     void add_frame_observer(FrameObserver observer);
+    std::optional<std::uint64_t>
+    view_model_revision(std::string_view view_id,
+                        std::string_view component) const;
+    bool request_view_model(std::string_view view_id,
+                            std::string component,
+                            IpcVmRequestReason reason);
 
     ViewWorkerStatus status(std::string_view view_id) const;
     nlohmann::json inspect() const;
@@ -126,6 +133,10 @@ private:
         Scheduler::TimerId restart_timer = 0;
         Scheduler::TimerId terminate_timer = 0;
         Scheduler::TimerId kill_timer = 0;
+        std::map<std::string, std::uint64_t> view_model_revisions;
+        std::set<std::string> synchronized_components;
+        std::uint64_t invalid_view_model_payloads = 0;
+        std::uint64_t view_model_desyncs = 0;
     };
 
     Entry& require(std::string_view view_id);
@@ -141,6 +152,10 @@ private:
     void handle_hello(Entry& entry, const IpcFrame& frame);
     void handle_ping(Entry& entry, const IpcFrame& frame);
     void handle_pong(Entry& entry, const IpcFrame& frame);
+    bool handle_view_model(Entry& entry, const IpcFrame& frame);
+    void handle_invalid_view_model(Entry& entry);
+    void request_desync(Entry& entry, const std::string& component);
+    bool send_vm_request(Entry& entry, const IpcVmRequest& request);
     void arm_handshake_timeout(Entry& entry);
     void arm_heartbeat(Entry& entry);
     void heartbeat_tick(std::string view_id, std::uint64_t generation);

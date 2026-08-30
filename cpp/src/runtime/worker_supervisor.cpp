@@ -216,6 +216,7 @@ void ViewWorkerSupervisor::spawn(Entry& entry) {
     entry.last_pong_ms = -1;
     entry.next_restart_ms = -1;
     ++entry.generation;
+    entry.synchronized_components.clear();
     if (views_.state(entry.config.view_id) != ViewState::WIP) {
         views_.begin_wip(entry.config.view_id, "worker handshake");
     }
@@ -295,6 +296,15 @@ void ViewWorkerSupervisor::handle_frame(std::string view_id,
             handle_pong(entry, frame);
             return;
         }
+        if ((frame.type == IpcMessageType::VmFull ||
+             frame.type == IpcMessageType::VmDelta) &&
+            !handle_view_model(entry, frame)) {
+            return;
+        }
+        if (frame.type == IpcMessageType::VmRequest) {
+            handle_invalid_view_model(entry);
+            return;
+        }
         const auto observers = frame_observers_;
         for (const auto& observer : observers) {
             try {
@@ -330,6 +340,14 @@ void ViewWorkerSupervisor::handle_hello(Entry& entry,
     entry.status = ViewWorkerStatus::Running;
     entry.last_pong_ms = clock_.now_ms();
     views_.complete_wip(entry.config.view_id, "worker ready");
+    for (const auto& [component, revision] : entry.view_model_revisions) {
+        (void)revision;
+        if (!send_vm_request(
+                entry, {entry.config.view_id, component,
+                        IpcVmRequestReason::Revive})) {
+            return;
+        }
+    }
     arm_heartbeat(entry);
 }
 
@@ -360,6 +378,73 @@ void ViewWorkerSupervisor::handle_pong(Entry& entry,
     }
 }
 
+bool ViewWorkerSupervisor::send_vm_request(
+    Entry& entry, const IpcVmRequest& request) {
+    return send(entry, {0, IpcMessageType::VmRequest,
+                        encode_ipc_json(ipc_vm_request_to_json(request))});
+}
+
+void ViewWorkerSupervisor::handle_invalid_view_model(Entry& entry) {
+    ++entry.invalid_view_model_payloads;
+    (void)send(entry, make_ipc_error_frame(
+                          {IpcErrorCode::InvalidPayload, false}));
+}
+
+void ViewWorkerSupervisor::request_desync(Entry& entry,
+                                          const std::string& component) {
+    ++entry.view_model_desyncs;
+    entry.synchronized_components.erase(component);
+    (void)send_vm_request(entry, {entry.config.view_id, component,
+                                  IpcVmRequestReason::Desync});
+}
+
+bool ViewWorkerSupervisor::handle_view_model(Entry& entry,
+                                             const IpcFrame& frame) {
+    if (frame.compressed()) {
+        handle_invalid_view_model(entry);
+        return false;
+    }
+    try {
+        const nlohmann::json payload = decode_ipc_json(frame.payload);
+        if (frame.type == IpcMessageType::VmFull) {
+            const IpcVmFull full = ipc_vm_full_from_json(payload);
+            if (full.view_id != entry.config.view_id) {
+                handle_invalid_view_model(entry);
+                return false;
+            }
+            const auto current =
+                entry.view_model_revisions.find(full.component);
+            if (entry.synchronized_components.count(full.component) != 0 &&
+                current != entry.view_model_revisions.end() &&
+                full.revision < current->second) {
+                request_desync(entry, full.component);
+                return false;
+            }
+            entry.view_model_revisions[full.component] = full.revision;
+            entry.synchronized_components.insert(full.component);
+            return true;
+        }
+        const IpcVmDelta delta = ipc_vm_delta_from_json(payload);
+        if (delta.view_id != entry.config.view_id) {
+            handle_invalid_view_model(entry);
+            return false;
+        }
+        const auto current =
+            entry.view_model_revisions.find(delta.component);
+        if (entry.synchronized_components.count(delta.component) == 0 ||
+            current == entry.view_model_revisions.end() ||
+            current->second != delta.base_revision) {
+            request_desync(entry, delta.component);
+            return false;
+        }
+        current->second = delta.revision();
+        return true;
+    } catch (const IpcCodecError&) {
+        handle_invalid_view_model(entry);
+        return false;
+    }
+}
+
 void ViewWorkerSupervisor::handle_decode_error(
     std::string view_id, std::uint64_t generation, IpcDecodeError error) {
     auto found = entries_.find(view_id);
@@ -387,6 +472,7 @@ void ViewWorkerSupervisor::handle_exit(std::string view_id,
     cancel_timer(entry.terminate_timer);
     cancel_timer(entry.kill_timer);
     entry.transport.reset();
+    entry.synchronized_components.clear();
     if (entry.deliberate_stop || shutting_down_) {
         entry.status = ViewWorkerStatus::Stopped;
         entry.failure_pending = false;
@@ -502,6 +588,7 @@ void ViewWorkerSupervisor::record_failure(Entry& entry,
     entry.handshaken = false;
     entry.failure_pending = false;
     entry.pending_nonce.reset();
+    entry.synchronized_components.clear();
     entry.last_failure = std::move(reason);
     if (views_.contains(entry.config.view_id) &&
         views_.state(entry.config.view_id) != ViewState::TERMINATED) {
@@ -615,6 +702,35 @@ void ViewWorkerSupervisor::add_frame_observer(FrameObserver observer) {
     frame_observers_.push_back(std::move(observer));
 }
 
+std::optional<std::uint64_t> ViewWorkerSupervisor::view_model_revision(
+    std::string_view view_id, std::string_view component) const {
+    const Entry& entry = require(view_id);
+    if (!bounded_text(component, 256)) {
+        throw ViewWorkerSupervisorError(
+            "invalid View-model component name");
+    }
+    const auto found =
+        entry.view_model_revisions.find(std::string(component));
+    if (found == entry.view_model_revisions.end()) {
+        return std::nullopt;
+    }
+    return found->second;
+}
+
+bool ViewWorkerSupervisor::request_view_model(
+    std::string_view view_id, std::string component,
+    IpcVmRequestReason reason) {
+    Entry& entry = require(view_id);
+    const IpcVmRequest request{std::string(view_id), std::move(component),
+                               reason};
+    (void)ipc_vm_request_to_json(request);
+    if (!entry.transport || !entry.handshaken) {
+        return false;
+    }
+    entry.synchronized_components.erase(request.component);
+    return send_vm_request(entry, request);
+}
+
 ViewWorkerStatus
 ViewWorkerSupervisor::status(std::string_view view_id) const {
     return require(view_id).status;
@@ -642,6 +758,15 @@ void ViewWorkerSupervisor::cancel_all_timers(Entry& entry) {
 nlohmann::json ViewWorkerSupervisor::inspect() const {
     nlohmann::json workers = nlohmann::json::array();
     for (const auto& [id, entry] : entries_) {
+        nlohmann::json view_models = nlohmann::json::array();
+        for (const auto& [component, revision] :
+             entry.view_model_revisions) {
+            view_models.push_back(
+                {{"component", component},
+                 {"revision", revision},
+                 {"synchronized",
+                  entry.synchronized_components.count(component) != 0}});
+        }
         workers.push_back(
             {{"view", id},
              {"peer_id", entry.config.peer_id},
@@ -665,7 +790,11 @@ nlohmann::json ViewWorkerSupervisor::inspect() const {
               entry.next_restart_ms < 0
                   ? nlohmann::json(nullptr)
                   : nlohmann::json(entry.next_restart_ms)},
-             {"last_failure", entry.last_failure}});
+             {"last_failure", entry.last_failure},
+             {"view_models", std::move(view_models)},
+             {"invalid_view_model_payloads",
+              entry.invalid_view_model_payloads},
+             {"view_model_desyncs", entry.view_model_desyncs}});
     }
     return {{"run_id", run_id_},
             {"shutting_down", shutting_down_},

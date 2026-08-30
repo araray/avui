@@ -23,6 +23,9 @@ from avui.runtime import (
     IpcPeerRole,
     IpcProtocolVersion,
     IpcQueuedFrame,
+    IpcVmDelta,
+    IpcVmRequest,
+    IpcVmRequestReason,
     decode_ipc_json,
     encode_ipc_frame,
     encode_ipc_json,
@@ -30,7 +33,15 @@ from avui.runtime import (
     ipc_hello_to_json,
     ipc_welcome_from_json,
     ipc_welcome_to_json,
+    ipc_view_model_crc32,
+    ipc_vm_delta_from_json,
+    ipc_vm_delta_to_json,
+    ipc_vm_full_from_json,
+    ipc_vm_full_to_json,
+    ipc_vm_request_from_json,
+    ipc_vm_request_to_json,
     make_ipc_error_frame,
+    make_ipc_vm_full,
     negotiate_ipc_hello,
 )
 
@@ -109,6 +120,48 @@ def test_json_codec_requires_exact_versioned_objects() -> None:
         encode_ipc_json({"$schema": "x", "number": math.nan})
     with pytest.raises(IpcCodecError):
         decode_ipc_json(b"42")
+
+
+def test_view_model_payloads_are_strict_revisioned_and_crc_checked() -> None:
+    model = {"rows": [{"id": "a", "value": 1}]}
+    full = make_ipc_vm_full("metrics", "table", 7, model)
+    assert full.crc32 == 645_213_766
+    assert ipc_view_model_crc32(model) == full.crc32
+    assert ipc_vm_full_from_json(ipc_vm_full_to_json(full)) == full
+
+    delta = IpcVmDelta(
+        "metrics",
+        "table",
+        7,
+        tuple({"op": operation} for operation in (
+            "append",
+            "replace",
+            "upsert",
+            "evict",
+            "set",
+            "index",
+            "meta",
+        )),
+    )
+    parsed_delta = ipc_vm_delta_from_json(ipc_vm_delta_to_json(delta))
+    assert parsed_delta.base_revision == 7
+    assert parsed_delta.revision == 8
+    assert tuple(item["op"] for item in parsed_delta.operations) == tuple(
+        item["op"] for item in delta.operations
+    )
+
+    for reason in IpcVmRequestReason:
+        request = IpcVmRequest("metrics", "table", reason)
+        assert ipc_vm_request_from_json(
+            ipc_vm_request_to_json(request)
+        ) == request
+
+    corrupted = ipc_vm_full_to_json(full)
+    corrupted["crc32"] = full.crc32 + 1
+    with pytest.raises(IpcCodecError):
+        ipc_vm_full_from_json(corrupted)
+    with pytest.raises(IpcCodecError):
+        IpcVmDelta("metrics", "table", 8, ())
 
 
 def test_delivery_queue_coalesces_before_applying_backpressure() -> None:

@@ -391,6 +391,223 @@ IpcFrame make_ipc_error_frame(const IpcDecodeError& error) {
     return {0, IpcMessageType::Error, encode_ipc_json(payload)};
 }
 
+namespace {
+
+[[noreturn]] void invalid_vm_payload(const char* message) {
+    throw IpcCodecError(IpcErrorCode::InvalidPayload, message);
+}
+
+void require_vm_keys(const nlohmann::json& payload,
+                     const std::set<std::string>& expected,
+                     std::string_view schema) {
+    if (!payload.is_object() || payload.size() != expected.size() ||
+        !payload.contains("$schema") || !payload["$schema"].is_string() ||
+        payload["$schema"].get<std::string>() != schema) {
+        invalid_vm_payload("invalid IPC View-model payload shape");
+    }
+    for (const auto& [key, value] : payload.items()) {
+        (void)value;
+        if (expected.count(key) == 0) {
+            invalid_vm_payload("IPC View-model payload has unknown fields");
+        }
+    }
+}
+
+std::string require_vm_token(const nlohmann::json& value) {
+    if (!value.is_string()) {
+        invalid_vm_payload("IPC View-model identity must be text");
+    }
+    const std::string selected = value.get<std::string>();
+    if (!valid_token(selected, 256)) {
+        invalid_vm_payload("IPC View-model identity must be bounded text");
+    }
+    return selected;
+}
+
+std::uint64_t require_vm_revision(const nlohmann::json& value) {
+    if (value.is_number_unsigned()) {
+        return value.get<std::uint64_t>();
+    }
+    if (value.is_number_integer()) {
+        const std::int64_t selected = value.get<std::int64_t>();
+        if (selected >= 0) {
+            return static_cast<std::uint64_t>(selected);
+        }
+    }
+    invalid_vm_payload("IPC View-model revision must be uint64");
+}
+
+void validate_vm_operations(const nlohmann::json& operations) {
+    static const std::set<std::string> allowed{
+        "append", "replace", "upsert", "evict",
+        "set",    "index",   "meta",
+    };
+    if (!operations.is_array() || operations.empty()) {
+        invalid_vm_payload("IPC VM_DELTA operations must be a non-empty array");
+    }
+    std::size_t nodes = 0;
+    if (!exact_json(operations, 0, 64, nodes, 100'000)) {
+        invalid_vm_payload("IPC VM_DELTA operations must be exact bounded JSON");
+    }
+    for (const auto& operation : operations) {
+        if (!operation.is_object() || !operation.contains("op") ||
+            !operation["op"].is_string() ||
+            allowed.count(operation["op"].get<std::string>()) == 0) {
+            invalid_vm_payload("IPC VM_DELTA operation name is invalid");
+        }
+    }
+}
+
+} // namespace
+
+const char* to_string(IpcVmRequestReason reason) noexcept {
+    switch (reason) {
+    case IpcVmRequestReason::Desync: return "desync";
+    case IpcVmRequestReason::Revive: return "revive";
+    case IpcVmRequestReason::Resize: return "resize";
+    }
+    return "unknown";
+}
+
+bool ipc_vm_request_reason_from_string(std::string_view value,
+                                       IpcVmRequestReason& out) noexcept {
+    if (value == "desync") {
+        out = IpcVmRequestReason::Desync;
+        return true;
+    }
+    if (value == "revive") {
+        out = IpcVmRequestReason::Revive;
+        return true;
+    }
+    if (value == "resize") {
+        out = IpcVmRequestReason::Resize;
+        return true;
+    }
+    return false;
+}
+
+std::uint32_t ipc_view_model_crc32(const nlohmann::json& model) {
+    std::size_t nodes = 0;
+    if (!exact_json(model, 0, 64, nodes, 100'000)) {
+        invalid_vm_payload("IPC View-model must be exact bounded JSON");
+    }
+    std::string encoded;
+    try {
+        encoded = model.dump();
+    } catch (const std::exception&) {
+        invalid_vm_payload("IPC View-model cannot be serialized");
+    }
+    std::uint32_t crc = 0xffff'ffffu;
+    for (const unsigned char byte : encoded) {
+        crc ^= byte;
+        for (int bit = 0; bit < 8; ++bit) {
+            const std::uint32_t mask =
+                static_cast<std::uint32_t>(-(crc & 1u));
+            crc = (crc >> 1u) ^ (0xedb8'8320u & mask);
+        }
+    }
+    return ~crc;
+}
+
+IpcVmFull make_ipc_vm_full(std::string view_id, std::string component,
+                           std::uint64_t revision, nlohmann::json model) {
+    IpcVmFull selected{std::move(view_id), std::move(component), revision,
+                       std::move(model), 0};
+    selected.crc32 = ipc_view_model_crc32(selected.model);
+    (void)ipc_vm_full_to_json(selected);
+    return selected;
+}
+
+nlohmann::json ipc_vm_full_to_json(const IpcVmFull& value) {
+    if (!valid_token(value.view_id, 256) ||
+        !valid_token(value.component, 256) ||
+        ipc_view_model_crc32(value.model) != value.crc32) {
+        invalid_vm_payload("invalid VM_FULL value");
+    }
+    return {{"$schema", "avui.ipc.vm-full/v1"},
+            {"view", value.view_id},
+            {"component", value.component},
+            {"revision", value.revision},
+            {"model", value.model},
+            {"crc32", value.crc32}};
+}
+
+IpcVmFull ipc_vm_full_from_json(const nlohmann::json& payload) {
+    require_vm_keys(payload,
+                    {"$schema", "view", "component", "revision", "model",
+                     "crc32"},
+                    "avui.ipc.vm-full/v1");
+    const std::uint64_t crc = require_vm_revision(payload["crc32"]);
+    if (crc > std::numeric_limits<std::uint32_t>::max()) {
+        invalid_vm_payload("IPC VM_FULL CRC32 must be uint32");
+    }
+    IpcVmFull selected{require_vm_token(payload["view"]),
+                       require_vm_token(payload["component"]),
+                       require_vm_revision(payload["revision"]),
+                       payload["model"], static_cast<std::uint32_t>(crc)};
+    if (ipc_view_model_crc32(selected.model) != selected.crc32) {
+        invalid_vm_payload("IPC VM_FULL CRC32 mismatch");
+    }
+    return selected;
+}
+
+nlohmann::json ipc_vm_delta_to_json(const IpcVmDelta& value) {
+    if (!valid_token(value.view_id, 256) ||
+        !valid_token(value.component, 256) ||
+        value.base_revision == std::numeric_limits<std::uint64_t>::max()) {
+        invalid_vm_payload("invalid VM_DELTA value");
+    }
+    validate_vm_operations(value.operations);
+    return {{"$schema", "avui.ipc.vm-delta/v1"},
+            {"view", value.view_id},
+            {"component", value.component},
+            {"base_revision", value.base_revision},
+            {"operations", value.operations}};
+}
+
+IpcVmDelta ipc_vm_delta_from_json(const nlohmann::json& payload) {
+    require_vm_keys(payload,
+                    {"$schema", "view", "component", "base_revision",
+                     "operations"},
+                    "avui.ipc.vm-delta/v1");
+    IpcVmDelta selected{require_vm_token(payload["view"]),
+                        require_vm_token(payload["component"]),
+                        require_vm_revision(payload["base_revision"]),
+                        payload["operations"]};
+    if (selected.base_revision ==
+        std::numeric_limits<std::uint64_t>::max()) {
+        invalid_vm_payload("IPC VM_DELTA revision would overflow");
+    }
+    validate_vm_operations(selected.operations);
+    return selected;
+}
+
+nlohmann::json ipc_vm_request_to_json(const IpcVmRequest& value) {
+    if (!valid_token(value.view_id, 256) ||
+        !valid_token(value.component, 256)) {
+        invalid_vm_payload("invalid VM_REQUEST value");
+    }
+    return {{"$schema", "avui.ipc.vm-request/v1"},
+            {"view", value.view_id},
+            {"component", value.component},
+            {"reason", to_string(value.reason)}};
+}
+
+IpcVmRequest ipc_vm_request_from_json(const nlohmann::json& payload) {
+    require_vm_keys(payload, {"$schema", "view", "component", "reason"},
+                    "avui.ipc.vm-request/v1");
+    if (!payload["reason"].is_string()) {
+        invalid_vm_payload("IPC VM_REQUEST reason must be text");
+    }
+    IpcVmRequestReason reason{};
+    if (!ipc_vm_request_reason_from_string(payload["reason"].get<std::string>(),
+                                           reason)) {
+        invalid_vm_payload("invalid IPC VM_REQUEST reason");
+    }
+    return {require_vm_token(payload["view"]),
+            require_vm_token(payload["component"]), reason};
+}
+
 std::string to_string(IpcProtocolVersion version) {
     return std::to_string(version.major) + "." +
            std::to_string(version.minor);
