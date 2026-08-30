@@ -56,6 +56,7 @@ class AgentCompletionRegistry;
 class PromptTemplateRegistry;
 class ComposerExternalEditorService;
 class ToolActionService;
+class DiffReviewActionService;
 class TextValidatorRegistry;
 class ClipboardService;
 class CanvasRendererRegistry;
@@ -114,6 +115,9 @@ class WidgetTree {
         widgets::ComposerExternalEditorService* composer_editor = nullptr;
         // Capability/approval-owning tool-call action seam (AVUI-AGT-013).
         widgets::ToolActionService* tool_actions = nullptr;
+        // Capability/approval-owning diff apply/reject route (AVUI-AGT-014).
+        // The service owns the approval overlay and any eventual mutation.
+        widgets::DiffReviewActionService* diff_review_actions = nullptr;
         // Widget diagnostics (long-running commands, missing runtime
         // services, formatting failures). Messages are display-safe digests.
         std::function<void(std::string)> diagnostic_sink;
@@ -182,6 +186,9 @@ class WidgetTree {
     }
     widgets::ToolActionService* tool_action_service() const {
         return config_.tool_actions;
+    }
+    widgets::DiffReviewActionService* diff_review_action_service() const {
+        return config_.diff_review_actions;
     }
     std::int64_t command_warning_ms() const {
         return config_.command_warning_ms;

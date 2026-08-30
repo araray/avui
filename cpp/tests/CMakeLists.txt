@@ -85,6 +85,7 @@ add_executable(avui_tests
     widgets/test_agent_composer.cpp
     widgets/test_agent_transcript.cpp
     widgets/test_agent_tool_inspector.cpp
+    widgets/test_agent_diff_view.cpp
     widgets/test_text_area.cpp
     widgets/test_list_view.cpp
     widgets/test_tree_view.cpp

@@ -530,6 +530,10 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
             },
         ),
         "agent-tool-inspector": _widget_schema("agent-tool-inspector", {}),
+        "agent-diff-view": _widget_schema(
+            "agent-diff-view",
+            {"mode": _bindable(_enum(["inline", "side-by-side"], "inline"))},
+        ),
         "label": _widget_schema(
             "label",
             {

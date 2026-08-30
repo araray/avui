@@ -22,6 +22,7 @@
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/agent_composer.hpp>
+#include <avui/widgets/agent_diff_view.hpp>
 #include <avui/widgets/agent_tool_inspector.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/dialog.hpp>
@@ -155,6 +156,18 @@ views:
   main:
     children:
       - {type: agent-tool-inspector, id: root}
+)yaml");
+}
+
+ConstructionPlan diff_view_plan() {
+    return plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Diff Host, id: com.example.diff-host, profile: agent-repl}
+settings: {target_fps: 60}
+views:
+  main:
+    children:
+      - {type: agent-diff-view, id: root, mode: side-by-side}
 )yaml");
 }
 
@@ -337,6 +350,22 @@ TEST(ConfigRuntimeHost, AgentToolInspectorConstructsThroughDeclarativeHost) {
     EXPECT_EQ(inspector->presentation_state(), PresentationState::Empty);
     EXPECT_FALSE(host.commands().is_enabled("tool.cancel", {}));
     EXPECT_NE(host.request_shutdown("tool inspector test complete"),
+              PostResult::Rejected);
+    (void)host.run_cycle();
+}
+
+TEST(ConfigRuntimeHost, AgentDiffViewConstructsThroughDeclarativeHost) {
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{80, 16}, "1.0", 16});
+    DeclarativeRuntimeHost host(diff_view_plan(), backend, clock);
+    host.start();
+    auto* diff =
+        dynamic_cast<widgets::AgentDiffView*>(host.widgets().find("root"));
+    ASSERT_NE(diff, nullptr);
+    EXPECT_EQ(diff->mode(), widgets::DiffViewMode::SideBySide);
+    EXPECT_EQ(diff->presentation_state(), PresentationState::Empty);
+    EXPECT_FALSE(host.commands().is_enabled("diff.apply", {}));
+    EXPECT_NE(host.request_shutdown("diff view test complete"),
               PostResult::Rejected);
     (void)host.run_cycle();
 }

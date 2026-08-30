@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -39,6 +40,21 @@ struct TextHighlightRule {
     std::string name;
     std::string needle;
     bool case_sensitive = true;
+};
+
+// Runtime-only semantic decoration over stable TextBuffer line identities.
+// Generic consumers such as agent-diff-view use line classes and exact
+// grapheme spans without embedding syntax-specific rendering in TextView.
+struct TextDecorationSpan {
+    std::size_t grapheme_start = 0;
+    std::size_t grapheme_end = 0;
+    std::string style_part;
+};
+
+struct TextLineDecoration {
+    std::uint64_t line_id = 0;
+    std::string line_class;
+    std::vector<TextDecorationSpan> spans;
 };
 
 struct TextSearchMatch {
@@ -84,6 +100,12 @@ class TextView : public DataWidget {
                         std::string* error = nullptr);
     const std::vector<TextHighlightRule>& highlights() const {
         return highlights_;
+    }
+    bool set_line_decorations(std::vector<TextLineDecoration> decorations,
+                              std::string* error = nullptr);
+    void clear_line_decorations();
+    const std::map<std::uint64_t, TextLineDecoration>& line_decorations() const {
+        return line_decorations_;
     }
 
     bool scroll_rows(std::int64_t delta, bool user = true);
@@ -150,6 +172,7 @@ class TextView : public DataWidget {
     std::optional<TextLocation> location_at(Point point) const;
 
     void note_buffer_change(const TextBufferChange& change);
+    void prune_line_decorations();
     void ensure_search_current() const;
     void rebuild_search() const;
     bool jump_to_match(std::size_t index);
@@ -180,6 +203,7 @@ class TextView : public DataWidget {
     TextAlign align_value_ = TextAlign::Left;
 
     std::vector<TextHighlightRule> highlights_;
+    std::map<std::uint64_t, TextLineDecoration> line_decorations_;
     std::uint64_t top_line_id_ = 0;
     std::size_t top_wrap_row_ = 0;
     std::uint32_t horizontal_scroll_ = 0;

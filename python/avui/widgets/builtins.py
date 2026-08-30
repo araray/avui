@@ -14,6 +14,7 @@ from avui.widget_schemas import builtin_widget_config_schemas
 from .agent_transcript import AgentTranscript
 from .agent_composer import AgentComposer
 from .agent_tool_inspector import AgentToolInspector
+from .agent_diff_view import AgentDiffView
 from .button import Button
 from .canvas_widget import CanvasWidget
 from .choice_surfaces import CommandPalette, Menu, Select
@@ -91,6 +92,7 @@ SPLIT_WIDGET_NAMES = ("split",)
 
 AGENT_PROFILE_WIDGET_NAMES = (
     "agent-composer",
+    "agent-diff-view",
     "agent-tool-inspector",
     "agent-transcript",
 )
@@ -181,6 +183,7 @@ def split_widget_registrations() -> tuple[WidgetRegistration, ...]:
 def agent_profile_widget_registrations() -> tuple[WidgetRegistration, ...]:
     definitions = (
         ("agent-composer", "AgentComposer", AgentComposer, False, True),
+        ("agent-diff-view", "AgentDiffView", AgentDiffView, False, True),
         ("agent-tool-inspector", "AgentToolInspector", AgentToolInspector, False, True),
         ("agent-transcript", "AgentTranscript", AgentTranscript, False, True),
     )

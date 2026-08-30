@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <limits>
+#include <numeric>
 #include <set>
 #include <utility>
 
@@ -19,6 +20,8 @@ namespace {
 constexpr std::size_t kMaxSearchBytes = 1024;
 constexpr std::size_t kMaxSearchMatches = 100000;
 constexpr std::size_t kMaxHighlightRules = 64;
+constexpr std::size_t kMaxLineDecorations = 100000;
+constexpr std::size_t kMaxDecorationSpansPerLine = 256;
 constexpr std::uint64_t kMaxScrollSteps = 1000000;
 constexpr std::int64_t kWheelRows = 3;
 
@@ -290,6 +293,63 @@ bool TextView::set_highlights(std::vector<TextHighlightRule> rules,
     return true;
 }
 
+bool TextView::set_line_decorations(
+    std::vector<TextLineDecoration> decorations, std::string* error) {
+    if (decorations.size() > kMaxLineDecorations) {
+        if (error != nullptr) {
+            *error = "at most 100000 line decorations are allowed";
+        }
+        return false;
+    }
+    std::map<std::uint64_t, TextLineDecoration> selected;
+    for (TextLineDecoration& decoration : decorations) {
+        const std::optional<std::size_t> line_index =
+            buffer_->find_line(decoration.line_id);
+        if (!valid_highlight_name(decoration.line_class) ||
+            !line_index.has_value()) {
+            if (error != nullptr) {
+                *error = "line decoration requires a retained line and valid class";
+            }
+            return false;
+        }
+        if (decoration.spans.size() > kMaxDecorationSpansPerLine) {
+            if (error != nullptr) {
+                *error = "at most 256 decoration spans are allowed per line";
+            }
+            return false;
+        }
+        const std::size_t count =
+            text::grapheme_count(buffer_->plain_line(*line_index));
+        for (const TextDecorationSpan& span : decoration.spans) {
+            if (!valid_highlight_name(span.style_part) ||
+                span.grapheme_start >= span.grapheme_end ||
+                span.grapheme_end > count) {
+                if (error != nullptr) {
+                    *error = "decoration span must be a valid in-line grapheme range";
+                }
+                return false;
+            }
+        }
+        if (!selected.emplace(decoration.line_id, std::move(decoration)).second) {
+            if (error != nullptr) {
+                *error = "line decoration identities must be unique";
+            }
+            return false;
+        }
+    }
+    line_decorations_ = std::move(selected);
+    mark_invalidated(InvalidationClass::Style);
+    return true;
+}
+
+void TextView::clear_line_decorations() {
+    if (line_decorations_.empty()) {
+        return;
+    }
+    line_decorations_.clear();
+    mark_invalidated(InvalidationClass::Style);
+}
+
 std::optional<std::size_t> TextView::line_index(std::uint64_t line_id) const {
     for (std::size_t i = 0; i < buffer_->size(); ++i) {
         if (buffer_->line(i).id == line_id) {
@@ -542,11 +602,23 @@ void TextView::note_buffer_change(const TextBufferChange& change) {
         top_line_id_ = anchor.line_id;
         top_wrap_row_ = anchor.wrap_row;
     }
+    prune_line_decorations();
     search_revision_ = std::numeric_limits<std::uint64_t>::max();
     if (following()) {
         scroll_to_bottom();
     }
     mark_invalidated(InvalidationClass::Measure);
+}
+
+void TextView::prune_line_decorations() {
+    for (auto it = line_decorations_.begin();
+         it != line_decorations_.end();) {
+        if (!buffer_->find_line(it->first).has_value()) {
+            it = line_decorations_.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void TextView::rebuild_search() const {
@@ -824,7 +896,12 @@ std::optional<TextLocation> TextView::location_at(Point point) const {
 void TextView::paint_row(Painter& painter, const VisibleRow& row,
                          std::int32_t y) const {
     const TextLine& source = buffer_->line(row.line_index);
-    const Style base = resolved_style();
+    const auto decoration = line_decorations_.find(source.id);
+    Style base = resolved_style();
+    if (decoration != line_decorations_.end()) {
+        base = base.merge(
+            resolved_part_style("line-" + decoration->second.line_class));
+    }
     const text::StyledText styled =
         parse_ansi_.get()
             ? text::sanitize_sgr(source.bytes, base)
@@ -853,6 +930,16 @@ void TextView::paint_row(Painter& painter, const VisibleRow& row,
                 grapheme_at_byte(clusters, occurrence.second);
             for (std::size_t i = begin; i < end && i < styles.size(); ++i) {
                 styles[i] = styles[i].merge(rule_style);
+            }
+        }
+    }
+    if (decoration != line_decorations_.end()) {
+        for (const TextDecorationSpan& span : decoration->second.spans) {
+            const Style span_style =
+                resolved_part_style("span-" + span.style_part);
+            for (std::size_t i = span.grapheme_start;
+                 i < span.grapheme_end && i < styles.size(); ++i) {
+                styles[i] = styles[i].merge(span_style);
             }
         }
     }
@@ -966,6 +1053,14 @@ std::vector<std::string> TextView::style_parts() const {
     for (const TextHighlightRule& rule : highlights_) {
         parts.push_back("highlight-" + rule.name);
     }
+    std::set<std::string> dynamic;
+    for (const auto& [_, decoration] : line_decorations_) {
+        dynamic.insert("line-" + decoration.line_class);
+        for (const TextDecorationSpan& span : decoration.spans) {
+            dynamic.insert("span-" + span.style_part);
+        }
+    }
+    parts.insert(parts.end(), dynamic.begin(), dynamic.end());
     return parts;
 }
 
@@ -1271,6 +1366,13 @@ nlohmann::json TextView::inspect() const {
         {"truncated_lines", buffer_->truncated_lines()},
         {"replacement_codepoints", buffer_->replacement_codepoints()},
         {"nul_codepoints", buffer_->nul_codepoints()},
+        {"line_decorations", line_decorations_.size()},
+        {"decoration_spans",
+         std::accumulate(
+             line_decorations_.begin(), line_decorations_.end(),
+             std::size_t{0}, [](std::size_t count, const auto& item) {
+                 return count + item.second.spans.size();
+             })},
         {"scroll_anchor",
          {{"line_id", top_line_id_}, {"wrap_row", top_wrap_row_}}},
         {"horizontal_scroll", horizontal_scroll_},

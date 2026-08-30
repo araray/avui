@@ -8645,3 +8645,65 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `diff-review` (AVUI-AGT-014) presentation and review commands while keeping
   actual approved-apply routing behind the same host capability/approval seam
   until files 10 and 14 define policy.
+
+### M4k-76 — bounded `agent-diff-view` (COMPLETE AVUI-AGT-014; AVUI-AGT-003 PARTIAL; 1195 CTest / 1237 Python tests green with 5 native-Windows skips; M6 PARTIAL)
+
+- C++ and Python now expose matching `AgentDiffModel`, `AgentDiffViewConfig`,
+  `AgentDiffView`, `DiffReviewRequest`, and `DiffReviewActionService` APIs
+  under the specification's exact stable registration `agent-diff-view`.
+  This corrects the informal `diff-review`/`approval-dialog` wording in the
+  previous historical handoff: the two Table 10.1 types still outstanding are
+  exactly `agent-approval` and `agent-graph`. The generated profile matrix
+  admits the new type only in `agent-repl` and `trusted`; closed schema,
+  registry/factory, focus metadata, construction-plan, and real C++
+  declarative-host coverage are wired, with bindable `mode` restricted to
+  `inline` or `side-by-side`.
+- The unified-diff models are one-pass and caller-source-owning. They retain
+  configured maxima for hunks, body lines, total bytes, and per-line bytes;
+  sanitize before presentation; preserve old/new paths, hunk ranges, actual
+  old/new line numbers, and stable hunk IDs; hard-truncate on grapheme
+  boundaries; and expose every dropped hunk, dropped line, truncated line,
+  retained byte, and revision counter. Python iterates the source without a
+  proportional `splitlines()` list. Truncated/incomplete models can still be
+  reviewed or rejected but can never enable apply.
+- Rendering composes ordinary `TextView` panes. `TextView` gained a generic
+  runtime-only semantic-decoration seam over stable line IDs: bounded
+  `line-<class>` styles plus exact grapheme-domain `span-<part>` ranges, with
+  validation, stale-line pruning, dynamic style-part discovery, paint merging,
+  and inspection counters in both realizations. The diff computes common
+  grapheme prefix/suffix changed spans with no syntax grammar dependency.
+  Inline mode presents added/removed/context/metadata/fold classes; side mode
+  aligns consecutive remove/add groups into equal row counts with independent
+  old/new numbering.
+- Large-diff projection has independent hard bounds. At most three hunks and
+  4,096 rows are materialized by default; the folding helper itself is capped,
+  not only the final `TextBuffer`, so an enormous retained hunk cannot create a
+  proportional temporary projection. Long context runs retain configured
+  leading/trailing context around a visible folded-count row, while navigation
+  and the textual `hunk N/M` remain hunk-index based. The internal panes do not
+  mount their own TextView input/command handlers: the parent owns vertical
+  line/page scroll, keeping side panes synchronized and change rows aligned.
+- `diff.hunk.next`, `diff.hunk.previous`, `diff.mode.toggle`,
+  `diff.scroll.line`, `diff.scroll.page`, `diff.apply`, and `diff.reject` are
+  ordinary semantic commands. The apply/reject service is runtime-only and is
+  injectable through `WidgetTree`, C++ `RuntimeHostConfig`, and Python
+  `WidgetTreeConfig`. It explicitly owns capability checks, raising the
+  ordinary approval overlay, and any eventual mutation. Enablement consults
+  `can_apply`/`can_reject`, handlers recheck immediately, and absence denies.
+  The request carries the exact bounded normalized preview used by the widget;
+  the widget itself has no filesystem API and inspection reports
+  `filesystem_read_only: true`.
+- Tests cover paths/ranges/numbering, syntax-agnostic changed spans, exact
+  retention/drop state, a 100-hunk virtualization corpus, bounded folding,
+  both layouts, aligned rows, synchronized scrolling, hunk position,
+  capability rechecks, approval-only requests, registration/profile/schema,
+  direct tree and declarative-host construction, accessibility/inspection,
+  and the committed `m4_agent_diff_view.jsonl` two-frame styled golden for
+  inline and side-by-side rendering. Final gates: warning-clean native build;
+  1195/1195 CTest; 1237 Python tests passed with the existing 3 ConPTY and 2
+  Job Object native-Windows skips; repository Ruff; strict mypy over 158
+  package files; package byte compilation; generated-schema drift and clean
+  diff checks. `docs/progress_matrix.md` marks AVUI-AGT-014 done and narrows
+  AVUI-AGT-003 to the two exact remaining types. Next ungated slice:
+  implement `agent-graph` (AVUI-AGT-015) from the existing tree/model/tag/
+  selection primitives; keep `agent-approval` gated on missing files 10/14.

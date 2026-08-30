@@ -72,6 +72,7 @@ Press `Ctrl-X` to quit any interactive example.
 | [`python/provider_fanout.py`](python/provider_fanout.py) | Providers, subscriptions, application queue, and virtual time |
 | [`python/command_registry.py`](python/command_registry.py) | Typed semantic commands, handlers, invocation, and correlation |
 | [`python/tag_queries.py`](python/tag_queries.py) | Type registry, compiled tag selectors, and reusable matching |
+| [`python/agent_diff_review.py`](python/agent_diff_review.py) | Bounded unified-diff model, inline/side projections, changed spans, and inspection |
 
 Run any script against the source checkout:
 
@@ -80,6 +81,7 @@ PYTHONPATH=python python examples/python/headless_backend.py
 PYTHONPATH=python python examples/python/provider_fanout.py
 PYTHONPATH=python python examples/python/command_registry.py
 PYTHONPATH=python python examples/python/tag_queries.py
+PYTHONPATH=python python examples/python/agent_diff_review.py
 ```
 
 ## C++ library examples

@@ -16,6 +16,7 @@
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/agent_tool_inspector.hpp>
+#include <avui/widgets/agent_diff_view.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/containers.hpp>
@@ -548,6 +549,81 @@ TEST(GoldenM3e, AgentToolInspectorStatusesAndDetailReachHeadlessDisplayList) {
     tree.note_frame_committed();
     harness.app().drain(128);
     harness.expect_golden("m4_agent_tool_inspector");
+}
+
+TEST(GoldenM3e, AgentDiffInlineAndSideBySideReachHeadlessDisplayList) {
+    Harness harness({100, 12});
+    WidgetConfig diff_config;
+    diff_config.id = "agent-diff-view";
+    auto diff =
+        std::make_unique<widgets::AgentDiffView>(std::move(diff_config));
+    ASSERT_TRUE(diff->model().load_unified(
+        "--- a/src/main.cpp\n"
+        "+++ b/src/main.cpp\n"
+        "@@ -1,5 +1,5 @@ startup\n"
+        " int main() {\n"
+        "-  return old_value;\n"
+        "+  return new_value;\n"
+        " }\n"
+        " tail\n",
+        "golden-diff", "golden-trace"));
+    auto* selected = diff.get();
+
+    tags::TagIndex tag_index;
+    style::Theme theme;
+    theme.name = "agent-diff-golden";
+    theme.version = "1.0.0";
+    theme.defaults.fg =
+        style::ColorRef{Color::rgb(210, 220, 230), std::nullopt};
+    for (const std::string role : {"agent-diff-inline", "agent-diff-old",
+                                   "agent-diff-new"}) {
+        style::ClassRule rule;
+        rule.class_name = role;
+        style::StylePatch added;
+        added.bg = style::ColorRef{Color::rgb(15, 55, 32), std::nullopt};
+        style::StylePatch removed;
+        removed.bg = style::ColorRef{Color::rgb(65, 25, 30), std::nullopt};
+        style::StylePatch changed;
+        changed.attrs = Attrs{}.with(Attr::Underline).with(Attr::Bold);
+        style::StylePatch hunk;
+        hunk.fg = style::ColorRef{Color::rgb(120, 170, 255), std::nullopt};
+        rule.parts.emplace_back("line-added", added);
+        rule.parts.emplace_back("line-removed", removed);
+        rule.parts.emplace_back("span-changed", changed);
+        rule.parts.emplace_back("line-hunk-current", hunk);
+        theme.class_rules.push_back(std::move(rule));
+    }
+    tags::TypeRegistry types;
+    types.register_type("View");
+    types.register_type("AgentDiffView");
+    types.register_type("TextView");
+    style::ThemeCompileResult compiled = style::compile_theme(theme, &types);
+    ASSERT_TRUE(compiled.ok());
+    style::StyleEngine styles(std::move(*compiled.theme), m3e_caps());
+    layout::LayoutEngine layout{layout::LayoutEngine::Config{4, std::nullopt}};
+
+    WidgetTree::Config tree_config;
+    tree_config.queue = &harness.app().queue();
+    tree_config.tag_index = &tag_index;
+    tree_config.style_engine = &styles;
+    tree_config.pipeline = &harness.pipeline();
+    tree_config.emitter = &harness.emitter();
+    tree_config.address_prefix = "avui://app/golden/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    Widget& root = tree.mount_root(std::move(diff));
+    harness.pipeline().set_style_engine(&styles);
+    harness.pipeline().set_layout_root(&root, &layout);
+    harness.app().drain(128);
+    ASSERT_TRUE(harness.render());
+    tree.note_frame_committed();
+    harness.app().drain(128);
+    selected->set_mode(widgets::DiffViewMode::SideBySide);
+    harness.advance_ms(34);
+    ASSERT_TRUE(harness.render());
+    tree.note_frame_committed();
+    harness.app().drain(128);
+    harness.expect_golden("m4_agent_diff_view");
 }
 
 } // namespace

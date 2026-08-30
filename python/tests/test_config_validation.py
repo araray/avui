@@ -118,7 +118,10 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert "agent-composer" in catalog.focusable_widget_types
     assert "agent-tool-inspector" in catalog.widget_types
     assert "agent-tool-inspector" in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 31
+    assert "agent-diff-view" in catalog.widget_types
+    assert "agent-diff-view" in catalog.focusable_widget_types
+    assert {"diff.apply", "diff.hunk.next"} <= catalog.command_names
+    assert len(catalog.widget_config_schemas) == 32
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -252,6 +255,23 @@ views:
   main:
     children:
       - {type: agent-tool-inspector, id: tools}
+"""
+    assert diagnostic_count(
+        registry_validate(source.replace("PROFILE", "dashboard")),
+        "AVC-REGISTRY-PROFILE-DENIED",
+    ) == 1
+    for profile in ("agent-repl", "trusted"):
+        assert registry_validate(source.replace("PROFILE", profile)).ok
+
+
+def test_agent_diff_view_is_gated_and_mode_is_closed() -> None:
+    source = """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: PROFILE}
+views:
+  main:
+    children:
+      - {type: agent-diff-view, id: review, mode: side-by-side}
 """
     assert diagnostic_count(
         registry_validate(source.replace("PROFILE", "dashboard")),

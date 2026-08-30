@@ -57,6 +57,8 @@ from .text_buffer import (
 MAX_TEXT_SEARCH_BYTES = 1024
 MAX_TEXT_SEARCH_MATCHES = 100_000
 MAX_TEXT_HIGHLIGHT_RULES = 64
+MAX_TEXT_LINE_DECORATIONS = 100_000
+MAX_TEXT_DECORATION_SPANS_PER_LINE = 256
 _MAX_SCROLL_STEPS = 1_000_000
 _WHEEL_ROWS = 3
 _MAX_SIGNED_64 = 2**63 - 1
@@ -198,6 +200,37 @@ class TextHighlightRule:
 
 
 @dataclass(frozen=True, slots=True)
+class TextDecorationSpan:
+    grapheme_start: int
+    grapheme_end: int
+    style_part: str
+
+    def __post_init__(self) -> None:
+        _bounded_nonnegative(self.grapheme_start, "decoration span start", _MAX_SIGNED_64)
+        _bounded_nonnegative(self.grapheme_end, "decoration span end", _MAX_SIGNED_64)
+        if self.grapheme_start >= self.grapheme_end:
+            raise ValueError("decoration span must be a non-empty ordered range")
+        if not isinstance(self.style_part, str):
+            raise TypeError("decoration span style part must be a string")
+
+
+@dataclass(frozen=True, slots=True)
+class TextLineDecoration:
+    line_id: int
+    line_class: str
+    spans: tuple[TextDecorationSpan, ...] = ()
+
+    def __post_init__(self) -> None:
+        _bounded_nonnegative(self.line_id, "line decoration ID", _MAX_UNSIGNED_64)
+        if not isinstance(self.line_class, str):
+            raise TypeError("line decoration class must be a string")
+        if not isinstance(self.spans, tuple) or any(
+            not isinstance(span, TextDecorationSpan) for span in self.spans
+        ):
+            raise TypeError("line decoration spans must be a tuple of typed spans")
+
+
+@dataclass(frozen=True, slots=True)
 class TextSearchMatch:
     line_id: int = 0
     grapheme_start: int = 0
@@ -313,6 +346,7 @@ class TextView(DataWidget):
         self._wrap_value = TextWrap.WORD
         self._align_value = TextAlign.LEFT
         self._highlights: tuple[TextHighlightRule, ...] = ()
+        self._line_decorations: dict[int, TextLineDecoration] = {}
         self._top_line_id = self._buffer.line(0).id
         self._top_wrap_row = 0
         self._horizontal_scroll = 0
@@ -565,6 +599,59 @@ class TextView(DataWidget):
         self.mark_invalidated(InvalidationClass.STYLE)
         return True
 
+    @property
+    def line_decorations(self) -> Mapping[int, TextLineDecoration]:
+        return dict(self._line_decorations)
+
+    def set_line_decorations(
+        self, decorations: Sequence[TextLineDecoration]
+    ) -> bool:
+        if isinstance(decorations, (str, bytes)) or any(
+            not isinstance(item, TextLineDecoration) for item in decorations
+        ):
+            raise TypeError("text line decorations must contain typed values")
+        if len(decorations) > MAX_TEXT_LINE_DECORATIONS:
+            raise WidgetError(
+                f"text-view.decorations: at most {MAX_TEXT_LINE_DECORATIONS} lines are allowed"
+            )
+        selected: dict[int, TextLineDecoration] = {}
+        for decoration in decorations:
+            line = self._buffer.find_line(decoration.line_id)
+            if line is None or not self._valid_highlight_name(decoration.line_class):
+                raise WidgetError(
+                    "text-view.decorations: requires a retained line and valid class"
+                )
+            if len(decoration.spans) > MAX_TEXT_DECORATION_SPANS_PER_LINE:
+                raise WidgetError(
+                    "text-view.decorations: too many spans on one line"
+                )
+            count = grapheme_count(self._buffer.plain_line(line))
+            for span in decoration.spans:
+                if (
+                    not self._valid_highlight_name(span.style_part)
+                    or span.grapheme_end > count
+                ):
+                    raise WidgetError(
+                        "text-view.decorations: span exceeds the retained line"
+                    )
+            if decoration.line_id in selected:
+                raise WidgetError(
+                    "text-view.decorations: line identities must be unique"
+                )
+            selected[decoration.line_id] = decoration
+        if selected == self._line_decorations:
+            return False
+        self._line_decorations = selected
+        self.mark_invalidated(InvalidationClass.STYLE)
+        return True
+
+    def clear_line_decorations(self) -> bool:
+        if not self._line_decorations:
+            return False
+        self._line_decorations.clear()
+        self.mark_invalidated(InvalidationClass.STYLE)
+        return True
+
     def _line_index(self, line_id: int) -> int | None:
         return self._buffer.find_line(line_id)
 
@@ -768,6 +855,11 @@ class TextView(DataWidget):
             )
             self._top_line_id = anchor.line_id
             self._top_wrap_row = anchor.wrap_row
+        self._line_decorations = {
+            line_id: decoration
+            for line_id, decoration in self._line_decorations.items()
+            if self._buffer.find_line(line_id) is not None
+        }
         if not self._selection_is_retained():
             self.clear_selection()
         self._search_revision = -1
@@ -1029,6 +1121,11 @@ class TextView(DataWidget):
     def _paint_row(self, painter: Painter, row: _VisibleRow, y: int) -> None:
         source = self._buffer.line(row.line_index)
         base = self.resolved_style()
+        decoration = self._line_decorations.get(source.id)
+        if decoration is not None:
+            base = base.merge(
+                self.resolved_part_style(f"line-{decoration.line_class}")
+            )
         styled = (
             sanitize_sgr(source.bytes, base)
             if self.parse_ansi
@@ -1065,6 +1162,17 @@ class TextView(DataWidget):
                 end = _grapheme_at_byte(offsets, end_byte)
                 for index in range(begin, min(end, len(styles))):
                     styles[index] = styles[index].merge(rule_style)
+
+        if decoration is not None:
+            for decoration_span in decoration.spans:
+                span_style = self.resolved_part_style(
+                    f"span-{decoration_span.style_part}"
+                )
+                for index in range(
+                    decoration_span.grapheme_start,
+                    min(decoration_span.grapheme_end, len(styles)),
+                ):
+                    styles[index] = styles[index].merge(span_style)
 
         self._ensure_search_current()
         match_style = self.resolved_part_style("match")
@@ -1158,11 +1266,21 @@ class TextView(DataWidget):
 
     @property
     def style_parts(self) -> tuple[str, ...]:
+        dynamic = {
+            f"line-{decoration.line_class}"
+            for decoration in self._line_decorations.values()
+        }
+        dynamic.update(
+            f"span-{span.style_part}"
+            for decoration in self._line_decorations.values()
+            for span in decoration.spans
+        )
         return (
             "line-number",
             "match",
             "selection",
             *(f"highlight-{rule.name}" for rule in self._highlights),
+            *sorted(dynamic),
         )
 
     def on_enter_presentation_state(self, state: PresentationState) -> None:
@@ -1541,6 +1659,11 @@ class TextView(DataWidget):
             "truncated_lines": self._buffer.truncated_lines,
             "replacement_codepoints": self._buffer.replacement_codepoints,
             "nul_codepoints": self._buffer.nul_codepoints,
+            "line_decorations": len(self._line_decorations),
+            "decoration_spans": sum(
+                len(decoration.spans)
+                for decoration in self._line_decorations.values()
+            ),
             "scroll_anchor": {
                 "line_id": self._top_line_id,
                 "wrap_row": self._top_wrap_row,
