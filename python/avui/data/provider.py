@@ -146,6 +146,7 @@ class OverlapPolicy(str, Enum):
 
 class CoalesceMode(str, Enum):
     LATEST_VALUE = "latest-value"
+    APPEND_CONCAT = "append-concat"
     NONE = "none"
 
 

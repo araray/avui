@@ -154,6 +154,50 @@ views: {}
     EXPECT_EQ(command->counters().polls, 0u);
 }
 
+TEST(ConfigProviderRuntime, ConstructsExactCommandStreamCoalescingModes) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  default-batches: {type: command-stream, argv: [/bin/true]}
+  declared-batches:
+    type: command-stream
+    argv: [/bin/true]
+    coalesce: append-concat
+  exact-envelopes:
+    type: command-stream
+    argv: [/bin/true]
+    coalesce: none
+views: {}
+)");
+    VirtualClock clock;
+    Application application("stream-coalescing", clock);
+    auto graph = instantiate_provider_graph(plan, application);
+    EXPECT_EQ(graph->find("default-batches")->config().coalesce,
+              data::CoalesceMode::AppendConcat);
+    EXPECT_EQ(graph->find("declared-batches")->config().coalesce,
+              data::CoalesceMode::AppendConcat);
+    EXPECT_EQ(graph->find("exact-envelopes")->config().coalesce,
+              data::CoalesceMode::None);
+}
+
+TEST(ConfigProviderRuntime, RejectsLatestValueForCommandStreamBatches) {
+    const ConstructionPlan plan = plan_from(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+providers:
+  lossy:
+    type: command-stream
+    argv: [/bin/true]
+    coalesce: latest-value
+views: {}
+)");
+    VirtualClock clock;
+    Application application("stream-lossy", clock);
+    EXPECT_THROW(instantiate_provider_graph(plan, application),
+                 ProviderConstructionError);
+}
+
 TEST(ConfigProviderRuntime, ResolvesTrustedCallableByDeclarationId) {
     const ConstructionPlan plan = plan_from(R"(
 schema: avui.app/v1

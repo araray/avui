@@ -589,7 +589,15 @@ TEST(ProviderRegistry, ProcessLayerTypesAreRealFactories) {
     auto s = reg.create("command-stream", std::move(c2),
                         {{"argv", nlohmann::json::array({"/bin/true"})}});
     EXPECT_EQ(s->config().default_merge, "append");
-    EXPECT_EQ(s->config().coalesce, CoalesceMode::None);
+    EXPECT_EQ(s->config().coalesce, CoalesceMode::AppendConcat);
+
+    ProviderConfig c2_exact;
+    c2_exact.id = "exact-stream";
+    c2_exact.coalesce = CoalesceMode::None;
+    auto exact = reg.create(
+        "command-stream", std::move(c2_exact),
+        {{"argv", nlohmann::json::array({"/bin/true"})}});
+    EXPECT_EQ(exact->config().coalesce, CoalesceMode::None);
 
     // Invalid declarations are configuration errors, not stubs.
     for (const char* name : {"command", "command-stream"}) {

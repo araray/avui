@@ -723,8 +723,12 @@ CommandStreamProvider::CommandStreamProvider(
         shell_warning(id());
     }
     mutable_config().mode = ProviderMode::Push;
-    // Append streams NEVER coalesce (Table 7.9: records would be lost).
-    mutable_config().coalesce = CoalesceMode::None;
+    // Record batches concatenate in the provider lane before saturation.
+    // Explicit `none` remains available for embeddings that need envelope-
+    // exact delivery; latest-value is unsafe for append batches.
+    if (mutable_config().coalesce == CoalesceMode::LatestValue) {
+        mutable_config().coalesce = CoalesceMode::AppendConcat;
+    }
     mutable_config().default_merge = "append";
     if (!executor_) {
         executor_ = default_process_executor();

@@ -22,6 +22,7 @@ from avui.runtime import (
     ScopeKind,
 )
 
+from .buffers import DEFAULT_RECORD_CAPACITY
 from .provider import (
     CoalesceMode,
     PollResult,
@@ -41,11 +42,76 @@ StateSubscriber = Callable[[Event], None]
 StateObserver = Callable[[Event], None]
 
 
+_QUALITY_RANK = {
+    SampleQuality.GOOD: 0,
+    SampleQuality.STALE: 1,
+    SampleQuality.DEGRADED: 2,
+    SampleQuality.ERROR: 3,
+}
+_APPEND_COUNTERS = ("malformed", "skipped", "short_rows")
+_MAX_U64 = 2**64 - 1
+
+
+def _metadata_count(
+    metadata: dict[str, Any], key: str, fallback: int = 0
+) -> int:
+    value = metadata.get(key, fallback)
+    return value if type(value) is int and value >= 0 else fallback
+
+
+def _saturated_add(left: int, right: int) -> tuple[int, bool]:
+    total = left + right
+    return (min(total, _MAX_U64), total > _MAX_U64)
+
+
+def _append_concat(first: Sample, latest: Sample) -> Sample:
+    first_value = first.value
+    latest_value = latest.value
+    if type(first_value) is not list or type(latest_value) is not list:
+        raise TypeError("append-concat requires record-batch arrays")
+    metadata = latest.metadata
+    batch_count, saturated = _saturated_add(
+        _metadata_count(first.metadata, "coalesced_batches", 1),
+        _metadata_count(latest.metadata, "coalesced_batches", 1),
+    )
+    metadata["coalesced_batches"] = batch_count
+    metadata["sequence_first"] = _metadata_count(
+        first.metadata, "sequence_first", first.sequence
+    )
+    metadata["sequence_last"] = latest.sequence
+    metadata["records"] = len(first_value) + len(latest_value)
+    for key in _APPEND_COUNTERS:
+        count, counter_saturated = _saturated_add(
+            _metadata_count(first.metadata, key),
+            _metadata_count(latest.metadata, key),
+        )
+        saturated = saturated or counter_saturated
+        if count:
+            metadata[key] = count
+    if saturated:
+        metadata["counter_saturated"] = True
+    quality = (
+        first.quality
+        if _QUALITY_RANK[first.quality] > _QUALITY_RANK[latest.quality]
+        else latest.quality
+    )
+    return Sample(
+        value=first_value + latest_value,
+        timestamp_ms=latest.timestamp_ms,
+        wall_timestamp_ms=latest.wall_timestamp_ms,
+        sequence=latest.sequence,
+        source_id=latest.source_id,
+        quality=quality,
+        metadata=metadata,
+    )
+
+
 @dataclass(slots=True)
 class _Entry:
     provider: Provider
     scope: Scope
     pending: Sample | None = None
+    append_concat_sealed: bool = False
     sample_subscribers: list[tuple[int, SampleSubscriber]] = field(default_factory=list)
     state_subscribers: list[tuple[int, StateSubscriber]] = field(default_factory=list)
 
@@ -189,6 +255,7 @@ class ProviderManager:
         if entry.pending is not None:
             entry.provider._note_dropped_post()
         entry.pending = None
+        entry.append_concat_sealed = False
         if not entry.scope.torn_down:
             entry.scope.teardown()
 
@@ -227,6 +294,7 @@ class ProviderManager:
         self._state_observer = None
         for entry in self._entries.values():
             entry.pending = None
+            entry.append_concat_sealed = False
             entry.sample_subscribers.clear()
             entry.state_subscribers.clear()
 
@@ -367,6 +435,83 @@ class ProviderManager:
                 deliver_latest,
                 coalesce_key=f"provider-sample:{provider.id}",
             )
+        elif (
+            provider.config.coalesce is CoalesceMode.APPEND_CONCAT
+            and type(sample.value) is list
+        ):
+            use_pending = False
+            sample_size = len(sample.value)
+            if entry.pending is None:
+                entry.pending = sample
+                entry.append_concat_sealed = (
+                    sample_size >= DEFAULT_RECORD_CAPACITY
+                )
+                use_pending = True
+            elif not entry.append_concat_sealed:
+                pending_value = entry.pending.value
+                if type(pending_value) is not list:
+                    raise TypeError("append-concat pending value is not an array")
+                if (
+                    len(pending_value) <= DEFAULT_RECORD_CAPACITY
+                    and sample_size
+                    <= DEFAULT_RECORD_CAPACITY - len(pending_value)
+                ):
+                    entry.pending = _append_concat(entry.pending, sample)
+                    entry.append_concat_sealed = (
+                        len(entry.pending.value) >= DEFAULT_RECORD_CAPACITY
+                    )
+                    use_pending = True
+                else:
+                    # Keep the queued aggregate bounded. Later envelopes use
+                    # ordinary admission until it drains, preserving order.
+                    entry.append_concat_sealed = True
+
+            if use_pending:
+
+                def deliver_batch(provider_id: str = provider.id) -> None:
+                    if not self._alive:
+                        return
+                    selected_entry = self._entries.get(provider_id)
+                    if selected_entry is None or selected_entry.pending is None:
+                        return
+                    selected = selected_entry.pending
+                    selected_entry.pending = None
+                    selected_entry.append_concat_sealed = False
+                    selected_entry.provider._note_sample_posted()
+                    for _identifier, callback in tuple(
+                        selected_entry.sample_subscribers
+                    ):
+                        callback(selected)
+
+                message = Message(
+                    Lane.PROVIDER,
+                    deliver_batch,
+                    coalesce_key=f"provider-batch:{provider.id}",
+                )
+            else:
+
+                def deliver_unmerged_batch(
+                    provider_id: str = provider.id,
+                    selected: Sample = sample,
+                ) -> None:
+                    if not self._alive:
+                        return
+                    selected_entry = self._entries.get(provider_id)
+                    if selected_entry is None:
+                        return
+                    if selected_entry.provider.state in {
+                        ProviderState.STOPPING,
+                        ProviderState.STOPPED,
+                    }:
+                        selected_entry.provider._note_dropped_post()
+                        return
+                    selected_entry.provider._note_sample_posted()
+                    for _identifier, callback in tuple(
+                        selected_entry.sample_subscribers
+                    ):
+                        callback(selected)
+
+                message = Message(Lane.PROVIDER, deliver_unmerged_batch)
         else:
 
             def deliver_all(
@@ -392,6 +537,7 @@ class ProviderManager:
         if posted is PostResult.REJECTED:
             provider._note_dropped_post()
             entry.pending = None
+            entry.append_concat_sealed = False
 
 
 __all__ = [

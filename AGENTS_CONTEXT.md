@@ -9887,3 +9887,31 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   drift, and diff checks. No CI or workflow file was touched.
 - Continue the provider lane audit by realizing the published
   `coalesce: append-concat` mode instead of mapping it to non-coalescing.
+
+### M5b-23 — bounded provider record-batch append-concat (COMPLETE AVUI-RUN-022 / AVUI-DAT-017 HARDENING)
+
+- `CoalesceMode` now exposes the schema's third exact value,
+  `append-concat`, in C++ and Python. Declarative native construction maps all
+  three spellings without collapsing `append-concat` into `none`.
+- Provider managers concatenate queued JSON-array record batches in arrival
+  order before lane-2 saturation. The aggregate carries the newest envelope
+  timestamp/sequence, the worst input quality, ordered values, summed parse
+  counters, and explicit `coalesced_batches`, `sequence_first`, and
+  `sequence_last` metadata. Counter addition is bounded/saturating.
+- The pending aggregate stops growing at the default 10,000-record buffer
+  bound. An already larger provider-owned batch remains one envelope, while
+  later arrivals use ordinary bounded lane admission until it drains. Scalar
+  and error envelopes under this mode never disappear: they remain exact,
+  non-coalesced deliveries.
+- Command-stream providers default to append-concat in both APIs. Explicit
+  `none` remains supported for envelope-exact consumers; declarative
+  `latest-value` is rejected for command-stream record batches as lossful.
+  Stop/teardown clears pending aggregates, prevents queued deliveries after
+  STOPPED, and counts the discarded work consistently in both runtimes.
+- Focused and adjacent evidence is green: 407 Python data tests with 14
+  expected platform skips; 33 native manager, registry, command-stream, and
+  declarative construction tests; warning-clean native build; Ruff over the
+  data package and touched tests; strict mypy over all 30 data-package
+  sources; schema drift and diff checks. No CI or workflow file was touched.
+- Continue auditing provider type construction and cross-runtime output-shape
+  parity, especially file-tail parsing and declared merge/coalescing defaults.

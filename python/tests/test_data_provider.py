@@ -230,6 +230,98 @@ def test_latest_value_coalesces_and_append_stream_delivers_every_sample() -> Non
     assert application.queue.counters(Lane.PROVIDER).coalesced == 1
 
 
+def test_append_concat_coalesces_record_batches_in_order() -> None:
+    application = Application("batch-fanout", VirtualClock())
+    manager = ProviderManager(application)
+    provider = ManualPush(
+        ProviderConfig(
+            "batches",
+            coalesce=CoalesceMode.APPEND_CONCAT,
+            default_merge="append",
+        )
+    )
+    manager.add(provider)
+    received: list[Sample] = []
+    manager.subscribe("batches", received.append)
+    manager.start("batches")
+
+    provider.emit(
+        PollResult(
+            value=[{"id": 1}, {"id": 2}],
+            replace=False,
+            degraded=True,
+            malformed=1,
+            metadata={"skipped": 2},
+        )
+    )
+    provider.emit(
+        PollResult.good(
+            [{"id": 3}],
+            replace=False,
+        )
+    )
+    settle(application)
+
+    assert len(received) == 1
+    sample = received[0]
+    assert sample.value == [{"id": 1}, {"id": 2}, {"id": 3}]
+    assert sample.sequence == 2
+    assert sample.quality is SampleQuality.DEGRADED
+    assert sample.metadata == {
+        "coalesced_batches": 2,
+        "malformed": 1,
+        "records": 3,
+        "sequence_first": 1,
+        "sequence_last": 2,
+        "skipped": 2,
+    }
+    assert application.queue.counters(Lane.PROVIDER).coalesced == 1
+
+
+def test_append_concat_seals_at_the_record_buffer_bound() -> None:
+    application = Application("bounded-batches", VirtualClock())
+    manager = ProviderManager(application)
+    provider = ManualPush(
+        ProviderConfig(
+            "batches",
+            coalesce=CoalesceMode.APPEND_CONCAT,
+            default_merge="append",
+        )
+    )
+    manager.add(provider)
+    received: list[Sample] = []
+    manager.subscribe("batches", received.append)
+    manager.start("batches")
+
+    provider.emit(PollResult.good([0] * 10_000, replace=False))
+    provider.emit(PollResult.good([1], replace=False))
+    settle(application)
+
+    assert [len(sample.value) for sample in received] == [10_000, 1]
+    assert application.queue.counters(Lane.PROVIDER).coalesced == 0
+
+
+def test_append_concat_preserves_non_batch_envelopes() -> None:
+    application = Application("mixed-stream", VirtualClock())
+    manager = ProviderManager(application)
+    provider = ManualPush(
+        ProviderConfig(
+            "stream",
+            coalesce=CoalesceMode.APPEND_CONCAT,
+            default_merge="append",
+        )
+    )
+    manager.add(provider)
+    received: list[Sample] = []
+    manager.subscribe("stream", received.append)
+    manager.start("stream")
+    provider.emit(PollResult.good("notice-1", replace=False))
+    provider.emit(PollResult.good("notice-2", replace=False))
+    settle(application)
+
+    assert [sample.value for sample in received] == ["notice-1", "notice-2"]
+
+
 def test_stop_discards_pending_and_late_samples_with_accounting() -> None:
     application = Application("stop", VirtualClock())
     manager = ProviderManager(application)

@@ -878,11 +878,14 @@ class CommandStreamProvider(Provider):
                 config.id,
             )
         buffer = RecordBuffer(buffer_capacity, eviction)
+        coalesce = config.coalesce
+        if coalesce is CoalesceMode.LATEST_VALUE:
+            coalesce = CoalesceMode.APPEND_CONCAT
         super().__init__(
             replace(
                 config,
                 mode=ProviderMode.PUSH,
-                coalesce=CoalesceMode.NONE,
+                coalesce=coalesce,
                 default_merge="append",
             )
         )

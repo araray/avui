@@ -170,9 +170,9 @@ struct RetryConfig {
 enum class OverlapPolicy : std::uint8_t { Skip, Queue, Parallel, Kill };
 
 // Lane-2 coalescing behavior (Table 7.9 `coalesce`): latest-value for
-// scalars/snapshots; append streams (tail, channel, command-stream) MUST
-// NOT coalesce or records would be lost.
-enum class CoalesceMode : std::uint8_t { LatestValue, None };
+// scalars/snapshots, append-concat for bounded record batches, or explicit
+// non-coalescing for individual append records and order-sensitive streams.
+enum class CoalesceMode : std::uint8_t { LatestValue, AppendConcat, None };
 
 // Provider configuration: identity + the scheduling parameters of
 // Table 7.9. All intervals are monotonic-clock milliseconds (AVUI-DAT-017;

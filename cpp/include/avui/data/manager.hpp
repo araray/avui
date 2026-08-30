@@ -109,7 +109,11 @@ class ProviderManager {
     struct Entry {
         std::unique_ptr<Provider> provider;
         Scope* scope = nullptr;     // owned by the parent scope tree
-        std::optional<Sample> pending; // latest-value coalescing slot
+        // One bounded latest-value or append-concat slot. Append batches stop
+        // merging at the record-buffer bound and subsequent envelopes use
+        // ordinary bounded queue admission until this slot drains.
+        std::optional<Sample> pending;
+        bool append_concat_sealed = false;
         std::vector<std::pair<SubscriptionId,
                               std::function<void(const Sample&)>>>
             sample_subs;

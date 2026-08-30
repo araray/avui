@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <avui/core/address.hpp>
+#include <avui/data/buffers.hpp>
 #include <avui/data/manager.hpp>
 #include <avui/data/providers.hpp>
 #include <avui/runtime/application.hpp>
@@ -136,7 +137,7 @@ TEST_F(ManagerFixture, LatestValueCoalescingDeliversNewestOnce) {
 }
 
 TEST_F(ManagerFixture, AppendStreamsNeverCoalesce) {
-    // Table 7.9: append-concat for record batches — every envelope lands.
+    // Explicit none preserves every append envelope exactly.
     ProviderConfig config;
     config.id = "stream";
     config.coalesce = CoalesceMode::None;
@@ -156,6 +157,113 @@ TEST_F(ManagerFixture, AppendStreamsNeverCoalesce) {
     EXPECT_EQ(got[1].value, "r2");
     EXPECT_EQ(got[0].sequence, 1u);
     EXPECT_EQ(got[1].sequence, 2u);
+}
+
+TEST_F(ManagerFixture, AppendConcatCoalescesRecordBatchesInOrder) {
+    ProviderConfig config;
+    config.id = "batches";
+    config.coalesce = CoalesceMode::AppendConcat;
+    config.default_merge = "append";
+    auto provider = std::make_unique<ManualPush>(std::move(config));
+    auto* raw = provider.get();
+    manager.add(std::move(provider));
+    std::vector<Sample> got;
+    manager.subscribe("batches", [&got](const Sample& s) { got.push_back(s); });
+    manager.start("batches");
+
+    PollResult first = PollResult::good(
+        nlohmann::json::array({{{"id", 1}}, {{"id", 2}}}), false);
+    first.degraded = true;
+    first.malformed = 1;
+    first.metadata["skipped"] = 2;
+    raw->emit(std::move(first));
+    PollResult second = PollResult::good(
+        nlohmann::json::array({{{"id", 3}}}), false);
+    second.metadata["short_rows"] = 1;
+    raw->emit(std::move(second));
+    pump();
+
+    ASSERT_EQ(got.size(), 1u);
+    EXPECT_EQ(got[0].value,
+              nlohmann::json::array(
+                  {{{"id", 1}}, {{"id", 2}}, {{"id", 3}}}));
+    EXPECT_EQ(got[0].sequence, 2u);
+    EXPECT_EQ(got[0].quality, SampleQuality::Degraded);
+    EXPECT_EQ(got[0].metadata.at("coalesced_batches"), 2);
+    EXPECT_EQ(got[0].metadata.at("sequence_first"), 1);
+    EXPECT_EQ(got[0].metadata.at("sequence_last"), 2);
+    EXPECT_EQ(got[0].metadata.at("records"), 3);
+    EXPECT_EQ(got[0].metadata.at("malformed"), 1);
+    EXPECT_EQ(got[0].metadata.at("skipped"), 2);
+    EXPECT_EQ(got[0].metadata.at("short_rows"), 1);
+    EXPECT_EQ(app.queue().counters(Lane::Provider).coalesced, 1u);
+}
+
+TEST_F(ManagerFixture, AppendConcatSealsAtTheRecordBufferBound) {
+    ProviderConfig config;
+    config.id = "bounded-batches";
+    config.coalesce = CoalesceMode::AppendConcat;
+    config.default_merge = "append";
+    auto provider = std::make_unique<ManualPush>(std::move(config));
+    auto* raw = provider.get();
+    manager.add(std::move(provider));
+    std::vector<Sample> got;
+    manager.subscribe("bounded-batches",
+                      [&got](const Sample& s) { got.push_back(s); });
+    manager.start("bounded-batches");
+
+    nlohmann::json full =
+        std::vector<int>(RecordBuffer::kDefaultCapacity, 0);
+    raw->emit(PollResult::good(std::move(full), false));
+    raw->emit(PollResult::good(nlohmann::json::array({1}), false));
+    pump();
+
+    ASSERT_EQ(got.size(), 2u);
+    EXPECT_EQ(got[0].value.size(), RecordBuffer::kDefaultCapacity);
+    EXPECT_EQ(got[1].value, nlohmann::json::array({1}));
+    EXPECT_EQ(app.queue().counters(Lane::Provider).coalesced, 0u);
+}
+
+TEST_F(ManagerFixture, AppendConcatPreservesNonBatchEnvelopes) {
+    ProviderConfig config;
+    config.id = "mixed-stream";
+    config.coalesce = CoalesceMode::AppendConcat;
+    config.default_merge = "append";
+    auto provider = std::make_unique<ManualPush>(std::move(config));
+    auto* raw = provider.get();
+    manager.add(std::move(provider));
+    std::vector<Sample> got;
+    manager.subscribe("mixed-stream",
+                      [&got](const Sample& s) { got.push_back(s); });
+    manager.start("mixed-stream");
+    raw->emit(PollResult::good("notice-1", false));
+    raw->emit(PollResult::good("notice-2", false));
+    pump();
+
+    ASSERT_EQ(got.size(), 2u);
+    EXPECT_EQ(got[0].value, "notice-1");
+    EXPECT_EQ(got[1].value, "notice-2");
+}
+
+TEST_F(ManagerFixture, StopDiscardsPendingAndQueuedSamplesWithAccounting) {
+    ProviderConfig config;
+    config.id = "stopping-stream";
+    config.coalesce = CoalesceMode::AppendConcat;
+    config.default_merge = "append";
+    auto provider = std::make_unique<ManualPush>(std::move(config));
+    auto* raw = provider.get();
+    manager.add(std::move(provider));
+    std::vector<Sample> got;
+    manager.subscribe("stopping-stream",
+                      [&got](const Sample& s) { got.push_back(s); });
+    manager.start("stopping-stream");
+    raw->emit(PollResult::good(nlohmann::json::array({1}), false));
+    manager.stop("stopping-stream");
+    raw->emit(PollResult::good(nlohmann::json::array({2}), false));
+    pump();
+
+    EXPECT_TRUE(got.empty());
+    EXPECT_EQ(raw->counters().dropped, 2u);
 }
 
 TEST_F(ManagerFixture, ErrorSamplesCarryErrorQualityAndDigest) {

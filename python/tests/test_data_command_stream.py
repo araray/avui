@@ -11,6 +11,7 @@ import time
 import pytest
 
 from avui.data import (
+    CoalesceMode,
     CommandSpec,
     CommandProvider,
     CommandStreamExecutor,
@@ -297,9 +298,16 @@ def test_configuration_is_inert_append_only_and_validates_hooks(
     assert warned == ["shell"]
     assert provider.state is ProviderState.CREATED
     assert provider.config.default_merge == "append"
-    assert provider.config.coalesce.value == "none"
+    assert provider.config.coalesce is CoalesceMode.APPEND_CONCAT
     assert provider.buffer.capacity == 7
     assert provider.buffer.policy is EvictionPolicy.DROP_NEWEST
+
+    exact = CommandStreamProvider(
+        ProviderConfig("exact", coalesce=CoalesceMode.NONE),
+        CommandSpec(("/fake",)),
+        executor=executor_factory(1, 1),
+    )
+    assert exact.config.coalesce is CoalesceMode.NONE
 
     with pytest.raises(ProviderError, match="sandbox"):
         CommandStreamProvider(

@@ -2,10 +2,87 @@
 #include <avui/data/manager.hpp>
 
 #include <algorithm>
+#include <limits>
 
 #include <avui/core/address.hpp>
+#include <avui/data/buffers.hpp>
 
 namespace avui::data {
+namespace {
+
+constexpr std::size_t kAppendConcatMaxRecords =
+    RecordBuffer::kDefaultCapacity;
+
+int quality_rank(SampleQuality quality) {
+    switch (quality) {
+    case SampleQuality::Good: return 0;
+    case SampleQuality::Stale: return 1;
+    case SampleQuality::Degraded: return 2;
+    case SampleQuality::Error: return 3;
+    }
+    return 0;
+}
+
+std::uint64_t metadata_count(const nlohmann::json& metadata,
+                             std::string_view key,
+                             std::uint64_t fallback = 0) {
+    const auto value = metadata.find(std::string(key));
+    if (value == metadata.end()) {
+        return fallback;
+    }
+    if (value->is_number_unsigned()) {
+        return value->get<std::uint64_t>();
+    }
+    if (value->is_number_integer()) {
+        const std::int64_t number = value->get<std::int64_t>();
+        return number >= 0 ? static_cast<std::uint64_t>(number) : fallback;
+    }
+    return fallback;
+}
+
+std::uint64_t saturated_add(std::uint64_t left, std::uint64_t right,
+                            bool& saturated) {
+    if (right > std::numeric_limits<std::uint64_t>::max() - left) {
+        saturated = true;
+        return std::numeric_limits<std::uint64_t>::max();
+    }
+    return left + right;
+}
+
+Sample append_concat(const Sample& first, const Sample& latest) {
+    Sample combined = latest;
+    combined.value = first.value;
+    combined.value.insert(combined.value.end(), latest.value.begin(),
+                          latest.value.end());
+    if (quality_rank(first.quality) > quality_rank(combined.quality)) {
+        combined.quality = first.quality;
+    }
+
+    nlohmann::json metadata = latest.metadata;
+    bool saturated = false;
+    metadata["coalesced_batches"] = saturated_add(
+        metadata_count(first.metadata, "coalesced_batches", 1),
+        metadata_count(latest.metadata, "coalesced_batches", 1), saturated);
+    metadata["sequence_first"] =
+        metadata_count(first.metadata, "sequence_first", first.sequence);
+    metadata["sequence_last"] = latest.sequence;
+    metadata["records"] = combined.value.size();
+    for (const std::string_view key : {"malformed", "skipped", "short_rows"}) {
+        const std::uint64_t count = saturated_add(
+            metadata_count(first.metadata, key),
+            metadata_count(latest.metadata, key), saturated);
+        if (count > 0) {
+            metadata[std::string(key)] = count;
+        }
+    }
+    if (saturated) {
+        metadata["counter_saturated"] = true;
+    }
+    combined.metadata = std::move(metadata);
+    return combined;
+}
+
+} // namespace
 
 ProviderManager::ProviderManager(Application& app)
     : app_(app),
@@ -109,7 +186,11 @@ void ProviderManager::start(std::string_view id) {
 void ProviderManager::stop(std::string_view id, std::string reason) {
     Entry& entry = entry_of(id);
     entry.provider->stop(std::move(reason));
+    if (entry.pending.has_value()) {
+        entry.provider->note_dropped_post();
+    }
     entry.pending.reset();
+    entry.append_concat_sealed = false;
     // The application root owns provider scopes. A normal application
     // shutdown tears down and destroys those children before an embedding
     // necessarily destroys its ProviderManager. The provider's registered
@@ -319,9 +400,76 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
                 cb(s);
             }
         };
+    } else if (provider.config().coalesce == CoalesceMode::AppendConcat &&
+               sample.value.is_array()) {
+        bool use_pending = false;
+        if (!entry.pending.has_value()) {
+            entry.pending = sample;
+            entry.append_concat_sealed =
+                sample.value.size() >= kAppendConcatMaxRecords;
+            use_pending = true;
+        } else if (!entry.append_concat_sealed) {
+            const std::size_t pending_size = entry.pending->value.size();
+            const std::size_t incoming_size = sample.value.size();
+            if (pending_size <= kAppendConcatMaxRecords &&
+                incoming_size <= kAppendConcatMaxRecords - pending_size) {
+                entry.pending = append_concat(*entry.pending, sample);
+                entry.append_concat_sealed =
+                    entry.pending->value.size() >= kAppendConcatMaxRecords;
+                use_pending = true;
+            } else {
+                // Keep the already queued aggregate bounded. This envelope
+                // uses ordinary lane admission, and later arrivals do the
+                // same until the aggregate drains, preserving record order.
+                entry.append_concat_sealed = true;
+            }
+        }
+        if (use_pending) {
+            msg.coalesce_key = "provider-batch:" + id;
+            msg.fn = [this, alive, id] {
+                auto keep = alive.lock();
+                if (!keep || !*keep) {
+                    return;
+                }
+                auto it = providers_.find(id);
+                if (it == providers_.end() ||
+                    !it->second.pending.has_value()) {
+                    return;
+                }
+                const Sample selected = *it->second.pending;
+                it->second.pending.reset();
+                it->second.append_concat_sealed = false;
+                it->second.provider->note_sample_posted();
+                const auto subs = it->second.sample_subs;
+                for (const auto& [sub_id, cb] : subs) {
+                    cb(selected);
+                }
+            };
+        } else {
+            msg.fn = [this, alive, id, sample = std::move(sample)] {
+                auto keep = alive.lock();
+                if (!keep || !*keep) {
+                    return;
+                }
+                auto it = providers_.find(id);
+                if (it == providers_.end()) {
+                    return;
+                }
+                if (it->second.provider->state() == ProviderState::STOPPING ||
+                    it->second.provider->state() == ProviderState::STOPPED) {
+                    it->second.provider->note_dropped_post();
+                    return;
+                }
+                it->second.provider->note_sample_posted();
+                const auto subs = it->second.sample_subs;
+                for (const auto& [sub_id, cb] : subs) {
+                    cb(sample);
+                }
+            };
+        }
     } else {
-        // Append streams never coalesce (Table 7.9: append-concat for
-        // record batches); every envelope is delivered.
+        // Explicit none, plus non-batch values under append-concat: every
+        // envelope is delivered through ordinary bounded lane admission.
         msg.fn = [this, alive, id, sample = std::move(sample)] {
             auto keep = alive.lock();
             if (!keep || !*keep) {
@@ -329,6 +477,11 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
             }
             auto it = providers_.find(id);
             if (it == providers_.end()) {
+                return;
+            }
+            if (it->second.provider->state() == ProviderState::STOPPING ||
+                it->second.provider->state() == ProviderState::STOPPED) {
+                it->second.provider->note_dropped_post();
                 return;
             }
             it->second.provider->note_sample_posted();
@@ -342,6 +495,7 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
     if (posted == PostResult::Rejected) {
         entry.provider->note_dropped_post();
         entry.pending.reset();
+        entry.append_concat_sealed = false;
     }
 }
 

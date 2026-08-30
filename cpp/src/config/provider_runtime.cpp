@@ -94,7 +94,7 @@ data::ProviderConfig provider_config(
                                ? "replace"
                                : registration.default_merge;
     config.coalesce = config.default_merge == "append"
-                          ? data::CoalesceMode::None
+                          ? data::CoalesceMode::AppendConcat
                           : data::CoalesceMode::LatestValue;
     const std::string type = declaration.at("type").get<std::string>();
     if (declaration.contains("mode") &&
@@ -173,8 +173,11 @@ data::ProviderConfig provider_config(
         config.default_merge = declaration.at("merge").get<std::string>();
     }
     if (declaration.contains("coalesce")) {
-        config.coalesce = declaration.at("coalesce") == "latest-value"
+        const std::string coalesce = declaration.at("coalesce");
+        config.coalesce = coalesce == "latest-value"
                               ? data::CoalesceMode::LatestValue
+                          : coalesce == "append-concat"
+                              ? data::CoalesceMode::AppendConcat
                               : data::CoalesceMode::None;
     }
     return config;
@@ -472,9 +475,12 @@ std::unique_ptr<RuntimeProviderGraph> instantiate_provider_graph(
                          "' does not support the declared merge policy");
             }
             if (declaration->contains("coalesce")) {
+                const std::string coalesce = declaration->at("coalesce");
                 const data::CoalesceMode expected =
-                    declaration->at("coalesce") == "latest-value"
+                    coalesce == "latest-value"
                         ? data::CoalesceMode::LatestValue
+                    : coalesce == "append-concat"
+                        ? data::CoalesceMode::AppendConcat
                         : data::CoalesceMode::None;
                 if (provider->config().coalesce != expected) {
                     fail(id, field_path(object_path, "coalesce"),
