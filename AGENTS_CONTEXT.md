@@ -75,15 +75,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `ffe0187` (`fix(cli): keep plain-text rendering
-  provider-inert`). Explicit `--render-once` and automatic `TERM=dumb` output
-  now preserve the documented no-provider-execution contract, with a command
-  marker regression for both entry paths.
-- The preceding `92c6d74` slice added native and Python `--safe-mode`: the full
-  canonical validation/construction-plan pipeline runs under inspect-only
-  authority, then emits a bounded static recovery report before any backend,
-  runtime host, provider, command, plugin, or control transport can start.
-- Current full gates: warning-clean build; **1406/1406 CTest**; **1430 Python
+- Latest implementation commit: `74eced2` (`fix(data): harden sandbox hook
+  registry`). Native sandbox-hook registration now matches the closed Python
+  contract, and active wrappers survive explicit self-replacement through
+  delivery.
+- The preceding `ffe0187` and `92c6d74` slices made plain-text rendering
+  provider-inert and added native/Python static safe mode.
+- Current full gates: warning-clean build; **1407/1407 CTest**; **1430 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
 - CI/workflow changes remain explicitly out of scope. Next: continue with
@@ -11122,3 +11120,22 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Verification is green: full **1406/1406 CTest**; full **1430 Python tests
   passed with 18 existing platform skips**; focused Ruff; and clean diff
   checks. No CI or workflow file was touched.
+
+### M5b-67 — closed, delivery-safe sandbox-hook registry (COMPLETE AVUI-DAT-020 HARDENING)
+
+- The direct native sandbox-hook registry previously accepted empty callables,
+  unstable names, and silent duplicate replacement even though declarative
+  hook references and the Python API use a closed stable-name contract.
+- Native registration now validates the lowercase hyphenated name grammar,
+  rejects empty wrappers and duplicate names, and requires an explicit
+  replacement flag, matching Python.
+- Native application copies the selected wrapper before invocation. A wrapper
+  can therefore replace its own registration without destroying the active
+  `std::function`; the replacement is observed on the next delivery.
+- C++ and Python regressions cover invalid and empty registrations, duplicate
+  rejection, explicit in-callback replacement, and original-then-replacement
+  delivery order.
+- Verification is green: warning-clean full native build; full **1407/1407
+  CTest**; full **1430 Python tests passed with 18 existing platform skips**;
+  repository Ruff; strict mypy over 167 package files; and clean diff checks.
+  No CI or workflow file was touched.
