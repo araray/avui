@@ -265,6 +265,7 @@ TEST(WidgetBindingRegistry, RejectsInvalidAndDuplicateEndpointRegistrations) {
     EXPECT_THROW((void)BoundPanel("panel", registry), BindingError);
     EXPECT_THROW(registry.register_widget("", &first), BindingError);
     EXPECT_THROW(registry.register_widget("null", nullptr), BindingError);
+    EXPECT_THROW(registry.register_widget("alias", &first), BindingError);
 
     PropertyAdapter valid = make_property_adapter<double>(
         first.value(), "float", json_to_double,
@@ -1126,6 +1127,8 @@ TEST_F(BindingFixture, WidgetBindingOwnsResolvedAdaptersAcrossRegistryMutation) 
                    make_property_adapter<double>(
                        replacement.value(), "float", json_to_double,
                        [](const double& value) { return json(value); }));
+    widgets.unregister_widget("source");
+    EXPECT_EQ(widgets.widget("source"), nullptr);
 
     source.value().set(31.0);
     pump();

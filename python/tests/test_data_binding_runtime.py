@@ -1303,6 +1303,8 @@ def test_widget_binding_retains_resolved_adapters_across_registry_mutation() -> 
     fixture.widgets.expose(
         "source", "value", make_property_adapter(replacement_value)
     )
+    assert fixture.widgets.unregister_widget("source")
+    assert fixture.widgets.widget("source") is None
 
     source.set_value(31.0)
     fixture.drain()

@@ -648,6 +648,11 @@ class WidgetBindingRegistry:
             raise BindingError("widget binding registry: id must be non-empty")
         if not isinstance(widget, Widget):
             raise TypeError("widget binding registry requires a Widget")
+        if identifier != widget.identifier:
+            raise BindingError(
+                "widget binding registry: id "
+                f"{identifier!r} does not match widget id {widget.identifier!r}"
+            )
         existing = self._widgets.get(identifier)
         if existing is not None:
             raise BindingError(

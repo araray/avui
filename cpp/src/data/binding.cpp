@@ -600,6 +600,11 @@ void WidgetBindingRegistry::register_widget(std::string id, Widget* widget) {
     if (widget == nullptr) {
         throw BindingError("widget binding registry: null widget");
     }
+    if (id != widget->id()) {
+        throw BindingError("widget binding registry: id '" + id +
+                           "' does not match widget id '" +
+                           std::string(widget->id()) + "'");
+    }
     if (widgets_.find(id) != widgets_.end()) {
         throw BindingError("widget binding registry: duplicate widget '" + id +
                            "'");
