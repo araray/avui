@@ -426,7 +426,8 @@ Event CommandRegistry::emit_command_event(std::string type,
     if (sink_) {
         sink_(e);
     }
-    for (const auto& [observer_id, observer] : observers_) {
+    const auto observers = observers_;
+    for (const auto& [observer_id, observer] : observers) {
         (void)observer_id;
         observer(e);
     }
@@ -435,6 +436,9 @@ Event CommandRegistry::emit_command_event(std::string type,
 
 std::uint64_t CommandRegistry::add_observer(
     std::function<void(const Event&)> observer) {
+    if (!observer) {
+        throw CommandError("command observer must be callable");
+    }
     const std::uint64_t id = next_observer_id_++;
     observers_.emplace_back(id, std::move(observer));
     return id;

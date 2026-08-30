@@ -176,6 +176,53 @@ def test_capture_target_bubble_stop_and_final_flags() -> None:
     assert stopped == ["panel"]
 
 
+def test_handler_mutation_uses_a_stable_phase_snapshot() -> None:
+    harness = Harness()
+    try:
+        harness.router.add_handler(harness.editor, "", lambda _context: None)
+    except ValueError as error:
+        assert "pattern must be non-empty" in str(error)
+    else:
+        raise AssertionError("empty event pattern was accepted")
+    try:
+        harness.router.add_handler(
+            harness.editor, "user.ping", None  # type: ignore[arg-type]
+        )
+    except TypeError as error:
+        assert "handler must be callable" in str(error)
+    else:
+        raise AssertionError("empty event handler was accepted")
+
+    seen: list[str] = []
+    second = 0
+    mutated = False
+
+    def first(_context: EventContext) -> None:
+        nonlocal mutated
+        seen.append("first")
+        if not mutated:
+            mutated = True
+            assert harness.router.remove_handler(second)
+            harness.router.add_handler(
+                harness.editor,
+                "user.ping",
+                lambda _late_context: seen.append("late"),
+            )
+
+    harness.router.add_handler(harness.editor, "user.ping", first)
+    second = harness.router.add_handler(
+        harness.editor,
+        "user.ping",
+        lambda _context: seen.append("second"),
+    )
+
+    harness.router.dispatch(harness.emitter.emit("user.ping"), harness.editor)
+    assert seen == ["first", "second"]
+    seen.clear()
+    harness.router.dispatch(harness.emitter.emit("user.ping"), harness.editor)
+    assert seen == ["first", "late"]
+
+
 def test_keymap_default_unhandled_activation_repeat_and_emergency_order() -> None:
     harness = Harness()
     assert harness.commands.register_command("view.next", "Next")

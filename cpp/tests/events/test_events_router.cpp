@@ -86,6 +86,34 @@ TEST_F(RouterFixture, CaptureTargetBubbleOrder) {
     EXPECT_FALSE(journal.back().handled);
 }
 
+TEST_F(RouterFixture, HandlerMutationUsesAStablePhaseSnapshot) {
+    EXPECT_THROW(router.add_handler(w("editor"), "", [](EventContext&) {}),
+                 std::invalid_argument);
+    EXPECT_THROW(router.add_handler(w("editor"), "user.ping", {}),
+                 std::invalid_argument);
+
+    std::vector<std::string> seen;
+    std::uint64_t second = 0;
+    bool mutated = false;
+    router.add_handler(w("editor"), "user.ping", [&](EventContext&) {
+        seen.push_back("first");
+        if (!mutated) {
+            mutated = true;
+            EXPECT_TRUE(router.remove_handler(second));
+            router.add_handler(w("editor"), "user.ping",
+                               [&](EventContext&) { seen.push_back("late"); });
+        }
+    });
+    second = router.add_handler(w("editor"), "user.ping",
+                                [&](EventContext&) { seen.push_back("second"); });
+
+    router.dispatch(emitter.emit("user.ping"), w("editor"));
+    EXPECT_EQ(seen, (std::vector<std::string>{"first", "second"}));
+    seen.clear();
+    router.dispatch(emitter.emit("user.ping"), w("editor"));
+    EXPECT_EQ(seen, (std::vector<std::string>{"first", "late"}));
+}
+
 TEST_F(RouterFixture, StopPropagationHaltsTheWalk) {
     std::vector<std::string> order;
     router.add_handler(

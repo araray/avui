@@ -3,6 +3,8 @@
 
 #include <avui/input/keys.hpp>
 
+#include <stdexcept>
+
 namespace avui::events {
 
 commands::CommandResult EventContext::dispatch_command(std::string_view id,
@@ -47,6 +49,13 @@ void Router::on_node_destroyed(const Node* node) {
 
 std::uint64_t Router::add_handler(const Node& node, std::string type_pattern,
                                   Handler handler, bool capture) {
+    if (type_pattern.empty()) {
+        throw std::invalid_argument(
+            "event handler pattern must be non-empty");
+    }
+    if (!handler) {
+        throw std::invalid_argument("event handler must be callable");
+    }
     tags::EventPattern pattern;
     if (type_pattern == "*") {
         pattern.kind = tags::EventPattern::Kind::Any;
@@ -303,7 +312,8 @@ void Router::dispatch_in_place(Event& event, const Node& target) {
 
     // Capture walk: root→leaf, excluding the target (AVUI-EVT-006).
     for (std::size_t i = 0; i + 1 < chain.size() && !stopped; ++i) {
-        for (HandlerEntry& h : handlers_) {
+        auto handlers = handlers_;
+        for (HandlerEntry& h : handlers) {
             if (h.node != chain[i] || !h.capture ||
                 !h.pattern.matches(event.type)) {
                 continue;
@@ -317,7 +327,8 @@ void Router::dispatch_in_place(Event& event, const Node& target) {
 
     // Target phase: all handlers registered at the target.
     if (!stopped) {
-        for (HandlerEntry& h : handlers_) {
+        auto handlers = handlers_;
+        for (HandlerEntry& h : handlers) {
             if (h.node != &target || !h.pattern.matches(event.type)) {
                 continue;
             }
@@ -336,7 +347,8 @@ void Router::dispatch_in_place(Event& event, const Node& target) {
     // Bubble walk: leaf→root, excluding the target.
     if (!stopped) {
         for (std::size_t i = chain.size() - 1; i-- > 0;) {
-            for (HandlerEntry& h : handlers_) {
+            auto handlers = handlers_;
+            for (HandlerEntry& h : handlers) {
                 if (h.node != chain[i] || h.capture ||
                     !h.pattern.matches(event.type)) {
                     continue;

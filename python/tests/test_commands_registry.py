@@ -248,3 +248,43 @@ def test_async_lifecycle_observers_completion_cancellation_and_exceptions() -> N
     assert failed.status is CommandStatus.FAILED
     assert failed.error == "handler blew up"
     assert harness.events[-1].type == "command.failed"
+
+
+def test_lifecycle_observer_delivery_uses_a_stable_snapshot() -> None:
+    harness = Harness()
+    registry = harness.registry
+    assert registry.register_command("app.quit", "Quit")
+    registry.add_handler(
+        "app.quit",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda _context: CommandResult.completed(),
+    )
+
+    try:
+        registry.add_observer(None)  # type: ignore[arg-type]
+    except TypeError as error:
+        assert "observer must be callable" in str(error)
+    else:
+        raise AssertionError("empty command observer was accepted")
+
+    second_events: list[str] = []
+    late_events: list[str] = []
+    second = 0
+
+    def first(event: Event) -> None:
+        if event.type == "command.invoked":
+            assert registry.remove_observer(second)
+            registry.add_observer(lambda late: late_events.append(late.type))
+
+    registry.add_observer(first)
+    second = registry.add_observer(
+        lambda event: second_events.append(event.type)
+    )
+    assert (
+        registry.invoke("app.quit", None, harness.context()).status
+        is CommandStatus.COMPLETED
+    )
+    assert second_events == ["command.invoked"]
+    assert late_events == ["command.completed"]
