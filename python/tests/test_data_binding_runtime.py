@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+import math
 import threading
 from typing import Any
 
@@ -432,6 +433,34 @@ def test_transform_and_validation_failures_capture_exact_context() -> None:
     assert transform.errors[0].sample_sequence == 1
     assert validation.counters.errors == 2
     assert validation.errors[-1].message.endswith("not in validate.enum")
+
+
+def test_nonfinite_transform_output_routes_to_error_policy() -> None:
+    fixture = Fixture()
+    source = ObjectModel("source", {"value": 1.0})
+    fixture.models.add(source)
+    target = fixture.progress("target")
+    fixture.transforms.add(
+        "nonfinite",
+        lambda _value, _args: TransformResult.success(math.inf),
+    )
+    binding = fixture.bind(
+        BindingDeclaration(
+            "nonfinite",
+            "model:source.value",
+            "widget:target.value",
+            transform=("nonfinite",),
+        )
+    )
+
+    source.set_field("value", 2.0)
+    fixture.drain()
+
+    assert target.value == 0.0
+    assert binding.counters.errors == 1
+    assert binding.errors[0].transform_name == "nonfinite"
+    assert binding.errors[0].transform_index == 0
+    assert "transform.value" in binding.errors[0].message
 
 
 def test_saturated_managed_transform_executor_routes_to_error_policy() -> None:

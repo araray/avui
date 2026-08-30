@@ -14,7 +14,13 @@ from typing import Any, Final
 
 from .models import json_type_name
 from .regex_lite import BudgetRegex, RegexCompileError
-from .transforms import TransformError, TransformResult, _json_copy
+from .transforms import (
+    _MAX_JSON_INTEGER,
+    _MIN_JSON_INTEGER,
+    _json_copy,
+    TransformError,
+    TransformResult,
+)
 
 
 TRANSFORM_FUNCTIONS: Final = frozenset(
@@ -104,23 +110,35 @@ class _Lexer:
             if self.position < len(source) and source[self.position] == ".":
                 integer = False
                 self.position += 1
+                fraction_start = self.position
                 while (
                     self.position < len(source)
                     and source[self.position].isascii()
                     and source[self.position].isdigit()
                 ):
                     self.position += 1
+                if self.position == fraction_start:
+                    raise TransformCompileError(
+                        f"transform grammar: malformed number {source[start:self.position]!r}",
+                        start,
+                    )
             if self.position < len(source) and source[self.position] in "eE":
                 integer = False
                 self.position += 1
                 if self.position < len(source) and source[self.position] in "+-":
                     self.position += 1
+                exponent_start = self.position
                 while (
                     self.position < len(source)
                     and source[self.position].isascii()
                     and source[self.position].isdigit()
                 ):
                     self.position += 1
+                if self.position == exponent_start:
+                    raise TransformCompileError(
+                        f"transform grammar: malformed number {source[start:self.position]!r}",
+                        start,
+                    )
             text = source[start : self.position]
             try:
                 number: int | float = int(text) if integer else float(text)
@@ -132,6 +150,21 @@ class _Lexer:
                 raise TransformCompileError(
                     f"transform grammar: malformed number {text!r}", start
                 )
+            if type(number) is int and not (
+                _MIN_JSON_INTEGER <= number <= _MAX_JSON_INTEGER
+            ):
+                raise TransformCompileError(
+                    "transform grammar: integer literal is outside the "
+                    "int64/uint64 domain",
+                    start,
+                )
+            if type(number) is float and number == 0.0:
+                mantissa = text.lower().split("e", 1)[0]
+                if any(character in "123456789" for character in mantissa):
+                    raise TransformCompileError(
+                        f"transform grammar: number {text!r} is out of range",
+                        start,
+                    )
             return _Token("number", text, start, integer, number)
         if character in "'\"":
             quote = character
@@ -418,6 +451,8 @@ class _Parser:
 
 def _json_equal(left: Any, right: Any) -> bool:
     if type(left) in {int, float} and type(right) in {int, float}:
+        if type(left) is int and type(right) is int:
+            return bool(left == right)
         return float(left) == float(right)
     if type(left) is not type(right):
         return False
@@ -519,7 +554,11 @@ class _Evaluator:
         ordered = operation in {"<", "<=", ">", ">="}
         comparison: int
         if _number(left) and _number(right):
-            a, b = float(left), float(right)
+            a, b = (
+                (left, right)
+                if type(left) is int and type(right) is int
+                else (float(left), float(right))
+            )
             comparison = -1 if a < b else (1 if a > b else 0)
         elif isinstance(left, str) and isinstance(right, str):
             comparison = -1 if left < right else (1 if left > right else 0)

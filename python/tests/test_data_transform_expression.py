@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +64,17 @@ def test_expression_bounds_and_one_shot_failure_are_total() -> None:
     assert not invalid.ok and "unknown name" in invalid.error
     non_json = compile_transform_expression("value").eval(object())
     assert not non_json.ok and "transform.value" in non_json.error
+    nonfinite = compile_transform_expression("value").eval(math.nan)
+    assert not nonfinite.ok and "transform.value" in nonfinite.error
+    overflow = compile_transform_expression("round(1e308, 308)").eval(None)
+    assert not overflow.ok and "transform.value" in overflow.error
+
+    unicode_limits = TransformGrammarLimits(max_source_chars=3)
+    assert compile_transform_expression("'é'", unicode_limits).eval(None).value == "é"
+    with pytest.raises(TransformCompileError, match="source length"):
+        compile_transform_expression(
+            "'é'", TransformGrammarLimits(max_source_chars=2)
+        )
 
 
 def test_whitelist_is_closed_and_has_no_host_language_entrypoints() -> None:

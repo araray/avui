@@ -9,6 +9,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -457,6 +458,29 @@ TEST_F(BindingFixture, ErrorRecordNamesTheFailingTransform) {
     EXPECT_EQ(j.at("binding_id"), "b");
     EXPECT_EQ(j.at("transform"), "clamp");
     EXPECT_EQ(j.at("transform_index"), 0);
+}
+
+TEST_F(BindingFixture, NonFiniteTransformOutputRoutesToErrorPolicy) {
+    transforms->add("nonfinite", [](const json&, const json&) {
+        return TransformResult::success(
+            json(std::numeric_limits<double>::infinity()));
+    });
+    ObjectModel& m = object("m", json{{"v", 1.0}});
+    BoundPanel& w = panel("w");
+    BindingDeclaration d = decl("b", "model:m.v", "widget:w.value");
+    d.transform = {"nonfinite"};
+    Binding& b = engine.add(std::move(d));
+
+    m.set_field("v", 2.0);
+    pump();
+
+    EXPECT_DOUBLE_EQ(w.value().get(), 0.0);
+    EXPECT_EQ(b.counters().errors, 1u);
+    ASSERT_EQ(b.errors().size(), 1u);
+    EXPECT_EQ(b.errors()[0].transform_name, "nonfinite");
+    EXPECT_EQ(b.errors()[0].transform_index, 0u);
+    EXPECT_NE(b.errors()[0].message.find("transform.value"),
+              std::string::npos);
 }
 
 TEST_F(BindingFixture, TransformChainRegisteredAndExpression) {

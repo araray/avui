@@ -2,14 +2,130 @@
 #include <avui/data/transforms.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cctype>
 #include <cmath>
 #include <ctime>
+#include <limits>
+#include <system_error>
 
-#include <avui/data/regex_lite.hpp>
 #include <avui/data/models.hpp> // json_type_name / json_path_get / split_path
+#include <avui/data/regex_lite.hpp>
+#include <avui/text/utf8.hpp>
 
 namespace avui::data {
+
+namespace {
+
+constexpr std::size_t kMaxTransformJsonDepth = 64;
+constexpr std::size_t kMaxTransformJsonNodes = 100000;
+
+bool exact_transform_json(const nlohmann::json& value, std::size_t depth,
+                          std::size_t& nodes, std::string& error) {
+    ++nodes;
+    if (nodes > kMaxTransformJsonNodes || depth > kMaxTransformJsonDepth) {
+        error = "JSON value exceeds structural bounds";
+        return false;
+    }
+    if (value.is_null() || value.is_boolean() || value.is_number_integer() ||
+        value.is_number_unsigned()) {
+        return true;
+    }
+    if (value.is_number_float()) {
+        if (!std::isfinite(value.get<double>())) {
+            error = "non-finite JSON number";
+            return false;
+        }
+        return true;
+    }
+    if (value.is_string()) {
+        if (!text::is_valid_utf8(value.get_ref<const std::string&>())) {
+            error = "invalid UTF-8 JSON string";
+            return false;
+        }
+        return true;
+    }
+    if (value.is_array()) {
+        for (const auto& item : value) {
+            if (!exact_transform_json(item, depth + 1, nodes, error)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (value.is_object()) {
+        for (const auto& [key, item] : value.items()) {
+            if (!text::is_valid_utf8(key)) {
+                error = "invalid UTF-8 JSON object key";
+                return false;
+            }
+            if (!exact_transform_json(item, depth + 1, nodes, error)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    error = "unsupported JSON value";
+    return false;
+}
+
+bool exact_transform_json(const nlohmann::json& value, std::string& error) {
+    std::size_t nodes = 0;
+    return exact_transform_json(value, 0, nodes, error);
+}
+
+std::size_t utf8_scalar_count(std::string_view value) {
+    std::size_t count = 0;
+    for (std::size_t offset = 0; offset < value.size();) {
+        const text::DecodeResult decoded = text::decode_one(value, offset);
+        offset += decoded.length;
+        ++count;
+    }
+    return count;
+}
+
+TransformResult apply_checked_transform(std::string_view name,
+                                        const TransformFn& fn,
+                                        const nlohmann::json& input,
+                                        const nlohmann::json& args) {
+    if (!args.is_object()) {
+        return TransformResult::failure(
+            "transform.args: transform arguments must be an object");
+    }
+    std::string validation_error;
+    if (!exact_transform_json(input, validation_error)) {
+        return TransformResult::failure("transform.value: " +
+                                        validation_error);
+    }
+    if (!exact_transform_json(args, validation_error)) {
+        return TransformResult::failure("transform.args: " +
+                                        validation_error);
+    }
+    try {
+        TransformResult result = fn(input, args);
+        if (!result.ok && result.error.empty()) {
+            return TransformResult::failure(
+                "transform.failure: '" + std::string(name) +
+                "' returned no diagnostic");
+        }
+        if (result.ok &&
+            !exact_transform_json(result.value, validation_error)) {
+            return TransformResult::failure("transform.value: " +
+                                            validation_error);
+        }
+        return result;
+    } catch (const std::exception& error) {
+        return TransformResult::failure("transform.failure: '" +
+                                        std::string(name) + "' raised: " +
+                                        error.what());
+    } catch (...) {
+        return TransformResult::failure(
+            "transform.failure: '" + std::string(name) +
+            "' raised an unknown exception");
+    }
+}
+
+} // namespace
 
 // --- TransformRegistry ---
 
@@ -32,6 +148,20 @@ const TransformFn* TransformRegistry::lookup(std::string_view name) const {
     return it != transforms_.end() ? &it->second.fn : nullptr;
 }
 
+std::optional<TransformFn>
+TransformRegistry::checked_function(std::string_view name) const {
+    const TransformFn* fn = lookup(name);
+    if (fn == nullptr) {
+        return std::nullopt;
+    }
+    const std::string owned_name(name);
+    return TransformFn(
+        [owned_name, copied = *fn](const nlohmann::json& input,
+                                   const nlohmann::json& args) {
+            return apply_checked_transform(owned_name, copied, input, args);
+        });
+}
+
 std::optional<TransformPlacement>
 TransformRegistry::placement(std::string_view name) const {
     const auto it = transforms_.find(std::string(name));
@@ -50,23 +180,7 @@ TransformResult TransformRegistry::apply(std::string_view name,
                                         "transform named '" +
                                         std::string(name) + "'");
     }
-    try {
-        TransformResult result = (*fn)(input, args);
-        if (!result.ok && result.error.empty()) {
-            return TransformResult::failure(
-                "transform.failure: '" + std::string(name) +
-                "' returned no diagnostic");
-        }
-        return result;
-    } catch (const std::exception& error) {
-        return TransformResult::failure("transform.failure: '" +
-                                        std::string(name) + "' raised: " +
-                                        error.what());
-    } catch (...) {
-        return TransformResult::failure(
-            "transform.failure: '" + std::string(name) +
-            "' raised an unknown exception");
-    }
+    return apply_checked_transform(name, *fn, input, args);
 }
 
 std::vector<std::string> TransformRegistry::names() const {
@@ -96,8 +210,12 @@ double as_double(const json& v) {
                                   : v.get<double>();
 }
 
-// Formatting helper: fixed-precision decimal.
-std::string fixed(double value, int precision) {
+// Formatting helper: fixed-precision decimal. False means the arithmetic
+// escaped the finite JSON number domain.
+bool fixed(double value, int precision, std::string& output) {
+    if (!std::isfinite(value)) {
+        return false;
+    }
     if (precision < 0) {
         precision = 0;
     }
@@ -105,23 +223,34 @@ std::string fixed(double value, int precision) {
         precision = 9; // bounded output (P-7)
     }
     const double scale = std::pow(10.0, static_cast<double>(precision));
-    const double rounded = std::round(value * scale) / scale;
+    const double scaled = value * scale;
+    if (!std::isfinite(scaled)) {
+        return false;
+    }
+    const double rounded = std::round(scaled) / scale;
+    if (!std::isfinite(rounded)) {
+        return false;
+    }
     std::string s = std::to_string(rounded);
     const std::size_t dot = s.find('.');
     if (precision == 0) {
-        return dot == std::string::npos ? s : s.substr(0, dot);
+        output = dot == std::string::npos ? s : s.substr(0, dot);
+        return true;
     }
     if (dot == std::string::npos) {
         s += '.';
         s.append(static_cast<std::size_t>(precision), '0');
-        return s;
+        output = std::move(s);
+        return true;
     }
     const std::size_t have = s.size() - dot - 1;
     if (have > static_cast<std::size_t>(precision)) {
-        return s.substr(0, dot + 1 + static_cast<std::size_t>(precision));
+        output = s.substr(0, dot + 1 + static_cast<std::size_t>(precision));
+        return true;
     }
     s.append(static_cast<std::size_t>(precision) - have, '0');
-    return s;
+    output = std::move(s);
+    return true;
 }
 
 int arg_int(const json& args, std::string_view key, int fallback) {
@@ -129,7 +258,34 @@ int arg_int(const json& args, std::string_view key, int fallback) {
     if (it == args.end() || !it->is_number()) {
         return fallback;
     }
-    return it->get<int>();
+    if (it->is_number_unsigned()) {
+        const std::uint64_t value = it->get<std::uint64_t>();
+        return value > static_cast<std::uint64_t>(
+                           std::numeric_limits<int>::max())
+                   ? std::numeric_limits<int>::max()
+                   : static_cast<int>(value);
+    }
+    if (it->is_number_integer()) {
+        const std::int64_t value = it->get<std::int64_t>();
+        if (value < std::numeric_limits<int>::min()) {
+            return std::numeric_limits<int>::min();
+        }
+        if (value > std::numeric_limits<int>::max()) {
+            return std::numeric_limits<int>::max();
+        }
+        return static_cast<int>(value);
+    }
+    const double value = it->get<double>();
+    if (!std::isfinite(value)) {
+        return fallback;
+    }
+    if (value <= static_cast<double>(std::numeric_limits<int>::min())) {
+        return std::numeric_limits<int>::min();
+    }
+    if (value >= static_cast<double>(std::numeric_limits<int>::max())) {
+        return std::numeric_limits<int>::max();
+    }
+    return static_cast<int>(value);
 }
 
 double arg_number(const json& args, std::string_view key, bool& present) {
@@ -185,7 +341,8 @@ std::shared_ptr<TransformRegistry> TransformRegistry::with_builtins() {
         if (!in.is_number()) {
             return need_number(in, "round");
         }
-        const int digits = arg_int(args, "digits", 0);
+        const int digits =
+            std::clamp(arg_int(args, "digits", 0), -308, 308);
         const double scale = std::pow(10.0, static_cast<double>(digits));
         return TransformResult::success(
             json(std::round(as_double(in) * scale) / scale));
@@ -223,8 +380,12 @@ std::shared_ptr<TransformRegistry> TransformRegistry::with_builtins() {
         if (!in.is_number()) {
             return need_number(in, "format_fixed");
         }
-        return TransformResult::success(
-            json(fixed(as_double(in), arg_int(args, "precision", 1))));
+        std::string output;
+        if (!fixed(as_double(in), arg_int(args, "precision", 1), output)) {
+            return TransformResult::failure(
+                "transform.value: format_fixed produced a non-finite number");
+        }
+        return TransformResult::success(json(std::move(output)));
     });
     r.add("percent", [](const json& in, const json& args) {
         if (!in.is_number()) {
@@ -235,8 +396,12 @@ std::shared_ptr<TransformRegistry> TransformRegistry::with_builtins() {
         const double pct =
             has_total ? (total != 0.0 ? as_double(in) / total * 100.0 : 0.0)
                       : as_double(in);
-        return TransformResult::success(
-            json(fixed(pct, arg_int(args, "precision", 0)) + "%"));
+        std::string output;
+        if (!fixed(pct, arg_int(args, "precision", 0), output)) {
+            return TransformResult::failure(
+                "transform.value: percent produced a non-finite number");
+        }
+        return TransformResult::success(json(output + "%"));
     });
     r.add("format_bytes", [](const json& in, const json&) {
         if (!in.is_number()) {
@@ -249,8 +414,12 @@ std::shared_ptr<TransformRegistry> TransformRegistry::with_builtins() {
             v /= 1024.0;
             ++unit;
         }
-        return TransformResult::success(json(fixed(v, unit == 0 ? 0 : 1) +
-                                             " " + kUnits[unit]));
+        std::string output;
+        if (!fixed(v, unit == 0 ? 0 : 1, output)) {
+            return TransformResult::failure(
+                "transform.value: format_bytes produced a non-finite number");
+        }
+        return TransformResult::success(json(output + " " + kUnits[unit]));
     });
     r.add("format_time", [](const json& in, const json& args) {
         // Timestamp formatting: input is epoch MILLISECONDS (display-only
@@ -262,8 +431,20 @@ std::shared_ptr<TransformRegistry> TransformRegistry::with_builtins() {
         const std::string fmt = arg_string(args, "format").empty()
                                     ? "%H:%M:%S"
                                     : arg_string(args, "format");
-        const std::time_t t =
-            static_cast<std::time_t>(as_double(in) / 1000.0);
+        if (fmt.size() > 128) {
+            return TransformResult::failure(
+                "transform.value: format_time pattern exceeds 128 characters");
+        }
+        const long double seconds =
+            static_cast<long double>(as_double(in)) / 1000.0L;
+        if (seconds < static_cast<long double>(
+                          std::numeric_limits<std::time_t>::lowest()) ||
+            seconds > static_cast<long double>(
+                          std::numeric_limits<std::time_t>::max())) {
+            return TransformResult::failure("transform.value: format_time "
+                                            "cannot convert the timestamp");
+        }
+        const std::time_t t = static_cast<std::time_t>(seconds);
         std::tm tm{};
         if (::gmtime_r(&t, &tm) == nullptr) {
             return TransformResult::failure("transform.value: format_time "
@@ -429,8 +610,8 @@ struct Token {
         Ge,
     };
     Kind kind = Kind::End;
-    std::string text;      // Ident text / raw number / unescaped string
-    double number = 0.0;   // Number
+    std::string text;           // Ident text / raw number / unescaped string
+    nlohmann::json number = 0;  // Number, retaining exact integer storage
     bool integer = false;  // Number: integral literal
     std::size_t pos = 0;   // byte offset
 };
@@ -481,9 +662,16 @@ struct Lexer {
             if (pos < src.size() && src[pos] == '.') {
                 out.integer = false;
                 ++pos;
+                const std::size_t fraction_start = pos;
                 while (pos < src.size() &&
                        std::isdigit(static_cast<unsigned char>(src[pos]))) {
                     ++pos;
+                }
+                if (pos == fraction_start) {
+                    return fail("transform grammar: malformed number '" +
+                                    std::string(src.substr(start, pos - start)) +
+                                    "'",
+                                start);
                 }
             }
             if (pos < src.size() && (src[pos] == 'e' || src[pos] == 'E')) {
@@ -492,19 +680,73 @@ struct Lexer {
                 if (pos < src.size() && (src[pos] == '+' || src[pos] == '-')) {
                     ++pos;
                 }
+                const std::size_t exponent_start = pos;
                 while (pos < src.size() &&
                        std::isdigit(static_cast<unsigned char>(src[pos]))) {
                     ++pos;
                 }
+                if (pos == exponent_start) {
+                    return fail("transform grammar: malformed number '" +
+                                    std::string(src.substr(start, pos - start)) +
+                                    "'",
+                                start);
+                }
             }
             out.kind = Token::Kind::Number;
             out.text = std::string(src.substr(start, pos - start));
-            try {
-                out.number = std::stod(out.text);
-            } catch (...) {
-                return fail("transform grammar: malformed number '" + out.text +
-                                "'",
-                            start);
+            const char* first = out.text.data();
+            const char* last = first + out.text.size();
+            if (out.integer) {
+                if (out.text.front() == '-') {
+                    std::int64_t number = 0;
+                    const auto parsed = std::from_chars(first, last, number);
+                    if (parsed.ec == std::errc::result_out_of_range) {
+                        return fail("transform grammar: integer literal is "
+                                    "outside the int64/uint64 domain",
+                                    start);
+                    }
+                    if (parsed.ec != std::errc{} || parsed.ptr != last) {
+                        return fail("transform grammar: malformed number '" +
+                                        out.text + "'",
+                                    start);
+                    }
+                    out.number = number;
+                } else {
+                    std::uint64_t number = 0;
+                    const auto parsed = std::from_chars(first, last, number);
+                    if (parsed.ec == std::errc::result_out_of_range) {
+                        return fail("transform grammar: integer literal is "
+                                    "outside the int64/uint64 domain",
+                                    start);
+                    }
+                    if (parsed.ec != std::errc{} || parsed.ptr != last) {
+                        return fail("transform grammar: malformed number '" +
+                                        out.text + "'",
+                                    start);
+                    }
+                    if (number <= static_cast<std::uint64_t>(
+                                      std::numeric_limits<std::int64_t>::max())) {
+                        out.number = static_cast<std::int64_t>(number);
+                    } else {
+                        out.number = number;
+                    }
+                }
+            } else {
+                double number = 0.0;
+                const auto parsed = std::from_chars(
+                    first, last, number, std::chars_format::general);
+                if (parsed.ec == std::errc::result_out_of_range) {
+                    return fail("transform grammar: number '" + out.text +
+                                    "' is out of range",
+                                start);
+                }
+                if (parsed.ec != std::errc{} || parsed.ptr != last ||
+                    !std::isfinite(number)) {
+                    return fail("transform grammar: malformed number '" +
+                                    out.text + "'",
+                                start);
+                }
+                out.number = number;
             }
             return true;
         }
@@ -762,11 +1004,7 @@ struct TransformParser {
             if (!ok) {
                 return nullptr;
             }
-            if (cur.integer) {
-                node->value = static_cast<std::int64_t>(cur.number);
-            } else {
-                node->value = cur.number;
-            }
+            node->value = cur.number;
             ok = advance();
             return ok ? std::move(node) : nullptr;
         }
@@ -881,7 +1119,8 @@ struct TransformParser {
                         return nullptr;
                     }
                     if (cur.kind != Token::Kind::Number || !cur.integer ||
-                        cur.number < 0) {
+                        (!cur.number.is_number_unsigned() &&
+                         cur.number.get<std::int64_t>() < 0)) {
                         fail("transform grammar: expected a non-negative "
                              "integer index",
                              cur.pos);
@@ -889,7 +1128,18 @@ struct TransformParser {
                         return nullptr;
                     }
                     TransformExpression::PathStep step;
-                    step.index = static_cast<std::size_t>(cur.number);
+                    const std::uint64_t index = cur.number.is_number_unsigned()
+                                                    ? cur.number.get<std::uint64_t>()
+                                                    : static_cast<std::uint64_t>(
+                                                          cur.number.get<std::int64_t>());
+                    if (index > std::numeric_limits<std::size_t>::max()) {
+                        fail("transform grammar: array index exceeds the "
+                             "platform size bound",
+                             cur.pos);
+                        ok = false;
+                        return nullptr;
+                    }
+                    step.index = static_cast<std::size_t>(index);
                     if (!advance()) {
                         ok = false;
                         return nullptr;
@@ -975,11 +1225,16 @@ struct TransformParser {
 bool compile_transform(std::string_view source, TransformExpression& out,
                        TransformCompileError& error,
                        const TransformGrammarLimits& limits) {
+    if (!text::is_valid_utf8(source)) {
+        error.message = "transform grammar: source is not valid UTF-8";
+        error.position = 0;
+        return false;
+    }
     if (source.empty()) {
         error.message = "transform grammar: empty expression";
         return false;
     }
-    if (source.size() > limits.max_source_chars) {
+    if (utf8_scalar_count(source) > limits.max_source_chars) {
         error.message = "transform grammar: expression exceeds the source "
                         "length bound (" +
                         std::to_string(limits.max_source_chars) + ")";
@@ -1032,8 +1287,43 @@ struct Evaluator {
         const bool ordered = op == "<" || op == "<=" || op == ">" || op == ">=";
         int cmp = 0; // -1, 0, +1
         if (a.is_number() && b.is_number()) {
-            const double da = as_double(a), db = as_double(b);
-            cmp = da < db ? -1 : (da > db ? 1 : 0);
+            if (!a.is_number_float() && !b.is_number_float()) {
+                if (a.is_number_unsigned() && b.is_number_unsigned()) {
+                    const std::uint64_t left = a.get<std::uint64_t>();
+                    const std::uint64_t right = b.get<std::uint64_t>();
+                    cmp = left < right ? -1 : (left > right ? 1 : 0);
+                } else if (!a.is_number_unsigned() &&
+                           !b.is_number_unsigned()) {
+                    const std::int64_t left = a.get<std::int64_t>();
+                    const std::int64_t right = b.get<std::int64_t>();
+                    cmp = left < right ? -1 : (left > right ? 1 : 0);
+                } else if (a.is_number_unsigned()) {
+                    const std::int64_t right = b.get<std::int64_t>();
+                    if (right < 0) {
+                        cmp = 1;
+                    } else {
+                        const std::uint64_t left = a.get<std::uint64_t>();
+                        const std::uint64_t converted =
+                            static_cast<std::uint64_t>(right);
+                        cmp = left < converted ? -1
+                                               : (left > converted ? 1 : 0);
+                    }
+                } else {
+                    const std::int64_t left = a.get<std::int64_t>();
+                    if (left < 0) {
+                        cmp = -1;
+                    } else {
+                        const std::uint64_t converted =
+                            static_cast<std::uint64_t>(left);
+                        const std::uint64_t right = b.get<std::uint64_t>();
+                        cmp = converted < right ? -1
+                                                : (converted > right ? 1 : 0);
+                    }
+                }
+            } else {
+                const double da = as_double(a), db = as_double(b);
+                cmp = da < db ? -1 : (da > db ? 1 : 0);
+            }
         } else if (a.is_string() && b.is_string()) {
             const auto& sa = a.get_ref<const std::string&>();
             const auto& sb = b.get_ref<const std::string&>();
@@ -1326,13 +1616,32 @@ TransformExpression::eval(const nlohmann::json& input,
     if (root_ == nullptr) {
         return TransformResult::failure("transform.internal: empty expression");
     }
-    Evaluator ev;
-    ev.limits = limits;
-    nlohmann::json out;
-    if (!ev.eval_node(*root_, input, out)) {
-        return TransformResult::failure(std::move(ev.error));
+    try {
+        std::string validation_error;
+        if (!exact_transform_json(input, validation_error)) {
+            return TransformResult::failure("transform.value: " +
+                                            validation_error);
+        }
+        Evaluator ev;
+        ev.limits = limits;
+        nlohmann::json out;
+        if (!ev.eval_node(*root_, input, out)) {
+            return TransformResult::failure(std::move(ev.error));
+        }
+        if (!exact_transform_json(out, validation_error)) {
+            return TransformResult::failure("transform.value: " +
+                                            validation_error);
+        }
+        return TransformResult::success(std::move(out));
+    } catch (const std::exception& error) {
+        return TransformResult::failure(
+            std::string("transform.internal: expression evaluation raised: ") +
+            error.what());
+    } catch (...) {
+        return TransformResult::failure(
+            "transform.internal: expression evaluation raised an unknown "
+            "exception");
     }
-    return TransformResult::success(std::move(out));
 }
 
 TransformResult eval_transform(std::string_view source,

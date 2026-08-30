@@ -698,8 +698,8 @@ ResolvedBinding resolve_binding(const BindingDeclaration& decl,
     for (const std::string& entry : decl.transform) {
         CompiledTransform ct;
         ct.spelling = entry;
-        if (const TransformFn* fn = transforms->lookup(entry)) {
-            ct.fn = *fn;
+        if (auto fn = transforms->checked_function(entry)) {
+            ct.fn = std::move(*fn);
             ct.placement = transforms->placement(entry).value_or(
                 TransformPlacement::Inline);
         } else {

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 import math
 from typing import Any
 
@@ -122,6 +122,37 @@ def test_transform_inputs_outputs_and_arguments_are_defensively_bounded() -> Non
     result.value.append("caller")
     assert original == ["outside"]
     assert not registry.apply("mutate", [], {1: "bad"}).ok  # type: ignore[dict-item]
+    assert not registry.apply("mutate", 2**64).ok
+
+    registry.add(
+        "nonfinite",
+        lambda _value, _args: TransformResult.success(math.inf),
+    )
+    nonfinite = registry.apply("nonfinite", None)
+    assert not nonfinite.ok and "transform.value" in nonfinite.error
+
+    cyclic: list[Any] = []
+    cyclic.append(cyclic)
+    assert not registry.apply("mutate", cyclic).ok
+    deep: Any = None
+    for _depth in range(65):
+        deep = [deep]
+    bounded_value = registry.apply("mutate", deep)
+    assert not bounded_value.ok and "structural bounds" in bounded_value.error
+    assert not registry.apply("mutate", "\ud800").ok
+
+    class ExplodingMapping(Mapping[str, Any]):
+        def __getitem__(self, key: str) -> Any:
+            raise KeyError(key)
+
+        def __iter__(self) -> Iterator[str]:
+            raise RuntimeError("boom")
+
+        def __len__(self) -> int:
+            return 1
+
+    exploded = registry.apply("mutate", [], ExplodingMapping())
+    assert not exploded.ok and "transform.args" in exploded.error
     too_deep = ".".join("a" for _ in range(129))
     bounded = TransformRegistry.with_builtins().apply("path", {}, {"path": too_deep})
     assert not bounded.ok and "segment ceiling" in bounded.error

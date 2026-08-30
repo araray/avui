@@ -99,6 +99,11 @@ class TransformRegistry : public std::enable_shared_from_this<TransformRegistry>
              bool overwrite = false,
              TransformPlacement placement = TransformPlacement::Inline);
     const TransformFn* lookup(std::string_view name) const;
+    // A copyable invocation closure that preserves the registry's exact,
+    // bounded, total application boundary. Long-lived consumers should cache
+    // this instead of copying the raw function returned by lookup().
+    std::optional<TransformFn>
+    checked_function(std::string_view name) const;
     std::optional<TransformPlacement>
     placement(std::string_view name) const;
     bool contains(std::string_view name) const { return lookup(name) != nullptr; }

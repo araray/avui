@@ -43,3 +43,15 @@
 {"name": "reject: empty", "expr": "", "accept": false}
 {"name": "reject: semicolon", "expr": "value.a; value.b", "accept": false}
 {"name": "reject: method-call spelling", "expr": "value.upper()", "accept": false}
+{"name": "exact integer above double precision", "expr": "9007199254740993", "accept": true, "input": null, "expect": 9007199254740993}
+{"name": "exact signed integer minimum", "expr": "-9223372036854775808", "accept": true, "input": null, "expect": -9223372036854775808}
+{"name": "exact unsigned integer maximum", "expr": "18446744073709551615", "accept": true, "input": null, "expect": 18446744073709551615}
+{"name": "exact large integer inequality", "expr": "18446744073709551615 != 18446744073709551614", "accept": true, "input": null, "expect": true}
+{"name": "exact signed unsigned ordering", "expr": "-1 < 18446744073709551615", "accept": true, "input": null, "expect": true}
+{"name": "reject: integer below signed domain", "expr": "-9223372036854775809", "accept": false}
+{"name": "reject: integer above unsigned domain", "expr": "18446744073709551616", "accept": false}
+{"name": "reject: exponent without digits", "expr": "1e", "accept": false}
+{"name": "reject: signed exponent without digits", "expr": "1e+", "accept": false}
+{"name": "reject: fraction without digits", "expr": "1.", "accept": false}
+{"name": "reject: floating overflow", "expr": "1e309", "accept": false}
+{"name": "reject: floating underflow", "expr": "1e-9999", "accept": false}

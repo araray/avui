@@ -15,6 +15,10 @@ import weakref
 MAX_TRANSFORM_NAME = 256
 MAX_TRANSFORM_PATH = 512
 MAX_TRANSFORM_PATH_SEGMENTS = 128
+_MIN_JSON_INTEGER = -(2**63)
+_MAX_JSON_INTEGER = 2**64 - 1
+_MAX_TRANSFORM_JSON_DEPTH = 64
+_MAX_TRANSFORM_JSON_NODES = 100_000
 
 
 class TransformError(ValueError):
@@ -22,24 +26,79 @@ class TransformError(ValueError):
 
 
 def _json_copy(value: Any, path: str = "$") -> Any:
-    if value is None or type(value) in {bool, int, str}:
-        return value
-    if type(value) is float:
-        if not math.isfinite(value):
-            raise TransformError(f"non-finite JSON number at {path}")
-        return value
-    if isinstance(value, list):
-        return [
-            _json_copy(item, f"{path}[{index}]") for index, item in enumerate(value)
-        ]
-    if isinstance(value, Mapping):
-        output: dict[str, Any] = {}
-        for key, item in value.items():
-            if not isinstance(key, str):
-                raise TransformError(f"non-string JSON object key at {path}")
-            output[key] = _json_copy(item, f"{path}.{key}")
-        return output
-    raise TransformError(f"unsupported JSON value {type(value).__name__!r} at {path}")
+    nodes = [0]
+    active: set[int] = set()
+
+    def copy_exact(selected: Any, selected_path: str, depth: int) -> Any:
+        nodes[0] += 1
+        if (
+            nodes[0] > _MAX_TRANSFORM_JSON_NODES
+            or depth > _MAX_TRANSFORM_JSON_DEPTH
+        ):
+            raise TransformError("JSON value exceeds structural bounds")
+        if selected is None or type(selected) is bool:
+            return selected
+        if type(selected) is int:
+            if not _MIN_JSON_INTEGER <= selected <= _MAX_JSON_INTEGER:
+                raise TransformError(
+                    f"JSON integer outside the int64/uint64 domain at {selected_path}"
+                )
+            return selected
+        if type(selected) is float:
+            if not math.isfinite(selected):
+                raise TransformError(
+                    f"non-finite JSON number at {selected_path}"
+                )
+            return selected
+        if type(selected) is str:
+            try:
+                selected.encode("utf-8")
+            except UnicodeEncodeError as error:
+                raise TransformError(
+                    f"invalid UTF-8 JSON string at {selected_path}"
+                ) from error
+            return selected
+        if type(selected) is list:
+            identity = id(selected)
+            if identity in active:
+                raise TransformError(f"cyclic JSON array at {selected_path}")
+            active.add(identity)
+            try:
+                return [
+                    copy_exact(item, f"{selected_path}[{index}]", depth + 1)
+                    for index, item in enumerate(selected)
+                ]
+            finally:
+                active.remove(identity)
+        if type(selected) is dict:
+            identity = id(selected)
+            if identity in active:
+                raise TransformError(f"cyclic JSON object at {selected_path}")
+            active.add(identity)
+            try:
+                output: dict[str, Any] = {}
+                for key, item in selected.items():
+                    if type(key) is not str:
+                        raise TransformError(
+                            f"non-string JSON object key at {selected_path}"
+                        )
+                    try:
+                        key.encode("utf-8")
+                    except UnicodeEncodeError as error:
+                        raise TransformError(
+                            f"invalid UTF-8 JSON object key at {selected_path}"
+                        ) from error
+                    output[key] = copy_exact(
+                        item, f"{selected_path}.{key}", depth + 1
+                    )
+                return output
+            finally:
+                active.remove(identity)
+        raise TransformError(
+            f"unsupported JSON value {type(selected).__name__!r} at {selected_path}"
+        )
+
+    return copy_exact(value, path, 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,17 +322,33 @@ class TransformRegistry:
                 f"transform.unknown: no registered transform named {name!r}"
             )
         selected: Mapping[str, Any] = {} if args is None else args
-        if not isinstance(selected, Mapping) or any(
-            not isinstance(key, str) for key in selected
-        ):
+        if not isinstance(selected, Mapping):
             return TransformResult.failure(
                 "transform.args: transform arguments must be a string-keyed object"
             )
         try:
             input_value = _json_copy(value)
-            input_args = _json_copy(dict(selected))
         except TransformError as error:
             return TransformResult.failure(f"transform.value: {error}")
+        try:
+            normalized_args: dict[str, Any] = {}
+            for key in selected:
+                if len(normalized_args) >= _MAX_TRANSFORM_JSON_NODES:
+                    raise TransformError("JSON value exceeds structural bounds")
+                if type(key) is not str:
+                    return TransformResult.failure(
+                        "transform.args: transform arguments must be a "
+                        "string-keyed object"
+                    )
+                normalized_args[key] = selected[key]
+            input_args = _json_copy(normalized_args)
+        except TransformError as error:
+            return TransformResult.failure(f"transform.args: {error}")
+        except Exception as error:
+            return TransformResult.failure(
+                "transform.args: argument normalization raised "
+                f"{type(error).__name__}: {error}"
+            )
         try:
             result = function(input_value, input_args)
         except Exception as error:

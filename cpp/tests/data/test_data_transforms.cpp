@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -124,6 +125,36 @@ TEST(TransformRegistry, MapFilterOverRegisteredNames) {
                      .ok);
 }
 
+TEST(TransformRegistry, ExactJsonBoundaryMakesApplicationTotal) {
+    auto reg = TransformRegistry::with_builtins();
+    reg->add("nonfinite", [](const json&, const json&) {
+        return TransformResult::success(
+            json(std::numeric_limits<double>::infinity()));
+    });
+
+    const TransformResult output = reg->apply("nonfinite", json(1));
+    EXPECT_FALSE(output.ok);
+    EXPECT_NE(output.error.find("transform.value"), std::string::npos);
+    EXPECT_FALSE(reg->apply("not", json::array(), json::array()).ok);
+    EXPECT_FALSE(reg->apply("not",
+                            json(std::numeric_limits<double>::quiet_NaN()))
+                     .ok);
+    EXPECT_FALSE(reg->apply("to_number", json("nan")).ok);
+    EXPECT_FALSE(reg->apply("scale", json(1e308), json{{"factor", 1e308}})
+                     .ok);
+
+    json deep = nullptr;
+    for (std::size_t depth = 0; depth < 65; ++depth) {
+        deep = json::array({std::move(deep)});
+    }
+    const TransformResult bounded = reg->apply("not", deep);
+    EXPECT_FALSE(bounded.ok);
+    EXPECT_NE(bounded.error.find("structural bounds"), std::string::npos);
+
+    const std::string invalid_utf8(1, static_cast<char>(0xFF));
+    EXPECT_FALSE(reg->apply("not", json(invalid_utf8)).ok);
+}
+
 // --- grammar bounds (AVUI-DAT-036) ---
 
 TEST(TransformGrammar, NodeCeilingAtParseTime) {
@@ -200,6 +231,33 @@ TEST(TransformGrammar, SourceLengthBound) {
     const std::string huge(600, ' '); // beyond the 512-char bound
     EXPECT_FALSE(compile_transform("value" + huge, out, error));
     EXPECT_NE(error.message.find("length bound"), std::string::npos);
+
+    TransformGrammarLimits unicode_limits;
+    unicode_limits.max_source_chars = 3;
+    EXPECT_TRUE(compile_transform("'é'", out, error, unicode_limits))
+        << error.message;
+    unicode_limits.max_source_chars = 2;
+    EXPECT_FALSE(compile_transform("'é'", out, error, unicode_limits));
+
+    const std::string invalid_utf8(1, static_cast<char>(0xFF));
+    EXPECT_FALSE(compile_transform(invalid_utf8, out, error));
+    EXPECT_NE(error.message.find("UTF-8"), std::string::npos);
+}
+
+TEST(TransformGrammar, NonFiniteValuesAreErrors) {
+    TransformExpression identity;
+    TransformCompileError error;
+    ASSERT_TRUE(compile_transform("value", identity, error));
+    const TransformResult invalid_input = identity.eval(
+        json(std::numeric_limits<double>::quiet_NaN()));
+    EXPECT_FALSE(invalid_input.ok);
+    EXPECT_NE(invalid_input.error.find("transform.value"), std::string::npos);
+
+    TransformExpression overflow;
+    ASSERT_TRUE(compile_transform("round(1e308, 308)", overflow, error));
+    const TransformResult invalid_output = overflow.eval(nullptr);
+    EXPECT_FALSE(invalid_output.ok);
+    EXPECT_NE(invalid_output.error.find("transform.value"), std::string::npos);
 }
 
 // --- the committed corpus (cross-language parity, §7.6.3) ---

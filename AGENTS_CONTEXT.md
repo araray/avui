@@ -576,6 +576,12 @@ exact geometry epoch, runtime delivery is direct rather than routed,
 `widget.collapsed` includes widget identity plus epoch, same-epoch repaints are
 deduplicated, and widget inspection exposes the `too_small` projection in both
 runtimes (AVUI-LAY-006; **M5 ACTIVE**).
+M5b-11 closes the total-transform boundary: registered and expression inputs,
+arguments, and outputs are finite bounded exact JSON; the shared grammar
+preserves the complete int64/uint64 literal domain and rejects malformed or
+out-of-range numbers; cached native binding transforms retain the checked
+boundary; and every failure reaches binding policy with its exact transform
+name/index (AVUI-DAT-035/036; **M5 ACTIVE**).
 M5c-1 replaces the staged Flex/Grid layout stubs with complete deterministic
 policies and real container widgets, including alignment, weighted growth and
 shrink, explicit/implicit grid tracks and spans, inspection, live bindings,
@@ -9539,3 +9545,46 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - AVUI-LAY-006 is now complete at the engine, retained Widget, inspection, and
   declarative-runtime event boundaries. Continue the current product-local
   hardening/example queue; CI remains deferred.
+
+### M5b-11 — exact total transform boundary (COMPLETE AVUI-DAT-035/036; M5 PARTIAL / SPEC-GATED)
+
+- Registered transform application now admits only exact JSON values in both
+  runtimes: null/boolean, finite numbers in the shared signed-int64/uint64
+  integer domain, valid UTF-8 strings and object keys, and ordinary arrays and
+  objects bounded to depth 64 and 100,000 nodes. Cycles, binary/custom values,
+  non-finite numbers, lone surrogates, hostile argument mappings, excessive
+  depth/node counts, and out-of-domain Python integers return typed
+  `transform.value`/`transform.args` diagnostics instead of escaping the total
+  API.
+- Successful custom and built-in results pass the same boundary. Numeric
+  conversion, scaling, rounding, fixed/percent/byte formatting, and timestamp
+  formatting therefore cannot publish NaN, infinity, undefined casts, or
+  unbounded formatting results. C++ exposes a copyable `checked_function`
+  closure so long-lived binding resolution retains this boundary without
+  retaining the registry or directly caching an unchecked function; Python
+  compiled bindings already invoke the owning registry.
+- The restricted expression lexers now require fractional/exponent digits,
+  reject overflow and non-zero underflow, preserve every legal signed-int64 or
+  uint64 literal without a `double` round trip, and reject integers outside
+  that shared domain. Integer-only equality and ordering remain exact above
+  2^53. C++ source limits count valid UTF-8 scalars like Python code points,
+  while public expression evaluation validates input/output and contains all
+  evaluator exceptions.
+- The shared transform corpus adds exact values above double precision, both
+  64-bit domain edges, exact signed/unsigned comparisons, malformed fraction
+  and exponent spellings, and integer/floating range failures. Mirrored service
+  tests cover invalid input, args, output, structure, encoding, cycles, and
+  arithmetic overflow. Native and Python binding integrations prove a custom
+  infinity result retains the widget's last good value and produces one error
+  record with the exact transform name/index and `transform.value` diagnostic.
+- Final local verification is green: warning-clean native build; 1254/1254
+  CTest; 1307 Python tests passed with 6 native-Windows skips; repository Ruff;
+  strict mypy over all 178 package/example sources and the changed tests;
+  package/test/example/script byte compilation; generated-schema drift;
+  changed-hunk unfinished-code and diff checks. The installed clang-format 14
+  whole-tree check continues to report extensive pre-existing style drift, so
+  no whole-tree formatting claim is made. No CI or workflow file was touched,
+  per the owner's explicit instruction.
+- AVUI-DAT-035/036 are now closed at direct registry, cached binding, managed
+  worker, grammar, expression-evaluation, and error-policy boundaries. Continue
+  the product-local hardening/example queue; CI remains deferred.
