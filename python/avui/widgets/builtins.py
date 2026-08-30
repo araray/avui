@@ -11,6 +11,7 @@ from avui.widget import (
 )
 from avui.widget_schemas import builtin_widget_config_schemas
 
+from .agent_transcript import AgentTranscript
 from .button import Button
 from .canvas_widget import CanvasWidget
 from .choice_surfaces import CommandPalette, Menu, Select
@@ -85,6 +86,8 @@ FRAME_WIDGET_NAMES = ("frame",)
 TABS_WIDGET_NAMES = ("tabs",)
 
 SPLIT_WIDGET_NAMES = ("split",)
+
+AGENT_PROFILE_WIDGET_NAMES = ("agent-transcript",)
 
 
 def baseline_widget_registrations() -> tuple[WidgetRegistration, ...]:
@@ -166,6 +169,13 @@ def tabs_widget_registrations() -> tuple[WidgetRegistration, ...]:
 
 def split_widget_registrations() -> tuple[WidgetRegistration, ...]:
     definitions = (("split", "SplitPane", SplitPane, True, False),)
+    return _registrations(definitions)
+
+
+def agent_profile_widget_registrations() -> tuple[WidgetRegistration, ...]:
+    definitions = (
+        ("agent-transcript", "AgentTranscript", AgentTranscript, False, True),
+    )
     return _registrations(definitions)
 
 
@@ -346,7 +356,20 @@ def register_split_widgets(
     )
 
 
+def register_agent_profile_widgets(
+    registry: WidgetRegistry | None = None,
+) -> RegistrationResult:
+    target = registry if registry is not None else default_widget_registry()
+    return _register_atomically(
+        target,
+        AGENT_PROFILE_WIDGET_NAMES,
+        agent_profile_widget_registrations(),
+        "agent-profile",
+    )
+
+
 __all__ = [
+    "AGENT_PROFILE_WIDGET_NAMES",
     "BASELINE_WIDGET_NAMES",
     "CANVAS_WIDGET_NAMES",
     "CHOICE_SURFACE_WIDGET_NAMES",
@@ -359,6 +382,7 @@ __all__ = [
     "TABS_WIDGET_NAMES",
     "TREE_WIDGET_NAMES",
     "baseline_widget_registrations",
+    "agent_profile_widget_registrations",
     "canvas_widget_registrations",
     "choice_surface_widget_registrations",
     "dialog_widget_registrations",
@@ -368,6 +392,7 @@ __all__ = [
     "split_widget_registrations",
     "tabs_widget_registrations",
     "register_baseline_widgets",
+    "register_agent_profile_widgets",
     "register_canvas_widgets",
     "register_choice_surface_widgets",
     "register_dialog_widgets",

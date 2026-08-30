@@ -14,6 +14,7 @@
 #include <avui/style/theme.hpp>
 #include <avui/tags/index.hpp>
 #include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/containers.hpp>
@@ -428,6 +429,63 @@ TEST(GoldenM3e, SplitPaneDragPersistsInTheHeadlessDisplayList) {
     tree.note_frame_committed();
     harness.app().drain(128);
     harness.expect_golden("m5_split_pane");
+}
+
+TEST(GoldenM3e, AgentTranscriptStatusCorpusReachesHeadlessDisplayList) {
+    Harness harness({96, 12});
+    WidgetConfig transcript_config;
+    transcript_config.id = "agent-transcript";
+    auto transcript = std::make_unique<widgets::AgentTranscript>(
+        std::move(transcript_config));
+    transcript->model().append_block(widgets::TranscriptRole::User, "waiting",
+                                     1000,
+                                     widgets::TranscriptStatus::Pending);
+    transcript->model().append_block(
+        widgets::TranscriptRole::Assistant, "partial", 1100,
+        widgets::TranscriptStatus::Streaming);
+    transcript->model().append_block(widgets::TranscriptRole::System, "ready",
+                                     1200,
+                                     widgets::TranscriptStatus::Complete);
+    transcript->model().append_block(
+        widgets::TranscriptRole::Tool, "exit 1", 1300,
+        widgets::TranscriptStatus::Failed, "shell", "call-7",
+        "permission denied");
+    transcript->model().append_block(
+        widgets::TranscriptRole::Assistant, "stopped", 1400,
+        widgets::TranscriptStatus::Cancelled);
+    transcript->model().append_gap(42, 43, 1500);
+
+    tags::TagIndex tag_index;
+    style::Theme theme;
+    theme.name = "agent-transcript-golden";
+    theme.version = "1.0.0";
+    theme.defaults.fg =
+        style::ColorRef{Color::rgb(210, 220, 230), std::nullopt};
+    tags::TypeRegistry types;
+    types.register_type("View");
+    types.register_type("AgentTranscript");
+    style::ThemeCompileResult compiled = style::compile_theme(theme, &types);
+    ASSERT_TRUE(compiled.ok());
+    style::StyleEngine styles(std::move(*compiled.theme), m3e_caps());
+    layout::LayoutEngine layout{layout::LayoutEngine::Config{4, std::nullopt}};
+
+    WidgetTree::Config tree_config;
+    tree_config.queue = &harness.app().queue();
+    tree_config.tag_index = &tag_index;
+    tree_config.style_engine = &styles;
+    tree_config.pipeline = &harness.pipeline();
+    tree_config.emitter = &harness.emitter();
+    tree_config.address_prefix = "avui://app/golden/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    Widget& root = tree.mount_root(std::move(transcript));
+    harness.pipeline().set_style_engine(&styles);
+    harness.pipeline().set_layout_root(&root, &layout);
+    harness.app().drain(128);
+    ASSERT_TRUE(harness.render());
+    tree.note_frame_committed();
+    harness.app().drain(128);
+    harness.expect_golden("m4_agent_transcript_statuses");
 }
 
 } // namespace

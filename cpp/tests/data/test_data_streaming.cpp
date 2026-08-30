@@ -61,6 +61,17 @@ TEST(TokenAdapter, ByteCapFlushesEarly) {
     EXPECT_EQ(a.buffer().size(), 1u);
 }
 
+TEST(TokenAdapter, FlushesDueBatchWithoutAnotherProducerChunk) {
+    EXPECT_THROW(TokenStreamAdapter(big_buffer(), 0), std::invalid_argument);
+    TokenStreamAdapter a(big_buffer(), 33);
+    a.feed("pending", 100);
+    EXPECT_FALSE(a.flush_due(132));
+    EXPECT_TRUE(a.flush_due(133));
+    EXPECT_FALSE(a.flush_due(200));
+    ASSERT_EQ(a.buffer().size(), 1u);
+    EXPECT_EQ(a.buffer().front().record.at("text"), "pending");
+}
+
 // --- event adapter + sequencing ---
 
 TEST(EventAdapter, GapDetectionInsertsSyntheticMarker) {

@@ -112,6 +112,7 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.widget_types.count("status-bar"));
     EXPECT_TRUE(catalog.widget_types.count("menu"));
     EXPECT_TRUE(catalog.widget_types.count("select"));
+    EXPECT_TRUE(catalog.widget_types.count("agent-transcript"));
     EXPECT_TRUE(catalog.provider_types.count("command-stream"));
     EXPECT_TRUE(catalog.provider_types.count("http"));
     EXPECT_TRUE(catalog.model_types.count("selection"));
@@ -128,6 +129,8 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.command_names.count("dialog.accept"));
     EXPECT_TRUE(catalog.command_names.count("notifications.open_history"));
     EXPECT_TRUE(catalog.command_names.count("status.refresh"));
+    EXPECT_TRUE(catalog.command_names.count("transcript.block.toggle"));
+    EXPECT_TRUE(catalog.command_names.count("transcript.timestamps.toggle"));
     EXPECT_TRUE(catalog.child_container_types.count("stack"));
     EXPECT_TRUE(catalog.child_container_types.count("tabs"));
     EXPECT_TRUE(catalog.child_container_types.count("split"));
@@ -135,6 +138,33 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     ASSERT_TRUE(catalog.widget_config_schemas.count("label"));
     EXPECT_EQ(catalog.widget_config_schemas.at("label").at("$id"),
               "avui.widget/label.config/v1");
+}
+
+TEST(ConfigValidation, AgentTranscriptIsGatedToAgentAndTrustedProfiles) {
+    const SourceResult dashboard = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: dashboard}
+views: {main: {children: [{type: agent-transcript, id: transcript}]}}
+)YAML");
+    EXPECT_EQ(diagnostic_count(dashboard, "AVC-REGISTRY-PROFILE-DENIED"),
+              1u);
+
+    const SourceResult agent = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+views:
+  main:
+    children:
+      - {type: agent-transcript, id: transcript, timestamp_mode: relative}
+)YAML");
+    EXPECT_TRUE(agent.ok());
+
+    const SourceResult trusted = registry_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+views: {main: {children: [{type: agent-transcript, id: transcript}]}}
+)YAML");
+    EXPECT_TRUE(trusted.ok());
 }
 
 TEST(ConfigValidation, SelectionSurfacesUseAgentReplAndTrustedProfiles) {

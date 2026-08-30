@@ -247,6 +247,21 @@ json text_view_schema() {
          {"buffer", {{"type", {"string", "object"}}}}});
 }
 
+json agent_transcript_schema() {
+    return widget_schema(
+        "agent-transcript",
+        {{"wrap", bindable(enum_rule({"none", "char", "word"}, "word"))},
+         {"align",
+          bindable(enum_rule({"left", "center", "right"}, "left"))},
+         {"follow", bindable(boolean_rule(true))},
+         {"line_numbers", bindable(boolean_rule(false))},
+         {"parse_ansi", bindable(boolean_rule(false))},
+         {"selectable", bindable(boolean_rule(true))},
+         {"timestamp_mode",
+          bindable(enum_rule({"absolute", "relative"}, "absolute"))},
+         {"highlight", defaulted({{"type", "array"}}, json::array())}});
+}
+
 json progress_bar_schema() {
     return widget_schema(
         "progress-bar",
@@ -644,6 +659,7 @@ json scroll_view_schema() {
 
 const std::map<std::string, nlohmann::json>& builtin_widget_config_schemas() {
     static const std::map<std::string, json> schemas = {
+        {"agent-transcript", agent_transcript_schema()},
         {"button", button_schema()},
         {"canvas", canvas_schema()},
         {"checkbox", boolean_form_schema("checkbox")},

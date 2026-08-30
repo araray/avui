@@ -714,6 +714,8 @@ DeclarativeCatalog core_declarative_catalog() {
                              "text.paste",
                              "text.select",
                              "text.submit",
+                             "transcript.block.toggle",
+                             "transcript.timestamps.toggle",
                              "view.follow_toggle",
                              "view.scroll_document",
                              "view.scroll_horizontal",
@@ -732,7 +734,7 @@ DeclarativeCatalog core_declarative_catalog() {
         "list-view",       "menu",         "radio-group",
         "select",          "table",        "text-area",
         "text-input",      "text-view",    "toggle",
-        "tree-view"};
+        "tree-view",       "agent-transcript"};
     return catalog;
 }
 

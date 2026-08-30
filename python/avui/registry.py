@@ -36,6 +36,11 @@ class NamedRegistration:
 
 _SCHEMAS = builtin_widget_config_schemas()
 _WIDGETS = (
+    WidgetRegistration(
+        "agent-transcript",
+        focusable=True,
+        config_schema=_SCHEMAS["agent-transcript"],
+    ),
     WidgetRegistration("button", focusable=True, config_schema=_SCHEMAS["button"]),
     WidgetRegistration("canvas", config_schema=_SCHEMAS["canvas"]),
     WidgetRegistration("checkbox", focusable=True, config_schema=_SCHEMAS["checkbox"]),
@@ -187,6 +192,8 @@ _COMMANDS = tuple(
         "text.paste",
         "text.select",
         "text.submit",
+        "transcript.block.toggle",
+        "transcript.timestamps.toggle",
         "view.follow_toggle",
         "view.scroll_document",
         "view.scroll_horizontal",

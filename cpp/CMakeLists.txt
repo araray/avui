@@ -113,6 +113,7 @@ add_library(avui_core
     src/widgets/config_schema.cpp
     src/widgets/label.cpp
     src/widgets/button.cpp
+    src/widgets/agent_transcript.cpp
     src/widgets/dialog.cpp
     src/widgets/form_controls.cpp
     src/widgets/choice_surfaces.cpp

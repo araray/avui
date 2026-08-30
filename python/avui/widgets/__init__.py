@@ -1,6 +1,7 @@
 """Native Python realizations of the AVUI widget catalog."""
 
 from .builtins import (
+    AGENT_PROFILE_WIDGET_NAMES,
     BASELINE_WIDGET_NAMES,
     CANVAS_WIDGET_NAMES,
     CHOICE_SURFACE_WIDGET_NAMES,
@@ -12,6 +13,7 @@ from .builtins import (
     SPLIT_WIDGET_NAMES,
     TABS_WIDGET_NAMES,
     TREE_WIDGET_NAMES,
+    agent_profile_widget_registrations,
     baseline_widget_registrations,
     canvas_widget_registrations,
     choice_surface_widget_registrations,
@@ -19,6 +21,7 @@ from .builtins import (
     flex_grid_widget_registrations,
     frame_widget_registrations,
     form_control_widget_registrations,
+    register_agent_profile_widgets,
     register_baseline_widgets,
     register_canvas_widgets,
     register_choice_surface_widgets,
@@ -34,6 +37,22 @@ from .builtins import (
     status_surface_widget_registrations,
     split_widget_registrations,
     tabs_widget_registrations,
+)
+from .agent_transcript import (
+    AgentTranscript,
+    AgentTranscriptConfig,
+    AgentTranscriptModel,
+    AgentTranscriptStream,
+    DEFAULT_TRANSCRIPT_BLOCK_BYTES,
+    DEFAULT_TRANSCRIPT_BLOCKS,
+    DEFAULT_TRANSCRIPT_TOTAL_BYTES,
+    DEFAULT_TRANSCRIPT_TOTAL_LINES,
+    TranscriptBlock,
+    TranscriptChange,
+    TranscriptChangeKind,
+    TranscriptRole,
+    TranscriptStatus,
+    TranscriptTimestampMode,
 )
 from .button import Button, ButtonVariant
 from .canvas_widget import (
@@ -202,6 +221,11 @@ from .virtualization import (
 )
 
 __all__ = [
+    "AGENT_PROFILE_WIDGET_NAMES",
+    "AgentTranscript",
+    "AgentTranscriptConfig",
+    "AgentTranscriptModel",
+    "AgentTranscriptStream",
     "BASELINE_WIDGET_NAMES",
     "CANVAS_WIDGET_NAMES",
     "Button",
@@ -222,6 +246,10 @@ __all__ = [
     "ChoiceSurface",
     "ChoiceSurfaceKind",
     "CommandPalette",
+    "DEFAULT_TRANSCRIPT_BLOCK_BYTES",
+    "DEFAULT_TRANSCRIPT_BLOCKS",
+    "DEFAULT_TRANSCRIPT_TOTAL_BYTES",
+    "DEFAULT_TRANSCRIPT_TOTAL_LINES",
     "DEFAULT_TEXT_LINE_BYTES",
     "ELLIPSIS",
     "Dock",
@@ -349,6 +377,12 @@ __all__ = [
     "TextWrapCache",
     "TextWrapCacheStats",
     "Toggle",
+    "TranscriptBlock",
+    "TranscriptChange",
+    "TranscriptChangeKind",
+    "TranscriptRole",
+    "TranscriptStatus",
+    "TranscriptTimestampMode",
     "TreeBranchState",
     "TreeView",
     "VisibleTreeNode",
@@ -358,6 +392,7 @@ __all__ = [
     "SelectionSet",
     "Select",
     "VisibleRange",
+    "agent_profile_widget_registrations",
     "baseline_widget_registrations",
     "canvas_widget_registrations",
     "choice_surface_widget_registrations",
@@ -369,6 +404,7 @@ __all__ = [
     "form_control_widget_registrations",
     "flex_grid_widget_registrations",
     "frame_widget_registrations",
+    "register_agent_profile_widgets",
     "register_baseline_widgets",
     "register_canvas_widgets",
     "register_choice_surface_widgets",

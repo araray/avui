@@ -98,6 +98,9 @@ def test_python_publishes_the_same_closed_profile_matrix() -> None:
     assert staged_selection.isdisjoint(profiles["dashboard"]["widgets"]["allow"])
     assert staged_selection <= set(profiles["agent-repl"]["widgets"]["allow"])
     assert staged_selection <= set(profiles["trusted"]["widgets"]["allow"])
+    assert "agent-transcript" not in profiles["dashboard"]["widgets"]["allow"]
+    assert "agent-transcript" in profiles["agent-repl"]["widgets"]["allow"]
+    assert "agent-transcript" in profiles["trusted"]["widgets"]["allow"]
     assert "tree-view" not in profiles["core"]["widgets"]["allow"]
     assert "tree-view" in profiles["dashboard"]["widgets"]["allow"]
     assert "tree-view" in profiles["agent-repl"]["widgets"]["allow"]

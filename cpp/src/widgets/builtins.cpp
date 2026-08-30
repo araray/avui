@@ -3,6 +3,7 @@
 
 #include <utility>
 
+#include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/canvas_widget.hpp>
 #include <avui/widgets/choice_surfaces.hpp>
@@ -44,7 +45,8 @@ WidgetRegistration registration(std::string name, std::string type_name) {
         value.name == "menu" || value.name == "radio-group" ||
         value.name == "select" || value.name == "table" ||
         value.name == "text-area" || value.name == "text-input" ||
-        value.name == "text-view" || value.name == "toggle" ||
+        value.name == "text-view" || value.name == "agent-transcript" ||
+        value.name == "toggle" ||
         value.name == "tree-view";
     value.configured_factory =
         [name = value.name, type_name = value.type_name](WidgetConfig config) {
@@ -63,7 +65,7 @@ WidgetRegistration registration(std::string name, std::string type_name) {
 
 const std::vector<std::string>& builtin_widget_names() {
     static const std::vector<std::string> names = {
-        "button",          "canvas",       "checkbox",
+        "agent-transcript", "button",       "canvas",       "checkbox",
         "command-palette", "dialog",       "dock",            "flex",
         "frame",           "grid",         "label",           "list-view",
         "menu",
@@ -87,6 +89,8 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
 
     std::vector<WidgetRegistration> registrations;
     registrations.reserve(builtin_widget_names().size());
+    registrations.push_back(registration<AgentTranscript>(
+        "agent-transcript", "AgentTranscript"));
     registrations.push_back(registration<Button>("button", "Button"));
     registrations.push_back(registration<CanvasWidget>("canvas", "Canvas"));
     registrations.push_back(

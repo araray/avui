@@ -47,7 +47,7 @@ struct TextSearchMatch {
     std::size_t grapheme_end = 0;
 };
 
-class TextView final : public DataWidget {
+class TextView : public DataWidget {
   public:
     explicit TextView(WidgetConfig config);
     TextView(WidgetConfig config, std::shared_ptr<TextBuffer> buffer);

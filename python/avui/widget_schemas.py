@@ -479,6 +479,21 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
     """Return the schema documents attached to the typed registrations."""
 
     schemas: dict[str, dict[str, Any]] = {
+        "agent-transcript": _widget_schema(
+            "agent-transcript",
+            {
+                "wrap": _bindable(_enum(["none", "char", "word"], "word")),
+                "align": _bindable(_enum(["left", "center", "right"], "left")),
+                "follow": _bindable(_boolean(True)),
+                "line_numbers": _bindable(_boolean(False)),
+                "parse_ansi": _bindable(_boolean(False)),
+                "selectable": _bindable(_boolean(True)),
+                "timestamp_mode": _bindable(
+                    _enum(["absolute", "relative"], "absolute")
+                ),
+                "highlight": _defaulted({"type": "array"}, []),
+            },
+        ),
         "label": _widget_schema(
             "label",
             {

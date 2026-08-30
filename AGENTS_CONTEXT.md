@@ -8258,8 +8258,13 @@ M3e-6 implementation decisions:
   container set (AVUI-LAY-011). Export/snapshot, filtered-inspector control,
   migration fixtures, tag telemetry, config packages/lockfile, and Python
   VT/Windows backends remain.
-- **M6**: process isolation + framed-envelope IPC + avui-host, MCP/AHP
-  adapters (needs spec file 10!), agent-repl profile (spec 09).
+- **M6** (PARTIAL): M4k-72 implements the ordinary `agent-repl` profile
+  declaration plus the complete bounded `agent-transcript` widget/model and
+  streaming bridge in both runtimes (AVUI-AGT-001/002/004/005), and closes
+  the concrete transcript projection in AVUI-AGT-016. Composer and the other
+  locally specified profile widgets remain. Process isolation, framed IPC,
+  ABI/host, MCP/AHP, persistence, and security portions remain gated on the
+  missing specification chapters.
 
 ## 7. Working agreements
 
@@ -8370,11 +8375,12 @@ M3e-6 implementation decisions:
   AVUI-RUN-006 implementation are complete. M4k-70 closes AVUI-DAT-036 with
   trusted inline/managed-worker registration, lazy bounded execution,
   per-binding ordered lane-2 completion, and error-policy/counter integration.
-  M4k-71 completes AVUI-RUN-032 and the locally realizable AVUI-AGT-016…017
-  interrupt surface. Continue the remaining ungated agent-profile surface
-  dependency-first, beginning with the profile declaration and bounded
-  transcript/composer models; do not invent missing-file persistence/control
-  formats.
+  M4k-71 completes AVUI-RUN-032 and AVUI-AGT-017. M4k-72 completes the
+  ordinary profile declaration and bounded transcript/streaming surface
+  (AVUI-AGT-001/002/004/005) and closes AVUI-AGT-016 with a real active-block
+  `CANCELLED` projection. Continue the remaining ungated agent-profile surface
+  dependency-first with `agent-composer` (AVUI-AGT-006); do not invent
+  missing-file persistence/control/security formats.
 - Verify before committing: `scripts/build.sh` warning-free (avui_core under
   -Wall -Wextra -Wpedantic), `scripts/test.sh` green, grep sweep for terminal
   APIs in avui_core.
@@ -8435,3 +8441,50 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   are ready. Next: start the cohesive `agent-repl` surface dependency-first
   with AVUI-AGT-001…006 profile declaration, transcript, and composer models,
   while leaving missing-file control/persistence/security formats gated.
+
+### M4k-72 — `agent-repl` transcript and generic streaming parity (COMPLETE AVUI-AGT-001/002/004/005/016; AVUI-AGT-003 PARTIAL, 1170 CTest / 1218 Python tests green with 5 native-Windows skips; M6 PARTIAL)
+
+- The generated profile matrix now admits the stable `agent-transcript` type
+  only in `agent-repl` and `trusted`; `agent-repl` still extends `dashboard`
+  through the ordinary profile mechanism. Both live widget registries, inert
+  declarative catalogs, closed config schemas, factories, focus metadata, and
+  the two transcript command names are wired. A declarative runtime-host test
+  constructs the real type and applies `timestamp_mode` through the generic
+  property path.
+- C++ and Python expose matching append-only `AgentTranscriptModel` APIs with
+  monotonic block IDs; the closed user/assistant/system/tool role set; required
+  tool name/call-ID metadata; all six status markers; terminal status
+  transitions; collapse state; absolute/relative timestamps; sanitized text
+  and metadata; immutable inspection snapshots; observer changes; and exact
+  dropped/truncated/gap counters. Defaults are 10,000 blocks, 256 KiB per
+  block, 16 MiB total content, 100,000 retained lines, and drop-oldest
+  eviction only at block boundaries. Relative timestamp headers correctly
+  rebase when eviction changes the retained origin.
+- `AgentTranscript` specializes the ordinary virtualized `TextView`: it keeps
+  stable projected line identities, inherits follow/pause/search/grapheme
+  selection/copy and bounded Painter behavior, adds visible role/status text,
+  collapse/timestamp commands, tool/error qualifiers, and per-block semantic
+  accessibility records. The committed
+  `m4_agent_transcript_statuses.jsonl` headless golden contains PENDING,
+  STREAMING, COMPLETE, FAILED, CANCELLED, and INTERRUPTED-GAP rows, proving
+  non-color-distinct rendering through the full display-list pipeline.
+- Generic Python line/token/event streaming adapters now match the existing
+  C++ primitives, including bounded record buffers, sequence policies and
+  explicit gap markers. Both token adapters validate cadence and can flush a
+  pending frame at its monotonic deadline without waiting for another producer
+  chunk. `AgentTranscriptStream` uses only that adapter/sequencer path: token
+  batches append to the open assistant/tool model block, a gap atomically
+  finishes the segment and inserts one ordered INTERRUPTED-GAP block, and a
+  fresh streaming segment follows it. Stream callbacks never paint.
+- The staged interrupt controller is now tested against a concrete transcript:
+  cancelling a registered foreground turn transitions its active streaming
+  block to CANCELLED in both direct unit tests and the declarative host. This
+  closes the only clause that left AVUI-AGT-016 partial in M4k-71.
+- Final gates: warning-clean `scripts/build.sh`; 1170/1170 CTest; 1218 Python
+  tests passed with the existing 3 ConPTY and 2 Job Object native-Windows
+  skips; repository Ruff; strict mypy over 155 package files; generated-schema
+  drift check; and clean `git diff --check`. `AVUI-AGT-003` remains partial
+  because Table 10.1 has five more stable profile widget types. Next:
+  implement the bounded `agent-composer` and its history/completion/template
+  seams under AVUI-AGT-006, leaving approval/control/persistence/security
+  clauses gated where files 10, 13, and 14 own their formats.

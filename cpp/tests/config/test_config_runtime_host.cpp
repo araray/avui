@@ -20,6 +20,7 @@
 #include <avui/focus/focus_manager.hpp>
 #include <avui/style/engine.hpp>
 #include <avui/widget/widget_tree.hpp>
+#include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/dialog.hpp>
 #include <avui/widgets/label.hpp>
@@ -127,7 +128,7 @@ settings: {target_fps: 60}
 views:
   main:
     children:
-      - {type: button, id: root, text: Agent}
+      - {type: agent-transcript, id: root, timestamp_mode: relative}
 )yaml");
 }
 
@@ -263,18 +264,27 @@ TEST(ConfigRuntimeHost, AgentProfileInterruptCancelsScopeAndQuitChordConfirms) {
     backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
     DeclarativeRuntimeHost host(agent_plan(), backend, clock);
     host.start();
+    auto* transcript =
+        dynamic_cast<widgets::AgentTranscript*>(host.widgets().find("root"));
+    ASSERT_NE(transcript, nullptr);
+    EXPECT_EQ(transcript->timestamp_mode(),
+              widgets::TranscriptTimestampMode::Relative);
 
     Scope& turn = host.application().root_scope().create_child(
         ScopeKind::Command, "agent-turn");
-    bool transcript_cancelled = false;
+    const std::uint64_t active_block = transcript->model().append_block(
+        widgets::TranscriptRole::Assistant, {}, 1000,
+        widgets::TranscriptStatus::Streaming);
     host.interrupts().register_foreground(
-        turn, "agent turn", [&transcript_cancelled] {
-            transcript_cancelled = true;
+        turn, "agent turn", [transcript, active_block] {
+            transcript->model().mark_cancelled(active_block);
         });
     push_key(backend, "Ctrl+C");
     (void)host.run_cycle();
     EXPECT_TRUE(turn.cancel_requested());
-    EXPECT_TRUE(transcript_cancelled);
+    ASSERT_NE(transcript->model().block(active_block), nullptr);
+    EXPECT_EQ(transcript->model().block(active_block)->status,
+              widgets::TranscriptStatus::Cancelled);
     EXPECT_EQ(host.tree().find("root/__confirmation_dialog"), nullptr);
 
     push_key(backend, "Ctrl+\\");

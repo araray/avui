@@ -222,6 +222,12 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   monotonic double-press escalation, real force-quit confirmation, orderly
   quit, and signal/control-event translation all stay behind normalized input
   and the single-writer frame boundary.
+  The first cohesive `agent-repl` surface is now native in both runtimes:
+  `agent-transcript` is a registered `text-view` specialization over a bounded
+  append-only role/status block model, with frame-coalesced token streaming,
+  visible sequence-gap blocks, follow/search/selection, collapse and timestamp
+  commands, accessibility projection, declarative profile gating, and real
+  interrupt-to-`CANCELLED` integration.
   The complete POSIX and Windows VT/legacy/hosted-ConPTY backend mechanism set
   is implemented in both runtimes; native-platform CI proof remains ongoing.
   Several persistence/control surfaces are gated on the undrafted spec files
@@ -239,5 +245,7 @@ Derived from the spec's release staging (`core-1.0` → `staged-1.0` →
   integrated: Flex, Grid, themed Frame/panel, state-preserving Tabs/ViewStack,
   and draggable, minimum-constrained SplitPane. The underspecified config-
   package surface remains gated on its unpublished wire formats.
-- **M6 — Optional/deferred**: process isolation, MCP/AHP control plane,
-  agent-repl profile.
+- **M6 — Partial / partly spec-gated**: the `agent-repl` profile declaration
+  and transcript are implemented; composer/inspection/diff/graph remain local
+  work, while process isolation, ABI/host, MCP/AHP control, persistence, and
+  security portions depend on missing specification chapters.

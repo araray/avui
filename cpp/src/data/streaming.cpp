@@ -2,6 +2,7 @@
 #include <avui/data/streaming.hpp>
 
 #include <iterator>
+#include <stdexcept>
 
 #include <avui/data/parsers.hpp>
 
@@ -182,6 +183,15 @@ void LineStreamAdapter::ingest_line(const std::string& line) {
 
 // --- TokenStreamAdapter ---
 
+TokenStreamAdapter::TokenStreamAdapter(RecordBuffer buffer,
+                                       std::int64_t frame_ms)
+    : buffer_(std::move(buffer)), frame_ms_(frame_ms) {
+    if (frame_ms_ <= 0 || frame_ms_ > 60000) {
+        throw std::invalid_argument(
+            "token stream frame cadence must be in [1, 60000] ms");
+    }
+}
+
 void TokenStreamAdapter::feed(std::string_view token_chunk,
                               std::int64_t now_ms) {
     if (pending_.empty()) {
@@ -193,6 +203,15 @@ void TokenStreamAdapter::feed(std::string_view token_chunk,
         now_ms - window_start_ms_ >= frame_ms_) {
         emit_batch();
     }
+}
+
+bool TokenStreamAdapter::flush_due(std::int64_t now_ms) {
+    if (pending_.empty() || now_ms < window_start_ms_ ||
+        now_ms - window_start_ms_ < frame_ms_) {
+        return false;
+    }
+    emit_batch();
+    return true;
 }
 
 void TokenStreamAdapter::finish(std::int64_t now_ms) {

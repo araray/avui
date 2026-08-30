@@ -255,7 +255,7 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
     ASSERT_TRUE(result.ok) << result.diagnostic;
 
     const std::vector<std::string> expected_names = {
-        "button",          "canvas",       "checkbox",
+        "agent-transcript", "button",       "canvas",       "checkbox",
         "command-palette", "dialog",       "dock",            "flex",
         "frame",           "grid",         "label",           "list-view",
         "menu",
@@ -266,6 +266,7 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         "text-view",       "toggle",       "tree-view",
     };
     const std::map<std::string, std::string> expected_types = {
+        {"agent-transcript", "AgentTranscript"},
         {"button", "Button"},          {"canvas", "Canvas"},
         {"checkbox", "Checkbox"},
         {"command-palette", "CommandPalette"},
@@ -303,7 +304,7 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
                       name == "scroll-view" || name == "split" ||
                       name == "stack" || name == "tabs");
         const std::set<std::string> focusable = {
-            "button",     "checkbox",    "command-palette", "list-view",
+            "agent-transcript", "button", "checkbox", "command-palette", "list-view",
             "menu",       "radio-group", "select",          "table",
             "text-area",  "text-input",  "text-view",       "toggle",
             "tree-view",

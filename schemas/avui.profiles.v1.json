@@ -31,6 +31,7 @@
       },
       "widgets": {
         "allow": [
+          "agent-transcript",
           "button",
           "canvas",
           "command-palette",
@@ -295,6 +296,7 @@
       },
       "widgets": {
         "allow": [
+          "agent-transcript",
           "button",
           "canvas",
           "checkbox",

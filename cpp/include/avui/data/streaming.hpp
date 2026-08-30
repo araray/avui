@@ -133,10 +133,12 @@ class TokenStreamAdapter {
     static constexpr std::size_t kBatchBytes = 4096;
 
     explicit TokenStreamAdapter(RecordBuffer buffer,
-                                std::int64_t frame_ms = kDefaultFrameMs)
-        : buffer_(std::move(buffer)), frame_ms_(frame_ms) {}
+                                std::int64_t frame_ms = kDefaultFrameMs);
 
     void feed(std::string_view token_chunk, std::int64_t now_ms);
+    // Flush a pending batch once its monotonic frame deadline is due even
+    // when the producer has temporarily stopped delivering new chunks.
+    bool flush_due(std::int64_t now_ms);
     void finish(std::int64_t now_ms);
 
     RecordBuffer& buffer() { return buffer_; }

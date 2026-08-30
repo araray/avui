@@ -92,6 +92,8 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "status.refresh",
         "table.sort",
         "tree.expand",
+        "transcript.block.toggle",
+        "transcript.timestamps.toggle",
         "widget.activate",
     } <= catalog.command_names
     assert catalog.child_container_types == {
@@ -106,7 +108,9 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "tabs",
     }
     assert "label" not in catalog.focusable_widget_types
-    assert len(catalog.widget_config_schemas) == 28
+    assert "agent-transcript" in catalog.widget_types
+    assert "agent-transcript" in catalog.focusable_widget_types
+    assert len(catalog.widget_config_schemas) == 29
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )
@@ -182,6 +186,23 @@ views:
     )
     assert diagnostic_count(agent, "AVC-REGISTRY-PROFILE-DENIED") == 0
     assert diagnostic_count(agent, "AVC-REGISTRY-TYPE") == 0
+
+
+def test_agent_transcript_is_gated_to_the_agent_and_trusted_profiles() -> None:
+    source = """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: PROFILE}
+views:
+  main:
+    children:
+      - {type: agent-transcript, id: transcript, timestamp_mode: relative}
+"""
+    dashboard = registry_validate(source.replace("PROFILE", "dashboard"))
+    assert diagnostic_count(dashboard, "AVC-REGISTRY-PROFILE-DENIED") == 1
+
+    for profile in ("agent-repl", "trusted"):
+        selected = registry_validate(source.replace("PROFILE", profile))
+        assert selected.ok
 
 
 def test_dialog_is_agent_profiled_and_action_commands_are_referenced() -> None:

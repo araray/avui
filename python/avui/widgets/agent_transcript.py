@@ -1,0 +1,1063 @@
+"""Bounded agent transcript model, stream bridge, and widget (AVUI-AGT-003/005)."""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any
+import weakref
+
+from avui.commands import (
+    ArgField,
+    ArgKind,
+    CommandContext,
+    CommandResult,
+    HandlerTier,
+)
+from avui.data import (
+    StreamSequencer,
+    StreamSequencerConfig,
+    TokenStreamAdapter,
+    is_gap_marker,
+    streaming_buffer,
+)
+from avui.text import grapheme_count, graphemes, sanitize
+from avui.widget import (
+    InvalidationClass,
+    PersistenceField,
+    Property,
+    PropertyDeclaration,
+    PropertyError,
+    Sensitivity,
+    WidgetConfig,
+)
+
+from .text_buffer import TextBuffer, TextBufferConfig, TextBufferPoint
+from .text_view import TextView
+
+DEFAULT_TRANSCRIPT_BLOCKS = 10_000
+DEFAULT_TRANSCRIPT_BLOCK_BYTES = 256 * 1024
+DEFAULT_TRANSCRIPT_TOTAL_BYTES = 16 * 1024 * 1024
+DEFAULT_TRANSCRIPT_TOTAL_LINES = 100_000
+_MAX_TRANSCRIPT_BLOCKS = 100_000
+_MAX_TRANSCRIPT_BYTES = 256 * 1024 * 1024
+_MAX_TRANSCRIPT_LINES = 1_000_000
+_MAX_METADATA_BYTES = 4096
+_MAX_UINT64 = 2**64 - 1
+_TRUNCATED_MARKER = " … [block truncated]"
+
+
+class TranscriptRole(str, Enum):
+    USER = "user"
+    ASSISTANT = "assistant"
+    SYSTEM = "system"
+    TOOL = "tool"
+
+
+class TranscriptStatus(str, Enum):
+    PENDING = "PENDING"
+    STREAMING = "STREAMING"
+    COMPLETE = "COMPLETE"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+    INTERRUPTED_GAP = "INTERRUPTED-GAP"
+
+
+class TranscriptTimestampMode(str, Enum):
+    ABSOLUTE = "absolute"
+    RELATIVE = "relative"
+
+
+@dataclass(frozen=True, slots=True)
+class AgentTranscriptConfig:
+    capacity: int = DEFAULT_TRANSCRIPT_BLOCKS
+    max_block_bytes: int = DEFAULT_TRANSCRIPT_BLOCK_BYTES
+    max_total_bytes: int = DEFAULT_TRANSCRIPT_TOTAL_BYTES
+    max_total_lines: int = DEFAULT_TRANSCRIPT_TOTAL_LINES
+
+    def __post_init__(self) -> None:
+        for name in (
+            "capacity",
+            "max_block_bytes",
+            "max_total_bytes",
+            "max_total_lines",
+        ):
+            if type(getattr(self, name)) is not int:
+                raise TypeError(f"agent transcript {name} must be an integer")
+        if not 1 <= self.capacity <= _MAX_TRANSCRIPT_BLOCKS:
+            raise ValueError("agent transcript capacity must be in [1, 100000]")
+        if (
+            not len(_TRUNCATED_MARKER.encode())
+            < self.max_block_bytes
+            <= _MAX_TRANSCRIPT_BYTES
+        ):
+            raise ValueError(
+                "agent transcript max_block_bytes is outside its bounded range"
+            )
+        if not self.max_block_bytes <= self.max_total_bytes <= _MAX_TRANSCRIPT_BYTES:
+            raise ValueError(
+                "agent transcript max_total_bytes must contain one block and stay bounded"
+            )
+        if not 1 <= self.max_total_lines <= _MAX_TRANSCRIPT_LINES:
+            raise ValueError("agent transcript max_total_lines must be in [1, 1000000]")
+
+
+@dataclass(frozen=True, slots=True)
+class TranscriptBlock:
+    id: int
+    role: TranscriptRole
+    content: str
+    timestamp_ms: int
+    status: TranscriptStatus = TranscriptStatus.COMPLETE
+    collapsed: bool = False
+    truncated: bool = False
+    tool_name: str = ""
+    call_id: str = ""
+    error_digest: str = ""
+    gap_from: int | None = None
+    gap_to: int | None = None
+
+
+class TranscriptChangeKind(str, Enum):
+    RESET = "reset"
+    BLOCK_APPENDED = "block-appended"
+    HEADER_UPDATED = "header-updated"
+    BODY_UPDATED = "body-updated"
+    CHUNK_APPENDED = "chunk-appended"
+
+
+@dataclass(frozen=True, slots=True)
+class TranscriptChange:
+    kind: TranscriptChangeKind = TranscriptChangeKind.RESET
+    block_id: int = 0
+    appended_text: str = ""
+    evicted_block_ids: tuple[int, ...] = ()
+
+
+TranscriptObserver = Callable[[TranscriptChange], None]
+
+
+def _line_count(value: str) -> int:
+    return value.count("\n") + 1
+
+
+def _metadata(value: str, maximum: int, name: str, *, allow_empty: bool = True) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a string")
+    safe = sanitize(value).replace("\n", " ")
+    size = len(safe.encode())
+    if (not allow_empty and not safe) or size > maximum:
+        span = "0.." if allow_empty else "1.."
+        raise ValueError(f"{name} must be {span}{maximum} bytes")
+    return safe
+
+
+class AgentTranscriptModel:
+    """Append-only, block-bounded transcript with drop-oldest retention."""
+
+    def __init__(self, config: AgentTranscriptConfig | None = None) -> None:
+        self._config = config or AgentTranscriptConfig()
+        if not isinstance(self._config, AgentTranscriptConfig):
+            raise TypeError("agent transcript config must be typed")
+        self._blocks: deque[TranscriptBlock] = deque()
+        self._retained_bytes = 0
+        self._retained_lines = 0
+        self._next_block_id = 1
+        self._revision = 0
+        self._dropped_blocks = 0
+        self._dropped_bytes = 0
+        self._truncated_blocks = 0
+        self._sequence_gaps = 0
+        self._missing_sequences = 0
+        self._next_observer_id = 1
+        self._observers: list[tuple[int, TranscriptObserver]] = []
+
+    @property
+    def config(self) -> AgentTranscriptConfig:
+        return self._config
+
+    @property
+    def blocks(self) -> tuple[TranscriptBlock, ...]:
+        return tuple(self._blocks)
+
+    @property
+    def size(self) -> int:
+        return len(self._blocks)
+
+    @property
+    def empty(self) -> bool:
+        return not self._blocks
+
+    @property
+    def revision(self) -> int:
+        return self._revision
+
+    @property
+    def dropped_blocks(self) -> int:
+        return self._dropped_blocks
+
+    @property
+    def dropped_bytes(self) -> int:
+        return self._dropped_bytes
+
+    @property
+    def truncated_blocks(self) -> int:
+        return self._truncated_blocks
+
+    @property
+    def sequence_gaps(self) -> int:
+        return self._sequence_gaps
+
+    @property
+    def missing_sequences(self) -> int:
+        return self._missing_sequences
+
+    @property
+    def retained_bytes(self) -> int:
+        return self._retained_bytes
+
+    @property
+    def retained_lines(self) -> int:
+        return self._retained_lines
+
+    def block(self, block_id: int) -> TranscriptBlock | None:
+        return next((item for item in self._blocks if item.id == block_id), None)
+
+    @staticmethod
+    def _legal_status(role: TranscriptRole, status: TranscriptStatus) -> bool:
+        if status is TranscriptStatus.INTERRUPTED_GAP:
+            return role is TranscriptRole.SYSTEM
+        if status is TranscriptStatus.STREAMING:
+            return role in {TranscriptRole.ASSISTANT, TranscriptRole.TOOL}
+        return True
+
+    @staticmethod
+    def _legal_transition(previous: TranscriptStatus, status: TranscriptStatus) -> bool:
+        if previous is status:
+            return True
+        if previous is TranscriptStatus.PENDING:
+            return status in {
+                TranscriptStatus.STREAMING,
+                TranscriptStatus.COMPLETE,
+                TranscriptStatus.FAILED,
+                TranscriptStatus.CANCELLED,
+            }
+        if previous is TranscriptStatus.STREAMING:
+            return status in {
+                TranscriptStatus.COMPLETE,
+                TranscriptStatus.FAILED,
+                TranscriptStatus.CANCELLED,
+            }
+        return False
+
+    def _bounded_safe_content(self, safe: str) -> tuple[str, bool]:
+        if (
+            len(safe.encode()) <= self._config.max_block_bytes
+            and _line_count(safe) <= self._config.max_total_lines
+        ):
+            return safe, False
+        budget = self._config.max_block_bytes - len(_TRUNCATED_MARKER.encode())
+        output: list[str] = []
+        used = 0
+        lines = 1
+        for cluster in graphemes(safe):
+            width = len(cluster.encode())
+            if (
+                cluster == "\n" and lines >= self._config.max_total_lines
+            ) or used + width > budget:
+                break
+            output.append(cluster)
+            used += width
+            if cluster == "\n":
+                lines += 1
+        return "".join(output) + _TRUNCATED_MARKER, True
+
+    def _bounded_content(self, value: str) -> tuple[str, bool]:
+        if not isinstance(value, str):
+            raise TypeError("agent transcript content must be a string")
+        return self._bounded_safe_content(sanitize(value))
+
+    def _next_id(self) -> int:
+        if self._next_block_id >= _MAX_UINT64:
+            raise OverflowError("agent transcript block ID space exhausted")
+        selected = self._next_block_id
+        self._next_block_id += 1
+        return selected
+
+    def _bump_revision(self) -> None:
+        if self._revision >= _MAX_UINT64:
+            raise OverflowError("agent transcript revision exhausted")
+        self._revision += 1
+
+    def _replace_block(self, block: TranscriptBlock) -> None:
+        for index, candidate in enumerate(self._blocks):
+            if candidate.id == block.id:
+                self._blocks[index] = block
+                return
+        raise LookupError("agent transcript block disappeared")
+
+    def _enforce_retention(self) -> tuple[int, ...]:
+        evicted: list[int] = []
+        while len(self._blocks) > 1 and (
+            len(self._blocks) > self._config.capacity
+            or self._retained_bytes > self._config.max_total_bytes
+            or self._retained_lines > self._config.max_total_lines
+        ):
+            selected = self._blocks.popleft()
+            evicted.append(selected.id)
+            self._retained_bytes -= len(selected.content.encode())
+            self._retained_lines -= _line_count(selected.content)
+            self._dropped_blocks += 1
+            self._dropped_bytes += len(selected.content.encode())
+        return tuple(evicted)
+
+    def _notify(self, change: TranscriptChange) -> None:
+        for _observer_id, observer in tuple(self._observers):
+            observer(change)
+
+    def append_block(
+        self,
+        role: TranscriptRole,
+        content: str,
+        timestamp_ms: int,
+        status: TranscriptStatus = TranscriptStatus.COMPLETE,
+        tool_name: str = "",
+        call_id: str = "",
+        error_digest: str = "",
+    ) -> int:
+        if not isinstance(role, TranscriptRole) or not isinstance(
+            status, TranscriptStatus
+        ):
+            raise TypeError("agent transcript role and status must be typed")
+        if type(timestamp_ms) is not int or timestamp_ms < 0:
+            raise ValueError(
+                "agent transcript timestamp must be a non-negative integer"
+            )
+        if not self._legal_status(role, status):
+            raise ValueError("agent transcript role/status combination is invalid")
+        if status is TranscriptStatus.INTERRUPTED_GAP:
+            raise ValueError("interrupted-gap blocks must be created by append_gap")
+        if role is TranscriptRole.TOOL:
+            tool_name = _metadata(tool_name, 256, "tool name", allow_empty=False)
+            call_id = _metadata(call_id, 256, "tool call ID", allow_empty=False)
+        elif tool_name or call_id:
+            raise ValueError("only tool transcript blocks may carry tool metadata")
+        error_digest = _metadata(
+            error_digest, _MAX_METADATA_BYTES, "transcript error digest"
+        )
+        bounded, truncated = self._bounded_content(content)
+        block_id = self._next_id()
+        block = TranscriptBlock(
+            block_id,
+            role,
+            bounded,
+            timestamp_ms,
+            status,
+            truncated=truncated,
+            tool_name=tool_name,
+            call_id=call_id,
+            error_digest=error_digest,
+        )
+        self._blocks.append(block)
+        self._retained_bytes += len(bounded.encode())
+        self._retained_lines += _line_count(bounded)
+        self._truncated_blocks += int(truncated)
+        evicted = self._enforce_retention()
+        self._bump_revision()
+        self._notify(
+            TranscriptChange(
+                TranscriptChangeKind.BLOCK_APPENDED, block_id, evicted_block_ids=evicted
+            )
+        )
+        return block_id
+
+    def append_gap(
+        self, from_sequence: int, to_sequence: int, timestamp_ms: int
+    ) -> int:
+        if type(from_sequence) is not int or type(to_sequence) is not int:
+            raise TypeError("agent transcript gap bounds must be integers")
+        if (
+            from_sequence < 0
+            or to_sequence < from_sequence
+            or to_sequence > _MAX_UINT64
+        ):
+            raise ValueError(
+                "agent transcript gap range must be ordered unsigned 64-bit values"
+            )
+        if type(timestamp_ms) is not int or timestamp_ms < 0:
+            raise ValueError(
+                "agent transcript timestamp must be a non-negative integer"
+            )
+        missing = to_sequence - from_sequence + 1
+        if (
+            self._sequence_gaps >= _MAX_UINT64
+            or self._missing_sequences + missing > _MAX_UINT64
+        ):
+            raise OverflowError("agent transcript gap counters exhausted")
+        bounded, truncated = self._bounded_content(
+            f"messages lost here (sequence {from_sequence}..{to_sequence})"
+        )
+        block_id = self._next_id()
+        block = TranscriptBlock(
+            block_id,
+            TranscriptRole.SYSTEM,
+            bounded,
+            timestamp_ms,
+            TranscriptStatus.INTERRUPTED_GAP,
+            truncated=truncated,
+            gap_from=from_sequence,
+            gap_to=to_sequence,
+        )
+        self._blocks.append(block)
+        self._retained_bytes += len(bounded.encode())
+        self._retained_lines += _line_count(bounded)
+        self._truncated_blocks += int(truncated)
+        self._sequence_gaps += 1
+        self._missing_sequences += missing
+        evicted = self._enforce_retention()
+        self._bump_revision()
+        self._notify(
+            TranscriptChange(
+                TranscriptChangeKind.BLOCK_APPENDED, block_id, evicted_block_ids=evicted
+            )
+        )
+        return block_id
+
+    def append_chunk(self, block_id: int, chunk: str) -> bool:
+        selected = self.block(block_id)
+        if not isinstance(chunk, str):
+            raise TypeError("agent transcript chunk must be a string")
+        if (
+            selected is None
+            or selected is not self._blocks[-1]
+            or selected.status is not TranscriptStatus.STREAMING
+            or selected.truncated
+        ):
+            return False
+        bounded, truncated = self._bounded_safe_content(
+            selected.content + sanitize(chunk)
+        )
+        if bounded == selected.content:
+            return False
+        previous_bytes = len(selected.content.encode())
+        self._retained_bytes -= previous_bytes
+        self._retained_lines -= _line_count(selected.content)
+        updated = replace(selected, content=bounded, truncated=truncated)
+        self._replace_block(updated)
+        self._retained_bytes += len(bounded.encode())
+        self._retained_lines += _line_count(bounded)
+        if truncated:
+            self._truncated_blocks += 1
+        evicted = self._enforce_retention()
+        appended = (
+            bounded[len(selected.content) :]
+            if bounded.startswith(selected.content)
+            else ""
+        )
+        self._bump_revision()
+        self._notify(
+            TranscriptChange(
+                TranscriptChangeKind.CHUNK_APPENDED, block_id, appended, evicted
+            )
+        )
+        return True
+
+    def set_status(
+        self,
+        block_id: int,
+        status: TranscriptStatus,
+        error_digest: str = "",
+    ) -> bool:
+        if not isinstance(status, TranscriptStatus):
+            raise TypeError("agent transcript status must be typed")
+        selected = self.block(block_id)
+        if (
+            selected is None
+            or not self._legal_transition(selected.status, status)
+            or not self._legal_status(selected.role, status)
+        ):
+            return False
+        error_digest = _metadata(
+            error_digest, _MAX_METADATA_BYTES, "transcript error digest"
+        )
+        if selected.status is status and selected.error_digest == error_digest:
+            return False
+        self._replace_block(replace(selected, status=status, error_digest=error_digest))
+        self._bump_revision()
+        self._notify(TranscriptChange(TranscriptChangeKind.HEADER_UPDATED, block_id))
+        return True
+
+    def mark_cancelled(self, block_id: int) -> bool:
+        return self.set_status(block_id, TranscriptStatus.CANCELLED)
+
+    def set_collapsed(self, block_id: int, collapsed: bool) -> bool:
+        if type(collapsed) is not bool:
+            raise TypeError("agent transcript collapsed flag must be a boolean")
+        selected = self.block(block_id)
+        if selected is None or selected.collapsed is collapsed:
+            return False
+        self._replace_block(replace(selected, collapsed=collapsed))
+        self._bump_revision()
+        self._notify(TranscriptChange(TranscriptChangeKind.BODY_UPDATED, block_id))
+        return True
+
+    def toggle_collapsed(self, block_id: int) -> bool:
+        selected = self.block(block_id)
+        return selected is not None and self.set_collapsed(
+            block_id, not selected.collapsed
+        )
+
+    def clear(self) -> None:
+        if not self._blocks:
+            return
+        self._blocks.clear()
+        self._retained_bytes = 0
+        self._retained_lines = 0
+        self._bump_revision()
+        self._notify(TranscriptChange())
+
+    def add_observer(self, observer: TranscriptObserver) -> int:
+        if not callable(observer):
+            raise TypeError("agent transcript observer must be callable")
+        if self._next_observer_id >= _MAX_UINT64:
+            raise OverflowError("agent transcript observer ID exhausted")
+        observer_id = self._next_observer_id
+        self._next_observer_id += 1
+        self._observers.append((observer_id, observer))
+        return observer_id
+
+    def remove_observer(self, observer_id: int) -> bool:
+        for index, (candidate, _observer) in enumerate(self._observers):
+            if candidate == observer_id:
+                del self._observers[index]
+                return True
+        return False
+
+    def inspect(self) -> dict[str, Any]:
+        return {
+            "capacity": self._config.capacity,
+            "size": self.size,
+            "revision": self._revision,
+            "retained_bytes": self._retained_bytes,
+            "retained_lines": self._retained_lines,
+            "dropped_blocks": self._dropped_blocks,
+            "dropped_bytes": self._dropped_bytes,
+            "truncated_blocks": self._truncated_blocks,
+            "sequence_gaps": self._sequence_gaps,
+            "missing_sequences": self._missing_sequences,
+            "blocks": [
+                {
+                    "id": item.id,
+                    "role": item.role.value,
+                    "content": item.content,
+                    "timestamp_ms": item.timestamp_ms,
+                    "status": item.status.value,
+                    "collapsed": item.collapsed,
+                    "truncated": item.truncated,
+                    "tool_name": item.tool_name,
+                    "call_id": item.call_id,
+                    "error_digest": item.error_digest,
+                    "gap_from": item.gap_from,
+                    "gap_to": item.gap_to,
+                }
+                for item in self._blocks
+            ],
+        }
+
+
+class AgentTranscriptStream:
+    """Frame-coalesced token stream that materializes gaps as transcript blocks."""
+
+    def __init__(
+        self,
+        model: AgentTranscriptModel,
+        role: TranscriptRole,
+        timestamp_ms: int,
+        tool_name: str = "",
+        call_id: str = "",
+        frame_ms: int = TokenStreamAdapter.DEFAULT_FRAME_MS,
+        sequencer_config: StreamSequencerConfig | None = None,
+    ) -> None:
+        if not isinstance(model, AgentTranscriptModel):
+            raise TypeError("agent transcript stream requires a transcript model")
+        if role not in {TranscriptRole.ASSISTANT, TranscriptRole.TOOL}:
+            raise ValueError("agent transcript streams require assistant or tool role")
+        self._model = model
+        self._role = role
+        self._timestamp_ms = timestamp_ms
+        self._tool_name = tool_name
+        self._call_id = call_id
+        self._tokens = TokenStreamAdapter(streaming_buffer(64), frame_ms)
+        self._sequencer = StreamSequencer(sequencer_config)
+        self._active_block_id = model.append_block(
+            role,
+            "",
+            timestamp_ms,
+            TranscriptStatus.STREAMING,
+            tool_name,
+            call_id,
+        )
+        self._finished = False
+
+    @property
+    def active_block_id(self) -> int:
+        return self._active_block_id
+
+    @property
+    def batches(self) -> int:
+        return self._tokens.batches
+
+    @property
+    def sequencer(self) -> StreamSequencer:
+        return self._sequencer
+
+    @property
+    def finished(self) -> bool:
+        return self._finished
+
+    def _drain_batches(self) -> None:
+        while not self._tokens.buffer.empty:
+            record = self._tokens.buffer.front.record
+            self._tokens.buffer.consume_oldest(1)
+            chunk = record.get("text") if isinstance(record, dict) else None
+            if isinstance(chunk, str):
+                self._model.append_chunk(self._active_block_id, chunk)
+
+    def _split_for_gap(self, marker: dict[str, Any], now_ms: int) -> None:
+        self._tokens.finish(now_ms)
+        self._drain_batches()
+        self._model.set_status(self._active_block_id, TranscriptStatus.COMPLETE)
+        self._model.append_gap(marker["from"], marker["to"], self._timestamp_ms)
+        self._active_block_id = self._model.append_block(
+            self._role,
+            "",
+            self._timestamp_ms,
+            TranscriptStatus.STREAMING,
+            self._tool_name,
+            self._call_id,
+        )
+
+    def _process(self, records: list[dict[str, Any]], now_ms: int) -> None:
+        for record in records:
+            if is_gap_marker(record):
+                self._split_for_gap(record, now_ms)
+                continue
+            chunk = record.get("text")
+            if not isinstance(chunk, str):
+                raise ValueError("agent transcript token stream record lacks text")
+            self._tokens.feed(chunk, now_ms)
+            self._drain_batches()
+
+    def feed(self, chunk: str, sequence: int, now_ms: int) -> None:
+        if self._finished:
+            raise RuntimeError("cannot feed a finished agent transcript stream")
+        self._process(self._sequencer.observe(sequence, {"text": chunk}), now_ms)
+
+    def flush_due(self, now_ms: int) -> bool:
+        if self._finished:
+            return False
+        flushed = self._tokens.flush_due(now_ms)
+        self._drain_batches()
+        return flushed
+
+    def finish(
+        self,
+        now_ms: int,
+        status: TranscriptStatus = TranscriptStatus.COMPLETE,
+        error_digest: str = "",
+    ) -> None:
+        if self._finished:
+            return
+        if status not in {
+            TranscriptStatus.COMPLETE,
+            TranscriptStatus.FAILED,
+            TranscriptStatus.CANCELLED,
+        }:
+            raise ValueError("agent transcript stream final status must be terminal")
+        self._process(self._sequencer.finish(), now_ms)
+        self._tokens.finish(now_ms)
+        self._drain_batches()
+        if not self._model.set_status(self._active_block_id, status, error_digest):
+            raise RuntimeError(
+                "agent transcript stream could not finalize its active block"
+            )
+        self._finished = True
+
+    def cancel(self, now_ms: int) -> None:
+        self.finish(now_ms, TranscriptStatus.CANCELLED)
+
+
+def _normalize_timestamp_mode(value: str) -> str:
+    try:
+        TranscriptTimestampMode(value)
+    except ValueError as error:
+        raise PropertyError(
+            "agent-transcript.timestamp_mode: expected absolute or relative"
+        ) from error
+    return value
+
+
+def _transcript_widget_config(config: WidgetConfig) -> WidgetConfig:
+    return replace(
+        config,
+        type_name="AgentTranscript"
+        if config.type_name == "Widget"
+        else config.type_name,
+        style_role=config.style_role or "agent-transcript",
+        focusable=True,
+    )
+
+
+class AgentTranscript(TextView):
+    """Selectable/searchable transcript projection over :class:`AgentTranscriptModel`."""
+
+    def __init__(
+        self,
+        config: WidgetConfig,
+        model: AgentTranscriptModel | None = None,
+        model_config: AgentTranscriptConfig | None = None,
+    ) -> None:
+        if model is not None and model_config is not None:
+            raise ValueError("provide a transcript model or model_config, not both")
+        if model is not None and not isinstance(model, AgentTranscriptModel):
+            raise TypeError("agent transcript model must be typed")
+        self._model = model or AgentTranscriptModel(model_config)
+        projection = TextBuffer(
+            TextBufferConfig(
+                max_lines=self._model.config.capacity
+                + self._model.config.max_total_lines
+                + 1,
+                max_line_bytes=self._model.config.max_block_bytes + _MAX_METADATA_BYTES,
+            )
+        )
+        super().__init__(_transcript_widget_config(config), projection)
+        self._timestamp_mode = Property(
+            self.properties,
+            "timestamp_mode",
+            PropertyDeclaration(
+                str,
+                TranscriptTimestampMode.ABSOLUTE.value,
+                normalize=_normalize_timestamp_mode,
+                invalidation=InvalidationClass.SEMANTICS,
+                config_eligible=True,
+            ),
+        )
+        self._header_lines: dict[int, int] = {}
+        self._transcript_command_handlers: list[int] = []
+        self._timestamp_mode.add_observer(lambda _old, _new: self._update_all_headers())
+        owner = weakref.ref(self)
+
+        def model_changed(change: TranscriptChange) -> None:
+            selected = owner()
+            if selected is not None:
+                selected._note_model_change(change)
+
+        self._model_observer = self._model.add_observer(model_changed)
+        self._model_finalizer = weakref.finalize(
+            self, self._model.remove_observer, self._model_observer
+        )
+        self._rebuild_projection()
+        self.set_follow(True)
+        self.declare_persistence_field(
+            PersistenceField("timestamp_mode", "string", "absolute", Sensitivity.NONE)
+        )
+
+    @property
+    def model(self) -> AgentTranscriptModel:
+        return self._model
+
+    @property
+    def timestamp_mode(self) -> TranscriptTimestampMode:
+        return TranscriptTimestampMode(self._timestamp_mode.get())
+
+    def set_timestamp_mode(self, mode: TranscriptTimestampMode) -> bool:
+        if not isinstance(mode, TranscriptTimestampMode):
+            raise TypeError("agent transcript timestamp mode must be typed")
+        return self._timestamp_mode.set(mode.value)
+
+    @staticmethod
+    def _render_timestamp(
+        timestamp_ms: int, mode: TranscriptTimestampMode, origin_ms: int
+    ) -> str:
+        if mode is TranscriptTimestampMode.RELATIVE:
+            return f"+{max(0, timestamp_ms - origin_ms)}ms"
+        value = datetime.fromtimestamp(timestamp_ms / 1000, timezone.utc)
+        return value.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+    def _render_header(self, block: TranscriptBlock) -> str:
+        origin = (
+            self._model.blocks[0].timestamp_ms
+            if self._model.blocks
+            else block.timestamp_ms
+        )
+        header = f"[{block.id}] {block.role.value}"
+        if block.role is TranscriptRole.TOOL:
+            header += f" {block.tool_name}#{block.call_id}"
+        header += f" [{block.status.value}] {self._render_timestamp(block.timestamp_ms, self.timestamp_mode, origin)}"
+        if block.error_digest:
+            header += f" — {block.error_digest}"
+        return header
+
+    @staticmethod
+    def _render_body(block: TranscriptBlock) -> str:
+        if not block.collapsed:
+            return block.content
+        return f"… collapsed ({len(block.content.encode())} bytes, {_line_count(block.content)} lines)"
+
+    def _append_projection(self, block: TranscriptBlock) -> None:
+        if self._header_lines or not self.buffer.empty:
+            self.buffer.append_bytes("\n")
+        header = self.buffer.back.id
+        self._header_lines[block.id] = header
+        self.buffer.append_bytes(self._render_header(block))
+        self.buffer.append_bytes("\n")
+        self.buffer.append_bytes(self._render_body(block))
+
+    def _rebuild_projection(self) -> None:
+        self._header_lines.clear()
+        self.buffer.set_text("")
+        for block in self._model.blocks:
+            self._append_projection(block)
+
+    def _update_header(self, block_id: int) -> None:
+        selected = self._model.block(block_id)
+        line_id = self._header_lines.get(block_id)
+        if selected is None or line_id is None:
+            return
+        index = self.buffer.find_line(line_id)
+        if index is None:
+            self._rebuild_projection()
+            return
+        self.buffer.replace(
+            TextBufferPoint(line_id, 0),
+            TextBufferPoint(line_id, grapheme_count(self.buffer.plain_line(index))),
+            self._render_header(selected),
+        )
+
+    def _update_body(self, block_id: int) -> None:
+        selected = self._model.block(block_id)
+        line_id = self._header_lines.get(block_id)
+        if selected is None or line_id is None:
+            return
+        header_index = self.buffer.find_line(line_id)
+        if header_index is None:
+            self._rebuild_projection()
+            return
+        blocks = self._model.blocks
+        position = next(
+            (index for index, block in enumerate(blocks) if block.id == block_id), None
+        )
+        end_index = self.buffer.size - 1
+        if position is not None and position + 1 < len(blocks):
+            next_line = self._header_lines.get(blocks[position + 1].id)
+            next_index = (
+                self.buffer.find_line(next_line) if next_line is not None else None
+            )
+            if next_index is not None and next_index > header_index:
+                end_index = next_index - 1
+        self.buffer.replace(
+            TextBufferPoint(
+                line_id, grapheme_count(self.buffer.plain_line(header_index))
+            ),
+            TextBufferPoint(
+                self.buffer.line(end_index).id,
+                grapheme_count(self.buffer.plain_line(end_index)),
+            ),
+            "\n" + self._render_body(selected),
+        )
+
+    def _apply_evictions(self, evicted: tuple[int, ...]) -> None:
+        for block_id in evicted:
+            self._header_lines.pop(block_id, None)
+        if not evicted or self._model.empty:
+            return
+        for retained in self._model.blocks:
+            line_id = self._header_lines.get(retained.id)
+            index = self.buffer.find_line(line_id) if line_id is not None else None
+            if index is not None:
+                self.buffer.consume_front_lines(index)
+                return
+        self._header_lines.clear()
+        self.buffer.set_text("")
+
+    def _note_model_change(self, change: TranscriptChange) -> None:
+        if change.kind is TranscriptChangeKind.RESET:
+            self._rebuild_projection()
+            return
+        self._apply_evictions(change.evicted_block_ids)
+        if (
+            change.evicted_block_ids
+            and self.timestamp_mode is TranscriptTimestampMode.RELATIVE
+        ):
+            self._update_all_headers()
+        if change.kind is TranscriptChangeKind.BLOCK_APPENDED:
+            if any(
+                block.id != change.block_id and block.id not in self._header_lines
+                for block in self._model.blocks
+            ):
+                self._rebuild_projection()
+                return
+            selected = self._model.block(change.block_id)
+            if selected is not None:
+                self._append_projection(selected)
+            return
+        if change.kind is TranscriptChangeKind.HEADER_UPDATED:
+            self._update_header(change.block_id)
+        elif change.kind is TranscriptChangeKind.BODY_UPDATED:
+            self._update_body(change.block_id)
+        else:
+            selected = self._model.block(change.block_id)
+            if selected is None:
+                return
+            if (
+                selected is self._model.blocks[-1]
+                and not selected.collapsed
+                and change.appended_text
+            ):
+                self.buffer.append_bytes(change.appended_text)
+            else:
+                self._update_body(change.block_id)
+
+    def _update_all_headers(self) -> None:
+        for block in self._model.blocks:
+            self._update_header(block.id)
+
+    @property
+    def style_parts(self) -> tuple[str, ...]:
+        return (
+            *super().style_parts,
+            "role-user",
+            "role-assistant",
+            "role-system",
+            "role-tool",
+            "status-pending",
+            "status-streaming",
+            "status-complete",
+            "status-failed",
+            "status-cancelled",
+            "status-interrupted-gap",
+            "collapsed",
+        )
+
+    def _register_transcript_commands(self) -> None:
+        if self._commands is None:
+            return
+        commands = self._commands
+        if not commands.is_registered("transcript.block.toggle"):
+            commands.register_command(
+                "transcript.block.toggle",
+                "Toggle transcript block",
+                (ArgField("block_id", ArgKind.INTEGER, required=True),),
+            )
+        if not commands.is_registered("transcript.timestamps.toggle"):
+            commands.register_command(
+                "transcript.timestamps.toggle", "Toggle transcript timestamps"
+            )
+        owner = weakref.ref(self)
+
+        def toggle_block(context: CommandContext) -> CommandResult:
+            selected = owner()
+            block_id = context.args.get("block_id")
+            if (
+                selected is None
+                or type(block_id) is not int
+                or not selected._model.toggle_collapsed(block_id)
+            ):
+                return CommandResult.failed("agent-transcript.toggle: unknown block")
+            return CommandResult.completed()
+
+        def toggle_timestamps(_context: CommandContext) -> CommandResult:
+            selected = owner()
+            if selected is None:
+                return CommandResult.failed("agent transcript was destroyed")
+            selected.set_timestamp_mode(
+                TranscriptTimestampMode.RELATIVE
+                if selected.timestamp_mode is TranscriptTimestampMode.ABSOLUTE
+                else TranscriptTimestampMode.ABSOLUTE
+            )
+            return CommandResult.completed(
+                {"timestamp_mode": selected.timestamp_mode.value}
+            )
+
+        self._transcript_command_handlers.extend(
+            (
+                commands.add_handler(
+                    "transcript.block.toggle",
+                    HandlerTier.WIDGET_LOCAL,
+                    self.identifier,
+                    None,
+                    toggle_block,
+                ),
+                commands.add_handler(
+                    "transcript.timestamps.toggle",
+                    HandlerTier.WIDGET_LOCAL,
+                    self.identifier,
+                    None,
+                    toggle_timestamps,
+                ),
+            )
+        )
+
+    def _detach_transcript_commands(self) -> None:
+        if self._commands is not None:
+            for handler in self._transcript_command_handlers:
+                self._commands.remove_handler(handler)
+        self._transcript_command_handlers.clear()
+
+    def on_mount(self) -> None:
+        super().on_mount()
+        self._register_transcript_commands()
+
+    def on_unmount(self) -> None:
+        self._detach_transcript_commands()
+        super().on_unmount()
+
+    def on_dispose(self) -> None:
+        self._detach_transcript_commands()
+        if self._model_finalizer.alive:
+            self._model_finalizer()
+        self._model_observer = 0
+        super().on_dispose()
+
+    def inspect(self) -> dict[str, Any]:
+        output = super().inspect()
+        transcript = self._model.inspect()
+        transcript["timestamp_mode"] = self.timestamp_mode.value
+        output["agent_transcript"] = transcript
+        output["accessibility"] = {
+            "role": "log",
+            "read_only": True,
+            "blocks": [
+                {
+                    "role": "article",
+                    "label": f"{block.role.value} {block.status.value}",
+                    "block_id": block.id,
+                    "content": self._render_body(block)
+                    if block.collapsed
+                    else block.content,
+                }
+                for block in self._model.blocks
+            ],
+        }
+        return output
+
+
+__all__ = [
+    "AgentTranscript",
+    "AgentTranscriptConfig",
+    "AgentTranscriptModel",
+    "AgentTranscriptStream",
+    "DEFAULT_TRANSCRIPT_BLOCK_BYTES",
+    "DEFAULT_TRANSCRIPT_BLOCKS",
+    "DEFAULT_TRANSCRIPT_TOTAL_BYTES",
+    "DEFAULT_TRANSCRIPT_TOTAL_LINES",
+    "TranscriptBlock",
+    "TranscriptChange",
+    "TranscriptChangeKind",
+    "TranscriptRole",
+    "TranscriptStatus",
+    "TranscriptTimestampMode",
+]
