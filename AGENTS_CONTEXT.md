@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-08-29 (M0 complete, M1a rendering primitives done,
+steps. Last updated: 2026-08-30 (M0 complete, M1a rendering primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
 M2c layout engine + core container policies done; M2d focus/input/events/
@@ -8707,3 +8707,59 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   AVUI-AGT-003 to the two exact remaining types. Next ungated slice:
   implement `agent-graph` (AVUI-AGT-015) from the existing tree/model/tag/
   selection primitives; keep `agent-approval` gated on missing files 10/14.
+
+### M4k-77 — bounded agent/task graph (COMPLETE AVUI-AGT-015; AVUI-AGT-003 PARTIAL; 1202 CTest / 1242 Python tests green with 5 native-Windows skips; M6 PARTIAL)
+
+- C++ and Python now expose matching `AgentGraphConfig`, `AgentGraphNode`,
+  `AgentGraphModel`, `AgentTaskActionService`, and `AgentGraph` APIs under the
+  exact stable registration `agent-graph`. It is focusable, has a closed empty
+  declarative schema, is admitted only by `agent-repl` and `trusted`, and is
+  constructed by the real C++ declarative host. The generated profile
+  artifacts and both typed registries are synchronized. Table 10.1 now has
+  only `agent-approval` outstanding, correctly gated on the missing approval,
+  control, and security specifications.
+- The retained model is explicitly bounded: 10,000 nodes, 100,000 combined
+  dependency/delegation edges, 64 KiB per node, and 16 MiB total by default,
+  with closed hard maxima. It validates stable IDs, parent existence,
+  dependency existence and acyclicity, legal terminal-state transitions, and
+  byte/edge accounting before mutation. It exposes all six closed states with
+  non-color markers (`[ ]`, `[>]`, `[?]`, `[+]`, `[!]`, `[-]`), monotonic
+  duration, rejection counters, and deterministic inspection. Removing a
+  node atomically repairs surviving dependency references.
+- `TreeModel::update_node` and Python `TreeModel.update_node` now update values
+  in place while preserving stable key, parent/child order, cursor identity,
+  and observers. The graph projects its delegation hierarchy into the ordinary
+  virtualized `TreeView`; dependency edges remain visible as arrow annotations.
+  A bounded `TextView` detail pane shows state, kind, duration, origin,
+  delegation, dependencies, transcript link, approval ID, tags, and retained
+  detail. The graph is one traversal stop: arrows/page keys navigate internally,
+  Enter focuses the detail document, and Esc returns to the graph.
+- `task.cancel`, `task.retry`, `task.log.open`, and `task.approval.open` use a
+  runtime-only host action service. Enablement and execution both check current
+  state and capability, so stale grants fail closed. Navigation, branch,
+  selection, and detail operations are ordinary semantic `task.*` commands
+  and are included in declarative reference validation.
+- Every retained node also owns a collapsed mounted logical task target tagged
+  with its node tags plus `task-state:<state>` and `task-kind:<kind>`. This
+  deliberately reuses the shared `TagIndex`, `SelectionManager`, and
+  `GroupOperations`: a frozen `task-state:failed` selection can batch retry,
+  while each target is rechecked and accounted as applied, skipped, or failed.
+  There is no graph-private selector or batch-command mechanism.
+- The committed `m4_agent_graph.jsonl` two-frame golden renders a coordinator,
+  all six states, delegation connectors, dependency arrows, and changing detail
+  selection. `examples/python/agent_task_graph.py` is a substantive public-API
+  consumer: it renders a nine-node graph through the headless frame pipeline,
+  navigates semantically, freezes failed targets by tag, and demonstrates a
+  host-policy batch result with one retry applied and one denied target skipped.
+  The examples README now documents six Python and two C++ library programs in
+  addition to the six multi-provider declarative dashboards.
+- Implementation landed in three dependency-ordered commits:
+  `702142c` (stable tree value updates), `94d9e14` (native graph), and
+  `a133dd7` (Python parity, registration, golden, and example). Final gates:
+  warning-clean native build; 1202/1202 CTest; 1242 Python tests passed with
+  the existing 3 ConPTY and 2 Job Object native-Windows skips; repository
+  Ruff; strict mypy over 159 package files; package/test/example byte
+  compilation; generated-schema drift and clean diff checks. Next practical
+  ungated work is native-platform CI proof, especially the Windows conditional
+  backend/process lanes under AVUI-PORT-001; do not invent `agent-approval` or
+  missing control/persistence/security contracts.
