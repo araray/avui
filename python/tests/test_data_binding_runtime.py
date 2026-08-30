@@ -33,6 +33,7 @@ from avui.data import (
     ProviderConfig,
     ProviderManager,
     ProviderMode,
+    PropertyAdapter,
     RetryConfig,
     ScalarModel,
     StaticProvider,
@@ -1313,6 +1314,40 @@ def test_widget_binding_retains_resolved_adapters_across_registry_mutation() -> 
     assert source.value == 64.0
     assert replacement.value == 0.0
     assert binding.counters.errors == 0
+
+
+def test_binding_constructor_failure_unwinds_partial_widget_subscription() -> None:
+    fixture = Fixture()
+    source = fixture.progress("source")
+    fixture.progress("target")
+    target_adapter = fixture.widgets.property("target", "value")
+    assert target_adapter is not None
+
+    def fail_observe(_callback: Callable[[], None]) -> int:
+        raise RuntimeError("target observe failed")
+
+    fixture.widgets.expose(
+        "target",
+        "value",
+        PropertyAdapter(
+            target_adapter.type,
+            target_adapter.assign,
+            target_adapter.current,
+            fail_observe,
+            target_adapter.unobserve,
+        ),
+    )
+    observers_before = source.value_property.observer_count
+    with pytest.raises(RuntimeError, match="target observe failed"):
+        fixture.bind(
+            BindingDeclaration(
+                "partial",
+                "widget:source.value",
+                "widget:target.value",
+                direction=BindingDirection.TWO_WAY,
+            )
+        )
+    assert source.value_property.observer_count == observers_before
 
 
 def test_reverse_write_failure_is_diagnosed_without_mutating_the_source() -> None:

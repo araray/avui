@@ -378,7 +378,7 @@ class Binding {
     Binding(BindingDeclaration declaration, BindingContext context,
             BindingServices services,
             const TransformRegistry* transforms);
-    ~Binding();
+    ~Binding() noexcept;
 
     Binding(const Binding&) = delete;
     Binding& operator=(const Binding&) = delete;

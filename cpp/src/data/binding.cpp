@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <set>
@@ -975,11 +976,33 @@ Binding::Binding(BindingDeclaration declaration, BindingContext context,
         target_adapter_ = *resolved_.target_adapter;
         resolved_.target_adapter = &target_adapter_;
     }
-    subscribe_source();
+    try {
+        subscribe_source();
+    } catch (...) {
+        const std::exception_ptr construction_failure =
+            std::current_exception();
+        // A later subscription can fail after an earlier source observer or
+        // provider/model subscription was accepted. Constructor failure does
+        // not run ~Binding(), so unwind the partial lifecycle explicitly.
+        try {
+            detach();
+        } catch (...) {
+            // Preserve the construction failure. detach() marks the lifetime
+            // token dead before invoking extension cleanup, so even a hostile
+            // unobserve callback cannot retain a live delivery target.
+        }
+        std::rethrow_exception(construction_failure);
+    }
 }
 
-Binding::~Binding() {
-    detach();
+Binding::~Binding() noexcept {
+    try {
+        detach();
+    } catch (...) {
+        // Destructors cannot surface extension cleanup failures. detach()
+        // invalidates the shared lifetime token before calling extensions,
+        // so any retained callback is inert.
+    }
 }
 
 Binding::Counters Binding::counters() const {

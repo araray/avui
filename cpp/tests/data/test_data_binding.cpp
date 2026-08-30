@@ -12,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -1110,6 +1111,26 @@ TEST_F(BindingFixture, WidgetBindingOwnsResolvedAdaptersAcrossRegistryMutation) 
     EXPECT_DOUBLE_EQ(source.value().get(), 64.0);
     EXPECT_DOUBLE_EQ(replacement.value().get(), 0.0);
     EXPECT_EQ(binding.counters().errors, 0u);
+}
+
+TEST_F(BindingFixture, ConstructorFailureUnwindsPartialWidgetSubscription) {
+    BoundPanel& source = panel("source");
+    (void)panel("target");
+    const PropertyAdapter* registered = widgets.property("target", "value");
+    ASSERT_NE(registered, nullptr);
+    PropertyAdapter failing = *registered;
+    failing.observe = [](std::function<void()>) -> std::uint64_t {
+        throw std::runtime_error("target observe failed");
+    };
+    widgets.expose("target", "value", std::move(failing));
+
+    const std::size_t observers_before = source.value().observer_count();
+    BindingDeclaration d = decl("partial", "widget:source.value",
+                                "widget:target.value");
+    d.direction = BindingDirection::TwoWay;
+    EXPECT_THROW(engine.add(std::move(d)), std::runtime_error);
+    EXPECT_EQ(source.value().observer_count(), observers_before);
+    EXPECT_EQ(engine.size(), 0u);
 }
 
 // --- record-batch merge into models (Table 7.13, AVUI-DAT-024) ---
