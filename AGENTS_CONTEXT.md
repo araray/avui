@@ -10179,3 +10179,42 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: continue auditing non-spec-gated provider/runtime gaps, especially
   completion-post rejection and lifecycle recovery outside the callable path;
   CI remains explicitly out of scope at the owner's request.
+
+### M5b-32 — bounded asynchronous provider completion recovery (COMPLETE AVUI-DAT-001…003/015…020 HARDENING)
+
+- Audited every command, command-stream, and file worker completion path after
+  the callable-provider hardening. Native command completions previously
+  ignored lane-2 admission, native file completions counted rejection but left
+  the run active forever, and both Python completion-drain messages could be
+  admitted and later evicted by another coalescible provider message. Those
+  cases could strand gauges, suppress retry scheduling, or retain run state.
+- Every admitted command/file run now owns a writer-scheduler deadline in both
+  realizations. Normal completion cancels it; deadline expiry removes the run,
+  requests cooperative cancellation, publishes a typed timeout sample, and
+  enters ordinary retry/probe scheduling. Rejected completion posts are
+  counted, stopped/superseded work is discarded without a false failure, and
+  timeout, queue-rejection, late-discard, and active-run counters are exposed.
+- Native command streams now use a distinct run identity, cancellation token,
+  parser accounting set, flush guard, and timeout for every generation. The
+  previous shared cancellation pointer allowed an old non-cooperative worker
+  to observe or cancel a replacement token, while an old end callback could
+  mark the new stream stopped. Flush, failure, end, and timeout callbacks now
+  validate run identity; cancelled workers cannot ingest after the timeout
+  boundary; buffered partial records are drained or cleared deterministically;
+  and late workers cannot mutate replacement lifecycle or accounting.
+- Python command streams apply the matching generation boundary and deadline.
+  Completion-post rejection is counted, completion eviction recovers at the
+  deadline, stale batches are rejected by the accepting generation, and an old
+  worker finishing after restart cannot publish records or clear the new
+  stream's active state. Stop and rebind paths cancel their owned timers and
+  account for discarded runs.
+- Deterministic regressions saturate provider lane 2, evict already-admitted
+  Python drain callbacks, block secret lookup past cancellation, and hold an
+  old stream worker until its replacement is live. Verification is green:
+  warning-clean native build; full **1322/1322 CTest**; full **1366 Python
+  tests passed with 18 existing platform skips**; five consecutive focused
+  Python stream runs; repository Ruff; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: audit the remaining worker-backed binding, widget, and model completion
+  paths for the same admission/eviction recovery invariant. CI remains
+  explicitly out of scope at the owner's request.
