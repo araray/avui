@@ -9855,3 +9855,22 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   Python data package and affected tests; generated-schema drift and diff
   checks. No CI or workflow file was touched. Next: run the full local gate,
   commit this slice, then continue the product-local contract audit.
+
+### M5b-21 — full local closure after binding contract hardening
+
+- Commit `1072609` closes the published-schema/runtime mismatch for binding
+  sample cadence and timed windows, implements monotonic scheduler-backed
+  aggregation in both runtimes, and makes malformed inert binding declarations
+  fail through typed, bounded diagnostics.
+- The post-commit full local gate is green: **1267/1267 CTest** and **1349
+  Python tests passed with 18 expected native-platform skips**. The native run
+  includes both C++ examples and all six declarative command/layout examples;
+  the Python run includes the complete checked-in public-library example suite
+  and declarative gallery.
+- Repository Ruff over `python/` and `examples/python/`, strict mypy over all
+  **179 package/example sources**, Python bytecode compilation over package,
+  tests, and examples, warning-clean native build, generated-schema drift, and
+  diff checks are green. The worktree is clean. No CI or workflow file was
+  touched.
+- Continue with product-local contract and branch-coverage audits. Keep native
+  non-Linux execution and all CI work deferred unless the owner changes scope.
