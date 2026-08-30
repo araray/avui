@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from typing import Any
 
 import yaml
 
@@ -52,23 +53,93 @@ def test_python_library_examples_run_as_standalone_consumers() -> None:
 
 
 def test_declarative_gallery_has_distinct_commands_and_layouts() -> None:
-    documents = []
+    documents: list[tuple[Path, dict[str, Any]]] = []
     for path in sorted(DECLARATIVE_EXAMPLES.glob("*.yaml")):
         loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert isinstance(loaded, dict)
         documents.append((path, loaded))
-    assert len(documents) >= 5
+    assert len(documents) >= 6
 
-    commands = {
-        document["providers"][next(iter(document["providers"]))]["argv"][0]
-        for _, document in documents
-    }
-    layouts = {
-        document["views"]["main"]["children"][0]["type"]
-        for _, document in documents
-    }
-    assert {"ps", "df", "git", "env", "getent", "python3"} <= commands
-    assert {"grid", "dock", "stack", "flex", "split"} <= layouts
+    def widgets(node: dict[str, Any]) -> list[dict[str, Any]]:
+        result = [node]
+        for child in node.get("children", []):
+            assert isinstance(child, dict)
+            result.extend(widgets(child))
+        return result
+
+    commands: set[str] = set()
+    gallery_widget_types: set[str] = set()
+    for path, document in documents:
+        providers = document["providers"]
+        bindings = document["bindings"]
+        root = document["views"]["main"]["children"][0]
+        assert isinstance(providers, dict)
+        assert isinstance(bindings, list)
+        assert isinstance(root, dict)
+
+        # A gallery dashboard is a composition, not a one-command mockup.
+        assert len(providers) >= 3, path.name
+        for provider_id, provider in providers.items():
+            assert isinstance(provider, dict)
+            assert provider["type"] in {"command", "command-stream"}
+            assert isinstance(provider["argv"], list) and provider["argv"]
+            assert provider.get("shell", False) is False
+            assert provider.get("timeout", 0) > 0
+            commands.add(provider["argv"][0])
+            assert any(
+                binding.get("source") == f"provider:{provider_id}"
+                for binding in bindings
+            ), f"{path.name}: provider {provider_id} is not displayed"
+
+        all_widgets = widgets(root)
+        widget_types = {str(widget["type"]) for widget in all_widgets}
+        gallery_widget_types.update(widget_types)
+        assert len(all_widgets) >= 10, path.name
+        assert len(widget_types & {"table", "list-view", "tree-view", "text-view", "progress-bar"}) >= 2, path.name
+        assert len(widget_types & {"dock", "flex", "grid", "split", "stack"}) >= 2, path.name
+
+        provider_models = {
+            str(binding["target"]).removeprefix("model:").split(".", 1)[0]
+            for binding in bindings
+            if str(binding.get("source", "")).startswith("provider:")
+            and str(binding.get("target", "")).startswith("model:")
+        }
+        displayed_models = {
+            str(widget[member]).removeprefix("model:")
+            for widget in all_widgets
+            for member in ("model", "items", "nodes")
+            if member in widget and str(widget[member]).startswith("model:")
+        }
+        assert len(provider_models & displayed_models) >= 2, path.name
+
+    assert {
+        "df",
+        "du",
+        "env",
+        "findmnt",
+        "getent",
+        "git",
+        "locale",
+        "ps",
+        "python3",
+        "uname",
+        "who",
+    } <= commands
+    assert {
+        "dock",
+        "flex",
+        "frame",
+        "grid",
+        "label",
+        "list-view",
+        "progress-bar",
+        "split",
+        "stack",
+        "status-bar",
+        "table",
+        "text-view",
+        "tree-view",
+    } <= gallery_widget_types
 
 
 def test_declarative_gallery_passes_full_validation() -> None:

@@ -1,6 +1,6 @@
 schema: avui.app/v1
 application:
-  name: Live Command Stream
+  name: Live Telemetry Console
   id: com.example.avui-live-stream
   profile: dashboard
 
@@ -14,21 +14,55 @@ providers:
       - |
         import json
         import time
-
         levels = ("info", "info", "warning", "success")
-        for tick in range(120):
+        for tick in range(240):
             level = levels[tick % len(levels)]
-            print(json.dumps({
-                "tick": tick,
-                "level": level,
-                "message": f"synthetic event {tick:03d}",
-            }), flush=True)
+            print(json.dumps({"tick": tick, "level": level, "message": f"event {tick:03d}"}), flush=True)
             time.sleep(0.25)
     parser: {kind: jsonl, strict: true}
-    timeout: 35
+    timeout: 65
     stale_after: 2
     stderr: capture
     buffer: {capacity: 256, eviction: drop-oldest}
+  metrics:
+    type: command-stream
+    argv:
+      - python3
+      - -u
+      - -c
+      - |
+        import json
+        import math
+        import time
+        for tick in range(150):
+            value = round(50 + 42 * math.sin(tick / 9), 1)
+            state = "hot" if value >= 80 else "nominal"
+            print(json.dumps({"tick": tick, "metric": "synthetic load", "value": value, "state": state}), flush=True)
+            time.sleep(0.4)
+    parser: {kind: jsonl, strict: true}
+    timeout: 65
+    stale_after: 2
+    stderr: capture
+    buffer: {capacity: 128, eviction: drop-oldest}
+  workers:
+    type: command-stream
+    argv:
+      - python3
+      - -u
+      - -c
+      - |
+        import json
+        import time
+        states = ("idle", "running", "running", "complete")
+        for tick in range(80):
+            worker = tick % 4
+            print(json.dumps({"worker": f"worker-{worker}", "state": states[tick % 4], "jobs": tick // 4}), flush=True)
+            time.sleep(0.75)
+    parser: {kind: jsonl, strict: true}
+    timeout: 65
+    stale_after: 3
+    stderr: capture
+    buffer: {capacity: 64, eviction: drop-oldest}
 
 models:
   event-rows:
@@ -39,6 +73,22 @@ models:
       - {key: level, name: Level, type: string, width: "cells(12)"}
       - {key: message, name: Message, type: string, width: "fr(1)"}
     buffer: {capacity: 100, eviction: drop-oldest}
+  metric-log:
+    type: stream
+    key: tick
+    buffer: {capacity: 80, eviction: drop-oldest}
+  metric-percent:
+    type: scalar
+    value_type: float
+    value: 0
+  worker-rows:
+    type: table
+    key: worker
+    columns:
+      - {key: worker, name: Worker, type: string, width: "fr(1)"}
+      - {key: state, name: State, type: string, width: "cells(12)"}
+      - {key: jobs, name: Jobs, type: int, width: "cells(8)"}
+    buffer: {capacity: 16, eviction: drop-oldest}
 
 bindings:
   - id: event-feed
@@ -47,6 +97,24 @@ bindings:
     merge: append
     update: {mode: every-sample}
     queue: {depth: 16, overflow: drop-oldest}
+  - id: metric-log-feed
+    source: provider:metrics
+    target: model:metric-log
+    merge: append
+    update: {mode: every-sample}
+    queue: {depth: 16, overflow: drop-oldest}
+  - id: metric-value-feed
+    source: provider:metrics
+    target: model:metric-percent
+    type: number
+    transform: ["value[0].value"]
+    validate: {min: 0, max: 100}
+  - id: worker-feed
+    source: provider:workers
+    target: model:worker-rows
+    merge: upsert
+    update: {mode: every-sample}
+    queue: {depth: 8, overflow: drop-oldest}
 
 commands:
   quit: {command: command:app.quit}
@@ -58,34 +126,89 @@ views:
   main:
     focus: event-table
     children:
-      - type: split
+      - type: dock
         id: root
-        axis: vertical
-        weights: [1, 6]
-        minima: [4, 8]
+        edges: [top, fill, bottom]
+        extents: ["cells(1)", fill, "cells(1)"]
         children:
-          - type: frame
-            id: stream-info-frame
-            title: Stream
-            padding: 1
+          - type: label
+            id: title
+            text: "Live telemetry — three concurrent streams with bounded fan-out"
+            align: center
+          - type: split
+            id: workspace
+            axis: horizontal
+            weights: [1, 2]
+            minima: [28, 46]
             children:
               - type: stack
-                id: stream-info
+                id: metric-column
+                axis: vertical
+                gap: 1
+                tracks: ["cells(5)", fill]
                 children:
-                  - {type: label, id: stream-title, text: "Finite JSONL command stream"}
-                  - {type: label, id: stream-rate, text: "One event every 250 ms; newest 100 retained"}
-                  - {type: label, id: stream-quit, text: "Ctrl+X quits at any time"}
-          - type: frame
-            id: event-frame
-            title: Live events
-            footer: "Bounded append binding + bounded table model"
-            padding: 1
-            children:
-              - type: table
-                id: event-table
-                model: model:event-rows
-                row_key: tick
-                header: true
-                zebra: true
-                selection: row
-                show_counts: true
+                  - type: frame
+                    id: metric-frame
+                    title: Current synthetic load
+                    footer: "One provider fans out to scalar + stream models"
+                    padding: 1
+                    children:
+                      - type: progress-bar
+                        id: metric-bar
+                        model: model:metric-percent
+                        min: 0
+                        max: 100
+                        label: "Load"
+                  - type: frame
+                    id: metric-log-frame
+                    title: Metric stream
+                    footer: "Newest 80 records retained; follow mode enabled"
+                    padding: 1
+                    children:
+                      - type: text-view
+                        id: metric-log-view
+                        model: model:metric-log
+                        wrap: word
+                        follow: true
+                        line_numbers: true
+                        selectable: true
+              - type: split
+                id: event-column
+                axis: vertical
+                weights: [3, 2]
+                minima: [9, 7]
+                children:
+                  - type: frame
+                    id: event-frame
+                    title: Event timeline
+                    footer: "Append binding + drop-oldest table buffer"
+                    padding: 1
+                    children:
+                      - type: table
+                        id: event-table
+                        model: model:event-rows
+                        row_key: tick
+                        header: true
+                        zebra: true
+                        selection: row
+                        show_counts: true
+                  - type: frame
+                    id: worker-frame
+                    title: Worker state
+                    footer: "Upsert preserves one stable row per worker"
+                    padding: 1
+                    children:
+                      - type: table
+                        id: worker-table
+                        model: model:worker-rows
+                        row_key: worker
+                        header: true
+                        grid: true
+                        selection: row
+                        show_counts: true
+          - type: status-bar
+            id: status
+            fields:
+              - {id: streams, text: "3 command streams / 4 bindings / bounded queues", width: flex}
+              - {id: rate, text: "250–750 ms samples", width: auto, align: center}
+              - {id: quit, text: "Ctrl+X quit", width: auto, align: right}

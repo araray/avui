@@ -10,15 +10,23 @@ All commands below are run from the repository root.
 
 ## Declarative gallery
 
-| File | Command source | Layouts demonstrated |
+| File | Live command sources | Composition demonstrated |
 |---|---|---|
 | [`hello.yaml`](hello.yaml) | static provider | Frame + Label + Button |
-| [`declarative/process_monitor.yaml`](declarative/process_monitor.yaml) | `ps` | Grid + Table + StatusBar |
-| [`declarative/disk_usage.yaml`](declarative/disk_usage.yaml) | `df` | Dock + Table + StatusBar |
-| [`declarative/git_activity.yaml`](declarative/git_activity.yaml) | `git log` | Stack + Split + Table |
-| [`declarative/environment_browser.yaml`](declarative/environment_browser.yaml) | `env` | Flex + Table + StatusBar |
-| [`declarative/user_accounts.yaml`](declarative/user_accounts.yaml) | `getent passwd` | Grid + Stack + Table |
-| [`declarative/live_stream.yaml`](declarative/live_stream.yaml) | finite Python JSONL producer | Split + streaming Table |
+| [`declarative/process_monitor.yaml`](declarative/process_monitor.yaml) | `ps`, `/proc/meminfo` reader, `who` | Dock + Split + Stack; process Table, memory ProgressBar, session ListView |
+| [`declarative/disk_usage.yaml`](declarative/disk_usage.yaml) | `df`, `du`, `findmnt`, `statvfs` reader | Nested splits; two Tables, mount ListView, filesystem ProgressBar |
+| [`declarative/git_activity.yaml`](declarative/git_activity.yaml) | `git log`, `git status`, `git branch` | Dock + Grid + Stack; two Tables, branch ListView, repository TreeView |
+| [`declarative/environment_browser.yaml`](declarative/environment_browser.yaml) | `env`, `locale`, `uname`, PATH reader | Flex + Grid + Split; three Tables and ordered PATH ListView |
+| [`declarative/user_accounts.yaml`](declarative/user_accounts.yaml) | `getent passwd`, `getent group`, `who` | Dock + Grid + Split; account/group Tables and session ListView |
+| [`declarative/live_stream.yaml`](declarative/live_stream.yaml) | three concurrent finite Python JSONL streams | Nested splits; append/upsert Tables, stream TextView, ProgressBar, provider fan-out |
+
+These are deliberately composed dashboards rather than one-provider widget
+samples. Every declarative gallery application has at least three independent
+command providers, at least two provider-backed data surfaces, bounded command
+execution and queues, and a nested layout. Together they exercise replace,
+append, and upsert model merges; one-to-many provider fan-out; scalar path
+extraction through a safe transform; stable keyed selection; streaming follow
+mode; and table, list, tree, text, progress, status, and container widgets.
 
 Run the starter without extra permissions:
 
@@ -48,11 +56,13 @@ build/cpp/avui-run examples/declarative/git_activity.yaml \
   --explain-layout --format json
 ```
 
-`--render-once` validates and paints without activating providers, so a
-command-backed table is intentionally empty in that mode. Run interactively to
-see live output. The examples assume the named POSIX/Linux commands are
-installed; `git_activity.yaml` also expects the current directory to be a Git
-repository. Press `Ctrl-X` to quit any interactive example.
+`--render-once` validates and paints without activating providers, so live data
+surfaces are intentionally empty in that mode. Run interactively to see the
+feeds populate independently. The examples target a Linux/POSIX development
+environment and assume their named commands are installed (`ps`, `df`, `du`,
+`findmnt`, `git`, `env`, `locale`, `uname`, `getent`, `who`, and `python3`).
+`git_activity.yaml` also expects the current directory to be a Git repository.
+Press `Ctrl-X` to quit any interactive example.
 
 ## Python library examples
 
@@ -89,7 +99,8 @@ build/cpp/avui-example-headless
 build/cpp/avui-example-declarative-host
 ```
 
-The C++ binaries and native validation of every declarative dashboard are
-registered with CTest. The Python suite also runs every Python example in a
-clean subprocess and validates the complete declarative gallery against the
-generated application schema.
+The C++ binaries and native validation/layout construction of every declarative
+dashboard are registered with CTest. The Python suite also runs every Python
+example in a clean subprocess, validates the complete declarative gallery
+against the generated application schema, and enforces the gallery's minimum
+provider, binding, widget-diversity, and layout-composition guarantees.

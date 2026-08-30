@@ -1,6 +1,6 @@
 schema: avui.app/v1
 application:
-  name: User Accounts
+  name: Identity Directory
   id: com.example.avui-user-accounts
   profile: dashboard
 
@@ -16,6 +16,27 @@ providers:
     jitter: 0
     timeout: 5
     stale_after: 120
+  groups:
+    type: command
+    argv: [getent, group]
+    parser:
+      kind: columns
+      sep: ":"
+      names: [group, password, gid, members]
+    interval: 60
+    jitter: 0
+    timeout: 5
+    stale_after: 120
+  sessions:
+    type: command
+    argv: [who]
+    parser:
+      kind: columns
+      names: [label, terminal, date, time, remote]
+    interval: 5
+    jitter: 0
+    timeout: 3
+    stale_after: 12
 
 models:
   account-rows:
@@ -29,11 +50,30 @@ models:
       - {key: home, name: Home, type: string, width: "fr(1)"}
       - {key: shell, name: Shell, type: string, width: "cells(20)"}
     buffer: {capacity: 4096, eviction: drop-oldest}
+  group-rows:
+    type: table
+    key: group
+    columns:
+      - {key: group, name: Group, type: string, width: "cells(18)"}
+      - {key: gid, name: GID, type: string, width: "cells(8)"}
+      - {key: members, name: Members, type: string, width: "fr(1)"}
+    buffer: {capacity: 4096, eviction: drop-oldest}
+  session-items:
+    type: keyed-list
+    key: terminal
 
 bindings:
   - id: account-feed
     source: provider:accounts
     target: model:account-rows
+    merge: replace
+  - id: group-feed
+    source: provider:groups
+    target: model:group-rows
+    merge: replace
+  - id: session-feed
+    source: provider:sessions
+    target: model:session-items
     merge: replace
 
 commands:
@@ -46,38 +86,76 @@ views:
   main:
     focus: account-table
     children:
-      - type: grid
+      - type: dock
         id: root
-        rows: [fill]
-        columns: ["fr(1)", "fr(3)"]
-        column_gap: 1
-        placements:
-          - {row: 0, column: 0}
-          - {row: 0, column: 1}
+        edges: [top, fill, bottom]
+        extents: ["cells(1)", fill, "cells(1)"]
         children:
-          - type: frame
-            id: info-frame
-            title: Account source
-            padding: 1
+          - type: label
+            id: title
+            text: "Identity directory — accounts, groups, and active sessions"
+            align: center
+          - type: grid
+            id: workspace
+            rows: [fill]
+            columns: ["fr(2)", "fr(1)"]
+            column_gap: 1
+            placements:
+              - {row: 0, column: 0}
+              - {row: 0, column: 1}
             children:
-              - type: stack
-                id: info
-                gap: 1
+              - type: frame
+                id: account-frame
+                title: Accounts
+                footer: "getent passwd — stable identity by login name"
+                padding: 1
                 children:
-                  - {type: label, id: info-command, text: "getent passwd"}
-                  - {type: label, id: info-refresh, text: "Refreshes every minute"}
-                  - {type: label, id: info-fields, text: "UID/GID, home, and shell"}
-                  - {type: label, id: info-quit, text: "Ctrl+X quits"}
-          - type: frame
-            id: account-frame
-            title: Accounts
-            padding: 1
-            children:
-              - type: table
-                id: account-table
-                model: model:account-rows
-                row_key: user
-                header: true
-                grid: true
-                selection: row
-                show_counts: true
+                  - type: table
+                    id: account-table
+                    model: model:account-rows
+                    row_key: user
+                    header: true
+                    grid: true
+                    selection: row
+                    pin_columns: 1
+                    show_counts: true
+              - type: split
+                id: identity-details
+                axis: vertical
+                weights: [3, 2]
+                minima: [9, 7]
+                children:
+                  - type: frame
+                    id: group-frame
+                    title: Groups and membership
+                    footer: "getent group"
+                    padding: 1
+                    children:
+                      - type: table
+                        id: group-table
+                        model: model:group-rows
+                        row_key: group
+                        header: true
+                        zebra: true
+                        selection: row
+                        show_counts: true
+                  - type: frame
+                    id: session-frame
+                    title: Active sessions
+                    footer: "who — refreshes every 5 seconds"
+                    padding: 1
+                    children:
+                      - type: list-view
+                        id: session-list
+                        model: model:session-items
+                        row_key: terminal
+                        selection: single
+                        sort: natural
+                        show_count: true
+                        empty_text: "No interactive sessions"
+          - type: status-bar
+            id: status
+            fields:
+              - {id: sources, text: "3 NSS/session command providers", width: flex}
+              - {id: refresh, text: "Sessions: 5 s", width: auto, align: center}
+              - {id: quit, text: "Ctrl+X quit", width: auto, align: right}

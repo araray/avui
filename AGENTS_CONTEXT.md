@@ -8544,3 +8544,45 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `git diff --check`. Next: implement the locally specified
   `agent-tool-inspector` (AVUI-AGT-013), reusing the generic bounded streaming
   chain and leaving capability-checked cancel/retry gated where required.
+
+### M4k-74 — composed declarative dashboard gallery (COMPLETE example-quality correction; 1180 CTest / 1227 Python tests green with 5 native-Windows skips; M4 ACTIVE)
+
+- Supersedes the simplistic declarative-gallery description in M4k-65. The
+  six dashboards are no longer one-provider/table demonstrations: they now
+  compose 20 independent bounded command or command-stream providers through
+  21 live bindings and 22 application models. Every dashboard has at least
+  three providers, at least two provider-backed visible data surfaces, and a
+  nested multi-container layout.
+- `process_monitor.yaml` combines `ps`, a `/proc/meminfo` JSON metric, and
+  `who` into a process Table, scalar-backed memory ProgressBar, and keyed
+  session ListView. `disk_usage.yaml` combines `df`, `du`, `findmnt`, and an
+  `os.statvfs` metric into two Tables, a mount ListView, and a ProgressBar.
+  `git_activity.yaml` combines log/status/branch commands into two Tables and
+  a branch ListView alongside an interactive repository TreeView.
+- `environment_browser.yaml` composes `env`, `locale`, `uname`, and a PATH
+  reader into three Tables and an ordered keyed ListView.
+  `user_accounts.yaml` composes passwd/group NSS queries with `who` into two
+  Tables and a session ListView. `live_stream.yaml` runs three concurrent
+  finite JSONL processes and demonstrates bounded append, upsert, provider
+  fan-out, a scalar ProgressBar, and a stream-model-backed following TextView.
+- All process execution remains argv-only and explicitly bounded by timeout,
+  freshness, output, provider-buffer, model-buffer, and/or binding-queue
+  limits as applicable. The actual commands were smoke-run and returned data.
+  Each full dashboard also completed a native interactive 120×30 PTY run,
+  populated through the ordinary provider/runtime path, accepted `Ctrl+X`,
+  and shut down cleanly.
+- `python/tests/test_examples.py` now makes the gallery quality measurable:
+  it rejects fewer than three providers per dashboard, undisplayed providers,
+  unbounded/malformed command declarations, fewer than two visible
+  provider-backed models, shallow/single-container layouts, insufficient data
+  widget diversity, and loss of the gallery-wide command/widget coverage.
+  `examples/README.md` documents each source set and composition; the
+  AVUI-CLI-015 evidence in `docs/progress_matrix.md` records the current
+  hand-authored gallery rather than its earlier minimal form.
+- Final gates: warning-clean native build; 1180/1180 CTest; 1227 Python tests
+  passed with the existing 3 ConPTY and 2 Job Object native-Windows skips;
+  repository Ruff; strict mypy over 156 package files; Python/package/example
+  byte compilation; generated-schema drift and diff checks. Next: resume the
+  already-audited `agent-tool-inspector` implementation (AVUI-AGT-013) with
+  the transcript trace-ID prerequisite already committed; do not invent the
+  capability/approval policy owned by missing files 10 and 14.

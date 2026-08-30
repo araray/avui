@@ -120,7 +120,7 @@ requirement applies to both.
 | AVUI-CLI-011…012 | Version/schema discovery and no terminal side effects for tooling | Done | Done | Tooling is machine-readable and terminal-inert. |
 | AVUI-CLI-013 | Optional control adapter enablement posture | Done | Done | Disabled-by-default/removable build and validation posture exists; adapter operations remain under AVUI-CTL-001…002. |
 | AVUI-CLI-014 | Optional `avui new` scaffolding | Deferred / optional | Deferred / optional | Not selected for the current practical pet-project roadmap. |
-| AVUI-CLI-015 | Optional editor snippets, gallery generation, and codemods | Deferred / optional | Deferred / optional | Runnable hand-authored examples exist; generation/codemod tooling is not selected. |
+| AVUI-CLI-015 | Optional editor snippets, gallery generation, and codemods | Deferred / optional | Deferred / optional | Six runnable hand-authored dashboards compose 20 bounded command/stream providers through multiple model bindings into table, list, tree, text, progress, status, and nested container surfaces. Gallery regression tests enforce provider count, displayed-source coverage, widget diversity, and layout composition. Generation/codemod tooling is not selected. |
 
 ## Tags, selections, and agent profile
 

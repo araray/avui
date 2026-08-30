@@ -1,6 +1,6 @@
 schema: avui.app/v1
 application:
-  name: Environment Browser
+  name: Runtime Environment Inspector
   id: com.example.avui-environment-browser
   profile: dashboard
 
@@ -16,6 +16,43 @@ providers:
     jitter: 0
     timeout: 3
     stale_after: 60
+  locale-settings:
+    type: command
+    argv: [locale]
+    parser:
+      kind: columns
+      sep: "="
+      names: [name, value]
+    interval: 30
+    jitter: 0
+    timeout: 3
+    stale_after: 60
+  platform:
+    type: command
+    argv: [uname, -srmo]
+    parser:
+      kind: columns
+      names: [kernel, release, machine, operating_system]
+    interval: 60
+    jitter: 0
+    timeout: 3
+    stale_after: 120
+  executable-path:
+    type: command
+    argv:
+      - python3
+      - -c
+      - |
+        import json
+        import os
+        for index, entry in enumerate(os.environ.get("PATH", "").split(os.pathsep)):
+            if entry:
+                print(json.dumps({"index": index, "label": entry}))
+    parser: {kind: jsonl, strict: true}
+    interval: 30
+    jitter: 0
+    timeout: 3
+    stale_after: 60
 
 models:
   environment-rows:
@@ -25,11 +62,42 @@ models:
       - {key: name, name: Variable, type: string, width: "cells(28)"}
       - {key: value, name: Value, type: string, width: "fr(1)"}
     buffer: {capacity: 2048, eviction: drop-oldest}
+  locale-rows:
+    type: table
+    key: name
+    columns:
+      - {key: name, name: Locale key, type: string, width: "cells(18)"}
+      - {key: value, name: Value, type: string, width: "fr(1)"}
+    buffer: {capacity: 128, eviction: drop-oldest}
+  platform-rows:
+    type: table
+    key: kernel
+    columns:
+      - {key: kernel, name: Kernel, type: string, width: "cells(10)"}
+      - {key: release, name: Release, type: string, width: "fr(1)"}
+      - {key: machine, name: Machine, type: string, width: "cells(12)"}
+      - {key: operating_system, name: OS, type: string, width: "cells(12)"}
+    buffer: {capacity: 4, eviction: drop-oldest}
+  path-items:
+    type: keyed-list
+    key: index
 
 bindings:
   - id: environment-feed
     source: provider:environment
     target: model:environment-rows
+    merge: replace
+  - id: locale-feed
+    source: provider:locale-settings
+    target: model:locale-rows
+    merge: replace
+  - id: platform-feed
+    source: provider:platform
+    target: model:platform-rows
+    merge: replace
+  - id: path-feed
+    source: provider:executable-path
+    target: model:path-items
     merge: replace
 
 commands:
@@ -55,26 +123,82 @@ views:
         children:
           - type: label
             id: title
-            text: "Current process environment"
+            text: "Runtime environment — variables, platform, locale, and executable search path"
             align: center
-          - type: frame
-            id: environment-frame
-            title: Variables
-            footer: "Use the table filter command to narrow the list"
-            padding: 1
+          - type: grid
+            id: workspace
+            rows: ["cells(7)", fill]
+            columns: ["fr(2)", "fr(1)"]
+            row_gap: 1
+            column_gap: 1
+            placements:
+              - {row: 0, column: 0, row_span: 2}
+              - {row: 0, column: 1}
+              - {row: 1, column: 1}
             children:
-              - type: table
-                id: environment-table
-                model: model:environment-rows
-                row_key: name
-                header: true
-                zebra: true
-                selection: row
-                pin_columns: 1
-                show_counts: true
+              - type: frame
+                id: environment-frame
+                title: Process environment
+                footer: "env — table filtering and stable row selection"
+                padding: 1
+                children:
+                  - type: table
+                    id: environment-table
+                    model: model:environment-rows
+                    row_key: name
+                    header: true
+                    zebra: true
+                    selection: row
+                    pin_columns: 1
+                    show_counts: true
+              - type: frame
+                id: platform-frame
+                title: Platform identity
+                footer: "uname -srmo"
+                padding: 1
+                children:
+                  - type: table
+                    id: platform-table
+                    model: model:platform-rows
+                    row_key: kernel
+                    header: true
+                    grid: true
+                    selection: none
+              - type: split
+                id: runtime-details
+                axis: vertical
+                weights: [1, 1]
+                minima: [7, 7]
+                children:
+                  - type: frame
+                    id: locale-frame
+                    title: Locale configuration
+                    footer: "locale"
+                    padding: 1
+                    children:
+                      - type: table
+                        id: locale-table
+                        model: model:locale-rows
+                        row_key: name
+                        header: true
+                        selection: row
+                        show_counts: true
+                  - type: frame
+                    id: path-frame
+                    title: PATH search order
+                    footer: "One stable list item per directory"
+                    padding: 1
+                    children:
+                      - type: list-view
+                        id: path-list
+                        model: model:path-items
+                        row_key: index
+                        selection: single
+                        show_count: true
+                        empty_text: "PATH is empty"
           - type: status-bar
             id: status
             fields:
-              - {id: source, text: "env", width: auto}
-              - {id: refresh, text: "30 s refresh", width: flex, align: center}
+              - {id: sources, text: "4 provider feeds composed in one view", width: flex}
+              - {id: refresh, text: "30 s refresh", width: auto, align: center}
               - {id: quit, text: "Ctrl+X quit", width: auto, align: right}

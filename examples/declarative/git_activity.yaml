@@ -1,6 +1,6 @@
 schema: avui.app/v1
 application:
-  name: Git Activity
+  name: Git Workbench
   id: com.example.avui-git-activity
   profile: dashboard
 
@@ -13,7 +13,7 @@ providers:
       - .
       - log
       - -n
-      - "30"
+      - "40"
       - "--pretty=format:%h%x09%an%x09%ar%x09%s"
     parser:
       kind: tsv
@@ -22,6 +22,26 @@ providers:
     jitter: 0
     timeout: 5
     stale_after: 30
+  changes:
+    type: command
+    argv: [git, -C, ., status, --short]
+    parser:
+      kind: columns
+      names: [state, path]
+    interval: 3
+    jitter: 0
+    timeout: 5
+    stale_after: 8
+  branches:
+    type: command
+    argv: [git, -C, ., branch, "--format=%(refname:short)"]
+    parser:
+      kind: columns
+      names: [label]
+    interval: 10
+    jitter: 0
+    timeout: 5
+    stale_after: 25
 
 models:
   commit-rows:
@@ -33,11 +53,38 @@ models:
       - {key: age, name: Age, type: string, width: "cells(18)"}
       - {key: subject, name: Subject, type: string, width: "fr(1)"}
     buffer: {capacity: 100, eviction: drop-oldest}
+  change-rows:
+    type: table
+    key: path
+    columns:
+      - {key: state, name: State, type: string, width: "cells(8)"}
+      - {key: path, name: Path, type: string, width: "fr(1)"}
+    buffer: {capacity: 1000, eviction: drop-oldest}
+  branch-items:
+    type: keyed-list
+    key: label
+  repository-map:
+    type: tree
+    node_key: id
+    parent_key: parent
+    values:
+      - {id: repository, parent: null, label: Repository}
+      - {id: worktree, parent: repository, label: Working tree}
+      - {id: history, parent: repository, label: Commit history}
+      - {id: refs, parent: repository, label: Branch refs}
 
 bindings:
   - id: commit-feed
     source: provider:commits
     target: model:commit-rows
+    merge: replace
+  - id: change-feed
+    source: provider:changes
+    target: model:change-rows
+    merge: replace
+  - id: branch-feed
+    source: provider:branches
+    target: model:branch-items
     merge: replace
 
 commands:
@@ -48,39 +95,76 @@ keymaps:
 
 views:
   main:
-    focus: commit-table
+    focus: change-table
     children:
-      - type: stack
+      - type: dock
         id: root
-        axis: vertical
-        tracks: ["cells(1)", fill, "cells(1)"]
+        edges: [top, fill, bottom]
+        extents: ["cells(1)", fill, "cells(1)"]
         children:
           - type: label
             id: title
-            text: "Repository activity"
+            text: "Git workbench — working tree, refs, and recent history"
             align: center
-          - type: split
-            id: content
-            axis: horizontal
-            weights: [1, 3]
-            minima: [20, 40]
+          - type: grid
+            id: workspace
+            rows: ["fr(1)", "fr(2)"]
+            columns: ["cells(24)", fill]
+            row_gap: 1
+            column_gap: 1
+            placements:
+              - {row: 0, column: 0, row_span: 2}
+              - {row: 0, column: 1}
+              - {row: 1, column: 1}
             children:
+              - type: stack
+                id: repository-sidebar
+                axis: vertical
+                gap: 1
+                tracks: ["cells(8)", fill]
+                children:
+                  - type: frame
+                    id: map-frame
+                    title: Repository surfaces
+                    padding: 1
+                    children:
+                      - type: tree-view
+                        id: repository-tree
+                        nodes: model:repository-map
+                        node_key: id
+                        connectors: rounded
+                  - type: frame
+                    id: branch-frame
+                    title: Local branches
+                    footer: "git branch --format"
+                    padding: 1
+                    children:
+                      - type: list-view
+                        id: branch-list
+                        model: model:branch-items
+                        row_key: label
+                        selection: single
+                        sort: natural
+                        show_count: true
+                        empty_text: "No local branches"
               - type: frame
-                id: help-frame
-                title: About
+                id: change-frame
+                title: Working tree changes
+                footer: "git status --short — refreshes every 3 seconds"
                 padding: 1
                 children:
-                  - type: stack
-                    id: help
-                    gap: 1
-                    children:
-                      - {type: label, id: help-source, text: "Source: git log"}
-                      - {type: label, id: help-limit, text: "Latest 30 commits"}
-                      - {type: label, id: help-refresh, text: "Refresh: 15 seconds"}
-                      - {type: label, id: help-nav, text: "Navigate with arrow keys"}
+                  - type: table
+                    id: change-table
+                    model: model:change-rows
+                    row_key: path
+                    header: true
+                    grid: true
+                    selection: row
+                    show_counts: true
               - type: frame
                 id: commit-frame
-                title: Commits
+                title: Recent commits
+                footer: "Latest 40 commits — refreshes every 15 seconds"
                 padding: 1
                 children:
                   - type: table
@@ -90,9 +174,11 @@ views:
                     header: true
                     zebra: true
                     selection: row
+                    pin_columns: 1
                     show_counts: true
           - type: status-bar
             id: status
             fields:
-              - {id: cwd, text: "Repository: current directory", width: flex}
+              - {id: repository, text: "Repository: current directory", width: flex}
+              - {id: sources, text: "3 git command providers", width: auto, align: center}
               - {id: quit, text: "Ctrl+X quit", width: auto, align: right}
