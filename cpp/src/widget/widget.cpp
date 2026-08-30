@@ -839,9 +839,17 @@ void Widget::run_hook(HookKind kind) {
         // Fires while DISPOSING (already DISPOSED means dispose ran first;
         // the hook is dropped — dispose tears the scope down itself).
         if (lifecycle_ == Lifecycle::DISPOSING) {
-            on_unmount();
+            std::exception_ptr error;
+            try {
+                on_unmount();
+            } catch (...) {
+                error = std::current_exception();
+            }
             if (scope_ != nullptr) {
                 scope_->cancel(); // Table 6.1: on_unmount cancels the scope
+            }
+            if (error) {
+                std::rethrow_exception(error);
             }
         } else {
             ++dropped_hooks_;

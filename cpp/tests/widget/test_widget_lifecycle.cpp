@@ -356,6 +356,58 @@ TEST_F(LifecycleFixture, WidgetScopeCancelledOnUnmount) {
     EXPECT_TRUE(scope->torn_down());
 }
 
+TEST_F(LifecycleFixture,
+       ShutdownUnmountsAndDisposesEveryWidgetBeforeScopeTeardown) {
+    class HostileCleanup final : public RecordingWidget {
+      public:
+        HostileCleanup(std::string id, std::vector<std::string>& log)
+            : RecordingWidget(std::move(id), log, "View") {}
+
+        void on_unmount() override {
+            RecordingWidget::on_unmount();
+            throw std::runtime_error("unmount failed");
+        }
+        void on_dispose() override {
+            RecordingWidget::on_dispose();
+            throw std::runtime_error("dispose failed");
+        }
+    };
+
+    std::vector<std::string> log;
+    WidgetTree tree(queue_only(queue));
+    auto root = std::make_unique<HostileCleanup>("root", log);
+    root->add_child(std::make_unique<RecordingWidget>("child", log));
+    Widget& mounted = tree.mount_root(std::move(root));
+    Widget* child = tree.find("child");
+    ASSERT_NE(child, nullptr);
+    Scope* root_scope = mounted.widget_scope();
+    Scope* child_scope = child->widget_scope();
+    ASSERT_NE(root_scope, nullptr);
+    ASSERT_NE(child_scope, nullptr);
+    queue.drain();
+    log.clear();
+    queue.set_shutdown_admission(true);
+
+    try {
+        tree.shutdown_unmount_all();
+        FAIL() << "hostile cleanup must be aggregated";
+    } catch (const ScopeCleanupError& error) {
+        EXPECT_EQ(error.errors().size(), 2u);
+    }
+
+    EXPECT_EQ(log, (std::vector<std::string>{"unmount:root",
+                                             "unmount:child",
+                                             "dispose:child",
+                                             "dispose:root"}));
+    EXPECT_EQ(tree.mounted_count(), 0u);
+    EXPECT_TRUE(tree.roots().empty());
+    EXPECT_TRUE(root_scope->cancel_requested());
+    EXPECT_TRUE(root_scope->torn_down());
+    EXPECT_TRUE(child_scope->cancel_requested());
+    EXPECT_TRUE(child_scope->torn_down());
+    EXPECT_NO_THROW(tree.shutdown_unmount_all());
+}
+
 TEST_F(LifecycleFixture, StructuralPathIsDiagnosticOnly) {
     // file 02 §3.3.1 item 3 (AVUI-DOM-007): paths exist for diagnostics and
     // change under reparenting.

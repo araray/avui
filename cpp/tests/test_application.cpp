@@ -288,6 +288,26 @@ TEST(Application, CleanupErrorsAreAggregatedNotFatal) {
     EXPECT_EQ(executed.back(), "apply_exit_policy");
 }
 
+TEST(Application, UnmountHooksRunBeforeViewAndRootScopeFinalization) {
+    avui::Application app("test-app");
+    app.views().add("main");
+    avui::Scope& view_scope = app.views().lifecycle_scope("main");
+    confirm_first_frame(app);
+    app.run_startup();
+    bool hook_saw_live_scopes = false;
+    app.set_step_hook("unmount_tree", [&](avui::Application& owner) {
+        hook_saw_live_scopes = !owner.root_scope().torn_down() &&
+                               !view_scope.torn_down() &&
+                               owner.views().contains("main");
+    });
+
+    app.run_shutdown("quit");
+
+    EXPECT_TRUE(hook_saw_live_scopes);
+    EXPECT_TRUE(app.root_scope().torn_down());
+    EXPECT_FALSE(app.views().contains("main"));
+}
+
 TEST(Application, ShutdownObserverFailureCannotSkipCleanup) {
     avui::Application app("test-app");
     confirm_first_frame(app);

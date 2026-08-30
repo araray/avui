@@ -247,6 +247,30 @@ def test_cleanup_errors_are_aggregated_without_skipping_restoration_tail() -> No
     assert application.executed_steps[-1] == "apply_exit_policy"
 
 
+def test_unmount_hooks_run_before_view_and_root_scope_finalization() -> None:
+    application = Application("test-app")
+    application.views.add("main")
+    view_scope = application.views.lifecycle_scope("main")
+    enable_first_frame(application)
+    application.run_startup()
+    hook_saw_live_scopes = False
+
+    def inspect_scopes(owner: Application) -> None:
+        nonlocal hook_saw_live_scopes
+        hook_saw_live_scopes = (
+            not owner.root_scope.torn_down
+            and not view_scope.torn_down
+            and owner.views.contains("main")
+        )
+
+    application.set_step_hook("unmount_tree", inspect_scopes)
+    application.run_shutdown("quit")
+
+    assert hook_saw_live_scopes
+    assert application.root_scope.torn_down
+    assert not application.views.contains("main")
+
+
 def test_shutdown_observer_failure_cannot_skip_cleanup() -> None:
     application = Application("test-app")
     enable_first_frame(application)

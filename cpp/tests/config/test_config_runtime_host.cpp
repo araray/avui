@@ -214,6 +214,11 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     EXPECT_EQ(host.selected_view_id(), "main");
     EXPECT_EQ(host.tree().mounted_count(), 0u);
     EXPECT_FALSE(host.providers().started());
+    ASSERT_EQ(host.application().views().size(), 1u);
+    EXPECT_EQ(host.application().views().state("main"),
+              ViewState::INACTIVE);
+    Scope& view_scope =
+        host.application().views().lifecycle_scope("main");
 
     host.start();
 
@@ -222,6 +227,7 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     EXPECT_EQ(host.tree().mounted_count(), 4u);
     EXPECT_TRUE(host.providers().started());
     EXPECT_EQ(host.pipeline().frames_committed(), 1u);
+    EXPECT_EQ(host.application().views().state("main"), ViewState::ACTIVE);
     ASSERT_NE(host.focus().focused(), nullptr);
     EXPECT_EQ(host.focus().focused()->id(), "close");
 
@@ -240,6 +246,10 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
                   .errors,
               0u);
     EXPECT_NE(backend.plain_text().find("Ready"), std::string::npos);
+    Widget* mounted_root = host.tree().find("root");
+    ASSERT_NE(mounted_root, nullptr);
+    ASSERT_NE(mounted_root->widget_scope(), nullptr);
+    EXPECT_EQ(mounted_root->widget_scope()->parent(), &view_scope);
 
     commands::CommandContext context;
     const commands::CommandResult snapshot = host.commands().invoke(
@@ -248,6 +258,14 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     EXPECT_EQ(snapshot.value.at("view"), "main");
     EXPECT_EQ(snapshot.value.at("mounted_widgets"), 4);
     EXPECT_EQ(snapshot.value.at("providers_started"), true);
+
+    EXPECT_NE(host.request_shutdown("lifecycle integration verified"),
+              PostResult::Rejected);
+    (void)host.run_cycle();
+    EXPECT_EQ(host.application().state(), AppState::TERMINATED);
+    EXPECT_EQ(host.application().views().size(), 0u);
+    EXPECT_EQ(host.tree().mounted_count(), 0u);
+    EXPECT_TRUE(host.application().cleanup_errors().empty());
 }
 
 TEST(ConfigRuntimeHost, DeclarativeKeymapCanRequestOrderlyShutdown) {

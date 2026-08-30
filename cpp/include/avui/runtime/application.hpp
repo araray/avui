@@ -157,6 +157,7 @@ private:
     void release_selection_manager();
     void run_step(const std::string& name, const std::function<void(Application&)>& action);
     void execute_startup_steps();
+    void teardown_views_and_root(std::string_view context) noexcept;
 
     std::string app_id_;
     AppState state_ = AppState::CREATED;

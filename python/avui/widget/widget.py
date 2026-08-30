@@ -1029,9 +1029,11 @@ class Widget(Paintable):
     def _run_hook(self, kind: str) -> None:
         if kind == "unmount":
             if self._lifecycle is Lifecycle.DISPOSING:
-                self.on_unmount()
-                if self._scope is not None:
-                    self._scope.cancel()
+                try:
+                    self.on_unmount()
+                finally:
+                    if self._scope is not None:
+                        self._scope.cancel()
             else:
                 self._dropped_hooks += 1
             return

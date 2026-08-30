@@ -418,6 +418,68 @@ def test_subtree_disposal_is_child_first_and_releases_every_scope() -> None:
     assert log[-2:] == ["dispose:second", "dispose:first"]
 
 
+def test_throwing_unmount_hook_still_cancels_widget_scope() -> None:
+    class HostileUnmount(RecordingWidget):
+        def on_unmount(self) -> None:
+            super().on_unmount()
+            raise RuntimeError("unmount failed")
+
+    queue = RuntimeQueue()
+    log: list[str] = []
+    owner = tree(queue)
+    widget = owner.mount_root(HostileUnmount("root", log))
+    queue.drain()
+    scope = widget.widget_scope
+    assert scope is not None
+    assert owner.unmount("root") is widget
+
+    with pytest.raises(RuntimeError, match="unmount failed"):
+        queue.drain()
+    assert scope.cancel_requested
+    owner.dispose(widget)
+    assert scope.torn_down
+
+
+def test_shutdown_unmounts_and_disposes_every_widget_before_scope_teardown() -> None:
+    class HostileCleanup(RecordingWidget):
+        def on_unmount(self) -> None:
+            super().on_unmount()
+            raise RuntimeError("unmount failed")
+
+        def on_dispose(self) -> None:
+            super().on_dispose()
+            raise RuntimeError("dispose failed")
+
+    queue = RuntimeQueue()
+    log: list[str] = []
+    owner = tree(queue)
+    root = HostileCleanup("root", log, "View")
+    child = root.add_child(RecordingWidget("child", log))
+    owner.mount_root(root)
+    queue.drain()
+    root_scope = root.widget_scope
+    child_scope = child.widget_scope
+    assert root_scope is not None and child_scope is not None
+    log.clear()
+    queue.set_shutdown_admission(True)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        owner.shutdown_unmount_all()
+
+    assert len(caught.value.exceptions) == 2
+    assert log == [
+        "unmount:root",
+        "unmount:child",
+        "dispose:child",
+        "dispose:root",
+    ]
+    assert owner.mounted_count == 0
+    assert owner.roots == ()
+    assert root_scope.cancel_requested and root_scope.torn_down
+    assert child_scope.cancel_requested and child_scope.torn_down
+    owner.shutdown_unmount_all()
+
+
 def test_reparent_preserves_lifecycle_indexes_paths_visibility_and_order() -> None:
     queue = RuntimeQueue()
     tags = TagIndex()

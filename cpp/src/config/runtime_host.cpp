@@ -371,7 +371,6 @@ class DeclarativeRuntimeHost::Impl {
         }
         command_graph_.reset();
         binding_graph_.reset();
-        mounted_root_.reset();
         interrupts_.reset();
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->detach();
@@ -483,6 +482,12 @@ class DeclarativeRuntimeHost::Impl {
             fail("/views/" + selected_view_id_ + "/roots",
                  "constructed selected view must contain exactly one root");
         }
+        for (const RuntimeView& declared_view : forest_->views()) {
+            app_.views().add(declared_view.id);
+        }
+        view_scope_ = &app_.views().lifecycle_scope(selected_view_id_);
+        app_.views().add_event_observer(
+            [this](const Event& event) { publish_direct(event); });
 
         binding_graph_ = instantiate_binding_graph(
             plan_, app_, model_graph_->registry(), *forest_,
@@ -546,9 +551,6 @@ class DeclarativeRuntimeHost::Impl {
                         EventPhase::Direct),
                     widget);
             });
-
-        view_scope_ = &app_.root_scope().create_child(
-            ScopeKind::View, "view:" + selected_view_id_);
 
         focus_.set_diagnostic_sink(
             [this](std::string message) { diagnose(std::move(message)); });
@@ -739,6 +741,8 @@ class DeclarativeRuntimeHost::Impl {
             mounted_root_id_ = std::string(view->roots.front()->id());
             Widget& root = tree_->mount_root(std::move(view->roots.front()));
             pipeline_->set_layout_root(&root, layout_engine_.get());
+            (void)app_.views().activate(selected_view_id_,
+                                        "declarative startup");
             drain_initialization("mount lifecycle");
         });
         hooks_[2] = app_.set_step_hook(
@@ -794,9 +798,10 @@ class DeclarativeRuntimeHost::Impl {
             while (focus_.scope_depth() != 0) {
                 (void)focus_.pop_scope("application-shutdown");
             }
-            if (tree_ != nullptr && !mounted_root_id_.empty()) {
-                mounted_root_ = tree_->unmount(mounted_root_id_);
+            if (tree_ != nullptr) {
+                tree_->shutdown_unmount_all();
             }
+            mounted_root_id_.clear();
         });
         hooks_[7] = app_.set_step_hook("enter_event_loop", [this](Application&) {
             if (theme_watcher_ != nullptr) {
@@ -950,7 +955,6 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<RuntimeSession> session_;
     std::optional<focus::FocusManager::SuspendedStack> suspended_focus_;
     bool widgets_suspended_ = false;
-    std::unique_ptr<Widget> mounted_root_;
     std::string mounted_root_id_;
     std::array<Application::StepHookId, 8> hooks_{};
     std::vector<std::string> diagnostics_;

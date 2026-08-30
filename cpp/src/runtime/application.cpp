@@ -326,11 +326,10 @@ const std::function<void(Application&)>& default_shutdown_action(
                  (void)app.queue().discard_non_lifecycle();
              }},
             // Step 5: unmount overlays and the root tree, child-first.
-            {"unmount_tree", [](Application& app) {
-                 app.views().terminate_all("application shutdown");
-                 app.views().end_frame();
-                 app.root_scope().teardown(kShutdownGraceMs);
-             }},
+            // Host hooks remove and dispose their concrete trees first.
+            // Application-owned View/root scope teardown follows the hook
+            // batch in run_shutdown(), even when a hook fails.
+            {"unmount_tree", [](Application&) {}},
             // Step 6: flush diagnostics and persistence checkpoints.
             {"flush_diagnostics", [](Application&) {
                  // File-13 sinks attach their flush action at this step.
@@ -352,6 +351,50 @@ const std::function<void(Application&)>& default_shutdown_action(
 }
 
 } // namespace
+
+void Application::teardown_views_and_root(std::string_view context) noexcept {
+    const std::string prefix(context);
+    try {
+        views_.terminate_all(shutdown_reason_);
+    } catch (const std::exception& error) {
+        cleanup_errors_.push_back(prefix + " View termination failed: " +
+                                  error.what());
+    } catch (...) {
+        cleanup_errors_.push_back(prefix +
+                                  " View termination failed: non-standard "
+                                  "exception");
+    }
+    try {
+        views_.end_frame();
+    } catch (const ScopeCleanupError& error) {
+        for (const auto& nested : error.errors()) {
+            cleanup_errors_.push_back(prefix + " View removal failed: " +
+                                      exception_message(nested));
+        }
+    } catch (const std::exception& error) {
+        cleanup_errors_.push_back(prefix + " View removal failed: " +
+                                  error.what());
+    } catch (...) {
+        cleanup_errors_.push_back(prefix +
+                                  " View removal failed: non-standard "
+                                  "exception");
+    }
+    try {
+        root_scope_.teardown(kShutdownGraceMs);
+    } catch (const ScopeCleanupError& error) {
+        for (const auto& nested : error.errors()) {
+            cleanup_errors_.push_back(prefix + " scope cleanup failed: " +
+                                      exception_message(nested));
+        }
+    } catch (const std::exception& error) {
+        cleanup_errors_.push_back(prefix + " scope cleanup failed: " +
+                                  error.what());
+    } catch (...) {
+        cleanup_errors_.push_back(prefix +
+                                  " scope cleanup failed: non-standard "
+                                  "exception");
+    }
+}
 
 void Application::run_shutdown(std::string reason) {
     // Repeated stop requests create no new transitions (AVUI-RUN-026).
@@ -382,43 +425,7 @@ void Application::run_shutdown(std::string reason) {
         root_scope_.cancel();
         widget_workers_.close();
         (void)queue_.discard_non_lifecycle();
-        try {
-            views_.terminate_all(shutdown_reason_);
-        } catch (const std::exception& error) {
-            cleanup_errors_.push_back(
-                std::string("early shutdown View termination failed: ") +
-                error.what());
-        } catch (...) {
-            cleanup_errors_.push_back(
-                "early shutdown View termination failed: non-standard "
-                "exception");
-        }
-        try {
-            views_.end_frame();
-        } catch (const std::exception& error) {
-            cleanup_errors_.push_back(
-                std::string("early shutdown View removal failed: ") +
-                error.what());
-        } catch (...) {
-            cleanup_errors_.push_back(
-                "early shutdown View removal failed: non-standard exception");
-        }
-        try {
-            root_scope_.teardown(kShutdownGraceMs);
-        } catch (const ScopeCleanupError& error) {
-            for (const auto& nested : error.errors()) {
-                cleanup_errors_.push_back(
-                    std::string("early shutdown scope cleanup failed: ") +
-                    exception_message(nested));
-            }
-        } catch (const std::exception& error) {
-            cleanup_errors_.push_back(
-                std::string("early shutdown scope cleanup failed: ") +
-                error.what());
-        } catch (...) {
-            cleanup_errors_.push_back(
-                "early shutdown scope cleanup failed: non-standard exception");
-        }
+        teardown_views_and_root("early shutdown");
         try {
             transition(AppState::TERMINATED, shutdown_reason_);
         } catch (const std::exception& error) {
@@ -474,6 +481,13 @@ void Application::run_shutdown(std::string reason) {
         } catch (...) {
             cleanup_errors_.push_back(std::string("shutdown step '") + name +
                                       "' failed: non-standard exception");
+        }
+        if (name == "unmount_tree") {
+            // Concrete host trees must finish MOUNTED → DISPOSING → DISPOSED
+            // while their View/widget scopes are still addressable. Scope
+            // finalization is unconditional, so a hostile unmount hook cannot
+            // strand the application before restoration.
+            teardown_views_and_root("shutdown");
         }
     }
 }

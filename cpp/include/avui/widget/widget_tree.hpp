@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -258,6 +259,12 @@ class WidgetTree {
     // token-guarded so destroying the widget before the drain is safe.
     std::unique_ptr<Widget> unmount(std::string_view id);
 
+    // Writer-side shutdown path. Once ordinary queue admission is closed,
+    // every mounted root/overlay is synchronously unmounted and disposed
+    // while its View/widget scopes are still alive. All hook/disposal errors
+    // are collected and reported only after the tree is structurally empty.
+    void shutdown_unmount_all();
+
     // --- explicit reparent (the only sanctioned move) ---
     // `new_parent` nullptr re-roots. The widget stays MOUNTED (no lifecycle
     // re-entry — documented interpretation); style tree and pipeline damage
@@ -325,7 +332,13 @@ class WidgetTree {
     void detach_recursive(Widget& widget);
     static void collect_subtree(Widget& root, std::vector<Widget*>& out);
     void register_subtree(Widget& root);
-    void unregister_subtree(Widget& root);
+    void unregister_subtree(Widget& root, bool hooks_now = false,
+                            std::vector<std::exception_ptr>* errors = nullptr);
+    std::unique_ptr<Widget>
+    unmount_impl(std::string_view id, bool hooks_now,
+                 std::vector<std::exception_ptr>* errors);
+    static void dispose_subtree(
+        Widget& root, std::vector<std::exception_ptr>& errors);
     void sync_router_roots();
     void apply_reduced_motion(bool on);
     struct HookDelivery {

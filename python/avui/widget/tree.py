@@ -545,11 +545,25 @@ class WidgetTree:
         if self.style_engine is not None:
             self.style_engine.invalidate_tree()
 
-    def _unregister_subtree(self, root: Widget) -> None:
+    def _unregister_subtree(
+        self,
+        root: Widget,
+        *,
+        hooks_now: bool = False,
+        errors: list[BaseException] | None = None,
+    ) -> None:
         subtree = self._collect_subtree(root)
         for widget in subtree:
             widget._lifecycle = Lifecycle.DISPOSING
-        self._post_hooks([(widget, "unmount") for widget in subtree])
+        if hooks_now:
+            for widget in subtree:
+                try:
+                    widget._run_hook("unmount")
+                except BaseException as error:
+                    if errors is not None:
+                        errors.append(error)
+        else:
+            self._post_hooks([(widget, "unmount") for widget in subtree])
         for widget in subtree:
             self._id_index.pop(widget.identifier, None)
         if self.tag_index is not None:
@@ -701,6 +715,15 @@ class WidgetTree:
         return widget
 
     def unmount(self, identifier: str) -> Widget | None:
+        return self._unmount(identifier, hooks_now=False, errors=None)
+
+    def _unmount(
+        self,
+        identifier: str,
+        *,
+        hooks_now: bool,
+        errors: list[BaseException] | None,
+    ) -> Widget | None:
         if not isinstance(identifier, str):
             raise TypeError("widget tree unmount identifier must be a string")
         claim = self._id_index.get(identifier)
@@ -714,7 +737,16 @@ class WidgetTree:
             if owner_id == identifier
         ]
         for overlay_id in dependents:
-            self.unmount(overlay_id)
+            dependent = self._unmount(
+                overlay_id, hooks_now=hooks_now, errors=errors
+            )
+            if hooks_now and dependent is not None and errors is not None:
+                try:
+                    self.dispose(dependent)
+                except BaseExceptionGroup as group:
+                    errors.extend(group.exceptions)
+                except BaseException as error:
+                    errors.append(error)
 
         focused = self.focused_widget
         held_focus = focused is not None and focused._within_subtree(widget)
@@ -722,7 +754,9 @@ class WidgetTree:
             self._config.router.notify_unmounted(widget)
         if self.focus_manager is not None:
             self.focus_manager.notify_unmounted(widget)
-        self._unregister_subtree(widget)
+        self._unregister_subtree(
+            widget, hooks_now=hooks_now, errors=errors
+        )
 
         if widget._parent is not None:
             parent = widget._parent
@@ -743,6 +777,27 @@ class WidgetTree:
         if held_focus:
             self.reevaluate_focus("widget-unmounted")
         return widget
+
+    def shutdown_unmount_all(self) -> None:
+        """Synchronously close every mounted lifecycle before scope teardown."""
+
+        errors: list[BaseException] = []
+        while self._roots:
+            owned = self._unmount(
+                self._roots[-1].identifier,
+                hooks_now=True,
+                errors=errors,
+            )
+            if owned is None:
+                continue
+            try:
+                self.dispose(owned)
+            except BaseExceptionGroup as group:
+                errors.extend(group.exceptions)
+            except BaseException as error:
+                errors.append(error)
+        if errors:
+            raise BaseExceptionGroup("widget shutdown cleanup failed", errors)
 
     def reparent(self, widget: Widget, new_parent: Widget | None) -> bool:
         if widget.tree is not self or not widget.mounted:

@@ -345,12 +345,32 @@ class Application:
             self._root_scope.cancel()
             self._widget_workers.close()
             self._queue.discard_non_lifecycle()
-        elif name == "unmount_tree":
-            self._views.terminate_all("application shutdown")
-            self._views.end_frame()
-            self._root_scope.teardown(SHUTDOWN_GRACE_MS)
         elif name == "mark_terminated":
             self.transition(AppState.TERMINATED, self._shutdown_reason)
+
+    def _teardown_views_and_root(self, context: str) -> None:
+        try:
+            self._views.terminate_all(self._shutdown_reason)
+        except BaseException as error:
+            self._cleanup_errors.append(f"{context} View termination failed: {error}")
+        try:
+            self._views.end_frame()
+        except ScopeCleanupError as error:
+            self._cleanup_errors.extend(
+                f"{context} View removal failed: {nested}"
+                for nested in error.errors
+            )
+        except BaseException as error:
+            self._cleanup_errors.append(f"{context} View removal failed: {error}")
+        try:
+            self._root_scope.teardown(SHUTDOWN_GRACE_MS)
+        except ScopeCleanupError as error:
+            self._cleanup_errors.extend(
+                f"{context} scope cleanup failed: {nested}"
+                for nested in error.errors
+            )
+        except BaseException as error:
+            self._cleanup_errors.append(f"{context} scope cleanup failed: {error}")
 
     def run_shutdown(self, reason: str) -> None:
         if not isinstance(reason, str):
@@ -372,29 +392,7 @@ class Application:
             self._root_scope.cancel()
             self._widget_workers.close()
             self._queue.discard_non_lifecycle()
-            try:
-                self._views.terminate_all(self._shutdown_reason)
-            except BaseException as error:
-                self._cleanup_errors.append(
-                    f"early shutdown View termination failed: {error}"
-                )
-            try:
-                self._views.end_frame()
-            except BaseException as error:
-                self._cleanup_errors.append(
-                    f"early shutdown View removal failed: {error}"
-                )
-            try:
-                self._root_scope.teardown(SHUTDOWN_GRACE_MS)
-            except ScopeCleanupError as error:
-                self._cleanup_errors.extend(
-                    f"early shutdown scope cleanup failed: {nested}"
-                    for nested in error.errors
-                )
-            except BaseException as error:
-                self._cleanup_errors.append(
-                    f"early shutdown scope cleanup failed: {error}"
-                )
+            self._teardown_views_and_root("early shutdown")
             try:
                 self.transition(AppState.TERMINATED, self._shutdown_reason)
             except BaseException as error:
@@ -425,6 +423,8 @@ class Application:
                 )
             except BaseException as error:
                 self._cleanup_errors.append(f"shutdown step {name!r} failed: {error}")
+            if name == "unmount_tree":
+                self._teardown_views_and_root("shutdown")
 
     def drain_once(self) -> int:
         if self._state is not AppState.SUSPENDED:

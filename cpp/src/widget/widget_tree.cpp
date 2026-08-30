@@ -66,6 +66,10 @@ bool WidgetTree::defer_internal(std::function<void()> callback,
 }
 
 WidgetTree::~WidgetTree() {
+    // Do not invoke user lifecycle hooks from the destructor: callbacks may
+    // refer to objects that were declared after the tree and have therefore
+    // already been destroyed. Managed Application shutdown explicitly calls
+    // shutdown_unmount_all() while the runtime graph is still alive.
     if (config_.scheduler != nullptr && reduced_motion_observer_ != 0) {
         config_.scheduler->remove_reduced_motion_observer(
             reduced_motion_observer_);
@@ -150,7 +154,9 @@ void WidgetTree::register_subtree(Widget& root) {
     }
 }
 
-void WidgetTree::unregister_subtree(Widget& root) {
+void WidgetTree::unregister_subtree(
+    Widget& root, bool hooks_now,
+    std::vector<std::exception_ptr>* errors) {
     std::vector<Widget*> all;
     collect_subtree(root, all);
     std::vector<std::pair<Widget*, Widget::HookKind>> hooks;
@@ -159,7 +165,19 @@ void WidgetTree::unregister_subtree(Widget& root) {
         w->lifecycle_ = Lifecycle::DISPOSING;
         hooks.emplace_back(w, Widget::HookKind::Unmount);
     }
-    post_hooks(hooks); // on_unmount cancels the widget scope
+    if (hooks_now) {
+        for (const auto& [widget, kind] : hooks) {
+            try {
+                widget->run_hook(kind);
+            } catch (...) {
+                if (errors != nullptr) {
+                    errors->push_back(std::current_exception());
+                }
+            }
+        }
+    } else {
+        post_hooks(hooks); // on_unmount cancels the widget scope
+    }
     for (Widget* w : all) {
         id_index_.erase(std::string(w->id()));
     }
@@ -323,6 +341,12 @@ Widget& WidgetTree::mount_at(
 }
 
 std::unique_ptr<Widget> WidgetTree::unmount(std::string_view id) {
+    return unmount_impl(id, false, nullptr);
+}
+
+std::unique_ptr<Widget> WidgetTree::unmount_impl(
+    std::string_view id, bool hooks_now,
+    std::vector<std::exception_ptr>* errors) {
     const auto it = id_index_.find(std::string(id));
     if (it == id_index_.end()) {
         return nullptr;
@@ -338,7 +362,11 @@ std::unique_ptr<Widget> WidgetTree::unmount(std::string_view id) {
         }
     }
     for (const std::string& overlay_id : dependents) {
-        (void)unmount(overlay_id);
+        std::unique_ptr<Widget> dependent =
+            unmount_impl(overlay_id, hooks_now, errors);
+        if (hooks_now && dependent != nullptr && errors != nullptr) {
+            dispose_subtree(*dependent, *errors);
+        }
     }
 
     // Focus relocation (AVUI-FOC-004): remember whether the removed subtree
@@ -348,7 +376,7 @@ std::unique_ptr<Widget> WidgetTree::unmount(std::string_view id) {
         fm != nullptr && fm->focused() != nullptr &&
         events::within_subtree(*fm->focused(), *widget);
 
-    unregister_subtree(*widget);
+    unregister_subtree(*widget, hooks_now, errors);
 
     std::unique_ptr<Widget> owned;
     if (widget->parent_ != nullptr) {
@@ -389,6 +417,53 @@ std::unique_ptr<Widget> WidgetTree::unmount(std::string_view id) {
         config_.focus->reevaluate("widget-unmounted");
     }
     return owned;
+}
+
+void WidgetTree::dispose_subtree(
+    Widget& root, std::vector<std::exception_ptr>& errors) {
+    std::vector<Widget*> subtree;
+    collect_subtree(root, subtree);
+    for (auto it = subtree.rbegin(); it != subtree.rend(); ++it) {
+        Widget& widget = **it;
+        if (widget.lifecycle_ == Lifecycle::DISPOSED) {
+            continue;
+        }
+        try {
+            if (widget.created_) {
+                widget.on_dispose();
+            }
+        } catch (...) {
+            errors.push_back(std::current_exception());
+        }
+        Scope* scope = widget.scope_;
+        widget.scope_ = nullptr;
+        if (scope != nullptr) {
+            try {
+                scope->cancel();
+                scope->teardown();
+            } catch (const ScopeCleanupError& error) {
+                errors.insert(errors.end(), error.errors().begin(),
+                              error.errors().end());
+            } catch (...) {
+                errors.push_back(std::current_exception());
+            }
+        }
+        widget.lifecycle_ = Lifecycle::DISPOSED;
+    }
+}
+
+void WidgetTree::shutdown_unmount_all() {
+    std::vector<std::exception_ptr> errors;
+    while (!roots_.empty()) {
+        const std::string id(roots_.back()->id());
+        std::unique_ptr<Widget> owned = unmount_impl(id, true, &errors);
+        if (owned != nullptr) {
+            dispose_subtree(*owned, errors);
+        }
+    }
+    if (!errors.empty()) {
+        throw ScopeCleanupError(std::move(errors));
+    }
 }
 
 void WidgetTree::reparent(Widget& widget, Widget* new_parent) {
@@ -471,25 +546,22 @@ void WidgetTree::reparent(Widget& widget, Widget* new_parent) {
 }
 
 void WidgetTree::dispose(Widget& widget) {
-    if (widget.lifecycle_ == Lifecycle::MOUNTED) {
+    std::vector<Widget*> subtree;
+    collect_subtree(widget, subtree);
+    const auto mounted = std::find_if(
+        subtree.begin(), subtree.end(), [](const Widget* candidate) {
+            return candidate->lifecycle_ == Lifecycle::MOUNTED;
+        });
+    if (mounted != subtree.end()) {
         throw WidgetError("widget.tree.dispose: widget '" +
-                          std::string(widget.id()) +
+                          std::string((*mounted)->id()) +
                           "' is mounted; unmount first (AVUI-WID-003)");
     }
-    if (widget.lifecycle_ == Lifecycle::DISPOSED) {
-        return; // idempotent
+    std::vector<std::exception_ptr> errors;
+    dispose_subtree(widget, errors);
+    if (!errors.empty()) {
+        throw ScopeCleanupError(std::move(errors));
     }
-    // on_dispose: synchronous and bounded, non-runtime resources only, and
-    // only when construction completed (file 05 §6.1.1).
-    if (widget.created_) {
-        widget.on_dispose();
-    }
-    if (widget.scope_ != nullptr) {
-        widget.scope_->cancel();
-        widget.scope_->teardown();
-        widget.scope_ = nullptr;
-    }
-    widget.lifecycle_ = Lifecycle::DISPOSED;
 }
 
 Widget* WidgetTree::find(std::string_view id) const {
