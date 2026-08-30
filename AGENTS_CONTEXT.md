@@ -10393,3 +10393,29 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   invalidation posts for rejected-final-state recovery. Internal messages are
   not evicted, so only concrete rejection paths need changes. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-39 — loss-aware binding pumps (COMPLETE AVUI-DAT-037…040 HARDENING)
+
+- Binding samples were already retained in each bounded binding queue, but the
+  single coalescible lane-2 pump was only represented by `pump_posted`. Queue
+  rejection cleared that flag without scheduling another attempt, while an
+  admitted callback evicted by later provider traffic left it set forever.
+  Both cases could strand the retained update until another source mutation.
+- Native and Python bindings now own one 50 ms writer-scheduler recovery timer
+  while a deliverable sample is pending. Normal pump delivery cancels it;
+  rejection leaves the sample queued and clears the posted flag; and recovery
+  consumes the same queue directly on the timer lane. Managed transforms keep
+  their existing per-binding order and deadline path, and detach cancels the
+  recovery state. Public counters expose pump queue rejection and recovered
+  delivery in both APIs.
+- Mirrored deterministic regressions cover shutdown-admission rejection and
+  explicit eviction of an already-admitted binding pump. Verification is
+  green: warning-clean full native build; full **1340/1340 CTest**; full
+  **1383 Python tests passed with 18 existing platform skips**; repository
+  Ruff; strict mypy over 167 package files; and clean diff checks. No CI or
+  workflow file was touched.
+- The audited Internal-lane widget-tree/tag-index/style posts either return
+  rejection to their caller or do not retain an orphanable wake-up state, so
+  no speculative change was made there. Next: continue with the next concrete,
+  reproducible runtime gap. CI remains explicitly out of scope at the owner's
+  request.
