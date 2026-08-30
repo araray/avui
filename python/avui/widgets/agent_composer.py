@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -262,11 +263,13 @@ class AgentCompletionRegistry:
         return tuple(sorted(self._adapters))
 
 
-class ComposerExternalEditorService:
+class ComposerExternalEditorService(ABC):
     """Service whose implementation owns managed RuntimeSession suspension."""
 
+    @abstractmethod
     def edit(self, draft: str) -> str | None:
-        raise NotImplementedError
+        """Return edited text, or None when the external editor was cancelled."""
+        ...
 
 
 class CallbackComposerExternalEditor(ComposerExternalEditorService):

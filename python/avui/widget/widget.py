@@ -644,6 +644,7 @@ class Widget(Paintable):
         if clips == self._clips_children:
             return False
         self._clips_children = clips
+        self.mark_invalidated(InvalidationClass.PAINT)
         return True
 
     @property
@@ -830,12 +831,23 @@ class Widget(Paintable):
             raise TypeError("widget paint requires a Painter")
         if self._visibility is not Visibility.VISIBLE:
             return
+        box = resolve_box(self._frame, self._box)
+        bounded = painter.sub_painter(box.bordered)
         if self._collapsed:
             if self._collapse_presentation is CollapsePresentation.DOT:
-                painter.write_text(self._frame.origin, "·", Style())
+                bounded.write_text(box.bordered.origin, "·", Style())
+            painter.absorb_dropped(bounded.dropped_writes)
             return
-        self.on_paint(painter)
-        self.paint_children(painter)
+        self_surface = bounded.sub_painter(self._content)
+        self.on_paint(self_surface)
+        bounded.absorb_dropped(self_surface.dropped_writes)
+        if self._clips_children:
+            children = bounded.sub_painter(self._content)
+            self.paint_children(children)
+            bounded.absorb_dropped(children.dropped_writes)
+        else:
+            self.paint_children(bounded)
+        painter.absorb_dropped(bounded.dropped_writes)
 
     def on_paint(self, painter: Painter) -> None:
         return None
@@ -959,6 +971,7 @@ class Widget(Paintable):
             },
             "focusable": self._focusable,
             "tab_index": self._tab_index,
+            "clips_children": self._clips_children,
             "mounted": self.mounted,
             "stale": self._stale,
             "frame": {
@@ -966,6 +979,12 @@ class Widget(Paintable):
                 "y": self._frame.origin.y,
                 "width": self._frame.size.width,
                 "height": self._frame.size.height,
+            },
+            "content": {
+                "x": self._content.origin.x,
+                "y": self._content.origin.y,
+                "width": self._content.size.width,
+                "height": self._content.size.height,
             },
             "measured": {
                 "width": self._measured.width,

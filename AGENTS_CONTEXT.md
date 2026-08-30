@@ -565,6 +565,12 @@ functions and Python only identity-verified importable module functions, exact
 bounded JSON crosses the seam, results return through runtime lane 2, and
 cancellation, saturation, failure, shutdown, and inspection behavior match
 (AVUI-WID-034; **M5 ACTIVE**).
+M5b-9 closes the retained Widget painter-boundary gap: extension callbacks are
+restricted to exact content rects, descendants intersect every ancestor
+content rect unless the explicit overflow policy is disabled, widget-local
+bounds remain hard in all cases, nested drops reach frame metrics, and strict
+mode rejects ancestor-chain violations in both runtimes (AVUI-REN-004; **M5
+ACTIVE**).
 M5c-1 replaces the staged Flex/Grid layout stubs with complete deterministic
 policies and real container widgets, including alignment, weighted growth and
 shrink, explicit/implicit grid tracks and spans, inspection, live bindings,
@@ -9447,3 +9453,49 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - AVUI-WID-034 is complete. AVUI-WID-035 remains partial only for persisted
   custom-widget state migration, whose format and compatibility contract are
   owned by missing file 13; that contract has not been guessed.
+
+### M5b-9 — retained Widget painter clip-chain enforcement (COMPLETE AVUI-REN-004; M5 PARTIAL / SPEC-GATED)
+
+- The frame pipeline already supplied a terminal-bounded root Painter, but the
+  common retained `Widget::paint` path previously handed that broad surface
+  directly to extension callbacks. Ordinary built-ins stayed inside their
+  geometry by convention and containers manually narrowed child surfaces, but
+  a custom or composite Widget could paint into a margin or escape an ancestor
+  content rect without the Painter enforcing the contract. The source still
+  carried an obsolete ancestor-clip TODO even though the progress matrix
+  marked AVUI-REN-004 complete.
+- C++ and Python Widget painting now first intersects the incoming Painter with
+  the widget's non-margin bordered box and then gives `on_paint` only an exact
+  content-rect surface. Child painting receives a separate content surface
+  intersected with every already-applied ancestor clip; each child recursively
+  applies its own bordered and content bounds. Framework-owned Frame decoration
+  uses its dedicated bordered surface before its children enter the same
+  content chain. Nested drop counts are folded exactly once back to the root
+  Painter and therefore into ordinary frame metrics.
+- `clips_children` is now an actual paint policy as well as a hit-test policy.
+  The default remains true. Disabling it deliberately relaxes only the parent
+  content intersection; margin exclusion, the inherited ancestor surface, and
+  every child's own box remain hard bounds. C++ gained the same typed setter
+  already present in Python, and changing the policy issues an ordinary paint
+  invalidation. Inspection in both runtimes now exposes `clips_children` and
+  the resolved content rect.
+- Frame's border-only collapsed path applies the same bound and paints its dot
+  at the resolved bordered origin, fixing the margin-offset edge case. Shared
+  container helpers honor the explicit overflow policy while retaining their
+  normal content clipping. Custom Canvas local painters continue to narrow
+  further inside this enforced chain.
+- Mirrored tests construct a parent with margin and padding plus a child whose
+  own frame crosses the parent's content edge. They assert exact painted cells,
+  three production drops through the nested chain, margin enforcement after
+  child overflow is enabled, inspection parity, and a strict-mode
+  `PaintError` at the first ancestor violation in each runtime.
+- Obsolete local-development markers in the pipeline, diff, text helper, and
+  structural-mount comments were replaced with the completed current
+  contracts. Python's external-editor service is now a proper abstract base
+  rather than a concrete method raising `NotImplementedError`; its callback
+  and managed-suspension implementations remain unchanged.
+- Final local verification is green: warning-clean native build; 1250/1250
+  CTest; 1293 Python tests passed with 6 native-Windows skips; repository Ruff;
+  strict mypy over all package/example sources; package/test/example/script
+  byte compilation; generated-schema drift; unfinished-code and diff checks.
+  No CI or workflow file was touched, per the owner's explicit instruction.

@@ -35,6 +35,12 @@ WidgetConfig container_config(WidgetConfig config, std::string type_name) {
 // drops are folded back into the parent's accounting.
 void paint_children_clipped(const Widget& self, Painter& painter,
                             Rect content) {
+    if (!self.clips_children()) {
+        for (std::size_t i = 0; i < self.child_count(); ++i) {
+            self.child_widget(i)->paint(painter);
+        }
+        return;
+    }
     Painter sub = painter.sub_painter(content);
     for (std::size_t i = 0; i < self.child_count(); ++i) {
         self.child_widget(i)->paint(sub);
@@ -361,16 +367,25 @@ void Frame::paint(Painter& painter) const {
     }
     const layout::BoxRects box =
         layout::resolve_box(arranged_rect(), box_model());
+    Painter bounded = painter.sub_painter(box.bordered);
     if (box.collapsed) {
         if (box.presentation == layout::CollapsePresentation::Dot) {
-            painter.write_text(arranged_rect().origin, "\xc2\xb7", Style{});
+            bounded.write_text(box.bordered.origin, "\xc2\xb7", Style{});
         } else {
-            paint_decoration(painter);
+            paint_decoration(bounded);
         }
+        painter.absorb_dropped(bounded.dropped_writes());
         return;
     }
-    on_paint(painter);
-    paint_children(painter);
+    on_paint(bounded);
+    if (clips_children()) {
+        Painter children = bounded.sub_painter(content_rect());
+        paint_children(children);
+        bounded.absorb_dropped(children.dropped_writes());
+    } else {
+        paint_children(bounded);
+    }
+    painter.absorb_dropped(bounded.dropped_writes());
 }
 
 void Frame::on_paint(Painter& painter) const { paint_decoration(painter); }

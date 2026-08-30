@@ -570,16 +570,32 @@ void Widget::paint(Painter& painter) const {
     if (visibility_ != Visibility::VISIBLE) {
         return;
     }
+    const layout::BoxRects box = layout::resolve_box(frame_, box_);
+    // Margin is never paintable. Framework decoration may use this bordered
+    // surface (Frame does so in its override); ordinary extension painting is
+    // narrowed again to content below. sub_painter() preserves the screen-
+    // coordinate origin while intersecting every ancestor (AVUI-REN-004).
+    Painter bounded = painter.sub_painter(box.bordered);
     if (collapsed_) {
         // §5.4.4 collapse presentation: a single `·` at 1x1, otherwise
         // nothing (borders are the M3e container concern).
         if (collapse_presentation_ == layout::CollapsePresentation::Dot) {
-            painter.write_text(frame_.origin, "\xc2\xb7", Style{});
+            bounded.write_text(box.bordered.origin, "\xc2\xb7", Style{});
         }
+        painter.absorb_dropped(bounded.dropped_writes());
         return;
     }
-    on_paint(painter);
-    paint_children(painter);
+    Painter self_surface = bounded.sub_painter(content_);
+    on_paint(self_surface);
+    bounded.absorb_dropped(self_surface.dropped_writes());
+    if (clips_children_) {
+        Painter children = bounded.sub_painter(content_);
+        paint_children(children);
+        bounded.absorb_dropped(children.dropped_writes());
+    } else {
+        paint_children(bounded);
+    }
+    painter.absorb_dropped(bounded.dropped_writes());
 }
 
 std::optional<Cursor> Widget::cursor_request() const {
@@ -600,6 +616,15 @@ void Widget::paint_children(Painter& painter) const {
     for (const auto& child : children_) {
         child->paint(painter);
     }
+}
+
+bool Widget::set_clips_children(bool clips) {
+    if (clips == clips_children_) {
+        return false;
+    }
+    clips_children_ = clips;
+    mark_invalidated(InvalidationClass::Paint);
+    return true;
 }
 
 // --- events::Node surface ---
@@ -717,6 +742,7 @@ nlohmann::json Widget::inspect() const {
         {"interaction", std::move(interaction)},
         {"focusable", focusable_},
         {"tab_index", tab_index_},
+        {"clips_children", clips_children_},
         {"mounted", mounted()},
         {"stale", stale_projection_},
         {"frame",
@@ -724,6 +750,11 @@ nlohmann::json Widget::inspect() const {
           {"y", frame_.origin.y},
           {"width", frame_.size.width},
           {"height", frame_.size.height}}},
+        {"content",
+         {{"x", content_.origin.x},
+          {"y", content_.origin.y},
+          {"width", content_.size.width},
+          {"height", content_.size.height}}},
         {"measured",
          {{"width", measured_.width}, {"height", measured_.height}}},
         {"style_role", style_role_},

@@ -362,6 +362,10 @@ def _grid_placements_from_json(
 
 class _ClippedContainer(Widget):
     def paint_children(self, painter: Painter) -> None:
+        if not self.clips_children:
+            for child in self.children:
+                child.paint(painter)
+            return
         clipped = painter.sub_painter(self.content_rect)
         for child in self.children:
             child.paint(clipped)
@@ -1145,14 +1149,22 @@ class Frame(_ClippedContainer):
         if self.visibility is not Visibility.VISIBLE:
             return
         box = resolve_box(self.arranged_rect, self.box_model)
+        bounded = painter.sub_painter(box.bordered)
         if box.collapsed:
             if box.presentation is CollapsePresentation.DOT:
-                painter.write_text(self.arranged_rect.origin, "·", Style())
+                bounded.write_text(box.bordered.origin, "·", Style())
             else:
-                self._paint_decoration(painter)
+                self._paint_decoration(bounded)
+            painter.absorb_dropped(bounded.dropped_writes)
             return
-        self.on_paint(painter)
-        self.paint_children(painter)
+        self.on_paint(bounded)
+        if self.clips_children:
+            children = bounded.sub_painter(self.content_rect)
+            self.paint_children(children)
+            bounded.absorb_dropped(children.dropped_writes)
+        else:
+            self.paint_children(bounded)
+        painter.absorb_dropped(bounded.dropped_writes)
 
     def on_paint(self, painter: Painter) -> None:
         self._paint_decoration(painter)

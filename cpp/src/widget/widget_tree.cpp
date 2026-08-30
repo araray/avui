@@ -293,8 +293,9 @@ Widget& WidgetTree::mount_at(
     }
     post_hooks(hooks);
 
-    // Pipeline integration: roots mount non-owningly; child mounts promote
-    // full-frame damage (fine-grained subtree damage is TODO(AVUI-REN-010)).
+    // Pipeline integration: roots mount non-owningly. Child insertion may
+    // change sibling geometry, so it conservatively promotes bounded damage
+    // to a full frame at the next structural boundary (AVUI-REN-009/010).
     if (config_.pipeline != nullptr) {
         if (parent == nullptr) {
             if (overlay.has_value()) {

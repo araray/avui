@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include <avui/layout/box.hpp>
+#include <avui/render/canvas.hpp>
 #include <avui/runtime/queue.hpp>
 #include <avui/widget/widget_tree.hpp>
 
@@ -18,6 +20,31 @@ namespace {
 
 struct LifecycleFixture : ::testing::Test {
     Queue queue;
+};
+
+class FootprintWidget final : public Widget {
+  public:
+    FootprintWidget(std::string id, std::string glyph,
+                    std::vector<Point> points)
+        : Widget(config(std::move(id))), glyph_(std::move(glyph)),
+          points_(std::move(points)) {}
+
+    void on_paint(Painter& painter) const override {
+        for (Point point : points_) {
+            painter.put(point, glyph_, 1, Style{});
+        }
+    }
+
+  private:
+    static WidgetConfig config(std::string id) {
+        WidgetConfig result;
+        result.id = std::move(id);
+        result.type_name = "Footprint";
+        return result;
+    }
+
+    std::string glyph_;
+    std::vector<Point> points_;
 };
 
 // Build a minimal config: just the queue (hooks) — engines optional.
@@ -373,6 +400,73 @@ TEST_F(LifecycleFixture, InteractionDimensionsValidateDeclaredValues) {
     EXPECT_THROW(w.declare_interaction_dimension("bad", {}, "x"), WidgetError);
     EXPECT_THROW(w.declare_interaction_dimension("bad2", {"a"}, "b"),
                  WidgetError);
+}
+
+TEST_F(LifecycleFixture, PaintIsBoundedByMarginWidgetAndAncestorContent) {
+    auto parent = std::make_unique<FootprintWidget>(
+        "parent", "p", std::vector<Point>{{0, 2}, {2, 2}});
+    auto child = std::make_unique<FootprintWidget>(
+        "child", "c",
+        std::vector<Point>{{1, 1}, {2, 1}, {3, 1}, {4, 1}, {5, 1}});
+    FootprintWidget* child_ptr = child.get();
+    parent->add_child(std::move(child));
+
+    layout::BoxModel box;
+    box.margin.left = 1;
+    box.padding.left = 1;
+    box.padding.right = 1;
+    parent->set_box_model(box);
+    layout::LayoutContext context;
+    parent->arrange(context, Rect{0, 1, 6, 2});
+    child_ptr->arrange(context, Rect{1, 1, 5, 1});
+
+    Canvas clipped_canvas(Size{7, 4});
+    Painter clipped(clipped_canvas, Rect{0, 0, 7, 4});
+    parent->paint(clipped);
+    // Parent x=0 is outside its content surface. Child x=1 and x=5 are
+    // inside its own frame but outside the parent's content rect. All are
+    // rejected and counted through the complete nested chain.
+    EXPECT_EQ(clipped.dropped_writes(), 3u);
+    EXPECT_EQ(clipped_canvas.cell(Point{0, 1}).grapheme, " ");
+    EXPECT_EQ(clipped_canvas.cell(Point{1, 1}).grapheme, " ");
+    EXPECT_EQ(clipped_canvas.cell(Point{2, 1}).grapheme, "c");
+    EXPECT_EQ(clipped_canvas.cell(Point{3, 1}).grapheme, "c");
+    EXPECT_EQ(clipped_canvas.cell(Point{4, 1}).grapheme, "c");
+    EXPECT_EQ(clipped_canvas.cell(Point{5, 1}).grapheme, " ");
+    EXPECT_EQ(clipped_canvas.cell(Point{2, 2}).grapheme, "p");
+    EXPECT_TRUE(parent->inspect()["clips_children"]);
+    EXPECT_EQ(parent->inspect()["content"]["x"], 2);
+    EXPECT_EQ(parent->inspect()["content"]["width"], 3);
+
+    // The explicit overflow opt-out relaxes only the ancestor content clip;
+    // the parent's margin and every widget's own bordered rect remain hard.
+    EXPECT_TRUE(parent->set_clips_children(false));
+    EXPECT_FALSE(parent->set_clips_children(false));
+    Canvas overflow_canvas(Size{7, 4});
+    Painter overflow(overflow_canvas, Rect{0, 0, 7, 4});
+    parent->paint(overflow);
+    EXPECT_EQ(overflow.dropped_writes(), 1u);
+    EXPECT_EQ(overflow_canvas.cell(Point{1, 1}).grapheme, "c");
+    EXPECT_EQ(overflow_canvas.cell(Point{5, 1}).grapheme, "c");
+}
+
+TEST_F(LifecycleFixture, StrictPaintRejectsAncestorClipViolation) {
+    auto parent = std::make_unique<FootprintWidget>(
+        "strict-parent", "p", std::vector<Point>{{2, 1}});
+    auto child = std::make_unique<FootprintWidget>(
+        "strict-child", "c", std::vector<Point>{{1, 1}});
+    FootprintWidget* child_ptr = child.get();
+    parent->add_child(std::move(child));
+    layout::BoxModel box;
+    box.padding.left = 1;
+    parent->set_box_model(box);
+    layout::LayoutContext context;
+    parent->arrange(context, Rect{1, 1, 4, 2});
+    child_ptr->arrange(context, Rect{1, 1, 4, 1});
+
+    Canvas canvas(Size{7, 4});
+    Painter strict(canvas, Rect{0, 0, 7, 4}, PainterMode::Strict);
+    EXPECT_THROW(parent->paint(strict), PaintError);
 }
 
 } // namespace

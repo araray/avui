@@ -9,8 +9,22 @@ import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.core import Availability, Lifecycle, Point, Rect, Size, Visibility
-from avui.layout import LayoutContext, LayoutEngine, LayoutEngineConfig, StackLayout
-from avui.render import Canvas, FramePipeline, Painter, RunOp
+from avui.layout import (
+    BoxModel,
+    EdgeSizes,
+    LayoutContext,
+    LayoutEngine,
+    LayoutEngineConfig,
+    StackLayout,
+)
+from avui.render import (
+    Canvas,
+    FramePipeline,
+    PaintError,
+    Painter,
+    PainterMode,
+    RunOp,
+)
 from avui.runtime import Event, Lane, RuntimeQueue, VirtualClock
 from avui.tags import Provenance, Tag, TagError, TagErrorReason, TagIndex
 from avui.widget import (
@@ -115,6 +129,22 @@ class TextWidget(RecordingWidget):
 
     def on_paint(self, painter: Painter) -> None:
         painter.write_text(self.content_rect.origin, self.text, self.resolved_style())
+
+
+class FootprintWidget(Widget):
+    def __init__(
+        self,
+        identifier: str,
+        glyph: str,
+        points: tuple[Point, ...],
+    ) -> None:
+        super().__init__(WidgetConfig(identifier, type_name="Footprint"))
+        self.glyph = glyph
+        self.points = points
+
+    def on_paint(self, painter: Painter) -> None:
+        for point in self.points:
+            painter.put(point, self.glyph, 1)
 
 
 class DerivedTagWidget(Widget):
@@ -689,3 +719,72 @@ def test_tree_drives_real_pipeline_layout_mount_damage_and_unmount() -> None:
     clock.advance(34)
     assert pipeline.render_frame() is not None
     assert owner.mounted_count == 0
+
+
+def test_paint_is_bounded_by_margin_widget_and_ancestor_content() -> None:
+    parent = FootprintWidget("parent", "p", (Point(0, 2), Point(2, 2)))
+    child = parent.add_child(
+        FootprintWidget(
+            "child",
+            "c",
+            (
+                Point(1, 1),
+                Point(2, 1),
+                Point(3, 1),
+                Point(4, 1),
+                Point(5, 1),
+            ),
+        )
+    )
+    parent.set_box_model(
+        BoxModel(
+            margin=EdgeSizes(left=1),
+            padding=EdgeSizes(left=1, right=1),
+        )
+    )
+    parent.arrange(Rect.from_xywh(0, 1, 6, 2))
+    child.arrange(Rect.from_xywh(1, 1, 5, 1))
+
+    clipped_canvas = Canvas(Size(7, 4))
+    clipped = Painter(clipped_canvas, clipped_canvas.bounds)
+    parent.paint(clipped)
+    assert clipped.dropped_writes == 3
+    assert clipped_canvas.cell(Point(0, 1)).grapheme == " "
+    assert clipped_canvas.cell(Point(1, 1)).grapheme == " "
+    assert clipped_canvas.cell(Point(2, 1)).grapheme == "c"
+    assert clipped_canvas.cell(Point(3, 1)).grapheme == "c"
+    assert clipped_canvas.cell(Point(4, 1)).grapheme == "c"
+    assert clipped_canvas.cell(Point(5, 1)).grapheme == " "
+    assert clipped_canvas.cell(Point(2, 2)).grapheme == "p"
+    assert parent.inspect()["clips_children"] is True
+    assert parent.inspect()["content"] == {
+        "x": 2,
+        "y": 1,
+        "width": 3,
+        "height": 2,
+    }
+
+    # Overflow can be selected explicitly, but it relaxes only the ancestor
+    # content clip. The margin and each widget's own bordered rect remain hard.
+    assert parent.set_clips_children(False)
+    assert not parent.set_clips_children(False)
+    overflow_canvas = Canvas(Size(7, 4))
+    overflow = Painter(overflow_canvas, overflow_canvas.bounds)
+    parent.paint(overflow)
+    assert overflow.dropped_writes == 1
+    assert overflow_canvas.cell(Point(1, 1)).grapheme == "c"
+    assert overflow_canvas.cell(Point(5, 1)).grapheme == "c"
+
+
+def test_strict_paint_rejects_ancestor_clip_violation() -> None:
+    parent = FootprintWidget("strict-parent", "p", (Point(2, 1),))
+    child = parent.add_child(
+        FootprintWidget("strict-child", "c", (Point(1, 1),))
+    )
+    parent.set_box_model(BoxModel(padding=EdgeSizes(left=1)))
+    parent.arrange(Rect.from_xywh(1, 1, 4, 2))
+    child.arrange(Rect.from_xywh(1, 1, 4, 1))
+    canvas = Canvas(Size(7, 4))
+    strict = Painter(canvas, canvas.bounds, PainterMode.STRICT)
+    with pytest.raises(PaintError, match="outside bounded clip"):
+        parent.paint(strict)

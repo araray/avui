@@ -3,10 +3,9 @@
 // and first-line extraction (file 05 §6.2.1 failure states).
 //
 // Header-only over the M1c text engine. Backend-neutral (AVUI-BCK-005).
-//
-// TODO(M3e-2): natural sort comparison (§6.2.6), JSON cell formatting
-// (§6.2.7), and line wrapping feeding the AVUI-WID-015 wrap cache land with
-// text-input/text-area/text-view/list-view/table.
+// Natural sorting, JSON cell formatting, and revisioned wrap caches live with
+// their ListView/Table/TextArea/TextView consumers; this header contains only
+// the shared grapheme/display-width primitives they reuse.
 #pragma once
 
 #include <cstdint>

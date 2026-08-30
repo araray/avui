@@ -10,8 +10,8 @@
 //   - applying the transaction to the old frame reproduces the new frame
 //     exactly (the normative correctness invariant).
 // Pure functions, no terminal I/O (AVUI-BCK-005). The diff base advances only
-// after a successful backend commit (AVUI-REN-012) — that bookkeeping lives
-// in the frame pipeline (TODO(AVUI-REN-012, M1b)).
+// after a successful backend commit (AVUI-REN-012); FramePipeline owns that
+// implemented transactional bookkeeping.
 #pragma once
 
 #include <cstdint>

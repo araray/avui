@@ -10,10 +10,11 @@
 // contract interface — no terminal I/O (AVUI-BCK-005). It is drivable
 // entirely on a VirtualClock plus the headless backend for golden tests.
 //
-// `Paintable` is the legacy stand-in retained under the real Widget contract.
-// Style/layout wiring, the composition-time overlay stack (AVUI-REN-013), and
-// focus-aware Widget cursor requests all converge here. Structural mutations
-// are queued and applied at the next frame boundary (AVUI-REN-009).
+// `Paintable` is the stable minimal embedding/test boundary implemented by the
+// full Widget contract. Style/layout wiring, the composition-time overlay
+// stack (AVUI-REN-013), and focus-aware Widget cursor requests converge here.
+// Structural mutations are queued and applied at the next frame boundary
+// (AVUI-REN-009).
 #pragma once
 
 #include <cstdint>
@@ -46,22 +47,23 @@ class StyleEngine;
 
 namespace avui::render {
 
-// Minimal paintable tree node — an M1b stand-in for the Widget contract
-// (M2/M3, TODO(AVUI-DOM-002)). measure() and paint() must be pure and
-// idempotent (AVUI-REN-006); paint performs no backend I/O and no state
-// mutation (AVUI-REN-004).
+// Minimal paintable tree node used by direct embeddings and pipeline tests.
+// The retained Widget implements this interface alongside its layout, event,
+// and tag surfaces. measure() and paint() must be pure and idempotent
+// (AVUI-REN-006); paint performs no backend I/O and no state mutation
+// (AVUI-REN-004).
 class Paintable {
   public:
     virtual ~Paintable() = default;
 
     // Bottom-up intrinsic measurement under constraints (stage 3).
     virtual Size measure(Size available) = 0;
-    // Top-down final rect assignment (stage 4). M1b/M2c: every node receives
-    // the full viewport; the container matrix of §5.4.2 now lives in
-    // avui::layout (M2c) and reaches the pipeline with the M3 widget tree.
+    // Top-down final rect assignment (stage 4). Standalone roots receive the
+    // viewport; retained trees distribute it through avui::layout policies.
     virtual void arrange(Rect final_rect) = 0;
-    // Paint through a bounded Painter clipped to the terminal bounds
-    // (stage 5; the ancestor clip chain is TODO(AVUI-REN-004, M2)).
+    // Paint through a bounded Painter clipped to the terminal bounds. A full
+    // Widget narrows this again to its bordered box and the complete ancestor
+    // content chain before any extension callback runs (AVUI-REN-004).
     virtual void paint(Painter& painter) const = 0;
 
     // --- M2d pipeline wiring (style stage 2 / layout stages 3-4) ---
@@ -69,8 +71,8 @@ class Paintable {
     // takes part in StyleEngine resolution (AVUI-STY-003); a tree rooted in
     // a layout::LayoutNode is measured/arranged by the LayoutEngine
     // (AVUI-LAY-009) instead of the legacy per-node viewport calls.
-    // Defaults keep M1b-only Paintables valid. The M3 Widget implements
-    // all three directly and these hooks disappear (TODO, M3).
+    // Defaults keep minimal direct Paintables valid. Widget implements both
+    // hooks directly; retaining them preserves the small embedding boundary.
     virtual tags::TaggableNode* taggable_node() { return nullptr; }
     virtual layout::LayoutNode* layout_node() { return nullptr; }
 
@@ -171,9 +173,9 @@ class FramePipeline {
     }
 
     // Structural mutations (AVUI-REN-009): queued and applied at the next
-    // frame boundary, never between layout and commit. Mounting/unmounting
-    // promotes full-frame damage in M1b (fine-grained subtree damage needs
-    // the real widget tree, TODO(AVUI-REN-010, M2)).
+    // frame boundary, never between layout and commit. Base-root structural
+    // changes conservatively promote full-frame damage; overlay removal uses
+    // its last exact footprint (AVUI-REN-010/013).
     void mount(std::string id, std::unique_ptr<Paintable> node);
     // Overlay roots use the same structural boundary but paint into private
     // transparent layers composed low→high at stage 6 (AVUI-REN-013).

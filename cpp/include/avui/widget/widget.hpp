@@ -249,9 +249,10 @@ class Widget : public tags::TaggableNode,
     std::optional<Cursor> cursor_request() const override;
 
     // --- paint (§6.1.1 item 7; AVUI-REN-004/005/006) ---
-    // Paints self (on_paint) then children (paint_children); HIDDEN/COLLAPSED
-    // subtrees are not painted (Table 3.7). Containers confine children to
-    // their content rect through the sub-painter clip chain (AVUI-REN-004).
+    // Paints self (on_paint) through the bordered box and children through
+    // the content rect intersected with every ancestor clip. HIDDEN/COLLAPSED
+    // subtrees are not painted (Table 3.7). Every nested drop is folded into
+    // the root Painter's frame metrics (AVUI-REN-004).
     void paint(Painter& painter) const override;
 
     // --- events::Node surface (§6.1.1 item 6) ---
@@ -261,6 +262,8 @@ class Widget : public tags::TaggableNode,
     std::int32_t tab_index() const override { return tab_index_; }
     void set_tab_index(std::int32_t v) { tab_index_ = v; }
     Rect frame_rect() const override { return frame_; }
+    bool clips_children() const override { return clips_children_; }
+    bool set_clips_children(bool clips);
     std::string address() const override;
     std::string_view activation_command() const override {
         return activation_command_;
@@ -364,9 +367,8 @@ class Widget : public tags::TaggableNode,
     }
 
   protected:
-    // Child painting (AVUI-REN-004): the default paints children with the
-    // widget's own painter; containers override to paint them through a
-    // clipped sub-painter (the content-rect clip chain, M3e).
+    // Child painting extension point. Widget::paint has already selected the
+    // content-rect or bordered-box surface according to clips_children().
     virtual void paint_children(Painter& painter) const;
     // Freshness projection setter for the DataWidget presentation machine.
     void set_stale_projection(bool v);
@@ -451,6 +453,7 @@ class Widget : public tags::TaggableNode,
 
     bool focusable_ = false;
     std::int32_t tab_index_ = 0;
+    bool clips_children_ = true;
     std::string activation_command_;
     std::optional<Style> instance_style_;
     bool stale_projection_ = false;
