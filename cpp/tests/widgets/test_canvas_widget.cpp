@@ -205,6 +205,44 @@ TEST(CanvasWidget, InCodeCallbackIsNotSerializedAndPaintIsIdempotent) {
     EXPECT_EQ(widget.inspect()["renderer_source"], "code");
 }
 
+TEST(CanvasWidget, InCodeCallbacksMayClearThemselvesDuringDelivery) {
+    CanvasWidget widget(config("self-clearing"));
+    auto measure_lifetime = std::make_shared<int>(1);
+    const std::weak_ptr<int> weak_measure = measure_lifetime;
+    widget.set_paint_callback(
+        [](Painter&, const CanvasRenderContext&) {},
+        [&widget, held = measure_lifetime, weak_measure](Size) {
+            widget.clear_paint_callback();
+            EXPECT_FALSE(weak_measure.expired());
+            EXPECT_EQ(*held, 1);
+            return Size{2, 1};
+        });
+    measure_lifetime.reset();
+
+    layout::LayoutContext layout;
+    EXPECT_EQ(widget.measure(layout, Size{4, 2}), (Size{2, 1}));
+    EXPECT_TRUE(weak_measure.expired());
+
+    auto paint_lifetime = std::make_shared<int>(1);
+    const std::weak_ptr<int> weak_paint = paint_lifetime;
+    widget.set_paint_callback(
+        [&widget, held = paint_lifetime,
+         weak_paint](Painter& painter, const CanvasRenderContext&) {
+            widget.clear_paint_callback();
+            EXPECT_FALSE(weak_paint.expired());
+            EXPECT_EQ(*held, 1);
+            painter.put(Point{0, 0}, "x", 1, Style{});
+        });
+    paint_lifetime.reset();
+    widget.measure(layout, Size{2, 1});
+    widget.arrange(layout, Rect{0, 0, 2, 1});
+    Canvas output{Size{2, 1}};
+    Painter painter{output, Rect{0, 0, 2, 1}, PainterMode::Strict};
+    widget.paint(painter);
+    EXPECT_EQ(output.cell(Point{0, 0}).grapheme, "x");
+    EXPECT_TRUE(weak_paint.expired());
+}
+
 TEST(CanvasWidget, InCodeCallbackMetadataUsesTheSameValidationContract) {
     CanvasWidget widget(config("invalid-code"));
     CanvasRendererMetadata metadata;

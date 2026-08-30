@@ -225,7 +225,11 @@ std::vector<std::string> CanvasWidget::style_parts() const {
 
 Size CanvasWidget::on_measure(layout::LayoutContext&, Size available) {
     const CanvasMeasureCallback* measure = active_measure();
-    return measure == nullptr ? available : (*measure)(available);
+    if (measure == nullptr) {
+        return available;
+    }
+    const CanvasMeasureCallback callback = *measure;
+    return callback(available);
 }
 
 void CanvasWidget::paint_content(Painter& painter) const {
@@ -233,6 +237,7 @@ void CanvasWidget::paint_content(Painter& painter) const {
     if (paint == nullptr || content_rect().empty()) {
         return;
     }
+    const CanvasPaintCallback callback = *paint;
     Painter surface = painter.local_painter(content_rect());
     CanvasRenderContext context;
     context.size = content_rect().size;
@@ -242,7 +247,7 @@ void CanvasWidget::paint_content(Painter& painter) const {
             context.part_styles.emplace(part, resolved_part_style(part));
         }
     }
-    (*paint)(surface, context);
+    callback(surface, context);
     painter.absorb_dropped(surface.dropped_writes());
 }
 

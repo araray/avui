@@ -362,6 +362,43 @@ TEST(AgentComposer, AsyncSubmissionPreservesSnapshotAndNewerEdits) {
     EXPECT_EQ(composer.value(), "first plus-new-edit");
 }
 
+TEST(AgentComposer, SubmissionHandlerMayReplaceItselfDuringDelivery) {
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler(clock, queue);
+    WidgetTree::Config tree_config;
+    tree_config.queue = &queue;
+    tree_config.scheduler = &scheduler;
+    WidgetTree tree(std::move(tree_config));
+    auto owner = std::make_unique<AgentComposer>(config("self-replacing"));
+    AgentComposer& composer = static_cast<AgentComposer&>(
+        tree.mount_root(std::move(owner)));
+    queue.drain();
+
+    std::size_t calls = 0;
+    auto lifetime = std::make_shared<int>(1);
+    const std::weak_ptr<int> weak_lifetime = lifetime;
+    composer.set_submission_handler(
+        [&composer, &calls, held = lifetime, weak_lifetime](
+            std::string, AgentComposer::SubmissionDone) {
+            ++calls;
+            composer.set_submission_handler({});
+            EXPECT_FALSE(weak_lifetime.expired());
+            EXPECT_EQ(*held, 1);
+            return AgentComposer::SubmissionCancel{};
+        });
+    lifetime.reset();
+
+    ASSERT_TRUE(composer.insert("draft"));
+    EXPECT_TRUE(composer.submit());
+    EXPECT_EQ(calls, 1u);
+    EXPECT_TRUE(weak_lifetime.expired());
+    EXPECT_TRUE(composer.submission_pending());
+    EXPECT_TRUE(composer.cancel_or_clear());
+    EXPECT_FALSE(composer.submission_pending());
+    EXPECT_EQ(composer.value(), "draft");
+}
+
 TEST(AgentComposer, EvictedSubmissionCompletionTimesOutAndRestoresComposer) {
     Queue queue;
     VirtualClock clock;

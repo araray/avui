@@ -1010,7 +1010,8 @@ class AgentComposer(TextArea):
             return False
         draft = self.value
         self._reset_history_navigation()
-        if self._submission_handler is None:
+        submission_handler = self._submission_handler
+        if submission_handler is None:
             self._history.append(draft)
             self._trim_history()
             self.emit_event("text.submitted", {"value": draft})
@@ -1079,7 +1080,7 @@ class AgentComposer(TextArea):
                     selected._dropped_submission_results += 1
 
         try:
-            cancel = self._submission_handler(draft, done)
+            cancel = submission_handler(draft, done)
             if cancel is not None and not callable(cancel):
                 raise TypeError("submission cancellation must be callable or None")
             self._submission_cancel = cancel

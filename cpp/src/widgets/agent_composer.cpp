@@ -919,7 +919,8 @@ bool AgentComposer::submit() {
     }
     const std::string draft = value();
     reset_history_navigation();
-    if (!submission_handler_) {
+    const SubmissionHandler submission_handler = submission_handler_;
+    if (!submission_handler) {
         history_.push_back(draft);
         trim_history();
         emit_event("text.submitted", {{"value", draft}});
@@ -958,7 +959,7 @@ bool AgentComposer::submit() {
             finish_submission(request_id, false, "submission timed out");
         }, widget_scope());
     try {
-        submission_cancel_ = submission_handler_(
+        submission_cancel_ = submission_handler(
             draft, [this, guard, queue, request_id,
                     coalesce_key](bool ok, std::string error) {
                 if (guard.expired() || queue == nullptr) {

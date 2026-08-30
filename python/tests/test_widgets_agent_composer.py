@@ -341,6 +341,24 @@ def test_async_submission_keeps_the_exact_submitted_snapshot_and_never_loses_new
     assert composer.value == "first plus-new-edit"
 
 
+def test_submission_handler_may_replace_itself_during_delivery() -> None:
+    harness = composer_harness()
+    composer = harness.mount()
+    calls = 0
+
+    def submit(_draft: str, _done: Any) -> None:
+        nonlocal calls
+        calls += 1
+        composer.set_submission_handler(None)
+
+    composer.set_submission_handler(submit)
+    assert composer.insert("draft")
+    assert composer.submit()
+    assert calls == 1 and composer.submission_pending
+    assert composer.cancel_or_clear()
+    assert not composer.submission_pending and composer.value == "draft"
+
+
 def test_evicted_submission_completion_times_out_without_losing_the_draft() -> None:
     harness = composer_harness()
     composer = harness.mount(AgentComposerConfig(submission_timeout_ms=25))

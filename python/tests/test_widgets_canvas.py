@@ -258,6 +258,32 @@ def test_canvas_in_code_callback_is_runtime_only_immutable_and_idempotent() -> N
     assert widget.inspect()["renderer_source"] == "none"
 
 
+def test_canvas_in_code_callbacks_may_clear_themselves_during_delivery() -> None:
+    widget = CanvasWidget(WidgetConfig("self-clearing"))
+    calls: list[str] = []
+
+    def measure(_available: Size) -> Size:
+        widget.clear_paint_callback()
+        calls.append("measure")
+        return Size(2, 1)
+
+    widget.set_paint_callback(lambda _painter, _context: None, measure)
+    assert widget.measure(Size(4, 2)) == Size(2, 1)
+
+    def paint(painter: Painter, _context: CanvasRenderContext) -> None:
+        widget.clear_paint_callback()
+        calls.append("paint")
+        painter.put(Point(), "x", 1)
+
+    widget.set_paint_callback(paint)
+    widget.measure(Size(2, 1))
+    widget.arrange(Rect.from_xywh(0, 0, 2, 1))
+    output = Canvas(Size(2, 1))
+    widget.paint(Painter(output, output.bounds, PainterMode.STRICT))
+    assert output.cell(Point()).grapheme == "x"
+    assert calls == ["measure", "paint"]
+
+
 def test_canvas_callback_validation_and_paint_exceptions_propagate() -> None:
     widget = CanvasWidget(WidgetConfig("invalid-code"))
     with pytest.raises(WidgetError, match="bad_part"):
