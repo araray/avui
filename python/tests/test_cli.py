@@ -668,10 +668,13 @@ def test_native_runner_renders_plain_text_explicitly_and_for_term_dumb(
     if not runner.is_file():
         pytest.skip("native ANSI/VT runner was not built")
 
+    marker = tmp_path / "provider-must-not-run"
     config = tmp_path / "plain.yaml"
     write_config(
         config,
         minimal_source(
+            "providers:\n"
+            f"  dangerous: {{type: command, argv: [/usr/bin/touch, {marker}]}}\n"
             "views:\n"
             "  main:\n"
             "    children:\n"
@@ -686,7 +689,16 @@ def test_native_runner_renders_plain_text_explicitly_and_for_term_dumb(
     explicit_env = os.environ.copy()
     explicit_env["TERM"] = "xterm-256color"
     explicit = subprocess.run(
-        [runner, config, "--render-once", "--ascii"],
+        [
+            runner,
+            config,
+            "--profile",
+            "dashboard",
+            "--trust",
+            "trusted",
+            "--render-once",
+            "--ascii",
+        ],
         check=False,
         capture_output=True,
         text=True,
@@ -697,12 +709,13 @@ def test_native_runner_renders_plain_text_explicitly_and_for_term_dumb(
     assert "#" in explicit.stdout
     assert "\x1b" not in explicit.stdout
     assert "using render-once/plain-text mode" in explicit.stderr
+    assert not marker.exists()
 
     dumb_env = os.environ.copy()
     dumb_env["TERM"] = "dumb"
     dumb_env["LC_ALL"] = "C"
     automatic = subprocess.run(
-        [runner, config],
+        [runner, config, "--profile", "dashboard", "--trust", "trusted"],
         check=False,
         capture_output=True,
         text=True,
@@ -714,6 +727,7 @@ def test_native_runner_renders_plain_text_explicitly_and_for_term_dumb(
     assert "\x1b" not in automatic.stdout
     assert automatic.stdout.isascii()
     assert "TERM=dumb; using render-once/plain-text mode" in automatic.stderr
+    assert not marker.exists()
 
 
 def test_native_runner_safe_mode_validates_without_starting_runtime_services(
