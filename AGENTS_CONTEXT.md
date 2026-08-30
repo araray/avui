@@ -10755,3 +10755,34 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: return to broader non-spec-gated runtime/provider gaps; the mutable
   callback-lifetime audit is complete. CI remains explicitly out of scope at
   the owner's request.
+
+### M5b-54 — native timers are lifecycle-scope owned (COMPLETE AVUI-RUN-035/037/038 HARDENING)
+
+- Python timers already registered cleanup with an explicit/default lifecycle
+  scope, but the native scheduler had no scope parameter. Native timers could
+  therefore survive the teardown boundary that owned their work even though
+  AVUI-RUN-035 requires every timer to belong to exactly one scope.
+- Native `Scheduler` now assigns every one-shot/repeating timer to an explicit
+  scope or its default application scope. Standalone schedulers own an internal
+  application scope; `Application` wires its root scope as the default. Scope
+  teardown removes pending timers, while cancellation or scope destruction
+  suppresses callbacks already admitted to lane 3. Scheduler destruction
+  detaches live cleanup registrations and lifetime-guards any cleanup that is
+  already unwinding.
+- Native debounce/throttle helpers now accept an optional scope, reject
+  non-positive windows/intervals, invalid edge values, and empty callbacks,
+  and suppress their already-queued internal closures after helper destruction.
+  Timer APIs reject negative deadlines/delays, non-positive intervals, empty
+  callbacks, torn-down scopes, and deadline overflow before retaining work.
+- Shutdown admission now drops rejected widget unmount-hook batches instead of
+  trying to arm an impossible recovery timer after root teardown. This keeps
+  the host's ordered unmount path complete while preserving normal transient
+  Internal-lane recovery before shutdown.
+- Verification is green: warning-clean full native build; full **1376/1376
+  CTest**; full **1405 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: pass narrower provider, binding, command, View, and widget scopes into
+  their existing native timer registrations where those components already own
+  a lifecycle scope. The application-root default is safe, but narrower
+  ownership will make teardown earlier and more local.
