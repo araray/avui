@@ -36,6 +36,7 @@ from .config import (
     load_fully_validated_app,
     normalize_app_document,
 )
+from .doctor import build_doctor_report, write_doctor_report
 
 _VALIDATION_SCHEMA = "avui.validation/v1"
 _VERSION_SCHEMA = "avui.version/v1"
@@ -468,21 +469,16 @@ def _explain_layout(args: argparse.Namespace) -> int:
 
 
 def _doctor(args: argparse.Namespace) -> int:
-    runner = _native_runner()
-    if runner is None:
-        sys.stderr.write(
-            "avui: native runner not found; build AVUI or set AVUI_RUNNER\n"
-        )
-        return 2
-
-    command = [str(runner), "--doctor"]
-    for path in args.plugin_paths:
-        command.extend(("--plugin-path", str(path)))
-    command.extend(("--format", args.output_format))
     try:
-        return subprocess.run(command, check=False).returncode
-    except OSError as error:
-        sys.stderr.write(f"avui: cannot start native runner: {error}\n")
+        report = build_doctor_report(args.plugin_paths)
+        write_doctor_report(
+            report,
+            sys.stdout,
+            json_format=args.output_format == "json",
+        )
+        return 0
+    except (OSError, UnicodeError, ValueError) as error:
+        sys.stderr.write(f"avui: cannot inspect runtime environment: {error}\n")
         return 2
 
 

@@ -538,23 +538,15 @@ def test_explain_layout_delegates_with_stable_tooling_flags(
     ]
 
 
-def test_doctor_delegates_with_stable_diagnostic_flags(
+def test_doctor_runs_in_process_with_stable_diagnostic_flags(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    native = tmp_path / "avui-run"
     first = tmp_path / "plugins-a"
     second = tmp_path / "plugins-b"
-    calls: list[list[str]] = []
-    monkeypatch.setattr(cli, "_native_runner", lambda: native)
-
-    def invoke(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
-        assert check is False
-        calls.append(command)
-        return subprocess.CompletedProcess(command, 5)
-
-    monkeypatch.setattr(cli.subprocess, "run", invoke)
+    first.mkdir()
+    second.mkdir()
     assert (
         main(
             [
@@ -567,24 +559,100 @@ def test_doctor_delegates_with_stable_diagnostic_flags(
                 "json",
             ]
         )
-        == 5
+        == 0
     )
-    assert calls == [
-        [
-            str(native),
-            "--doctor",
-            "--plugin-path",
-            str(first),
-            "--plugin-path",
-            str(second),
-            "--format",
-            "json",
-        ]
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    report = json.loads(captured.out)
+    assert report["schema"] == "avui.doctor/v1"
+    checks = {item["id"]: item for item in report["checks"]}
+    assert [item["path"] for item in checks["plugins.hygiene"]["details"]["paths"]] == [
+        str(first),
+        str(second),
     ]
 
     monkeypatch.setattr(cli, "_native_runner", lambda: None)
-    assert main(["doctor"]) == 2
-    assert "native runner not found" in capsys.readouterr().err
+    assert main(["doctor"]) == 0
+    assert capsys.readouterr().out.startswith("AVUI doctor: ")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission observations")
+def test_python_doctor_is_read_only_and_reports_degraded_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config_base = tmp_path / "config-base-is-a-file"
+    state_base = tmp_path / "state-base-is-a-file"
+    config_base.write_text("config sentinel", encoding="utf-8")
+    state_base.write_text("state sentinel", encoding="utf-8")
+    unsafe_plugins = tmp_path / "unsafe-plugins"
+    unsafe_plugins.mkdir()
+    unsafe_plugins.chmod(0o777)
+    (unsafe_plugins / "keep.txt").write_text("unchanged", encoding="utf-8")
+    missing_plugins = tmp_path / "missing-plugins"
+
+    def snapshot() -> list[tuple[str, str, int, bytes | None]]:
+        values: list[tuple[str, str, int, bytes | None]] = []
+        for path in sorted(tmp_path.rglob("*")):
+            values.append(
+                (
+                    str(path.relative_to(tmp_path)),
+                    "directory" if path.is_dir() else "file",
+                    path.stat().st_mode & 0o7777,
+                    path.read_bytes() if path.is_file() else None,
+                )
+            )
+        return values
+
+    monkeypatch.setenv("TERM", "dumb")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config_base))
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_base))
+    before = snapshot()
+    assert (
+        main(
+            [
+                "doctor",
+                "--plugin-path",
+                str(unsafe_plugins),
+                "--plugin-path",
+                str(missing_plugins),
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert "\x1b" not in captured.out
+    report = json.loads(captured.out)
+    assert report["status"] == "degraded"
+    checks = {item["id"]: item for item in report["checks"]}
+    assert set(checks) == {
+        "terminal.capabilities",
+        "backend.availability",
+        "paths.permissions",
+        "plugins.hygiene",
+        "secrets.reachability",
+    }
+    assert checks["terminal.capabilities"]["details"]["capabilities"]["terminal"][
+        "term"
+    ] == "dumb"
+    assert checks["backend.availability"]["details"]["backends"][0]["name"] == (
+        "headless"
+    )
+    assert all(
+        not item["healthy"]
+        for item in checks["paths.permissions"]["details"]["paths"]
+    )
+    plugin_paths = checks["plugins.hygiene"]["details"]["paths"]
+    assert plugin_paths[0]["group_or_world_writable"] is True
+    assert plugin_paths[0]["healthy"] is False
+    assert plugin_paths[1]["exists"] is False
+    assert checks["secrets.reachability"]["status"] == "not-configured"
+    assert snapshot() == before
+    assert not missing_plugins.exists()
 
 
 def test_run_omits_implicit_trust_and_reports_missing_runner(
