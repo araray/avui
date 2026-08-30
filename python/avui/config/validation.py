@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping
 
 from avui.config_schema import app_schema, lint_catalog, profile_matrix
 from avui.registry import (
+    ProviderRegistration as DeclarativeProviderRegistration,
     WidgetRegistration as DeclarativeWidgetRegistration,
     builtin_command_registrations,
     builtin_transform_registrations,
@@ -18,6 +19,7 @@ from avui.registry import (
 )
 
 if TYPE_CHECKING:
+    from avui.data.provider_registry import ProviderRegistry as RuntimeProviderRegistry
     from avui.widget.registry import WidgetRegistry as RuntimeWidgetRegistry
 
 from .composition import CompositionOptions
@@ -128,9 +130,13 @@ def core_declarative_catalog() -> DeclarativeCatalog:
 
 def declarative_catalog(
     registrations: Iterable[DeclarativeWidgetRegistration] | RuntimeWidgetRegistry,
+    provider_registrations: (
+        Iterable[DeclarativeProviderRegistration] | RuntimeProviderRegistry | None
+    ) = None,
 ) -> DeclarativeCatalog:
-    """Snapshot exact inert or live widget metadata without invoking factories."""
+    """Snapshot exact inert/live widget and provider metadata without factories."""
 
+    from avui.data.provider_registry import ProviderRegistry as RuntimeProviderRegistry
     from avui.widget.registry import WidgetRegistry as RuntimeWidgetRegistry
 
     core = core_declarative_catalog()
@@ -154,10 +160,23 @@ def declarative_catalog(
         widgets = tuple(runtime_widgets)
     else:
         widgets = tuple(registrations)
+    if provider_registrations is None:
+        provider_names = core.provider_types
+    elif isinstance(provider_registrations, RuntimeProviderRegistry):
+        provider_names = frozenset(provider_registrations.names)
+    else:
+        providers = tuple(provider_registrations)
+        if not all(
+            isinstance(item, DeclarativeProviderRegistration) for item in providers
+        ):
+            raise TypeError(
+                "declarative provider snapshot requires ProviderRegistration metadata"
+            )
+        provider_names = frozenset(item.name for item in providers)
     names = frozenset(item.name for item in widgets)
     return DeclarativeCatalog(
         widget_types=names,
-        provider_types=core.provider_types,
+        provider_types=provider_names,
         model_types=core.model_types,
         parser_types=core.parser_types,
         transform_types=core.transform_types,

@@ -22,7 +22,11 @@ from avui.config import (
     validate_schema_fragment,
 )
 from avui.config.transform_syntax import validate_transform_syntax
-from avui.registry import WidgetRegistration
+from avui.registry import (
+    ProviderRegistration,
+    WidgetRegistration,
+    core_widget_registrations,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -67,10 +71,10 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "table",
         "toggle",
         "tree-view",
-    } <= (
-        catalog.widget_types
-    )
-    assert {"command-stream", "http", "callable"} <= catalog.provider_types
+    } <= (catalog.widget_types)
+    assert {"command-stream", "callable"} <= catalog.provider_types
+    assert "http" not in catalog.provider_types
+    assert "stream-socket" not in catalog.provider_types
     assert {"selection", "table"} <= catalog.model_types
     assert {"jsonl", "regex"} <= catalog.parser_types
     assert {"clamp", "project"} <= catalog.transform_types
@@ -259,10 +263,13 @@ views:
     children:
       - {type: agent-tool-inspector, id: tools}
 """
-    assert diagnostic_count(
-        registry_validate(source.replace("PROFILE", "dashboard")),
-        "AVC-REGISTRY-PROFILE-DENIED",
-    ) == 1
+    assert (
+        diagnostic_count(
+            registry_validate(source.replace("PROFILE", "dashboard")),
+            "AVC-REGISTRY-PROFILE-DENIED",
+        )
+        == 1
+    )
     for profile in ("agent-repl", "trusted"):
         assert registry_validate(source.replace("PROFILE", profile)).ok
 
@@ -276,10 +283,13 @@ views:
     children:
       - {type: agent-diff-view, id: review, mode: side-by-side}
 """
-    assert diagnostic_count(
-        registry_validate(source.replace("PROFILE", "dashboard")),
-        "AVC-REGISTRY-PROFILE-DENIED",
-    ) == 1
+    assert (
+        diagnostic_count(
+            registry_validate(source.replace("PROFILE", "dashboard")),
+            "AVC-REGISTRY-PROFILE-DENIED",
+        )
+        == 1
+    )
     for profile in ("agent-repl", "trusted"):
         assert registry_validate(source.replace("PROFILE", profile)).ok
 
@@ -293,10 +303,13 @@ views:
     children:
       - {type: agent-graph, id: graph}
 """
-    assert diagnostic_count(
-        registry_validate(source.replace("PROFILE", "dashboard")),
-        "AVC-REGISTRY-PROFILE-DENIED",
-    ) == 1
+    assert (
+        diagnostic_count(
+            registry_validate(source.replace("PROFILE", "dashboard")),
+            "AVC-REGISTRY-PROFILE-DENIED",
+        )
+        == 1
+    )
     for profile in ("agent-repl", "trusted"):
         assert registry_validate(source.replace("PROFILE", profile)).ok
 
@@ -574,17 +587,21 @@ views: {main: {children: [{type: canvas, id: chart, renderer: request-rate}]}}
 
     schema = dict(core_declarative_catalog().widget_config_schemas["canvas"])
     missing = {"type": "canvas", "id": "chart"}
-    assert {item.code for item in validate_schema_fragment(
-        SourceDocument(missing), missing, schema
-    )} == {"AVC-STRUCTURE-REQUIRED"}
+    assert {
+        item.code
+        for item in validate_schema_fragment(SourceDocument(missing), missing, schema)
+    } == {"AVC-STRUCTURE-REQUIRED"}
     callable_value = {
         "type": "canvas",
         "id": "chart",
         "renderer": "lambda x: x",
     }
-    assert {item.code for item in validate_schema_fragment(
-        SourceDocument(callable_value), callable_value, schema
-    )} == {"AVC-STRUCTURE-PATTERN"}
+    assert {
+        item.code
+        for item in validate_schema_fragment(
+            SourceDocument(callable_value), callable_value, schema
+        )
+    } == {"AVC-STRUCTURE-PATTERN"}
 
 
 def test_registered_types_and_profile_denials_accumulate() -> None:
@@ -603,7 +620,7 @@ views:
 """
     )
     assert diagnostic_count(result, "AVC-REGISTRY-TYPE") >= 4
-    assert diagnostic_count(result, "AVC-REGISTRY-PROFILE-DENIED") == 1
+    assert diagnostic_count(result, "AVC-REGISTRY-PROFILE-DENIED") == 0
 
 
 def test_trusted_profile_override_and_injected_plugin_metadata() -> None:
@@ -614,7 +631,20 @@ application: {name: Demo, id: com.example.demo, profile: trusted}
 providers: {net: {type: http, url: "https://example.invalid"}}
 """
     )
-    assert trusted.ok
+    assert diagnostic_count(trusted, "AVC-REGISTRY-TYPE") == 1
+
+    catalog = declarative_catalog(
+        core_widget_registrations(), [ProviderRegistration("http")]
+    )
+    registered = registry_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+providers: {net: {type: http, url: "https://example.invalid"}}
+""",
+        RegistryValidationOptions(catalog=catalog),
+    )
+    assert registered.ok
 
     overridden = registry_validate(
         """

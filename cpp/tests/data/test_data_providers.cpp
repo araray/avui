@@ -1,7 +1,7 @@
 // Core provider type tests — Table 7.7 (AVUI-DAT-010/011): each
 // implemented type's semantics under VirtualClock, the test provider's
 // scripted scenarios and fault injection, file read/tail with temp files,
-// channel pub/sub, combined merge, and the registry entries/stubs.
+// channel pub/sub, combined merge, and exact real registry entries.
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -556,15 +556,16 @@ TEST(ProviderRegistry, CoreRegistryRegistersAllTable77Types) {
     EXPECT_EQ(reg.names(),
               (std::vector<std::string>{
                   "callable", "channel", "combined", "command",
-                  "command-stream", "file", "http", "static",
-                  "stream-socket", "system", "test", "timer"}));
+                  "command-stream", "file", "static", "system", "test",
+                  "timer"}));
     for (const std::string& name : reg.names()) {
         ASSERT_TRUE(reg.lookup(name) != nullptr) << name;
         EXPECT_EQ(reg.lookup(name)->origin, "core");
     }
-    // optional-capability applicability [RAT §8].
-    EXPECT_TRUE(reg.lookup("http")->optional_capability);
-    EXPECT_TRUE(reg.lookup("stream-socket")->optional_capability);
+    // Optional-capability extensions are absent until a real implementation
+    // is registered; the core registry never advertises throw-only stubs.
+    EXPECT_EQ(reg.lookup("http"), nullptr);
+    EXPECT_EQ(reg.lookup("stream-socket"), nullptr);
     EXPECT_FALSE(reg.lookup("command")->optional_capability);
     // Kind-default merges (Tables 7.7/7.13).
     EXPECT_EQ(reg.lookup("command-stream")->default_merge, "append");
@@ -611,11 +612,29 @@ TEST(ProviderRegistry, ProcessLayerTypesAreRealFactories) {
                             {{"metric", "bogus"}}),
                  ProviderError);
 
-    for (const char* name : {"http", "stream-socket"}) {
-        EXPECT_THROW(reg.create(name, [] { ProviderConfig c; c.id = "h"; return c; }(),
-                                nlohmann::json::object()),
-                     ProviderError);
-    }
+}
+
+TEST(ProviderRegistry, OptionalExtensionExistsOnlyWithRealFactory) {
+    ProviderRegistry reg = make_core_provider_registry();
+    ProviderRegistration http;
+    http.name = "http";
+    http.mode = ProviderMode::Pull;
+    http.default_merge = "replace";
+    http.optional_capability = true;
+    http.origin = "extension:test-http";
+    http.factory = [](ProviderConfig config, const nlohmann::json& value,
+                      ProviderFactoryServices) {
+        return std::make_unique<StaticProvider>(std::move(config), value);
+    };
+    ASSERT_TRUE(reg.add(std::move(http)).ok);
+    ASSERT_NE(reg.lookup("http"), nullptr);
+    EXPECT_TRUE(reg.lookup("http")->optional_capability);
+    ProviderConfig config;
+    config.id = "http-real";
+    std::unique_ptr<Provider> provider =
+        reg.create("http", std::move(config), {{"body", "ok"}});
+    ASSERT_NE(provider, nullptr);
+    EXPECT_EQ(provider->poll().value, (nlohmann::json{{"body", "ok"}}));
 }
 
 TEST(ProviderRegistry, CodeOnlyTypesHaveNoConfigFactory) {

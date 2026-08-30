@@ -15,6 +15,7 @@ from avui.data import (
     Provider,
     ProviderConfig,
     ProviderError,
+    ProviderFactoryServices,
     ProviderManager,
     ProviderMode,
     ProviderRefreshStatus,
@@ -521,12 +522,32 @@ def test_registry_is_deterministic_atomic_and_constructs_only_real_types() -> No
         registry.create("callable", ProviderConfig("c"))
     with pytest.raises(ProviderError, match="unregistered"):
         registry.create("missing", ProviderConfig("m"))
+    with pytest.raises(ProviderError, match="unregistered"):
+        registry.create("http", ProviderConfig("net"))
 
     occupied = ProviderRegistry()
     assert occupied.add(ProviderRegistration("timer", ProviderMode.PUSH, "replace")).ok
     rejected = register_native_providers(occupied)
     assert not rejected.ok
     assert occupied.names == ("timer",)
+
+
+def test_optional_extension_exists_only_with_real_factory() -> None:
+    registry = ProviderRegistry()
+    assert register_native_providers(registry).ok
+
+    def create_http(
+        config: ProviderConfig,
+        type_config: dict[str, object],
+        _services: ProviderFactoryServices,
+    ) -> Provider:
+        return StaticProvider(config, type_config)
+
+    assert registry.add(
+        ProviderRegistration("http", ProviderMode.PULL, "replace", create_http)
+    ).ok
+    provider = registry.create("http", ProviderConfig("http-real"), {"body": "ok"})
+    assert provider.poll().value == {"body": "ok"}
 
 
 def test_freshness_table_and_binding_override_projection() -> None:

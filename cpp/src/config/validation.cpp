@@ -777,6 +777,14 @@ DeclarativeCatalog core_declarative_catalog() {
 }
 
 DeclarativeCatalog declarative_catalog(const WidgetRegistry& registry) {
+    const data::ProviderRegistry providers =
+        data::make_core_provider_registry();
+    return declarative_catalog(registry, providers);
+}
+
+DeclarativeCatalog declarative_catalog(
+    const WidgetRegistry& registry,
+    const data::ProviderRegistry& providers) {
     DeclarativeCatalog catalog = core_declarative_catalog();
     const std::set<std::string> core_widget_types = catalog.widget_types;
     catalog.widget_types.clear();
@@ -785,6 +793,9 @@ DeclarativeCatalog declarative_catalog(const WidgetRegistry& registry) {
     catalog.widget_slots.clear();
     catalog.profile_independent_widget_types.clear();
     catalog.widget_config_schemas.clear();
+    catalog.provider_types.clear();
+    const std::vector<std::string> provider_names = providers.names();
+    catalog.provider_types.insert(provider_names.begin(), provider_names.end());
 
     for (const std::string& name : registry.names()) {
         const WidgetRegistration* registration = registry.lookup(name);

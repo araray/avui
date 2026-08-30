@@ -1,9 +1,9 @@
 // Core provider types — Table 7.7 core-1.0 set (AVUI-DAT-010/011).
 //
 // Implemented here (M3b): static, callable, timer, file, channel,
-// combined, test. command/command-stream/system are registered in the
-// ProviderRegistry with factories that fail construction naming M3c; http
-// and stream-socket are optional-capability TODO stubs.
+// combined, test. command/command-stream/system are implemented in their
+// dedicated modules. Optional-capability extension providers are registered
+// only by embeddings that supply real implementations.
 //
 // Every type traverses the SAME lifecycle/envelope/queue path as
 // production providers (AVUI-DAT-011) — determinism comes from the

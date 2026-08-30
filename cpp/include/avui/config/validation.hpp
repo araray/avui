@@ -13,6 +13,9 @@
 
 namespace avui {
 class WidgetRegistry;
+namespace data {
+class ProviderRegistry;
+}
 }
 
 namespace avui::config {
@@ -50,6 +53,13 @@ DeclarativeCatalog core_declarative_catalog();
 // No factory is invoked. Custom names become declaratively usable immediately
 // after registration, as required by AVUI-WID-032.
 DeclarativeCatalog declarative_catalog(const WidgetRegistry& registry);
+
+// Exact widget + provider snapshot for embeddings with real extension
+// providers. Optional-capability names become valid only after their concrete
+// registration is present; no factory is invoked during this snapshot.
+DeclarativeCatalog declarative_catalog(
+    const WidgetRegistry& widgets,
+    const data::ProviderRegistry& providers);
 
 struct RegistryValidationOptions {
     DeclarativeCatalog catalog = core_declarative_catalog();

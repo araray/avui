@@ -12,6 +12,9 @@
 #include <system_error>
 
 #include <avui/config/validation.hpp>
+#include <avui/data/providers.hpp>
+#include <avui/data/registry.hpp>
+#include <avui/widgets/builtins.hpp>
 
 namespace avui::config::test {
 namespace {
@@ -118,7 +121,8 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.widget_types.count("agent-diff-view"));
     EXPECT_TRUE(catalog.widget_types.count("agent-graph"));
     EXPECT_TRUE(catalog.provider_types.count("command-stream"));
-    EXPECT_TRUE(catalog.provider_types.count("http"));
+    EXPECT_FALSE(catalog.provider_types.count("http"));
+    EXPECT_FALSE(catalog.provider_types.count("stream-socket"));
     EXPECT_TRUE(catalog.model_types.count("selection"));
     EXPECT_TRUE(catalog.parser_types.count("jsonl"));
     EXPECT_TRUE(catalog.transform_types.count("clamp"));
@@ -477,16 +481,36 @@ views:
     children: [{type: invented, id: mystery}]
 )YAML");
     EXPECT_GE(diagnostic_count(result, "AVC-REGISTRY-TYPE"), 4u);
-    EXPECT_EQ(diagnostic_count(result, "AVC-REGISTRY-PROFILE-DENIED"), 1u);
+    EXPECT_EQ(diagnostic_count(result, "AVC-REGISTRY-PROFILE-DENIED"), 0u);
 }
 
 TEST(ConfigValidation, TrustedProfileAdmitsRegisteredOptionalProviderMetadata) {
-    const SourceResult result = registry_validate(R"(
+    constexpr std::string_view source = R"(
 schema: avui.app/v1
 application: {name: Demo, id: com.example.demo, profile: trusted}
 providers:
   net: {type: http, url: "https://example.invalid"}
-)");
+)";
+    const SourceResult absent = registry_validate(source);
+    EXPECT_EQ(diagnostic_count(absent, "AVC-REGISTRY-TYPE"), 1u);
+
+    WidgetRegistry widgets;
+    ASSERT_TRUE(widgets::register_builtin_widgets(widgets).ok);
+    data::ProviderRegistry providers = data::make_core_provider_registry();
+    data::ProviderRegistration http;
+    http.name = "http";
+    http.mode = data::ProviderMode::Pull;
+    http.default_merge = "replace";
+    http.optional_capability = true;
+    http.origin = "extension:test-http";
+    http.factory = [](data::ProviderConfig config, const nlohmann::json& value,
+                      data::ProviderFactoryServices) {
+        return std::make_unique<data::StaticProvider>(std::move(config), value);
+    };
+    ASSERT_TRUE(providers.add(std::move(http)).ok);
+    RegistryValidationOptions options;
+    options.catalog = declarative_catalog(widgets, providers);
+    const SourceResult result = registry_validate(source, std::move(options));
     EXPECT_TRUE(result.ok());
 }
 

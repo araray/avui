@@ -123,8 +123,6 @@ _PROVIDERS = tuple(
         "command",
         "command-stream",
         "system",
-        "http",
-        "stream-socket",
         "channel",
         "combined",
         "test",

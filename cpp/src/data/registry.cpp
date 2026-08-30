@@ -89,10 +89,6 @@ std::vector<std::string> ProviderRegistry::names() const {
 
 namespace {
 
-[[noreturn]] void stub(const char* type, const char* why) {
-    throw ProviderError("-", std::string("create (stub: ") + why + ")", type);
-}
-
 // Provisional type-config parsing (the M4 loader owns the real
 // `avui.provider/<type>.config/v1` schemas, file 07). Required keys are
 // validated here; unknown keys are ignored until the schema lands.
@@ -391,29 +387,6 @@ ProviderRegistry make_core_provider_registry() {
             return std::make_unique<SystemProvider>(std::move(config),
                                                     metric);
         }});
-
-    // optional-capability rows [RAT §8]: registered as TODO stubs; valid
-    // only when the declared capability profile enables them.
-    add(ProviderRegistration{"http", ProviderMode::Pull, false, "replace",
-                             true, "core",
-                             "stub: optional-capability provider not "
-                             "implemented (TODO spec files 10/14)",
-                             [](ProviderConfig, const nlohmann::json&,
-                                ProviderFactoryServices)
-                                 -> std::unique_ptr<Provider> {
-                                 stub("http",
-                                      "optional-capability, not implemented");
-                             }});
-    add(ProviderRegistration{"stream-socket", ProviderMode::Push, false,
-                             "append", true, "core",
-                             "stub: optional-capability provider not "
-                             "implemented (TODO spec files 10/14)",
-                             [](ProviderConfig, const nlohmann::json&,
-                                ProviderFactoryServices)
-                                 -> std::unique_ptr<Provider> {
-                                 stub("stream-socket",
-                                      "optional-capability, not implemented");
-                             }});
 
     add(ProviderRegistration{
         "channel", ProviderMode::Push, false, "append", false, "core",
