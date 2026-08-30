@@ -723,8 +723,9 @@ choice comes from the spec.
   Component, DataSource) are documentation aliases only.
 - Geometry: `Point{x,y}`, `Size{width,height}`, half-open rects; `row=y`,
   `col=x` are config/docs aliases only (C-04).
-- MCP/AHP layer: built-in but OFF by default and independently removable
-  (D-27) — CMake option `AVUI_ENABLE_MCP=OFF` default.
+- MCP/AHP layer: D-27 requires it to be independently removable, but its
+  protocol/security contract is absent with file 10. Do not expose a stub;
+  `AVUI_ENABLE_MCP=ON` is rejected until a real adapter exists.
 - No `git commit` without the user's standing instruction — **the user HAS
   instructed: commit often**. Use conventional-commit style messages
   (`feat(cpp):`, `chore:`, `docs:`, …), cite requirement IDs where relevant.
@@ -747,48 +748,41 @@ avui/
 │                           # gen_unicode_tables.py (UCD → bundled tables, M1c)
 ├── examples/               # runnable declarative command gallery + C++/Python API examples
 └── vendor/                 # git submodules (relative URLs)
-    ├── confy/              # Python config mgmt (JSON/TOML only, no YAML!)
-    ├── confy-cpp/          # C++ port; Value = nlohmann::json; target `confy`
-    └── cmcpd/              # libcmcp: MCP 2026-07-28 client+server, C11,
-                            # targets CMCP::core / CMCP::stdio
+    ├── confy/              # retained Python configuration reference checkout
+    ├── confy-cpp/          # retained C++ configuration reference checkout
+    └── cmcpd/              # retained future MCP dependency; not yet consumed
 ```
 
 ## 4. Build & test
 
 ```sh
-scripts/configure.sh [-DAVUI_ENABLE_MCP=ON]   # cmake -S . -B build
-scripts/build.sh                              # cmake --build build -j
-scripts/test.sh                               # ctest + pytest
+scripts/configure.sh   # cmake -S . -B build
+scripts/build.sh       # cmake --build build -j
+scripts/test.sh        # ctest + pytest
 ```
 
-- CMake options: `AVUI_BUILD_TESTS` (ON), `AVUI_ENABLE_CONFY` (ON),
-  `AVUI_ENABLE_MCP` (OFF).
+- CMake options: `AVUI_BUILD_TESTS` (ON), `AVUI_BUILD_EXAMPLES` (ON), and
+  `AVUI_BUILD_ANSI_VT` (ON). Retired `AVUI_ENABLE_CONFY` and unavailable
+  `AVUI_ENABLE_MCP` requests fail explicitly.
 - GTest comes from the system package (1.14 at /usr/lib/.../cmake/GTest);
   FetchContent fallback exists but network may be unavailable.
-- CMake gotchas already fixed once: `enable_testing()` must be in the
-  TOP-LEVEL CMakeLists; the MCP block needs `enable_language(C)` (cmcpd's
-  c_std_11 feature doesn't propagate to CXX-only consumers); confy-cpp's own
-  tests are excluded by shadowing BUILD_TESTING around its add_subdirectory.
+- `enable_testing()` must remain in the top-level CMakeLists so root CTest sees
+  registrations below `cpp/`.
 
 ## 5. Dependency facts (verified)
 
-- **confy-cpp** v0.4.0: target `confy` (static), `#include <confy/Config.hpp>`,
-  JSON/TOML only, mandatory-key validation only. AVUI's YAML 1.2 parsing and
-  `avui.app/v1` JSON-Schema validation will live in the AVUI layer (M4) —
-  decided with the user; do NOT add YAML upstream.
+- **confy-cpp/confy**: retained reference checkouts only. Neither realization
+  imports, links, or requires them; AVUI owns its canonical configuration
+  pipeline directly.
 - **yaml-cpp** 0.7+: required by AVUI itself for the M4 YAML 1.2 syntax front
   end. AVUI never calls yaml-cpp's language-object conversion or permissive
   scalar conversions: `config/source.cpp` owns the safe closed-tag/core-schema
   conversion into the JSON-compatible abstract model. JSON traverses the same
   parser because it is a YAML 1.2 subset (AVUI-CFG-003/005).
-- **cmcpd/libcmcp** v0.1.0 (pre-1.0, API unstable — pinned via submodule):
+- **cmcpd/libcmcp** v0.1.0 (pre-1.0, API unstable — pinned reference):
   MCP spec 2026-07-28 exactly (AVUI's pin), client AND server, stdio +
-  Streamable HTTP, zero-dep core, Apache-2.0. C11 callback API; AVUI will want
-  a thin RAII wrapper. Options used: `CMCP_ENABLE_STDIO=ON`, tests/examples/
-  daemon OFF. Python side will NOT use cmcpd (user decision; Python can use
-  existing MCP servers).
-- **confy** (Python) v0.4.2: not on PyPI at this version → path dep in
-  python/pyproject.toml (`confy @ file:../vendor/confy`, provisional).
+  Streamable HTTP, zero-dep core, Apache-2.0. It is not consumed by AVUI until
+  file 10 defines the adapter, grants, consent, and audit contract.
 
 ## 6. Current implementation state
 
@@ -868,9 +862,8 @@ M1a interpretation decisions (recorded by the implementing agent):
   strict. Merging is greedy first-match with cascade.
 - Diff runs may rewrite unchanged cells inside merged gaps and footprint
   extensions; the normative invariant is exactness, not minimality.
-- avui_core now requires nlohmann/json even with `AVUI_ENABLE_CONFY=OFF`
-  (display_list.cpp); a `find_package(nlohmann_json 3.11 REQUIRED)` fallback
-  was added to cpp/CMakeLists.txt for that configuration.
+- `avui_core` directly requires `nlohmann_json` 3.11+; CMake finds and links
+  that actual dependency without routing it through another library.
 
 #### M1b — backend contract + headless backend + frame pipeline (COMPLETE, 142/142 tests green)
 
@@ -9801,8 +9794,9 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - The unused local-path requirement is removed. AVUI/Python's source-aware
   YAML 1.2/JSON configuration pipeline remains self-contained; the remaining
   runtime requirements are ordinary portable package requirements. The root
-  dependency documentation now distinguishes that native Python pipeline from
-  the retained `confy` reference checkout and C++ `confy-cpp` integration.
+  dependency documentation then distinguished the native Python pipeline from
+  the retained C++ integration; M5b-73 later removed that unused integration
+  as well.
 - `python/tests/test_packaging.py` reads the authoritative project metadata and
   rejects any runtime requirement containing a `file:` URL. A clean wheel was
   built, installed outside the checkout into an isolated virtual environment,
