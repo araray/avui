@@ -75,25 +75,22 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `f8084ad` (`fix(widget): retain hook batches
-  through shutdown`). Every accepted or recovery-pending lifecycle batch now
-  remains tree-owned until delivery, drop, or finalization; discarding an
-  accepted Internal-lane message can no longer lose a retired dependent
-  overlay before its unmount/dispose lifecycle completes.
-- Managed shutdown cancels the hook-recovery timer, synchronously drains every
-  retained unmount delivery while widget/View scopes are live, drops obsolete
-  non-unmount deliveries with accounting, finalizes retired roots, and only
-  then closes still-mounted roots. Shutdown-admission rejection drops
-  immediately in both runtimes, including from the recovery callback, without
-  arming work against a closed queue. The bounded 512-batch overflow path also
-  finalizes framework-owned roots immediately.
-- Current full gates: warning-clean build; **1390/1390 CTest**; **1418 Python
+- Latest implementation commit: `934a213` (`fix(runtime): guard queued style
+  and tag services`). Native `TagIndex` and `StyleEngine` queue helpers now
+  carry weak service-lifetime guards, so an accepted callback becomes inert
+  if its target service is destroyed before the Internal lane drains.
+- `DamageSet` now has object-identity lifetime tokens with copy/move semantics
+  that preserve value behavior without aliasing lifetimes. A queued theme
+  change skips an expired optional damage target but still applies atomically
+  to a live style engine. Tag notification ordering and the documented node-
+  lifetime precondition are unchanged.
+- Current full gates: warning-clean build; **1393/1393 CTest**; **1418 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
 - CI/workflow changes remain explicitly out of scope. Next: continue the
-  concrete non-spec-gated runtime audit at other queue-mediated ownership
-  handoffs; do not revisit completed lifecycle-hook recovery unless a new
-  reproducible defect appears.
+  concrete non-spec-gated runtime audit at remaining queued callbacks that
+  carry external non-owning targets; do not revisit completed tag/style or
+  lifecycle ownership paths without a new reproducible defect.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -10989,3 +10986,32 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue the broader code-local audit for concrete, non-spec-gated
   queue-mediated ownership gaps. CI remains deferred by explicit request.
+
+### M5b-61 — queued tag/style services are lifetime-safe (COMPLETE AVUI-TAG-013, AVUI-STY-007, AVUI-REN-010 HARDENING)
+
+- The native queue-facing `TagIndex` and `StyleEngine` helpers captured raw
+  service pointers. If an embedding destroyed either service after the queue
+  accepted its Internal-lane callback but before drain, the callback could
+  dereference freed storage. Python closures retained their corresponding
+  service object, so this was also a native-only safety mismatch.
+- Both native services now own a weak-observable lifetime token declared after
+  their operational state, making accepted callbacks inert before member
+  destruction begins. They are explicitly non-copyable/non-movable because
+  their caches/indexes and queued work have one stable service identity. The
+  existing single-writer ordering and `PostResult` contract are unchanged.
+- The optional non-owning `DamageSet` passed to a queued theme change has its
+  own object-identity token. Copy/move construction creates a distinct token;
+  assignment keeps the target token, preserving normal value semantics while
+  queued observers continue to refer to the same target object. If that target
+  expires, a live engine still installs the theme, clears caches, and bumps its
+  epoch without touching freed damage storage.
+- Native regressions poison a tag node after destroying the accepting index,
+  destroy a style engine before drain, and destroy only the queued damage
+  target while keeping the engine live. Verification is green: warning-clean
+  full native build; full **1393/1393 CTest**; full **1418 Python tests passed
+  with 18 existing platform skips**; Ruff over project Python/examples;
+  strict mypy over 167 package files; and clean diff checks. No CI or workflow
+  file was touched.
+- Next: continue the queue-capture audit for concrete external non-owning
+  targets in the remaining runtime helper APIs. CI remains deferred by
+  explicit request.
