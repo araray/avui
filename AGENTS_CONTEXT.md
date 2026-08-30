@@ -887,9 +887,14 @@ M1b interpretation decisions (recorded by the implementing agent):
   storage-only by convention.
 - Canvas wiring: `Painter::write_text` now segments + measures via the engine
   (provisional_cell_width deleted); zero-width clusters get their own cell.
-- Reduced-motion hook (AVUI-TXT-007): `Scheduler::set_reduced_motion()` flag;
-  consumption (marquee static, blink steady, transitions instant) is
-  TODO(AVUI-TXT-007, M2/M3) at style resolution / tick registration sites.
+- Reduced motion (AVUI-TXT-007): `Scheduler::set_reduced_motion()` publishes
+  preference edges to the WidgetTree. The tree synchronizes StyleEngine and
+  FramePipeline state, repaints, and notifies mounted animated widgets. Theme
+  base/part/indicator blink resolves steady, pipeline layout contexts turn
+  marquee overflow into static ellipsis, and Label/ProgressBar visual timers
+  stop and restart immediately as the preference changes. There is no
+  transition subsystem yet; any future transition scheduler must consult the
+  same preference before registering visual ticks.
 - Bidi: unsupported in 1.0, logical order (AVUI-TXT-004, D-23); the domain
   types keep cursor/selection bidi-ready.
 
@@ -8977,3 +8982,36 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   finds the pre-existing `examples/python/tag_queries.py` protocol mismatch;
   this slice did not alter that unrelated example. CI files and workflows
   remain untouched at the owner's explicit request.
+
+### M4k-84 — complete reduced-motion runtime projection (COMPLETE locally; AVUI-TXT-007; M4 PARTIAL / SPEC-GATED)
+
+- A requirement-level audit found a second grouped-matrix contradiction:
+  marquee and indeterminate progress had reduced-motion presentations, but the
+  scheduler preference never reached style resolution or the production
+  pipeline's `LayoutContext`. Blink therefore remained active, generic
+  marquee overflow used moving semantics, and already-mounted animations did
+  not restart after a preference edge.
+- C++ and Python schedulers now expose removable reduced-motion observers and
+  emit only actual boolean edges. WidgetTree owns the runtime subscription,
+  synchronizes StyleEngine plus FramePipeline, notifies every mounted widget
+  on the single writer, and removes the observer during teardown. Label and
+  ProgressBar use that notification to cancel or re-arm their existing visual
+  timers immediately; ordinary non-visual repeating timers are unaffected.
+- StyleEngine strips blink from resolved base styles, named parts, and state
+  indicators while reduced motion is enabled, invalidating its cache on each
+  preference edge. FramePipeline passes the preference into every production
+  layout settle context and promotes full damage when it changes, so marquee
+  overflow records and presentation switch to static ellipsis without a
+  separate caller path. No transition subsystem exists today; a future one
+  must consult this same preference before scheduling ticks.
+- Regression coverage now proves observer edge/detach behavior, cache
+  invalidation and blink restoration, pipeline marquee decisions, WidgetTree
+  propagation/teardown, and immediate Label/ProgressBar timer stop/restart in
+  both runtimes. The previously noted `examples/python/tag_queries.py` strict-
+  typing mismatch is also fixed by implementing the complete leaf
+  `TaggableNode` protocol. Final local gates: warning-clean native build;
+  1213/1213 CTest; 1251 Python tests passed with the existing 3 ConPTY and 2
+  Job Object native-Windows skips; repository Ruff; strict mypy over all 160
+  package files plus every Python library example; package/test/example byte
+  compilation; generated-schema drift; standalone tag-query execution; and
+  diff checks. CI remains explicitly untouched.

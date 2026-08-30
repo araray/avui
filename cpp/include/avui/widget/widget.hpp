@@ -307,6 +307,9 @@ class Widget : public tags::TaggableNode,
     virtual void on_resume() {}   // resume from suspension
     virtual void on_unmount() {}  // entering DISPOSING; cancels the scope
     virtual void on_dispose() {}  // entering DISPOSED; non-runtime release only
+    // Synchronous runtime-preference edge on the single writer. Animated
+    // widgets use it only to arm/disarm visual timers (AVUI-TXT-007).
+    virtual void on_reduced_motion_changed(bool) {}
 
     // Pre-mount subtree assembly notification. Containers whose semantics
     // project child state (for example Tabs visibility) can synchronize when

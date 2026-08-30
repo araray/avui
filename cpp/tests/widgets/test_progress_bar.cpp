@@ -162,6 +162,13 @@ TEST(ProgressBarGolden, ReducedMotionUsesStaticBusyMarkerAndText) {
     EXPECT_EQ(scheduler.pending_count(), 0u);
     EXPECT_EQ(paint_row(bar, 12), "*-working…--");
     EXPECT_EQ(bar.accessible_value_text(), "working");
+
+    scheduler.set_reduced_motion(false);
+    EXPECT_TRUE(bar.animation_armed());
+    EXPECT_EQ(scheduler.pending_count(), 1u);
+    scheduler.set_reduced_motion(true);
+    EXPECT_FALSE(bar.animation_armed());
+    EXPECT_EQ(scheduler.pending_count(), 0u);
 }
 
 TEST(ProgressBarGolden, DataPresentationStateReplacesNormalBarContent) {

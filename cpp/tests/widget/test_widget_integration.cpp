@@ -54,6 +54,7 @@ struct WidgetIntegrationFixture : ::testing::Test {
         c.style_engine = &styles;
         c.focus = &focus;
         c.pipeline = &pipeline;
+        c.scheduler = &app.scheduler();
         c.router = &router;
         c.emitter = &emitter;
         c.parent_scope = &app.root_scope();
@@ -148,6 +149,22 @@ TEST_F(WidgetIntegrationFixture, EnginesOperateOnRealWidgetTree) {
     tree->note_frame_committed();
     app.drain(64);
     EXPECT_EQ(std::count(log.begin(), log.end(), "ready:first"), 1);
+}
+
+TEST_F(WidgetIntegrationFixture, ReducedMotionPreferencePropagatesAndDetaches) {
+    EXPECT_FALSE(styles.reduced_motion());
+    EXPECT_FALSE(pipeline.reduced_motion());
+
+    app.scheduler().set_reduced_motion(true);
+    EXPECT_TRUE(styles.reduced_motion());
+    EXPECT_TRUE(pipeline.reduced_motion());
+    EXPECT_TRUE(pipeline.damage_pending());
+
+    tree.reset();
+    app.scheduler().set_reduced_motion(false);
+    // The destroyed tree removed its observer; owned services are untouched.
+    EXPECT_TRUE(styles.reduced_motion());
+    EXPECT_TRUE(pipeline.reduced_motion());
 }
 
 TEST_F(WidgetIntegrationFixture, PropertyAssignmentRepaintsThroughRuntime) {

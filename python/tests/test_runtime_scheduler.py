@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from avui.runtime import (
     RESIZE_DEBOUNCE_MS,
     Debouncer,
@@ -173,5 +175,21 @@ def test_throttle_edges_bound_firing() -> None:
 def test_reduced_motion_is_explicit_runtime_policy() -> None:
     _clock, _queue, scheduler = fixture()
     assert not scheduler.reduced_motion
+    observed: list[bool] = []
+    observer = scheduler.add_reduced_motion_observer(observed.append)
+    scheduler.call_every(100, lambda: None)  # non-visual timers are unaffected
+    scheduler.set_reduced_motion(True)
     scheduler.set_reduced_motion(True)
     assert scheduler.reduced_motion
+    scheduler.set_reduced_motion(False)
+    assert observed == [True, False]
+    assert scheduler.remove_reduced_motion_observer(observer)
+    assert not scheduler.remove_reduced_motion_observer(observer)
+    scheduler.set_reduced_motion(True)
+    assert observed == [True, False]
+    assert scheduler.pending_count == 1
+
+    with pytest.raises(TypeError):
+        scheduler.add_reduced_motion_observer(None)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        scheduler.remove_reduced_motion_observer("1")  # type: ignore[arg-type]

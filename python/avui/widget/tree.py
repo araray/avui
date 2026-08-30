@@ -281,6 +281,7 @@ class WidgetTree:
         self._overlay_owners: dict[str, str] = {}
         self._id_index: dict[str, tuple[Widget, Provenance]] = {}
         self._closed = False
+        self._reduced_motion_observer = 0
         if config.pipeline is not None and config.style_engine is not None:
             config.pipeline.set_style_engine(config.style_engine)
         focus_manager = config.focus_manager or (
@@ -314,6 +315,28 @@ class WidgetTree:
                 router.dispatch_direct(event)
 
             command_registry.set_event_sink(dispatch_command_event)
+        if config.scheduler is not None:
+            self._apply_reduced_motion(config.scheduler.reduced_motion)
+            owner = weakref.ref(self)
+
+            def reduced_motion_changed(enabled: bool) -> None:
+                tree = owner()
+                if tree is not None and not tree._closed:
+                    tree._apply_reduced_motion(enabled)
+
+            self._reduced_motion_observer = (
+                config.scheduler.add_reduced_motion_observer(
+                    reduced_motion_changed
+                )
+            )
+
+    def _apply_reduced_motion(self, enabled: bool) -> None:
+        if self._config.style_engine is not None:
+            self._config.style_engine.set_reduced_motion(enabled)
+        if self._config.pipeline is not None:
+            self._config.pipeline.set_reduced_motion(enabled)
+        for widget in self.preorder():
+            widget.on_reduced_motion_changed(enabled)
 
     @property
     def queue(self) -> RuntimeQueue:
@@ -995,6 +1018,11 @@ class WidgetTree:
 
         if self._closed:
             return ()
+        if self._config.scheduler is not None and self._reduced_motion_observer:
+            self._config.scheduler.remove_reduced_motion_observer(
+                self._reduced_motion_observer
+            )
+            self._reduced_motion_observer = 0
         if self._config.router is not None:
             self._config.router.set_roots(())
         if self._config.router_roots_sink is not None:

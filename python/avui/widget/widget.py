@@ -877,5 +877,8 @@ class Widget(Paintable):
     def on_dispose(self) -> None:
         return None
 
+    def on_reduced_motion_changed(self, enabled: bool) -> None:
+        del enabled
+
     def on_children_changed(self) -> None:
         return None

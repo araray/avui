@@ -509,6 +509,10 @@ class ProgressBar(DataWidget):
         self._suspended = False
         self._update_animation_timer()
 
+    def on_reduced_motion_changed(self, enabled: bool) -> None:
+        del enabled
+        self._update_animation_timer()
+
     def on_unmount(self) -> None:
         self._cancel_animation_timer()
 

@@ -22,6 +22,7 @@ from avui.layout import (
     LayoutEngineConfig,
     LayoutNode,
     Length,
+    OverflowPolicy,
     StackLayout,
 )
 from avui.render import (
@@ -208,6 +209,20 @@ class FeedbackLayoutText(LayoutText):
         return self._measured
 
 
+class MarqueeLayoutText(LayoutText):
+    def measure(self, context: LayoutContext, available: Size) -> Size:
+        del context
+        self._measured = Size(available.width + 5, 1)
+        return self._measured
+
+    def overflow_policy(self, axis: Axis) -> OverflowPolicy:
+        return (
+            OverflowPolicy.MARQUEE
+            if axis is Axis.HORIZONTAL
+            else OverflowPolicy.CLIP
+        )
+
+
 def fixture(
     size: Size = Size(20, 5),
     config: PipelineConfig | None = None,
@@ -288,6 +303,33 @@ def test_layout_engine_wiring_replaces_legacy_root_path() -> None:
 
     assert pipeline.unmount("root")
     assert pipeline.layout_recorder.records == ()
+
+
+def test_reduced_motion_flows_into_pipeline_layout_context() -> None:
+    clock, _backend, pipeline = fixture(size=Size(20, 5))
+    marquee = MarqueeLayoutText("marquee", "moving")
+    root = LayoutStackNode("root", (marquee,))
+    pipeline.set_layout_root(root, LayoutEngine(LayoutEngineConfig(min_size=None)))
+    pipeline.mount("root", LayoutTreePaintable(root, (marquee,)))
+
+    assert pipeline.render_frame() is not None
+    moving = next(
+        record
+        for record in pipeline.layout_recorder.records
+        if record.node_id == "marquee"
+    )
+    assert not moving.overflow.marquee_static
+
+    pipeline.set_reduced_motion(True)
+    assert pipeline.reduced_motion and pipeline.damage_pending
+    clock.advance(34)
+    assert pipeline.render_frame() is not None
+    reduced = next(
+        record
+        for record in pipeline.layout_recorder.records
+        if record.node_id == "marquee"
+    )
+    assert reduced.overflow.marquee_static and reduced.overflow.ellipsis
 
 
 def test_layout_oscillation_presents_last_stable_geometry() -> None:

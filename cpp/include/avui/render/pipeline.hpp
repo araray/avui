@@ -193,6 +193,16 @@ class FramePipeline {
     // Paint-class invalidation in screen coordinates (stage 1 input).
     void invalidate(Rect r) { pending_damage_.add(r); }
     void invalidate_all() { pending_damage_.promote_full(); }
+    // AVUI-TXT-007 projection for layout overflow decisions. Preference
+    // edges repaint because marquee fallback geometry/presentation changes.
+    bool reduced_motion() const noexcept { return reduced_motion_; }
+    void set_reduced_motion(bool on) {
+        if (on == reduced_motion_) {
+            return;
+        }
+        reduced_motion_ = on;
+        pending_damage_.promote_full();
+    }
     bool damage_pending() const { return !pending_damage_.empty(); }
     // Runtime-loop scheduling seam: includes queued structural changes and
     // backend size changes, not only explicit DamageSet entries.
@@ -301,6 +311,7 @@ class FramePipeline {
     layout::LayoutEngine* layout_engine_ = nullptr;
     layout::LayoutRecorder layout_recorder_;
     bool layout_ran_once_ = false;
+    bool reduced_motion_ = false;
 
     std::optional<Canvas> committed_;  // diff base; advances only on a
                                        // successful commit (AVUI-REN-012)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from avui.backend.capabilities import CapabilityProfile, ColorLevel
-from avui.render import DamageSet, Style, degrade_style
+from avui.render import Attr, DamageSet, Style, degrade_style
 from avui.runtime import Lane, Message, PostResult, RuntimeQueue
 from avui.tags import TaggableNode
 
@@ -51,6 +51,7 @@ class StyleEngine:
         self._theme = theme
         self._capabilities = capabilities
         self._theme_epoch = 0
+        self._reduced_motion = False
         self._cache: dict[int, tuple[TaggableNode, _CacheEntry]] = {}
         self._stats = CacheStats()
         self._full_damage_requested = False
@@ -66,6 +67,10 @@ class StyleEngine:
     @property
     def theme_epoch(self) -> int:
         return self._theme_epoch
+
+    @property
+    def reduced_motion(self) -> bool:
+        return self._reduced_motion
 
     @property
     def stats(self) -> CacheStats:
@@ -100,13 +105,20 @@ class StyleEngine:
             else self._capabilities.color.level
         )
 
+    def _apply_motion_policy(self, style: Style) -> Style:
+        if not self._reduced_motion:
+            return style
+        return replace(style, attrs=style.attrs & ~Attr.BLINK)
+
     def resolve(self, node: TaggableNode) -> Style:
         entry = self._entry(node)
         if entry.base is not None:
             self._stats = replace(self._stats, hits=self._stats.hits + 1)
             return entry.base
         self._stats = replace(self._stats, misses=self._stats.misses + 1)
-        entry.base = degrade_style(resolve_base(self._theme, node), self._level())
+        entry.base = self._apply_motion_policy(
+            degrade_style(resolve_base(self._theme, node), self._level())
+        )
         return entry.base
 
     def resolve_part(self, node: TaggableNode, part: str) -> Style:
@@ -118,7 +130,9 @@ class StyleEngine:
             self._stats = replace(self._stats, hits=self._stats.hits + 1)
             return cached
         self._stats = replace(self._stats, misses=self._stats.misses + 1)
-        resolved = degrade_style(resolve_part(self._theme, node, part), self._level())
+        resolved = self._apply_motion_policy(
+            degrade_style(resolve_part(self._theme, node, part), self._level())
+        )
         parts[part] = resolved
         return resolved
 
@@ -148,6 +162,15 @@ class StyleEngine:
             raise TypeError("capabilities must be a CapabilityProfile")
         self._capabilities = capabilities
         self.invalidate_tree()
+
+    def set_reduced_motion(self, enabled: bool) -> None:
+        if type(enabled) is not bool:
+            raise TypeError("reduced-motion flag must be a boolean")
+        if enabled == self._reduced_motion:
+            return
+        self._reduced_motion = enabled
+        self.invalidate_tree()
+        self._full_damage_requested = True
 
     def apply_theme_change(
         self,
@@ -200,14 +223,18 @@ class StyleEngine:
         if not isinstance(state, StateOverlay):
             raise TypeError("indicator state must be a StateOverlay")
         indicator = self._theme.indicators[list(StateOverlay).index(state)]
-        if indicator.glyph is not None:
-            return indicator
-        glyphs = self.glyphs(force_ascii)
-        glyph: str | None = None
-        if state is StateOverlay.ERROR:
-            glyph = glyphs.error_mark
-        elif state is StateOverlay.STALE:
-            glyph = glyphs.stale_mark
-        elif state is StateOverlay.SELECTED:
-            glyph = glyphs.selected_mark
-        return replace(indicator, glyph=glyph)
+        glyph = indicator.glyph
+        if glyph is None:
+            glyphs = self.glyphs(force_ascii)
+            if state is StateOverlay.ERROR:
+                glyph = glyphs.error_mark
+            elif state is StateOverlay.STALE:
+                glyph = glyphs.stale_mark
+            elif state is StateOverlay.SELECTED:
+                glyph = glyphs.selected_mark
+        attrs = (
+            indicator.attrs & ~Attr.BLINK
+            if self._reduced_motion
+            else indicator.attrs
+        )
+        return replace(indicator, glyph=glyph, attrs=attrs)

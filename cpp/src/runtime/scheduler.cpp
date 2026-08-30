@@ -4,6 +4,43 @@
 
 namespace avui {
 
+void Scheduler::set_reduced_motion(bool on) {
+    if (on == reduced_motion_) {
+        return;
+    }
+    reduced_motion_ = on;
+    // Snapshot so an observer may detach itself while handling the edge.
+    const auto observers = reduced_motion_observers_;
+    for (const auto& [id, observer] : observers) {
+        (void)id;
+        if (observer) {
+            observer(on);
+        }
+    }
+}
+
+Scheduler::ReducedMotionObserverId Scheduler::add_reduced_motion_observer(
+    ReducedMotionObserver observer) {
+    if (!observer) {
+        return 0;
+    }
+    const ReducedMotionObserverId id = next_reduced_motion_observer_id_++;
+    reduced_motion_observers_.emplace_back(id, std::move(observer));
+    return id;
+}
+
+bool Scheduler::remove_reduced_motion_observer(
+    ReducedMotionObserverId id) {
+    for (auto it = reduced_motion_observers_.begin();
+         it != reduced_motion_observers_.end(); ++it) {
+        if (it->first == id) {
+            reduced_motion_observers_.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
 Scheduler::TimerId Scheduler::call_at(std::int64_t deadline_ms, TimerFn fn) {
     const TimerId id = ++next_id_;
     timers_.emplace(std::make_pair(deadline_ms, id),

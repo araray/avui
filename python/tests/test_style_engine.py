@@ -32,7 +32,7 @@ from avui.render import (
     nearest_xterm_256,
     xterm_256_rgb,
 )
-from avui.runtime import PostResult, RuntimeQueue, VirtualClock
+from avui.runtime import PostResult, RuntimeQueue, Scheduler, VirtualClock
 from avui.style import (
     BorderWeight,
     ClassRule,
@@ -56,6 +56,7 @@ from avui.style import (
     valid_token_name,
 )
 from avui.tags import Provenance, Tag, TagAssignment, TypeRegistry
+from avui.widget import WidgetTree, WidgetTreeConfig
 
 DATA = Path(__file__).parents[2] / "cpp" / "tests" / "tags" / "data"
 
@@ -548,6 +549,60 @@ def test_style_engine_cache_invalidation_degradation_and_indicators() -> None:
     assert engine.indicator(StateOverlay.FOCUS).border is BorderWeight.HEAVY
     engine.set_capabilities(capabilities(ColorLevel.COLORS_16, utf8=False))
     assert engine.indicator(StateOverlay.ERROR).glyph == "x"
+
+
+def test_reduced_motion_suppresses_blink_and_invalidates_style_cache() -> None:
+    theme, registry = engine_theme()
+    theme.defaults = StylePatch(attrs=Attr.BLINK)
+    theme.indicators[StateOverlay.ERROR] = StateIndicator(attrs=Attr.BLINK)
+    engine = StyleEngine(compiled(theme, registry), capabilities())
+    node = StyledNode("root", "View")
+
+    assert engine.resolve(node).attrs & Attr.BLINK
+    assert engine.resolve_part(node, "label").attrs & Attr.BLINK
+    assert engine.indicator(StateOverlay.ERROR).attrs & Attr.BLINK
+    before = engine.stats.full_invalidations
+
+    engine.set_reduced_motion(True)
+    assert engine.reduced_motion
+    assert engine.stats.full_invalidations == before + 1
+    assert not engine.resolve(node).attrs & Attr.BLINK
+    assert not engine.resolve_part(node, "label").attrs & Attr.BLINK
+    assert not engine.indicator(StateOverlay.ERROR).attrs & Attr.BLINK
+    assert engine.full_damage_requested
+    assert engine.take_full_damage_request()
+
+    engine.set_reduced_motion(True)
+    assert engine.stats.full_invalidations == before + 1
+    engine.set_reduced_motion(False)
+    assert engine.resolve(node).attrs & Attr.BLINK
+
+
+def test_widget_tree_propagates_reduced_motion_and_detaches_observer() -> None:
+    theme, registry = engine_theme()
+    engine = StyleEngine(compiled(theme, registry), capabilities())
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    backend = HeadlessBackend(HeadlessConfig(size=Size(10, 3)))
+    backend.initialize()
+    pipeline = FramePipeline(backend, clock)
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            style_engine=engine,
+            pipeline=pipeline,
+            scheduler=scheduler,
+        )
+    )
+
+    scheduler.set_reduced_motion(True)
+    assert engine.reduced_motion
+    assert pipeline.reduced_motion and pipeline.damage_pending
+
+    tree.close()
+    scheduler.set_reduced_motion(False)
+    assert engine.reduced_motion and pipeline.reduced_motion
 
 
 def test_atomic_theme_change_is_queue_bound_and_requests_full_damage() -> None:

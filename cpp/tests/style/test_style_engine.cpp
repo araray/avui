@@ -165,6 +165,32 @@ TEST(StyleEngine, CapabilityChangeInvalidates) {
     EXPECT_EQ(e.resolve(*node).fg, std::nullopt);
 }
 
+TEST(StyleEngine, ReducedMotionSuppressesBlinkAndInvalidatesCaches_TXT007) {
+    EngineFixture f;
+    f.theme.defaults.attrs = Attrs{}.with(Attr::Blink);
+    f.theme.indicators[static_cast<std::size_t>(StateOverlay::Error)].attrs =
+        Attrs{}.with(Attr::Blink);
+    StyleEngine e(f.compiled(), caps(ColorLevel::TrueColor));
+    auto node = std::make_unique<MockWidget>("v", "View");
+
+    EXPECT_TRUE(e.resolve(*node).attrs.has(Attr::Blink));
+    EXPECT_TRUE(e.resolve_part(*node, "label").attrs.has(Attr::Blink));
+    EXPECT_TRUE(e.indicator(StateOverlay::Error).attrs.has(Attr::Blink));
+    const auto before = e.stats().full_invalidations;
+
+    e.set_reduced_motion(true);
+    EXPECT_TRUE(e.reduced_motion());
+    EXPECT_EQ(e.stats().full_invalidations, before + 1);
+    EXPECT_FALSE(e.resolve(*node).attrs.has(Attr::Blink));
+    EXPECT_FALSE(e.resolve_part(*node, "label").attrs.has(Attr::Blink));
+    EXPECT_FALSE(e.indicator(StateOverlay::Error).attrs.has(Attr::Blink));
+
+    e.set_reduced_motion(true);
+    EXPECT_EQ(e.stats().full_invalidations, before + 1);
+    e.set_reduced_motion(false);
+    EXPECT_TRUE(e.resolve(*node).attrs.has(Attr::Blink));
+}
+
 TEST(StyleEngine, ResolvedStyleDeterminism) {
     EngineFixture f;
     StyleEngine e(f.compiled(), caps(ColorLevel::TrueColor));

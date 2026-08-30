@@ -15,6 +15,14 @@ class Item:
     states: set[str] = field(default_factory=set)
 
     @property
+    def parent(self) -> None:
+        return None
+
+    @property
+    def children(self) -> tuple[Item, ...]:
+        return ()
+
+    @property
     def tag_assignments(self) -> tuple[TagAssignment, ...]:
         return tuple(
             TagAssignment(Tag.parse(value), Provenance.CODE) for value in self.tags

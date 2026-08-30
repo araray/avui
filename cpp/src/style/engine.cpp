@@ -9,6 +9,13 @@ namespace avui::style {
 StyleEngine::StyleEngine(CompiledTheme theme, backend::CapabilityProfile caps)
     : theme_(std::move(theme)), caps_(std::move(caps)) {}
 
+Style StyleEngine::apply_motion_policy(Style style) const {
+    if (reduced_motion_) {
+        style.attrs = style.attrs.without(Attr::Blink);
+    }
+    return style;
+}
+
 const Style& StyleEngine::resolve(const tags::TaggableNode& node) {
     CacheEntry& entry = cache_[&node];
     if (entry.base_valid) {
@@ -18,7 +25,8 @@ const Style& StyleEngine::resolve(const tags::TaggableNode& node) {
     ++stats_.misses;
     // Resolve through the fixed chain (AVUI-STY-003), then degrade to the
     // capability profile's color level (AVUI-STY-004).
-    entry.base = degrade_style(resolve_base(theme_, node), effective_level());
+    entry.base = apply_motion_policy(
+        degrade_style(resolve_base(theme_, node), effective_level()));
     entry.base_valid = true;
     return entry.base;
 }
@@ -33,8 +41,8 @@ const Style& StyleEngine::resolve_part(const tags::TaggableNode& node,
         return it->second;
     }
     ++stats_.misses;
-    Style s =
-        degrade_style(style::resolve_part(theme_, node, part), effective_level());
+    Style s = apply_motion_policy(degrade_style(
+        style::resolve_part(theme_, node, part), effective_level()));
     return entry.parts.emplace(std::move(key), std::move(s)).first->second;
 }
 
@@ -60,6 +68,15 @@ void StyleEngine::invalidate_tree() {
 void StyleEngine::set_capabilities(backend::CapabilityProfile caps) {
     caps_ = std::move(caps);
     cache_.clear(); // the degradation ladder re-runs (AVUI-STY-004)
+    ++stats_.full_invalidations;
+}
+
+void StyleEngine::set_reduced_motion(bool on) {
+    if (on == reduced_motion_) {
+        return;
+    }
+    reduced_motion_ = on;
+    cache_.clear();
     ++stats_.full_invalidations;
 }
 
@@ -103,6 +120,9 @@ StateIndicator StyleEngine::indicator(StateOverlay state,
         case StateOverlay::Focus:    // border-weight indicator
             break;
         }
+    }
+    if (reduced_motion_) {
+        ind.attrs = ind.attrs.without(Attr::Blink);
     }
     return ind;
 }

@@ -348,6 +348,10 @@ void Label::on_resume() {
     update_marquee_timer();
 }
 
+void Label::on_reduced_motion_changed(bool) {
+    update_marquee_timer();
+}
+
 void Label::on_paint(Painter& painter) const {
     const Rect content = content_rect();
     if (content.size.width <= 0 || content.size.height <= 0) {

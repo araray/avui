@@ -73,6 +73,7 @@ class Label final : public Widget {
     void on_unmount() override;
     void on_suspend() override;
     void on_resume() override;
+    void on_reduced_motion_changed(bool) override;
 
   protected:
     void on_paint(Painter& painter) const override;

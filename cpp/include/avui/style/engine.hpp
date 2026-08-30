@@ -42,6 +42,7 @@ public:
     const backend::CapabilityProfile& capabilities() const noexcept {
         return caps_;
     }
+    bool reduced_motion() const noexcept { return reduced_motion_; }
     // Bumped once per applied theme change (AVUI-STY-007); the pipeline and
     // backends key theme-dependent caches (e.g. the color-pair cache,
     // AVUI-BCK-012) off this epoch.
@@ -57,6 +58,9 @@ public:
     void invalidate_state(const tags::TaggableNode& node); // node + subtree
     void invalidate_tree();
     void set_capabilities(backend::CapabilityProfile caps); // invalidates all
+    // AVUI-TXT-007: blinking styles resolve steady while enabled. Changing
+    // the preference drops the cache so base and part styles recompute.
+    void set_reduced_motion(bool on);
 
     // --- atomic theme change (AVUI-STY-007) ---
     // Apply a compiled (validated) theme: swap, drop the style cache, bump
@@ -101,9 +105,11 @@ private:
     }
 
     void erase_subtree(const tags::TaggableNode& node);
+    Style apply_motion_policy(Style style) const;
 
     CompiledTheme theme_;
     backend::CapabilityProfile caps_;
+    bool reduced_motion_ = false;
     std::uint64_t theme_epoch_ = 0;
     std::unordered_map<const tags::TaggableNode*, CacheEntry> cache_;
     CacheStats stats_;

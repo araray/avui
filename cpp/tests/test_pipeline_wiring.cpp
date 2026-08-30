@@ -29,6 +29,7 @@ class WiredLabel : public Paintable,
         : id_(std::move(id)), text_(std::move(text)), styles_(styles) {}
 
     void set_text(std::string t) { text_ = std::move(t); }
+    void set_marquee_overflow(bool enabled) { marquee_overflow_ = enabled; }
 
     // Paintable
     Size measure(Size available) override {
@@ -51,6 +52,10 @@ class WiredLabel : public Paintable,
     std::string_view id() const override { return id_; }
     Visibility visibility() const override { return Visibility::VISIBLE; }
     Size measure(layout::LayoutContext&, Size available) override {
+        if (marquee_overflow_) {
+            measured_ = Size{available.width + 5, 1};
+            return measured_;
+        }
         measured_ = measure(available);
         return measured_;
     }
@@ -61,6 +66,11 @@ class WiredLabel : public Paintable,
     Rect arranged_rect() const override { return frame_; }
     std::size_t child_count() const override { return 0; }
     layout::LayoutNode* child(std::size_t) override { return nullptr; }
+    layout::OverflowPolicy overflow_policy(layout::Axis axis) const override {
+        return marquee_overflow_ && axis == layout::Axis::Horizontal
+                   ? layout::OverflowPolicy::Marquee
+                   : layout::OverflowPolicy::Clip;
+    }
 
     // tags::TaggableNode
     std::string_view type_name() const override { return "Label"; }
@@ -81,6 +91,7 @@ class WiredLabel : public Paintable,
     Rect frame_{};
     Size measured_{};
     std::vector<tags::TagAssignment> tags_;
+    bool marquee_overflow_ = false;
 };
 
 // Container: Paintable + LayoutNode with the StackLayout policy; paint walks
@@ -211,6 +222,30 @@ TEST_F(WiringFixture, LegacyPathUnchangedWithoutWiring) {
     ASSERT_TRUE(metrics.has_value());
     EXPECT_TRUE(metrics->commit_succeeded);
     EXPECT_EQ(metrics->layout_passes, 0u); // legacy path ran instead
+}
+
+TEST_F(WiringFixture, ReducedMotionFlowsIntoLayoutContext_TXT007) {
+    auto root_owner =
+        std::make_unique<WiredLabel>("motion", "marquee", nullptr);
+    WiredLabel& root = *root_owner;
+    root.set_marquee_overflow(true);
+    pipeline.set_layout_root(&root, &layout);
+    pipeline.mount("motion", std::move(root_owner));
+
+    ASSERT_TRUE(pipeline.render_frame().has_value());
+    ASSERT_EQ(pipeline.layout_recorder().records().size(), 1u);
+    EXPECT_FALSE(
+        pipeline.layout_recorder().records().front().overflow.marquee_static);
+
+    pipeline.set_reduced_motion(true);
+    EXPECT_TRUE(pipeline.reduced_motion());
+    EXPECT_TRUE(pipeline.damage_pending());
+    clock.advance_ms(34);
+    ASSERT_TRUE(pipeline.render_frame().has_value());
+    const auto& overflow =
+        pipeline.layout_recorder().records().front().overflow;
+    EXPECT_TRUE(overflow.marquee_static);
+    EXPECT_TRUE(overflow.ellipsis_x);
 }
 
 } // namespace

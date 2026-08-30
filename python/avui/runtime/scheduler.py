@@ -41,6 +41,8 @@ class Scheduler:
         self._timers: dict[int, _Timer] = {}
         self._heap: list[tuple[int, int]] = []
         self._reduced_motion = False
+        self._next_reduced_motion_observer_id = 1
+        self._reduced_motion_observers: list[tuple[int, Callable[[bool], None]]] = []
 
     @property
     def now_ms(self) -> int:
@@ -190,7 +192,30 @@ class Scheduler:
     def set_reduced_motion(self, enabled: bool) -> None:
         if type(enabled) is not bool:
             raise TypeError("reduced-motion flag must be a boolean")
+        if enabled == self._reduced_motion:
+            return
         self._reduced_motion = enabled
+        for _identifier, observer in tuple(self._reduced_motion_observers):
+            observer(enabled)
+
+    def add_reduced_motion_observer(self, observer: Callable[[bool], None]) -> int:
+        if not callable(observer):
+            raise TypeError("reduced-motion observer must be callable")
+        identifier = self._next_reduced_motion_observer_id
+        self._next_reduced_motion_observer_id += 1
+        self._reduced_motion_observers.append((identifier, observer))
+        return identifier
+
+    def remove_reduced_motion_observer(self, identifier: int) -> bool:
+        if type(identifier) is not int:
+            raise TypeError("reduced-motion observer id must be an integer")
+        for index, (candidate, _observer) in enumerate(
+            self._reduced_motion_observers
+        ):
+            if candidate == identifier:
+                del self._reduced_motion_observers[index]
+                return True
+        return False
 
 
 class EdgePolicy(str, Enum):

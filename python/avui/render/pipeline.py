@@ -217,6 +217,7 @@ class FramePipeline:
         self._layout_engine: LayoutEngine | None = None
         self._layout_recorder = LayoutRecorder()
         self._layout_ran_once = False
+        self._reduced_motion = False
 
     def _next_local_sequence(self) -> int:
         self._local_sequence += 1
@@ -339,6 +340,18 @@ class FramePipeline:
         self._pending_damage.add(rect)
 
     def invalidate_all(self) -> None:
+        self._pending_damage.promote_full()
+
+    @property
+    def reduced_motion(self) -> bool:
+        return self._reduced_motion
+
+    def set_reduced_motion(self, enabled: bool) -> None:
+        if type(enabled) is not bool:
+            raise TypeError("reduced-motion flag must be a boolean")
+        if enabled == self._reduced_motion:
+            return
+        self._reduced_motion = enabled
         self._pending_damage.promote_full()
 
     @property
@@ -528,6 +541,7 @@ class FramePipeline:
             layout_context = LayoutContext(
                 epoch=self._epoch,
                 cause=cause,
+                reduced_motion=self._reduced_motion,
                 recorder=self._layout_recorder,
             )
             result = self._layout_engine.run(

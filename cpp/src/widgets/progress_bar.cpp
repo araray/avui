@@ -393,6 +393,10 @@ void ProgressBar::on_resume() {
     update_animation_timer();
 }
 
+void ProgressBar::on_reduced_motion_changed(bool) {
+    update_animation_timer();
+}
+
 void ProgressBar::on_enter_presentation_state(PresentationState) {
     update_animation_timer();
 }

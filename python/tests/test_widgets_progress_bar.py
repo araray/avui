@@ -156,6 +156,10 @@ def test_reduced_motion_is_static_and_data_presentation_replaces_content() -> No
     assert not bar.animation_armed and scheduler.pending_count == 0
     assert paint_row(bar, 12) == "*-working…--"
     assert bar.accessible_value_text() == "working"
+    scheduler.set_reduced_motion(False)
+    assert bar.animation_armed and scheduler.pending_count == 1
+    scheduler.set_reduced_motion(True)
+    assert not bar.animation_armed and scheduler.pending_count == 0
     bar.set_presentation_state(PresentationState.LOADING)
     assert paint_row(bar, 10) == "loading…  "
 

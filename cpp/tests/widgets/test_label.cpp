@@ -142,6 +142,13 @@ TEST(Label, ReducedMotionUsesStaticEllipsisAndNeverArmsTimer) {
     EXPECT_FALSE(label.marquee_armed());
     EXPECT_EQ(scheduler.pending_count(), 0u);
     EXPECT_EQ(paint_row(label, 4), "abc…");
+
+    scheduler.set_reduced_motion(false);
+    EXPECT_TRUE(label.marquee_armed());
+    EXPECT_EQ(scheduler.pending_count(), 1u);
+    scheduler.set_reduced_motion(true);
+    EXPECT_FALSE(label.marquee_armed());
+    EXPECT_EQ(scheduler.pending_count(), 0u);
 }
 
 } // namespace

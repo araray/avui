@@ -302,6 +302,7 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
         layout::LayoutContext ctx;
         ctx.recorder = &layout_recorder_;
         ctx.epoch = epoch_;
+        ctx.reduced_motion = reduced_motion_;
         ctx.cause = !layout_ran_once_ ? layout::InvalidationCause::Initial
                     : size_changed    ? layout::InvalidationCause::Resize
                     : structural      ? layout::InvalidationCause::Mount

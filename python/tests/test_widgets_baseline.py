@@ -241,6 +241,10 @@ def test_label_reduced_motion_uses_static_end_ellipsis() -> None:
     assert not label.marquee_armed
     assert scheduler.pending_count == 0
     assert paint_label(label, 4) == "abc…"
+    scheduler.set_reduced_motion(False)
+    assert label.marquee_armed and scheduler.pending_count == 1
+    scheduler.set_reduced_motion(True)
+    assert not label.marquee_armed and scheduler.pending_count == 0
 
 
 def test_stack_dock_and_overlay_delegate_geometry() -> None:

@@ -12,6 +12,7 @@
 #include <limits>
 #include <map>
 #include <utility>
+#include <vector>
 
 #include <avui/runtime/queue.hpp>
 
@@ -52,6 +53,8 @@ class Scheduler {
 public:
     using TimerFn = std::function<void()>;
     using TimerId = std::uint64_t;
+    using ReducedMotionObserver = std::function<void(bool)>;
+    using ReducedMotionObserverId = std::uint64_t;
 
     Scheduler(Clock& clock, Queue& queue) : clock_(clock), queue_(queue) {}
 
@@ -72,15 +75,16 @@ public:
     // Monotonic now() of the underlying clock.
     std::int64_t now_ms() const { return clock_.now_ms(); }
 
-    // Reduced-motion preference hook (AVUI-TXT-007): set explicitly by the
-    // user or derived from platform hints, consulted here at scheduler tick
-    // registration and at style resolution. Motion-driving animations
-    // (marquee, blink, indeterminate progress, transitions) must check this
-    // before registering repeating ticks.
-    // TODO(AVUI-TXT-007, M2/M3): consume in style resolution (blink steady),
-    // marquee (static + ellipsis), progress (static indicator), transitions.
+    // Reduced-motion preference (AVUI-TXT-007): set explicitly by the user
+    // or derived from platform hints. Visual tick owners consult it before
+    // registering repeating timers; observers project changes into style,
+    // layout, and already-mounted animated widgets without affecting
+    // non-visual repeating timers.
     bool reduced_motion() const { return reduced_motion_; }
-    void set_reduced_motion(bool on) { reduced_motion_ = on; }
+    void set_reduced_motion(bool on);
+    ReducedMotionObserverId
+    add_reduced_motion_observer(ReducedMotionObserver observer);
+    bool remove_reduced_motion_observer(ReducedMotionObserverId id);
 
     // Deadline of the next pending timer, or kNoTimer when empty.
     std::int64_t next_deadline_ms() const;
@@ -98,6 +102,9 @@ private:
     Queue& queue_;
     TimerId next_id_ = 0;
     bool reduced_motion_ = false; // AVUI-TXT-007
+    ReducedMotionObserverId next_reduced_motion_observer_id_ = 1;
+    std::vector<std::pair<ReducedMotionObserverId, ReducedMotionObserver>>
+        reduced_motion_observers_;
     // (deadline, id) key keeps firing order deterministic.
     std::map<std::pair<std::int64_t, TimerId>, Timer> timers_;
 };

@@ -23,6 +23,29 @@ WidgetTree::WidgetTree(Config config)
     if (config_.parent_scope == nullptr) {
         config_.parent_scope = &owned_view_scope_;
     }
+    if (config_.scheduler != nullptr) {
+        apply_reduced_motion(config_.scheduler->reduced_motion());
+        std::weak_ptr<int> guard = alive_;
+        reduced_motion_observer_ =
+            config_.scheduler->add_reduced_motion_observer(
+                [this, guard](bool on) {
+                    if (!guard.expired()) {
+                        apply_reduced_motion(on);
+                    }
+                });
+    }
+}
+
+void WidgetTree::apply_reduced_motion(bool on) {
+    if (config_.style_engine != nullptr) {
+        config_.style_engine->set_reduced_motion(on);
+    }
+    if (config_.pipeline != nullptr) {
+        config_.pipeline->set_reduced_motion(on);
+    }
+    for (Widget* widget : preorder()) {
+        widget->on_reduced_motion_changed(on);
+    }
 }
 
 bool WidgetTree::defer_internal(std::function<void()> callback,
@@ -43,6 +66,11 @@ bool WidgetTree::defer_internal(std::function<void()> callback,
 }
 
 WidgetTree::~WidgetTree() {
+    if (config_.scheduler != nullptr && reduced_motion_observer_ != 0) {
+        config_.scheduler->remove_reduced_motion_observer(
+            reduced_motion_observer_);
+        reduced_motion_observer_ = 0;
+    }
     alive_.reset();
     // Drop every external observer before destroying the roots. Non-owning
     // pipeline entries disappear synchronously; their queued damage records

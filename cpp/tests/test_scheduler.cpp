@@ -160,4 +160,24 @@ TEST(Scheduler, ResizeDebounceDefaultIs120ms) {
     EXPECT_EQ(avui::kResizeDebounceMs, 120); // AVUI-RUN-038
 }
 
+TEST(Scheduler, ReducedMotionObserversReceiveOnlyPreferenceEdges) {
+    Fixture f;
+    std::vector<bool> observed;
+    f.scheduler.call_every(100, [] {}); // non-visual timers are unaffected
+    const auto id = f.scheduler.add_reduced_motion_observer(
+        [&](bool enabled) { observed.push_back(enabled); });
+    ASSERT_NE(id, 0u);
+
+    f.scheduler.set_reduced_motion(true);
+    f.scheduler.set_reduced_motion(true); // unchanged: no duplicate edge
+    f.scheduler.set_reduced_motion(false);
+    EXPECT_EQ(observed, (std::vector<bool>{true, false}));
+
+    EXPECT_TRUE(f.scheduler.remove_reduced_motion_observer(id));
+    EXPECT_FALSE(f.scheduler.remove_reduced_motion_observer(id));
+    f.scheduler.set_reduced_motion(true);
+    EXPECT_EQ(observed, (std::vector<bool>{true, false}));
+    EXPECT_EQ(f.scheduler.pending_count(), 1u);
+}
+
 } // namespace

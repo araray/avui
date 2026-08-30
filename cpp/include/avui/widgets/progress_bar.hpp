@@ -67,6 +67,7 @@ class ProgressBar final : public DataWidget {
     void on_unmount() override;
     void on_suspend() override;
     void on_resume() override;
+    void on_reduced_motion_changed(bool) override;
 
   protected:
     void paint_content(Painter& painter) const override;

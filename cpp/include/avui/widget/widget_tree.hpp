@@ -309,6 +309,7 @@ class WidgetTree {
     void register_subtree(Widget& root);
     void unregister_subtree(Widget& root);
     void sync_router_roots();
+    void apply_reduced_motion(bool on);
     struct HookDelivery {
         Widget* widget = nullptr;
         std::weak_ptr<Widget::AliveToken> alive;
@@ -336,6 +337,7 @@ class WidgetTree {
     // Guards chained lifecycle-batch callbacks when the tree is destroyed
     // before the runtime queue drains.
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    Scheduler::ReducedMotionObserverId reduced_motion_observer_ = 0;
 };
 
 } // namespace avui
