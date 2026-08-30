@@ -30,6 +30,7 @@ bool binding_direction_from_string(std::string_view s,
     if (s == "one-way-to-source") {
         out = BindingDirection::OneWayToSource; return true;
     }
+    if (s == "two-way") { out = BindingDirection::TwoWay; return true; }
     return false;
 }
 
