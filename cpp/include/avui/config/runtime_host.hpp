@@ -54,6 +54,7 @@ class PromptTemplateRegistry;
 class TextValidatorRegistry;
 class ToolActionService;
 class DiffReviewActionService;
+class AgentTaskActionService;
 }
 } // namespace avui
 
@@ -135,6 +136,7 @@ struct RuntimeHostConfig {
     const widgets::PromptTemplateRegistry* prompt_templates = nullptr;
     widgets::ToolActionService* tool_actions = nullptr;
     widgets::DiffReviewActionService* diff_review_actions = nullptr;
+    widgets::AgentTaskActionService* agent_task_actions = nullptr;
     std::function<std::optional<std::string>(std::string)>
         composer_editor_activity;
 

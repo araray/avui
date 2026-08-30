@@ -57,6 +57,7 @@ class PromptTemplateRegistry;
 class ComposerExternalEditorService;
 class ToolActionService;
 class DiffReviewActionService;
+class AgentTaskActionService;
 class TextValidatorRegistry;
 class ClipboardService;
 class CanvasRendererRegistry;
@@ -118,6 +119,10 @@ class WidgetTree {
         // Capability/approval-owning diff apply/reject route (AVUI-AGT-014).
         // The service owns the approval overlay and any eventual mutation.
         widgets::DiffReviewActionService* diff_review_actions = nullptr;
+        // Scope/capability/log/approval route for agent-graph task actions
+        // (AVUI-AGT-015). Logical task targets remain ordinary mounted
+        // tag-query members; this service owns external effects.
+        widgets::AgentTaskActionService* agent_task_actions = nullptr;
         // Widget diagnostics (long-running commands, missing runtime
         // services, formatting failures). Messages are display-safe digests.
         std::function<void(std::string)> diagnostic_sink;
@@ -189,6 +194,9 @@ class WidgetTree {
     }
     widgets::DiffReviewActionService* diff_review_action_service() const {
         return config_.diff_review_actions;
+    }
+    widgets::AgentTaskActionService* agent_task_action_service() const {
+        return config_.agent_task_actions;
     }
     std::int64_t command_warning_ms() const {
         return config_.command_warning_ms;

@@ -117,6 +117,7 @@ add_library(avui_core
     src/widgets/agent_composer.cpp
     src/widgets/agent_tool_inspector.cpp
     src/widgets/agent_diff_view.cpp
+    src/widgets/agent_graph.cpp
     src/widgets/dialog.cpp
     src/widgets/form_controls.cpp
     src/widgets/choice_surfaces.cpp

@@ -586,6 +586,7 @@ class DeclarativeRuntimeHost::Impl {
         tree_config.prompt_templates = config_.prompt_templates;
         tree_config.tool_actions = config_.tool_actions;
         tree_config.diff_review_actions = config_.diff_review_actions;
+        tree_config.agent_task_actions = config_.agent_task_actions;
         if (config_.composer_editor_activity) {
             owned_composer_editor_ =
                 std::make_unique<widgets::CallbackComposerExternalEditor>(

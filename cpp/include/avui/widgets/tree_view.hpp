@@ -21,7 +21,7 @@ namespace avui::widgets {
 
 enum class TreeBranchState : std::uint8_t { Ready, Loading, Error };
 
-class TreeView final : public DataWidget {
+class TreeView : public DataWidget {
   public:
     explicit TreeView(WidgetConfig config);
     TreeView(WidgetConfig config, std::string node_key);
