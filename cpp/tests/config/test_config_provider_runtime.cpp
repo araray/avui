@@ -92,7 +92,8 @@ views: {}
     EXPECT_EQ(scripted[0].value, "scripted");
 
     EventEmitter emitter{[&] { return application.next_sequence(); }, clock,
-                         "test:provider-runtime"};
+                         "test:provider-runtime",
+                         EventEmitterOrigin::Application};
     channels.publish(emitter.emit("user.metrics", {{"cpu", 12}}), nullptr);
     application.drain(4096);
     ASSERT_EQ(bus.size(), 1u);

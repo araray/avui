@@ -4,20 +4,27 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <limits>
 
 #include <avui/core/address.hpp>
+#include <avui/text/utf8.hpp>
 
 namespace avui {
 namespace {
 
-[[noreturn]] void fail(const std::string& what) {
-    throw EventError("avui::Event: " + what);
+constexpr std::size_t kMaxEventJsonDepth = 64;
+constexpr std::size_t kMaxEventJsonNodes = 100'000;
+
+[[noreturn]] void fail(EventErrorKind kind, const std::string& what) {
+    throw EventError(kind, "avui::Event: " + what);
 }
 
 std::string require_string(const nlohmann::json& j, const char* key) {
     const auto& v = j.at(key);
     if (!v.is_string()) {
-        fail(std::string("field '") + key + "' must be a string");
+        fail(EventErrorKind::InvalidShape,
+             std::string("field '") + key + "' must be a string");
     }
     return v.get<std::string>();
 }
@@ -25,7 +32,8 @@ std::string require_string(const nlohmann::json& j, const char* key) {
 bool require_bool(const nlohmann::json& j, const char* key) {
     const auto& v = j.at(key);
     if (!v.is_boolean()) {
-        fail(std::string("field '") + key + "' must be a boolean");
+        fail(EventErrorKind::InvalidShape,
+             std::string("field '") + key + "' must be a boolean");
     }
     return v.get<bool>();
 }
@@ -114,6 +122,79 @@ bool valid_modifier(const std::string& m) {
     return m == "shift" || m == "ctrl" || m == "alt" || m == "meta";
 }
 
+bool exact_event_json(const nlohmann::json& value, std::size_t depth,
+                      std::size_t& nodes, std::string& error) {
+    ++nodes;
+    if (nodes > kMaxEventJsonNodes || depth > kMaxEventJsonDepth) {
+        error = "JSON value exceeds structural bounds";
+        return false;
+    }
+    if (value.is_null() || value.is_boolean() || value.is_number_integer() ||
+        value.is_number_unsigned()) {
+        return true;
+    }
+    if (value.is_number_float()) {
+        if (!std::isfinite(value.get<double>())) {
+            error = "non-finite JSON number";
+            return false;
+        }
+        return true;
+    }
+    if (value.is_string()) {
+        if (!text::is_valid_utf8(value.get_ref<const std::string&>())) {
+            error = "invalid UTF-8 JSON string";
+            return false;
+        }
+        return true;
+    }
+    if (value.is_array()) {
+        for (const auto& item : value) {
+            if (!exact_event_json(item, depth + 1, nodes, error)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (value.is_object()) {
+        for (const auto& [key, item] : value.items()) {
+            if (!text::is_valid_utf8(key)) {
+                error = "invalid UTF-8 JSON object key";
+                return false;
+            }
+            if (!exact_event_json(item, depth + 1, nodes, error)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    error = "unsupported JSON value";
+    return false;
+}
+
+void validate_payload(const nlohmann::json& payload) {
+    std::size_t nodes = 0;
+    std::string error;
+    if (!exact_event_json(payload, 0, nodes, error)) {
+        fail(EventErrorKind::InvalidPayload,
+             "payload is not exact bounded JSON: " + error);
+    }
+}
+
+bool valid_phase(EventPhase phase) {
+    switch (phase) {
+    case EventPhase::Capture:
+    case EventPhase::Target:
+    case EventPhase::Bubble:
+    case EventPhase::Direct:
+        return true;
+    }
+    return false;
+}
+
+constexpr std::array<const char*, 12> kEventKeys = {
+    "$schema", "type", "seq", "ts_ms", "source", "target", "payload",
+    "modifiers", "phase", "handled", "default_prevented", "trace_id"};
+
 } // namespace
 
 const char* to_string(EventPhase phase) {
@@ -174,7 +255,9 @@ bool is_user_event_type(std::string_view type) {
 std::vector<std::string> normalize_modifiers(std::vector<std::string> mods) {
     for (const auto& m : mods) {
         if (!valid_modifier(m)) {
-            fail("modifier '" + m + "' is not in {shift, ctrl, alt, meta}");
+            fail(EventErrorKind::InvalidModifier,
+                 "modifier '" + m +
+                     "' is not in {shift, ctrl, alt, meta}");
         }
     }
     std::sort(mods.begin(), mods.end());
@@ -184,19 +267,37 @@ std::vector<std::string> normalize_modifiers(std::vector<std::string> mods) {
 
 void Event::validate() const {
     if (!valid_event_type(type)) {
-        fail("type '" + type + "' is not in the Table 5.9 taxonomy");
+        fail(EventErrorKind::InvalidType,
+             "type '" + type + "' is not in the Table 5.9 taxonomy");
+    }
+    if (ts_ms < 0) {
+        fail(EventErrorKind::InvalidShape,
+             "field 'ts_ms' must be non-negative");
+    }
+    if (!text::is_valid_utf8(source)) {
+        fail(EventErrorKind::InvalidShape,
+             "field 'source' must be valid UTF-8");
     }
     if (target.has_value() && !::avui::validate(*target)) {
-        fail("target '" + *target + "' is not a valid avui:// address");
+        fail(EventErrorKind::InvalidAddress,
+             "target '" + *target + "' is not a valid avui:// address");
     }
-    for (const auto& m : modifiers) {
-        if (!valid_modifier(m)) {
-            fail("modifier '" + m + "' is not in {shift, ctrl, alt, meta}");
-        }
+    validate_payload(payload);
+    if (normalize_modifiers(modifiers) != modifiers) {
+        fail(EventErrorKind::InvalidModifier,
+             "field 'modifiers' must be sorted and unique");
+    }
+    if (!valid_phase(phase)) {
+        fail(EventErrorKind::InvalidShape, "field 'phase' is invalid");
+    }
+    if (!text::is_valid_utf8(trace_id)) {
+        fail(EventErrorKind::InvalidShape,
+             "field 'trace_id' must be valid UTF-8");
     }
 }
 
 nlohmann::json Event::to_json() const {
+    validate();
     return nlohmann::json{
         {"$schema", kSchema},
         {"type", type},
@@ -215,40 +316,76 @@ nlohmann::json Event::to_json() const {
 
 Event Event::from_json(const nlohmann::json& j) try {
     if (!j.is_object()) {
-        fail("event must be an object");
+        fail(EventErrorKind::InvalidShape, "event must be an object");
+    }
+    if (j.size() != kEventKeys.size()) {
+        fail(EventErrorKind::InvalidShape,
+             "event must contain exactly the 12 Schema 5.3 fields");
+    }
+    for (const char* key : kEventKeys) {
+        if (!j.contains(key)) {
+            fail(EventErrorKind::InvalidShape,
+                 std::string("missing field '") + key + "'");
+        }
     }
     if (require_string(j, "$schema") != kSchema) {
-        fail("schema must be 'avui.event/v1'");
+        fail(EventErrorKind::InvalidShape,
+             "schema must be 'avui.event/v1'");
     }
     Event e;
     e.type = require_string(j, "type");
     const auto& seq = j.at("seq");
-    if (!seq.is_number_unsigned()) {
-        fail("field 'seq' must be an unsigned integer");
+    if (seq.is_number_unsigned()) {
+        e.seq = seq.get<std::uint64_t>();
+    } else if (seq.is_number_integer()) {
+        const auto value = seq.get<std::int64_t>();
+        if (value < 0) {
+            fail(EventErrorKind::InvalidShape,
+                 "field 'seq' must be an unsigned integer");
+        }
+        e.seq = static_cast<std::uint64_t>(value);
+    } else {
+        fail(EventErrorKind::InvalidShape,
+             "field 'seq' must be an unsigned integer");
     }
-    e.seq = seq.get<std::uint64_t>();
     const auto& ts = j.at("ts_ms");
-    if (!ts.is_number_integer()) {
-        fail("field 'ts_ms' must be an integer");
+    if (ts.is_number_unsigned()) {
+        const auto value = ts.get<std::uint64_t>();
+        if (value >
+            static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+            fail(EventErrorKind::InvalidShape,
+                 "field 'ts_ms' exceeds the signed 64-bit domain");
+        }
+        e.ts_ms = static_cast<std::int64_t>(value);
+    } else if (ts.is_number_integer()) {
+        e.ts_ms = ts.get<std::int64_t>();
+    } else {
+        fail(EventErrorKind::InvalidShape,
+             "field 'ts_ms' must be an integer");
     }
-    e.ts_ms = ts.get<std::int64_t>();
     e.source = require_string(j, "source");
     const auto& target = j.at("target");
     if (!target.is_null()) {
         if (!target.is_string()) {
-            fail("field 'target' must be a string or null");
+            fail(EventErrorKind::InvalidShape,
+                 "field 'target' must be a string or null");
         }
         e.target = target.get<std::string>();
     }
     e.payload = j.at("payload");
     if (!j.at("modifiers").is_array()) {
-        fail("field 'modifiers' must be an array");
+        fail(EventErrorKind::InvalidShape,
+             "field 'modifiers' must be an array");
     }
     for (const auto& m : j.at("modifiers")) {
+        if (!m.is_string()) {
+            fail(EventErrorKind::InvalidShape,
+                 "field 'modifiers' entries must be strings");
+        }
         e.modifiers.push_back(m.get<std::string>());
     }
     if (!event_phase_from_string(require_string(j, "phase"), e.phase)) {
-        fail("unknown phase");
+        fail(EventErrorKind::InvalidShape, "unknown phase");
     }
     e.handled = require_bool(j, "handled");
     e.default_prevented = require_bool(j, "default_prevented");
@@ -257,26 +394,56 @@ Event Event::from_json(const nlohmann::json& j) try {
     return e;
 } catch (const nlohmann::json::exception& ex) {
     // Missing/ill-typed fields surface as the typed event error.
-    fail(std::string("malformed event JSON: ") + ex.what());
+    fail(EventErrorKind::InvalidShape,
+         std::string("malformed event JSON: ") + ex.what());
 }
 
 Event Event::deserialize(const std::string& bytes) {
-    return from_json(nlohmann::json::parse(bytes));
+    try {
+        return from_json(nlohmann::json::parse(bytes));
+    } catch (const EventError&) {
+        throw;
+    } catch (const nlohmann::json::exception& ex) {
+        fail(EventErrorKind::InvalidShape,
+             std::string("malformed event JSON: ") + ex.what());
+    }
+}
+
+EventEmitter::EventEmitter(std::function<std::uint64_t()> seq_source,
+                           const Clock& clock, std::string source,
+                           EventEmitterOrigin origin)
+    : seq_source_(std::move(seq_source)), clock_(clock),
+      source_(std::move(source)), origin_(origin) {
+    if (!seq_source_) {
+        fail(EventErrorKind::InvalidShape,
+             "event emitter sequence source must be callable");
+    }
+    if (source_.empty() || !text::is_valid_utf8(source_)) {
+        fail(EventErrorKind::InvalidShape,
+             "event emitter source must be non-empty valid UTF-8");
+    }
 }
 
 Event EventEmitter::emit(std::string type, nlohmann::json payload,
                          std::optional<std::string> target, EventPhase phase,
-                         std::vector<std::string> modifiers) const {
+                         std::vector<std::string> modifiers,
+                         std::string trace_id) const {
+    if (is_user_event_type(type) &&
+        origin_ != EventEmitterOrigin::Application) {
+        fail(EventErrorKind::ReservedNamespace,
+             "framework emitters may not emit reserved user.* events");
+    }
     Event e;
     e.type = std::move(type);
-    e.seq = seq_source_();
     e.ts_ms = clock_.now_ms();
     e.source = source_;
     e.target = std::move(target);
     e.payload = std::move(payload);
     e.modifiers = normalize_modifiers(std::move(modifiers));
     e.phase = phase;
+    e.trace_id = std::move(trace_id);
     e.validate();
+    e.seq = seq_source_();
     return e;
 }
 

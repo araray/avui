@@ -10,7 +10,17 @@ from .application import (
     LifecycleNotification,
 )
 from .clock import Clock, SystemClock, VirtualClock
-from .event import Event, EventEmitter, EventPhase
+from .event import (
+    Event,
+    EventEmitter,
+    EventEmitterOrigin,
+    EventError,
+    EventErrorKind,
+    EventPhase,
+    is_user_event_type,
+    normalize_modifiers,
+    valid_event_type,
+)
 from .interrupt import (
     ConfirmationResolution,
     InterruptController,
@@ -168,6 +178,9 @@ __all__ = [
     "EdgePolicy",
     "Event",
     "EventEmitter",
+    "EventEmitterOrigin",
+    "EventError",
+    "EventErrorKind",
     "EventPhase",
     "ConfirmationResolution",
     "InterruptController",
@@ -280,7 +293,10 @@ __all__ = [
     "ipc_vm_request_to_json",
     "invoke_qualified_widget_worker",
     "make_ipc_vm_full",
+    "is_user_event_type",
+    "normalize_modifiers",
     "negotiate_ipc_hello",
+    "valid_event_type",
     "qualified_widget_worker_name",
     "lane_batch_cap",
     "lane_capacity",

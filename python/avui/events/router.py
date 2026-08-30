@@ -453,6 +453,7 @@ class EventRouter:
     def dispatch(self, event: Event, target: EventNode) -> Event:
         if not isinstance(event, Event):
             raise TypeError("event router dispatch requires an Event")
+        event.validate()
         emergency = self._dispatch_emergency(event, target)
         if emergency is not None:
             return emergency
@@ -523,6 +524,7 @@ class EventRouter:
     def dispatch_direct(self, event: Event) -> Event:
         if not isinstance(event, Event):
             raise TypeError("direct dispatch requires an Event")
+        event.validate()
         event = replace(event, phase=EventPhase.DIRECT)
         if self._journal is not None:
             self._journal(event)
@@ -531,6 +533,7 @@ class EventRouter:
     def dispatch_input(self, event: Event) -> Event:
         if not isinstance(event, Event):
             raise TypeError("input dispatch requires an Event")
+        event.validate()
         if event.type in {"input.key.pressed", "input.text", "input.paste"}:
             focused = None if self._focus is None else self._focus.focused
             if focused is None:

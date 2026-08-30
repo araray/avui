@@ -119,8 +119,8 @@ void Router::emit_widget_error(const Event& event, const Node& node,
                                {"event_seq", event.seq},
                                {"node", std::string(node.id())},
                                {"error", error}},
-                              node.address(), EventPhase::Direct);
-    err.trace_id = event.trace_id;
+                              node.address(), EventPhase::Direct, {},
+                              event.trace_id);
     dispatch_direct(std::move(err));
 }
 
@@ -244,8 +244,7 @@ void Router::dispatch_key_unhandled(const Event& key_event,
     // Final step of the §5.6.6 lookup order.
     Event unhandled = emitter_.emit(
         "input.key.unhandled", {{"key", key_event.payload.value("key", "")}},
-        target.address());
-    unhandled.trace_id = key_event.trace_id;
+        target.address(), EventPhase::Target, {}, key_event.trace_id);
     dispatch(std::move(unhandled), target);
 }
 
@@ -288,6 +287,7 @@ void Router::dispatch(Event event, const Node& target) {
 }
 
 void Router::dispatch_in_place(Event& event, const Node& target) {
+    event.validate();
     // Reserved emergency bindings run before any widget handler
     // (AVUI-EVT-009 [DS:EVT-030]).
     if (dispatch_emergency(event, &target)) {
@@ -375,6 +375,7 @@ void Router::dispatch_direct(Event event) {
 }
 
 void Router::dispatch_direct_in_place(Event& event) {
+    event.validate();
     event.phase = EventPhase::Direct;
     if (journal_) {
         journal_(event);
@@ -382,6 +383,7 @@ void Router::dispatch_direct_in_place(Event& event) {
 }
 
 void Router::dispatch_input(Event event) {
+    event.validate();
     if (event.type == "input.key.pressed" || event.type == "input.text" ||
         event.type == "input.paste") {
         // Broadcast is never the path for focused keyboard input

@@ -269,7 +269,11 @@ class HeadlessBackend(Backend):
         return self._profile
 
     def push_event(self, event: Event) -> None:
-        self._input.append(deepcopy(event))
+        from avui.runtime.event import Event
+
+        if not isinstance(event, Event):
+            raise TypeError("headless input requires an Event")
+        self._input.append(Event.from_json(event.to_json()))
 
     def request_shutdown(self) -> None:
         self._shutdown_requested = True

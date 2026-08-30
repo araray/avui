@@ -73,6 +73,7 @@ bool ChannelHub::unsubscribe(SubscriptionId id) {
 
 std::size_t ChannelHub::publish(const Event& event,
                                 const tags::TaggableNode* origin) {
+    event.validate();
     // Keyboard events are refused: routing is exactly the §5.6.6 chain.
     if (event.type == "input.key.pressed" ||
         event.type == "input.key.unhandled") {

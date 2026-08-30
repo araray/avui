@@ -1,8 +1,6 @@
 // AVUI normalized event record — Schema 5.3 `avui.event/v1` (AVUI-EVT-001)
 // and the fixed taxonomy of Table 5.9 (AVUI-EVT-003). Events are immutable,
-// JSON-serializable at emit time (AVUI-EVT-002 — nlohmann::json payloads are
-// serializable by construction, so the typed non-serializable-payload error
-// can never reach a recording or IPC frame), carry an application-monotonic
+// JSON-serializable at emit time (AVUI-EVT-002), carry an application-monotonic
 // `seq` and a monotonic-clock `ts_ms` (virtual time in tests, §5.6.4).
 //
 // Lives in avui::runtime because the sequence domain and the clock are
@@ -17,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -25,10 +24,25 @@
 
 namespace avui {
 
-// Typed event-record error (taxonomy, address, or shape violation).
+enum class EventErrorKind : std::uint8_t {
+    InvalidShape,
+    InvalidType,
+    InvalidPayload,
+    InvalidAddress,
+    InvalidModifier,
+    ReservedNamespace,
+};
+
+// Typed event-record error (taxonomy, payload, address, or shape violation).
 class EventError : public std::runtime_error {
 public:
-    using std::runtime_error::runtime_error;
+    EventError(EventErrorKind kind, std::string message)
+        : std::runtime_error(std::move(message)), kind_(kind) {}
+
+    EventErrorKind kind() const noexcept { return kind_; }
+
+private:
+    EventErrorKind kind_;
 };
 
 // Routing phase (§5.6.4). Only `Target` and `Direct` are meaningful before
@@ -54,8 +68,8 @@ struct Event {
     bool default_prevented = false;  // ditto
     std::string trace_id;            // correlation across files 10/13
 
-    // Throws EventError on taxonomy violations (Table 5.9), invalid modifier
-    // names, or a non-null target that is not a valid avui:// address.
+    // Throws EventError unless every Schema 5.3 field and the recursively
+    // bounded payload are valid. Modifiers must already be sorted and unique.
     void validate() const;
 
     // Canonical JSON (Schema 5.3); deterministic like DisplayList JSON.
@@ -79,6 +93,10 @@ bool is_user_event_type(std::string_view type);
 // {shift, ctrl, alt, meta} (§5.6.4).
 std::vector<std::string> normalize_modifiers(std::vector<std::string> mods);
 
+// Framework emitters may only use the fixed taxonomy. Application emitters
+// additionally own the reserved `user.*` namespace (DS:EVT-002).
+enum class EventEmitterOrigin : std::uint8_t { Framework, Application };
+
 // Emission helper: assigns `seq` from the Application sequence domain and
 // `ts_ms` from a monotonic Clock (VirtualClock in tests), normalizes the
 // modifier set, and validates the record before returning it (fail fast,
@@ -86,14 +104,14 @@ std::vector<std::string> normalize_modifiers(std::vector<std::string> mods);
 class EventEmitter {
 public:
     EventEmitter(std::function<std::uint64_t()> seq_source, const Clock& clock,
-                 std::string source)
-        : seq_source_(std::move(seq_source)), clock_(clock),
-          source_(std::move(source)) {}
+                 std::string source,
+                 EventEmitterOrigin origin = EventEmitterOrigin::Framework);
 
     Event emit(std::string type, nlohmann::json payload = nullptr,
                std::optional<std::string> target = std::nullopt,
                EventPhase phase = EventPhase::Target,
-               std::vector<std::string> modifiers = {}) const;
+               std::vector<std::string> modifiers = {},
+               std::string trace_id = {}) const;
 
     const std::string& source() const { return source_; }
 
@@ -101,6 +119,7 @@ private:
     std::function<std::uint64_t()> seq_source_;
     const Clock& clock_;
     std::string source_;
+    EventEmitterOrigin origin_;
 };
 
 } // namespace avui

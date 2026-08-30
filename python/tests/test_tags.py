@@ -293,17 +293,17 @@ def test_combined_event_selectors_and_widget_targeting_surface() -> None:
     f = fixture()
     metrics = f.find("metrics")
     metrics.assign("hosts", Provenance.CODE)
-    combined = compile_combined("table.row.activated@hosts", f.types)
+    combined = compile_combined("table.cell_activated@hosts", f.types)
     assert combined.selector is not None
     assert not combined.selector.widget_targeting_valid
-    assert combined.selector.matches(Event("table.row.activated"), metrics)
-    assert not combined.selector.matches(Event("button.activated"), metrics)
-    assert not combined.selector.matches(Event("table.row.activated"), None)
+    assert combined.selector.matches(Event("table.cell_activated"), metrics)
+    assert not combined.selector.matches(Event("widget.activated"), metrics)
+    assert not combined.selector.matches(Event("table.cell_activated"), None)
 
     glob = compile_combined("table.*", f.types)
     assert glob.selector is not None
-    assert glob.selector.matches(Event("table.row.activated"), None)
-    assert not glob.selector.matches(Event("table"), None)
+    assert glob.selector.matches(Event("table.cell_activated"), None)
+    assert not glob.selector.matches(Event("timer.fired"), None)
     starred = compile_widget_targeting("*@prod,!deprecated", f.types)
     plain = compile_widget_targeting("prod,!deprecated", f.types)
     assert starred.matcher is not None and plain.matcher is not None

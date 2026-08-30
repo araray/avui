@@ -250,6 +250,7 @@ TEST(PredicateCore, CompileOnceImmutableMatcher) {
 avui::Event make_event(const std::string& type) {
     avui::Event e;
     e.type = type;
+    e.validate();
     return e;
 }
 
@@ -259,23 +260,23 @@ TEST(CombinedSelector, ParseAndEvaluate) {
     const avui::tags::test::MockNode* help = f.find("help");
     metrics->assign("hosts", Provenance::Code);
 
-    CombinedResult r = compile_combined("table.row.activated@hosts", &f.types);
+    CombinedResult r = compile_combined("table.cell_activated@hosts", &f.types);
     ASSERT_TRUE(r.ok()) << dump_diags(r.diagnostics);
     EXPECT_FALSE(r.selector->widget_targeting_valid());
-    EXPECT_TRUE(r.selector->matches(make_event("table.row.activated"), metrics));
-    EXPECT_FALSE(r.selector->matches(make_event("table.row.activated"), help));
-    EXPECT_FALSE(r.selector->matches(make_event("button.activated"), metrics));
+    EXPECT_TRUE(r.selector->matches(make_event("table.cell_activated"), metrics));
+    EXPECT_FALSE(r.selector->matches(make_event("table.cell_activated"), help));
+    EXPECT_FALSE(r.selector->matches(make_event("widget.activated"), metrics));
     // A present query requires a non-null origin.
-    EXPECT_FALSE(r.selector->matches(make_event("table.row.activated"), nullptr));
+    EXPECT_FALSE(r.selector->matches(make_event("table.cell_activated"), nullptr));
 }
 
 TEST(CombinedSelector, TrailingGlob) {
     Fixture f = make_fixture();
     CombinedResult r = compile_combined("table.*", &f.types);
     ASSERT_TRUE(r.ok());
-    EXPECT_TRUE(r.selector->matches(make_event("table.row.activated"), nullptr));
-    EXPECT_FALSE(r.selector->matches(make_event("table"), nullptr));
-    EXPECT_FALSE(r.selector->matches(make_event("tablex.y"), nullptr));
+    EXPECT_TRUE(r.selector->matches(make_event("table.cell_activated"), nullptr));
+    EXPECT_FALSE(r.selector->matches(make_event("timer.fired"), nullptr));
+    EXPECT_FALSE(r.selector->matches(make_event("widget.activated"), nullptr));
     // A glob pattern is not '*' — invalid for widget-targeting use.
     EXPECT_FALSE(r.selector->widget_targeting_valid());
 }
@@ -292,7 +293,7 @@ TEST(CombinedSelector, WidgetTargetingRule) {
     ASSERT_TRUE(star.ok());
     EXPECT_TRUE(star.selector->widget_targeting_valid());
     const avui::tags::test::MockNode* header = f.find("header");
-    EXPECT_TRUE(star.selector->matches(make_event("anything.at.all"), header));
+    EXPECT_TRUE(star.selector->matches(make_event("timer.fired"), header));
     // A present query requires a non-null origin.
     EXPECT_FALSE(star.selector->matches(make_event("user.custom"), nullptr));
 

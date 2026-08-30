@@ -230,3 +230,11 @@ def test_channel_selector_errors_fail_provider_start() -> None:
     manager.start("keyboard")
     assert provider.state is ProviderState.FAILED
     assert hub.subscriber_count == 0
+
+
+def test_channel_publish_revalidates_mutated_payloads() -> None:
+    hub = ChannelHub()
+    event = Event("timer.fired", payload=[])
+    event.payload.append(object())
+    with pytest.raises(ValueError):
+        hub.publish(event)

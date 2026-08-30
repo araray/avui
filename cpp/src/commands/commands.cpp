@@ -422,8 +422,7 @@ Event CommandRegistry::emit_command_event(std::string type,
         payload.update(extra);
     }
     Event e = emitter_.emit(std::move(type), std::move(payload), std::nullopt,
-                            EventPhase::Direct);
-    e.trace_id = correlation_id; // correlation/trace ID (AVUI-CMD-001)
+                            EventPhase::Direct, {}, correlation_id);
     if (sink_) {
         sink_(e);
     }

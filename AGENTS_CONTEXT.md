@@ -582,6 +582,13 @@ preserves the complete int64/uint64 literal domain and rejects malformed or
 out-of-range numbers; cached native binding transforms retain the checked
 boundary; and every failure reaches binding policy with its exact transform
 name/index (AVUI-DAT-035/036; **M5 ACTIVE**).
+M5b-12 closes the normalized-event boundary: the exact 12-field envelope,
+fixed taxonomy, canonical modifiers, addresses/phases/integer domains, and
+finite depth-64/node-100,000 exact JSON payloads are enforced in both
+runtimes; typed errors fail at emission/deserialization, framework emitters
+cannot claim `user.*`, and router/channel/headless ingress revalidates mutated
+records against one shared conformance corpus (AVUI-EVT-001/002/003; **M5
+ACTIVE**).
 M5c-1 replaces the staged Flex/Grid layout stubs with complete deterministic
 policies and real container widgets, including alignment, weighted growth and
 shrink, explicit/implicit grid tracks and spans, inspection, live bindings,
@@ -9588,3 +9595,47 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - AVUI-DAT-035/036 are now closed at direct registry, cached binding, managed
   worker, grammar, expression-evaluation, and error-policy boundaries. Continue
   the product-local hardening/example queue; CI remains deferred.
+
+### M5b-12 — exact normalized event boundary (COMPLETE AVUI-EVT-001/002/003; M5 PARTIAL / SPEC-GATED)
+
+- The previously complete-marked normalized-event surface still relied on
+  permissive language JSON behavior. C++ accepted binary, non-finite, invalid-
+  UTF-8, and over-deep payloads; Python accepted tuples, unbounded integers,
+  mutable mappings, and other non-parity shapes. Deserialization also admitted
+  non-exact envelopes, and manually constructed or subsequently mutated events
+  could enter routing, channels, or headless input without revalidation.
+- C++ and Python now enforce the exact 12-field `avui.event/v1` envelope and
+  the same fixed taxonomy. Sequence and timestamp domains, canonical sorted-
+  unique modifiers, closed phases, canonical `avui://` targets, valid-Unicode
+  source/trace strings, and all handled flags are checked. Serialization always
+  revalidates; parse/shape failures surface as typed `EventError` values rather
+  than implementation JSON exceptions.
+- Payloads admit only exact JSON null/boolean/string/array/object values,
+  finite numbers, and the shared signed-int64/uint64 integer domain. Strings
+  and object keys must be valid Unicode/UTF-8; depth is capped at 64 and total
+  nodes at 100,000. Python defensively copies accepted values and detects
+  cycles without invoking arbitrary deepcopy hooks. Both runtimes expose a
+  specific `InvalidPayload` error kind.
+- Framework-authority emitters reject the application-reserved `user.*`
+  namespace before emission; application-authority emitters opt in explicitly.
+  C++ trace IDs are now supplied as part of emission rather than written after
+  validation, including command, widget-error, and unhandled-key records.
+- Router dispatch (ordinary/direct/input), typed channel publication, and
+  headless input admission revalidate an event before consuming it. This closes
+  the mutable nested-payload loophole while preserving defensive headless queue
+  copies. Mirrored integration tests mutate an otherwise valid payload into an
+  invalid value and prove all three ingress classes reject it.
+- `tests/events/event_conformance.json` is the shared cross-runtime taxonomy
+  and envelope corpus. It covers all fixed event names plus governed prefixes,
+  exact valid records, both 64-bit edges, missing/extra fields, wrong field
+  types, noncanonical modifiers, timestamp overflow, invalid addresses, and
+  schema/type failures. Runtime-local hostile corpora add NaN/infinity, binary
+  or custom values, invalid Unicode, cycles, and excessive depth.
+- Final local verification is green: warning-clean native build; 1261/1261
+  CTest; 1326 Python tests passed with 6 native-Windows skips; repository Ruff;
+  strict mypy over all 178 package/example sources; shared-corpus JSON parsing;
+  changed-hunk style checks; and diff checks. No CI or workflow file was
+  touched, per the owner's explicit instruction.
+- AVUI-EVT-001/002/003 are now closed at emitter, serialization, deserialization,
+  router, channel, and backend-input boundaries. Continue the product-local
+  hardening/example queue; CI remains deferred.

@@ -123,6 +123,7 @@ class ChannelHub:
     def publish(self, event: Event, origin: TaggableNode | None = None) -> int:
         if not isinstance(event, Event):
             raise TypeError("channel publish requires an Event")
+        event.validate()
         if origin is not None and not isinstance(origin, TaggableNode):
             raise TypeError("channel origin must be a TaggableNode or None")
         if event.type in {"input.key.pressed", "input.key.unhandled"}:

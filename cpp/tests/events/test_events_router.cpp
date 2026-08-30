@@ -17,7 +17,8 @@ namespace {
 struct RouterFixture : ::testing::Test {
     VirtualClock clock;
     std::uint64_t seq = 0;
-    EventEmitter emitter{[this] { return ++seq; }, clock, "runtime"};
+    EventEmitter emitter{[this] { return ++seq; }, clock, "runtime",
+                         EventEmitterOrigin::Application};
     commands::CommandRegistry commands{emitter};
     Router router{emitter, commands};
     focus::FocusManager fm{emitter};
@@ -480,6 +481,12 @@ TEST_F(RouterFixture, TrappedModalRejectsOutsidePointerPress) {
     router.dispatch_input(make_mouse(emitter, "input.mouse.pressed", 3, 3));
     EXPECT_EQ(fm.trap_violations(), 1u);
     EXPECT_EQ(fm.focused()->id(), "ok"); // focus never left the dialog
+}
+
+TEST_F(RouterFixture, DispatchRevalidatesMutatedEventPayloads) {
+    Event event = emitter.emit("timer.fired", nlohmann::json::array());
+    event.payload.push_back(nlohmann::json::binary({std::uint8_t{1}}));
+    EXPECT_THROW(router.dispatch(event, w("editor")), EventError);
 }
 
 } // namespace

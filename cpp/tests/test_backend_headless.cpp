@@ -223,4 +223,15 @@ TEST(BackendHeadless, TransactionDiscipline) {
     ASSERT_TRUE(b.commit());
 }
 
+TEST(BackendHeadless, ScriptedInputRejectsMutatedEventPayloads) {
+    HeadlessBackend b;
+    b.initialize();
+    Event event;
+    event.type = "timer.fired";
+    event.payload = nlohmann::json::array();
+    event.payload.push_back(nlohmann::json::binary({std::uint8_t{1}}));
+    EXPECT_THROW(b.push_event(std::move(event)), avui::EventError);
+    EXPECT_EQ(b.pending_events(), 0u);
+}
+
 } // namespace

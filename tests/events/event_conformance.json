@@ -1,0 +1,187 @@
+{
+  "valid_types": [
+    "app.lifecycle.changed",
+    "view.state.changed",
+    "view.activated",
+    "view.deactivated",
+    "view.available",
+    "view.unavailable",
+    "view.revived",
+    "view.wip.timeout",
+    "view.worker.died",
+    "view.terminated",
+    "view.resized",
+    "input.key.pressed",
+    "input.key.unhandled",
+    "input.text",
+    "input.paste",
+    "input.mouse.pressed",
+    "input.mouse.moved",
+    "input.mouse.released",
+    "input.mouse.wheel",
+    "focus.request",
+    "focus.in",
+    "focus.out",
+    "focus.within",
+    "focus.trap.empty",
+    "focus.trap.violation",
+    "command.invoked",
+    "command.completed",
+    "command.failed",
+    "command.cancelled",
+    "provider.state.changed",
+    "provider.sample",
+    "timer.fired",
+    "widget.activated",
+    "text.changed",
+    "text.submitted",
+    "text.validation_failed",
+    "view.searched",
+    "view.follow_paused",
+    "view.follow_resumed",
+    "list.selection_changed",
+    "list.item_activated",
+    "list.filter_changed",
+    "table.selection_changed",
+    "table.sort_changed",
+    "table.filter_changed",
+    "table.cell_activated",
+    "form.value_changed",
+    "tree.node_expanded",
+    "tree.node_collapsed",
+    "tree.selection_changed",
+    "tree.branch_error",
+    "select.chosen",
+    "menu.invoked",
+    "palette.invoked",
+    "dialog.opened",
+    "dialog.closed",
+    "notification.posted",
+    "notification.expired",
+    "notification.acknowledged",
+    "layout.oscillation",
+    "widget.collapsed",
+    "widget.error",
+    "focus.scope.entered",
+    "user.application.refresh"
+  ],
+  "invalid_types": [
+    "",
+    "bogus",
+    "input.key",
+    "Input.key.pressed",
+    "user.",
+    "focus.scope.",
+    "app..x",
+    ".user.x",
+    "user.x.",
+    "input.key.Pressed"
+  ],
+  "base": {
+    "$schema": "avui.event/v1",
+    "type": "input.key.pressed",
+    "seq": 42,
+    "ts_ms": 1700,
+    "source": "backend:test",
+    "target": "avui://app/demo/view/main/widget/search",
+    "payload": {
+      "key": "Ctrl+Enter",
+      "nested": [null, true, -7, 2.5, "ação"]
+    },
+    "modifiers": ["ctrl", "shift"],
+    "phase": "target",
+    "handled": false,
+    "default_prevented": false,
+    "trace_id": "trace-42"
+  },
+  "valid_cases": [
+    {
+      "name": "canonical",
+      "patch": {}
+    },
+    {
+      "name": "broadcast-user-event-and-integer-edges",
+      "patch": {
+        "type": "user.application.refresh",
+        "target": null,
+        "payload": {
+          "minimum": -9223372036854775808,
+          "maximum": 18446744073709551615
+        },
+        "modifiers": [],
+        "phase": "direct",
+        "handled": true,
+        "default_prevented": true,
+        "trace_id": ""
+      }
+    },
+    {
+      "name": "maximum-envelope-domains",
+      "patch": {
+        "type": "focus.scope.entered",
+        "seq": 18446744073709551615,
+        "ts_ms": 9223372036854775807,
+        "source": "",
+        "target": "avui://app/demo",
+        "payload": null,
+        "modifiers": ["alt", "meta"],
+        "phase": "capture"
+      }
+    }
+  ],
+  "invalid_cases": [
+    {
+      "name": "unknown-type",
+      "patch": {"type": "input.key"}
+    },
+    {
+      "name": "negative-sequence",
+      "patch": {"seq": -1}
+    },
+    {
+      "name": "boolean-sequence",
+      "patch": {"seq": true}
+    },
+    {
+      "name": "negative-timestamp",
+      "patch": {"ts_ms": -1}
+    },
+    {
+      "name": "timestamp-overflow",
+      "patch": {"ts_ms": 9223372036854775808}
+    },
+    {
+      "name": "invalid-target-chain",
+      "patch": {"target": "avui://app/demo/widget/orphan"}
+    },
+    {
+      "name": "invalid-phase",
+      "patch": {"phase": "routing"}
+    },
+    {
+      "name": "duplicate-modifier",
+      "patch": {"modifiers": ["ctrl", "ctrl"]}
+    },
+    {
+      "name": "unsorted-modifiers",
+      "patch": {"modifiers": ["shift", "ctrl"]}
+    },
+    {
+      "name": "non-boolean-handled",
+      "patch": {"handled": 1}
+    },
+    {
+      "name": "wrong-schema",
+      "patch": {"$schema": "avui.event/v2"}
+    },
+    {
+      "name": "extra-field",
+      "patch": {"extra": null}
+    },
+    {
+      "name": "missing-field",
+      "remove": "trace_id",
+      "patch": {}
+    }
+  ]
+}

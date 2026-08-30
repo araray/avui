@@ -168,6 +168,9 @@ target_compile_definitions(avui_tests
 # Transform grammar corpus (§7.6.3, AVUI-DAT-035/036; cross-language parity).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_TRANSFORM_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/transforms")
+# Normalized event schema/taxonomy corpus (AVUI-EVT-001/002/003).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_EVENT_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/events")
 target_compile_definitions(avui_tests
     PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
 

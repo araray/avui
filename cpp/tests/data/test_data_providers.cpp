@@ -367,7 +367,7 @@ TEST_F(ProvidersFixture, ChannelNormalizesChannelRecords) {
     ASSERT_EQ(manager.lookup("feed")->state(), ProviderState::READY);
 
     EventEmitter emitter{[this] { return app.next_sequence(); }, clock,
-                         "test:channel"};
+                         "test:channel", EventEmitterOrigin::Application};
     channels.publish(emitter.emit("user.metrics", {{"cpu", 12}}), nullptr);
     channels.publish(emitter.emit("user.other"), nullptr); // filtered out
     pump();

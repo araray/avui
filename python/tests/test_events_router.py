@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import pytest
+
 from avui.commands import (
     CommandRegistry,
     CommandResult,
@@ -18,7 +20,13 @@ from avui.events import (
 )
 from avui.focus import FocusManager, ScopeConfig, TrapState
 from avui.input import parse_key_chord
-from avui.runtime import Event, EventEmitter, EventPhase, VirtualClock
+from avui.runtime import (
+    Event,
+    EventEmitter,
+    EventEmitterOrigin,
+    EventPhase,
+    VirtualClock,
+)
 from avui.runtime import RuntimeQueue
 from avui.core import Point
 from avui.widget import Widget, WidgetConfig, WidgetTree, WidgetTreeConfig
@@ -67,7 +75,12 @@ class Harness:
             self.seq += 1
             return self.seq
 
-        self.emitter = EventEmitter(next_seq, self.clock, "runtime")
+        self.emitter = EventEmitter(
+            next_seq,
+            self.clock,
+            "runtime",
+            EventEmitterOrigin.APPLICATION,
+        )
         self.commands = CommandRegistry(self.emitter)
         self.focus = FocusManager(self.emitter)
         self.router = EventRouter(self.emitter, self.commands, max_depth=max_depth)
@@ -360,7 +373,12 @@ def test_widget_tree_wires_concrete_focus_router_commands_and_unmount() -> None:
         sequence += 1
         return sequence
 
-    emitter = EventEmitter(next_seq, clock, "runtime")
+    emitter = EventEmitter(
+        next_seq,
+        clock,
+        "runtime",
+        EventEmitterOrigin.APPLICATION,
+    )
     commands = CommandRegistry(emitter)
     focus = FocusManager(emitter)
     router = EventRouter(emitter, commands)
@@ -426,3 +444,11 @@ def test_widget_tree_wires_concrete_focus_router_commands_and_unmount() -> None:
     assert journal[-1].type == "user.ping"
     assert journal[-1].target == second.address
     assert not diagnostics
+
+
+def test_dispatch_revalidates_mutated_payloads() -> None:
+    harness = Harness()
+    event = harness.emitter.emit("timer.fired", [])
+    event.payload.append(object())
+    with pytest.raises(ValueError):
+        harness.router.dispatch(event, harness.editor)

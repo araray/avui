@@ -15,7 +15,8 @@ namespace {
 struct ChannelsFixture : ::testing::Test {
     VirtualClock clock;
     std::uint64_t seq = 0;
-    EventEmitter emitter{[this] { return ++seq; }, clock, "test"};
+    EventEmitter emitter{[this] { return ++seq; }, clock, "test",
+                         EventEmitterOrigin::Application};
     ChannelHub hub;
     Scope app_scope{ScopeKind::Application, "app"};
     tags::TypeRegistry types;
@@ -115,6 +116,12 @@ TEST_F(ChannelsFixture, CompileErrorsSurfaceAsDiagnostics) {
                              [](const Event&, const tags::TaggableNode*) {});
     EXPECT_FALSE(sub.ok());
     EXPECT_FALSE(sub.diagnostics.empty());
+}
+
+TEST_F(ChannelsFixture, PublishRevalidatesMutatedEventPayloads) {
+    Event event = emitter.emit("timer.fired", nlohmann::json::array());
+    event.payload.push_back(nlohmann::json::binary({std::uint8_t{1}}));
+    EXPECT_THROW(hub.publish(event, nullptr), EventError);
 }
 
 } // namespace

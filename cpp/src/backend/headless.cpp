@@ -236,6 +236,7 @@ InputModes HeadlessBackend::set_input_modes(const InputModes& requested) {
 }
 
 void HeadlessBackend::push_event(Event event) {
+    event.validate();
     input_.push_back(std::move(event));
 }
 

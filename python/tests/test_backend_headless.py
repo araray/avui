@@ -184,3 +184,13 @@ def test_committed_canvas_inspection_cannot_mutate_backend_state() -> None:
     inspected = backend.committed_canvas
     inspected.set_cell(Point(), Cell(grapheme="x"))
     assert backend.committed_canvas.cell(Point()) == Cell.blank()
+
+
+def test_scripted_input_revalidates_mutated_payloads() -> None:
+    backend = HeadlessBackend()
+    backend.initialize()
+    event = Event("timer.fired", payload=[])
+    event.payload.append(object())
+    with pytest.raises(ValueError):
+        backend.push_event(event)
+    assert backend.pending_events == 0

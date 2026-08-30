@@ -21,6 +21,7 @@ namespace {
 
 using avui::Event;
 using avui::EventEmitter;
+using avui::EventEmitterOrigin;
 using avui::Scope;
 using avui::ScopeKind;
 using avui::VirtualClock;
@@ -73,7 +74,8 @@ TEST(TagConsumerParity, SharedCorpus) {
     Scope scope{ScopeKind::Application, "consumer-parity"};
     VirtualClock clock;
     std::uint64_t seq = 0;
-    EventEmitter emitter{[&seq] { return ++seq; }, clock, "consumer-parity"};
+    EventEmitter emitter{[&seq] { return ++seq; }, clock, "consumer-parity",
+                         EventEmitterOrigin::Application};
 
     std::ifstream input(data_path("consumer_parity.jsonl"));
     ASSERT_TRUE(input) << "consumer parity corpus file missing";
