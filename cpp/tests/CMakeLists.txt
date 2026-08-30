@@ -174,10 +174,6 @@ target_compile_definitions(avui_tests
 target_compile_definitions(avui_tests
     PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
 
-if(AVUI_ENABLE_CONFY)
-    target_sources(avui_tests PRIVATE test_confy_smoke.cpp)
-endif()
-
 include(GoogleTest)
 gtest_discover_tests(avui_tests)
 

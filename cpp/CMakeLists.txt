@@ -13,7 +13,6 @@ include(warnings)
 option(AVUI_BUILD_TESTS "Build AVUI/C++ tests" ON)
 option(AVUI_BUILD_EXAMPLES "Build AVUI/C++ library examples" ON)
 option(AVUI_BUILD_ANSI_VT "Build the direct native ANSI/VT backend" ON)
-option(AVUI_ENABLE_CONFY "Wire confy-cpp for configuration management" ON)
 
 # The protocol-neutral control contract is owned by missing specification file
 # 10. Do not expose a link-only target as an AVUI adapter in the meantime.
@@ -23,10 +22,17 @@ if(AVUI_ENABLE_MCP)
 endif()
 unset(AVUI_ENABLE_MCP CACHE)
 
+if(AVUI_ENABLE_CONFY)
+    message(FATAL_ERROR
+        "AVUI_ENABLE_CONFY is unavailable: AVUI uses its own canonical configuration pipeline")
+endif()
+unset(AVUI_ENABLE_CONFY CACHE)
+
 # Safe YAML 1.2 syntax front end for the declarative source model
 # (AVUI-CFG-003/005). AVUI performs its own closed-tag/core-schema conversion;
 # yaml-cpp is used only for syntax and source marks.
 find_package(yaml-cpp 0.7 REQUIRED)
+find_package(nlohmann_json 3.11 REQUIRED)
 
 # Embed the single generated schema artifact in the library so installed and
 # embedded consumers do not depend on a source-tree data path (AVUI-CFG-003).
@@ -232,19 +238,7 @@ if(AVUI_BUILD_ANSI_VT AND (UNIX OR WIN32))
     avui_set_warnings(avui-run)
 endif()
 
-# --- confy-cpp (configuration management) ---
-if(AVUI_ENABLE_CONFY)
-    # Do not let our BUILD_TESTING pull in confy-cpp's own test suite.
-    set(BUILD_TESTING_SAVED ${BUILD_TESTING})
-    set(BUILD_TESTING OFF)
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../vendor/confy-cpp" "${CMAKE_BINARY_DIR}/vendor/confy-cpp")
-    set(BUILD_TESTING ${BUILD_TESTING_SAVED})
-    target_link_libraries(avui_core PUBLIC confy)
-else()
-    # render/display_list.cpp still needs nlohmann/json (Schema 5.2).
-    find_package(nlohmann_json 3.11 REQUIRED)
-    target_link_libraries(avui_core PUBLIC nlohmann_json::nlohmann_json)
-endif()
+target_link_libraries(avui_core PUBLIC nlohmann_json::nlohmann_json)
 
 # --- Small, compiled consumer examples for the public C++ library API ---
 if(AVUI_BUILD_EXAMPLES)
