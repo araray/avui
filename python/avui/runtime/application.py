@@ -11,6 +11,7 @@ from .clock import Clock, SystemClock
 from .queue import DRAIN_CYCLE_BUDGET, RuntimeQueue
 from .scheduler import Scheduler
 from .scope import Scope, ScopeKind
+from .view import ViewRegistry
 
 SHUTDOWN_GRACE_MS = 3000
 
@@ -126,6 +127,12 @@ class Application:
         self._queue = RuntimeQueue(self.next_sequence)
         self._root_scope = Scope(ScopeKind.APPLICATION, app_id)
         self._scheduler = Scheduler(self._clock, self._queue, self._root_scope)
+        self._views = ViewRegistry(
+            app_id,
+            self._scheduler,
+            self._clock,
+            self.next_sequence,
+        )
         self._observers: list[LifecycleObserver] = []
         self._step_hooks: dict[str, list[_StepHookEntry]] = {}
         self._next_step_hook_id = 0
@@ -162,6 +169,10 @@ class Application:
     @property
     def scheduler(self) -> Scheduler:
         return self._scheduler
+
+    @property
+    def views(self) -> ViewRegistry:
+        return self._views
 
     def next_sequence(self) -> int:
         with self._sequence_lock:
@@ -324,6 +335,8 @@ class Application:
             self._root_scope.cancel()
             self._queue.discard_non_lifecycle()
         elif name == "unmount_tree":
+            self._views.terminate_all("application shutdown")
+            self._views.end_frame()
             self._root_scope.teardown(SHUTDOWN_GRACE_MS)
         elif name == "mark_terminated":
             self.transition(AppState.TERMINATED, self._shutdown_reason)
@@ -339,6 +352,8 @@ class Application:
 
         if self._state in {AppState.CREATED, AppState.VALIDATING}:
             self._run_step("record_shutdown_reason")
+            self._views.terminate_all(self._shutdown_reason)
+            self._views.end_frame()
             self.transition(AppState.TERMINATED, self._shutdown_reason)
             return
 

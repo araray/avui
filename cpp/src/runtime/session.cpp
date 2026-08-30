@@ -34,6 +34,8 @@ RuntimeSession::RuntimeSession(Application& application,
         Application* application_ptr = &app_;
         pipeline_.set_sequence_source(
             [application_ptr] { return application_ptr->next_sequence(); });
+        app_.views().set_full_damage_sink(
+            [this] { pipeline_.invalidate_all(); });
 
         // Application owns the normative step names/order. The session
         // supplies backend-bearing actions without making Application depend
@@ -55,6 +57,7 @@ RuntimeSession::RuntimeSession(Application& application,
                     throw RuntimeSessionError(
                         "avui::RuntimeSession: first frame did not commit");
                 }
+                app.views().end_frame();
                 app.confirm_first_frame_committed();
             });
         step_hooks_[2] =
@@ -65,6 +68,7 @@ RuntimeSession::RuntimeSession(Application& application,
                 }
             });
     } catch (...) {
+        app_.views().set_full_damage_sink({});
         for (const Application::StepHookId id : step_hooks_) {
             if (id != 0) {
                 (void)app_.remove_step_hook(id);
@@ -85,6 +89,7 @@ RuntimeSession::~RuntimeSession() {
             (void)app_.remove_step_hook(id);
         }
     }
+    app_.views().set_full_damage_sink({});
     if (application_claimed_) {
         app_.release_runtime_session();
     }
@@ -153,6 +158,7 @@ void RuntimeSession::resume_from_suspension() {
         throw RuntimeSessionError(
             "avui::RuntimeSession: resume full repair did not commit");
     }
+    app_.views().end_frame();
     app_.transition(AppState::RUNNING, "managed suspension resumed");
 }
 
@@ -299,6 +305,9 @@ RuntimeCycle RuntimeSession::run_cycle_impl() {
         if (frame.has_value()) {
             cycle.frame_attempted = true;
             cycle.frame_committed = frame->commit_succeeded;
+            if (cycle.frame_committed) {
+                app_.views().end_frame();
+            }
         }
     }
     return cycle;

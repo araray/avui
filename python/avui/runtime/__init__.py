@@ -47,6 +47,14 @@ from .session import (
     RuntimeSuspensionHooks,
     SuspendFramePolicy,
 )
+from .view import (
+    ViewLifecycleError,
+    ViewLifecycleMode,
+    ViewRegistry,
+    ViewRegistryError,
+    ViewState,
+    ViewTransition,
+)
 
 __all__ = [
     "DRAIN_CYCLE_BUDGET",
@@ -90,6 +98,12 @@ __all__ = [
     "SuspendFramePolicy",
     "Throttler",
     "VirtualClock",
+    "ViewLifecycleError",
+    "ViewLifecycleMode",
+    "ViewRegistry",
+    "ViewRegistryError",
+    "ViewState",
+    "ViewTransition",
     "lane_batch_cap",
     "lane_capacity",
 ]

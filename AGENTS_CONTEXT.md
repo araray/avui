@@ -590,6 +590,12 @@ reactive-property dependencies, dependency changes recompute membership on the
 single writer, live indexes and styles update only when membership flips, and
 inspection exposes provenance/dependencies/activity/evaluation accounting
 (AVUI-TAG-006; **M4 PARTIAL / SPEC-GATED**).
+M6a-1 completes both normative View lifecycle profiles and runtime-owned View
+state in C++ and Python: exact transition matrices, guarded WIP deadlines,
+atomic one-damage switching, bounded retained state, lifecycle events,
+worker-death stale projection, and successful-frame removal are implemented
+(AVUI-RUN-027/028/043). The concrete optional worker supervisor remains
+partial under AVUI-RUN-017; **M6 PARTIAL / SPEC-GATED**.
 
 ## 1. What AVUI is
 
@@ -9059,3 +9065,53 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   package/test/example/script byte compilation; generated-schema drift;
   standalone tag-query execution; and diff checks. CI remains explicitly
   untouched.
+
+### M6a-1 — application-owned View lifecycle registry (COMPLETE locally; AVUI-RUN-027/028/043; M6 PARTIAL)
+
+- A requirement-level audit found that the progress matrix marked the grouped
+  lifecycle row complete even though neither runtime owned a View registry or
+  View lifecycle machine. `Application` now constructs and owns one registry
+  in both realizations; its mode is fixed after the first View is registered.
+- The default in-process profile exposes exactly `ACTIVE`, `INACTIVE`, and
+  `TERMINATED`. The opt-in isolation/warmth profile implements the exact
+  six-state matrix, typed illegal-edge failures, two-step activation through
+  `AVAILABLE`, guarded monotonic WIP deadlines with a configurable bounded
+  60-second default, and zero-or-one active View enforcement.
+- Switching from View A to B commits both state changes before any observer is
+  called and requests exactly one full-damage repaint. Every real transition
+  emits `view.state.changed` in the Application sequence domain; all specified
+  named `view.*` events are registered, payload state names remain uppercase,
+  targets use canonical `avui://app/.../view/...` addresses, observer failures
+  are contained/counted, and event/transition histories are bounded.
+- The arbiter-side registry retains an exact bounded JSON model per View
+  (1 MiB, depth 64, 100,000 nodes, finite numbers only). Focus, scroll,
+  selection, filter, and other serializable state survives atomic switches,
+  WIP failure, and worker-death projection. A worker death transitions the
+  View to `UNAVAILABLE`, marks the projection stale, preserves the retained
+  model, and emits `view.worker.died`. Inspection exposes lifecycle,
+  availability, rendering/update/worker projections, retained state, WIP
+  deadline/reason, removal state, bounded history, and counters.
+- `RuntimeSession` binds the registry's full-damage sink and applies deferred
+  `TERMINATED` removals only after a successful frame boundary, including the
+  first frame and the mandatory repaired frame after resume. Application
+  shutdown terminates and removes any registered Views during ordered cleanup.
+- Added `examples/python/view_lifecycle.py`, a standalone public-API scenario
+  that warms two Views, performs an atomic switch, drives a WIP timeout,
+  simulates worker death, and prints preserved interaction state, inspection,
+  repaint accounting, and lifecycle events. The gallery now contains eight
+  Python and two C++ library examples in addition to six composed declarative
+  dashboards.
+- Corrected `docs/progress_matrix.md`: AVUI-RUN-027/028 and AVUI-RUN-043 are
+  now evidenced individually; RUN-043 correctly tracks runtime-side View state
+  preservation rather than unrelated diagnostic redaction. AVUI-RUN-017 is
+  Partial because the lifecycle/death-projection end exists, while real
+  spawn-equivalent workers, redirected stdio/no-terminal-handle enforcement,
+  heartbeat termination, parent-death handling, and bounded restart backoff
+  remain the next implementation slice.
+- Final local verification is green: warning-clean native build; 1221/1221
+  CTest; 1261 Python tests passed with the existing 3 ConPTY and 2 Job Object
+  native-Windows skips; repository Ruff; strict mypy over 169 package/example
+  sources; package/test/example/script byte compilation; generated-schema
+  drift; standalone View-lifecycle execution; terminal-dependency grep; and
+  diff checks. CI files and workflows remain untouched at the owner's explicit
+  request.

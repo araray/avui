@@ -57,14 +57,18 @@ Application::Application(std::string app_id)
       clock_(owned_clock_),
       queue_([this] { return next_sequence(); }),
       root_scope_(ScopeKind::Application, app_id_),
-      scheduler_(clock_, queue_) {}
+      scheduler_(clock_, queue_),
+      views_(app_id_, scheduler_, clock_,
+             [this] { return next_sequence(); }) {}
 
 Application::Application(std::string app_id, Clock& clock)
     : app_id_(std::move(app_id)),
       clock_(clock),
       queue_([this] { return next_sequence(); }),
       root_scope_(ScopeKind::Application, app_id_),
-      scheduler_(clock_, queue_) {}
+      scheduler_(clock_, queue_),
+      views_(app_id_, scheduler_, clock_,
+             [this] { return next_sequence(); }) {}
 
 bool Application::can_transition(AppState to) const {
     return kLegal[idx(state_)][idx(to)];
@@ -291,6 +295,8 @@ const std::function<void(Application&)>& default_shutdown_action(
              }},
             // Step 5: unmount overlays and the root tree, child-first.
             {"unmount_tree", [](Application& app) {
+                 app.views().terminate_all("application shutdown");
+                 app.views().end_frame();
                  app.root_scope().teardown(kShutdownGraceMs);
              }},
             // Step 6: flush diagnostics and persistence checkpoints.
@@ -329,6 +335,8 @@ void Application::run_shutdown(std::string reason) {
     if (state_ == AppState::CREATED || state_ == AppState::VALIDATING) {
         run_step("record_shutdown_reason", default_shutdown_action(
                                                "record_shutdown_reason"));
+        views_.terminate_all(shutdown_reason_);
+        views_.end_frame();
         transition(AppState::TERMINATED, shutdown_reason_);
         return;
     }

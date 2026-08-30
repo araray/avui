@@ -74,6 +74,7 @@ add_library(avui_core
     src/runtime/interrupt.cpp
     src/runtime/session.cpp
     src/runtime/event.cpp
+    src/runtime/view.cpp
     src/tags/tag.cpp
     src/tags/predicate.cpp
     src/tags/index.cpp

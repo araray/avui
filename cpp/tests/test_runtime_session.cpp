@@ -104,6 +104,24 @@ TEST(RuntimeSession, ConstructionIsInertAndStartupCommitsBeforeRunning) {
     EXPECT_TRUE(fixture.backend.shutdown_called());
 }
 
+TEST(RuntimeSession, SuccessfulFrameAppliesDeferredViewRemoval) {
+    Fixture fixture;
+    fixture.app.views().add("main");
+    ASSERT_TRUE(fixture.app.views().activate("main", "startup"));
+    avui::RuntimeSession session{fixture.app, fixture.backend, fixture.pipeline};
+    session.start();
+
+    fixture.app.views().terminate("main", "closed");
+    EXPECT_TRUE(fixture.app.views().contains("main"));
+    fixture.clock.advance_ms(34); // pass the default 30 fps frame gate
+    const avui::RuntimeCycle cycle = session.run_cycle();
+    EXPECT_TRUE(cycle.frame_committed);
+    EXPECT_FALSE(fixture.app.views().contains("main"));
+
+    EXPECT_EQ(session.request_shutdown("done"), avui::PostResult::Accepted);
+    (void)session.run_cycle();
+}
+
 TEST(RuntimeSession, ApplicationRejectsTwoLiveRuntimeOwners) {
     Fixture fixture;
     avui::RuntimeSession first{fixture.app, fixture.backend, fixture.pipeline};

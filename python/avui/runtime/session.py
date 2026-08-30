@@ -137,6 +137,7 @@ class RuntimeSession:
 
         try:
             self._pipeline.set_sequence_source(self._app.next_sequence)
+            self._app.views.set_full_damage_sink(self._pipeline.invalidate_all)
             self._step_hooks.append(
                 self._app.set_step_hook("acquire_backend", self._acquire_backend)
             )
@@ -147,6 +148,7 @@ class RuntimeSession:
                 self._app.set_step_hook("restore_terminal", self._restore_terminal)
             )
         except BaseException:
+            self._app.views.set_full_damage_sink(None)
             self._release_hooks_and_owner()
             raise
 
@@ -197,6 +199,7 @@ class RuntimeSession:
         first = self._pipeline.render_frame()
         if first is None or not first.commit_succeeded:
             raise RuntimeSessionError("first frame did not commit")
+        application.views.end_frame()
         application.confirm_first_frame_committed()
 
     def _restore_terminal(self, _application: Application) -> None:
@@ -211,6 +214,7 @@ class RuntimeSession:
         if self._application_claimed:
             self._app._release_runtime_session()
             self._application_claimed = False
+        self._app.views.set_full_damage_sink(None)
 
     def _assert_writer(self, operation: str) -> None:
         if self._writer_thread is None or threading.get_ident() != self._writer_thread:
@@ -263,6 +267,7 @@ class RuntimeSession:
         repaired = self._pipeline.render_frame_now()
         if repaired is None or not repaired.commit_succeeded:
             raise RuntimeSessionError("resume full repair did not commit")
+        self._app.views.end_frame()
         self._app.transition(AppState.RUNNING, "managed suspension resumed")
 
     def _start_managed_suspension(self) -> None:
@@ -435,6 +440,8 @@ class RuntimeSession:
             if frame is not None:
                 frame_attempted = True
                 frame_committed = frame.commit_succeeded
+                if frame_committed:
+                    self._app.views.end_frame()
         return RuntimeCycle(
             backend_events,
             queue_messages,

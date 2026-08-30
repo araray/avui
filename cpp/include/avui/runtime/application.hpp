@@ -20,6 +20,7 @@
 #include <avui/runtime/queue.hpp>
 #include <avui/runtime/scheduler.hpp>
 #include <avui/runtime/scope.hpp>
+#include <avui/runtime/view.hpp>
 
 namespace avui {
 
@@ -82,6 +83,8 @@ public:
     Queue& queue() { return queue_; }
     Scope& root_scope() { return root_scope_; }
     Scheduler& scheduler() { return scheduler_; }
+    ViewRegistry& views() { return views_; }
+    const ViewRegistry& views() const { return views_; }
     // The injected monotonic clock (AVUI-RUN-037); provider envelopes and
     // runtime-owned events stamp from it. Added for the M3b provider layer.
     Clock& clock() { return clock_; }
@@ -159,6 +162,7 @@ private:
     Queue queue_;
     Scope root_scope_;
     Scheduler scheduler_;
+    ViewRegistry views_;
 
     std::vector<LifecycleObserver> observers_;
     struct StepHookEntry {

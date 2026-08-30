@@ -128,6 +128,25 @@ def test_construction_is_inert_and_startup_commits_before_running() -> None:
     session.close()
 
 
+def test_successful_frame_applies_deferred_view_removal() -> None:
+    fixture = Fixture()
+    fixture.application.views.add("main")
+    assert fixture.application.views.activate("main", "startup")
+    session = fixture.session()
+    session.start()
+
+    fixture.application.views.terminate("main", "closed")
+    assert fixture.application.views.contains("main")
+    fixture.clock.advance(34)  # pass the default 30 fps frame gate
+    cycle = session.run_cycle()
+    assert cycle.frame_committed
+    assert not fixture.application.views.contains("main")
+
+    assert session.request_shutdown("done") is PostResult.ACCEPTED
+    session.run_cycle()
+    session.close()
+
+
 def test_application_rejects_two_live_runtime_owners() -> None:
     fixture = Fixture()
     first = fixture.session()

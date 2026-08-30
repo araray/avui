@@ -15,7 +15,10 @@ using avui::VirtualClock;
 
 TEST(BackendEvent, TaxonomyValid) {
     for (const char* type :
-         {"app.lifecycle.changed", "view.state.changed", "view.resized",
+         {"app.lifecycle.changed", "view.state.changed", "view.activated",
+          "view.deactivated", "view.available", "view.unavailable",
+          "view.revived", "view.wip.timeout", "view.worker.died",
+          "view.terminated", "view.resized",
           "input.key.pressed", "input.key.unhandled", "input.text",
           "input.paste", "input.mouse.pressed", "input.mouse.moved",
           "input.mouse.released", "input.mouse.wheel", "focus.request",
