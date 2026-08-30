@@ -64,6 +64,7 @@ struct Options {
   bool strict = false;
   bool ascii = false;
   bool render_once = false;
+  bool safe_mode = false;
   bool help = false;
 };
 
@@ -75,7 +76,7 @@ void print_usage(std::ostream &stream) {
             "                [--fps N] [--ascii] "
             "[--theme NAME|PATH] "
             "[--colors {auto,truecolor,256,16,8,mono}]\n"
-            "                [--render-once]\n"
+            "                [--render-once | --safe-mode]\n"
             "       avui-run CONFIG --explain-layout "
             "[--widget SELECTOR] [--format {text,json}]\n"
             "       avui-run --doctor [--plugin-path PATH]... "
@@ -222,6 +223,9 @@ Options parse_options(int argc, char **argv) {
       } else if (name == "--render-once") {
         require_boolean_option(name, attached);
         options.render_once = true;
+      } else if (name == "--safe-mode") {
+        require_boolean_option(name, attached);
+        options.safe_mode = true;
       } else if (name == "--explain-layout") {
         require_boolean_option(name, attached);
         if (mode_selected) {
@@ -268,20 +272,28 @@ Options parse_options(int argc, char **argv) {
     throw UsageError(
         "--format, --widget, and --plugin-path require a tooling mode");
   }
+  if (options.safe_mode &&
+      (options.mode != RunnerMode::Run || options.render_once ||
+       options.fps.has_value() || options.theme.has_value() || options.ascii ||
+       options.colors.has_value() || options.trust.has_value())) {
+    throw UsageError("--safe-mode cannot be combined with a runtime mode, "
+                     "--render-once, --fps, --theme, --ascii, --colors, or "
+                     "--trust");
+  }
   if (options.mode == RunnerMode::ExplainLayout &&
-      (options.render_once || options.fps.has_value() || options.ascii ||
-       options.colors.has_value() || options.theme.has_value() ||
-       options.profile.has_value() || options.trust.has_value() ||
-       options.no_shell || options.strict || !options.arguments.empty() ||
-       !options.plugin_paths.empty())) {
+      (options.render_once || options.safe_mode || options.fps.has_value() ||
+       options.ascii || options.colors.has_value() ||
+       options.theme.has_value() || options.profile.has_value() ||
+       options.trust.has_value() || options.no_shell || options.strict ||
+       !options.arguments.empty() || !options.plugin_paths.empty())) {
     throw UsageError("--explain-layout accepts only --widget and --format");
   }
   if (options.mode == RunnerMode::Doctor &&
-      (options.render_once || options.fps.has_value() || options.ascii ||
-       options.colors.has_value() || options.theme.has_value() ||
-       options.profile.has_value() || options.trust.has_value() ||
-       options.no_shell || options.strict || !options.arguments.empty() ||
-       options.widget_selector.has_value())) {
+      (options.render_once || options.safe_mode || options.fps.has_value() ||
+       options.ascii || options.colors.has_value() ||
+       options.theme.has_value() || options.profile.has_value() ||
+       options.trust.has_value() || options.no_shell || options.strict ||
+       !options.arguments.empty() || options.widget_selector.has_value())) {
     throw UsageError("--doctor accepts only --plugin-path and --format");
   }
   return options;
@@ -412,6 +424,40 @@ void write_set(std::ostream &stream, const std::set<std::string> &values) {
     }
     stream << value;
     first = false;
+  }
+}
+
+std::size_t declared_count(const nlohmann::json &plan, std::string_view key) {
+  const auto found = plan.find(std::string(key));
+  return found != plan.end() && (found->is_array() || found->is_object())
+             ? found->size()
+             : 0;
+}
+
+void write_safe_mode_report(const avui::config::ConstructionPlan &plan,
+                            bool executable_artifact) {
+  const nlohmann::json &application = plan.value.at("application");
+  std::cout << "AVUI safe mode\n"
+            << "configuration: valid\n"
+            << "application: "
+            << application.at("id").get_ref<const std::string &>() << '\n'
+            << "profile: "
+            << application.at("profile").get_ref<const std::string &>() << '\n'
+            << "classification: "
+            << (executable_artifact ? "executable" : "inert") << '\n'
+            << "views: " << declared_count(plan.value, "views") << '\n'
+            << "widgets: " << declared_count(plan.value, "widgets") << '\n'
+            << "providers: disabled ("
+            << declared_count(plan.value, "provider_order") << " declared)\n"
+            << "commands: disabled ("
+            << declared_count(plan.value, "command_order") << " declared)\n"
+            << "plugins: disabled ("
+            << declared_count(plan.value.at("declarations"), "plugins")
+            << " declared)\n"
+            << "control transports: disabled\n"
+            << "terminal: not acquired\n";
+  if (!std::cout) {
+    throw std::runtime_error("safe-mode output write failed");
   }
 }
 
@@ -621,17 +667,19 @@ int run(const Options &options) {
     return 0;
   }
   const bool explain_layout = options.mode == RunnerMode::ExplainLayout;
+  const bool safe_mode = options.safe_mode;
   const bool explicit_trust = options.trust.has_value();
   const TrustStance trust = options.trust.value_or(
-      explain_layout ? TrustStance::InspectOnly : TrustStance::Restricted);
+      explain_layout || safe_mode ? TrustStance::InspectOnly
+                                  : TrustStance::Restricted);
   const std::optional<std::string> effective_profile =
-      explain_layout
+      explain_layout || safe_mode
           ? options.profile
           : (explicit_trust ? options.profile
                             : std::optional<std::string>("restricted"));
 
-  if (!explain_layout && !explicit_trust && options.profile.has_value() &&
-      *options.profile != "restricted") {
+  if (!explain_layout && !safe_mode && !explicit_trust &&
+      options.profile.has_value() && *options.profile != "restricted") {
     std::cerr << "avui: --profile '" << *options.profile
               << "' requires explicit --trust; using restricted\n";
   }
@@ -670,12 +718,18 @@ int run(const Options &options) {
   const std::string profile =
       result.plan->value.at("application").at("profile").get<std::string>();
   std::cerr << "avui: trust=" << avui::config::to_string(trust)
-            << (explicit_trust ? " (explicit)" : " (default)")
+            << (safe_mode ? " (safe-mode)"
+                          : (explicit_trust ? " (explicit)" : " (default)"))
             << " profile=" << profile << " classification="
             << (classification.executable_artifact ? "executable" : "inert")
             << " required-capabilities=";
   write_set(std::cerr, classification.required_capabilities);
   std::cerr << '\n';
+
+  if (safe_mode) {
+    write_safe_mode_report(*result.plan, classification.executable_artifact);
+    return 0;
+  }
 
   if (!explain_layout && trust == TrustStance::InspectOnly) {
     std::cerr << "avui: inspect-only trust validates metadata but does not "

@@ -437,6 +437,8 @@ def _run(args: argparse.Namespace) -> int:
         command.extend(("--colors", args.colors))
     if args.render_once:
         command.append("--render-once")
+    if args.safe_mode:
+        command.append("--safe-mode")
 
     try:
         return subprocess.run(command, check=False).returncode
@@ -546,7 +548,9 @@ def _add_run_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--fps", type=int)
     parser.add_argument("--theme")
     parser.add_argument("--ascii", action="store_true")
-    parser.add_argument("--render-once", action="store_true")
+    execution = parser.add_mutually_exclusive_group()
+    execution.add_argument("--render-once", action="store_true")
+    execution.add_argument("--safe-mode", action="store_true")
     parser.add_argument(
         "--colors",
         choices=("auto", "truecolor", "256", "16", "8", "mono"),

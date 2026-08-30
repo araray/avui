@@ -478,6 +478,24 @@ def test_run_delegates_to_native_runner_with_stable_flags(
     ]
 
 
+def test_run_forwards_safe_mode_as_an_inert_native_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "app.yaml"
+    write_config(config, minimal_source())
+    calls: list[list[str]] = []
+    monkeypatch.setattr(cli, "_native_runner", lambda: Path("/native/avui-run"))
+
+    def invoke(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
+        assert check is False
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(cli.subprocess, "run", invoke)
+    assert main(["run", str(config), "--safe-mode"]) == 0
+    assert calls == [["/native/avui-run", str(config), "--safe-mode"]]
+
+
 def test_explain_layout_delegates_with_stable_tooling_flags(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -696,6 +714,63 @@ def test_native_runner_renders_plain_text_explicitly_and_for_term_dumb(
     assert "\x1b" not in automatic.stdout
     assert automatic.stdout.isascii()
     assert "TERM=dumb; using render-once/plain-text mode" in automatic.stderr
+
+
+def test_native_runner_safe_mode_validates_without_starting_runtime_services(
+    tmp_path: Path,
+) -> None:
+    runner = ROOT / "build" / "cpp" / "avui-run"
+    if not runner.is_file():
+        pytest.skip("native ANSI/VT runner was not built")
+
+    marker = tmp_path / "provider-must-not-run"
+    config = tmp_path / "safe.yaml"
+    write_config(
+        config,
+        "schema: avui.app/v1\n"
+        "application: {name: Recovery, id: com.example.recovery, profile: dashboard}\n"
+        "providers:\n"
+        f"  dangerous: {{type: command, argv: [/usr/bin/touch, {marker}]}}\n"
+        "commands: {quit: {command: command:app.quit}}\n"
+        "views:\n"
+        "  main:\n"
+        "    children: [{type: label, id: status, text: Never constructed}]\n",
+    )
+
+    result = subprocess.run(
+        [runner, config, "--safe-mode"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "TERM": "xterm-256color"},
+    )
+    assert result.returncode == 0
+    assert not marker.exists()
+    assert "trust=inspect-only (safe-mode)" in result.stderr
+    assert result.stdout == (
+        "AVUI safe mode\n"
+        "configuration: valid\n"
+        "application: com.example.recovery\n"
+        "profile: dashboard\n"
+        "classification: executable\n"
+        "views: 1\n"
+        "widgets: 1\n"
+        "providers: disabled (1 declared)\n"
+        "commands: disabled (1 declared)\n"
+        "plugins: disabled (0 declared)\n"
+        "control transports: disabled\n"
+        "terminal: not acquired\n"
+    )
+    assert "\x1b" not in result.stdout
+
+    incompatible = subprocess.run(
+        [runner, config, "--safe-mode", "--render-once"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert incompatible.returncode == 2
+    assert "cannot be combined" in incompatible.stderr
 
 
 def test_native_runner_selects_named_and_file_themes_with_stable_exit_codes(
