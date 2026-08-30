@@ -75,13 +75,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `4f51874` (`fix(data): enforce exact widget
-  binding identities`). Both endpoint registries now require their key to
-  equal the widget's own stable ID; active bindings are also proven to retain
-  their resolved adapters after the registry entry is removed.
-- The preceding `538f9d9`, `a94948a`, and `88d0682` slices closed endpoint
-  registration, made binding subscription construction atomic, and established
-  binding-owned widget endpoint adapters.
+- Latest implementation commit: `fe1fbc2` (`build: remove unimplemented MCP
+  adapter stub`). AVUI no longer advertises a link-only control adapter; the
+  unavailable option fails configuration explicitly until file 10 defines a
+  real contract. The literal day-one Python placeholder test is also gone.
+- The preceding `4f51874`, `538f9d9`, `a94948a`, and `88d0682` slices enforced
+  exact binding identities, closed endpoint registration, made subscription
+  construction atomic, and established binding-owned endpoint adapters.
 - Current full gates: warning-clean build; **1410/1410 CTest**; **1432 Python
   tests passed with 18 expected platform skips**; Ruff over `python` and
   `examples`; strict mypy over 167 package files; clean diff checks.
@@ -11210,3 +11210,20 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   CTest**; full **1432 Python tests passed with 18 existing platform skips**;
   Ruff over project Python/examples; strict mypy over 167 package files; and
   clean diff checks. No CI or workflow file was touched.
+
+### M5b-72 — remove the unimplemented MCP adapter stub (AVUI-CTL-001/002 HONEST BOUNDARY)
+
+- `AVUI_ENABLE_MCP` claimed to build an optional AVUI adapter but only created
+  an interface target linked to `cmcp` and tested third-party runtime creation;
+  no AVUI control operation, grant, consent, or audit contract existed.
+- The false target and smoke test are removed. The vendored dependency remains
+  available for future file-10 work, while requesting the old option now fails
+  configuration with a direct unavailable/not-implemented error instead of
+  producing a deceptively successful build.
+- The literal day-one Python placeholder test was replaced by a real contract
+  that checks runtime package version metadata against `pyproject.toml`.
+- Verification is green: default configuration and warning-clean full native
+  build; explicit rejection of `AVUI_ENABLE_MCP=ON`; full **1410/1410 CTest**;
+  full **1432 Python tests passed with 18 existing platform skips**; Ruff over
+  project Python/examples; strict mypy over 167 package files; and clean diff
+  checks. No CI or workflow file was touched.

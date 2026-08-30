@@ -27,7 +27,7 @@ ratified decision log (`D-01..D-34`) and correction register (`C-01..C-12`) in
 |---|---|---|
 | `vendor/confy-cpp` | Configuration management (JSON/TOML layering, dot-path access) | AVUI/C++ |
 | `vendor/confy` | Standalone Python configuration reference checkout | Development reference; not required by the AVUI/Python package |
-| `vendor/cmcpd` (`libcmcp`) | Optional MCP server/client support (MCP spec 2026-07-28) | AVUI/C++, behind `-DAVUI_ENABLE_MCP=ON` |
+| `vendor/cmcpd` (`libcmcp`) | Reserved dependency for future MCP server/client support | Not consumed until the file-10 control contract and AVUI adapter exist |
 
 The source-aware YAML 1.2/JSON `avui.app/v1` pipeline is implemented directly
 in AVUI. The C++ build retains its `confy-cpp` integration for JSON/TOML
@@ -45,12 +45,12 @@ git submodule update --init
 scripts/configure.sh            # cmake -S . -B build
 scripts/build.sh                # cmake --build build
 scripts/test.sh                 # ctest + pytest
-scripts/configure.sh -DAVUI_ENABLE_MCP=ON   # optional MCP module
 ```
 
 CMake options: `AVUI_BUILD_TESTS` (ON), `AVUI_BUILD_EXAMPLES` (ON),
-`AVUI_ENABLE_CONFY` (ON), `AVUI_ENABLE_MCP` (OFF — per D-27 the control plane
-is built in but disabled by default and independently removable).
+and `AVUI_ENABLE_CONFY` (ON). `AVUI_ENABLE_MCP` is rejected explicitly: the
+protocol-neutral control contract belongs to missing specification file 10,
+and AVUI does not expose a link-only target as an implemented adapter.
 
 ## Examples and implementation status
 
