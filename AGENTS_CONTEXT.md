@@ -10526,3 +10526,24 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue only with locally reproducible implementation gaps. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-44 — provider ownership closes permanently (COMPLETE AVUI-DAT-003/006 HARDENING)
+
+- The Python provider manager already rejected registration and start after
+  manager shutdown or application-root teardown. Native registration had no
+  equivalent guard, and native start checked only provider state. C++ could
+  therefore create a child scope below an already torn-down root or restart a
+  provider after its manager had permanently shut down.
+- Native `add()` and `start()` now fail with typed `ProviderError` before
+  mutating state when manager/application ownership is dead. Null provider
+  registration is also rejected instead of dereferenced. Manual refresh now
+  checks dead ownership before lookup and returns the same structured failure
+  as Python, including for an unknown ID after shutdown.
+- Mirrored lifecycle regressions cover post-shutdown and post-root-teardown
+  add/start/refresh behavior; native coverage additionally exercises null
+  registration. Verification is green: warning-clean full native build; full
+  **1346/1346 CTest**; full **1389 Python tests passed with 18 existing
+  platform skips**; Ruff over project Python/examples; strict mypy over 167
+  package files; and clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
