@@ -8495,7 +8495,7 @@ pre-layout ScrollView request was clamped away against a stale empty extent.
 Both are fixed and regression-tested. There is no longer abandoned or unwired
 M3e-1 code; continue from the remaining-type list in the Backlog above.
 
-## 9. Current handoff (2026-08-29)
+## 9. Current handoff (2026-08-30)
 
 ### M4k-71 — staged interrupt policy (COMPLETE AVUI-RUN-032 and AVUI-AGT-017; AVUI-AGT-016 PARTIAL, 1161 CTest / 1207 Python tests green with 5 native-Windows skips; M4 ACTIVE)
 
@@ -10333,3 +10333,37 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: audit the provider manager's own pending/coalesced sample and state
   fan-out for discard recovery, then run the combined full verification gate.
   CI remains explicitly out of scope at the owner's request.
+
+### M5b-37 — loss-aware provider-manager fan-out (COMPLETE AVUI-RUN-022 / AVUI-DAT-001…009 HARDENING)
+
+- The C++ and Python provider managers now retain every undelivered fan-out
+  value until a subscriber callback consumes it. Latest-value and bounded
+  append-concat traffic keeps the existing pending slot; explicit-none,
+  append overflow, and append non-batch traffic use a 1,024-sample drop-oldest
+  ordered mailbox per provider. Bindable state transitions use a separate
+  64-event drop-oldest mailbox, so every retained lifecycle edge remains
+  ordered and observable.
+- Each provider owns one 50 ms writer-scheduler recovery pass. Rejected or
+  admitted-then-evicted lane-2 callbacks leave their mailbox record intact;
+  the recovery pass drains up to 128 ordered samples, drains retained state
+  transitions in order, and consumes the current latest/append pending value.
+  Stale queued callbacks become harmless no-ops. Stop drops and accounts only
+  retained samples while preserving the provider's stopping/stopped state
+  transitions for subscribers.
+- The successful path still posts one ordinary callback per non-coalesced
+  sample or state transition. This preserves the existing cross-provider
+  arrival order and application sequence domain; a combined-provider and
+  display-list golden caught and prevented an earlier batching regression.
+  Latest and append-concat retain their original queue coalescing behavior.
+- Public manager counters expose sample/state queue rejection, recovered
+  sample/state delivery, and bounded mailbox eviction. Mirrored deterministic
+  regressions cover explicit callback eviction, shutdown-admission rejection,
+  ordered lifecycle recovery, and a full append aggregate followed by ordered
+  overflow.
+- Verification is green: warning-clean full native build; full **1335/1335
+  CTest**; full **1378 Python tests passed with 18 existing platform skips**;
+  repository Ruff; strict mypy over 167 package files; and clean diff checks.
+  No CI or workflow file was touched.
+- Next: continue the product-local audit at remaining queue-mediated
+  notification and subscriber handoffs, taking only concrete reproducible
+  gaps. CI remains explicitly out of scope at the owner's request.
