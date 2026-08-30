@@ -10686,3 +10686,26 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   clean diff checks. No CI or workflow file was touched.
 - Next: continue only with locally reproducible implementation gaps. CI remains
   explicitly out of scope at the owner's request.
+
+### M5b-51 — self-replacing callback slots remain alive (COMPLETE AVUI-CMD-001, AVUI-EVT-006/007 HARDENING)
+
+- Several native single-callback slots invoked their stored `std::function`
+  directly. A command event sink, router journal, diagnostic sink, or default
+  key action that cleared/replaced itself could destroy its own closure while
+  still executing. Python retains the evaluated callable for the duration of
+  the call and was already memory-safe.
+- Native delivery now copies each callable before invocation. Router journal
+  fan-out uses one helper across normal, direct, emergency, and pointer paths;
+  diagnostics and widget-type default keys follow the same ownership rule.
+  Empty native default-key callbacks remove the mapping, and empty widget type
+  names fail before mutation, matching Python.
+- Mirrored regressions detach the command event sink, router journal,
+  diagnostic sink, and default-key action from inside their own callbacks and
+  prove the current delivery completes once while later delivery observes the
+  removal.
+- Verification is green: warning-clean full native build; full **1361/1361
+  CTest**; full **1400 Python tests passed with 18 existing platform skips**;
+  Ruff over project Python/examples; strict mypy over 167 package files; and
+  clean diff checks. No CI or workflow file was touched.
+- Next: continue only with locally reproducible implementation gaps. CI remains
+  explicitly out of scope at the owner's request.
