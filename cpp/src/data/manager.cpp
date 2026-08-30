@@ -212,7 +212,6 @@ void ProviderManager::stop(std::string_view id, std::string reason) {
     entry.pending.reset();
     entry.append_concat_sealed = false;
     entry.ordered_samples.clear();
-    entry.ordered_posted = false;
     maybe_cancel_fanout_recovery(entry);
     // The application root owns provider scopes. A normal application
     // shutdown tears down and destroys those children before an embedding
@@ -341,37 +340,45 @@ void ProviderManager::publish_state_change(Provider& provider,
 
 void ProviderManager::post_state_fanout(std::string_view provider_id) {
     Entry& entry = entry_of(provider_id);
-    if (entry.state_posted || entry.pending_states.empty()) {
+    if (entry.pending_states.empty()) {
         return;
     }
-    entry.state_posted = true;
+    const std::uint64_t expected_sequence = entry.pending_states.back().seq;
     const std::string id(provider_id);
     std::weak_ptr<bool> alive(alive_);
     Message message;
     message.lane = Lane::Provider;
-    message.coalesce_key = "provider-state:" + id;
-    message.fn = [this, alive, id] {
+    message.fn = [this, alive, id, expected_sequence] {
         auto keep = alive.lock();
         if (keep && *keep) {
-            deliver_state_fanout(id, false);
+            deliver_state_fanout(id, false, expected_sequence);
         }
     };
     if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
-        entry.state_posted = false;
         ++counters_.state_queue_rejected;
     }
 }
 
 void ProviderManager::deliver_state_fanout(std::string_view provider_id,
-                                           bool recovered) {
+                                           bool recovered,
+                                           std::uint64_t expected_sequence) {
     auto found = providers_.find(std::string(provider_id));
     if (found == providers_.end()) {
         return;
     }
     Entry& entry = found->second;
-    entry.state_posted = false;
-    std::deque<Event> events;
-    events.swap(entry.pending_states);
+    if (!recovered && (entry.pending_states.empty() ||
+                       entry.pending_states.front().seq != expected_sequence)) {
+        return;
+    }
+    std::vector<Event> events;
+    const std::size_t take =
+        recovered ? entry.pending_states.size() : std::size_t{1};
+    events.reserve(take);
+    for (std::size_t index = 0; index < take; ++index) {
+        events.push_back(std::move(entry.pending_states.front()));
+        entry.pending_states.pop_front();
+    }
     if (recovered && !events.empty()) {
         ++counters_.state_recovered;
     }
@@ -382,62 +389,63 @@ void ProviderManager::deliver_state_fanout(std::string_view provider_id,
             callback(event);
         }
     }
-    if (!entry.pending_states.empty()) {
-        post_state_fanout(provider_id);
-        arm_fanout_recovery(provider_id);
-    }
     maybe_cancel_fanout_recovery(entry);
 }
 
-void ProviderManager::enqueue_ordered_sample(Entry& entry, Sample sample) {
+std::uint64_t ProviderManager::enqueue_ordered_sample(Entry& entry,
+                                                      Sample sample) {
     if (entry.ordered_samples.size() == kProviderOrderedFanoutCapacity) {
         entry.ordered_samples.pop_front();
         entry.provider->note_dropped_post();
         ++counters_.ordered_dropped;
     }
+    const std::uint64_t sequence = sample.sequence;
     entry.ordered_samples.push_back(std::move(sample));
+    return sequence;
 }
 
-void ProviderManager::post_ordered_fanout(std::string_view provider_id) {
+void ProviderManager::post_ordered_fanout(std::string_view provider_id,
+                                          std::uint64_t expected_sequence) {
     Entry& entry = entry_of(provider_id);
-    if (entry.pending.has_value() || entry.ordered_posted ||
-        entry.ordered_samples.empty()) {
+    if (entry.ordered_samples.empty()) {
         return;
     }
-    entry.ordered_posted = true;
     const std::string id(provider_id);
     std::weak_ptr<bool> alive(alive_);
     Message message;
     message.lane = Lane::Provider;
-    message.coalesce_key = "provider-ordered:" + id;
-    message.fn = [this, alive, id] {
+    message.fn = [this, alive, id, expected_sequence] {
         auto keep = alive.lock();
         if (keep && *keep) {
-            deliver_ordered_fanout(id, false);
+            deliver_ordered_fanout(id, false, expected_sequence);
         }
     };
     if (app_.queue().post(std::move(message)) == PostResult::Rejected) {
-        entry.ordered_posted = false;
         ++counters_.sample_queue_rejected;
     }
 }
 
 void ProviderManager::deliver_ordered_fanout(std::string_view provider_id,
-                                             bool recovered) {
+                                             bool recovered,
+                                             std::uint64_t expected_sequence) {
     auto found = providers_.find(std::string(provider_id));
     if (found == providers_.end()) {
         return;
     }
     Entry& entry = found->second;
-    entry.ordered_posted = false;
     if (entry.pending.has_value()) {
-        maybe_cancel_fanout_recovery(entry);
+        return;
+    }
+    if (!recovered &&
+        (entry.ordered_samples.empty() ||
+         entry.ordered_samples.front().sequence != expected_sequence)) {
         return;
     }
 
     std::vector<Sample> samples;
-    const std::size_t take =
-        std::min(kProviderOrderedFanoutBatch, entry.ordered_samples.size());
+    const std::size_t take = recovered ? std::min(kProviderOrderedFanoutBatch,
+                                                  entry.ordered_samples.size())
+                                       : std::size_t{1};
     samples.reserve(take);
     for (std::size_t index = 0; index < take; ++index) {
         samples.push_back(std::move(entry.ordered_samples.front()));
@@ -458,10 +466,6 @@ void ProviderManager::deliver_ordered_fanout(std::string_view provider_id,
             (void)subscription_id;
             callback(sample);
         }
-    }
-    if (!entry.ordered_samples.empty()) {
-        post_ordered_fanout(provider_id);
-        arm_fanout_recovery(provider_id);
     }
     maybe_cancel_fanout_recovery(entry);
 }
@@ -489,10 +493,6 @@ void ProviderManager::deliver_pending_sample(std::string_view provider_id,
             (void)subscription_id;
             callback(sample);
         }
-    }
-    post_ordered_fanout(provider_id);
-    if (!entry.ordered_samples.empty()) {
-        arm_fanout_recovery(provider_id);
     }
     maybe_cancel_fanout_recovery(entry);
 }
@@ -588,6 +588,7 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
     }
 
     const std::string id = provider.id();
+    std::optional<std::uint64_t> ordered_sequence;
     if (provider.config().coalesce == CoalesceMode::LatestValue) {
         // Latest-value coalescing (Table 7.9 `coalesce`): the pending slot
         // always carries the NEWEST envelope, so a coalesced post upgrades
@@ -612,7 +613,7 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
                sample.value.is_array()) {
         bool use_pending = false;
         if (!entry.ordered_samples.empty()) {
-            enqueue_ordered_sample(entry, std::move(sample));
+            ordered_sequence = enqueue_ordered_sample(entry, std::move(sample));
         } else if (!entry.pending.has_value()) {
             entry.pending = sample;
             entry.append_concat_sealed =
@@ -629,10 +630,11 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
                 use_pending = true;
             } else {
                 entry.append_concat_sealed = true;
-                enqueue_ordered_sample(entry, std::move(sample));
+                ordered_sequence =
+                    enqueue_ordered_sample(entry, std::move(sample));
             }
         } else {
-            enqueue_ordered_sample(entry, std::move(sample));
+            ordered_sequence = enqueue_ordered_sample(entry, std::move(sample));
         }
         if (use_pending) {
             std::weak_ptr<bool> alive(alive_);
@@ -650,9 +652,11 @@ void ProviderManager::publish_sample(Provider& provider, PollResult result) {
             }
         }
     } else {
-        enqueue_ordered_sample(entry, std::move(sample));
+        ordered_sequence = enqueue_ordered_sample(entry, std::move(sample));
     }
-    post_ordered_fanout(id);
+    if (ordered_sequence.has_value()) {
+        post_ordered_fanout(id, *ordered_sequence);
+    }
     arm_fanout_recovery(id);
 }
 

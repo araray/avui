@@ -133,9 +133,7 @@ class ProviderManager {
         std::optional<Sample> pending;
         bool append_concat_sealed = false;
         std::deque<Sample> ordered_samples;
-        bool ordered_posted = false;
         std::deque<Event> pending_states;
-        bool state_posted = false;
         Scheduler::TimerId fanout_timer = 0;
         std::vector<
             std::pair<SubscriptionId, std::function<void(const Sample&)>>>
@@ -150,10 +148,13 @@ class ProviderManager {
                               const ProviderStateChange& change);
     void publish_sample(Provider& provider, PollResult result);
     void post_state_fanout(std::string_view provider_id);
-    void deliver_state_fanout(std::string_view provider_id, bool recovered);
-    void enqueue_ordered_sample(Entry& entry, Sample sample);
-    void post_ordered_fanout(std::string_view provider_id);
-    void deliver_ordered_fanout(std::string_view provider_id, bool recovered);
+    void deliver_state_fanout(std::string_view provider_id, bool recovered,
+                              std::uint64_t expected_sequence = 0);
+    std::uint64_t enqueue_ordered_sample(Entry& entry, Sample sample);
+    void post_ordered_fanout(std::string_view provider_id,
+                             std::uint64_t expected_sequence);
+    void deliver_ordered_fanout(std::string_view provider_id, bool recovered,
+                                std::uint64_t expected_sequence = 0);
     void deliver_pending_sample(std::string_view provider_id, bool recovered);
     void arm_fanout_recovery(std::string_view provider_id);
     void maybe_cancel_fanout_recovery(Entry& entry);
