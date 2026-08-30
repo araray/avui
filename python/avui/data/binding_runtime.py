@@ -7,6 +7,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, replace
 import math
+from threading import RLock
 from typing import TypeAlias, cast
 import weakref
 
@@ -79,6 +80,7 @@ class BindingServices:
     transform_executor: TransformExecutor | None = None
     error_sink: BindingErrorSink | None = None
     error_boundary: BindingErrorSink | None = None
+    transform_timeout_ms: int = 30_000
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, RuntimeQueue):
@@ -102,6 +104,8 @@ class BindingServices:
                 "binding services transform executor must be a TransformExecutor "
                 "or None"
             )
+        if type(self.transform_timeout_ms) is not int or self.transform_timeout_ms <= 0:
+            raise ValueError("binding transform timeout must be a positive integer")
         for name in ("error_sink", "error_boundary"):
             callback = getattr(self, name)
             if callback is not None and not callable(callback):
@@ -118,6 +122,9 @@ class BindingCounters:
     worker_submitted: int = 0
     worker_rejected: int = 0
     worker_completed: int = 0
+    worker_queue_rejected: int = 0
+    worker_timed_out: int = 0
+    worker_late_discarded: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +136,16 @@ class _TransformOutcome:
     received_type: str = ""
     transform_name: str | None = None
     transform_index: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _WorkerRun:
+    generation: int
+    sequence: int
+    input_type: str
+    transform_name: str
+    transform_index: int
+    timeout_timer: int
 
 
 def _path_value(
@@ -233,6 +250,11 @@ class Binding:
                 f"binding {declaration.id!r}: managed-worker transform requires "
                 "a bounded transform executor"
             )
+        if self._requires_worker and services.scheduler is None:
+            raise BindingError(
+                f"binding {declaration.id!r}: managed-worker transform requires "
+                "a runtime scheduler for completion recovery"
+            )
         self._address = ""
         self._queue = BindingQueue(
             BindingQueueConfig(
@@ -246,6 +268,8 @@ class Binding:
         self._applying = False
         self._pump_posted = False
         self._worker_in_flight = False
+        self._worker_run: _WorkerRun | None = None
+        self._next_worker_generation = 1
         self._generation = 0
         self._sample_subscription = 0
         self._state_subscription = 0
@@ -259,6 +283,7 @@ class Binding:
         self._window_timer = 0
         self._last_error = ""
         self._counters = BindingCounters()
+        self._counter_lock = RLock()
         self._errors: deque[BindingErrorRecord] = deque(maxlen=MAX_BINDING_ERRORS)
         scope_cleanup = 0
         if services.scope is not None:
@@ -300,7 +325,8 @@ class Binding:
 
     @property
     def counters(self) -> BindingCounters:
-        return self._counters
+        with self._counter_lock:
+            return self._counters
 
     @property
     def queue_counters(self) -> BindingQueueCounters:
@@ -318,10 +344,11 @@ class Binding:
         self._address = address
 
     def _bump(self, name: str) -> None:
-        self._counters = replace(
-            self._counters,
-            **{name: getattr(self._counters, name) + 1},
-        )
+        with self._counter_lock:
+            self._counters = replace(
+                self._counters,
+                **{name: getattr(self._counters, name) + 1},
+            )
 
     def _subscribe_source(self) -> None:
         forward = self._declaration.direction is not BindingDirection.ONE_WAY_TO_SOURCE
@@ -401,6 +428,13 @@ class Binding:
             return
         self._enabled = False
         self._generation += 1
+        if self._worker_run is not None:
+            scheduler = self._services.scheduler
+            if self._worker_run.timeout_timer and scheduler is not None:
+                scheduler.cancel(self._worker_run.timeout_timer)
+            self._worker_run = None
+            self._worker_in_flight = False
+            self._bump("worker_late_discarded")
         providers = self._context.providers
         if self._sample_subscription and providers is not None:
             providers.unsubscribe(self._sample_subscription)
@@ -736,6 +770,8 @@ class Binding:
         queue = self._services.queue
         owner = weakref.ref(self)
         generation = self._generation
+        worker_generation = self._next_worker_generation
+        self._next_worker_generation += 1
         input_type = json_type_name(value)
 
         def run() -> None:
@@ -769,9 +805,13 @@ class Binding:
                     and binding._enabled
                     and binding._generation == generation
                 ):
-                    binding._finish_worker_transform(outcome)
+                    binding._finish_worker_transform(worker_generation, outcome)
 
-            queue.post(Message(Lane.PROVIDER, finish))
+            result = queue.post(Message(Lane.PROVIDER, finish))
+            if result is PostResult.REJECTED:
+                binding = owner()
+                if binding is not None:
+                    binding._bump("worker_queue_rejected")
 
         if not executor.submit(run):
             self._bump("worker_rejected")
@@ -785,10 +825,34 @@ class Binding:
             )
             return False
         self._worker_in_flight = True
+        scheduler = self._services.scheduler
+        assert scheduler is not None
+        timeout_timer = scheduler.call_later(
+            self._services.transform_timeout_ms,
+            lambda: self._on_worker_timeout(worker_generation),
+            self._services.scope,
+        )
+        self._worker_run = _WorkerRun(
+            worker_generation,
+            sequence,
+            input_type,
+            transform.spelling,
+            index,
+            timeout_timer,
+        )
         self._bump("worker_submitted")
         return True
 
-    def _finish_worker_transform(self, outcome: _TransformOutcome) -> None:
+    def _finish_worker_transform(
+        self, worker_generation: int, outcome: _TransformOutcome
+    ) -> None:
+        run = self._worker_run
+        if run is None or run.generation != worker_generation:
+            return
+        scheduler = self._services.scheduler
+        if run.timeout_timer and scheduler is not None:
+            scheduler.cancel(run.timeout_timer)
+        self._worker_run = None
         self._worker_in_flight = False
         self._bump("worker_completed")
         continued_async = False
@@ -814,6 +878,32 @@ class Binding:
         if self._enabled and not continued_async:
             if self._queue.config.mode is not UpdateMode.WINDOW or not self._window_timer:
                 self._pump()
+
+    def _on_worker_timeout(self, worker_generation: int) -> None:
+        run = self._worker_run
+        if (
+            run is None
+            or run.generation != worker_generation
+            or not self._worker_in_flight
+        ):
+            return
+        self._worker_run = None
+        self._worker_in_flight = False
+        self._bump("worker_timed_out")
+        self._bump("worker_late_discarded")
+        self._apply_failure(
+            "transform.worker_timeout: managed transform exceeded "
+            f"{self._services.transform_timeout_ms} ms",
+            run.input_type,
+            run.sequence,
+            run.transform_name,
+            run.transform_index,
+        )
+        if self._enabled and (
+            self._queue.config.mode is not UpdateMode.WINDOW
+            or not self._window_timer
+        ):
+            self._pump()
 
     def _finish_delivery(self, value: JsonValue, sequence: int) -> None:
         if not json_type_matches(value, self._resolved.effective_type):

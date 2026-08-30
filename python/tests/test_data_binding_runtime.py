@@ -45,7 +45,15 @@ from avui.data import (
     make_property_adapter,
 )
 from avui.core import Availability
-from avui.runtime import Application, ScopeKind, VirtualClock
+from avui.runtime import (
+    Application,
+    Lane,
+    Message,
+    PostResult,
+    ScopeKind,
+    VirtualClock,
+    lane_capacity,
+)
 from avui.widget import PresentationState, WidgetConfig
 from avui.widgets import ProgressBar
 
@@ -557,6 +565,147 @@ def test_saturated_managed_transform_executor_routes_to_error_policy() -> None:
     finally:
         binding.detach()
         release.set()
+        executor.shutdown()
+
+
+def test_managed_transform_timeout_recovers_queued_samples() -> None:
+    fixture = Fixture()
+    source = ObjectModel("source", {"value": 0.0})
+    fixture.models.add(source)
+    target = fixture.progress("target")
+    entered = threading.Event()
+    release = threading.Event()
+    executor = TransformExecutor(max_workers=2, max_pending=4)
+
+    def heavy(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+        if value == 1.0:
+            entered.set()
+            release.wait(5)
+        return TransformResult.success(value)
+
+    fixture.transforms.add(
+        "deadline-heavy",
+        heavy,
+        placement=TransformPlacement.MANAGED_WORKER,
+    )
+    base = fixture.services("deadline")
+    binding = Binding(
+        BindingDeclaration(
+            "deadline",
+            "model:source.value",
+            "widget:target.value",
+            transform=("deadline-heavy",),
+            update_mode=UpdateMode.EVERY_SAMPLE,
+        ),
+        fixture.context,
+        BindingServices(
+            base.queue,
+            base.clock,
+            base.scope,
+            scheduler=base.scheduler,
+            transform_executor=executor,
+            transform_timeout_ms=25,
+        ),
+        fixture.transforms,
+    )
+    try:
+        source.set_field("value", 1.0)
+        fixture.drain()
+        assert entered.wait(5)
+        source.set_field("value", 2.0)
+        fixture.drain()
+
+        fixture.clock.advance_ms(25)
+        fixture.drain()
+        assert fixture.wait_until(lambda: target.value == 2.0)
+        assert binding.counters.worker_timed_out == 1
+        assert binding.counters.worker_late_discarded == 1
+        assert binding.counters.worker_submitted == 2
+        assert binding.counters.worker_completed == 1
+        assert binding.counters.errors == 1
+        assert "transform.worker_timeout" in binding.errors[0].message
+
+        release.set()
+        assert fixture.wait_until(lambda: executor.counters.completed == 2)
+        fixture.drain()
+        assert target.value == 2.0
+        assert binding.counters.worker_completed == 1
+    finally:
+        release.set()
+        binding.detach()
+        executor.shutdown()
+
+
+def test_rejected_managed_transform_completion_times_out_and_recovers() -> None:
+    fixture = Fixture()
+    source = ObjectModel("source", {"value": 0.0})
+    fixture.models.add(source)
+    target = fixture.progress("target")
+    entered = threading.Event()
+    release = threading.Event()
+    executor = TransformExecutor(max_workers=1, max_pending=2)
+
+    def heavy(value: Any, _args: Mapping[str, Any]) -> TransformResult:
+        if value == 1.0:
+            entered.set()
+            release.wait(5)
+        return TransformResult.success(value)
+
+    fixture.transforms.add(
+        "queue-heavy",
+        heavy,
+        placement=TransformPlacement.MANAGED_WORKER,
+    )
+    base = fixture.services("queue-rejection")
+    binding = Binding(
+        BindingDeclaration(
+            "queue-rejection",
+            "model:source.value",
+            "widget:target.value",
+            transform=("queue-heavy",),
+        ),
+        fixture.context,
+        BindingServices(
+            base.queue,
+            base.clock,
+            base.scope,
+            scheduler=base.scheduler,
+            transform_executor=executor,
+            transform_timeout_ms=25,
+        ),
+        fixture.transforms,
+    )
+    try:
+        source.set_field("value", 1.0)
+        fixture.drain()
+        assert entered.wait(5)
+        for _ in range(lane_capacity(Lane.PROVIDER)):
+            assert fixture.application.queue.post(
+                Message(Lane.PROVIDER, lambda: None)
+            ) is PostResult.ACCEPTED
+
+        release.set()
+        deadline = time.monotonic() + 5
+        while (
+            binding.counters.worker_queue_rejected != 1
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.001)
+        assert binding.counters.worker_queue_rejected == 1
+
+        fixture.clock.advance_ms(25)
+        fixture.drain()
+        assert binding.counters.worker_timed_out == 1
+        assert "transform.worker_timeout" in binding.errors[0].message
+
+        source.set_field("value", 2.0)
+        fixture.drain()
+        assert fixture.wait_until(lambda: target.value == 2.0)
+        assert binding.counters.worker_submitted == 2
+        assert binding.counters.worker_completed == 1
+    finally:
+        release.set()
+        binding.detach()
         executor.shutdown()
 
 

@@ -32,6 +32,7 @@
 // Backend-neutral: no terminal I/O (AVUI-BCK-005).
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -288,6 +289,8 @@ struct BindingContext {
 // Runtime services the bindings need (the engine fills these from the
 // Application).
 struct BindingServices {
+    static constexpr std::int64_t kDefaultTransformTimeoutMs = 30000;
+
     Queue* queue = nullptr;
     Scheduler* scheduler = nullptr;
     Clock* clock = nullptr;
@@ -298,6 +301,9 @@ struct BindingServices {
     std::function<void(const BindingErrorRecord&)> error_sink;
     // The application error boundary for fail-application (file 14 seam).
     std::function<void(const BindingErrorRecord&)> error_boundary;
+    // Writer-owned deadline for one managed transform invocation. This also
+    // bounds recovery when its lane-2 completion is rejected or evicted.
+    std::int64_t transform_timeout_ms = kDefaultTransformTimeoutMs;
 };
 
 // --- the runtime Binding ---
@@ -388,8 +394,11 @@ class Binding {
         std::uint64_t worker_submitted = 0;
         std::uint64_t worker_rejected = 0;
         std::uint64_t worker_completed = 0;
+        std::uint64_t worker_queue_rejected = 0;
+        std::uint64_t worker_timed_out = 0;
+        std::uint64_t worker_late_discarded = 0;
     };
-    const Counters& counters() const { return counters_; }
+    Counters counters() const;
     const BindingQueue::Counters& queue_counters() const;
     // Bounded error log (newest 32) for the inspector (AVUI-DAT-037).
     const std::deque<BindingErrorRecord>& errors() const { return errors_; }
@@ -432,11 +441,21 @@ class Binding {
         std::optional<std::size_t> transform_index;
         std::uint64_t sequence = 0;
     };
+    struct WorkerRun {
+        std::uint64_t generation = 0;
+        Scheduler::TimerId timeout_timer = 0;
+        std::uint64_t sequence = 0;
+        std::string input_type;
+        std::string transform_name;
+        std::size_t transform_index = 0;
+    };
     bool continue_transforms(nlohmann::json value, std::uint64_t sequence,
                              std::size_t next_index);
     bool submit_transform(nlohmann::json value, std::uint64_t sequence,
                           std::size_t index);
-    void finish_worker_transform(TransformOutcome outcome);
+    void finish_worker_transform(std::uint64_t generation,
+                                 TransformOutcome outcome);
+    void on_worker_timeout(std::uint64_t generation);
     void finish_delivery(nlohmann::json value, std::uint64_t sequence);
     void assign(nlohmann::json value, std::optional<std::uint64_t> seq);
     void apply_failure(std::string message, std::string received_type,
@@ -461,6 +480,10 @@ class Binding {
     BindingQueue queue_;
     bool pump_posted_ = false;
     bool worker_in_flight_ = false;
+    std::optional<WorkerRun> worker_run_;
+    std::uint64_t next_worker_generation_ = 1;
+    std::shared_ptr<std::atomic<std::uint64_t>> worker_queue_rejected_ =
+        std::make_shared<std::atomic<std::uint64_t>>(0);
     bool applying_ = false; // echo guard (two-way / to-source flows)
     bool enabled_ = true;
 

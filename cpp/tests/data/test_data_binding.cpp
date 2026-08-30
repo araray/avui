@@ -716,6 +716,174 @@ TEST_F(BindingFixture, SaturatedManagedTransformExecutorUsesErrorPolicy) {
     EXPECT_EQ(errors[0].transform_name, "heavy");
 }
 
+TEST_F(BindingFixture, ManagedTransformTimeoutRecoversQueuedSamples) {
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool entered = false;
+    bool release = false;
+    transforms->add(
+        "deadline-heavy",
+        [&](const json& input, const json&) {
+            if (input == 1.0) {
+                std::unique_lock<std::mutex> lock(mutex);
+                entered = true;
+                changed.notify_all();
+                changed.wait(lock, [&release] { return release; });
+            }
+            return TransformResult::success(input);
+        },
+        "", false, TransformPlacement::ManagedWorker);
+    ObjectModel& source = object("deadline-source", json{{"v", 0.0}});
+    ObjectModel& target = object("deadline-target", json{{"v", 0.0}});
+    ThreadExecutor executor(2, 4);
+    BindingServices services;
+    services.queue = &app.queue();
+    services.scheduler = &app.scheduler();
+    services.clock = &clock;
+    services.transform_executor = &executor;
+    services.transform_timeout_ms = 25;
+    BindingDeclaration declaration = decl(
+        "deadline", "model:deadline-source.v", "model:deadline-target.v");
+    declaration.type = "float";
+    declaration.transform = {"deadline-heavy"};
+    declaration.update_mode = UpdateMode::EverySample;
+    Binding binding(std::move(declaration),
+                    BindingContext{&manager, &models, &widgets}, services,
+                    transforms.get());
+
+    source.set_field("v", 1.0);
+    pump();
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        if (!changed.wait_for(lock, 5s, [&entered] { return entered; })) {
+            release = true;
+            lock.unlock();
+            changed.notify_all();
+            binding.detach();
+            executor.shutdown();
+            FAIL() << "managed transform did not start";
+            return;
+        }
+    }
+    source.set_field("v", 2.0);
+    pump();
+    clock.advance_ms(25);
+    pump();
+    const bool recovered = test_support::wait_until(
+        app, [&target] { return target.value_at("v") == 2.0; });
+
+    EXPECT_EQ(binding.counters().worker_timed_out, 1u);
+    EXPECT_EQ(binding.counters().worker_late_discarded, 1u);
+    EXPECT_EQ(binding.counters().worker_submitted, 2u);
+    EXPECT_EQ(binding.counters().worker_completed, 1u);
+    EXPECT_EQ(binding.counters().errors, 1u);
+    EXPECT_EQ(binding.errors().size(), 1u);
+    if (!binding.errors().empty()) {
+        EXPECT_NE(binding.errors()[0].message.find("transform.worker_timeout"),
+                  std::string::npos);
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        release = true;
+    }
+    changed.notify_all();
+    const bool workers_completed = test_support::wait_until(app, [&executor] {
+        return executor.counters().completed == 2;
+    });
+    pump();
+    EXPECT_TRUE(recovered);
+    EXPECT_TRUE(workers_completed);
+    EXPECT_EQ(target.value_at("v"), 2.0);
+    EXPECT_EQ(binding.counters().worker_completed, 1u);
+    binding.detach();
+    executor.shutdown();
+}
+
+TEST_F(BindingFixture, RejectedManagedTransformCompletionTimesOutAndRecovers) {
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool entered = false;
+    bool release = false;
+    transforms->add(
+        "queue-heavy",
+        [&](const json& input, const json&) {
+            if (input == 1.0) {
+                std::unique_lock<std::mutex> lock(mutex);
+                entered = true;
+                changed.notify_all();
+                changed.wait(lock, [&release] { return release; });
+            }
+            return TransformResult::success(input);
+        },
+        "", false, TransformPlacement::ManagedWorker);
+    ObjectModel& source = object("queue-source", json{{"v", 0.0}});
+    ObjectModel& target = object("queue-target", json{{"v", 0.0}});
+    ThreadExecutor executor(1, 2);
+    BindingServices services;
+    services.queue = &app.queue();
+    services.scheduler = &app.scheduler();
+    services.clock = &clock;
+    services.transform_executor = &executor;
+    services.transform_timeout_ms = 25;
+    BindingDeclaration declaration = decl(
+        "queue-rejection", "model:queue-source.v", "model:queue-target.v");
+    declaration.type = "float";
+    declaration.transform = {"queue-heavy"};
+    Binding binding(std::move(declaration),
+                    BindingContext{&manager, &models, &widgets}, services,
+                    transforms.get());
+
+    source.set_field("v", 1.0);
+    pump();
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        if (!changed.wait_for(lock, 5s, [&entered] { return entered; })) {
+            release = true;
+            lock.unlock();
+            changed.notify_all();
+            binding.detach();
+            executor.shutdown();
+            FAIL() << "managed transform did not start";
+            return;
+        }
+    }
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        Message filler;
+        filler.lane = Lane::Provider;
+        filler.fn = [] {};
+        EXPECT_EQ(app.queue().post(std::move(filler)), PostResult::Accepted);
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        release = true;
+    }
+    changed.notify_all();
+    const auto rejected_deadline = std::chrono::steady_clock::now() + 5s;
+    while (binding.counters().worker_queue_rejected != 1u &&
+           std::chrono::steady_clock::now() < rejected_deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    ASSERT_EQ(binding.counters().worker_queue_rejected, 1u);
+
+    clock.advance_ms(25);
+    pump();
+    EXPECT_EQ(binding.counters().worker_timed_out, 1u);
+    ASSERT_EQ(binding.errors().size(), 1u);
+    EXPECT_NE(binding.errors()[0].message.find("transform.worker_timeout"),
+              std::string::npos);
+
+    source.set_field("v", 2.0);
+    pump();
+    ASSERT_TRUE(test_support::wait_until(
+        app, [&target] { return target.value_at("v") == 2.0; }));
+    EXPECT_EQ(binding.counters().worker_submitted, 2u);
+    EXPECT_EQ(binding.counters().worker_completed, 1u);
+    binding.detach();
+    executor.shutdown();
+}
+
 TEST_F(BindingFixture, ManagedTransformsPreserveEverySampleOrder) {
     std::mutex mutex;
     std::condition_variable changed;

@@ -925,6 +925,16 @@ Binding::Binding(BindingDeclaration declaration, BindingContext context,
                            "': managed-worker transform requires a bounded "
                            "transform executor");
     }
+    if (needs_worker && services_.scheduler == nullptr) {
+        throw BindingError("binding '" + decl_.id +
+                           "': managed-worker transform requires a runtime "
+                           "scheduler for completion recovery");
+    }
+    if (needs_worker && services_.transform_timeout_ms <= 0) {
+        throw BindingError("binding '" + decl_.id +
+                           "': managed-worker transform timeout must be "
+                           "positive");
+    }
     if (queue_.config().mode == UpdateMode::Window) {
         if (!std::isfinite(decl_.update_window_seconds) ||
             decl_.update_window_seconds <= 0.0 ||
@@ -952,6 +962,12 @@ Binding::Binding(BindingDeclaration declaration, BindingContext context,
 
 Binding::~Binding() {
     detach();
+}
+
+Binding::Counters Binding::counters() const {
+    Counters selected = counters_;
+    selected.worker_queue_rejected = worker_queue_rejected_->load();
+    return selected;
 }
 
 const BindingQueue::Counters& Binding::queue_counters() const {
@@ -1023,6 +1039,14 @@ void Binding::detach() {
         window_timer_ == 0) {
         *alive_ = false;
         return; // idempotent
+    }
+    if (worker_run_.has_value()) {
+        if (worker_run_->timeout_timer != 0 && services_.scheduler != nullptr) {
+            services_.scheduler->cancel(worker_run_->timeout_timer);
+        }
+        ++counters_.worker_late_discarded;
+        worker_run_.reset();
+        worker_in_flight_ = false;
     }
     *alive_ = false;
     enabled_ = false;
@@ -1279,12 +1303,15 @@ bool Binding::submit_transform(nlohmann::json value,
     }
 
     const CompiledTransform transform = selected;
+    const std::uint64_t generation = next_worker_generation_++;
     Queue* completion_queue = services_.queue;
     Binding* owner = this;
     std::weak_ptr<bool> alive(alive_);
+    const auto queue_rejected = worker_queue_rejected_;
     const bool accepted = executor->try_submit(
         [transform, value = std::move(value), sequence, index,
-         completion_queue, owner, alive]() mutable {
+         completion_queue, owner, alive, queue_rejected,
+         generation]() mutable {
             TransformOutcome outcome;
             outcome.sequence = sequence;
             outcome.transform_name = transform.spelling;
@@ -1301,12 +1328,17 @@ bool Binding::submit_transform(nlohmann::json value,
             Message completion;
             completion.lane = Lane::Provider;
             completion.fn =
-                [owner, alive, outcome = std::move(outcome)]() mutable {
+                [owner, alive, generation,
+                 outcome = std::move(outcome)]() mutable {
                 if (auto keep = alive.lock(); keep && *keep) {
-                    owner->finish_worker_transform(std::move(outcome));
+                    owner->finish_worker_transform(generation,
+                                                   std::move(outcome));
                 }
             };
-            (void)completion_queue->post(std::move(completion));
+            if (completion_queue->post(std::move(completion)) ==
+                PostResult::Rejected) {
+                ++*queue_rejected;
+            }
         });
     if (!accepted) {
         ++counters_.worker_rejected;
@@ -1317,11 +1349,35 @@ bool Binding::submit_transform(nlohmann::json value,
         return false;
     }
     worker_in_flight_ = true;
+    WorkerRun run;
+    run.generation = generation;
+    run.sequence = sequence;
+    run.input_type = input_type;
+    run.transform_name = selected.spelling;
+    run.transform_index = index;
+    worker_run_ = std::move(run);
+    std::weak_ptr<bool> timeout_alive(alive_);
+    worker_run_->timeout_timer = services_.scheduler->call_later(
+        services_.transform_timeout_ms,
+        [this, timeout_alive, generation] {
+            if (auto keep = timeout_alive.lock(); keep && *keep) {
+                on_worker_timeout(generation);
+            }
+        });
     ++counters_.worker_submitted;
     return true;
 }
 
-void Binding::finish_worker_transform(TransformOutcome outcome) {
+void Binding::finish_worker_transform(std::uint64_t generation,
+                                      TransformOutcome outcome) {
+    if (!worker_run_.has_value() ||
+        worker_run_->generation != generation) {
+        return;
+    }
+    if (worker_run_->timeout_timer != 0 && services_.scheduler != nullptr) {
+        services_.scheduler->cancel(worker_run_->timeout_timer);
+    }
+    worker_run_.reset();
     worker_in_flight_ = false;
     ++counters_.worker_completed;
     bool continued_async = false;
@@ -1337,6 +1393,28 @@ void Binding::finish_worker_transform(TransformOutcome outcome) {
                                               outcome.sequence, next_index);
     }
     if (enabled_ && !continued_async &&
+        (queue_.config().mode != UpdateMode::Window || window_timer_ == 0)) {
+        pump();
+    }
+}
+
+void Binding::on_worker_timeout(std::uint64_t generation) {
+    if (!worker_run_.has_value() ||
+        worker_run_->generation != generation || !worker_in_flight_) {
+        return;
+    }
+    WorkerRun run = std::move(*worker_run_);
+    worker_run_.reset();
+    worker_in_flight_ = false;
+    ++counters_.worker_timed_out;
+    ++counters_.worker_late_discarded;
+
+    apply_failure(
+        "transform.worker_timeout: managed transform exceeded " +
+            std::to_string(services_.transform_timeout_ms) + " ms",
+        std::move(run.input_type), run.sequence,
+        std::move(run.transform_name), run.transform_index);
+    if (enabled_ &&
         (queue_.config().mode != UpdateMode::Window || window_timer_ == 0)) {
         pump();
     }
