@@ -228,6 +228,24 @@ class FramePipeline:
             raise TypeError("sequence source must be callable")
         self._sequence_source = source
 
+    @property
+    def sequence_source(self) -> Callable[[], int]:
+        return self._sequence_source
+
+    def replace_sequence_source_if(
+        self,
+        expected: Callable[[], int],
+        replacement: Callable[[], int],
+    ) -> bool:
+        if not callable(expected):
+            raise TypeError("expected sequence source must be callable")
+        if not callable(replacement):
+            raise TypeError("replacement sequence source must be callable")
+        if self._sequence_source is not expected:
+            return False
+        self.set_sequence_source(replacement)
+        return True
+
     def set_frame_observer(
         self, observer: Callable[[DisplayList], None] | None
     ) -> None:

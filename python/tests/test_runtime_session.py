@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import threading
 
 import pytest
@@ -173,13 +174,16 @@ def test_close_attempts_every_registration_cleanup_after_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fixture = Fixture()
+    previous_sequence_source = fixture.pipeline.sequence_source
     session = fixture.session()
     removed: list[int] = []
     releases = 0
     damage_clears = 0
+    sequence_restores = 0
     remove_step_hook = fixture.application.remove_step_hook
     release_runtime_session = fixture.application._release_runtime_session
     set_full_damage_sink = fixture.application.views.set_full_damage_sink
+    replace_sequence_source = fixture.pipeline.replace_sequence_source_if
 
     def hostile_remove(identifier: int) -> bool:
         removed.append(identifier)
@@ -201,6 +205,15 @@ def test_close_attempts_every_registration_cleanup_after_failures(
             damage_clears += 1
             raise LookupError("damage sink cleanup failed")
 
+    def hostile_sequence_restore(
+        expected: Callable[[], int],
+        replacement: Callable[[], int],
+    ) -> bool:
+        nonlocal sequence_restores
+        sequence_restores += 1
+        replace_sequence_source(expected, replacement)
+        raise OSError("sequence source cleanup failed")
+
     monkeypatch.setattr(fixture.application, "remove_step_hook", hostile_remove)
     monkeypatch.setattr(
         fixture.application,
@@ -212,6 +225,11 @@ def test_close_attempts_every_registration_cleanup_after_failures(
         "set_full_damage_sink",
         hostile_damage_clear,
     )
+    monkeypatch.setattr(
+        fixture.pipeline,
+        "replace_sequence_source_if",
+        hostile_sequence_restore,
+    )
 
     with pytest.raises(BaseExceptionGroup) as caught:
         session.close()
@@ -220,19 +238,45 @@ def test_close_attempts_every_registration_cleanup_after_failures(
         "hook cleanup failed",
         "application claim cleanup failed",
         "damage sink cleanup failed",
+        "sequence source cleanup failed",
     ]
     assert len(removed) == 3
     assert releases == 1
     assert damage_clears == 1
+    assert sequence_restores == 1
     assert not fixture.application._step_hooks
     assert not fixture.application._runtime_session_bound
     assert fixture.application.views._full_damage_sink is None
+    assert fixture.pipeline.sequence_source is previous_sequence_source
     assert session.closed
 
     session.close()
     assert len(removed) == 3
     assert releases == 1
     assert damage_clears == 1
+    assert sequence_restores == 1
+
+
+def test_close_restores_pipeline_sequence_source_and_preserves_replacement() -> None:
+    fixture = Fixture()
+    previous = fixture.pipeline.sequence_source
+    session = fixture.session()
+    installed = session._pipeline_sequence_source
+    assert installed is not None
+    assert fixture.pipeline.sequence_source is installed
+
+    def replacement() -> int:
+        return 99
+
+    fixture.pipeline.set_sequence_source(replacement)
+    session.close()
+    assert fixture.pipeline.sequence_source is replacement
+
+    restored = fixture.session()
+    assert fixture.pipeline.sequence_source is restored._pipeline_sequence_source
+    restored.close()
+    assert fixture.pipeline.sequence_source is replacement
+    assert fixture.pipeline.sequence_source is not previous
 
 
 def test_construction_preserves_setup_error_before_exhaustive_cleanup_error(
@@ -241,8 +285,11 @@ def test_construction_preserves_setup_error_before_exhaustive_cleanup_error(
     fixture = Fixture()
     registered = 0
     removed: list[int] = []
+    previous_sequence_source = fixture.pipeline.sequence_source
+    sequence_restores = 0
     set_step_hook = fixture.application.set_step_hook
     remove_step_hook = fixture.application.remove_step_hook
+    replace_sequence_source = fixture.pipeline.replace_sequence_source_if
 
     def hostile_register(step_name: str, hook: object) -> int:
         nonlocal registered
@@ -258,19 +305,40 @@ def test_construction_preserves_setup_error_before_exhaustive_cleanup_error(
             raise ValueError("construction hook cleanup failed")
         return result
 
+    def hostile_sequence_restore(
+        expected: Callable[[], int],
+        replacement: Callable[[], int],
+    ) -> bool:
+        nonlocal sequence_restores
+        sequence_restores += 1
+        replace_sequence_source(expected, replacement)
+        raise LookupError("construction sequence cleanup failed")
+
     monkeypatch.setattr(fixture.application, "set_step_hook", hostile_register)
     monkeypatch.setattr(fixture.application, "remove_step_hook", hostile_remove)
+    monkeypatch.setattr(
+        fixture.pipeline,
+        "replace_sequence_source_if",
+        hostile_sequence_restore,
+    )
 
     with pytest.raises(BaseExceptionGroup) as caught:
         fixture.session()
 
     assert str(caught.value.exceptions[0]) == "hook registration failed"
-    assert str(caught.value.exceptions[1]) == "construction hook cleanup failed"
+    cleanup = caught.value.exceptions[1]
+    assert isinstance(cleanup, BaseExceptionGroup)
+    assert [str(error) for error in cleanup.exceptions] == [
+        "construction hook cleanup failed",
+        "construction sequence cleanup failed",
+    ]
     assert registered == 3
     assert len(removed) == 2
     assert not fixture.application._step_hooks
     assert not fixture.application._runtime_session_bound
     assert fixture.application.views._full_damage_sink is None
+    assert fixture.pipeline.sequence_source is previous_sequence_source
+    assert sequence_restores == 1
 
 
 def test_sync_run_routes_input_through_queue_and_honors_handler_stop() -> None:

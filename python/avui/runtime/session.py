@@ -128,6 +128,8 @@ class RuntimeSession:
         self._terminal_released_for_suspension = False
         self._step_hooks: list[int] = []
         self._application_claimed = False
+        self._pipeline_sequence_source: Callable[[], int] | None = None
+        self._pipeline_previous_sequence_source: Callable[[], int] | None = None
         self._closed = False
         self._async_wake: asyncio.Event | None = None
 
@@ -136,7 +138,11 @@ class RuntimeSession:
         self._application_claimed = True
 
         try:
-            self._pipeline.set_sequence_source(self._app.next_sequence)
+            self._pipeline_previous_sequence_source = (
+                self._pipeline.sequence_source
+            )
+            self._pipeline_sequence_source = self._app.next_sequence
+            self._pipeline.set_sequence_source(self._pipeline_sequence_source)
             self._app.views.set_full_damage_sink(self._pipeline.invalidate_all)
             self._step_hooks.append(
                 self._app.set_step_hook("acquire_backend", self._acquire_backend)
@@ -236,6 +242,22 @@ class RuntimeSession:
             self._app.views.set_full_damage_sink(None)
         except BaseException as error:
             errors.append(error)
+        sequence_source, self._pipeline_sequence_source = (
+            self._pipeline_sequence_source,
+            None,
+        )
+        previous_sequence_source, self._pipeline_previous_sequence_source = (
+            self._pipeline_previous_sequence_source,
+            None,
+        )
+        if sequence_source is not None and previous_sequence_source is not None:
+            try:
+                self._pipeline.replace_sequence_source_if(
+                    sequence_source,
+                    previous_sequence_source,
+                )
+            except BaseException as error:
+                errors.append(error)
         if len(errors) == 1:
             raise errors[0]
         if errors:

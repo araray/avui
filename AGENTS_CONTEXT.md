@@ -150,9 +150,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   registration no longer consumes the watcher's one allowed start.
 - Python `RuntimeSession` construction and close now release every registered
   lifecycle step hook, the application-session claim, and the View full-damage
-  sink even when several cleanup callbacks fail. Ownership is cleared before
-  external callbacks, close remains terminal after an error, and a setup error
-  stays ahead of cleanup faults.
+  sink even when several cleanup callbacks fail. The session also snapshots
+  and conditionally restores the `FramePipeline` sequence source it replaces,
+  so teardown neither retains Application through the pipeline nor overwrites
+  a later caller replacement. Ownership is cleared before external callbacks,
+  close remains terminal after an error, and a setup error stays ahead of
+  cleanup faults.
 - Python Application lifecycle and View event observers now return stable,
   detachable handles while preserving snapshot delivery. The declarative host
   removes both handles during normal close and construction unwind; detach
@@ -222,15 +225,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1525 Python tests passed with 18 expected platform skips**;
+  this slice); **1526 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the Python `RuntimeSession`→`FramePipeline` sequence-source callback:
-  session construction must retain the previous source, conditionally restore
-  it in construction unwind and close, preserve caller replacements, and avoid
-  retaining Application after session teardown. Migration/reload/record/replay
-  and crash-report/export remain spec-gated by missing chapters.
+  gap is the Python `RuntimeSession`→`ViewRegistry` full-damage callback:
+  session construction must retain the exact installed bound method and clear
+  it conditionally in construction unwind and close, so caller replacements
+  survive and no pipeline is retained through the registry after teardown.
+  Migration/reload/record/replay and crash-report/export remain spec-gated by
+  missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12147,3 +12151,20 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   green: **1525 Python tests passed with 18 expected platform skips**, Ruff
   clean over `python`, strict mypy clean over **179 package files**, and clean
   diff checks. No CI or workflow file was touched.
+
+### M5b-115 — exact Python session-to-pipeline sequence ownership (AVUI-REN-012, AVUI-RUN-030)
+
+- `FramePipeline` now exposes its exact sequence-source callback and an
+  identity-conditional replacement operation. `RuntimeSession` snapshots the
+  pre-session source, retains the exact `Application.next_sequence` bound
+  method it installs, and clears both ownership records before restoration.
+- Normal close and constructor rollback restore the prior source only while the
+  session's source is still current. A later caller replacement survives, a
+  second session restores that replacement, and pipeline teardown no longer
+  retains Application through a stale sequence callback.
+- Tests cover exact installation, prior-source restoration, caller replacement,
+  repeated sessions, four simultaneous real-then-failing cleanup seams, and a
+  construction error ahead of nested hook/sequence cleanup faults. The full
+  gate is green: **1526 Python tests passed with 18 expected platform skips**,
+  Ruff clean over `python`, strict mypy clean over **179 package files**, and
+  clean diff checks. No CI or workflow file was touched.
