@@ -118,7 +118,7 @@ requirement applies to both.
 | AVUI-CFG-021 | Config packages, SemVer resolution, and lockfile | Spec-gated | Spec-gated | Package/lock format is not present in the checked-in chapters. |
 | AVUI-CFG-022 | Declarative/provider/widget registry enablement and closed stable names | Done | Done | Profile-gated stable factories are implemented. |
 | AVUI-CFG-023 | Validated live reload with state preservation/control endpoint | Spec-gated | Spec-gated | General reload semantics and control envelope need files 10 and 13. |
-| AVUI-CFG-024…031 | Schema metadata, trust classification, overlays, extensions, source/diagnostic fidelity | Done | Done | Both CLIs consume the same generated artifacts and pipeline semantics. Both runtime hosts materialize the planned model/widget/provider/transform/binding/command/keymap graph, register and activate the selected View, bind the tree to its lifecycle scope, and keep tooling modes provider-inert. |
+| AVUI-CFG-024…031 | Schema metadata, trust classification, overlays, extensions, source/diagnostic fidelity | Done | Done | Both CLIs consume the same generated artifacts and pipeline semantics. Both runtime hosts materialize the planned model/widget/provider/transform/binding/command/keymap graph, register and activate the selected View, bind the tree to its lifecycle scope, and keep tooling modes provider-inert. Python embedders can inject the complete validated widget/provider registries, provider factory dependencies, widget runtime services, and session policy without bypassing the host. |
 | AVUI-CFG-032 | Keep config versions separate from snapshot versions | Partial | Partial | Config separation is enforced; the snapshot family itself awaits file 13. |
 | AVUI-CLI-001 | Complete command set | Partial | Partial | `validate`, `check`, `config normalize`, `inspect`, `explain-layout`, `doctor`, `version`, `schema`, and `run` exist; `run --safe-mode` provides the static recovery posture. Every Python command, including interactive `run`, now executes in process. `migrate`, `reload`, `record`, and `replay` remain. |
 | AVUI-CLI-002 | All config-reading commands use the canonical pipeline | Partial | Partial | Every existing config-reading command does, including safe mode's inert construction-plan path and interactive execution's direct live-host construction; completion follows the spec-gated missing commands. |
@@ -188,7 +188,7 @@ requirement applies to both.
 
 ## Current implementation queue
 
-1. Expose the remaining Python declarative embedding construction seams already accepted below the host: custom widget/provider registries and provider factory services plus `RuntimeSessionConfig`; do not work on CI for now.
+1. Forward Python application lifecycle transitions as ordinary declarative-host direct events, matching the existing provider-state event bridge and native host; do not work on CI for now.
 2. Resume migration, reload, record/replay, restore-first crash reporting/export, snapshots, control protocols, IPC/host, bindings, and observability when their owning formats and protocols exist.
 
 Native-platform CI proof remains a known AVUI-PORT-001 gap but is explicitly

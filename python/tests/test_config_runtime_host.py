@@ -13,11 +13,22 @@ from avui.commands import CommandContext, CommandStatus, KeyContext
 from avui.config import (
     DeclarativeRuntimeHost,
     RuntimeHostConfig,
+    RuntimeProviderServices,
+    core_provider_registry,
+    core_widget_registry,
     load_fully_validated_app,
 )
 from avui.core import Size
+from avui.data import ProviderFactoryServices
+from avui.events import ChannelHub
 from avui.input import make_chord
-from avui.runtime import AppState, InterruptPolicyConfig, ScopeKind
+from avui.runtime import (
+    AppState,
+    InterruptPolicyConfig,
+    RuntimeSessionConfig,
+    ScopeKind,
+    SuspendFramePolicy,
+)
 from avui.widget import ConfirmationRequest, ItemRendererRegistry, TextValidatorRegistry
 from avui.widgets import (
     AgentCompletionRegistry,
@@ -360,6 +371,23 @@ views:
     canvas_renderers = CanvasRendererRegistry()
     completions = AgentCompletionRegistry()
     templates = PromptTemplateRegistry()
+    widget_registry = core_widget_registry()
+    provider_registry = core_provider_registry()
+    channel_hub = ChannelHub()
+    warnings: list[str] = []
+    warning_sink = warnings.append
+    provider_services = RuntimeProviderServices(
+        registry=provider_registry,
+        factories=ProviderFactoryServices(
+            channel_hub=channel_hub,
+            shell_warning=warning_sink,
+        ),
+    )
+    session_config = RuntimeSessionConfig(
+        max_backend_events_per_cycle=1,
+        max_idle_wait_ms=0,
+        suspend_frame_policy=SuspendFramePolicy.CLEAR,
+    )
     hosts: list[DeclarativeRuntimeHost] = []
     edited_drafts: list[str] = []
 
@@ -368,6 +396,7 @@ views:
         assert host.application.state is AppState.SUSPENDED
         assert host.focus.scope_depth == 0
         assert not host.backend.initialized  # type: ignore[attr-defined]
+        assert not host.backend.plain_text().strip()  # type: ignore[attr-defined]
         edited_drafts.append(draft)
         return f"{draft}\nreviewed"
 
@@ -378,6 +407,9 @@ views:
         RuntimeHostConfig(
             activate_providers=False,
             force_ascii=True,
+            session=session_config,
+            widget_registry=widget_registry,
+            provider_services=provider_services,
             text_validator_registry=validators,
             clipboard_service=clipboard,
             item_renderer_registry=item_renderers,
@@ -389,6 +421,12 @@ views:
         HeadlessBackend(HeadlessConfig(Size(80, 20))),
     )
     hosts.append(host)
+    assert host.widget_registry is widget_registry
+    assert host.provider_services.registry is provider_registry
+    assert host.provider_services.factories.channel_hub is channel_hub
+    assert host.provider_services.factories.tag_types is host.tags.types
+    assert host.provider_services.factories.shell_warning is warning_sink
+    assert host.session.config is session_config
     assert host.tree.text_validator_registry is validators
     assert host.tree.clipboard_service is clipboard
     assert host.tree.item_renderer_registry is item_renderers

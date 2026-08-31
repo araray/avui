@@ -79,12 +79,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- The current implementation slice exposes Python declarative host injection
-  for the services already consumed by `WidgetTree`: validator, clipboard,
-  item/canvas renderer, agent completion/template, and tool/diff/task action
-  services. Composer external editing now runs the injected draft callback
-  inside the host's managed suspension and returns through the ordinary strict
-  paste sanitizer.
+- The current implementation slice exposes the remaining Python declarative
+  construction seams: a complete custom `WidgetRegistry`, provider registry and
+  factory services, and `RuntimeSessionConfig`. The host preserves injected
+  services, supplies its own live tag registry and a default application
+  channel only when absent, and uses the requested session limits/policies.
+- `e13e2a1` exposed Python declarative widget service injection and managed
+  composer external editing.
 - `4da851b` aligned Python declarative shutdown with the application lifecycle:
   providers stop before command/focus/tree teardown and synchronous child-first
   disposal.
@@ -121,9 +122,9 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Ruff clean over `python`; strict mypy clean over **177 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is to expose the remaining Python embedding construction seams already
-  accepted below the host: custom widget/provider registries and factory
-  services plus `RuntimeSessionConfig`. Migration/reload/record/replay and
+  work is to forward Python application lifecycle transitions through the
+  declarative host's ordinary direct-event route, matching its existing
+  provider-state bridge and the native host. Migration/reload/record/replay and
   crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
@@ -11588,3 +11589,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   repair. The full gate is green: **1472 Python tests passed with 18 expected
   platform skips**, Ruff clean over `python`, and strict mypy clean over **177
   package files**. No CI or workflow file was touched.
+
+### M5b-90 — Python declarative construction-service injection (AVUI-CFG-022/028, AVUI-RUN-006)
+
+- `RuntimeHostConfig` now accepts a complete `WidgetRegistry`,
+  `RuntimeProviderServices` (provider registry plus factory dependencies), and
+  `RuntimeSessionConfig`. Exact runtime types are checked before graph
+  construction, and an empty caller registry is preserved rather than replaced
+  through truthiness fallback.
+- Widget construction uses the supplied registry directly. Provider
+  construction preserves the caller's registry, channel hub, secret/sandbox/
+  executor/diagnostic services, installs a `ChannelHub` only when absent, and
+  deliberately replaces factory tag metadata with the host's live shared
+  `TagIndex` type registry. The session receives the caller's batching, idle,
+  input-mode, and suspend-frame policy unchanged.
+- `RuntimeSession.config` exposes its immutable effective configuration for
+  embedding inspection. The managed-composer host test now injects complete
+  core registries, a channel/warning provider-service bundle, and a one-event,
+  zero-idle, clear-on-suspend session policy; it proves exact identity and the
+  blank committed frame during external activity before full repair. The full
+  gate remains green: **1472 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, and strict mypy clean over **177 package
+  files**. No CI or workflow file was touched.

@@ -165,6 +165,10 @@ class RuntimeSession:
         return self._effective_input_modes
 
     @property
+    def config(self) -> RuntimeSessionConfig:
+        return self._config
+
+    @property
     def backend_started(self) -> bool:
         return self._backend_started
 

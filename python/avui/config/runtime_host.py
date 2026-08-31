@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import os
 from pathlib import Path
 from typing import NoReturn
@@ -24,7 +24,6 @@ from avui.commands import (
     KeyBinding,
     KeymapLayer,
 )
-from avui.data import ProviderFactoryServices
 from avui.events import ChannelHub, EventRouter
 from avui.focus import FocusManager, ScopeConfig, SuspendedStack
 from avui.input import make_chord
@@ -40,6 +39,7 @@ from avui.runtime import (
     InterruptPolicyConfig,
     PostResult,
     RuntimeSession,
+    RuntimeSessionConfig,
     RuntimeSuspensionHooks,
 )
 from avui.style import StyleEngine
@@ -50,6 +50,7 @@ from avui.widget import (
     ItemRendererRegistry,
     ModalConfirmationService,
     TextValidatorRegistry,
+    WidgetRegistry,
     WidgetTree,
     WidgetTreeConfig,
 )
@@ -81,7 +82,12 @@ from .provider_runtime import (
 )
 from .source import SourceDocument
 from .transform_runtime import RuntimeTransformGraph, instantiate_transform_graph
-from .widget_runtime import RuntimeView, RuntimeWidgetForest, instantiate_widget_forest
+from .widget_runtime import (
+    RuntimeView,
+    RuntimeWidgetForest,
+    core_widget_registry,
+    instantiate_widget_forest,
+)
 
 
 class RuntimeHostError(RuntimeError):
@@ -111,6 +117,9 @@ class RuntimeHostConfig:
     colors: str = "auto"
     activate_providers: bool = True
     strict_paint: bool = False
+    session: RuntimeSessionConfig = RuntimeSessionConfig()
+    widget_registry: WidgetRegistry | None = None
+    provider_services: RuntimeProviderServices | None = None
     interrupt_policy: InterruptPolicyConfig | None = None
     confirmation_service: ModalConfirmationService | None = None
     interrupt_status_hint: Callable[[str], None] | None = None
@@ -143,6 +152,16 @@ class RuntimeHostConfig:
             raise TypeError("runtime host provider activation must be a boolean")
         if type(self.strict_paint) is not bool:
             raise TypeError("runtime host strict_paint must be a boolean")
+        if not isinstance(self.session, RuntimeSessionConfig):
+            raise TypeError("runtime host session config has the wrong type")
+        if self.widget_registry is not None and not isinstance(
+            self.widget_registry, WidgetRegistry
+        ):
+            raise TypeError("runtime host widget registry has the wrong type")
+        if self.provider_services is not None and not isinstance(
+            self.provider_services, RuntimeProviderServices
+        ):
+            raise TypeError("runtime host provider services have the wrong type")
         if self.interrupt_policy is not None and not isinstance(
             self.interrupt_policy, InterruptPolicyConfig
         ):
@@ -420,8 +439,15 @@ class DeclarativeRuntimeHost:
         self.models: RuntimeModelGraph = instantiate_model_graph(
             plan, self.application
         )
+        self.widget_registry = (
+            core_widget_registry()
+            if self.config.widget_registry is None
+            else self.config.widget_registry
+        )
         self.forest: RuntimeWidgetForest = instantiate_widget_forest(
-            plan, models=self.models.registry
+            plan,
+            registry=self.widget_registry,
+            models=self.models.registry,
         )
         self.view = _selected_view(self.forest, self.config.view_id)
         for declared_view in self.forest.views:
@@ -433,14 +459,21 @@ class DeclarativeRuntimeHost:
             if widget is None or not self.tags.types.register_type(widget.type_name):
                 _fail("/widgets", f"cannot register widget type for {identifier!r}")
         self.transforms: RuntimeTransformGraph = instantiate_transform_graph(plan)
-        provider_services = RuntimeProviderServices(
-            factories=ProviderFactoryServices(
-                channel_hub=ChannelHub(),
-                tag_types=self.tags.types,
-            )
+        injected_provider_services = (
+            self.config.provider_services or RuntimeProviderServices()
+        )
+        channel_hub = injected_provider_services.factories.channel_hub
+        factories = replace(
+            injected_provider_services.factories,
+            channel_hub=ChannelHub() if channel_hub is None else channel_hub,
+            tag_types=self.tags.types,
+        )
+        self.provider_services = RuntimeProviderServices(
+            registry=injected_provider_services.registry,
+            factories=factories,
         )
         self.providers: RuntimeProviderGraph = instantiate_provider_graph(
-            plan, self.application, provider_services
+            plan, self.application, self.provider_services
         )
         def observe_provider_state(event: Event) -> None:
             self.router.dispatch_direct(event)
@@ -530,6 +563,7 @@ class DeclarativeRuntimeHost:
             self.application,
             self.backend,
             self.pipeline,
+            self.config.session,
         )
 
         def dispatch_input(event: Event) -> None:
