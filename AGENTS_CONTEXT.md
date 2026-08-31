@@ -78,10 +78,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `118bc40` (`feat(data): complete Python model
-  catalog`). Python now implements the two previously advertised-but-missing
-  `ValidationModel` and `StreamModel` types, completing the eight-type model
-  catalog required by declarative graph construction.
+- Latest implementation commit: `7e0b7ca` (`feat(config): construct Python
+  model graphs`). A validated stage-10 plan now becomes a fully owned Python
+  `ModelRegistry` in exact dependency order, covering all eight model kinds,
+  initial data, hosts, buffers, columns, addresses, and typed failures without
+  provider or terminal activation.
+- `118bc40` supplied the previously missing Python `ValidationModel` and
+  `StreamModel` types consumed by this graph constructor.
 - `30f7455` moved Python safe mode onto the inert stage-10 plan without a native
   executable, terminal, or activated providers/commands/plugins/transports.
 - `142863b` similarly moved `avui doctor` in process. Live/render-once `run`
@@ -11326,3 +11329,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   preservation, malformed accounting, and exact JSON projection. The full
   data-model file passes (**25 tests**), alongside Ruff and strict mypy. No CI
   or workflow file was touched.
+
+### M5b-78 — pure-Python declarative model graph (AVUI-CFG-027/028, AVUI-DAT-030/031)
+
+- Python had the inert stage-10 model dependency order and individual model
+  classes but no seam that turned those declarations into an application-owned
+  live registry. This was a direct blocker for native Python declarative
+  rendering and execution.
+- `instantiate_model_graph()` now consumes every declaration exactly once in
+  dependency order; constructs scalar, object, keyed-list, selection, tree,
+  table, validation, and stream models; applies typed defaults and initial
+  records; resolves whole-model hosts; enforces bounded buffers and table
+  metadata; and assigns canonical `avui://` addresses through `ModelRegistry`.
+- Construction remains inert: it starts no provider and touches no backend.
+  Inapplicable fields, wrong hosts, malformed keys/rows, cyclic tree parents,
+  non-retainable initial buffers, duplicate/missing order entries, and registry
+  failures become path-rich `ModelConstructionError` values.
+- Direct graph tests construct and inspect all eight kinds, exercise defaults,
+  dependency hosts, buffer eviction, table metadata, typed failures, and exact
+  order coverage. The graph plus construction suites pass (**22 tests**), with
+  Ruff, strict mypy, and clean diff checks. No CI or workflow file was touched.
