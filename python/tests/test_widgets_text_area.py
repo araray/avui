@@ -14,7 +14,7 @@ from avui.commands import (
     CommandStatus,
     HandlerTier,
 )
-from avui.core import Availability, Enablement, Point, Rect, Size
+from avui.core import Availability, Enablement, Lifecycle, Point, Rect, Size
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
 from avui.render import Attr, Canvas, Color, CursorShape, Painter
@@ -48,6 +48,45 @@ from avui.widgets import (
     TextWrap,
     register_baseline_widgets,
 )
+
+
+def test_unmount_attempts_every_handler_and_still_finalizes_buffer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = harness()
+    area = runtime.mount(TextArea(WidgetConfig("area")))
+    command_handlers = tuple(area._command_handlers)
+    router_handlers = tuple(area._router_handlers)
+    remove_command = runtime.commands.remove_handler
+    remove_router = runtime.router.remove_handler
+
+    def hostile_command(identifier: int) -> bool:
+        remove_command(identifier)
+        raise RuntimeError(f"command {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        remove_router(identifier)
+        raise ValueError(f"router {identifier} cleanup failed")
+
+    monkeypatch.setattr(runtime.commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(runtime.router, "remove_handler", hostile_router)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        runtime.tree.shutdown_unmount_all()
+
+    assert all(
+        entry.id not in command_handlers
+        for _command, entry in runtime.commands._handlers
+    )
+    assert all(
+        entry.id not in router_handlers for entry in runtime.router._handlers
+    )
+    assert area._command_handlers == []
+    assert area._router_handlers == []
+    assert area._commands is None
+    assert area._router is None
+    assert area._clipboard is None
+    assert area._buffer_observer == 0
+    assert area.lifecycle is Lifecycle.DISPOSED
 
 
 class Clipboard:

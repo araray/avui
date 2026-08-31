@@ -16,7 +16,7 @@ from avui.commands import (
     CommandResult,
     HandlerTier,
 )
-from avui.core import Enablement, Point, Rect, Size
+from avui.core import Enablement, Lifecycle, Point, Rect, Size
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
 from avui.render import Attr, Canvas, CursorShape, Painter
@@ -38,6 +38,47 @@ from avui.widgets import (
     TextInputMode,
     register_baseline_widgets,
 )
+
+
+def test_unmount_attempts_every_runtime_handler_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = harness()
+    input = runtime.mount(TextInput(WidgetConfig("input")))
+    command_handlers = tuple(input._command_handlers)
+    router_handlers = tuple(input._router_handlers)
+    remove_command = runtime.commands.remove_handler
+    remove_router = runtime.router.remove_handler
+    calls: list[str] = []
+
+    def hostile_command(identifier: int) -> bool:
+        calls.append(f"command:{identifier}")
+        remove_command(identifier)
+        raise RuntimeError(f"command {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router(identifier)
+        raise ValueError(f"router {identifier} cleanup failed")
+
+    monkeypatch.setattr(runtime.commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(runtime.router, "remove_handler", hostile_router)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        runtime.tree.shutdown_unmount_all()
+
+    assert calls == [
+        *(f"command:{identifier}" for identifier in command_handlers),
+        *(f"router:{identifier}" for identifier in router_handlers),
+    ]
+    assert runtime.commands._handlers == []
+    assert runtime.router._handlers == []
+    assert input._command_handlers == []
+    assert input._router_handlers == []
+    assert input._commands is None
+    assert input._router is None
+    assert input._validators is None
+    assert input._clipboard is None
+    assert input.lifecycle is Lifecycle.DISPOSED
 
 
 class Clipboard:

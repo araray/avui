@@ -209,6 +209,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   ownership are cleared before callbacks and attempted independently; disposal
   still detaches model/buffer observers and invokes superclass hooks after an
   unmount or finalizer failure.
+- Python `TextInput` and `TextArea` now do the same for every Command/Router
+  handler and editor service. TextArea disposal independently runs its buffer
+  finalizer and superclass hook after hostile detachment; TextInput releases
+  validators/clipboard state and both controls reach terminal disposal.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -245,15 +249,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1531 Python tests passed with 18 expected platform skips**;
+  this slice); **1533 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the same hostile-unmount rule in the remaining interactive built-ins,
-  dependency-first through `TextInput` and `TextArea`: clear command/Router
-  handlers and timers before callbacks, attempt all removals, preserve model/
-  buffer finalization, and keep WidgetTree shutdown moving. Migration/reload/
-  record/replay and crash-report/export remain spec-gated by missing chapters.
+  gap is the same hostile-unmount rule in the collection controls, dependency-
+  first through `ListView` and `TreeView`: clear command/Router handlers and
+  timers before callbacks, attempt all removals, preserve model finalization,
+  and keep WidgetTree shutdown moving. Migration/reload/record/replay and
+  crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12275,3 +12279,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   green: **1531 Python tests passed with 18 expected platform skips**, Ruff
   clean over `python`, strict mypy clean over **179 package files**, and clean
   diff checks. No CI or workflow file was touched.
+
+### M5b-121 — exhaustive Python TextInput/TextArea teardown (AVUI-WID-007…008, AVUI-RUN-030)
+
+- `TextInput` and `TextArea` now snapshot and clear their CommandRegistry,
+  EventRouter, handler IDs, clipboard, validator, and pointer-selection state
+  before external callbacks. Every command and Router removal is attempted,
+  interaction state is reset independently, and one or many faults are
+  reported only after the complete detach sequence.
+- Their disposal hooks retry no cleared ownership. TextInput still invokes
+  superclass disposal; TextArea independently attempts runtime detach, its
+  buffer-observer finalizer, and superclass disposal, so a hostile unmount
+  cannot strand a retained TextBuffer callback.
+- Two tests inject real-then-failing removal for every command and Router
+  handler, then prove empty registries/ownership, released services, zeroed
+  TextArea buffer observation, terminal lifecycle, and continued WidgetTree
+  shutdown. The full gate is green: **1533 Python tests passed with 18 expected
+  platform skips**, Ruff clean over `python`, strict mypy clean over **179
+  package files**, and clean diff checks. No CI or workflow file was touched.
