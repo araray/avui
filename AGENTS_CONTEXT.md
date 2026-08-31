@@ -11382,3 +11382,22 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   Focused CLI/runtime tests, Ruff, and strict mypy pass. Live/render-once `run`
   is now the only remaining Python CLI bridge to the C++ runner. No CI or
   workflow file was touched.
+
+### M5b-81 — pure-Python plain-frame execution (AVUI-PY-001, AVUI-REN-007/008, AVUI-BCK-008/010)
+
+- `avui run --render-once` and automatic `TERM=dumb` execution no longer
+  locate or launch `avui-run`. They validate with the ordinary trust/profile
+  rules, construct and mount the Python model/widget forest, compile the
+  default, named-inline, or external theme, run the real frame pipeline against
+  the deterministic headless backend, and write one escape-free plain frame.
+- The path intentionally keeps providers disabled, matching the native runner:
+  a declared command provider cannot execute during one-frame rendering.
+  Explicit ASCII and `TERM=dumb` force the ASCII glyph set; ordinary output
+  retains the default light Unicode glyphs.
+- Direct CLI tests prove native-runner independence, exact 80-column progress
+  output, 24-row framing, theme-file selection, dumb-terminal degradation, and
+  provider inertness. All seven checked-in YAML examples were also compared
+  against `avui-run`: every Python frame is byte-for-byte identical, including
+  the 14-widget live telemetry dashboard. Focused tests, Ruff, and strict mypy
+  pass. Interactive live `run` is now the sole remaining Python CLI bridge to
+  C++. No CI or workflow file was touched.
