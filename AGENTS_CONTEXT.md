@@ -79,6 +79,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
+- Python now has the same runtime-wide bounded `ThreadExecutor` primitive as
+  native AVUI: fixed workers, a bounded non-blocking submission queue, exact
+  skip/completion/exception counters, contained task failures, and draining
+  idempotent shutdown. This is the off-writer substrate for the active external-
+  theme watcher work.
 - The current implementation slice forwards every Python application lifecycle
   transition through the declarative host's ordinary direct-event route. The
   canonical event carries exact from/to/reason fields and the state machine's
@@ -11633,3 +11638,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   green: **1473 Python tests passed with 18 expected platform skips**, Ruff
   clean over `python`, and strict mypy clean over **177 package files**. No CI
   or workflow file was touched.
+
+### M5b-92 — shared Python bounded thread executor (AVUI-RUN-040)
+
+- `avui.runtime.ThreadExecutor` now mirrors the native blocking-work executor:
+  the default worker count is `min(32, 2 × CPUs)` with a one-worker floor, the
+  waiting queue defaults to 256 tasks, and `try_submit()` never blocks or grows
+  past that bound. Zero selects each normative default; invalid negative bounds
+  fail before worker creation.
+- Workers drain accepted tasks during idempotent shutdown. Task exceptions,
+  including non-`Exception` failures, are contained and counted without killing
+  the worker. Immutable counters expose accepted, skipped, successfully
+  completed, and failed calls; pending depth, worker count, capacity, and stop
+  state are inspectable.
+- Five direct tests cover execution/counters, a deterministically saturated
+  queue, default bounds/validation, failure containment followed by successful
+  work, and post-shutdown rejection. Focused tests, Ruff, and strict mypy pass.
+  The full gate remains the previous **1473 passed / 18 skipped** until the
+  active theme-watcher slice completes. No CI or workflow file was touched.

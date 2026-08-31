@@ -21,6 +21,12 @@ from .event import (
     normalize_modifiers,
     valid_event_type,
 )
+from .executor import (
+    DEFAULT_THREAD_EXECUTOR_QUEUE_CAPACITY,
+    ThreadExecutor,
+    ThreadExecutorCounters,
+    default_executor_pool_size,
+)
 from .interrupt import (
     ConfirmationResolution,
     InterruptController,
@@ -166,6 +172,7 @@ __all__ = [
     "COMPRESSED_FLAG",
     "DEFAULT_MAX_FRAME",
     "DEFAULT_QUEUE_CAPACITY",
+    "DEFAULT_THREAD_EXECUTOR_QUEUE_CAPACITY",
     "LANE_COUNT",
     "NO_TIMER",
     "RESIZE_DEBOUNCE_MS",
@@ -235,6 +242,8 @@ __all__ = [
     "SystemClock",
     "SuspendFramePolicy",
     "Throttler",
+    "ThreadExecutor",
+    "ThreadExecutorCounters",
     "VirtualClock",
     "ViewLifecycleError",
     "ViewLifecycleMode",
@@ -302,4 +311,5 @@ __all__ = [
     "qualified_widget_worker_name",
     "lane_batch_cap",
     "lane_capacity",
+    "default_executor_pool_size",
 ]
