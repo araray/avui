@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import gc
+import weakref
+
+import pytest
 
 from avui.runtime import (
     Application,
@@ -22,6 +26,7 @@ from avui.runtime import (
     ViewWorkerExit,
     ViewWorkerStatus,
     ViewWorkerSupervisor,
+    ViewWorkerSupervisorError,
     ViewWorkerTransport,
     ViewWorkerTransportCallbacks,
     VirtualClock,
@@ -431,3 +436,233 @@ def test_invalid_view_model_is_recoverable_and_restart_requests_revive() -> None
     )
     assert resize.reason is IpcVmRequestReason.RESIZE
     fixture.supervisor.close()
+
+
+def test_close_is_terminal_exhaustive_and_stale_callbacks_are_inert(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = Fixture()
+    fixture.add_and_start()
+    fixture.hello()
+    supervisor = fixture.supervisor
+    entry = supervisor._entries["metrics"]
+    activity_scope = entry.activity_scope
+    reaping_scope = supervisor._reaping_scope
+    transport = entry.transport
+    assert activity_scope is not None
+    assert reaping_scope is not None
+    assert isinstance(transport, FakeTransport)
+
+    entry.handshake_timer = fixture.application.scheduler.call_later(
+        60_000, lambda: None, activity_scope
+    )
+    entry.restart_timer = fixture.application.scheduler.call_later(
+        60_000, lambda: None, activity_scope
+    )
+    assert entry.reaping_scope is not None
+    entry.terminate_timer = fixture.application.scheduler.call_later(
+        60_000, lambda: None, entry.reaping_scope
+    )
+    entry.kill_timer = fixture.application.scheduler.call_later(
+        60_000, lambda: None, entry.reaping_scope
+    )
+    timers = tuple(
+        getattr(entry, name)
+        for name in (
+            "heartbeat_timer",
+            "handshake_timer",
+            "restart_timer",
+            "terminate_timer",
+            "kill_timer",
+        )
+    )
+    assert all(timers)
+    assert fixture.application.scheduler.pending_count == 5
+    entry.view_model_revisions["table"] = 7
+    entry.synchronized_components.add("table")
+
+    class ObserverOwner:
+        def observe(self, _view_id: str, _frame: IpcFrame) -> None:
+            raise AssertionError("closed supervisor delivered a frame")
+
+    observer_owner = ObserverOwner()
+    supervisor.add_frame_observer(observer_owner.observe)
+    observer_ref = weakref.ref(observer_owner)
+    calls: list[str] = []
+    cleanup_id = entry.activity_cleanup_id
+    remove_cleanup = activity_scope.remove_cleanup
+    cancel = fixture.application.scheduler.cancel
+    force_kill = transport.force_kill
+    close_transport = transport.close
+    teardown = reaping_scope.teardown
+
+    def hostile_remove(selected_cleanup_id: int) -> bool:
+        removed = remove_cleanup(selected_cleanup_id)
+        if selected_cleanup_id == cleanup_id:
+            calls.append("activity-cleanup")
+            raise RuntimeError("activity cleanup failed after removal")
+        return removed
+
+    def hostile_cancel(timer: int) -> bool:
+        calls.append(f"cancel:{timer}")
+        cancel(timer)
+        raise RuntimeError(f"timer {timer} failed after cancellation")
+
+    def hostile_force_kill() -> None:
+        calls.append("force-kill")
+        force_kill()
+        raise RuntimeError("force kill failed after delivery")
+
+    def hostile_transport_close() -> None:
+        calls.append("transport-close")
+        close_transport()
+        raise RuntimeError("transport close failed after delivery")
+
+    def hostile_scope_teardown() -> None:
+        calls.append("reaping-scope")
+        teardown()
+        raise RuntimeError("reaping scope failed after teardown")
+
+    monkeypatch.setattr(activity_scope, "remove_cleanup", hostile_remove)
+    monkeypatch.setattr(
+        fixture.application.scheduler, "cancel", hostile_cancel
+    )
+    monkeypatch.setattr(transport, "force_kill", hostile_force_kill)
+    monkeypatch.setattr(transport, "close", hostile_transport_close)
+    monkeypatch.setattr(reaping_scope, "teardown", hostile_scope_teardown)
+
+    with pytest.raises(
+        BaseExceptionGroup, match="worker supervisor close failed"
+    ) as caught:
+        supervisor.close()
+
+    assert len(caught.value.exceptions) == 9
+    assert calls == [
+        "activity-cleanup",
+        *(f"cancel:{timer}" for timer in timers),
+        "force-kill",
+        "transport-close",
+        "reaping-scope",
+    ]
+    assert supervisor.closed
+    assert supervisor.size == 0
+    assert not supervisor.contains("metrics")
+    assert supervisor.inspect() == {
+        "run_id": "run-1",
+        "shutting_down": True,
+        "workers": [],
+    }
+    assert fixture.application.scheduler.pending_count == 0
+    assert transport.state.kill_calls == 1
+    assert transport.state.close_calls == 1
+    assert entry.activity_scope is None
+    assert entry.activity_cleanup_id == 0
+    assert entry.reaping_scope is None
+    assert entry.transport is None
+    assert entry.status is ViewWorkerStatus.STOPPED
+    assert not entry.view_model_revisions
+    assert not entry.synchronized_components
+    assert all(
+        getattr(entry, name) == 0
+        for name in (
+            "heartbeat_timer",
+            "handshake_timer",
+            "restart_timer",
+            "terminate_timer",
+            "kill_timer",
+        )
+    )
+    assert reaping_scope.torn_down
+    with pytest.raises(ViewWorkerSupervisorError, match="closed"):
+        supervisor.status("metrics")
+    with pytest.raises(ViewWorkerSupervisorError, match="closed"):
+        supervisor.add_frame_observer(lambda _view, _frame: None)
+
+    state = fixture.states[0]
+    state.callbacks.on_frame(IpcFrame(IpcMessageType.PING, b"{}"))
+    state.callbacks.on_decode_error(IpcDecodeError(IpcErrorCode.INVALID_PAYLOAD))
+    state.callbacks.on_exit(ViewWorkerExit(0, 0))
+    supervisor.close()
+    assert calls[-1] == "reaping-scope"
+
+    del observer_owner
+    gc.collect()
+    assert observer_ref() is None
+    supervisor_ref = weakref.ref(supervisor)
+    del caught
+    del fixture.supervisor, supervisor
+    gc.collect()
+    assert supervisor_ref() is None
+
+
+def test_close_releases_supervisor_service_and_callback_graph() -> None:
+    class CallbackOwner:
+        def spawn(
+            self,
+            _config: ViewWorkerConfig,
+            _callbacks: ViewWorkerTransportCallbacks,
+        ) -> ViewWorkerTransport:
+            raise AssertionError("inert supervisor spawned a worker")
+
+        def observe(self, _view_id: str, _frame: IpcFrame) -> None:
+            raise AssertionError("inert supervisor delivered a frame")
+
+    clock = VirtualClock()
+    application = Application("worker-retention", clock)
+    application.views.set_mode(ViewLifecycleMode.ISOLATION_WARMTH)
+    owner = CallbackOwner()
+    supervisor = ViewWorkerSupervisor(
+        application.views,
+        application.scheduler,
+        clock,
+        "retention",
+        owner.spawn,
+    )
+    supervisor.add_frame_observer(owner.observe)
+    application_ref = weakref.ref(application)
+    owner_ref = weakref.ref(owner)
+
+    del application, clock, owner
+    gc.collect()
+    assert application_ref() is not None
+    assert owner_ref() is not None
+
+    supervisor.close()
+    gc.collect()
+    assert application_ref() is None
+    assert owner_ref() is None
+
+
+def test_failed_timer_cancellation_cannot_retain_or_revive_supervisor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = Fixture()
+    fixture.add_and_start()
+    fixture.hello()
+    supervisor = fixture.supervisor
+    entry = supervisor._entries["metrics"]
+    timer = entry.heartbeat_timer
+    assert timer > 0
+
+    def reject_cancel(selected: int) -> bool:
+        assert selected == timer
+        raise RuntimeError("timer cancellation rejected")
+
+    monkeypatch.setattr(fixture.application.scheduler, "cancel", reject_cancel)
+    with pytest.raises(RuntimeError, match="timer cancellation rejected"):
+        supervisor.close()
+
+    assert supervisor.closed
+    assert fixture.application.scheduler.pending_count == 1
+    supervisor_ref = weakref.ref(supervisor)
+    del fixture.supervisor, supervisor
+    gc.collect()
+    assert supervisor_ref() is None
+
+    fixture.advance(5_000)
+    assert fixture.application.scheduler.pending_count == 0
+    state = fixture.states[0]
+    state.callbacks.on_frame(IpcFrame(IpcMessageType.PING, b"{}"))
+    state.callbacks.on_exit(ViewWorkerExit(0, 0))
+    assert state.kill_calls == 1
+    assert state.close_calls == 1

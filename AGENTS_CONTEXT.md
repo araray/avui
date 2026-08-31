@@ -275,6 +275,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   only weak ownership, active refreshes use local snapshots, failed construction
   rolls back every acquired mutation, and the original construction error stays
   first when cleanup also fails.
+- Python `ViewWorkerSupervisor.close()` is now terminal and exhaustive. It
+  clears its ViewRegistry/Scheduler/Clock/spawner graph, frame observers,
+  entries, activity/reaping scopes, all five timer classes, transports, and
+  View-model state before external cleanup; every detach/kill/close/teardown is
+  attempted and faults are reported only afterward. Transport and scheduled
+  callbacks use weak ownership, so stale deliveries are inert and even a timer
+  cancellation rejected before cleanup cannot retain or revive the supervisor.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -311,7 +318,7 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1554 Python tests passed with 18 expected platform skips**;
+  this slice); **1557 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. The known locally
@@ -12617,3 +12624,28 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   **1554 Python tests passed with 18 expected platform skips**, Ruff clean over
   `python`, strict mypy clean over **179 package files**, and clean diff checks.
   No CI/workflow file was touched.
+
+### M6a-8 — terminal Python worker-supervisor ownership (AVUI-RUN-017/023/030/035)
+
+- `ViewWorkerSupervisor.close()` is now terminal and idempotent. It snapshots
+  then clears its entry registry, frame observers, ViewRegistry, Scheduler,
+  Clock, spawner, and reaping scope before invoking external cleanup, and
+  rejects later worker operations with a typed closed-supervisor error.
+- Every entry pre-clears its activity cleanup handle, heartbeat/handshake/
+  restart/terminate/kill timers, transport, scopes, handshake/failure state,
+  pending nonce/backoff, and View-model revision/synchronization maps. Activity
+  detach, each timer cancellation, force-kill, transport close, and reaping-
+  scope teardown run independently; underlying scope faults are flattened and
+  the complete ordered error set is reported only after all attempts finish.
+- Transport frame/decode/exit callbacks and every supervisor scheduler callback
+  now hold only weak ownership. Stale callbacks see the cleared entry registry
+  and do nothing; even a timer cancellation that fails before removing its
+  pending callback cannot retain the closed supervisor or resurrect worker
+  state when it later fires.
+- Three focused regressions cover nine simultaneous real-then-failing cleanup
+  paths, one-shot post-error close, stale transport delivery, pre-cleanup timer-
+  cancellation failure, and weak-reference release of Application/spawner/
+  observer/supervisor graphs. The full gate is green: **1557 Python tests
+  passed with 18 expected platform skips**, Ruff clean over `python`, strict
+  mypy clean over **179 package files**, and clean diff checks. No CI/workflow
+  file was touched.
