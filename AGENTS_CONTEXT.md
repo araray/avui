@@ -120,6 +120,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   and never initializes or shuts down the terminal backend on a pre-start
   failure. Cleanup faults join the original construction error without hiding
   it or stopping later cleanup.
+- Python `RuntimeModelGraph` now owns the complete lifetime of its dependency-
+  ordered selection and validation projections. Close detaches their host-model
+  subscriptions in reverse order, is idempotent, participates in both host
+  cleanup paths, and also runs when graph construction fails.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -156,14 +160,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1488 Python tests passed with 18 expected platform skips**;
+  this slice); **1490 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is deterministic `RuntimeModelGraph.close()` for selection/validation
-  host subscriptions, called from both normal host close and failed-
-  construction unwind. Migration/reload/record/replay and crash-report/export
-  remain spec-gated by missing chapters.
+  gap is exception-safe `instantiate_provider_graph()`: a later provider factory
+  or declaration failure must close every already-created provider/manager
+  resource before propagating. Migration/reload/record/replay and crash-report/
+  export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11813,3 +11817,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   The full gate is green: **1488 Python tests passed with 18 expected platform
   skips**, Ruff clean over `python`, and strict mypy clean over **179 package
   files**. No CI or workflow file was touched.
+
+### M5b-100 — deterministic Python declarative model-graph close (AVUI-DAT-015…034, AVUI-RUN-030)
+
+- `RuntimeModelGraph` now records exact construction/dependency order and owns
+  an idempotent close state. It detaches `SelectionModel` and `ValidationModel`
+  host subscriptions in reverse order, attempts every dependent, and preserves
+  one original error or aggregates several only after all close attempts.
+- Model-graph construction closes an unregistered selection immediately when
+  its initial key declaration is invalid, closes any closeable model rejected
+  by registry attachment, and closes the accumulated graph if a later model or
+  order invariant fails. A cleanup fault is reported after the original graph-
+  construction error rather than replacing it.
+- Normal `DeclarativeRuntimeHost.close()` and failed-construction unwind now
+  close the model graph after widgets/bindings/providers and before application
+  ownership ends. Tests prove host mutations no longer reach closed selection/
+  validation projections, invalid selection construction detaches immediately,
+  graph close idempotence/order, normal host closure, and partial-host unwind
+  ordering. The full gate is green: **1490 Python tests passed with 18 expected
+  platform skips**, Ruff clean over `python`, and strict mypy clean over **179
+  package files**. No CI or workflow file was touched.

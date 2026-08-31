@@ -13,6 +13,7 @@ from avui.config import (
 )
 from avui.data import (
     KeyedListModel,
+    MergePolicy,
     ObjectModel,
     ScalarModel,
     SelectionModel,
@@ -92,6 +93,79 @@ views: {}
     assert log.size == 3 and log.buffer.dropped == 2
     assert log.buffer.summarized == 2
     assert count.address == "avui://app/com.example.demo/model/count"
+
+
+def test_close_detaches_dependent_model_host_subscriptions() -> None:
+    plan = plan_from(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+models:
+  form: {type: object, values: {name: Ada}}
+  checked: {type: validation, host: model:form}
+  items:
+    type: keyed-list
+    key: id
+    values: [{id: a}, {id: b}]
+  chosen: {type: selection, host: model:items, keys: [b]}
+views: {}
+"""
+    )
+    graph = instantiate_model_graph(plan, "close-models")
+    form = graph.find("form")
+    checked = graph.find("checked")
+    items = graph.find("items")
+    chosen = graph.find("chosen")
+    assert isinstance(form, ObjectModel)
+    assert isinstance(checked, ValidationModel)
+    assert isinstance(items, KeyedListModel)
+    assert isinstance(chosen, SelectionModel)
+    checked.add_validator(
+        "name",
+        lambda value: "name is required" if value == "" else None,
+    )
+    chosen_version = chosen.version
+    checked_version = checked.version
+
+    graph.close()
+    assert graph.closed
+    assert graph.model_order == ("form", "checked", "items", "chosen")
+    assert items.apply_merge([{"id": "a"}], MergePolicy.REPLACE).ok
+    assert form.set_field("name", "")
+    assert chosen.selected == ("b",)
+    assert chosen.version == chosen_version
+    assert checked.valid
+    assert checked.version == checked_version
+    graph.close()
+
+
+def test_failed_selection_construction_closes_its_host_subscription(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = plan_from(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+models:
+  items:
+    type: keyed-list
+    key: id
+    values: [{id: present}]
+  chosen: {type: selection, host: model:items, keys: [missing]}
+views: {}
+"""
+    )
+    closed: list[str] = []
+    close_selection = SelectionModel.close
+
+    def record_close(model: SelectionModel) -> None:
+        closed.append(model.id)
+        close_selection(model)
+
+    monkeypatch.setattr(SelectionModel, "close", record_close)
+    with pytest.raises(ModelConstructionError, match="initial selection key"):
+        instantiate_model_graph(plan, "failed-models")
+    assert closed == ["chosen"]
 
 
 def test_supplies_typed_scalar_defaults() -> None:

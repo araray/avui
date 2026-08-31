@@ -50,9 +50,37 @@ class RuntimeModelGraph:
 
     def __init__(self, application: Application | str) -> None:
         self.registry = ModelRegistry(application)
+        self._model_order: list[str] = []
+        self._closed = False
 
     def find(self, identifier: str) -> Model | None:
         return self.registry.lookup(identifier)
+
+    @property
+    def model_order(self) -> tuple[str, ...]:
+        return tuple(self._model_order)
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        errors: list[BaseException] = []
+        for identifier in reversed(self._model_order):
+            model = self.registry.lookup(identifier)
+            if not isinstance(model, (SelectionModel, ValidationModel)):
+                continue
+            try:
+                model.close()
+            except BaseException as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("model graph close failed", errors)
 
 
 def _fail(model_id: str, object_path: str, detail: str) -> NoReturn:
@@ -318,9 +346,11 @@ def _make_selection(
     model = SelectionModel(model_id, host, cast(KeySource, host))
     keys = value.get("keys", [])
     if not isinstance(keys, list):
+        model.close()
         _fail(model_id, f"{object_path}/keys", "selection keys must be an array")
     for index, key in enumerate(keys):
         if not model.select(key):
+            model.close()
             _fail(
                 model_id,
                 f"{object_path}/keys/{index}",
@@ -528,6 +558,25 @@ def instantiate_model_graph(
         _fail("", "/model_order", "plan model order must be an array")
 
     graph = RuntimeModelGraph(application)
+    try:
+        _populate_model_graph(graph, models, order)
+    except BaseException as construction_error:
+        try:
+            graph.close()
+        except BaseException as cleanup_error:
+            raise BaseExceptionGroup(
+                "model graph construction cleanup failed",
+                [construction_error, cleanup_error],
+            ) from None
+        raise
+    return graph
+
+
+def _populate_model_graph(
+    graph: RuntimeModelGraph,
+    models: dict[str, Any],
+    order: list[Any],
+) -> None:
     constructed: set[str] = set()
     for index, identifier in enumerate(order):
         if not isinstance(identifier, str):
@@ -547,8 +596,11 @@ def instantiate_model_graph(
         try:
             graph.registry.add(model)
         except (TypeError, ValueError, RuntimeError) as error:
+            if isinstance(model, (SelectionModel, ValidationModel)):
+                model.close()
             _fail(identifier, path, str(error))
         constructed.add(identifier)
+        graph._model_order.append(identifier)
     for identifier in models:
         if identifier not in constructed:
             _fail(
@@ -556,7 +608,6 @@ def instantiate_model_graph(
                 f"/declarations/models/{identifier}",
                 "model declaration is absent from model_order",
             )
-    return graph
 
 
 __all__ = [

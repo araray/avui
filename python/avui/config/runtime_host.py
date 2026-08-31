@@ -794,6 +794,10 @@ class DeclarativeRuntimeHost:
         if isinstance(providers, RuntimeProviderGraph):
             attempt(providers.close)
 
+        models = getattr(self, "models", None)
+        if isinstance(models, RuntimeModelGraph):
+            attempt(models.close)
+
         if isinstance(application, Application):
 
             def shutdown_application() -> None:
@@ -1189,6 +1193,7 @@ class DeclarativeRuntimeHost:
         attempt(self.bindings.close)
         attempt(self.providers.close)
         attempt(self.tree.close)
+        attempt(self.models.close)
         self._suspended_focus = None
         self._widgets_suspended = False
         if len(errors) == 1:

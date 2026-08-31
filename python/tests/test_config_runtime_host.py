@@ -133,6 +133,7 @@ def test_starts_and_paints_every_example_without_activating_commands() -> None:
         assert host.backend.plain_text().strip()  # type: ignore[attr-defined]
         host.close()
         assert host.application.state is AppState.TERMINATED
+        assert host.models.closed
 
 
 def test_static_provider_reaches_first_frame_and_quit_terminates() -> None:
@@ -372,6 +373,7 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     close_tree = runtime_host_module.WidgetTree.close
     close_bindings = runtime_host_module.RuntimeBindingGraph.close
     close_providers = runtime_host_module.RuntimeProviderGraph.close
+    close_models = runtime_host_module.RuntimeModelGraph.close
     shutdown_application = runtime_host_module.Application.run_shutdown
 
     def reject_late_hook(owner: object, name: str, callback: object) -> int:
@@ -399,6 +401,10 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
         calls.append("providers")
         close_providers(owner)
         raise ValueError("provider unwind failed")
+
+    def record_models(owner: object) -> None:
+        calls.append("models")
+        close_models(owner)
 
     def record_application(owner: object, reason: str) -> None:
         calls.append("application")
@@ -432,6 +438,11 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
         fail_providers,
     )
     monkeypatch.setattr(
+        runtime_host_module.RuntimeModelGraph,
+        "close",
+        record_models,
+    )
+    monkeypatch.setattr(
         runtime_host_module.Application,
         "run_shutdown",
         record_application,
@@ -456,6 +467,7 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
         "tree",
         "bindings",
         "providers",
+        "models",
         "application",
     ]
     assert len(applications) == 1
