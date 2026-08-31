@@ -2,20 +2,47 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from copy import deepcopy
 from typing import Any, NoReturn
 
+from avui.core import Point, Size
 from avui.data import (
     BindingContext,
     BindingDeclaration,
     BindingEngine,
     BindingError,
+    JsonValue,
     ModelRegistry,
+    PropertyAdapter,
     ProviderManager,
     TransformRegistry,
     WidgetBindingRegistry,
     make_property_adapter,
 )
+from avui.layout import (
+    Axis,
+    DockEdge,
+    Length,
+    OverlayPlacement,
+    UnitError,
+    length_from_json,
+    length_to_json,
+    parse_length,
+)
 from avui.runtime import Application
+from avui.widget import PropertyAssignStatus, Widget
+from avui.widgets import (
+    Dock,
+    Overlay,
+    ScrollView,
+    Stack,
+    Table,
+    TableColumnSpec,
+    TableNulls,
+    TableSortDescriptor,
+    TableSortDirection,
+)
 
 from .construction import ConstructionPlan
 from .widget_runtime import RuntimeWidgetForest
@@ -65,6 +92,485 @@ def _fail(binding_id: str, object_path: str, detail: str) -> NoReturn:
     raise BindingConstructionError(binding_id, object_path, detail)
 
 
+def _write_adapter(
+    type_name: str,
+    current: Callable[[], JsonValue],
+    assign: Callable[[JsonValue], object],
+) -> PropertyAdapter:
+    """Adapt a validated widget setter to the binding status contract."""
+
+    def assign_value(value: JsonValue) -> PropertyAssignStatus:
+        before = deepcopy(current())
+        assign(value)
+        return (
+            PropertyAssignStatus.UNCHANGED
+            if current() == before
+            else PropertyAssignStatus.CHANGED
+        )
+
+    return PropertyAdapter(type_name, assign_value, current)
+
+
+def _binding_array(value: JsonValue, name: str) -> list[JsonValue]:
+    if type(value) is not list:
+        raise BindingError(f"{name}: expected an array")
+    return value
+
+
+def _binding_object(value: JsonValue, name: str) -> dict[str, JsonValue]:
+    if type(value) is not dict:
+        raise BindingError(f"{name}: expected an object")
+    return value
+
+
+def _binding_string(value: JsonValue, name: str) -> str:
+    if not isinstance(value, str):
+        raise BindingError(f"{name}: expected a string")
+    return value
+
+
+def _binding_bool(value: JsonValue, name: str) -> bool:
+    if type(value) is not bool:
+        raise BindingError(f"{name}: expected a boolean")
+    return value
+
+
+def _binding_int32(value: JsonValue, name: str) -> int:
+    if type(value) is not int:
+        raise BindingError(f"{name}: expected an integer")
+    if not -(2**31) <= value <= 2**31 - 1:
+        raise BindingError(f"{name}: integer is outside the signed 32-bit range")
+    return value
+
+
+def _binding_lengths(value: JsonValue, name: str) -> list[Length]:
+    result: list[Length] = []
+    for index, item in enumerate(_binding_array(value, name)):
+        try:
+            result.append(length_from_json(item))
+        except (TypeError, ValueError, UnitError) as error:
+            raise BindingError(f"{name}/{index}: {error}") from error
+    return result
+
+
+def _lengths_json(values: tuple[Length, ...]) -> list[JsonValue]:
+    return [length_to_json(value) for value in values]
+
+
+_TABLE_COLUMN_MEMBERS = frozenset(
+    {
+        "cell_renderer",
+        "filterable",
+        "header",
+        "hidden",
+        "key",
+        "max_width",
+        "min_width",
+        "missing_text",
+        "sortable",
+        "type",
+        "width",
+    }
+)
+
+
+def _binding_table_column(value: JsonValue, index: int) -> TableColumnSpec:
+    prefix = f"table.columns/{index}"
+    item = _binding_object(value, prefix)
+    unknown = set(item) - _TABLE_COLUMN_MEMBERS
+    if unknown:
+        member = min(unknown)
+        raise BindingError(f"{prefix}: unknown member {member!r}")
+    if "key" not in item:
+        raise BindingError(f"{prefix}: key is required")
+    try:
+        width = (
+            length_from_json(item["width"])
+            if "width" in item
+            else Length.auto()
+        )
+        return TableColumnSpec(
+            key=_binding_string(item["key"], f"{prefix}.key"),
+            header=(
+                _binding_string(item["header"], f"{prefix}.header")
+                if "header" in item
+                else ""
+            ),
+            type=(
+                _binding_string(item["type"], f"{prefix}.type")
+                if "type" in item
+                else "any"
+            ),
+            width=width,
+            min_width=(
+                _binding_int32(item["min_width"], f"{prefix}.min_width")
+                if "min_width" in item
+                else 1
+            ),
+            max_width=(
+                _binding_int32(item["max_width"], f"{prefix}.max_width")
+                if "max_width" in item
+                else 4096
+            ),
+            hidden=(
+                _binding_bool(item["hidden"], f"{prefix}.hidden")
+                if "hidden" in item
+                else False
+            ),
+            sortable=(
+                _binding_bool(item["sortable"], f"{prefix}.sortable")
+                if "sortable" in item
+                else True
+            ),
+            filterable=(
+                _binding_bool(item["filterable"], f"{prefix}.filterable")
+                if "filterable" in item
+                else True
+            ),
+            missing_text=(
+                _binding_string(item["missing_text"], f"{prefix}.missing_text")
+                if "missing_text" in item
+                else "\N{EM DASH}"
+            ),
+            cell_renderer=(
+                _binding_string(
+                    item["cell_renderer"], f"{prefix}.cell_renderer"
+                )
+                if "cell_renderer" in item
+                else ""
+            ),
+        )
+    except (TypeError, ValueError, UnitError) as error:
+        raise BindingError(f"{prefix}: {error}") from error
+
+
+def _binding_table_columns(value: JsonValue, table: Table) -> list[TableColumnSpec]:
+    raw = _binding_array(value, "table.columns")
+    if raw:
+        return [_binding_table_column(item, index) for index, item in enumerate(raw)]
+    columns: list[TableColumnSpec] = []
+    for meta in table.model.columns:
+        try:
+            width = parse_length(meta.width_policy)
+        except UnitError:
+            width = Length.auto()
+        columns.append(
+            TableColumnSpec(
+                key=meta.name,
+                header=meta.header or meta.name,
+                type=meta.type,
+                width=width,
+                hidden=meta.hidden,
+                sortable=meta.sortable,
+                filterable=meta.filterable,
+            )
+        )
+    return columns
+
+
+def _table_columns_json(table: Table) -> list[JsonValue]:
+    return [
+        {
+            "key": column.key,
+            "header": column.header,
+            "type": column.type,
+            "width": length_to_json(column.width),
+            "min_width": column.min_width,
+            "max_width": column.max_width,
+            "hidden": column.hidden,
+            "sortable": column.sortable,
+            "filterable": column.filterable,
+            "missing_text": column.missing_text,
+            "cell_renderer": column.cell_renderer,
+        }
+        for column in table.columns
+    ]
+
+
+def _binding_table_sort(value: JsonValue) -> list[TableSortDescriptor]:
+    result: list[TableSortDescriptor] = []
+    for index, raw in enumerate(_binding_array(value, "table.sort")):
+        prefix = f"table.sort/{index}"
+        item = _binding_object(raw, prefix)
+        unknown = set(item) - {"column", "direction", "nulls"}
+        if unknown:
+            member = min(unknown)
+            raise BindingError(f"{prefix}: unknown member {member!r}")
+        if "column" not in item:
+            raise BindingError(f"{prefix}: column is required")
+        try:
+            result.append(
+                TableSortDescriptor(
+                    _binding_string(item["column"], f"{prefix}.column"),
+                    TableSortDirection(
+                        _binding_string(
+                            item.get("direction", "asc"),
+                            f"{prefix}.direction",
+                        )
+                    ),
+                    TableNulls(
+                        _binding_string(
+                            item.get("nulls", "last"),
+                            f"{prefix}.nulls",
+                        )
+                    ),
+                )
+            )
+        except (TypeError, ValueError) as error:
+            raise BindingError(f"{prefix}: {error}") from error
+    return result
+
+
+def _table_sort_json(table: Table) -> list[JsonValue]:
+    return [
+        {
+            "column": descriptor.column,
+            "direction": descriptor.direction.value,
+            "nulls": descriptor.nulls.value,
+        }
+        for descriptor in table.sorting
+    ]
+
+
+def _table_filter_adapter(table: Table) -> PropertyAdapter:
+    def current() -> JsonValue:
+        value = table.binding_filter_value
+        if isinstance(value, str):
+            return value
+        output: dict[str, JsonValue] = {}
+        for key, candidate in value.items():
+            output[key] = candidate
+        return output
+
+    def assign(value: JsonValue) -> PropertyAssignStatus:
+        before = current()
+        ok, error = table.assign_binding_filter(value)
+        if not ok:
+            raise BindingError(error or "table.filter: table rejected the filter")
+        return (
+            PropertyAssignStatus.UNCHANGED
+            if current() == before
+            else PropertyAssignStatus.CHANGED
+        )
+
+    return PropertyAdapter(
+        "any",
+        assign,
+        current,
+        table.add_binding_filter_observer,
+        table.remove_binding_filter_observer,
+    )
+
+
+def _expose_builtin_write_adapters(
+    registry: WidgetBindingRegistry, identifier: str, widget: Widget
+) -> None:
+    """Expose schema-declared writable fields not backed by Property objects."""
+
+    if isinstance(widget, Stack):
+        registry.expose(
+            identifier,
+            "axis",
+            _write_adapter(
+                "string",
+                lambda: widget.axis.value,
+                lambda value: widget.set_axis(
+                    Axis(_binding_string(value, "stack.axis"))
+                ),
+            ),
+        )
+        registry.expose(
+            identifier,
+            "gap",
+            _write_adapter(
+                "int",
+                lambda: widget.gap,
+                lambda value: widget.set_gap(_binding_int32(value, "stack.gap")),
+            ),
+        )
+        registry.expose(
+            identifier,
+            "cross_fill",
+            _write_adapter(
+                "bool",
+                lambda: widget.cross_fill,
+                lambda value: widget.set_cross_fill(
+                    _binding_bool(value, "stack.cross_fill")
+                ),
+            ),
+        )
+        registry.expose(
+            identifier,
+            "tracks",
+            _write_adapter(
+                "array",
+                lambda: _lengths_json(widget.tracks),
+                lambda value: widget.set_tracks(
+                    _binding_lengths(value, "stack.tracks")
+                ),
+            ),
+        )
+    elif isinstance(widget, Dock):
+        registry.expose(
+            identifier,
+            "edges",
+            _write_adapter(
+                "array",
+                lambda: [edge.value for edge in widget.edges],
+                lambda value: widget.set_edges(
+                    [
+                        DockEdge(_binding_string(item, f"dock.edges/{index}"))
+                        for index, item in enumerate(
+                            _binding_array(value, "dock.edges")
+                        )
+                    ]
+                ),
+            ),
+        )
+        registry.expose(
+            identifier,
+            "extents",
+            _write_adapter(
+                "array",
+                lambda: _lengths_json(widget.extents),
+                lambda value: widget.set_extents(
+                    _binding_lengths(value, "dock.extents")
+                ),
+            ),
+        )
+    elif isinstance(widget, Overlay):
+        registry.expose(
+            identifier,
+            "placements",
+            _write_adapter(
+                "array",
+                lambda: [
+                    {
+                        "x": placement.origin.x,
+                        "y": placement.origin.y,
+                        "width": placement.size.width,
+                        "height": placement.size.height,
+                    }
+                    for placement in widget.placements
+                ],
+                lambda value: widget.set_placements(
+                    [
+                        _binding_overlay_placement(item, index)
+                        for index, item in enumerate(
+                            _binding_array(value, "overlay.placements")
+                        )
+                    ]
+                ),
+            ),
+        )
+    elif isinstance(widget, ScrollView):
+        registry.expose(
+            identifier,
+            "scroll_x",
+            _write_adapter(
+                "bool",
+                lambda: widget.scroll_x,
+                lambda value: widget.set_scroll_axes(
+                    _binding_bool(value, "scroll-view.scroll_x"), widget.scroll_y
+                ),
+            ),
+        )
+        registry.expose(
+            identifier,
+            "scroll_y",
+            _write_adapter(
+                "bool",
+                lambda: widget.scroll_y,
+                lambda value: widget.set_scroll_axes(
+                    widget.scroll_x, _binding_bool(value, "scroll-view.scroll_y")
+                ),
+            ),
+        )
+        registry.expose(
+            identifier,
+            "offset_x",
+            _write_adapter(
+                "int",
+                lambda: widget.requested_offset_x,
+                lambda value: _assign_scroll_offset(
+                    widget, _binding_int32(value, "scroll-view.offset_x"), None
+                ),
+            ),
+        )
+        registry.expose(
+            identifier,
+            "offset_y",
+            _write_adapter(
+                "int",
+                lambda: widget.requested_offset_y,
+                lambda value: _assign_scroll_offset(
+                    widget, None, _binding_int32(value, "scroll-view.offset_y")
+                ),
+            ),
+        )
+
+    if isinstance(widget, Table):
+        registry.expose(
+            identifier,
+            "columns",
+            _write_adapter(
+                "array",
+                lambda: _table_columns_json(widget),
+                lambda value: widget.set_columns(
+                    _binding_table_columns(value, widget)
+                ),
+            ),
+        )
+        registry.expose(
+            identifier,
+            "sort",
+            _write_adapter(
+                "array",
+                lambda: _table_sort_json(widget),
+                lambda value: _assign_table_sort(widget, value),
+            ),
+        )
+        registry.expose(identifier, "filter", _table_filter_adapter(widget))
+
+
+def _binding_overlay_placement(value: JsonValue, index: int) -> OverlayPlacement:
+    prefix = f"overlay.placements/{index}"
+    item = _binding_object(value, prefix)
+    unknown = set(item) - {"height", "width", "x", "y"}
+    if unknown:
+        member = min(unknown)
+        raise BindingError(f"{prefix}: unknown member {member!r}")
+    missing = [name for name in ("x", "y", "width", "height") if name not in item]
+    if missing:
+        raise BindingError(f"{prefix}.{missing[0]}: required")
+    width = _binding_int32(item["width"], f"{prefix}.width")
+    height = _binding_int32(item["height"], f"{prefix}.height")
+    if width < 0 or height < 0:
+        raise BindingError(f"{prefix}: width and height must be non-negative")
+    return OverlayPlacement(
+        Point(
+            _binding_int32(item["x"], f"{prefix}.x"),
+            _binding_int32(item["y"], f"{prefix}.y"),
+        ),
+        Size(width, height),
+    )
+
+
+def _assign_scroll_offset(
+    widget: ScrollView, x: int | None, y: int | None
+) -> None:
+    selected_x = widget.requested_offset_x if x is None else x
+    selected_y = widget.requested_offset_y if y is None else y
+    if selected_x < 0 or selected_y < 0:
+        raise BindingError("scroll-view offsets must be non-negative integers")
+    widget.scroll_to(selected_x, selected_y)
+
+
+def _assign_table_sort(table: Table, value: JsonValue) -> None:
+    if not table.set_sort(_binding_table_sort(value), announce=False):
+        raise BindingError("table.sort: table rejected descriptors")
+
+
 def _expose_widget_properties(
     graph: RuntimeBindingGraph, forest: RuntimeWidgetForest
 ) -> None:
@@ -82,6 +588,7 @@ def _expose_widget_properties(
                         property_name,
                         make_property_adapter(property),
                     )
+            _expose_builtin_write_adapters(graph.widgets, identifier, widget)
         except (TypeError, ValueError, RuntimeError) as error:
             _fail("", "/widgets", str(error))
 

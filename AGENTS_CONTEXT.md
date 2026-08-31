@@ -79,10 +79,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `8bf0f69` (`feat(cli): run declarative apps in
-  pure Python`). Interactive `avui run` now loads the validated plan and starts
-  `DeclarativeRuntimeHost` directly; the old `avui-run` subprocess bridge and
-  runner-discovery code are gone.
+- The current implementation slice closes the remaining declarative widget-
+  endpoint gap in Python. Stack, Dock, Overlay, ScrollView, and Table composite
+  fields now have the same bounded live adapters as the native host, including
+  two-way string/object table-filter projection.
+- `8bf0f69` moved interactive `avui run` directly onto
+  `DeclarativeRuntimeHost`; the old `avui-run` subprocess bridge and runner-
+  discovery code are gone.
 - `e13081f` added the complete Python declarative host: native platform backend,
   lifecycle, View/tree ownership, style/layout/frame pipeline, input routing,
   providers, bindings, commands, keymaps, focus, suspension, and restoration.
@@ -95,14 +98,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1464 Python tests passed with 18 expected platform skips**;
+  this slice); **1465 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **177 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is declarative adapters for mutable container/table fields that are not
-  ordinary reactive properties, followed by defects exposed by richer
-  examples. Migration/reload/record/replay and crash-report/export remain
-  spec-gated by the missing owning chapters.
+  work is to move TextView's stream-model shorthand from its construction-time
+  ad-hoc subscription into the BindingEngine, matching native lifetime,
+  backpressure, initial-sync, and error accounting. Migration/reload/record/
+  replay and crash-report/export remain spec-gated by the missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11444,3 +11447,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   Ruff clean over `python`, strict mypy clean over **177 package files**, and
   clean diff checks. The native gate remains **1409/1409 CTest** from the last
   C++ change. No CI or workflow file was touched.
+
+### M5b-84 — complete Python declarative widget endpoints (AVUI-DAT-037…040)
+
+- Python graph construction now exposes every schema-declared writable field
+  that is not an ordinary reactive `Property`: Stack axis/gap/cross-fill/
+  tracks, Dock edges/extents, Overlay placements, ScrollView axes/offsets, and
+  Table columns/sort/filter.
+- Adapters validate exact JSON shapes, signed integer bounds, canonical layout
+  lengths, container enums and placements, table column/sort descriptors, and
+  non-negative requested scrolling before calling the existing invalidating
+  widget setters. Table's composite filter accepts the specified global string
+  or per-column object and observes interactive changes for two-way write-back.
+- One fully validated declarative application drives all fourteen endpoints,
+  then mutates source models live and writes a changed table filter back to its
+  object model. Invalid offset and column assignments fail without mutation.
+  The full gate is green: **1465 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, strict mypy clean over **177 package
+  files**, and clean diff checks. No CI or workflow file was touched.

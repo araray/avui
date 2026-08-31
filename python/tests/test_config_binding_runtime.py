@@ -17,8 +17,21 @@ from avui.config import (
     instantiate_widget_forest,
     load_fully_validated_app,
 )
+from avui.data import BindingError, ObjectModel
+from avui.layout import Axis, DockEdge, Length
 from avui.runtime import Application, VirtualClock
-from avui.widgets import Label, ProgressBar
+from avui.widget import PropertyAssignStatus
+from avui.widgets import (
+    Dock,
+    Label,
+    Overlay,
+    ProgressBar,
+    ScrollView,
+    Stack,
+    Table,
+    TableNulls,
+    TableSortDirection,
+)
 
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -92,6 +105,154 @@ def test_provider_delivery_updates_widget_and_model_shorthand() -> None:
     assert isinstance(progress, ProgressBar) and progress.value == 73
     bindings.close()
     providers.close()
+
+
+def test_live_special_widget_bindings_cover_containers_and_table(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "special-bindings.yaml"
+    config.write_text(
+        """\
+schema: avui.app/v1
+application:
+  name: Special binding adapters
+  id: com.example.special-bindings
+  profile: dashboard
+models:
+  rows:
+    type: table
+    key: id
+    columns:
+      - {key: id, name: ID, type: int, width: "cells(4)"}
+      - {key: name, name: Name, type: string, width: "fr(1)"}
+    values:
+      - {id: 1, name: alpha}
+      - {id: 2, name: beta}
+  settings:
+    type: object
+    values:
+      stack_axis: horizontal
+      stack_gap: 2
+      stack_fill: false
+      stack_tracks: ["cells(2)", "fr(1)", auto, "cells(5)"]
+      dock_edges: [left, fill]
+      dock_extents: ["cells(8)", fill]
+      overlay_placements:
+        - {x: 3, y: 2, width: 11, height: 4}
+      scroll_x: true
+      scroll_y: false
+      offset_x: 7
+      offset_y: 9
+      table_columns:
+        - {key: id, header: Identifier, type: int, width: "cells(10)"}
+        - {key: name, header: Display, width: "fr(1)"}
+      table_sort:
+        - {column: name, direction: desc, nulls: first}
+      table_filter: {name: alpha}
+bindings:
+  - {id: stack-axis, source: model:settings.stack_axis, target: widget:root.axis}
+  - {id: stack-gap, source: model:settings.stack_gap, target: widget:root.gap}
+  - {id: stack-fill, source: model:settings.stack_fill, target: widget:root.cross_fill}
+  - {id: stack-tracks, source: model:settings.stack_tracks, target: widget:root.tracks}
+  - {id: dock-edges, source: model:settings.dock_edges, target: widget:dock.edges}
+  - {id: dock-extents, source: model:settings.dock_extents, target: widget:dock.extents}
+  - {id: overlay-placements, source: model:settings.overlay_placements, target: widget:overlay.placements}
+  - {id: scroll-x, source: model:settings.scroll_x, target: widget:scroll.scroll_x}
+  - {id: scroll-y, source: model:settings.scroll_y, target: widget:scroll.scroll_y}
+  - {id: offset-x, source: model:settings.offset_x, target: widget:scroll.offset_x}
+  - {id: offset-y, source: model:settings.offset_y, target: widget:scroll.offset_y}
+  - {id: table-columns, source: model:settings.table_columns, target: widget:table.columns}
+  - {id: table-sort, source: model:settings.table_sort, target: widget:table.sort}
+  - id: table-filter
+    source: model:settings.table_filter
+    target: widget:table.filter
+    direction: two-way
+views:
+  main:
+    children:
+      - type: stack
+        id: root
+        children:
+          - {type: dock, id: dock}
+          - {type: overlay, id: overlay}
+          - {type: scroll-view, id: scroll}
+          - {type: table, id: table, model: model:rows, row_key: id}
+""",
+        encoding="utf-8",
+    )
+    application, models, providers, _transforms, forest, bindings = runtime_parts(
+        plan_at(config)
+    )
+    try:
+        application.drain(4096)
+        settings = models.find("settings")
+        root = forest.find("root")
+        dock = forest.find("dock")
+        overlay = forest.find("overlay")
+        scroll = forest.find("scroll")
+        table = forest.find("table")
+
+        assert isinstance(settings, ObjectModel)
+        assert isinstance(root, Stack)
+        assert root.axis is Axis.HORIZONTAL
+        assert root.gap == 2
+        assert root.cross_fill is False
+        assert root.tracks == (
+            Length.cells(2),
+            Length.fr(1),
+            Length.auto(),
+            Length.cells(5),
+        )
+        assert isinstance(dock, Dock)
+        assert dock.edges == (DockEdge.LEFT, DockEdge.FILL)
+        assert dock.extents == (Length.cells(8), Length.fill())
+        assert isinstance(overlay, Overlay)
+        assert len(overlay.placements) == 1
+        assert overlay.placements[0].origin.x == 3
+        assert overlay.placements[0].size.width == 11
+        assert isinstance(scroll, ScrollView)
+        assert (scroll.scroll_x, scroll.scroll_y) == (True, False)
+        assert (scroll.requested_offset_x, scroll.requested_offset_y) == (7, 9)
+        assert isinstance(table, Table)
+        assert [column.header for column in table.columns] == [
+            "Identifier",
+            "Display",
+        ]
+        assert table.sorting[0].direction is TableSortDirection.DESC
+        assert table.sorting[0].nulls is TableNulls.FIRST
+        assert table.column_filters == {"name": "alpha"}
+
+        settings.set_value_at("stack_gap", 4)
+        settings.set_value_at("scroll_x", False)
+        settings.set_value_at(
+            "table_sort", [{"column": "id", "direction": "asc"}]
+        )
+        application.drain(4096)
+        assert root.gap == 4
+        assert scroll.scroll_x is False
+        assert table.sorting[0].column == "id"
+
+        assert table.set_column_filter("name", "beta")
+        application.drain(4096)
+        assert settings.value_at("table_filter") == {"name": "beta"}
+
+        filter_adapter = bindings.widgets.property("table", "filter")
+        offset_adapter = bindings.widgets.property("scroll", "offset_x")
+        columns_adapter = bindings.widgets.property("table", "columns")
+        assert filter_adapter is not None and filter_adapter.type == "any"
+        assert filter_adapter.observe is not None
+        assert offset_adapter is not None
+        assert (
+            offset_adapter.assign(7) is PropertyAssignStatus.UNCHANGED
+        )
+        with pytest.raises(BindingError, match="non-negative"):
+            offset_adapter.assign(-1)
+        assert columns_adapter is not None
+        with pytest.raises(BindingError, match="unknown member"):
+            columns_adapter.assign([{"key": "id", "unknown": True}])
+    finally:
+        bindings.close()
+        providers.close()
 
 
 def test_rejects_incomplete_binding_order_and_endpoint_cycles() -> None:
