@@ -1383,30 +1383,62 @@ class ListView(DataWidget):
         self._rebuild_index()
 
     def _detach_runtime_services(self) -> None:
-        if self._scheduler is not None and self._typeahead_timer is not None:
-            self._scheduler.cancel(self._typeahead_timer)
-        if self._commands is not None:
-            for handler in self._command_handlers:
-                self._commands.remove_handler(handler)
-        if self._router is not None:
-            for handler in self._router_handlers:
-                self._router.remove_handler(handler)
-        self._reset_typeahead()
+        scheduler, self._scheduler = self._scheduler, None
+        typeahead_timer, self._typeahead_timer = self._typeahead_timer, None
+        commands, self._commands = self._commands, None
+        router, self._router = self._router, None
+        command_handlers = tuple(self._command_handlers)
+        router_handlers = tuple(self._router_handlers)
         self._command_handlers.clear()
         self._router_handlers.clear()
-        self._scheduler = None
         self._renderers = None
-        self._commands = None
-        self._router = None
+        self._reset_typeahead()
+        errors: list[BaseException] = []
+        if scheduler is not None and typeahead_timer is not None:
+            try:
+                scheduler.cancel(typeahead_timer)
+            except BaseException as error:
+                errors.append(error)
+        if commands is not None:
+            for handler in command_handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if router is not None:
+            for handler in router_handlers:
+                try:
+                    router.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("list view runtime detach failed", errors)
 
     def on_unmount(self) -> None:
         self._detach_runtime_services()
 
     def on_dispose(self) -> None:
-        self._detach_runtime_services()
-        if self._model_finalizer.alive:
-            self._model_finalizer()
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            if self._model_finalizer.alive:
+                self._model_finalizer()
+        except BaseException as error:
+            errors.append(error)
         self._model_subscription = 0
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("list view disposal failed", errors)
 
     def inspect(self) -> dict[str, Any]:
         output = super().inspect()

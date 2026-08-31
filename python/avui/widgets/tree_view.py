@@ -1084,25 +1084,53 @@ class TreeView(DataWidget):
         self._rebuild_projection()
 
     def _detach_runtime_services(self) -> None:
-        if self._commands is not None:
-            for handler in self._command_handlers:
-                self._commands.remove_handler(handler)
-        if self._router is not None:
-            for handler in self._router_handlers:
-                self._router.remove_handler(handler)
+        commands, self._commands = self._commands, None
+        router, self._router = self._router, None
+        command_handlers = tuple(self._command_handlers)
+        router_handlers = tuple(self._router_handlers)
         self._command_handlers.clear()
         self._router_handlers.clear()
-        self._commands = None
-        self._router = None
+        errors: list[BaseException] = []
+        if commands is not None:
+            for handler in command_handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if router is not None:
+            for handler in router_handlers:
+                try:
+                    router.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("tree view runtime detach failed", errors)
 
     def on_unmount(self) -> None:
         self._detach_runtime_services()
 
     def on_dispose(self) -> None:
-        self._detach_runtime_services()
-        if self._model_finalizer.alive:
-            self._model_finalizer()
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            if self._model_finalizer.alive:
+                self._model_finalizer()
+        except BaseException as error:
+            errors.append(error)
         self._model_subscription = 0
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("tree view disposal failed", errors)
 
     def inspect(self) -> dict[str, Any]:
         output = super().inspect()

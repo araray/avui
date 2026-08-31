@@ -9,7 +9,7 @@ import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.commands import CommandRegistry
-from avui.core import Point, Rect, Size
+from avui.core import Lifecycle, Point, Rect, Size
 from avui.data import (
     ModelError,
     TreeModel,
@@ -153,6 +153,48 @@ def mounted(model: TreeModel, width: int = 24, height: int = 4) -> Harness:
         widget_events,
         diagnostics,
     )
+
+
+def test_shutdown_exhausts_handlers_and_model_cleanup_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = fixture_model()
+    runtime = mounted(source)
+    view = runtime.view
+    command_handlers = tuple(view._command_handlers)
+    router_handlers = tuple(view._router_handlers)
+    remove_command = runtime.commands.remove_handler
+    remove_router = runtime.router.remove_handler
+    calls: list[str] = []
+
+    def hostile_command(identifier: int) -> bool:
+        calls.append(f"command:{identifier}")
+        remove_command(identifier)
+        raise RuntimeError(f"command {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router(identifier)
+        raise ValueError(f"router {identifier} cleanup failed")
+
+    monkeypatch.setattr(runtime.commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(runtime.router, "remove_handler", hostile_router)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        runtime.tree.shutdown_unmount_all()
+
+    assert calls == [
+        *(f"command:{identifier}" for identifier in command_handlers),
+        *(f"router:{identifier}" for identifier in router_handlers),
+    ]
+    assert runtime.commands._handlers == []
+    assert runtime.router._handlers == []
+    assert view._command_handlers == []
+    assert view._router_handlers == []
+    assert view._commands is None
+    assert view._router is None
+    assert view._model_subscription == 0
+    assert source._observers == []
+    assert view.lifecycle is Lifecycle.DISPOSED
 
 
 def test_ascii_golden_expansion_cursor_and_selection_are_exact() -> None:

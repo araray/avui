@@ -213,6 +213,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   handler and editor service. TextArea disposal independently runs its buffer
   finalizer and superclass hook after hostile detachment; TextInput releases
   validators/clipboard state and both controls reach terminal disposal.
+- Python `ListView` and `TreeView` now clear scheduler, renderer, Command,
+  Router, and handler ownership before callbacks, attempt every timer/handler
+  removal after hostile failures, and still detach their injected model
+  observers during terminal disposal.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -249,15 +253,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1533 Python tests passed with 18 expected platform skips**;
+  this slice); **1535 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the same hostile-unmount rule in the collection controls, dependency-
-  first through `ListView` and `TreeView`: clear command/Router handlers and
-  timers before callbacks, attempt all removals, preserve model finalization,
-  and keep WidgetTree shutdown moving. Migration/reload/record/replay and
-  crash-report/export remain spec-gated by missing chapters.
+  gap is the same hostile-unmount rule in both layers of `ChoiceSurface`: the
+  popup panel's Router handlers plus the owning Select/Menu/CommandPalette
+  timer, command, Router, focus, tree, and model-observer state. Migration/
+  reload/record/replay and crash-report/export remain spec-gated by missing
+  chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12297,3 +12301,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   shutdown. The full gate is green: **1533 Python tests passed with 18 expected
   platform skips**, Ruff clean over `python`, strict mypy clean over **179
   package files**, and clean diff checks. No CI or workflow file was touched.
+
+### M5b-122 — exhaustive Python ListView/TreeView teardown (AVUI-WID-009, AVUI-WID-022, AVUI-RUN-030)
+
+- `ListView` now snapshots and clears its typeahead timer, Scheduler, item-
+  renderer registry, CommandRegistry, EventRouter, and handler IDs before any
+  external cleanup callback. Timer cancellation and every command/Router
+  removal run independently, and typeahead state becomes terminal even when
+  those callbacks fail.
+- `TreeView` likewise clears Command/Router ownership before callbacks and
+  attempts every registered handler removal. Both collection controls make
+  disposal independently retry the now-empty runtime detach, invoke their
+  model-observer finalizer, zero the subscription token, and call superclass
+  disposal after hostile unmount.
+- Two shutdown tests inject real-then-failing cancellation/removal callbacks
+  and prove exact callback coverage, empty scheduler/handler registries,
+  released service fields, detached injected-model observers, and terminal
+  widget lifecycle. The full gate is green under a normal terminal
+  environment: **1535 Python tests passed with 18 expected platform skips**;
+  Ruff is clean over `python`, strict mypy is clean over **179 package files**,
+  and diff checks pass. No CI or workflow file was touched.

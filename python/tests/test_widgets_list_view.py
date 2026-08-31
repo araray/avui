@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import pytest
 
 from avui.commands import CommandContext, CommandRegistry, CommandStatus
-from avui.core import Point, Rect, Size
+from avui.core import Lifecycle, Point, Rect, Size
 from avui.data import KeyedListModel
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
@@ -145,6 +145,65 @@ def harness() -> Harness:
         events,
         diagnostics,
     )
+
+
+def test_shutdown_exhausts_timer_handlers_and_model_cleanup_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime = harness()
+    source = model()
+    view = runtime.mount(ListView(WidgetConfig("list"), source))
+    event = runtime.router.dispatch_input(runtime.text("b"))
+    assert event.handled
+    timer = view._typeahead_timer
+    command_handlers = tuple(view._command_handlers)
+    router_handlers = tuple(view._router_handlers)
+    assert timer is not None
+    cancel = runtime.scheduler.cancel
+    remove_command = runtime.commands.remove_handler
+    remove_router = runtime.router.remove_handler
+    calls: list[str] = []
+
+    def hostile_cancel(identifier: int) -> bool:
+        calls.append(f"timer:{identifier}")
+        cancel(identifier)
+        raise RuntimeError(f"timer {identifier} cleanup failed")
+
+    def hostile_command(identifier: int) -> bool:
+        calls.append(f"command:{identifier}")
+        remove_command(identifier)
+        raise ValueError(f"command {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router(identifier)
+        raise LookupError(f"router {identifier} cleanup failed")
+
+    monkeypatch.setattr(runtime.scheduler, "cancel", hostile_cancel)
+    monkeypatch.setattr(runtime.commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(runtime.router, "remove_handler", hostile_router)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        runtime.tree.shutdown_unmount_all()
+
+    assert calls == [
+        f"timer:{timer}",
+        *(f"command:{identifier}" for identifier in command_handlers),
+        *(f"router:{identifier}" for identifier in router_handlers),
+    ]
+    assert timer not in runtime.scheduler._timers
+    assert runtime.commands._handlers == []
+    assert runtime.router._handlers == []
+    assert view._typeahead_timer is None
+    assert view._typeahead == ""
+    assert view._command_handlers == []
+    assert view._router_handlers == []
+    assert view._scheduler is None
+    assert view._renderers is None
+    assert view._commands is None
+    assert view._router is None
+    assert view._model_subscription == 0
+    assert source._observers == []
+    assert view.lifecycle is Lifecycle.DISPOSED
 
 
 def paint(view: ListView, width: int, height: int) -> tuple[list[str], Canvas]:
