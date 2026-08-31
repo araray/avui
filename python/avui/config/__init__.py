@@ -56,6 +56,11 @@ from .structure import (
     validate_app_structure,
     validate_schema_fragment,
 )
+from .transform_runtime import (
+    RuntimeTransformGraph,
+    TransformConstructionError,
+    instantiate_transform_graph,
+)
 from .validation import (
     DeclarativeCatalog,
     RegistryValidationOptions,
@@ -93,6 +98,7 @@ __all__ = [
     "ProviderConstructionError",
     "RuntimeProviderGraph",
     "RuntimeProviderServices",
+    "RuntimeTransformGraph",
     "RuntimeModelGraph",
     "RuntimeConstructionError",
     "RuntimeView",
@@ -108,6 +114,7 @@ __all__ = [
     "SemanticValidationOptions",
     "StructuralValidationOptions",
     "TrustStance",
+    "TransformConstructionError",
     "build_app_construction_plan",
     "build_app_inspection",
     "build_layout_explanation",
@@ -119,6 +126,7 @@ __all__ = [
     "layout_explanation_text",
     "instantiate_model_graph",
     "instantiate_provider_graph",
+    "instantiate_transform_graph",
     "load_resolved_app",
     "load_semantically_validated_app",
     "load_security_validated_app",
