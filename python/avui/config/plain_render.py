@@ -94,7 +94,7 @@ def _selected_theme_document(
     return _theme_file(selected.resolve(strict=False))
 
 
-def _compile_initial_theme(
+def compile_initial_theme(
     document: SourceDocument,
     config: Path,
     selection: str | None,
@@ -177,7 +177,7 @@ def render_plain_frame(
                 raise PlainRenderError(
                     f"widget type for {identifier!r} cannot enter the style registry"
                 )
-        compiled_theme = _compile_initial_theme(
+        compiled_theme = compile_initial_theme(
             document, config, theme, force_ascii, tags
         )
         pipeline = FramePipeline(
@@ -212,4 +212,4 @@ def render_plain_frame(
         backend.shutdown()
 
 
-__all__ = ["PlainRenderError", "render_plain_frame"]
+__all__ = ["PlainRenderError", "compile_initial_theme", "render_plain_frame"]

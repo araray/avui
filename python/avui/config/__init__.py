@@ -32,7 +32,7 @@ from .model_runtime import (
     RuntimeModelGraph,
     instantiate_model_graph,
 )
-from .plain_render import PlainRenderError, render_plain_frame
+from .plain_render import PlainRenderError, compile_initial_theme, render_plain_frame
 from .provider_runtime import (
     ProviderConstructionError,
     RuntimeProviderGraph,
@@ -60,6 +60,12 @@ from .security import (
     classify_app_security,
     load_security_validated_app,
     validate_app_security,
+)
+from .runtime_host import (
+    DeclarativeRuntimeHost,
+    RuntimeHostConfig,
+    RuntimeHostError,
+    make_terminal_backend,
 )
 from .structure import (
     StructuralValidationOptions,
@@ -101,6 +107,7 @@ __all__ = [
     "ConstructionPlanOptions",
     "ConstructionResult",
     "DeclarativeCatalog",
+    "DeclarativeRuntimeHost",
     "Diagnostic",
     "INSPECTION_SCHEMA",
     "LayoutContentError",
@@ -114,6 +121,8 @@ __all__ = [
     "RuntimeTransformGraph",
     "RuntimeModelGraph",
     "RuntimeConstructionError",
+    "RuntimeHostConfig",
+    "RuntimeHostError",
     "RuntimeBindingGraph",
     "RuntimeCommandGraph",
     "RuntimeCommandServices",
@@ -136,6 +145,7 @@ __all__ = [
     "build_layout_explanation",
     "application_channel_services",
     "classify_app_security",
+    "compile_initial_theme",
     "load_app_source",
     "load_composed_app",
     "load_fully_validated_app",
@@ -150,6 +160,7 @@ __all__ = [
     "load_security_validated_app",
     "load_structurally_validated_app",
     "normalize_app_document",
+    "make_terminal_backend",
     "parse_app_source",
     "render_plain_frame",
     "interpolate_app",
