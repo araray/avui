@@ -18,8 +18,10 @@ from avui.data import (
     ObjectModel,
     ScalarModel,
     SelectionModel,
+    StreamModel,
     TableModel,
     TreeModel,
+    ValidationModel,
     json_type_matches,
     json_type_name,
 )
@@ -550,6 +552,83 @@ def test_selection_bound_is_enforced_without_dangling_keys() -> None:
     assert not selection.select(selection.MAX_SELECTIONS)
     assert len(selection.selected) == selection.MAX_SELECTIONS
     selection.close()
+
+
+def test_validation_model_tracks_host_fields_and_detaches_cleanly() -> None:
+    host = ObjectModel("form", {"name": "", "port": 80})
+    validation = ValidationModel("form-validation", host)
+    seen: list[bool] = []
+
+    def observe(changed: Model) -> None:
+        assert isinstance(changed, ValidationModel)
+        seen.append(changed.valid)
+
+    validation.subscribe(observe)
+
+    validation.add_validator(
+        "name",
+        lambda value: (
+            "name is required" if not isinstance(value, str) or not value else None
+        ),
+    )
+    validation.add_validator(
+        "port",
+        lambda value: "port out of range"
+        if type(value) is not int or not 1 <= value <= 65535
+        else None,
+    )
+    assert not validation.valid
+    assert validation.field_error("name") == "name is required"
+    assert validation.field_error("port") is None
+    assert validation.to_json() == {
+        "values": {"name": "", "port": 80},
+        "errors": {"name": "name is required"},
+        "valid": False,
+    }
+
+    assert validation.set_field("name", "web")
+    assert validation.valid
+    assert validation.set_field("port", 70000)
+    assert validation.field_error("port") == "port out of range"
+    assert seen
+    validation.close()
+    version = validation.version
+    assert host.set_field("port", 443)
+    assert validation.version == version
+
+
+def test_stream_model_is_bounded_and_supports_keyed_upsert() -> None:
+    stream = StreamModel("logs", capacity=3)
+    assert stream.append({"line": "one"}).accepted
+    assert stream.append({"line": "two"}).accepted
+    assert stream.append({"line": "three"}).accepted
+    assert stream.append({"line": "four"}).accepted
+    assert stream.size == 3
+    assert stream.buffer.dropped == 1
+    assert stream.buffer.front.seq == 1
+    assert stream.buffer.back.seq == 3
+    assert stream.value_at("records") == [
+        {"line": "two"},
+        {"line": "three"},
+        {"line": "four"},
+    ]
+    assert not stream.apply_merge([{"line": "x"}], MergePolicy.UPSERT).ok
+
+    keyed = StreamModel("events", "id", capacity=8)
+    outcome = keyed.apply_merge(
+        [{"id": 1, "value": "a"}, {"id": 1, "value": "b"}, {"value": "bad"}],
+        MergePolicy.UPSERT,
+    )
+    assert outcome.ok and outcome.applied == 2 and outcome.malformed == 1
+    assert keyed.buffer.size == 1
+    assert keyed.buffer.front.record == {"id": 1, "value": "b"}
+    assert keyed.malformed_count == 1
+    assert keyed.to_json() == {
+        "key": "id",
+        "records": [{"seq": 0, "record": {"id": 1, "value": "b"}}],
+        "dropped": 0,
+        "malformed": 1,
+    }
 
 
 def test_registry_assigns_canonical_addresses_and_coalesces_notifications() -> None:

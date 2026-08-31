@@ -44,6 +44,7 @@ JsonObject: TypeAlias = dict[str, JsonValue]
 StableKey: TypeAlias = bool | int | float | str
 ModelObserver: TypeAlias = Callable[["Model"], None]
 ScalarValidator: TypeAlias = Callable[[JsonValue], str | None]
+ValidationValidator: TypeAlias = Callable[[JsonValue], str | None]
 RecordComparator: TypeAlias = Callable[[JsonObject, JsonObject], bool]
 MODEL_NOTIFICATION_RECOVERY_MS = 50
 
@@ -1531,6 +1532,192 @@ class TableModel(RecordModel):
     def value_at(self, path: str) -> JsonValue:
         if path == "rows":
             return [deepcopy(buffered.record) for buffered in self._buffer.records]
+        return super().value_at(path)
+
+
+class ValidationModel(Model):
+    """Per-field validation projection over an observable object model."""
+
+    def __init__(self, identifier: str, host: ObjectModel) -> None:
+        super().__init__(ModelKind.VALIDATION, identifier)
+        if not isinstance(host, ObjectModel):
+            raise TypeError("validation host must be an ObjectModel")
+        self._host = host
+        self._validators: list[tuple[str, ValidationValidator]] = []
+        self._errors: dict[str, str] = {}
+        self._closed = False
+        owner = weakref.ref(self)
+
+        def host_changed(_model: Model) -> None:
+            validation = owner()
+            if validation is not None and not validation._closed:
+                validation._revalidate()
+
+        self._host_subscription = host.subscribe(host_changed)
+        self._revalidate()
+
+    @property
+    def host(self) -> ObjectModel:
+        return self._host
+
+    def add_validator(self, field: str, validator: ValidationValidator) -> None:
+        if not isinstance(field, str) or not field:
+            raise ModelError("validation field must be a non-empty string")
+        if not callable(validator):
+            raise TypeError("validation callback must be callable")
+        self._validators.append((field, validator))
+        self._revalidate()
+        self._notify_change()
+
+    def set_field(self, name: str, value: object) -> bool:
+        return self._host.set_field(name, value)
+
+    @property
+    def valid(self) -> bool:
+        return not self._errors
+
+    @property
+    def errors(self) -> dict[str, str]:
+        return dict(sorted(self._errors.items()))
+
+    def field_error(self, field: str) -> str | None:
+        if not isinstance(field, str):
+            raise TypeError("validation field name must be a string")
+        return self._errors.get(field)
+
+    def _revalidate(self) -> None:
+        next_errors: dict[str, str] = {}
+        for field, validator in self._validators:
+            error = validator(self._host.field(field))
+            if error is not None:
+                if not isinstance(error, str):
+                    raise ModelError("validation callback must return str or None")
+                next_errors[field] = error
+        if next_errors != self._errors:
+            self._errors = next_errors
+            self._notify_change()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._host.unsubscribe(self._host_subscription)
+
+    def to_json(self) -> JsonValue:
+        return {
+            "values": self._host.object,
+            "errors": dict(sorted(self._errors.items())),
+            "valid": not self._errors,
+        }
+
+
+class StreamModel(RecordModel):
+    """Append-oriented records in a bounded buffer with stable sequences."""
+
+    def __init__(
+        self,
+        identifier: str,
+        key_field: str = "",
+        capacity: int = 10_000,
+        eviction: EvictionPolicy = EvictionPolicy.DROP_OLDEST,
+    ) -> None:
+        super().__init__(ModelKind.STREAM, identifier)
+        if not isinstance(key_field, str):
+            raise TypeError("stream key field must be a string")
+        self._key_field = key_field
+        self._buffer = RecordBuffer(capacity, eviction)
+        self._buffer_view = RecordBufferView(self._buffer)
+        self._malformed = 0
+        self._key_collisions = 0
+
+    @property
+    def declared_key(self) -> str:
+        return self._key_field
+
+    @property
+    def buffer(self) -> RecordBufferView:
+        return self._buffer_view
+
+    @property
+    def size(self) -> int:
+        return self._buffer.size
+
+    def __len__(self) -> int:
+        return self._buffer.size
+
+    @property
+    def malformed_count(self) -> int:
+        return self._malformed
+
+    @property
+    def key_collisions(self) -> int:
+        return self._key_collisions
+
+    def append(self, record: object) -> IngestResult:
+        result = self._buffer.ingest(record)
+        if result is not IngestResult.WOULD_BLOCK:
+            self._notify_change()
+        return result
+
+    def apply_merge(self, batch: object, policy: MergePolicy) -> MergeOutcome:
+        if not isinstance(policy, MergePolicy):
+            raise TypeError("stream merge policy must be a MergePolicy")
+        if not isinstance(batch, list):
+            return MergeOutcome(
+                error=f"stream {self.id!r}: merge batch is not an array"
+            )
+        if policy is MergePolicy.UPSERT and not self._key_field:
+            return MergeOutcome(
+                error=f"stream {self.id!r}: upsert requires a declared key"
+            )
+        if policy is MergePolicy.REPLACE:
+            self._buffer.clear()
+        applied = 0
+        malformed = 0
+        for record in batch:
+            if policy is MergePolicy.UPSERT:
+                if (
+                    not isinstance(record, dict)
+                    or self._key_field not in record
+                    or record[self._key_field] is None
+                ):
+                    malformed += 1
+                    continue
+                key = cast(JsonValue, record[self._key_field])
+                replaced = False
+                for index in range(self._buffer.size):
+                    existing = self._buffer._at_ref(index).record
+                    if (
+                        isinstance(existing, dict)
+                        and self._key_field in existing
+                        and _json_equal(existing[self._key_field], key)
+                    ):
+                        self._buffer.replace_at(index, record)
+                        replaced = True
+                        break
+                if replaced:
+                    applied += 1
+                    continue
+            if self._buffer.ingest(record) is not IngestResult.WOULD_BLOCK:
+                applied += 1
+        self._malformed += malformed
+        self._notify_change()
+        return MergeOutcome(applied=applied, malformed=malformed)
+
+    def to_json(self) -> JsonValue:
+        return {
+            "key": self._key_field,
+            "records": [
+                {"seq": item.seq, "record": deepcopy(item.record)}
+                for item in self._buffer.records
+            ],
+            "dropped": self._buffer.dropped,
+            "malformed": self._malformed,
+        }
+
+    def value_at(self, path: str) -> JsonValue:
+        if path in {"records", "rows"}:
+            return [deepcopy(item.record) for item in self._buffer.records]
         return super().value_at(path)
 
 
