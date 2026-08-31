@@ -87,6 +87,7 @@ def host_at(
     *,
     activate_providers: bool,
     provider_services: RuntimeProviderServices | None = None,
+    composer_editor_activity: Callable[[str], str | None] | None = None,
 ) -> DeclarativeRuntimeHost:
     loaded = load_fully_validated_app(path)
     assert loaded.ok and loaded.plan is not None
@@ -99,6 +100,7 @@ def host_at(
             activate_providers=activate_providers,
             force_ascii=True,
             provider_services=provider_services,
+            composer_editor_activity=composer_editor_activity,
         ),
         HeadlessBackend(HeadlessConfig(Size(100, 30))),
     )
@@ -568,13 +570,20 @@ def test_host_events_publish_through_the_shared_channel_hub() -> None:
 def test_close_attempts_every_owner_and_aggregates_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    host = host_at(
+        EXAMPLES / "hello.yaml",
+        activate_providers=False,
+        composer_editor_activity=lambda draft: draft,
+    )
     host.start()
     calls: list[str] = []
+    editor = host.composer_external_editor
+    assert isinstance(editor, runtime_host_module.CallbackComposerExternalEditor)
     close_interrupts = host.interrupts.close
     close_bindings = host.bindings.close
     close_providers = host.providers.close
     close_tree = host.tree.close
+    close_editor = editor.close
 
     def fail_interrupts() -> None:
         calls.append("interrupts")
@@ -595,10 +604,16 @@ def test_close_attempts_every_owner_and_aggregates_failures(
         calls.append("tree")
         return close_tree()
 
+    def fail_editor() -> None:
+        calls.append("editor")
+        close_editor()
+        raise OSError("editor cleanup failed")
+
     monkeypatch.setattr(host.interrupts, "close", fail_interrupts)
     monkeypatch.setattr(host.bindings, "close", fail_bindings)
     monkeypatch.setattr(host.providers, "close", fail_providers)
     monkeypatch.setattr(host.tree, "close", record_tree)
+    monkeypatch.setattr(editor, "close", fail_editor)
 
     with pytest.raises(BaseExceptionGroup) as captured:
         host.close()
@@ -606,13 +621,17 @@ def test_close_attempts_every_owner_and_aggregates_failures(
         "interrupt cleanup failed",
         "binding cleanup failed",
         "provider cleanup failed",
+        "editor cleanup failed",
     ]
-    assert calls == ["interrupts", "bindings", "providers", "tree"]
+    assert calls == ["interrupts", "bindings", "providers", "tree", "editor"]
     assert host.application.state is AppState.TERMINATED
     assert host.backend.shutdown_called  # type: ignore[attr-defined]
     assert host.forest.closed
+    assert host.models.closed
+    assert host.composer_external_editor is None
+    assert editor.closed
     host.close()
-    assert calls == ["interrupts", "bindings", "providers", "tree"]
+    assert calls == ["interrupts", "bindings", "providers", "tree", "editor"]
 
 
 def test_late_construction_failure_unwinds_every_acquired_owner(
@@ -627,6 +646,7 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     interrupt_controllers: list[object] = []
     focus_managers: list[object] = []
     command_registries: list[object] = []
+    composer_editors: list[object] = []
 
     set_step_hook = runtime_host_module.Application.set_step_hook
     clear_focus_delivery = runtime_host_module.FocusManager.clear_delivery_if
@@ -636,6 +656,7 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     detach_confirmation = runtime_host_module.DialogConfirmationService.detach
     close_tree = runtime_host_module.WidgetTree.close
     close_forest = runtime_host_module.RuntimeWidgetForest.close
+    close_editor = runtime_host_module.CallbackComposerExternalEditor.close
     close_bindings = runtime_host_module.RuntimeBindingGraph.close
     close_providers = runtime_host_module.RuntimeProviderGraph.close
     close_models = runtime_host_module.RuntimeModelGraph.close
@@ -680,6 +701,11 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     def record_forest(owner: object) -> None:
         calls.append("forest")
         close_forest(owner)
+
+    def record_editor(owner: object) -> None:
+        calls.append("editor")
+        composer_editors.append(owner)
+        close_editor(owner)
 
     def record_bindings(owner: object) -> None:
         calls.append("bindings")
@@ -736,6 +762,11 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
         record_forest,
     )
     monkeypatch.setattr(
+        runtime_host_module.CallbackComposerExternalEditor,
+        "close",
+        record_editor,
+    )
+    monkeypatch.setattr(
         runtime_host_module.RuntimeBindingGraph,
         "close",
         record_bindings,
@@ -761,7 +792,11 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
             loaded.plan,
             loaded.source.document,
             EXAMPLES / "hello.yaml",
-            RuntimeHostConfig(activate_providers=False, force_ascii=True),
+            RuntimeHostConfig(
+                activate_providers=False,
+                force_ascii=True,
+                composer_editor_activity=lambda draft: draft,
+            ),
             backend,
         )
 
@@ -779,6 +814,7 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
         "bindings",
         "providers",
         "forest",
+        "editor",
         "models",
         "application",
     ]
@@ -786,12 +822,19 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     assert len(interrupt_controllers) == 1
     assert len(focus_managers) == 1
     assert len(command_registries) == 1
+    assert len(composer_editors) == 1
     focus_manager = focus_managers[0]
     command_registry = command_registries[0]
     assert isinstance(focus_manager, runtime_host_module.FocusManager)
     assert isinstance(command_registry, runtime_host_module.CommandRegistry)
     assert focus_manager._delivery is None
     assert command_registry._sink is None
+    composer_editor = composer_editors[0]
+    assert isinstance(
+        composer_editor,
+        runtime_host_module.CallbackComposerExternalEditor,
+    )
+    assert composer_editor.closed
     interrupt_controller = interrupt_controllers[0]
     assert isinstance(interrupt_controller, runtime_host_module.InterruptController)
     assert interrupt_controller.closed

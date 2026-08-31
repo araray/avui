@@ -280,10 +280,20 @@ class CallbackComposerExternalEditor(ComposerExternalEditorService):
     def __init__(self, callback: Callable[[str], str | None]) -> None:
         if not callable(callback):
             raise TypeError("external editor callback must be callable")
-        self._callback = callback
+        self._callback: Callable[[str], str | None] | None = callback
+
+    @property
+    def closed(self) -> bool:
+        return self._callback is None
+
+    def close(self) -> None:
+        self._callback = None
 
     def edit(self, draft: str) -> str | None:
-        result = self._callback(draft)
+        callback = self._callback
+        if callback is None:
+            raise RuntimeError("external editor is closed")
+        result = callback(draft)
         if result is not None and not isinstance(result, str):
             raise TypeError("external editor must return text or None")
         return result

@@ -298,6 +298,23 @@ def test_registered_highlighting_templates_and_managed_external_editor_remain_ed
     assert any("managed-worker" in message for message in harness.diagnostics)
 
 
+def test_callback_external_editor_close_is_terminal_with_snapshot_delivery() -> None:
+    editor: CallbackComposerExternalEditor
+
+    def edit(draft: str) -> str:
+        editor.close()
+        return f"{draft}!"
+
+    editor = CallbackComposerExternalEditor(edit)
+    assert not editor.closed
+    assert editor.edit("draft") == "draft!"
+    assert editor.closed
+    with pytest.raises(RuntimeError, match="editor is closed"):
+        editor.edit("late")
+    editor.close()
+    assert editor.closed
+
+
 def test_commands_and_builtin_registration_attach_and_detach_exactly_once() -> None:
     templates = PromptTemplateRegistry()
     templates.add(PromptTemplateAsset("hello", "Hello"))

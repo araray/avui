@@ -177,6 +177,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   rejects later operational use. Declarative-host close and failed construction
   invoke it exhaustively without allowing an interrupt cleanup fault to skip
   later owners.
+- Python `CallbackComposerExternalEditor.close()` is now terminal and releases
+  its host callback while preserving a callback already snapshotted for active
+  delivery. Declarative-host teardown clears and closes its internal adapter
+  after widget consumers in both normal and failed-construction paths, and an
+  editor cleanup fault cannot skip model or application teardown.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -213,15 +218,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1523 Python tests passed with 18 expected platform skips**;
+  this slice); **1524 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the host-created Python `CallbackComposerExternalEditor`: it must gain
-  terminal callback release, be closed in both host teardown paths after its
-  widget consumers, reject post-close edits, and remain exhaustive under a
-  hostile close. Migration/reload/record/replay and crash-report/export remain
-  spec-gated by missing chapters.
+  gap is the Python `WidgetTree`→`FramePipeline` StyleEngine association: tree
+  construction must retain the previous association, restore it conditionally
+  on normal close and failed setup, preserve caller replacements, and continue
+  cleanup after a hostile restoration. Migration/reload/record/replay and
+  crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12103,3 +12108,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   The full gate is green: **1523 Python tests passed with 18 expected platform
   skips**, Ruff clean over `python`, strict mypy clean over **179 package
   files**, and clean diff checks. No CI or workflow file was touched.
+
+### M5b-113 — terminal Python composer-editor adapter (AVUI-AGT-006, AVUI-RUN-030)
+
+- `CallbackComposerExternalEditor` now exposes idempotent terminal close,
+  releases its callback immediately, and rejects later edits. Edit snapshots
+  the selected callback before invocation, so a callback that closes its own
+  adapter still completes that one retained delivery and affects only the next
+  request.
+- The declarative host clears its adapter ownership and closes the adapter only
+  after tree/forest consumers are detached and disposed. Normal close and
+  failed-construction unwind both apply that ordering; a hostile adapter close
+  is aggregated without skipping the model graph or Application shutdown.
+- Tests cover self-close snapshot delivery, late rejection, repeated close,
+  host callback release, hostile normal teardown, construction unwind, and
+  later-owner completion. The full gate is green: **1524 Python tests passed
+  with 18 expected platform skips**, Ruff clean over `python`, strict mypy clean
+  over **179 package files**, and clean diff checks. No CI or workflow file was
+  touched.

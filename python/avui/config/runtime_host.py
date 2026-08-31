@@ -899,6 +899,11 @@ class DeclarativeRuntimeHost:
         if isinstance(forest, RuntimeWidgetForest):
             attempt(forest.close)
 
+        composer_editor = getattr(self, "composer_external_editor", None)
+        self.composer_external_editor = None
+        if isinstance(composer_editor, CallbackComposerExternalEditor):
+            attempt(composer_editor.close)
+
         models = getattr(self, "models", None)
         if isinstance(models, RuntimeModelGraph):
             attempt(models.close)
@@ -1283,6 +1288,10 @@ class DeclarativeRuntimeHost:
         attempt(self.providers.close)
         attempt(self.tree.close)
         attempt(self.forest.close)
+        composer_editor = self.composer_external_editor
+        self.composer_external_editor = None
+        if isinstance(composer_editor, CallbackComposerExternalEditor):
+            attempt(composer_editor.close)
         attempt(self.models.close)
         self._suspended_focus = None
         self._widgets_suspended = False
