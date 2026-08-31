@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-08-30 (M0 complete, M1a rendering primitives done,
+steps. Last updated: 2026-08-31 (M0 complete, M1a rendering primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
 M2c layout engine + core container policies done; M2d focus/input/events/
@@ -240,6 +240,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 - Python `Label` and `ProgressBar` now clear marquee/animation Scheduler and
   timer ownership before cancellation, so hostile cancellation is one-shot and
   superclass disposal still runs.
+- Python `AgentTranscript` and `AgentComposer` now exhaustively detach their
+  subclass ownership before independently invoking TextView/TextArea cleanup.
+  Transcript command/model-observer state and composer completion/submission
+  timers, cancellation callbacks, command/service references, and submission
+  handler all become terminal even when every external callback fails; parent
+  handlers and buffer observers are still released, and late async results are
+  inert after disposal.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -276,15 +283,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1542 Python tests passed with 18 expected platform skips**;
+  this slice); **1544 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the inherited agent editor pair: `AgentTranscript` adds command/model-
-  observer ownership above TextView, while `AgentComposer` adds completion and
-  submission timers plus command/registry/editor services above TextArea. Every
-  layer must continue after hostile child/parent cleanup. Migration/reload/
-  record/replay and crash-report/export remain spec-gated by missing chapters.
+  gap is `AgentGraph`: its duration timer, command/Router/focus/action services,
+  logical task targets, child TextView observer state, and model observer must
+  all reach terminal disposal after hostile cleanup. Migration/reload/record/
+  replay and crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12475,3 +12481,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   passed with 18 expected platform skips**, Ruff clean over `python`, strict
   mypy clean over **179 package files**, and clean diff checks. No CI/workflow
   file was touched.
+
+### M5b-130 — exhaustive Python agent-editor teardown (AVUI-AGT-004…008, AVUI-RUN-030)
+
+- `AgentTranscript` now snapshots and clears every subclass command handler
+  before removal, attempts all removals, and independently invokes TextView
+  unmount cleanup. Disposal clears its model-observer token before the weak
+  finalizer and still runs TextView buffer finalization and superclass disposal
+  after any child-layer fault.
+- `AgentComposer` now atomically clears both async timer tokens, completion and
+  submission cancellation callbacks, pending IDs/draft, completed candidates,
+  replaceable submission handler, composer command handlers, and all runtime
+  registries/services before callbacks. It independently attempts both timer
+  cancellations, both adapter callbacks, every composer handler, and inherited
+  TextArea cleanup; disposal cannot repeat any external operation.
+- Two hostile shutdown tests exercise the full subclass/parent stacks with
+  real-then-failing timers, callbacks, CommandRegistry/EventRouter removals,
+  and transcript model-observer removal. They prove exact attempt order, empty
+  registries and timers, zero model/buffer subscriptions, terminal lifecycle,
+  and inert late completion/submission results. The full gate is green:
+  **1544 Python tests passed with 18 expected platform skips**, Ruff clean over
+  `python`, strict mypy clean over **179 package files**, and clean diff checks.
+  No CI/workflow file was touched.

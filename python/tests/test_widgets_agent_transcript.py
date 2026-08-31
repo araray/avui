@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 
 from avui.commands import CommandContext, CommandRegistry, CommandStatus
+from avui.core import Lifecycle
+from avui.events import EventRouter
 from avui.runtime import (
     Application,
     EventEmitter,
@@ -225,6 +227,86 @@ def test_commands_registry_lifecycle_and_real_interrupt_cancelled_projection() -
         is CommandStatus.DISABLED
     )
     assert tree.dispose(view)
+
+
+def test_shutdown_exhausts_transcript_and_inherited_text_view_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    sequence = 0
+
+    def next_sequence() -> int:
+        nonlocal sequence
+        sequence += 1
+        return sequence
+
+    emitter = EventEmitter(next_sequence, clock, "agent-transcript-cleanup")
+    commands = CommandRegistry(emitter)
+    router = EventRouter(emitter, commands)
+    queue = RuntimeQueue()
+    tree = WidgetTree(
+        WidgetTreeConfig(queue, command_registry=commands, router=router)
+    )
+    remove_model_observer = AgentTranscriptModel.remove_observer
+    calls: list[str] = []
+
+    def hostile_model_observer(
+        model: AgentTranscriptModel, identifier: int
+    ) -> bool:
+        calls.append(f"model:{identifier}")
+        remove_model_observer(model, identifier)
+        raise OSError(f"model observer {identifier} cleanup failed")
+
+    monkeypatch.setattr(
+        AgentTranscriptModel, "remove_observer", hostile_model_observer
+    )
+    model = AgentTranscriptModel()
+    view = AgentTranscript(WidgetConfig("transcript"), model)
+    tree.mount_root(view)
+    queue.drain()
+    transcript_handlers = tuple(view._transcript_command_handlers)
+    text_handlers = tuple(view._command_handlers)
+    router_handlers = tuple(view._router_handlers)
+    model_observer = view._model_observer
+    assert transcript_handlers and text_handlers and router_handlers
+    assert model_observer
+    remove_command = commands.remove_handler
+    remove_router = router.remove_handler
+
+    def hostile_command(identifier: int) -> bool:
+        calls.append(f"command:{identifier}")
+        remove_command(identifier)
+        raise RuntimeError(f"command {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router(identifier)
+        raise ValueError(f"router {identifier} cleanup failed")
+
+    monkeypatch.setattr(commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(router, "remove_handler", hostile_router)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        tree.shutdown_unmount_all()
+
+    assert calls == [
+        *(f"command:{identifier}" for identifier in transcript_handlers),
+        *(f"command:{identifier}" for identifier in text_handlers),
+        *(f"router:{identifier}" for identifier in router_handlers),
+        f"model:{model_observer}",
+    ]
+    assert commands._handlers == []
+    assert router._handlers == []
+    assert view._transcript_command_handlers == []
+    assert view._command_handlers == []
+    assert view._router_handlers == []
+    assert view._commands is None
+    assert view._router is None
+    assert view._clipboard is None
+    assert view._model_observer == 0
+    assert model._observers == []
+    assert view._buffer_observer == 0
+    assert view.buffer._observers == []
+    assert view.lifecycle is Lifecycle.DISPOSED
 
 
 def test_agent_profile_registration_is_atomic_focusable_and_constructible() -> None:

@@ -1367,25 +1367,84 @@ class AgentComposer(TextArea):
         self._apply_highlight_transform()
 
     def _detach_composer_services(self) -> None:
-        self.cancel_completion()
-        self._cancel_submission()
-        if self._composer_commands is not None:
-            for handler in self._composer_command_handlers:
-                self._composer_commands.remove_handler(handler)
+        scheduler, self._scheduler = self._scheduler, None
+        completion_timer, self._completion_timer = self._completion_timer, 0
+        completion_cancel, self._completion_cancel = self._completion_cancel, None
+        self._pending_completion_id = None
+        self._completion_candidates = ()
+        submission_timer, self._submission_timer = self._submission_timer, 0
+        submission_cancel, self._submission_cancel = self._submission_cancel, None
+        self._submission_pending = False
+        self._pending_submission_id = 0
+        self._pending_submission_draft = ""
+        self._submission_handler = None
+        commands, self._composer_commands = self._composer_commands, None
+        handlers = tuple(self._composer_command_handlers)
         self._composer_command_handlers.clear()
-        self._composer_commands = None
         self._completions = None
         self._templates = None
         self._editor = None
-        self._scheduler = None
+        errors: list[BaseException] = []
+        if scheduler is not None and completion_timer:
+            try:
+                scheduler.cancel(completion_timer)
+            except BaseException as error:
+                errors.append(error)
+        if completion_cancel is not None:
+            try:
+                completion_cancel()
+            except BaseException as error:
+                errors.append(error)
+        if scheduler is not None and submission_timer:
+            try:
+                scheduler.cancel(submission_timer)
+            except BaseException as error:
+                errors.append(error)
+        if submission_cancel is not None:
+            try:
+                submission_cancel()
+            except BaseException as error:
+                errors.append(error)
+        if commands is not None:
+            for handler in handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("agent composer service detach failed", errors)
 
     def on_unmount(self) -> None:
-        self._detach_composer_services()
-        super().on_unmount()
+        errors: list[BaseException] = []
+        try:
+            self._detach_composer_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_unmount()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("agent composer unmount failed", errors)
 
     def on_dispose(self) -> None:
-        self._detach_composer_services()
-        super().on_dispose()
+        errors: list[BaseException] = []
+        try:
+            self._detach_composer_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("agent composer disposal failed", errors)
 
     def _extra_marked_location(self, line_id: int, grapheme: int) -> bool:
         region = self._paste_region

@@ -1013,25 +1013,63 @@ class AgentTranscript(TextView):
         )
 
     def _detach_transcript_commands(self) -> None:
-        if self._commands is not None:
-            for handler in self._transcript_command_handlers:
-                self._commands.remove_handler(handler)
+        commands = self._commands
+        handlers = tuple(self._transcript_command_handlers)
         self._transcript_command_handlers.clear()
+        errors: list[BaseException] = []
+        if commands is not None:
+            for handler in handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup(
+                "agent transcript command detach failed", errors
+            )
 
     def on_mount(self) -> None:
         super().on_mount()
         self._register_transcript_commands()
 
     def on_unmount(self) -> None:
-        self._detach_transcript_commands()
-        super().on_unmount()
+        errors: list[BaseException] = []
+        try:
+            self._detach_transcript_commands()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_unmount()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("agent transcript unmount failed", errors)
 
     def on_dispose(self) -> None:
-        self._detach_transcript_commands()
-        if self._model_finalizer.alive:
-            self._model_finalizer()
+        errors: list[BaseException] = []
+        try:
+            self._detach_transcript_commands()
+        except BaseException as error:
+            errors.append(error)
+        model_finalizer = self._model_finalizer
         self._model_observer = 0
-        super().on_dispose()
+        try:
+            if model_finalizer.alive:
+                model_finalizer()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("agent transcript disposal failed", errors)
 
     def inspect(self) -> dict[str, Any]:
         output = super().inspect()

@@ -9,8 +9,9 @@ import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.commands import CommandContext, CommandRegistry, CommandStatus
-from avui.core import Rect, Size
+from avui.core import Lifecycle, Rect, Size
 from avui.data import TransformPlacement, TransformRegistry, TransformResult
+from avui.events import EventRouter
 from avui.render import FramePipeline, Paintable, Painter
 from avui.runtime import (
     AppState,
@@ -62,6 +63,7 @@ class ComposerHarness:
     queue: RuntimeQueue
     scheduler: Scheduler
     commands: CommandRegistry
+    router: EventRouter
     tree: WidgetTree
     diagnostics: list[str]
 
@@ -92,7 +94,9 @@ def composer_harness(
         sequence += 1
         return sequence
 
-    commands = CommandRegistry(EventEmitter(next_sequence, clock, "composer-test"))
+    emitter = EventEmitter(next_sequence, clock, "composer-test")
+    commands = CommandRegistry(emitter)
+    router = EventRouter(emitter, commands)
     diagnostics: list[str] = []
     tree = WidgetTree(
         WidgetTreeConfig(
@@ -100,13 +104,16 @@ def composer_harness(
             scheduler=scheduler,
             transform_registry=transforms,
             command_registry=commands,
+            router=router,
             diagnostic_sink=diagnostics.append,
             agent_completion_registry=completions,
             prompt_template_registry=templates,
             composer_external_editor=editor,
         )
     )
-    return ComposerHarness(clock, queue, scheduler, commands, tree, diagnostics)
+    return ComposerHarness(
+        clock, queue, scheduler, commands, router, tree, diagnostics
+    )
 
 
 def test_config_template_and_completion_registries_are_bounded_plain_data() -> None:
@@ -341,6 +348,129 @@ def test_commands_and_builtin_registration_attach_and_detach_exactly_once() -> N
     assert isinstance(
         registry.create("agent-composer", WidgetConfig("created")), AgentComposer
     )
+
+
+def test_shutdown_exhausts_composer_and_inherited_text_area_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    completion_done: Any = None
+    submission_done: Any = None
+    completions = AgentCompletionRegistry()
+
+    def complete(_request: Any, sink: Any) -> Any:
+        nonlocal completion_done
+        completion_done = sink
+
+        def cancel() -> None:
+            calls.append("completion:cancel")
+            raise OSError("completion cancellation failed")
+
+        return cancel
+
+    completions.add(AgentCompletionRegistration("local.stall", "local", complete))
+    harness = composer_harness(completions=completions)
+    composer = harness.mount(
+        AgentComposerConfig(
+            completion_adapter="local.stall",
+            completion_budget_ms=50,
+            submission_timeout_ms=75,
+        )
+    )
+
+    def submit(_draft: str, done: Any) -> Any:
+        nonlocal submission_done
+        submission_done = done
+
+        def cancel() -> None:
+            calls.append("submission:cancel")
+            raise AssertionError("submission cancellation failed")
+
+        return cancel
+
+    composer.set_submission_handler(submit)
+    assert composer.insert("pending draft")
+    assert composer.request_completion() and composer.completion_pending
+    assert composer.submit() and composer.submission_pending
+    completion_timer = composer._completion_timer
+    submission_timer = composer._submission_timer
+    composer_handlers = tuple(composer._composer_command_handlers)
+    text_handlers = tuple(composer._command_handlers)
+    router_handlers = tuple(composer._router_handlers)
+    assert completion_timer and submission_timer
+    assert composer_handlers and text_handlers and router_handlers
+    cancel_timer = harness.scheduler.cancel
+    remove_command = harness.commands.remove_handler
+    remove_router = harness.router.remove_handler
+
+    def hostile_timer(identifier: int) -> bool:
+        calls.append(f"timer:{identifier}")
+        cancel_timer(identifier)
+        raise RuntimeError(f"timer {identifier} cleanup failed")
+
+    def hostile_command(identifier: int) -> bool:
+        calls.append(f"command:{identifier}")
+        remove_command(identifier)
+        raise ValueError(f"command {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router(identifier)
+        raise LookupError(f"router {identifier} cleanup failed")
+
+    monkeypatch.setattr(harness.scheduler, "cancel", hostile_timer)
+    monkeypatch.setattr(harness.commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(harness.router, "remove_handler", hostile_router)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        harness.tree.shutdown_unmount_all()
+
+    assert calls == [
+        f"timer:{completion_timer}",
+        "completion:cancel",
+        f"timer:{submission_timer}",
+        "submission:cancel",
+        *(f"command:{identifier}" for identifier in composer_handlers),
+        *(f"command:{identifier}" for identifier in text_handlers),
+        *(f"router:{identifier}" for identifier in router_handlers),
+    ]
+    assert harness.scheduler._timers == {}
+    assert harness.commands._handlers == []
+    assert harness.router._handlers == []
+    assert composer._completion_timer == 0
+    assert composer._completion_cancel is None
+    assert composer._pending_completion_id is None
+    assert composer.completion_candidates == ()
+    assert composer._submission_timer == 0
+    assert composer._submission_cancel is None
+    assert not composer._submission_pending
+    assert composer._pending_submission_id == 0
+    assert composer._pending_submission_draft == ""
+    assert composer._submission_handler is None
+    assert composer._composer_command_handlers == []
+    assert composer._composer_commands is None
+    assert composer._completions is None
+    assert composer._templates is None
+    assert composer._editor is None
+    assert composer._scheduler is None
+    assert composer._command_handlers == []
+    assert composer._router_handlers == []
+    assert composer._commands is None
+    assert composer._router is None
+    assert composer._clipboard is None
+    assert composer._buffer_observer == 0
+    assert composer.buffer._observers == []
+    assert composer.lifecycle is Lifecycle.DISPOSED
+
+    completion_done(
+        AgentCompletionResult.success(
+            [AgentCompletionCandidate("late", "Late")]
+        )
+    )
+    submission_done(True, "")
+    harness.queue.drain()
+    assert composer.completion_candidates == ()
+    assert composer.history == ()
+    assert composer.value == "pending draft"
 
 
 def test_async_submission_keeps_the_exact_submitted_snapshot_and_never_loses_new_edits() -> None:
