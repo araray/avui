@@ -5,7 +5,8 @@ from typing import Any, cast
 import pytest
 
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
-from avui.core import Rect, Size
+from avui.core import Lifecycle, Rect, Size
+from avui.data import TreeModel
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
 from avui.runtime import Application, EventEmitter, RuntimeQueue, Scheduler, VirtualClock
@@ -293,6 +294,162 @@ def test_commands_recheck_policy_and_keyboard_focuses_detail() -> None:
     )
     assert actions.approvals == ["approval"]
     assert view.inspect()["accessibility"]["role"] == "tree"
+
+
+def test_shutdown_exhausts_graph_children_targets_and_observers_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    remove_graph_observer = AgentGraphModel.remove_observer
+    unsubscribe_tree = TreeModel.unsubscribe
+
+    def hostile_graph_observer(
+        model: AgentGraphModel, identifier: int
+    ) -> bool:
+        calls.append(f"graph-model:{identifier}")
+        remove_graph_observer(model, identifier)
+        raise OSError(f"graph model observer {identifier} cleanup failed")
+
+    def hostile_tree_observer(model: TreeModel, identifier: int) -> bool:
+        calls.append(f"tree-model:{identifier}")
+        unsubscribe_tree(model, identifier)
+        raise RuntimeError(f"tree model observer {identifier} cleanup failed")
+
+    monkeypatch.setattr(
+        AgentGraphModel, "remove_observer", hostile_graph_observer
+    )
+    monkeypatch.setattr(TreeModel, "unsubscribe", hostile_tree_observer)
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    emitter = next_emitter(clock, "agent-graph-cleanup")
+    commands = CommandRegistry(emitter)
+    focus = FocusManager(emitter)
+    router = EventRouter(emitter, commands)
+    router.set_focus_manager(focus)
+    scheduler = Scheduler(clock, queue)
+    model = AgentGraphModel()
+    model.add_node(task("root", "Coordinator", AgentTaskState.RUNNING))
+    model.add_node(task("stale", "Stale task", AgentTaskState.FAILED, "root"))
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            scheduler=scheduler,
+            command_registry=commands,
+            focus_manager=focus,
+            router=router,
+            agent_task_action_service=Actions(),
+        )
+    )
+    view = AgentGraph(WidgetConfig("graph"), model)
+    stale_target = view.task_target("stale")
+    assert stale_target is not None
+    tree.mount_root(view)
+    view.measure(Size(90, 18))
+    view.arrange(Rect.from_xywh(0, 0, 90, 18))
+    focus.push_scope(ScopeConfig("main", view))
+    queue.drain()
+    assert focus.request_focus(view, "test") or focus.focused is view
+    assert view.focus_detail()
+
+    assert model.remove_node("stale") == 1
+    queue.drain()
+    assert stale_target.lifecycle is Lifecycle.DISPOSED
+    assert stale_target._scope is None
+    assert view.task_target("stale") is None
+
+    targets = tuple(view._task_targets.values())
+    duration_timer = view._duration_timer
+    graph_handlers = tuple(view._command_handlers)
+    graph_router_handlers = tuple(view._router_handlers)
+    detail_handlers = tuple(view.detail_view._command_handlers)
+    detail_router_handlers = tuple(view.detail_view._router_handlers)
+    graph_observer = view._model_observer
+    tree_observer = view.tree_view._model_subscription
+    assert targets and duration_timer is not None
+    assert graph_handlers and graph_router_handlers
+    assert detail_handlers and detail_router_handlers
+    assert graph_observer and tree_observer
+    cancel_timer = scheduler.cancel
+    remove_command = commands.remove_handler
+    remove_router = router.remove_handler
+    set_detail_focusable = view.detail_view.set_focusable
+    set_detail_interaction = view.set_interaction
+
+    def hostile_timer(identifier: int) -> bool:
+        calls.append(f"timer:{identifier}")
+        cancel_timer(identifier)
+        raise ValueError(f"timer {identifier} cleanup failed")
+
+    def hostile_command(identifier: int) -> bool:
+        calls.append(f"command:{identifier}")
+        remove_command(identifier)
+        raise LookupError(f"command {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router(identifier)
+        raise ArithmeticError(f"router {identifier} cleanup failed")
+
+    def hostile_focusable(focusable: bool) -> bool:
+        calls.append("detail:focusable")
+        set_detail_focusable(focusable)
+        raise AssertionError("detail focusability cleanup failed")
+
+    def hostile_interaction(dimension: str, value: str) -> bool:
+        calls.append("detail:interaction")
+        set_detail_interaction(dimension, value)
+        raise AssertionError("detail interaction cleanup failed")
+
+    monkeypatch.setattr(scheduler, "cancel", hostile_timer)
+    monkeypatch.setattr(commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(router, "remove_handler", hostile_router)
+    monkeypatch.setattr(view.detail_view, "set_focusable", hostile_focusable)
+    monkeypatch.setattr(view, "set_interaction", hostile_interaction)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        tree.shutdown_unmount_all()
+
+    assert calls == [
+        f"timer:{duration_timer}",
+        *(f"command:{identifier}" for identifier in graph_handlers),
+        *(f"router:{identifier}" for identifier in graph_router_handlers),
+        "detail:focusable",
+        "detail:interaction",
+        f"graph-model:{graph_observer}",
+        *(f"command:{identifier}" for identifier in detail_handlers),
+        *(f"router:{identifier}" for identifier in detail_router_handlers),
+        f"tree-model:{tree_observer}",
+    ]
+    assert scheduler._timers == {}
+    assert commands._handlers == []
+    assert router._handlers == []
+    assert view._duration_timer is None
+    assert view._scheduler is None
+    assert view._command_handlers == []
+    assert view._router_handlers == []
+    assert view._commands is None
+    assert view._router is None
+    assert view._focus is None
+    assert view._actions is None
+    assert not view._detail_focused
+    assert not view.detail_view.focusable
+    assert view.interaction("detail") == "inactive"
+    assert view._task_targets == {}
+    assert view._target_tasks == {}
+    assert view._model_observer == 0
+    assert model._observers == {}
+    assert view.tree_view._model_subscription == 0
+    assert model.tree_model._observers == []
+    assert view.detail_view._buffer_observer == 0
+    assert view.detail_buffer._observers == []
+    assert view.lifecycle is Lifecycle.DISPOSED
+    assert view.tree_view.lifecycle is Lifecycle.DISPOSED
+    assert view.detail_view.lifecycle is Lifecycle.DISPOSED
+    assert all(target.lifecycle is Lifecycle.DISPOSED for target in targets)
+    assert all(target._scope is None for target in targets)
+    assert tree.preorder() == ()
+
+    assert model.add_node(task("late", "Late task", AgentTaskState.PENDING))
+    assert view.task_target("late") is None
 
 
 def test_frozen_tag_selection_batch_retry_uses_per_target_checks() -> None:

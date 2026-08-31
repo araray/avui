@@ -812,6 +812,21 @@ class WidgetTree:
             dispose_owned=False,
         )
 
+    def _retire_framework_owned(self, identifier: str) -> bool:
+        """Unmount and retain an internal widget through asynchronous disposal."""
+
+        if not isinstance(identifier, str):
+            raise TypeError("widget tree unmount identifier must be a string")
+        if identifier not in self._id_index:
+            return False
+        self._unmount(
+            identifier,
+            hooks_now=False,
+            errors=None,
+            dispose_owned=True,
+        )
+        return True
+
     def _unmount(
         self,
         identifier: str,

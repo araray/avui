@@ -247,6 +247,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   handler all become terminal even when every external callback fails; parent
   handlers and buffer observers are still released, and late async results are
   inert after disposal.
+- Python `AgentGraph` now replaces destructor-only model cleanup with an exact
+  weak finalizer plus deterministic unmount/disposal. Its timer, command/Router,
+  focus/action, detail interaction, logical target maps, model observer, child
+  TreeView model subscription, and child TextView buffer observation all reach
+  terminal state after hostile failures. Model-removed logical task proxies now
+  transfer ownership to WidgetTree until asynchronous unmount and child-first
+  disposal complete instead of being discarded in `DISPOSING`.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -283,14 +290,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1544 Python tests passed with 18 expected platform skips**;
+  this slice); **1545 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is `AgentGraph`: its duration timer, command/Router/focus/action services,
-  logical task targets, child TextView observer state, and model observer must
-  all reach terminal disposal after hostile cleanup. Migration/reload/record/
-  replay and crash-report/export remain spec-gated by missing chapters.
+  gap is the same discarded-unmount pattern in framework-owned popup, dialog,
+  and notification surfaces: explicit close/rebuild paths must retain returned
+  widgets through queued unmount hooks and disposal rather than losing ordinary
+  unmount ownership. Migration/reload/record/replay and crash-report/export
+  remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12503,3 +12511,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   **1544 Python tests passed with 18 expected platform skips**, Ruff clean over
   `python`, strict mypy clean over **179 package files**, and clean diff checks.
   No CI/workflow file was touched.
+
+### M5b-131 — terminal Python AgentGraph ownership (AVUI-AGT-015, AVUI-RUN-030/035)
+
+- WidgetTree now has an internal framework-owned retirement path that retains a
+  structurally unmounted widget in its hook batch until asynchronous unmount and
+  child-first disposal finish. `AgentGraph` uses it for task proxies removed by
+  live model reconciliation, eliminating discarded ordinary-unmount ownership.
+- `AgentGraph` snapshots and clears its duration timer, every command/Router
+  handler, Scheduler/Focus/action services, detail focus/interaction state, and
+  logical target maps before callbacks. It attempts every operation, detaches
+  its model observer during unmount, invokes superclass hooks independently,
+  and uses a weak finalizer for never-mounted/abandoned instances instead of
+  relying on `__del__`.
+- One hostile integration removes and fully disposes a live logical target,
+  then makes the parent timer, all parent/child CommandRegistry/EventRouter
+  removals, focus/interaction reset, graph-model observer, and child TreeModel
+  observer perform real cleanup and fail. It proves exact one-shot order, empty
+  registries/timers/maps, detached child TextView buffer observation, terminal
+  parent/child/target lifecycle, and continued caller-model use. The full gate
+  is green: **1545 Python tests passed with 18 expected platform skips**, Ruff
+  clean over `python`, strict mypy clean over **179 package files**, and clean
+  diff checks. No CI/workflow file was touched.

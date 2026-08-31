@@ -779,6 +779,9 @@ class AgentGraph(DataWidget):
                 selected._model_changed()
 
         self._model_observer = self.model.add_observer(changed)
+        self._model_finalizer = weakref.finalize(
+            self, self.model.remove_observer, self._model_observer
+        )
         self._reconcile_targets()
         self._model_changed()
 
@@ -834,7 +837,7 @@ class AgentGraph(DataWidget):
                 continue
             self._target_tasks.pop(id(target), None)
             if self.tree is not None:
-                self.tree.unmount(target.identifier)
+                self.tree._retire_framework_owned(target.identifier)
             del self._task_targets[task_id]
 
     def _model_changed(self) -> None:
@@ -1360,24 +1363,107 @@ class AgentGraph(DataWidget):
         self._reconcile_targets()
         self._rebuild_detail()
 
-    def on_unmount(self) -> None:
-        if self._scheduler is not None and self._duration_timer is not None:
-            self._scheduler.cancel(self._duration_timer)
-        if self._commands is not None:
-            for handler in self._command_handlers:
-                self._commands.remove_handler(handler)
-        if self._router is not None:
-            for handler in self._router_handlers:
-                self._router.remove_handler(handler)
+    def _detach_runtime_services(self) -> None:
+        scheduler, self._scheduler = self._scheduler, None
+        duration_timer, self._duration_timer = self._duration_timer, None
+        commands, self._commands = self._commands, None
+        router, self._router = self._router, None
+        command_handlers = tuple(self._command_handlers)
+        router_handlers = tuple(self._router_handlers)
+        owned_runtime = (
+            scheduler is not None
+            or duration_timer is not None
+            or commands is not None
+            or router is not None
+            or self._focus is not None
+            or self._actions is not None
+            or bool(command_handlers)
+            or bool(router_handlers)
+            or self._detail_focused
+            or self.detail_view.focusable
+        )
         self._command_handlers.clear()
         self._router_handlers.clear()
-        self.detail_view.set_focusable(False)
-        self._scheduler = None
-        self._duration_timer = None
-        self._commands = None
-        self._router = None
         self._focus = None
         self._actions = None
+        self._detail_focused = False
+        self._task_targets.clear()
+        self._target_tasks.clear()
+        errors: list[BaseException] = []
+        if scheduler is not None and duration_timer is not None:
+            try:
+                scheduler.cancel(duration_timer)
+            except BaseException as error:
+                errors.append(error)
+        if commands is not None:
+            for handler in command_handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if router is not None:
+            for handler in router_handlers:
+                try:
+                    router.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if owned_runtime:
+            try:
+                self.detail_view.set_focusable(False)
+            except BaseException as error:
+                errors.append(error)
+            try:
+                self.set_interaction("detail", "inactive")
+            except BaseException as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("agent graph runtime detach failed", errors)
+
+    def _detach_model_observer(self) -> None:
+        finalizer = self._model_finalizer
+        self._model_observer = 0
+        if finalizer.alive:
+            finalizer()
+
+    def on_unmount(self) -> None:
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            self._detach_model_observer()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_unmount()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("agent graph unmount failed", errors)
+
+    def on_dispose(self) -> None:
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            self._detach_model_observer()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("agent graph disposal failed", errors)
 
     def inspect(self) -> dict[str, Any]:
         result = super().inspect()
@@ -1402,13 +1488,6 @@ class AgentGraph(DataWidget):
             }
         )
         return result
-
-    def __del__(self) -> None:
-        try:
-            self.model.remove_observer(self._model_observer)
-        except Exception:
-            pass
-
 
 __all__ = [
     "AgentGraph",
