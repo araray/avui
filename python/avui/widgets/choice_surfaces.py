@@ -1942,6 +1942,7 @@ class ChoiceSurface(DataWidget):
         self._command_handlers.clear()
         self._router_handlers.clear()
         self._reset_typeahead()
+        self._model_refresh = None
         self._focus = None
         self._mounted_tree = None
         errors: list[BaseException] = []

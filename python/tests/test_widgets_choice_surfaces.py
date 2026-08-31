@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import gc
 from typing import Any
+import weakref
 
 import pytest
 
@@ -656,6 +658,27 @@ def test_palette_model_refresh_may_remove_itself_during_delivery() -> None:
     assert calls == 1
     assert palette.popup_open
     harness.router.dispatch_input(harness.key("Escape"))
+
+
+def test_palette_terminal_teardown_releases_model_refresh_owner() -> None:
+    class Refresh:
+        def __call__(self) -> None:
+            return None
+
+    refresh = Refresh()
+    owner = weakref.ref(refresh)
+    palette = CommandPalette(WidgetConfig("refresh-owner"))
+    palette.set_model_refresh(refresh)
+    harness = mounted(palette)
+    del refresh
+    gc.collect()
+    assert owner() is not None
+
+    harness.tree.shutdown_unmount_all()
+    gc.collect()
+    assert owner() is None
+    assert palette._model_refresh is None
+    assert palette.lifecycle is Lifecycle.DISPOSED
 
 
 def test_failed_item_command_keeps_popup_open_with_bounded_diagnostic() -> None:

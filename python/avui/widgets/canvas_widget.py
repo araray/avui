@@ -422,9 +422,21 @@ class CanvasWidget(DataWidget):
         )
         self._resolve_renderer()
 
-    def on_unmount(self) -> None:
+    def _detach_runtime_callbacks(self) -> None:
         self._registered_name = ""
+        self._resolution_error = ""
         self._registry = None
+        self._code_paint = None
+        self._code_measure = None
+        self._code_metadata = CanvasRendererMetadata()
+
+    def on_unmount(self) -> None:
+        self._detach_runtime_callbacks()
+        super().on_unmount()
+
+    def on_dispose(self) -> None:
+        self._detach_runtime_callbacks()
+        super().on_dispose()
 
     def inspect(self) -> dict[str, object]:
         result = super().inspect()

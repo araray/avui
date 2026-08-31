@@ -260,6 +260,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   unmount hooks and child-first disposal; normal close, stale recovery, live
   rebuild, owner teardown, and full-queue fallback no longer discard widgets
   in `DISPOSING` or strand their scopes.
+- Python CanvasWidget now releases its runtime-only in-code paint/measure
+  callbacks and metadata at unmount/disposal; ChoiceSurface likewise releases
+  its model-refresh callback with the rest of its runtime services. Existing
+  per-delivery local snapshots still let a callback clear or replace itself
+  safely while the active invocation completes, but a caller-held disposed
+  widget no longer retains the external callback owner.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -296,16 +302,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1546 Python tests passed with 18 expected platform skips**;
+  this slice); **1548 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is terminal runtime-callback retention: CanvasWidget keeps in-code paint/
-  measure callbacks after disposal, and ChoiceSurface keeps its model-refresh
-  callback unless a higher-level binding happened to close first. Both must
-  release external callback graphs without changing active-delivery snapshot
-  semantics. Migration/reload/record/replay and crash-report/export remain
-  spec-gated by missing chapters.
+  gap is the operations-palette service pair: catalog close removes only its
+  observer but retains CommandRegistry/ProviderManager/WidgetTree, while binding
+  close retains catalog/palette/context and is not exhaustive if an unsubscribe
+  fails. Close must become terminal, exhaustive, and graph-releasing. Migration/
+  reload/record/replay and crash-report/export remain spec-gated by missing
+  chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12560,3 +12566,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   full gate is green: **1546 Python tests passed with 18 expected platform
   skips**, Ruff clean over `python`, strict mypy clean over **179 package
   files**, and clean diff checks. No CI/workflow file was touched.
+
+### M5b-133 — terminal Python widget callback release (AVUI-WID-024/034, AVUI-RUN-035)
+
+- `CanvasWidget` now clears its injected renderer registry, resolved name/error,
+  in-code paint and measure callbacks, and callback metadata during unmount and
+  disposal. This preserves registered renderer ownership in the external
+  registry while releasing runtime-only embedding callbacks exactly when the
+  widget becomes terminal.
+- `ChoiceSurface._detach_runtime_services()` now also clears the optional model-
+  refresh callback used by CommandPalette projections. This runs for ordinary
+  unmount and direct disposal and remains idempotent if a binding later closes.
+- Two weak-reference regressions keep each widget object alive after managed
+  shutdown and prove its external callback owner is nevertheless collectible.
+  Existing Canvas self-clearing measure/paint and palette self-removing refresh
+  tests remain green, proving the active callable is still snapshotted for the
+  current delivery. The full gate is green: **1548 Python tests passed with 18
+  expected platform skips**, Ruff clean over `python`, strict mypy clean over
+  **179 package files**, and clean diff checks. No CI/workflow file was touched.

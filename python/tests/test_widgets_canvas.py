@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import gc
+import weakref
 
 import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
-from avui.core import Point, Rect, Size
+from avui.core import Lifecycle, Point, Rect, Size
 from avui.data import WidgetBindingRegistry, make_property_adapter
 from avui.layout import LayoutEngine, LayoutEngineConfig
 from avui.render import Canvas, FramePipeline, PaintError, Painter, PainterMode, Style
@@ -282,6 +284,34 @@ def test_canvas_in_code_callbacks_may_clear_themselves_during_delivery() -> None
     widget.paint(Painter(output, output.bounds, PainterMode.STRICT))
     assert output.cell(Point()).grapheme == "x"
     assert calls == ["measure", "paint"]
+
+
+def test_canvas_terminal_teardown_releases_in_code_callback_owner() -> None:
+    class Callbacks:
+        def paint(
+            self, _painter: Painter, _context: CanvasRenderContext
+        ) -> None:
+            return None
+
+        def measure(self, available: Size) -> Size:
+            return available
+
+    callbacks = Callbacks()
+    owner = weakref.ref(callbacks)
+    widget = CanvasWidget(WidgetConfig("callback-owner"))
+    widget.set_paint_callback(callbacks.paint, callbacks.measure)
+    tree, _queue, _diagnostics = _mount(widget)
+    del callbacks
+    gc.collect()
+    assert owner() is not None
+
+    tree.shutdown_unmount_all()
+    gc.collect()
+    assert owner() is None
+    assert widget._code_paint is None
+    assert widget._code_measure is None
+    assert widget._registry is None
+    assert widget.lifecycle is Lifecycle.DISPOSED
 
 
 def test_canvas_callback_validation_and_paint_exceptions_propagate() -> None:
