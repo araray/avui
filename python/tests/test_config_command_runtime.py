@@ -107,3 +107,88 @@ def test_rejects_missing_alias_order_and_reserved_emergency_key() -> None:
     _commands, _keymap, services = command_services(application, reserved)
     with pytest.raises(CommandConstructionError, match="emergency"):
         instantiate_command_graph(reserved, services)
+
+
+def test_close_removes_every_keymap_and_alias_after_hostile_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = ConstructionPlan(deepcopy(plan_at(EXAMPLES / "hello.yaml").value))
+    plan.value["declarations"]["commands"]["inspect"] = {
+        "command": "command:app.quit"
+    }
+    plan.value["command_order"].append("inspect")
+    plan.value["declarations"]["keymaps"].append(
+        {"key": "Ctrl+Y", "command": "command:inspect"}
+    )
+    application = Application("com.example.hostile-command-close", VirtualClock())
+    commands, keymap, services = command_services(application, plan)
+    graph = instantiate_command_graph(plan, services)
+    binding_ids = graph.keymap_bindings
+    remove_binding = keymap.remove_binding
+    remove_alias = commands.remove_alias
+    calls: list[str] = []
+
+    def hostile_binding(identifier: int) -> bool:
+        calls.append(f"binding:{identifier}")
+        removed = remove_binding(identifier)
+        if identifier == binding_ids[-1]:
+            raise RuntimeError("keymap cleanup failed")
+        return removed
+
+    def hostile_alias(identifier: str) -> bool:
+        calls.append(f"alias:{identifier}")
+        removed = remove_alias(identifier)
+        if identifier == "inspect":
+            raise ValueError("alias cleanup failed")
+        return removed
+
+    monkeypatch.setattr(keymap, "remove_binding", hostile_binding)
+    monkeypatch.setattr(commands, "remove_alias", hostile_alias)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        graph.close()
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "keymap cleanup failed",
+        "alias cleanup failed",
+    ]
+    assert calls == [
+        f"binding:{binding_ids[-1]}",
+        f"binding:{binding_ids[0]}",
+        "alias:inspect",
+        "alias:quit",
+    ]
+    assert graph.closed
+    assert not commands.is_alias("quit")
+    assert not commands.is_alias("inspect")
+    assert keymap.effective(parse_key_chord("Ctrl+X"), KeyContext()) is None
+    assert keymap.effective(parse_key_chord("Ctrl+Y"), KeyContext()) is None
+    graph.close()
+
+
+def test_construction_preserves_keymap_and_cleanup_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = ConstructionPlan(deepcopy(plan_at(EXAMPLES / "hello.yaml").value))
+    plan.value["declarations"]["keymaps"].append(
+        {"key": "F10", "command": "command:quit"}
+    )
+    application = Application("com.example.command-unwind", VirtualClock())
+    commands, keymap, services = command_services(application, plan)
+    remove_binding = keymap.remove_binding
+
+    def hostile_binding(identifier: int) -> bool:
+        remove_binding(identifier)
+        raise RuntimeError("construction keymap cleanup failed")
+
+    monkeypatch.setattr(keymap, "remove_binding", hostile_binding)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        instantiate_command_graph(plan, services)
+
+    assert isinstance(caught.value.exceptions[0], CommandConstructionError)
+    assert "emergency" in str(caught.value.exceptions[0])
+    assert isinstance(caught.value.exceptions[1], RuntimeError)
+    assert "construction keymap cleanup failed" in str(caught.value.exceptions[1])
+    assert not commands.is_alias("quit")
+    assert keymap.effective(parse_key_chord("Ctrl+X"), KeyContext()) is None

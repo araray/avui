@@ -83,17 +83,32 @@ class RuntimeCommandGraph:
     def keymap_bindings(self) -> tuple[int, ...]:
         return tuple(self._keymap_bindings)
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
+        errors: list[BaseException] = []
         if self.services.keymap is not None:
             for identifier in reversed(self._keymap_bindings):
-                self.services.keymap.remove_binding(identifier)
+                try:
+                    self.services.keymap.remove_binding(identifier)
+                except BaseException as error:
+                    errors.append(error)
         for alias in reversed(self._registered_aliases):
-            self.services.commands.remove_alias(alias)
+            try:
+                self.services.commands.remove_alias(alias)
+            except BaseException as error:
+                errors.append(error)
         self._keymap_bindings.clear()
         self._registered_aliases.clear()
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("command graph close failed", errors)
 
 
 def _fail(command_id: str, object_path: str, detail: str) -> NoReturn:
@@ -339,8 +354,14 @@ def instantiate_command_graph(
                 )
             graph._keymap_bindings.append(registration)
         return graph
-    except BaseException:
-        graph.close()
+    except BaseException as error:
+        try:
+            graph.close()
+        except BaseException as cleanup_error:
+            raise BaseExceptionGroup(
+                "command graph construction and cleanup failed",
+                [error, cleanup_error],
+            )
         raise
 
 

@@ -134,6 +134,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   dispose the complete detached forest child-first, including a partially
   attached current widget, before propagating the original error. Forest close
   is terminal, idempotent, and part of both host cleanup paths.
+- Python declarative command graphs now remove every tracked keymap binding and
+  alias even when one removal raises. Construction cleanup preserves the
+  command/keymap construction error first and reports cleanup faults after it;
+  close is terminal and idempotent after either outcome.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -170,14 +174,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1500 Python tests passed with 18 expected platform skips**;
+  this slice); **1502 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is failure-resilient `RuntimeCommandGraph` construction/close: a hostile
-  alias or keymap removal must not skip later registrations or replace the
-  original construction error. Migration/reload/record/replay and crash-report/
-  export remain spec-gated by missing chapters.
+  gap is failure-resilient Python `BindingEngine.close()` and declarative
+  binding construction unwind: one hostile binding/scope/executor cleanup must
+  not skip the remaining graph or replace the construction error. Migration/
+  reload/record/replay and crash-report/export remain spec-gated by missing
+  chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11884,3 +11889,19 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   passed with 18 expected platform skips**, Ruff clean over `python`, strict
   mypy clean over **179 package files**, and clean diff checks. No CI or
   workflow file was touched.
+
+### M5b-103 — failure-resilient Python command graph close (AVUI-CMD-001…004, AVUI-RUN-030)
+
+- `RuntimeCommandGraph.close()` now attempts every tracked keymap removal and
+  every alias removal in reverse registration order, clears ownership exactly
+  once, and only then re-raises one original cleanup fault or their complete
+  `BaseExceptionGroup`.
+- Failed construction preserves its typed command/keymap error. If graph close
+  also fails, the construction error remains first and cleanup errors follow;
+  a second close is inert after either result.
+- Tests inject simultaneous keymap and alias removal faults while performing
+  the real removals, and separately combine a reserved-key construction error
+  with a hostile cleanup. Both prove no registered route survives. The full
+  gate is green: **1502 Python tests passed with 18 expected platform skips**,
+  Ruff clean over `python`, strict mypy clean over **179 package files**, and
+  clean diff checks. No CI or workflow file was touched.

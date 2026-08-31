@@ -180,7 +180,7 @@ requirement applies to both.
 |---|---|---|
 | M0 — Core substrate | **Done** | Runtime queue, scheduler, lifecycle, state model, and addresses. |
 | M1 — Headless rendering | **Done** | Backend abstraction, Unicode, canvas/display list, diff, frame pipeline, goldens. |
-| M2 — Layout and interaction | **Done** | Layouts, styling, input/events, focus, commands, tags. |
+| M2 — Layout and interaction | **Done** | Layouts, styling, input/events, focus, commands, tags. Python declarative command graphs remove every tracked alias/keymap route after construction or cleanup failure and preserve the originating error. |
 | M3 — Widgets and data | **Done** | Widgets, parsers, models, bindings, transforms, virtualization, and the full cross-platform mandatory provider surface are complete. Python widget-forest construction owns factory results immediately and disposes a failed or partially attached forest child-first without masking the construction error. |
 | M4 — Declarative CLI and native backends | **Partial / spec-gated** | Native and pure-Python declarative pipelines/runners, static inert safe mode, the complete POSIX/Windows backend mechanism set, cross-platform owned process execution, and managed terminal suspension/reacquisition are implemented. Python interactive execution has no native subprocess bridge. Migration lacks a second schema/transform chain, reload lacks the control/state protocol, record/replay lacks the persisted display-stream format, and the remaining restore-first panic path lacks the crash-report/diagnostic-export contracts. Platform CI is separately deferred at the owner's request. |
 | M5 — Staged catalog and group operations | **Partial** | Locally specified staged widgets/layouts/selections are implemented; snapshot/export/control/telemetry clauses remain gated. |
@@ -188,7 +188,7 @@ requirement applies to both.
 
 ## Current implementation queue
 
-1. Make Python `RuntimeCommandGraph` construction and close failure-resilient: remove every registered keymap/alias even if one removal fails, and preserve the original construction error ahead of cleanup errors; do not work on CI for now.
+1. Make Python `BindingEngine.close()` and declarative binding construction unwind failure-resilient: detach every binding/scope/executor even if one cleanup fails, and preserve the original construction error ahead of cleanup errors; do not work on CI for now.
 2. Resume migration, reload, record/replay, restore-first crash reporting/export, snapshots, control protocols, IPC/host, bindings, and observability when their owning formats and protocols exist.
 
 Native-platform CI proof remains a known AVUI-PORT-001 gap but is explicitly
