@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -20,10 +21,13 @@ from avui.commands import (
     CommandRegistry,
     CommandResult,
     HandlerTier,
+    KeyBinding,
+    KeymapLayer,
 )
 from avui.data import ProviderFactoryServices
 from avui.events import ChannelHub, EventRouter
 from avui.focus import FocusManager, ScopeConfig
+from avui.input import make_chord
 from avui.layout import LayoutEngine, LayoutEngineConfig
 from avui.render import FramePipeline, PipelineConfig
 from avui.runtime import (
@@ -31,12 +35,21 @@ from avui.runtime import (
     Application,
     Event,
     EventEmitter,
+    InterruptController,
+    InterruptHooks,
+    InterruptPolicyConfig,
     PostResult,
     RuntimeSession,
 )
 from avui.style import StyleEngine
 from avui.tags import TagIndex
-from avui.widget import WidgetTree, WidgetTreeConfig
+from avui.widget import (
+    ConfirmationRequest,
+    ModalConfirmationService,
+    WidgetTree,
+    WidgetTreeConfig,
+)
+from avui.widgets import DialogConfirmationService
 
 from .binding_runtime import RuntimeBindingGraph, instantiate_binding_graph
 from .command_runtime import (
@@ -84,6 +97,9 @@ class RuntimeHostConfig:
     colors: str = "auto"
     activate_providers: bool = True
     strict_paint: bool = False
+    interrupt_policy: InterruptPolicyConfig | None = None
+    confirmation_service: ModalConfirmationService | None = None
+    interrupt_status_hint: Callable[[str], None] | None = None
 
     def __post_init__(self) -> None:
         if self.view_id is not None and not isinstance(self.view_id, str):
@@ -102,6 +118,22 @@ class RuntimeHostConfig:
             raise TypeError("runtime host provider activation must be a boolean")
         if type(self.strict_paint) is not bool:
             raise TypeError("runtime host strict_paint must be a boolean")
+        if self.interrupt_policy is not None and not isinstance(
+            self.interrupt_policy, InterruptPolicyConfig
+        ):
+            raise TypeError(
+                "runtime host interrupt policy must be an InterruptPolicyConfig"
+            )
+        if self.confirmation_service is not None and not isinstance(
+            self.confirmation_service, ModalConfirmationService
+        ):
+            raise TypeError(
+                "runtime host confirmation service must implement request/cancel"
+            )
+        if self.interrupt_status_hint is not None and not callable(
+            self.interrupt_status_hint
+        ):
+            raise TypeError("runtime host interrupt status hint must be callable")
 
 
 def _fail(
@@ -128,11 +160,69 @@ def _application_value(plan: ConstructionPlan, member: str) -> str:
 def _target_fps(plan: ConstructionPlan, override: int | None) -> int:
     if override is not None:
         return override
-    settings = plan.value.get("settings")
-    value = settings.get("target_fps", 30) if isinstance(settings, dict) else 30
+    settings = plan.value.get("effective_settings")
+    if not isinstance(settings, dict):
+        _fail("/effective_settings", "expected an object")
+    value = settings.get("target_fps")
     if type(value) is not int or not 1 <= value <= 120:
-        _fail("/settings/target_fps", "expected an integer in [1, 120]")
+        _fail(
+            "/effective_settings/target_fps",
+            "expected an integer in [1, 120]",
+        )
     return value
+
+
+def _interrupt_policy(
+    plan: ConstructionPlan,
+    override: InterruptPolicyConfig | None,
+) -> InterruptPolicyConfig:
+    if override is not None:
+        return override
+    settings = plan.value.get("effective_settings")
+    if not isinstance(settings, dict):
+        _fail("/effective_settings", "expected an object")
+    selected = settings.get("interrupt")
+    if selected is None:
+        return InterruptPolicyConfig()
+    if not isinstance(selected, dict):
+        _fail("/effective_settings/interrupt", "expected an object")
+    defaults = InterruptPolicyConfig()
+
+    def boolean(name: str, fallback: bool) -> bool:
+        value = selected.get(name, fallback)
+        if type(value) is not bool:
+            _fail(f"/effective_settings/interrupt/{name}", "expected a boolean")
+        return value
+
+    def text(name: str, fallback: str) -> str:
+        value = selected.get(name, fallback)
+        if not isinstance(value, str):
+            _fail(f"/effective_settings/interrupt/{name}", "expected a string")
+        return value
+
+    window = selected.get(
+        "double_press_window_ms", defaults.double_press_window_ms
+    )
+    if type(window) is not int:
+        _fail(
+            "/effective_settings/interrupt/double_press_window_ms",
+            "expected an integer",
+        )
+    try:
+        return InterruptPolicyConfig(
+            enabled=boolean("enabled", defaults.enabled),
+            double_press_window_ms=window,
+            idle_hint=text("idle_hint", defaults.idle_hint),
+            confirmation_prompt=text(
+                "confirmation_prompt", defaults.confirmation_prompt
+            ),
+            last_resort_shutdown_when_confirmation_unavailable=boolean(
+                "last_resort_shutdown_when_confirmation_unavailable",
+                defaults.last_resort_shutdown_when_confirmation_unavailable,
+            ),
+        )
+    except (TypeError, ValueError) as error:
+        _fail("/effective_settings/interrupt", str(error))
 
 
 def _selected_view(
@@ -229,6 +319,9 @@ class DeclarativeRuntimeHost:
         self.diagnostics: list[str] = []
         self._closed = False
         self._hooks: list[int] = []
+        self._host_keymap_bindings: list[int] = []
+        self._mounted_root_id = ""
+        self._confirmation_attached = False
         self.command_graph: RuntimeCommandGraph | None = None
 
         self.emitter = EventEmitter(
@@ -308,6 +401,9 @@ class DeclarativeRuntimeHost:
             f"avui://app/{quote(self.application.app_id, safe='-._~')}"
             f"/view/{quote(self.view.id, safe='-._~')}/widget/"
         )
+        self.confirmations: ModalConfirmationService = (
+            self.config.confirmation_service or DialogConfirmationService()
+        )
         self.tree = WidgetTree(
             WidgetTreeConfig(
                 self.application.queue,
@@ -322,27 +418,70 @@ class DeclarativeRuntimeHost:
                 command_registry=self.commands,
                 focus_manager=self.focus,
                 router=self.router,
+                confirmation_service=self.confirmations,
                 widget_workers=self.application.widget_workers,
                 binding_engine=self.bindings.engine,
                 provider_manager=self.providers.manager,
                 diagnostic_sink=self.diagnose,
             )
         )
-        self._register_application_commands()
+        if isinstance(self.confirmations, DialogConfirmationService):
+            self.confirmations.attach(self.tree)
+            self._confirmation_attached = True
         self.session = RuntimeSession(
             self.application,
             self.backend,
             self.pipeline,
         )
+
         def dispatch_input(event: Event) -> None:
             self.router.dispatch_input(event)
 
         self.session.set_event_handler(dispatch_input)
+        self.interrupts = InterruptController(
+            self.application,
+            _interrupt_policy(self.plan, self.config.interrupt_policy),
+            InterruptHooks(
+                status_hint=self._interrupt_status_hint,
+                request_confirmation=self._request_interrupt_confirmation,
+                request_shutdown=self._request_interrupt_shutdown,
+                diagnostic=self.diagnose,
+            ),
+        )
+        self._register_application_commands()
+        self._install_profile_keybindings()
         self._install_lifecycle_hooks()
 
     def diagnose(self, message: str) -> None:
         if isinstance(message, str) and len(self.diagnostics) < 256:
             self.diagnostics.append(message)
+
+    def _interrupt_status_hint(self, hint: str) -> None:
+        callback = self.config.interrupt_status_hint
+        if callback is not None:
+            callback(hint)
+        else:
+            self.diagnose(hint)
+
+    def _request_interrupt_confirmation(
+        self,
+        prompt: str,
+        resolution: Callable[[bool], None],
+    ) -> bool:
+        if not self._mounted_root_id or self.tree.find(self._mounted_root_id) is None:
+            return False
+        return self.confirmations.request(
+            ConfirmationRequest(
+                self._mounted_root_id,
+                prompt,
+                "app.force_quit_confirmation",
+                {},
+            ),
+            resolution,
+        )
+
+    def _request_interrupt_shutdown(self, reason: str) -> bool:
+        return self.session.request_shutdown(reason) is not PostResult.REJECTED
 
     def _register_application_commands(self) -> None:
         for identifier, title in (
@@ -361,6 +500,16 @@ class DeclarativeRuntimeHost:
                 return CommandResult.failed("application shutdown queue is full")
             return CommandResult.completed()
 
+        def interrupt(_context: CommandContext) -> CommandResult:
+            return CommandResult.completed(
+                {"outcome": self.interrupts.interrupt().value}
+            )
+
+        def force_quit(_context: CommandContext) -> CommandResult:
+            return CommandResult.completed(
+                {"outcome": self.interrupts.request_force_quit(True).value}
+            )
+
         def dump_diagnostics(_context: CommandContext) -> CommandResult:
             return CommandResult.completed({"diagnostics": list(self.diagnostics)})
 
@@ -374,18 +523,27 @@ class DeclarativeRuntimeHost:
             )
             return CommandResult.completed()
 
-        for identifier in (
+        self.commands.add_handler(
             "app.force_quit_confirmation",
+            HandlerTier.APPLICATION,
+            "",
+            None,
+            force_quit,
+        )
+        self.commands.add_handler(
             "app.interrupt",
+            HandlerTier.APPLICATION,
+            "",
+            None,
+            interrupt,
+        )
+        self.commands.add_handler(
             "app.quit",
-        ):
-            self.commands.add_handler(
-                identifier,
-                HandlerTier.APPLICATION,
-                "",
-                None,
-                request_shutdown,
-            )
+            HandlerTier.APPLICATION,
+            "",
+            None,
+            request_shutdown,
+        )
         self.commands.add_handler(
             "app.diagnostics_dump",
             HandlerTier.APPLICATION,
@@ -401,6 +559,24 @@ class DeclarativeRuntimeHost:
             suspend,
         )
 
+    def _install_profile_keybindings(self) -> None:
+        if _application_value(self.plan, "profile") != "agent-repl":
+            return
+        registration = self.router.keymap.add_binding_tracked(
+            KeyBinding(
+                KeymapLayer.APPLICATION,
+                make_chord("\\", ("ctrl",)),
+                command="app.force_quit_confirmation",
+                provenance="avui:agent-repl-default",
+            )
+        )
+        if registration is None:
+            _fail(
+                "/runtime/keymap/Ctrl+\\",
+                "could not install the agent force-quit binding",
+            )
+        self._host_keymap_bindings.append(registration)
+
     def _install_lifecycle_hooks(self) -> None:
         def resolve_theme(_application: Application) -> None:
             capabilities = self.session.capabilities
@@ -412,6 +588,7 @@ class DeclarativeRuntimeHost:
         def mount_tree(_application: Application) -> None:
             root = self.view.roots[0]
             self.tree.mount_root(root)
+            self._mounted_root_id = root.identifier
             self.application.views.activate(self.view.id, "declarative startup")
             self.application.drain(4096)
 
@@ -448,7 +625,13 @@ class DeclarativeRuntimeHost:
             self.tree.note_frame_committed()
 
         def unmount_tree(_application: Application) -> None:
+            if self._confirmation_attached and isinstance(
+                self.confirmations, DialogConfirmationService
+            ):
+                self.confirmations.detach()
+                self._confirmation_attached = False
             self.tree.close()
+            self._mounted_root_id = ""
 
         for name, callback in (
             ("resolve_theme", resolve_theme),
@@ -479,6 +662,14 @@ class DeclarativeRuntimeHost:
             if self.command_graph is not None:
                 self.command_graph.close()
                 self.command_graph = None
+            for identifier in reversed(self._host_keymap_bindings):
+                self.router.keymap.remove_binding(identifier)
+            self._host_keymap_bindings.clear()
+            if self._confirmation_attached and isinstance(
+                self.confirmations, DialogConfirmationService
+            ):
+                self.confirmations.detach()
+                self._confirmation_attached = False
             self.bindings.close()
             self.providers.close()
             self.tree.close()

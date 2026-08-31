@@ -2,20 +2,40 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from avui.backend import HeadlessBackend, HeadlessConfig
-from avui.commands import CommandContext, CommandStatus
+from avui.commands import CommandContext, CommandStatus, KeyContext
 from avui.config import (
     DeclarativeRuntimeHost,
     RuntimeHostConfig,
     load_fully_validated_app,
 )
 from avui.core import Size
-from avui.runtime import AppState
+from avui.input import make_chord
+from avui.runtime import AppState, InterruptPolicyConfig, ScopeKind
+from avui.widget import ConfirmationRequest
+from avui.widgets import Dialog
 
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
+
+
+class RejectingConfirmations:
+    def __init__(self) -> None:
+        self.requests: list[ConfirmationRequest] = []
+
+    def request(
+        self,
+        request: ConfirmationRequest,
+        _resolution: Callable[[bool], None],
+    ) -> bool:
+        self.requests.append(request)
+        return False
+
+    def cancel(self, _owner_id: str) -> bool:
+        return False
 
 
 def host_at(
@@ -36,6 +56,15 @@ def host_at(
         ),
         HeadlessBackend(HeadlessConfig(Size(100, 30))),
     )
+
+
+def invoke_outcome(host: DeclarativeRuntimeHost, command: str) -> str:
+    result = host.commands.invoke(command, None, CommandContext())
+    assert result.status is CommandStatus.COMPLETED
+    assert isinstance(result.value, dict)
+    outcome = result.value.get("outcome")
+    assert isinstance(outcome, str)
+    return outcome
 
 
 def test_starts_and_paints_every_example_without_activating_commands() -> None:
@@ -62,3 +91,134 @@ def test_static_provider_reaches_first_frame_and_quit_terminates() -> None:
 
     host.close()
     assert host.backend.shutdown_called  # type: ignore[attr-defined]
+
+
+def test_interrupt_commands_cancel_foreground_and_confirm_shutdown() -> None:
+    cancelling = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    cancelling.start()
+    foreground = cancelling.application.root_scope.create_child(
+        ScopeKind.COMMAND, "foreground"
+    )
+    marked: list[str] = []
+    cancelling.interrupts.register_foreground(
+        foreground, "foreground command", lambda: marked.append("cancelled")
+    )
+    assert invoke_outcome(cancelling, "app.interrupt") == "foreground-cancelled"
+    assert foreground.cancel_requested
+    assert marked == ["cancelled"]
+    cancelling.close()
+
+    confirming = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    confirming.start()
+    assert invoke_outcome(confirming, "app.interrupt") == "idle-hint"
+    assert confirming.diagnostics[-1] == confirming.interrupts.config.idle_hint
+    assert (
+        invoke_outcome(confirming, "app.interrupt")
+        == "confirmation-requested"
+    )
+    confirming.application.drain(4096)
+    dialog = confirming.tree.find("root/__confirmation_dialog")
+    assert isinstance(dialog, Dialog)
+    assert dialog.body == confirming.interrupts.config.confirmation_prompt
+    assert dialog.accept("test-confirmation")
+    for _ in range(4):
+        if confirming.application.state is AppState.TERMINATED:
+            break
+        confirming.session.run_cycle()
+    assert confirming.application.state is AppState.TERMINATED
+    assert confirming.interrupts.counters.shutdown_requests == 1
+    confirming.close()
+
+
+def test_force_quit_uses_last_resort_when_confirmation_is_unavailable() -> None:
+    loaded = load_fully_validated_app(EXAMPLES / "hello.yaml")
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    confirmations = RejectingConfirmations()
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        EXAMPLES / "hello.yaml",
+        RuntimeHostConfig(
+            activate_providers=False,
+            force_ascii=True,
+            confirmation_service=confirmations,
+        ),
+        HeadlessBackend(HeadlessConfig(Size(80, 20))),
+    )
+    host.start()
+    assert (
+        invoke_outcome(host, "app.force_quit_confirmation")
+        == "shutdown-requested"
+    )
+    assert len(confirmations.requests) == 1
+    host.session.run_cycle()
+    assert host.application.state is AppState.TERMINATED
+    host.close()
+
+
+def test_plan_interrupt_policy_and_agent_force_quit_binding(tmp_path: Path) -> None:
+    config = tmp_path / "agent-interrupt.yaml"
+    config.write_text(
+        """\
+schema: avui.app/v1
+application:
+  name: Agent interrupt
+  id: com.example.agent-interrupt
+  profile: agent-repl
+settings:
+  target_fps: 47
+  interrupt:
+    enabled: false
+    double_press_window_ms: 4321
+    idle_hint: Nothing active.
+    confirmation_prompt: Stop this session?
+    last_resort_shutdown_when_confirmation_unavailable: false
+views:
+  main:
+    focus: root
+    children:
+      - {type: agent-transcript, id: root}
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        config,
+        RuntimeHostConfig(activate_providers=False, force_ascii=True),
+        HeadlessBackend(HeadlessConfig(Size(80, 20))),
+    )
+    assert host.interrupts.config == InterruptPolicyConfig(
+        enabled=False,
+        double_press_window_ms=4321,
+        idle_hint="Nothing active.",
+        confirmation_prompt="Stop this session?",
+        last_resort_shutdown_when_confirmation_unavailable=False,
+    )
+    assert host.pipeline.target_fps == 47
+    assert invoke_outcome(host, "app.interrupt") == "disabled"
+    binding = host.router.keymap.effective(
+        make_chord("\\", ("ctrl",)),
+        KeyContext(view_id="main"),
+    )
+    assert binding is not None
+    assert binding.command == "app.force_quit_confirmation"
+    host.close()
+
+    overridden = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        config,
+        RuntimeHostConfig(
+            activate_providers=False,
+            force_ascii=True,
+            interrupt_policy=InterruptPolicyConfig(enabled=True),
+        ),
+        HeadlessBackend(HeadlessConfig(Size(80, 20))),
+    )
+    assert overridden.interrupts.config.enabled is True
+    overridden.close()

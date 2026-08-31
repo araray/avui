@@ -79,10 +79,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- The current implementation slice moves Python TextView stream-model shorthand
-  into the ordinary BindingEngine. Its private projection endpoint now owns
-  initial synchronization, bounded queued delivery, incremental retained-line
-  updates, authoritative rebuild, error accounting, and graph-close detachment.
+- The current implementation slice wires the existing staged interrupt policy
+  through Python's declarative runtime host. `app.interrupt` now cancels a live
+  foreground scope or applies the configured idle hint/double-press policy;
+  escalation opens the ordinary dialog confirmation service and accepted or
+  last-resort requests use `RuntimeSession`'s orderly shutdown path. The
+  `agent-repl` profile also owns its application-layer `Ctrl+\\` fallback.
+- `e0e396f` moved Python TextView stream-model shorthand into the ordinary
+  BindingEngine. Its private projection endpoint owns initial synchronization,
+  bounded queued delivery, incremental retained-line updates, authoritative
+  rebuild, error accounting, and graph-close detachment.
 - `8085ffa` closed the remaining declarative widget-endpoint gap in Python.
   Stack, Dock, Overlay, ScrollView, and Table composite fields now have the same
   bounded live adapters as the native host, including two-way string/object
@@ -102,15 +108,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1466 Python tests passed with 18 expected platform skips**;
+  this slice); **1469 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **177 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is to wire Python's existing staged `InterruptController` into the
-  declarative host; `app.interrupt` and `app.force_quit_confirmation` currently
-  collapse directly to shutdown instead of honoring policy, scope cancellation,
-  double-press escalation, confirmation, and diagnostics. Migration/reload/
-  record/replay and crash-report/export remain spec-gated by missing chapters.
+  work is to complete Python declarative managed-suspension integration: connect
+  the host's focus/tree/theme restoration hooks to `RuntimeSession`, allow an
+  injected suspension activity for embedding and tests, and provide the native
+  platform default on both POSIX and Windows. Migration/reload/record/replay and
+  crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11489,3 +11495,26 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   full gate is green: **1466 Python tests passed with 18 expected platform
   skips**, Ruff clean over `python`, strict mypy clean over **177 package
   files**, and clean diff checks. No CI or workflow file was touched.
+
+### M5b-86 — declarative Python staged interrupt policy (AVUI-RUN-032, AVUI-AGT-016)
+
+- `DeclarativeRuntimeHost` now constructs its `InterruptController` from the
+  validated effective `settings.interrupt` policy or an explicit embedding
+  override. `app.interrupt` performs real foreground-scope cancellation before
+  the configured idle hint and monotonic double-press escalation.
+- Escalation uses the mounted tree's ordinary `DialogConfirmationService`.
+  Acceptance and last-resort fallback request orderly termination through the
+  owned `RuntimeSession`; rejected/unavailable custom services remain explicit.
+  The `agent-repl` host installs `Ctrl+\\` at application priority so it
+  overrides the framework diagnostic chord and reaches the same controller.
+- Host tests cover foreground cancellation and callback delivery, exact idle
+  diagnostics, live dialog acceptance, orderly shutdown, unavailable-service
+  fallback, disabled/custom policies, embedding override precedence, and the
+  agent chord. The adjacent target-FPS lookup now consumes
+  `effective_settings` as constructed instead of silently defaulting through a
+  nonexistent plan member, and `FramePipeline.target_fps` exposes the effective
+  value for inspection.
+- The full gate is green: **1469 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, and strict mypy clean over **177 package
+  files**. The historical native gate remains **1409/1409 CTest** because this
+  slice changes no C++ files. No CI or workflow file was touched.

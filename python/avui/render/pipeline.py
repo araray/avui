@@ -394,6 +394,10 @@ class FramePipeline:
         return self._frames_committed
 
     @property
+    def target_fps(self) -> int:
+        return self._config.target_fps
+
+    @property
     def overlay_count(self) -> int:
         return sum(entry.overlay for entry in self._nodes)
 
