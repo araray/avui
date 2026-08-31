@@ -209,6 +209,10 @@ class ProviderManager:
     def counters(self) -> ProviderManagerCounters:
         return self._counters
 
+    @property
+    def closed(self) -> bool:
+        return not self._alive
+
     def _bump(self, name: str, amount: int = 1) -> None:
         self._counters = replace(
             self._counters,
@@ -307,7 +311,11 @@ class ProviderManager:
         reason: str = ProviderReason.STOP_REQUEST,
     ) -> None:
         entry = self._entry(provider_id)
-        entry.provider.stop(reason)
+        errors: list[BaseException] = []
+        try:
+            entry.provider.stop(reason)
+        except BaseException as error:
+            errors.append(error)
         if entry.pending is not None:
             entry.provider._note_dropped_post()
         for _sample in entry.ordered_samples:
@@ -315,9 +323,16 @@ class ProviderManager:
         entry.pending = None
         entry.append_concat_sealed = False
         entry.ordered_samples.clear()
-        self._maybe_cancel_fanout_recovery(entry)
+        try:
+            self._maybe_cancel_fanout_recovery(entry)
+        except BaseException as error:
+            errors.append(error)
         if not entry.scope.torn_down:
-            entry.scope.teardown()
+            try:
+                entry.scope.teardown()
+            except BaseException as error:
+                errors.append(error)
+        self._raise_cleanup_errors("provider stop failed", errors)
 
     def request_refresh(self, provider_id: str) -> ProviderRefreshResult:
         if self._shutdown or self._application.root_scope.torn_down:
@@ -339,8 +354,13 @@ class ProviderManager:
             self.start(provider_id)
 
     def stop_all(self) -> None:
+        errors: list[BaseException] = []
         for provider_id in self.provider_ids:
-            self.stop(provider_id)
+            try:
+                self.stop(provider_id)
+            except BaseException as error:
+                errors.append(error)
+        self._raise_cleanup_errors("provider manager stop failed", errors)
 
     def shutdown(self) -> None:
         if self._shutdown:
@@ -349,12 +369,21 @@ class ProviderManager:
         self.stop_all()
 
     def close(self) -> None:
-        self.shutdown()
+        if not self._alive:
+            return
+        errors: list[BaseException] = []
+        try:
+            self.shutdown()
+        except BaseException as error:
+            errors.append(error)
         self._alive = False
         self._state_observer = None
         for entry in self._entries.values():
             if entry.fanout_timer is not None:
-                self.scheduler.cancel(entry.fanout_timer)
+                try:
+                    self.scheduler.cancel(entry.fanout_timer)
+                except BaseException as error:
+                    errors.append(error)
                 entry.fanout_timer = None
             entry.pending = None
             entry.append_concat_sealed = False
@@ -362,6 +391,16 @@ class ProviderManager:
             entry.pending_states.clear()
             entry.sample_subscribers.clear()
             entry.state_subscribers.clear()
+        self._raise_cleanup_errors("provider manager close failed", errors)
+
+    @staticmethod
+    def _raise_cleanup_errors(
+        message: str, errors: list[BaseException]
+    ) -> None:
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup(message, errors)
 
     def _next_subscription_id(self) -> int:
         self._next_subscription += 1

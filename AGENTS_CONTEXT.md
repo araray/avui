@@ -124,6 +124,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   ordered selection and validation projections. Close detaches their host-model
   subscriptions in reverse order, is idempotent, participates in both host
   cleanup paths, and also runs when graph construction fails.
+- Python provider construction now has the same failure discipline. A rejected
+  current factory result is stopped before registration, later declaration/
+  factory/order failures close the accumulated graph and manager, and hostile
+  cleanup cannot prevent remaining providers, scopes, or fan-out state from
+  being released. The original construction failure remains first.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -160,14 +165,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1490 Python tests passed with 18 expected platform skips**;
+  this slice); **1495 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is exception-safe `instantiate_provider_graph()`: a later provider factory
-  or declaration failure must close every already-created provider/manager
-  resource before propagating. Migration/reload/record/replay and crash-report/
-  export remain spec-gated by missing chapters.
+  gap is exception-safe `instantiate_widget_forest()`: a later custom factory,
+  attachment, or invariant failure must dispose every already-created widget
+  and subtree without mounting or acquiring a backend. Migration/reload/record/
+  replay and crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11837,3 +11842,20 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   ordering. The full gate is green: **1490 Python tests passed with 18 expected
   platform skips**, Ruff clean over `python`, and strict mypy clean over **179
   package files**. No CI or workflow file was touched.
+
+### M5b-101 — exception-safe Python provider ownership (AVUI-DAT-001…010, AVUI-RUN-030)
+
+- `instantiate_provider_graph()` now closes its accumulated graph if a later
+  declaration, order entry, or factory fails. A provider returned by a factory
+  but rejected before manager registration is stopped immediately. Graph,
+  manager, and provider close paths are idempotent and terminal.
+- Provider stop attempts timer, scope, provider-hook, and final-transition
+  cleanup even if one step raises. `ProviderManager` stops every registered
+  provider and clears fan-out timers, mailboxes, observers, and subscribers
+  before reporting one original failure or the complete failure group.
+- Tests cover late factory failure, rejection of the current factory result,
+  simultaneous construction/cleanup faults with stable ordering, terminal
+  graph close, and manager cleanup across a hostile provider hook. The full
+  gate is green: **1495 Python tests passed with 18 expected platform skips**,
+  Ruff clean over `python`, strict mypy clean over **179 package files**, and
+  clean diff checks. No CI or workflow file was touched.

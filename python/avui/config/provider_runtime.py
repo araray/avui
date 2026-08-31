@@ -15,6 +15,7 @@ from avui.data import (
     ProviderFactoryServices,
     ProviderManager,
     ProviderMode,
+    Provider,
     ProviderRegistry,
     ProviderState,
     RetryConfig,
@@ -64,6 +65,7 @@ class RuntimeProviderGraph:
         self._provider_order: list[str] = []
         self._started_order: list[str] = []
         self._started = False
+        self._closed = False
 
     @property
     def provider_order(self) -> tuple[str, ...]:
@@ -73,7 +75,13 @@ class RuntimeProviderGraph:
     def started(self) -> bool:
         return self._started
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def start(self) -> None:
+        if self._closed:
+            raise ProviderError("-", "start closed graph", "*")
         if self._started:
             raise ProviderError(ProviderState.READY, "start graph twice", "*")
         self._started = True
@@ -81,21 +89,49 @@ class RuntimeProviderGraph:
             for identifier in reversed(self._provider_order):
                 self._started_order.append(identifier)
                 self.manager.start(identifier)
-        except BaseException:
-            self.stop()
+        except BaseException as error:
+            try:
+                self.stop()
+            except BaseException as cleanup_error:
+                raise BaseExceptionGroup(
+                    "provider graph start and cleanup failed",
+                    [error, cleanup_error],
+                )
             raise
 
     def stop(self) -> None:
+        errors: list[BaseException] = []
         for identifier in self._started_order:
             provider = self.manager.lookup(identifier)
             if provider is not None and provider.state is not ProviderState.STOPPED:
-                self.manager.stop(identifier)
+                try:
+                    self.manager.stop(identifier)
+                except BaseException as error:
+                    errors.append(error)
         self._started_order.clear()
         self._started = False
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("provider graph stop failed", errors)
 
     def close(self) -> None:
-        self.stop()
-        self.manager.close()
+        if self._closed:
+            return
+        self._closed = True
+        errors: list[BaseException] = []
+        try:
+            self.stop()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            self.manager.close()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("provider graph close failed", errors)
 
 
 def core_provider_registry() -> ProviderRegistry:
@@ -408,6 +444,33 @@ def instantiate_provider_graph(
         _fail("", "/provider_order", "plan provider order must be an array")
     registry = selected_services.registry or core_provider_registry()
     graph = RuntimeProviderGraph(application)
+    try:
+        _populate_provider_graph(
+            graph,
+            providers,
+            order,
+            registry,
+            selected_services.factories,
+        )
+    except BaseException as error:
+        try:
+            graph.close()
+        except BaseException as cleanup_error:
+            raise BaseExceptionGroup(
+                "provider graph construction and cleanup failed",
+                [error, cleanup_error],
+            )
+        raise
+    return graph
+
+
+def _populate_provider_graph(
+    graph: RuntimeProviderGraph,
+    providers: dict[str, Any],
+    order: list[Any],
+    registry: ProviderRegistry,
+    factories: ProviderFactoryServices,
+) -> None:
     constructed: set[str] = set()
     for index, raw_identifier in enumerate(order):
         order_path = f"/provider_order/{index}"
@@ -433,6 +496,8 @@ def instantiate_provider_graph(
                 f"{object_path}/type",
                 f"provider type {provider_type!r} is not registered",
             )
+        provider: Provider | None = None
+        registered = False
         try:
             if registration.origin == "core":
                 _reject_unconsumed(
@@ -445,13 +510,15 @@ def instantiate_provider_graph(
                 registration.default_merge,
                 object_path,
             )
-            factories = replace(
-                selected_services.factories,
+            selected_factories = replace(
+                factories,
                 provider_manager=graph.manager,
             )
             provider = registry.create(
-                provider_type, config, declaration, factories
+                provider_type, config, declaration, selected_factories
             )
+            if not isinstance(provider, Provider):
+                raise TypeError("provider factory returned the wrong type")
             if (
                 "merge" in declaration
                 and provider.config.default_merge != declaration["merge"]
@@ -472,10 +539,26 @@ def instantiate_provider_graph(
                     f"provider type {provider_type!r} cannot honor the declared coalescing policy",
                 )
             graph.manager.add(provider)
-        except ProviderConstructionError:
-            raise
-        except (TypeError, ValueError, RuntimeError) as error:
-            _fail(identifier, object_path, str(error))
+            registered = True
+        except BaseException as error:
+            failure: BaseException = error
+            if not isinstance(error, ProviderConstructionError) and isinstance(
+                error, (TypeError, ValueError, RuntimeError)
+            ):
+                failure = ProviderConstructionError(
+                    identifier, object_path, str(error)
+                )
+            if provider is not None and not registered:
+                try:
+                    provider.stop("construction-failed")
+                except BaseException as cleanup_error:
+                    raise BaseExceptionGroup(
+                        "provider construction and cleanup failed",
+                        [failure, cleanup_error],
+                    )
+            if failure is error:
+                raise
+            raise failure from error
         graph._provider_order.append(identifier)
     if len(constructed) != len(providers):
         missing = min(set(providers) - constructed)
@@ -484,7 +567,6 @@ def instantiate_provider_graph(
             f"/declarations/providers/{missing}",
             "provider declaration is absent from provider_order",
         )
-    return graph
 
 
 def application_channel_services(

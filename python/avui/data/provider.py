@@ -352,6 +352,7 @@ class Provider(ABC):
         self._poll_timer = 0
         self._stale_timer = 0
         self._flow_paused = False
+        self._stop_in_progress = False
 
     @property
     def id(self) -> str:
@@ -483,17 +484,44 @@ class Provider(ABC):
         self._stop_impl(reason)
 
     def _stop_impl(self, reason: str) -> None:
-        if self._state in {ProviderState.STOPPING, ProviderState.STOPPED}:
+        if self._state is ProviderState.STOPPED or self._stop_in_progress:
             return
-        self._transition(ProviderState.STOPPING, reason)
-        self._cancel_timers()
-        context = self._context
-        if context is not None:
-            context.scope.cancel()
-        self.on_stop()
-        self._flow_paused = False
-        self._transition(ProviderState.STOPPED, ProviderReason.TEARDOWN_COMPLETE)
-        self._context = None
+        self._stop_in_progress = True
+        errors: list[BaseException] = []
+        try:
+            if self._state is not ProviderState.STOPPING:
+                try:
+                    self._transition(ProviderState.STOPPING, reason)
+                except BaseException as error:
+                    errors.append(error)
+            try:
+                self._cancel_timers()
+            except BaseException as error:
+                errors.append(error)
+            context = self._context
+            if context is not None:
+                try:
+                    context.scope.cancel()
+                except BaseException as error:
+                    errors.append(error)
+            try:
+                self.on_stop()
+            except BaseException as error:
+                errors.append(error)
+            self._flow_paused = False
+            try:
+                self._transition(
+                    ProviderState.STOPPED, ProviderReason.TEARDOWN_COMPLETE
+                )
+            except BaseException as error:
+                errors.append(error)
+            self._context = None
+        finally:
+            self._stop_in_progress = False
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("provider stop failed", errors)
 
     def supports_manual_refresh(self) -> bool:
         return self.mode is ProviderMode.PULL and not self.self_scheduled()

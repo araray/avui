@@ -76,6 +76,29 @@ class ScriptedPoll(Provider):
         return PollResult.good("steady")
 
 
+class StopProbe(Provider):
+    def __init__(
+        self,
+        config: ProviderConfig,
+        events: list[str],
+        *,
+        fail_stop: bool = False,
+    ) -> None:
+        super().__init__(config)
+        self._events = events
+        self._fail_stop = fail_stop
+
+    def on_start(self) -> None:
+        self.provider_scope.on_cleanup(
+            lambda: self._events.append(f"scope:{self.id}")
+        )
+
+    def on_stop(self) -> None:
+        self._events.append(f"stop:{self.id}")
+        if self._fail_stop:
+            raise RuntimeError(f"hostile stop: {self.id}")
+
+
 def settle(application: Application) -> int:
     return application.drain(4096)
 
@@ -937,6 +960,40 @@ def test_manager_shutdown_rejects_new_or_restarted_providers() -> None:
         is ProviderRefreshStatus.FAILED
     )
     assert manager.request_refresh("missing").status is ProviderRefreshStatus.FAILED
+
+
+def test_manager_close_releases_every_provider_after_hostile_stop() -> None:
+    application = Application("hostile-close", VirtualClock())
+    manager = ProviderManager(application)
+    events: list[str] = []
+    hostile = StopProbe(
+        ProviderConfig("alpha"), events, fail_stop=True
+    )
+    healthy = StopProbe(ProviderConfig("beta"), events)
+    manager.add(hostile)
+    manager.add(healthy)
+    manager.start_all()
+    hostile_scope = hostile.provider_scope
+    healthy_scope = healthy.provider_scope
+    subscription = manager.subscribe("beta", lambda _sample: None)
+
+    with pytest.raises(RuntimeError, match="hostile stop: alpha"):
+        manager.close()
+
+    assert events == [
+        "stop:alpha",
+        "scope:alpha",
+        "stop:beta",
+        "scope:beta",
+    ]
+    assert hostile.state is ProviderState.STOPPED
+    assert healthy.state is ProviderState.STOPPED
+    assert hostile_scope.torn_down
+    assert healthy_scope.torn_down
+    assert manager.closed
+    assert not manager.unsubscribe(subscription)
+
+    manager.close()
 
 
 def test_application_teardown_rejects_new_or_started_providers() -> None:
