@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
@@ -161,6 +161,7 @@ class SourceResult:
     document: SourceDocument | None = None
     diagnostics: list[Diagnostic] = field(default_factory=list)
     environment_error: bool = False
+    source_fingerprint: int = 0
 
     @property
     def has_errors(self) -> bool:
@@ -425,14 +426,24 @@ def _check_schema(result: SourceResult) -> None:
         )
 
 
-def parse_app_source(
+def _source_fingerprint(raw: bytes) -> int:
+    value = 14695981039346656037
+    for byte in raw:
+        value ^= byte
+        value = value * 1099511628211 & ((1 << 64) - 1)
+    return value
+
+
+def parse_data_source(
     text: str,
     source_name: str = "<memory>",
     limits: SourceLimits = SourceLimits(),
 ) -> SourceResult:
-    """Parse one source without executing YAML objects or document content."""
+    """Parse one bounded YAML 1.2/JSON document without schema assumptions."""
 
-    byte_count = len(text.encode("utf-8"))
+    raw = text.encode("utf-8")
+    byte_count = len(raw)
+    fingerprint = _source_fingerprint(raw)
     if byte_count > limits.max_bytes:
         return SourceResult(
             diagnostics=[
@@ -442,7 +453,8 @@ def parse_app_source(
                     f"source exceeds the configured byte ceiling of {limits.max_bytes}",
                     SourceLocation(source_name, 1, 1),
                 )
-            ]
+            ],
+            source_fingerprint=fingerprint,
         )
     try:
         forced_strings = _forced_string_positions(text)
@@ -456,7 +468,8 @@ def parse_app_source(
         )
         message = getattr(error, "problem", None) or str(error)
         return SourceResult(
-            diagnostics=[Diagnostic(_SYNTAX, Severity.ERROR, message, location)]
+            diagnostics=[Diagnostic(_SYNTAX, Severity.ERROR, message, location)],
+            source_fingerprint=fingerprint,
         )
     if len(roots) > 1:
         return SourceResult(
@@ -467,22 +480,37 @@ def parse_app_source(
                     "an AVUI source must contain exactly one YAML/JSON document",
                     _location(source_name, roots[1]),
                 )
-            ]
+            ],
+            source_fingerprint=fingerprint,
         )
     root = roots[0] if roots else ScalarNode(_NULL_TAG, "")
     converter = _Converter(source_name, limits, forced_strings)
     converter.document.value = converter.convert(root, "", 0)
     converter.document.source_bytes = byte_count
     converter.document.node_count = converter.node_count
-    result = SourceResult(converter.document, converter.diagnostics)
+    return SourceResult(
+        converter.document,
+        converter.diagnostics,
+        source_fingerprint=fingerprint,
+    )
+
+
+def parse_app_source(
+    text: str,
+    source_name: str = "<memory>",
+    limits: SourceLimits = SourceLimits(),
+) -> SourceResult:
+    """Parse one bounded application source and require its exact schema."""
+
+    result = parse_data_source(text, source_name, limits)
     _check_schema(result)
     return result
 
 
-def load_app_source(
+def load_data_source(
     path: str | Path, limits: SourceLimits = SourceLimits()
 ) -> SourceResult:
-    """Read and parse a source; I/O/UTF-8 faults map to CLI exit 2/1."""
+    """Read and parse one schema-neutral bounded YAML 1.2/JSON source."""
 
     source_path = Path(path)
     try:
@@ -493,7 +521,7 @@ def load_app_source(
                 Diagnostic(
                     _IO_READ,
                     Severity.ERROR,
-                    "cannot open configuration source for reading",
+                    "cannot open source for reading",
                     SourceLocation(str(source_path), 1, 1),
                 )
             ],
@@ -508,7 +536,8 @@ def load_app_source(
                     f"source exceeds the configured byte ceiling of {limits.max_bytes}",
                     SourceLocation(str(source_path), 1, 1),
                 )
-            ]
+            ],
+            source_fingerprint=_source_fingerprint(raw),
         )
     try:
         text = raw.decode("utf-8", errors="strict")
@@ -518,9 +547,36 @@ def load_app_source(
                 Diagnostic(
                     _SYNTAX,
                     Severity.ERROR,
-                    "configuration source is not valid UTF-8",
+                    "source is not valid UTF-8",
                     SourceLocation(str(source_path), 1, 1),
                 )
-            ]
+            ],
+            source_fingerprint=_source_fingerprint(raw),
         )
-    return parse_app_source(text, str(source_path), limits)
+    result = parse_data_source(text, str(source_path), limits)
+    result.source_fingerprint = _source_fingerprint(raw)
+    return result
+
+
+def load_app_source(
+    path: str | Path, limits: SourceLimits = SourceLimits()
+) -> SourceResult:
+    """Read and parse an application source; I/O/UTF-8 map to CLI exit 2/1."""
+
+    result = load_data_source(path, limits)
+    if result.environment_error and result.diagnostics:
+        result.diagnostics[0] = replace(
+            result.diagnostics[0],
+            message="cannot open configuration source for reading",
+        )
+    elif (
+        result.document is None
+        and result.diagnostics
+        and result.diagnostics[0].message == "source is not valid UTF-8"
+    ):
+        result.diagnostics[0] = replace(
+            result.diagnostics[0],
+            message="configuration source is not valid UTF-8",
+        )
+    _check_schema(result)
+    return result

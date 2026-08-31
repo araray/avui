@@ -79,6 +79,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
+- Python now owns the native-equivalent pure-data theme runtime. Generic bounded
+  YAML 1.2/JSON loading feeds exact theme compilation and stable source
+  fingerprints; `ThemeFileWatcher` performs coalesced checks on the bounded
+  executor, returns immutable results through the Internal lane, preserves the
+  active theme across invalid input or capacity rejection, and makes retained
+  completions inert after stop. Declarative-host lifecycle attachment is the
+  remaining part of this active slice.
 - Python now has the same runtime-wide bounded `ThreadExecutor` primitive as
   native AVUI: fixed workers, a bounded non-blocking submission queue, exact
   skip/completion/exception counters, contained task failures, and draining
@@ -11656,3 +11663,26 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   work, and post-shutdown rejection. Focused tests, Ruff, and strict mypy pass.
   The full gate remains the previous **1473 passed / 18 skipped** until the
   active theme-watcher slice completes. No CI or workflow file was touched.
+
+### M5b-93 — pure Python theme loading and watcher runtime (AVUI-CFG-022, AVUI-STY-007)
+
+- The source front end now exposes schema-neutral `parse_data_source()` and
+  `load_data_source()` while the existing application entry points layer the
+  exact `avui.app/v1` requirement on top. Both paths retain bounded YAML 1.2 /
+  JSON parsing, UTF-8 and byte/node/depth limits, diagnostics, environment
+  classification, and a stable FNV-1a source fingerprint.
+- `compile_theme_document()` and `load_theme_file()` require exact
+  `avui.theme/v1`, convert authoring/style diagnostics to the shared config
+  shape, honor persistent ASCII override, and return immutable compiled themes
+  only when the complete load is error-free. Diagnostic formatting matches the
+  native file/line/severity/code presentation.
+- `ThemeFileWatcher` owns one application-scoped repeating timer, coalesces
+  overlapping polls, loads/compiles through a bounded `ThreadExecutor`, and
+  sends only `ThemeLoadResult` back through a replace-coalesced Internal-lane
+  message. It counts submissions, saturation skips, unchanged checks, valid
+  applies, invalid reloads, and queue rejections; hostile diagnostic sinks are
+  contained, last-good state survives failures, requested rescans run after
+  completion, and `stop()` clears callbacks so retained completions are inert.
+- Four watcher/load tests plus the ten existing source tests pass with Ruff and
+  strict mypy. Host lifecycle/apply integration and the new full-suite count
+  remain pending in the active slice. No CI or workflow file was touched.
