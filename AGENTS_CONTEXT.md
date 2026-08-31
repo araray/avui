@@ -204,6 +204,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   and attempts every handler. Both release service references before external
   calls, aggregate only afterward, and still proceed through model-observer
   disposal under WidgetTree shutdown.
+- Python `Table` and `TextView` now apply that rule to their complete runtime
+  service graphs. Command/Router handlers and Table timers/pending-command
+  ownership are cleared before callbacks and attempted independently; disposal
+  still detaches model/buffer observers and invokes superclass hooks after an
+  unmount or finalizer failure.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -244,12 +249,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the same hostile-unmount rule in the agent views' child controls and
-  the remaining built-ins: command and Router handler lists currently stop at
-  the first removal exception. Take the shared dependency-first fix through
-  Table/TextView, then the other controls, clearing ownership before callbacks
-  and preserving full WidgetTree shutdown. Migration/reload/record/replay and
-  crash-report/export remain spec-gated by missing chapters.
+  gap is the same hostile-unmount rule in the remaining interactive built-ins,
+  dependency-first through `TextInput` and `TextArea`: clear command/Router
+  handlers and timers before callbacks, attempt all removals, preserve model/
+  buffer finalization, and keep WidgetTree shutdown moving. Migration/reload/
+  record/replay and crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12252,3 +12256,22 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   **1531 Python tests passed with 18 expected platform skips**, Ruff clean over
   `python`, strict mypy clean over **179 package files**, and clean diff checks.
   No CI or workflow file was touched.
+
+### M5b-120 — exhaustive Python Table/TextView teardown (AVUI-WID-010…011, AVUI-RUN-030)
+
+- `Table` and `TextView` snapshot and clear all CommandRegistry/Router handler
+  IDs and retained services before removals. Each handler is attempted after
+  hostile predecessors; TextView also resets pointer-selection state, while
+  Table independently cancels both timers, resolves a pending sort command,
+  invalidates active sort generations, and releases renderer/runtime services.
+- Their disposal hooks now attempt runtime detachment, model/buffer finalizers,
+  and superclass disposal independently. A failed unmount therefore cannot
+  suppress the observer finalizer during the subsequent child-first disposal,
+  and repeated detach cannot retry failed external ownership.
+- The hostile AgentToolInspector integration covers its Table and TextView
+  children with real-then-failing Command/Router removal, asserting empty
+  registries, empty child ownership lists, released services, zeroed model/
+  buffer subscriptions, and terminal parent/child shutdown. The full gate is
+  green: **1531 Python tests passed with 18 expected platform skips**, Ruff
+  clean over `python`, strict mypy clean over **179 package files**, and clean
+  diff checks. No CI or workflow file was touched.

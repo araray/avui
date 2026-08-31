@@ -4,6 +4,7 @@ import pytest
 
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
 from avui.core import Lifecycle
+from avui.events import EventRouter
 from avui.runtime import EventEmitter, RuntimeQueue, Scheduler, VirtualClock
 from avui.widget import WidgetConfig, WidgetRegistry, WidgetTree, WidgetTreeConfig
 from avui.widgets import (
@@ -211,23 +212,36 @@ def test_unmount_attempts_timer_and_every_handler_after_failures(
     clock = VirtualClock()
     queue = RuntimeQueue()
     scheduler = Scheduler(clock, queue)
-    commands = CommandRegistry(EventEmitter(lambda: 1, clock, "tool-cleanup"))
+    emitter = EventEmitter(lambda: 1, clock, "tool-cleanup")
+    commands = CommandRegistry(emitter)
+    router = EventRouter(emitter, commands)
     inspector = AgentToolInspector(WidgetConfig("tools"))
     tree = WidgetTree(
         WidgetTreeConfig(
             queue,
             scheduler=scheduler,
             command_registry=commands,
+            router=router,
             tool_action_service=Actions(),
         )
     )
     tree.mount_root(inspector)
     queue.drain()
     handlers = tuple(inspector._handlers)
+    child_command_handlers = (
+        *inspector.table._command_handlers,
+        *inspector.detail._command_handlers,
+    )
+    child_router_handlers = (
+        *inspector.table._router_handlers,
+        *inspector.detail._router_handlers,
+    )
     timer = inspector._duration_timer
-    assert handlers and timer is not None
+    assert handlers and child_command_handlers and child_router_handlers
+    assert timer is not None
     cancel = scheduler.cancel
     remove_handler = commands.remove_handler
+    remove_router_handler = router.remove_handler
     calls: list[str] = []
 
     def hostile_cancel(identifier: int) -> bool:
@@ -240,8 +254,14 @@ def test_unmount_attempts_timer_and_every_handler_after_failures(
         remove_handler(identifier)
         raise ValueError(f"tool handler {identifier} cleanup failed")
 
+    def hostile_router_handler(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router_handler(identifier)
+        raise LookupError(f"router handler {identifier} cleanup failed")
+
     monkeypatch.setattr(scheduler, "cancel", hostile_cancel)
     monkeypatch.setattr(commands, "remove_handler", hostile_handler)
+    monkeypatch.setattr(router, "remove_handler", hostile_router_handler)
     with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
         tree.shutdown_unmount_all()
 
@@ -255,8 +275,19 @@ def test_unmount_attempts_timer_and_every_handler_after_failures(
     assert inspector._commands is None
     assert inspector._actions is None
     assert inspector._handlers == []
-    assert all(
-        entry.id not in handlers for _command, entry in commands._handlers
-    )
+    assert commands._handlers == []
+    assert router._handlers == []
+    assert inspector.table._command_handlers == []
+    assert inspector.table._router_handlers == []
+    assert inspector.table._commands is None
+    assert inspector.table._router is None
+    assert inspector.table._model_subscription == 0
+    assert inspector.detail._command_handlers == []
+    assert inspector.detail._router_handlers == []
+    assert inspector.detail._commands is None
+    assert inspector.detail._router is None
+    assert inspector.detail._buffer_observer == 0
+    assert all(f"handler:{identifier}" in calls for identifier in child_command_handlers)
+    assert all(f"router:{identifier}" in calls for identifier in child_router_handlers)
     assert inspector.model._observers == {}
     assert inspector.lifecycle is Lifecycle.DISPOSED

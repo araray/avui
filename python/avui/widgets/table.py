@@ -3091,46 +3091,92 @@ class Table(DataWidget):
         self._rebuild_index()
 
     def _detach_runtime_services(self) -> None:
-        if self._scheduler is not None and self._sort_timeout_timer is not None:
-            self._scheduler.cancel(self._sort_timeout_timer)
-        if self._scheduler is not None and self._overflow_timer is not None:
-            self._scheduler.cancel(self._overflow_timer)
-        if self._commands is not None:
-            if self._pending_sort_command is not None:
-                self._commands.complete(
-                    self._pending_sort_command[1],
-                    CommandResult.failed("table was unmounted"),
-                )
-                self._pending_sort_command = None
-            for handler in self._command_handlers:
-                self._commands.remove_handler(handler)
-        if self._router is not None:
-            for handler in self._router_handlers:
-                self._router.remove_handler(handler)
-        self._sort_timeout_timer = None
-        self._overflow_timer = None
+        scheduler, self._scheduler = self._scheduler, None
+        sort_timeout_timer, self._sort_timeout_timer = (
+            self._sort_timeout_timer,
+            None,
+        )
+        overflow_timer, self._overflow_timer = self._overflow_timer, None
+        commands, self._commands = self._commands, None
+        pending_sort_command, self._pending_sort_command = (
+            self._pending_sort_command,
+            None,
+        )
+        command_handlers = tuple(self._command_handlers)
+        self._command_handlers.clear()
+        router, self._router = self._router, None
+        router_handlers = tuple(self._router_handlers)
+        self._router_handlers.clear()
+        self._renderers = None
         self._overflow_recompute_pending = False
         if self._sorting_active:
             self._bump_sort_counter("late_discarded")
         self._sort_generation += 1
         self._sorting_active = False
-        self.set_interaction("sorting", "idle")
         self._resizing_column = None
-        self._command_handlers.clear()
-        self._router_handlers.clear()
-        self._scheduler = None
-        self._renderers = None
-        self._commands = None
-        self._router = None
+        errors: list[BaseException] = []
+        if scheduler is not None and sort_timeout_timer is not None:
+            try:
+                scheduler.cancel(sort_timeout_timer)
+            except BaseException as error:
+                errors.append(error)
+        if scheduler is not None and overflow_timer is not None:
+            try:
+                scheduler.cancel(overflow_timer)
+            except BaseException as error:
+                errors.append(error)
+        if commands is not None and pending_sort_command is not None:
+            try:
+                commands.complete(
+                    pending_sort_command[1],
+                    CommandResult.failed("table was unmounted"),
+                )
+            except BaseException as error:
+                errors.append(error)
+        if commands is not None:
+            for handler in command_handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if router is not None:
+            for handler in router_handlers:
+                try:
+                    router.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        try:
+            self.set_interaction("sorting", "idle")
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("table runtime detach failed", errors)
 
     def on_unmount(self) -> None:
         self._detach_runtime_services()
 
     def on_dispose(self) -> None:
-        self._detach_runtime_services()
-        if self._model_finalizer.alive:
-            self._model_finalizer()
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            if self._model_finalizer.alive:
+                self._model_finalizer()
+        except BaseException as error:
+            errors.append(error)
         self._model_subscription = 0
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("table disposal failed", errors)
 
     def inspect(self) -> dict[str, Any]:
         output = super().inspect()
