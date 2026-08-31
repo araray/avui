@@ -7,7 +7,7 @@ import math
 import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
-from avui.core import Point, Rect, Size
+from avui.core import Lifecycle, Point, Rect, Size
 from avui.data import MergePolicy
 from avui.events import hit_test
 from avui.layout import (
@@ -224,6 +224,47 @@ def test_label_marquee_is_queue_driven_and_tracks_lifecycle() -> None:
     queue.drain()
     assert scheduler.pending_count == 0
     assert tree.dispose(label)
+
+
+def test_animated_widgets_clear_timer_ownership_before_failed_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    tree = WidgetTree(WidgetTreeConfig(queue, scheduler=scheduler))
+    label = Label(WidgetConfig("ticker"))
+    label.set_text("abcdef")
+    label.set_marquee(True)
+    bar = ProgressBar(WidgetConfig("working"))
+    bar.set_indeterminate(True)
+    tree.mount_root(label)
+    tree.mount_root(bar)
+    queue.drain()
+    label_timer = label._marquee_timer
+    bar_timer = bar._animation_timer
+    assert label_timer and bar_timer
+    cancel = scheduler.cancel
+    calls: list[int] = []
+
+    def hostile_cancel(identifier: int) -> bool:
+        calls.append(identifier)
+        cancel(identifier)
+        raise RuntimeError(f"timer {identifier} cleanup failed")
+
+    monkeypatch.setattr(scheduler, "cancel", hostile_cancel)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        tree.shutdown_unmount_all()
+
+    assert calls == [bar_timer, label_timer]
+    assert scheduler._timers == {}
+    assert label._marquee_timer == 0
+    assert label._marquee_scheduler is None
+    assert bar._animation_timer == 0
+    assert bar._animation_scheduler is None
+    assert label.lifecycle is Lifecycle.DISPOSED
+    assert bar.lifecycle is Lifecycle.DISPOSED
+    assert tree.roots == ()
 
 
 def test_label_reduced_motion_uses_static_end_ellipsis() -> None:

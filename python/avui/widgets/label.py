@@ -327,10 +327,10 @@ class Label(Widget):
             self._cancel_marquee_timer()
 
     def _cancel_marquee_timer(self) -> None:
-        if self._marquee_timer and self._marquee_scheduler is not None:
-            self._marquee_scheduler.cancel(self._marquee_timer)
-        self._marquee_timer = 0
-        self._marquee_scheduler = None
+        scheduler, self._marquee_scheduler = self._marquee_scheduler, None
+        timer, self._marquee_timer = self._marquee_timer, 0
+        if timer and scheduler is not None:
+            scheduler.cancel(timer)
 
     def _marquee_tick(self) -> None:
         scheduler = self.tree.scheduler if self.tree is not None else None
@@ -379,7 +379,19 @@ class Label(Widget):
         self._cancel_marquee_timer()
 
     def on_dispose(self) -> None:
-        self._cancel_marquee_timer()
+        errors: list[BaseException] = []
+        try:
+            self._cancel_marquee_timer()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("label disposal failed", errors)
 
     def on_paint(self, painter: Painter) -> None:
         content = self.content_rect

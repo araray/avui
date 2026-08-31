@@ -481,10 +481,10 @@ class ProgressBar(DataWidget):
             self._cancel_animation_timer()
 
     def _cancel_animation_timer(self) -> None:
-        if self._animation_timer and self._animation_scheduler is not None:
-            self._animation_scheduler.cancel(self._animation_timer)
-        self._animation_timer = 0
-        self._animation_scheduler = None
+        scheduler, self._animation_scheduler = self._animation_scheduler, None
+        timer, self._animation_timer = self._animation_timer, 0
+        if timer and scheduler is not None:
+            scheduler.cancel(timer)
 
     def _animation_tick(self) -> None:
         scheduler = self.tree.scheduler if self.tree is not None else None
@@ -517,7 +517,19 @@ class ProgressBar(DataWidget):
         self._cancel_animation_timer()
 
     def on_dispose(self) -> None:
-        self._cancel_animation_timer()
+        errors: list[BaseException] = []
+        try:
+            self._cancel_animation_timer()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("progress bar disposal failed", errors)
 
     def on_enter_presentation_state(self, state: PresentationState) -> None:
         del state

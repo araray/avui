@@ -237,6 +237,9 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 - Python status surfaces now exhaustively detach StatusBar services,
   NotificationCard routing, and every NotificationCenter expiry timer/command/
   overlay reference while preserving terminal unmount semantics.
+- Python `Label` and `ProgressBar` now clear marquee/animation Scheduler and
+  timer ownership before cancellation, so hostile cancellation is one-shot and
+  superclass disposal still runs.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -273,15 +276,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1541 Python tests passed with 18 expected platform skips**;
+  this slice); **1542 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the animated baseline pair, `Label` and `ProgressBar`: marquee/
-  animation Scheduler ownership and timers must clear before cancellation,
-  hostile cancellation must not repeat during disposal, and superclass
-  disposal must still run. Migration/reload/record/replay and crash-report/
-  export remain spec-gated by missing chapters.
+  gap is the inherited agent editor pair: `AgentTranscript` adds command/model-
+  observer ownership above TextView, while `AgentComposer` adds completion and
+  submission timers plus command/registry/editor services above TextArea. Every
+  layer must continue after hostile child/parent cleanup. Migration/reload/
+  record/replay and crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12455,3 +12458,20 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   is green: **1541 Python tests passed with 18 expected platform skips**, Ruff
   clean over `python`, strict mypy clean over **179 package files**, and clean
   diff checks. No CI/workflow file was touched.
+
+### M5b-129 — terminal Python Label/ProgressBar timers (AVUI-WID-005, AVUI-WID-019, AVUI-RUN-030)
+
+- `Label._cancel_marquee_timer()` and
+  `ProgressBar._cancel_animation_timer()` now snapshot and clear their Scheduler
+  plus timer token before calling cancellation. This applies consistently to
+  property/lifecycle/reduced-motion transitions and ensures a real-then-failing
+  cancellation cannot retain or later repeat runtime ownership.
+- Both disposal hooks independently attempt the now-terminal timer detach and
+  superclass disposal, aggregating faults if necessary.
+- A two-root shutdown test arms a real marquee and indeterminate animation,
+  injects real-then-failing Scheduler cancellation, and proves reverse-root
+  callback order, empty Scheduler state, cleared timer/service fields, terminal
+  lifecycle, and an empty tree. The full gate is green: **1542 Python tests
+  passed with 18 expected platform skips**, Ruff clean over `python`, strict
+  mypy clean over **179 package files**, and clean diff checks. No CI/workflow
+  file was touched.
