@@ -27,7 +27,7 @@ from avui.commands import (
 from avui.events import ChannelHub, EventRouter
 from avui.focus import FocusManager, ScopeConfig, SuspendedStack
 from avui.input import make_chord
-from avui.layout import LayoutEngine, LayoutEngineConfig
+from avui.layout import LayoutEngine, LayoutEngineConfig, OscillationDiagnostic
 from avui.render import FramePipeline, PipelineConfig
 from avui.runtime import (
     AppState,
@@ -598,6 +598,10 @@ class DeclarativeRuntimeHost:
             ),
         )
         self.layout_engine = LayoutEngine(LayoutEngineConfig(min_size=None))
+        self.layout_engine.set_oscillation_sink(
+            self._publish_layout_oscillation
+        )
+        self.layout_engine.set_collapse_sink(self._publish_widget_collapsed)
         self.theme_watcher: ThemeFileWatcher | None = None
         view_scope = self.application.views.lifecycle_scope(self.view.id)
         address_prefix = (
@@ -741,6 +745,31 @@ class DeclarativeRuntimeHost:
     def _apply_reloaded_theme(self, theme: CompiledTheme) -> None:
         self.style_engine.apply_theme_change(theme)
         self.pipeline.invalidate_all()
+
+    def _publish_layout_oscillation(
+        self,
+        diagnostic: OscillationDiagnostic,
+    ) -> None:
+        self.router.dispatch_direct(
+            self.emitter.emit("layout.oscillation", diagnostic.to_json())
+        )
+
+    def _publish_widget_collapsed(
+        self,
+        identifier: str,
+        geometry_epoch: int,
+    ) -> None:
+        widget = self.tree.find(identifier)
+        self.router.dispatch_direct(
+            self.emitter.emit(
+                "widget.collapsed",
+                {
+                    "widget_id": identifier,
+                    "geometry_epoch": geometry_epoch,
+                },
+                None if widget is None else widget.address,
+            )
+        )
 
     def _pause_for_suspension(self) -> None:
         self._suspended_focus = self.focus.suspend_scopes()

@@ -24,6 +24,7 @@ from avui.core import Size
 from avui.data import ProviderFactoryServices
 from avui.events import ChannelHub
 from avui.input import make_chord
+from avui.layout import OscillationDiagnostic
 from avui.runtime import (
     AppState,
     Event,
@@ -221,6 +222,41 @@ def test_lifecycle_transitions_use_the_direct_event_route() -> None:
     assert view_lifecycle[0].payload["to"] == "ACTIVE"
     assert view_lifecycle[-2].payload["from"] == "ACTIVE"
     assert view_lifecycle[-2].payload["to"] == "TERMINATED"
+    host.close()
+
+
+def test_layout_diagnostics_use_the_direct_event_route() -> None:
+    host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    journal: list[Event] = []
+    host.router.set_journal(journal.append)
+    host.start()
+
+    host._publish_layout_oscillation(OscillationDiagnostic(7, 4, ()))
+    host._publish_widget_collapsed("root", 7)
+
+    diagnostics = [
+        event
+        for event in journal
+        if event.type in {"layout.oscillation", "widget.collapsed"}
+    ]
+    assert [event.type for event in diagnostics] == [
+        "layout.oscillation",
+        "widget.collapsed",
+    ]
+    assert all(event.phase.value == "direct" for event in diagnostics)
+    assert diagnostics[0].target is None
+    assert diagnostics[0].payload == {
+        "epoch": 7,
+        "passes": 4,
+        "participants": [],
+    }
+    assert diagnostics[1].target == (
+        "avui://app/com.example.avui-hello/view/main/widget/root"
+    )
+    assert diagnostics[1].payload == {
+        "widget_id": "root",
+        "geometry_epoch": 7,
+    }
     host.close()
 
 

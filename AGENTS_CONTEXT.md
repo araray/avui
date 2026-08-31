@@ -101,6 +101,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   View activation and shutdown termination therefore share the host journal,
   preserve the registry's canonical address and sequence, and match native
   host behavior.
+- Python declarative layout diagnostics now use that event surface too. Bounded
+  oscillation reports retain their participant/pass payload, while once-per-
+  epoch widget collapse reports resolve the mounted widget's canonical address
+  before direct dispatch.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -137,14 +141,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1484 Python tests passed with 18 expected platform skips**;
+  this slice); **1485 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is attaching Python declarative layout oscillation and widget-collapse
-  diagnostics to the ordinary direct-event route, matching the native host.
-  Migration/reload/record/replay and crash-report/export remain spec-gated by
-  missing chapters.
+  work is publishing Python declarative host direct and routed events through
+  its shared `ChannelHub`, matching the native host without creating a second
+  event or sequence. Migration/reload/record/replay and crash-report/export
+  remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11721,3 +11725,18 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   percent-safe View address, and unchanged event/payload sequence through the
   shared journal. Focused host tests, Ruff, and strict mypy are green. No CI or
   workflow file was touched.
+
+### M5b-96 — Python declarative layout diagnostic events (AVUI-LAY-006/009)
+
+- `DeclarativeRuntimeHost` attaches both `LayoutEngine` diagnostic sinks. A
+  bounded-settle failure emits `layout.oscillation` with the engine's complete
+  epoch/pass/participant samples; a once-per-geometry-epoch collapse emits
+  `widget.collapsed` with widget ID and geometry epoch.
+- Collapse delivery resolves a mounted widget to its canonical declarative
+  address and safely leaves the target empty if the ID disappeared before the
+  diagnostic. Both records use the host emitter and ordinary direct route.
+- A live-host test proves event order, direct phase, complete oscillation data,
+  widget identity/epoch, and exact canonical collapse target. Focused host
+  tests and the full gate are green: **1485 Python tests passed with 18 expected
+  platform skips**, Ruff clean over `python`, and strict mypy clean over **179
+  package files**. No CI or workflow file was touched.
