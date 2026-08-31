@@ -26,7 +26,7 @@ from avui.commands import (
 )
 from avui.data import ProviderFactoryServices
 from avui.events import ChannelHub, EventRouter
-from avui.focus import FocusManager, ScopeConfig
+from avui.focus import FocusManager, ScopeConfig, SuspendedStack
 from avui.input import make_chord
 from avui.layout import LayoutEngine, LayoutEngineConfig
 from avui.render import FramePipeline, PipelineConfig
@@ -40,6 +40,7 @@ from avui.runtime import (
     InterruptPolicyConfig,
     PostResult,
     RuntimeSession,
+    RuntimeSuspensionHooks,
 )
 from avui.style import StyleEngine
 from avui.tags import TagIndex
@@ -100,6 +101,7 @@ class RuntimeHostConfig:
     interrupt_policy: InterruptPolicyConfig | None = None
     confirmation_service: ModalConfirmationService | None = None
     interrupt_status_hint: Callable[[str], None] | None = None
+    suspension_activity: Callable[[], object] | None = None
 
     def __post_init__(self) -> None:
         if self.view_id is not None and not isinstance(self.view_id, str):
@@ -134,6 +136,10 @@ class RuntimeHostConfig:
             self.interrupt_status_hint
         ):
             raise TypeError("runtime host interrupt status hint must be callable")
+        if self.suspension_activity is not None and not callable(
+            self.suspension_activity
+        ):
+            raise TypeError("runtime host suspension activity must be callable")
 
 
 def _fail(
@@ -287,6 +293,40 @@ def make_terminal_backend(
     )
 
 
+def _default_suspension_activity() -> None:
+    if os.name == "nt":
+        import subprocess
+
+        command_interpreter = os.environ.get("COMSPEC")
+        if not command_interpreter:
+            _fail(
+                "/runtime/suspension",
+                "COMSPEC is unavailable; configure suspension_activity",
+                environment_error=True,
+            )
+        try:
+            subprocess.run([command_interpreter], check=False)
+        except OSError as error:
+            raise RuntimeHostError(
+                "/runtime/suspension",
+                f"failed to launch COMSPEC: {error}",
+                environment_error=True,
+            ) from error
+        return
+    if os.name == "posix":
+        import signal
+
+        if hasattr(signal, "SIGTSTP"):
+            signal.raise_signal(signal.SIGTSTP)
+            return
+    _fail(
+        "/runtime/suspension",
+        f"process suspension is unavailable on platform {os.name!r}; "
+        "configure suspension_activity",
+        environment_error=True,
+    )
+
+
 class DeclarativeRuntimeHost:
     """Own a fully connected declarative graph and terminal session."""
 
@@ -322,6 +362,8 @@ class DeclarativeRuntimeHost:
         self._host_keymap_bindings: list[int] = []
         self._mounted_root_id = ""
         self._confirmation_attached = False
+        self._suspended_focus: SuspendedStack | None = None
+        self._widgets_suspended = False
         self.command_graph: RuntimeCommandGraph | None = None
 
         self.emitter = EventEmitter(
@@ -438,6 +480,13 @@ class DeclarativeRuntimeHost:
             self.router.dispatch_input(event)
 
         self.session.set_event_handler(dispatch_input)
+        self.session.set_suspension_hooks(
+            RuntimeSuspensionHooks(
+                pause=self._pause_for_suspension,
+                reacquired=self._reacquire_after_suspension,
+                resume=self._resume_after_suspension,
+            )
+        )
         self.interrupts = InterruptController(
             self.application,
             _interrupt_policy(self.plan, self.config.interrupt_policy),
@@ -483,6 +532,35 @@ class DeclarativeRuntimeHost:
     def _request_interrupt_shutdown(self, reason: str) -> bool:
         return self.session.request_shutdown(reason) is not PostResult.REJECTED
 
+    def _pause_for_suspension(self) -> None:
+        self._suspended_focus = self.focus.suspend_scopes()
+        self._widgets_suspended = True
+        self.tree.suspend_all_now()
+
+    def _reacquire_after_suspension(self, profile: CapabilityProfile) -> None:
+        self.style_engine.set_capabilities(profile)
+        self.backend.set_title(_application_value(self.plan, "name"))
+
+    def _resume_after_suspension(self) -> None:
+        errors: list[BaseException] = []
+        if self._widgets_suspended:
+            self._widgets_suspended = False
+            try:
+                self.tree.resume_all_now()
+            except BaseException as error:
+                errors.append(error)
+        if self._suspended_focus is not None:
+            suspended = self._suspended_focus
+            self._suspended_focus = None
+            try:
+                self.focus.restore_scopes(suspended)
+            except BaseException as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("runtime host suspension resume failed", errors)
+
     def _register_application_commands(self) -> None:
         for identifier, title in (
             ("app.diagnostics_dump", "Dump diagnostics"),
@@ -514,12 +592,8 @@ class DeclarativeRuntimeHost:
             return CommandResult.completed({"diagnostics": list(self.diagnostics)})
 
         def suspend(_context: CommandContext) -> CommandResult:
-            if os.name != "posix":
-                return CommandResult.failed("managed suspension is POSIX-only")
-            import signal
-
             self.session.suspend_for(
-                lambda: os.kill(os.getpid(), signal.SIGTSTP)
+                self.config.suspension_activity or _default_suspension_activity
             )
             return CommandResult.completed()
 
@@ -632,6 +706,8 @@ class DeclarativeRuntimeHost:
                 self._confirmation_attached = False
             self.tree.close()
             self._mounted_root_id = ""
+            self._suspended_focus = None
+            self._widgets_suspended = False
 
         for name, callback in (
             ("resolve_theme", resolve_theme),
@@ -673,6 +749,8 @@ class DeclarativeRuntimeHost:
             self.bindings.close()
             self.providers.close()
             self.tree.close()
+            self._suspended_focus = None
+            self._widgets_suspended = False
 
     @property
     def running(self) -> bool:

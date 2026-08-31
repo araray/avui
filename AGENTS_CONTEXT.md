@@ -79,12 +79,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- The current implementation slice wires the existing staged interrupt policy
-  through Python's declarative runtime host. `app.interrupt` now cancels a live
-  foreground scope or applies the configured idle hint/double-press policy;
-  escalation opens the ordinary dialog confirmation service and accepted or
-  last-resort requests use `RuntimeSession`'s orderly shutdown path. The
-  `agent-repl` profile also owns its application-layer `Ctrl+\\` fallback.
+- The current implementation slice completes Python declarative managed-
+  suspension integration. The host suspends focus and widget lifecycles before
+  external activity, then reapplies reacquired capabilities/title, resumes the
+  tree, restores focus, and lets `RuntimeSession` commit the mandatory full
+  repair. Embedders/tests can inject the activity; defaults use `SIGTSTP` on
+  POSIX and `COMSPEC` on Windows.
+- `4344906` wired the existing staged interrupt policy through Python's
+  declarative runtime host, including foreground cancellation, idle escalation,
+  modal confirmation, orderly shutdown, and the agent profile fallback chord.
 - `e0e396f` moved Python TextView stream-model shorthand into the ordinary
   BindingEngine. Its private projection endpoint owns initial synchronization,
   bounded queued delivery, incremental retained-line updates, authoritative
@@ -108,15 +111,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1469 Python tests passed with 18 expected platform skips**;
+  this slice); **1471 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **177 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is to complete Python declarative managed-suspension integration: connect
-  the host's focus/tree/theme restoration hooks to `RuntimeSession`, allow an
-  injected suspension activity for embedding and tests, and provide the native
-  platform default on both POSIX and Windows. Migration/reload/record/replay and
-  crash-report/export remain spec-gated by missing chapters.
+  work is to align Python declarative shutdown ordering with the lifecycle:
+  stop providers in `cancel_providers_workers`, dismantle the command graph and
+  focus scopes before tree unmount, and leave `close()` as the idempotent safety
+  net. Migration/reload/record/replay and crash-report/export remain spec-gated
+  by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11518,3 +11521,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   skips**, Ruff clean over `python`, and strict mypy clean over **177 package
   files**. The historical native gate remains **1409/1409 CTest** because this
   slice changes no C++ files. No CI or workflow file was touched.
+
+### M5b-87 — declarative Python managed suspension (AVUI-RUN-006)
+
+- `RuntimeHostConfig.suspension_activity` provides the same deterministic
+  embedding seam as the native host. Without an override, `app.suspend` raises
+  `SIGTSTP` on POSIX or launches the exact `COMSPEC` executable without shell
+  interpolation on Windows; unavailable platform facilities produce a typed,
+  path-rich environment error.
+- The declarative host installs real `RuntimeSuspensionHooks`. Pause snapshots
+  and clears focus scopes before synchronously suspending every mounted widget.
+  Reacquisition reapplies the capability profile and application title. Resume
+  runs every widget hook and restores focus even if one side fails, after which
+  `RuntimeSession` performs its existing clear/full-repair transaction.
+  Termination during external activity drops retained suspension state during
+  tree teardown instead of retaining mounted widget references.
+- A live-host test proves the activity observes `SUSPENDED`, released backend
+  ownership, no active focus scope, and suspended label state; it resizes the
+  backend and proves capability/viewport, title, widget, and exact focus
+  restoration afterward. A platform-seam test proves the Windows default uses
+  `COMSPEC` directly. The full gate is green: **1471 Python tests passed with 18
+  expected platform skips**, Ruff clean over `python`, and strict mypy clean
+  over **177 package files**. No CI or workflow file was touched.

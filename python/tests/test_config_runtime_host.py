@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+import subprocess
+
+import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.commands import CommandContext, CommandStatus, KeyContext
@@ -17,6 +20,7 @@ from avui.input import make_chord
 from avui.runtime import AppState, InterruptPolicyConfig, ScopeKind
 from avui.widget import ConfirmationRequest
 from avui.widgets import Dialog
+import avui.config.runtime_host as runtime_host_module
 
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -222,3 +226,64 @@ views:
     )
     assert overridden.interrupts.config.enabled is True
     overridden.close()
+
+
+def test_managed_suspension_pauses_and_restores_declarative_host() -> None:
+    loaded = load_fully_validated_app(EXAMPLES / "hello.yaml")
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    hosts: list[DeclarativeRuntimeHost] = []
+    activity_observations: list[str] = []
+
+    def activity() -> None:
+        host = hosts[0]
+        activity_observations.append(host.application.state.value)
+        assert host.application.state is AppState.SUSPENDED
+        assert host.focus.scope_depth == 0
+        assert not host.backend.initialized  # type: ignore[attr-defined]
+        assert getattr(host.tree.find("title"), "_suspended") is True
+        host.backend.resize(Size(92, 26))  # type: ignore[attr-defined]
+
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        EXAMPLES / "hello.yaml",
+        RuntimeHostConfig(
+            activate_providers=False,
+            force_ascii=True,
+            suspension_activity=activity,
+        ),
+        HeadlessBackend(HeadlessConfig(Size(80, 20))),
+    )
+    hosts.append(host)
+    host.start()
+    assert host.focus.scope_depth == 1
+    assert host.focus.focused is host.tree.find("quit")
+    assert getattr(host.tree.find("title"), "_suspended") is False
+
+    result = host.commands.invoke("app.suspend", None, CommandContext())
+    assert result.status is CommandStatus.COMPLETED
+    assert activity_observations == ["SUSPENDED"]
+    assert host.application.state is AppState.RUNNING
+    assert host.focus.scope_depth == 1
+    assert host.focus.focused is host.tree.find("quit")
+    assert getattr(host.tree.find("title"), "_suspended") is False
+    assert host.session.capabilities is not None
+    assert host.session.capabilities.size == Size(92, 26)
+    assert host.pipeline.viewport == Size(92, 26)
+    assert host.backend.current_title == "AVUI Hello"  # type: ignore[attr-defined]
+    host.close()
+
+
+def test_windows_default_suspension_launches_comspec(monkeypatch: pytest.MonkeyPatch) -> None:
+    launches: list[tuple[list[str], bool]] = []
+
+    def run(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
+        launches.append((command, check))
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(runtime_host_module.os, "name", "nt")
+    monkeypatch.setenv("COMSPEC", r"C:\\Windows\\System32\\cmd.exe")
+    monkeypatch.setattr(subprocess, "run", run)
+    runtime_host_module._default_suspension_activity()
+    assert launches == [([r"C:\\Windows\\System32\\cmd.exe"], False)]
