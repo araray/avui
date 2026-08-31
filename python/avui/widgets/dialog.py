@@ -408,16 +408,28 @@ class _DialogActionWidget(Widget):
         )
 
     def _detach(self) -> None:
-        if self._commands is not None and self._handler:
-            self._commands.remove_handler(self._handler)
-        self._handler = 0
-        self._commands = None
+        commands, self._commands = self._commands, None
+        handler, self._handler = self._handler, 0
+        if commands is not None and handler:
+            commands.remove_handler(handler)
 
     def on_unmount(self) -> None:
         self._detach()
 
     def on_dispose(self) -> None:
-        self._detach()
+        errors: list[BaseException] = []
+        try:
+            self._detach()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("dialog action disposal failed", errors)
 
 
 class _DialogBodyViewport(Widget):
@@ -591,17 +603,38 @@ class _DialogPanel(Widget):
         )
 
     def _detach(self) -> None:
-        if self._router is not None:
-            for handler in self._handlers:
-                self._router.remove_handler(handler)
+        router, self._router = self._router, None
+        handlers = tuple(self._handlers)
         self._handlers.clear()
-        self._router = None
+        errors: list[BaseException] = []
+        if router is not None:
+            for handler in handlers:
+                try:
+                    router.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("dialog panel detach failed", errors)
 
     def on_unmount(self) -> None:
         self._detach()
 
     def on_dispose(self) -> None:
-        self._detach()
+        errors: list[BaseException] = []
+        try:
+            self._detach()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("dialog panel disposal failed", errors)
 
 
 class _DialogLayer(Widget):
@@ -665,16 +698,28 @@ class _DialogLayer(Widget):
         )
 
     def _detach(self) -> None:
-        if self._router is not None and self._handler:
-            self._router.remove_handler(self._handler)
-        self._handler = 0
-        self._router = None
+        router, self._router = self._router, None
+        handler, self._handler = self._handler, 0
+        if router is not None and handler:
+            router.remove_handler(handler)
 
     def on_unmount(self) -> None:
         self._detach()
 
     def on_dispose(self) -> None:
-        self._detach()
+        errors: list[BaseException] = []
+        try:
+            self._detach()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("dialog layer disposal failed", errors)
 
 
 class Dialog(Widget):
@@ -1408,11 +1453,9 @@ class Dialog(Widget):
             self._schedule_open()
 
     def _detach_runtime_services(self) -> None:
-        if self._commands is not None:
-            for handler in self._command_handlers:
-                self._commands.remove_handler(handler)
+        commands, self._commands = self._commands, None
+        command_handlers = tuple(self._command_handlers)
         self._command_handlers.clear()
-        self._commands = None
         self._router = None
         self._focus = None
         self._mounted_tree = None
@@ -1421,13 +1464,41 @@ class Dialog(Widget):
         self._action_widgets.clear()
         self._open = False
         self._opening_pending = False
+        self._auto_open_pending = False
         self._rebuild_pending = False
+        self._invoker_view_id = ""
+        self._invoker_scope_id = ""
+        self._invoker_trace_id = ""
+        errors: list[BaseException] = []
+        if commands is not None:
+            for handler in command_handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("dialog runtime detach failed", errors)
 
     def on_unmount(self) -> None:
         self._detach_runtime_services()
 
     def on_dispose(self) -> None:
-        self._detach_runtime_services()
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        self._close_callback = None
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("dialog disposal failed", errors)
 
     def on_measure(self, _context: LayoutContext, _available: Size) -> Size:
         return Size()

@@ -13,7 +13,7 @@ from avui.commands import (
     CommandResult,
     HandlerTier,
 )
-from avui.core import Point, Rect, Size, Visibility
+from avui.core import Lifecycle, Point, Rect, Size, Visibility
 from avui.data import WidgetBindingRegistry, make_property_adapter
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig, TrapState
@@ -205,6 +205,97 @@ def harness() -> Harness:
     )
     yield result
     confirmations.detach()
+
+
+def test_shutdown_exhausts_every_dialog_layer_after_handler_failures(
+    harness: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dialog = Dialog(WidgetConfig("hostile"))
+    dialog.set_actions(
+        [
+            {"label": "Cancel", "role": "cancel"},
+            {"label": "OK", "role": "default"},
+        ]
+    )
+    closed: list[object] = []
+    dialog.set_close_callback(closed.append)
+    harness.tree.mount_root(dialog)
+    harness.queue.drain()
+    harness.focus.push_scope(ScopeConfig("main", None), "hostile-test")
+    assert dialog.open("open-trace")
+    harness.drain()
+
+    layer = harness.tree.find(dialog.overlay_root_id)
+    panel = dialog._panel
+    actions = tuple(dialog._action_widgets)
+    assert layer is not None and panel is not None and actions
+    layer_handler = layer._handler
+    panel_handlers = tuple(panel._handlers)
+    action_handlers = tuple(action._handler for action in actions)
+    owner_handlers = tuple(dialog._command_handlers)
+    assert layer_handler and panel_handlers and all(action_handlers) and owner_handlers
+
+    dialog.set_modal(False)
+    assert dialog._rebuild_pending
+    remove_command = harness.commands.remove_handler
+    remove_router = harness.router.remove_handler
+    calls: list[str] = []
+
+    def hostile_command(identifier: int) -> bool:
+        calls.append(f"command:{identifier}")
+        remove_command(identifier)
+        raise RuntimeError(f"command {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router(identifier)
+        raise ValueError(f"router {identifier} cleanup failed")
+
+    monkeypatch.setattr(harness.commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(harness.router, "remove_handler", hostile_router)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        harness.tree.shutdown_unmount_all()
+
+    assert calls == [
+        f"router:{layer_handler}",
+        *(f"router:{identifier}" for identifier in panel_handlers),
+        *(f"command:{identifier}" for identifier in action_handlers),
+        *(f"command:{identifier}" for identifier in owner_handlers),
+    ]
+    assert harness.commands._handlers == []
+    assert harness.router._handlers == []
+    assert layer._handler == 0
+    assert layer._router is None
+    assert layer.lifecycle is Lifecycle.DISPOSED
+    assert panel._handlers == []
+    assert panel._router is None
+    assert panel.lifecycle is Lifecycle.DISPOSED
+    for action in actions:
+        assert action._handler == 0
+        assert action._commands is None
+        assert action.lifecycle is Lifecycle.DISPOSED
+    assert dialog._command_handlers == []
+    assert dialog._commands is None
+    assert dialog._router is None
+    assert dialog._focus is None
+    assert dialog._mounted_tree is None
+    assert dialog._panel is None
+    assert dialog._body_viewport is None
+    assert dialog._action_widgets == []
+    assert not dialog._open
+    assert not dialog._opening_pending
+    assert not dialog._auto_open_pending
+    assert not dialog._rebuild_pending
+    assert dialog._invoker_view_id == ""
+    assert dialog._invoker_scope_id == ""
+    assert dialog._invoker_trace_id == ""
+    assert dialog._close_callback is None
+    assert dialog.lifecycle is Lifecycle.DISPOSED
+    assert closed == []
+    assert harness.tree.roots == ()
+    harness.queue.drain()
+    assert harness.tree.roots == ()
 
 
 def test_modal_default_action_tabs_invokes_and_restores(harness: Harness) -> None:

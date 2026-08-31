@@ -228,6 +228,9 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   confirmation state, Router handlers, command handler/observer, active-command
   state, queue/Scheduler/services, and busy interaction before independently
   attempting every external cleanup exactly once.
+- Python `Dialog` now does the same across all four ownership layers: action-
+  widget command handlers, panel Router handlers, layer dismissal routing, and
+  owner command/focus/tree/panel/action/pending/invoker/callback state.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -264,15 +267,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1538 Python tests passed with 18 expected platform skips**;
+  this slice); **1539 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the multi-layer `Dialog` graph: action-widget command handlers, panel
-  Router handlers, layer dismissal handler, and owner command/focus/tree/panel/
-  action state must all become terminal after hostile callbacks. Migration/
-  reload/record/replay and crash-report/export remain spec-gated by missing
-  chapters.
+  gap is `SplitPane`: pointer capture, every Router handler, active divider drag,
+  and superclass disposal must all complete independently after hostile release
+  or removal callbacks. Status/notification surfaces follow. Migration/reload/
+  record/replay and crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12390,3 +12392,24 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   full gate is green: **1538 Python tests passed with 18 expected platform
   skips**, Ruff clean over `python`, strict mypy clean over **179 package
   files**, and clean diff checks. No CI/workflow file was touched.
+
+### M5b-126 — exhaustive Python Dialog teardown (AVUI-WID-013, AVUI-RUN-030)
+
+- `_DialogActionWidget`, `_DialogPanel`, and `_DialogLayer` now snapshot and
+  clear their CommandRegistry/EventRouter references and handler IDs before
+  callbacks. The panel attempts every Router removal, every layer aggregates
+  faults through disposal, and all invoke superclass disposal after hostile
+  unmount.
+- `Dialog` now clears every owner command handler plus Router, FocusManager,
+  mounted WidgetTree, panel/body/action references, open/opening/auto-open/
+  rebuild state, and invoker view/scope/trace context before removals. Terminal
+  disposal also drops the close callback and invokes its superclass without
+  repeating cleared handler callbacks.
+- A real two-action open overlay test injects real-then-failing removal at the
+  layer, panel, both action widgets, and owner, while a visual rebuild remains
+  queued. It proves exact cross-layer callback order, empty registries and
+  service fields, disposed lifecycle for retained layer/panel/action references,
+  cleared close callback/context, continued queue drain without resurrection,
+  and an empty tree. The full gate is green: **1539 Python tests passed with 18
+  expected platform skips**, Ruff clean over `python`, strict mypy clean over
+  **179 package files**, and clean diff checks. No CI/workflow file was touched.
