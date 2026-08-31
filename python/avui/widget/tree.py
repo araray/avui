@@ -304,6 +304,8 @@ class WidgetTree:
         self._id_index: dict[str, tuple[Widget, Provenance]] = {}
         self._closed = False
         self._reduced_motion_observer = 0
+        self._pipeline_style_engine: StyleEngine | None = None
+        self._pipeline_previous_style_engine: StyleEngine | None = None
         self._router_focus_manager: FocusManager | None = None
         self._router_diagnostic_sink: DiagnosticSink | None = None
         self._focus_delivery: Callable[[Event, object | None], bool] | None = None
@@ -316,7 +318,11 @@ class WidgetTree:
         self._hook_batches_recovered = 0
         try:
             if config.pipeline is not None and config.style_engine is not None:
-                config.pipeline.set_style_engine(config.style_engine)
+                previous_style_engine = config.pipeline.style_engine
+                if previous_style_engine is not config.style_engine:
+                    self._pipeline_style_engine = config.style_engine
+                    self._pipeline_previous_style_engine = previous_style_engine
+                    config.pipeline.set_style_engine(config.style_engine)
             focus_manager = config.focus_manager or (
                 config.router.focus_manager if config.router is not None else None
             )
@@ -389,6 +395,7 @@ class WidgetTree:
             except BaseException as error:
                 errors.append(error)
         errors.extend(self._detach_service_callbacks())
+        errors.extend(self._restore_pipeline_style_engine())
         self._config = WidgetTreeConfig(config.queue)
         self._parent_scope = self._owned_view_scope
         try:
@@ -397,6 +404,24 @@ class WidgetTree:
         except BaseException as error:
             errors.append(error)
         return errors
+
+    def _restore_pipeline_style_engine(self) -> list[BaseException]:
+        installed, self._pipeline_style_engine = (
+            self._pipeline_style_engine,
+            None,
+        )
+        previous, self._pipeline_previous_style_engine = (
+            self._pipeline_previous_style_engine,
+            None,
+        )
+        pipeline = self._config.pipeline
+        if pipeline is None or installed is None:
+            return []
+        try:
+            pipeline.replace_style_engine_if(installed, previous)
+        except BaseException as error:
+            return [error]
+        return []
 
     def _apply_reduced_motion(self, enabled: bool) -> None:
         if self._config.style_engine is not None:
@@ -1445,6 +1470,7 @@ class WidgetTree:
         self._pending_hook_batches.clear()
         self._active_hook_batches.clear()
         errors.extend(self._detach_service_callbacks())
+        errors.extend(self._restore_pipeline_style_engine())
         self._config = WidgetTreeConfig(config.queue)
         self._parent_scope = self._owned_view_scope
         if len(errors) == 1:

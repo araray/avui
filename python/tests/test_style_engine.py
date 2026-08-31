@@ -601,8 +601,77 @@ def test_widget_tree_propagates_reduced_motion_and_detaches_observer() -> None:
     assert pipeline.reduced_motion and pipeline.damage_pending
 
     tree.close()
+    assert pipeline.style_engine is None
     scheduler.set_reduced_motion(False)
     assert engine.reduced_motion and pipeline.reduced_motion
+
+
+def test_widget_tree_restores_pipeline_style_owner_and_setup_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    theme, registry = engine_theme()
+    previous = StyleEngine(compiled(theme, registry), capabilities())
+    installed = StyleEngine(
+        compiled(replace(theme, name="installed"), registry),
+        capabilities(),
+    )
+    replacement = StyleEngine(
+        compiled(replace(theme, name="replacement"), registry),
+        capabilities(),
+    )
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    backend = HeadlessBackend(HeadlessConfig(size=Size(10, 3)))
+    pipeline = FramePipeline(backend, clock)
+    pipeline.set_style_engine(previous)
+
+    tree = WidgetTree(
+        WidgetTreeConfig(queue, style_engine=installed, pipeline=pipeline)
+    )
+    assert pipeline.style_engine is installed
+    pipeline.set_style_engine(replacement)
+    tree.close()
+    assert pipeline.style_engine is replacement
+
+    pipeline.set_style_engine(previous)
+    restored = WidgetTree(
+        WidgetTreeConfig(queue, style_engine=installed, pipeline=pipeline)
+    )
+    assert pipeline.style_engine is installed
+    restored.close()
+    assert pipeline.style_engine is previous
+
+    replace_style = pipeline.replace_style_engine_if
+
+    def reject_reduced_motion(_owner: object, _enabled: bool) -> None:
+        raise RuntimeError("late tree setup failed")
+
+    def hostile_restore(
+        expected: StyleEngine | None,
+        prior: StyleEngine | None,
+    ) -> bool:
+        replace_style(expected, prior)
+        raise LookupError("style association cleanup failed")
+
+    monkeypatch.setattr(WidgetTree, "_apply_reduced_motion", reject_reduced_motion)
+    monkeypatch.setattr(pipeline, "replace_style_engine_if", hostile_restore)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        WidgetTree(
+            WidgetTreeConfig(
+                queue,
+                style_engine=installed,
+                pipeline=pipeline,
+                scheduler=scheduler,
+            )
+        )
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "late tree setup failed",
+        "style association cleanup failed",
+    ]
+    assert pipeline.style_engine is previous
 
 
 def test_atomic_theme_change_is_queue_bound_and_requests_full_damage() -> None:

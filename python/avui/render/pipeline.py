@@ -249,6 +249,26 @@ class FramePipeline:
             engine.invalidate_tree()
         self._pending_damage.promote_full()
 
+    @property
+    def style_engine(self) -> StyleEngine | None:
+        return self._style_engine
+
+    def replace_style_engine_if(
+        self,
+        expected: StyleEngine | None,
+        replacement: StyleEngine | None,
+    ) -> bool:
+        from avui.style.engine import StyleEngine
+
+        if expected is not None and not isinstance(expected, StyleEngine):
+            raise TypeError("expected style engine must be a StyleEngine or None")
+        if replacement is not None and not isinstance(replacement, StyleEngine):
+            raise TypeError("replacement style engine must be a StyleEngine or None")
+        if self._style_engine is not expected:
+            return False
+        self.set_style_engine(replacement)
+        return True
+
     def set_layout_root(
         self,
         root: LayoutNode | None,

@@ -166,6 +166,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   every exact Router/Focus/Command callback, and a Router–Focus association the
   tree itself installed; cleanup remains exhaustive under hostile removals and
   the original setup error stays first.
+- Python `WidgetTree` now also owns the exact StyleEngine association it
+  installs into `FramePipeline`. It snapshots the previous association,
+  conditionally restores it on close or failed setup, preserves caller
+  replacements, and clears its ownership before a hostile restoration call.
 - Python `DeclarativeRuntimeHost` now also owns its five built-in command
   handler registrations plus the exact Router View-ID and Layout diagnostic
   callback objects, Focus delivery, and Command event sink. Normal close and
@@ -218,15 +222,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1524 Python tests passed with 18 expected platform skips**;
+  this slice); **1525 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the Python `WidgetTree`→`FramePipeline` StyleEngine association: tree
-  construction must retain the previous association, restore it conditionally
-  on normal close and failed setup, preserve caller replacements, and continue
-  cleanup after a hostile restoration. Migration/reload/record/replay and
-  crash-report/export remain spec-gated by missing chapters.
+  gap is the Python `RuntimeSession`→`FramePipeline` sequence-source callback:
+  session construction must retain the previous source, conditionally restore
+  it in construction unwind and close, preserve caller replacements, and avoid
+  retaining Application after session teardown. Migration/reload/record/replay
+  and crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12126,3 +12130,20 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   with 18 expected platform skips**, Ruff clean over `python`, strict mypy clean
   over **179 package files**, and clean diff checks. No CI or workflow file was
   touched.
+
+### M5b-114 — exact Python tree-to-pipeline style ownership (AVUI-REN-010, AVUI-RUN-030)
+
+- `FramePipeline` now exposes the current StyleEngine association and an
+  identity-conditional replacement operation. The operation validates both
+  sides and applies the same theme-epoch invalidation/full-damage semantics as
+  ordinary association changes.
+- `WidgetTree` claims the association only when it actually replaces a
+  different prior engine. Normal close and construction rollback clear that
+  ownership first, restore the prior engine only while the installed engine is
+  still current, and preserve any caller replacement made after construction.
+- Tests cover empty and non-empty prior associations, caller replacement,
+  normal restoration, constructor failure after installation, and a hostile
+  real-then-failing restoration with original-error ordering. The full gate is
+  green: **1525 Python tests passed with 18 expected platform skips**, Ruff
+  clean over `python`, strict mypy clean over **179 package files**, and clean
+  diff checks. No CI or workflow file was touched.
