@@ -422,6 +422,7 @@ def test_run_delegates_to_native_runner_with_stable_flags(
     calls: list[list[str]] = []
 
     monkeypatch.setattr(cli, "_native_runner", lambda: native)
+    monkeypatch.setenv("TERM", "xterm-256color")
 
     def invoke(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
         assert check is False
@@ -449,7 +450,6 @@ def test_run_delegates_to_native_runner_with_stable_flags(
                 "--ascii",
                 "--colors",
                 "256",
-                "--render-once",
             ]
         )
         == 7
@@ -473,9 +473,113 @@ def test_run_delegates_to_native_runner_with_stable_flags(
             "--ascii",
             "--colors",
             "256",
-            "--render-once",
         ]
     ]
+
+
+def test_run_render_once_is_in_process_exact_and_provider_inert(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    marker = tmp_path / "provider-must-not-run"
+    config = tmp_path / "plain.yaml"
+    write_config(
+        config,
+        minimal_source(
+            "providers:\n"
+            f"  dangerous: {{type: command, argv: [/usr/bin/touch, {marker}]}}\n"
+            "views:\n"
+            "  main:\n"
+            "    children:\n"
+            "      - type: stack\n"
+            "        id: root\n"
+            "        children:\n"
+            "          - {type: label, id: hello, text: Hello plain text}\n"
+            "          - {type: progress-bar, id: meter, min: 0, max: 100, value: 50}\n"
+        ),
+    )
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setattr(
+        cli,
+        "_native_runner",
+        lambda: pytest.fail("render-once must not locate the native runner"),
+    )
+    assert (
+        main(
+            [
+                "run",
+                str(config),
+                "--profile",
+                "dashboard",
+                "--trust",
+                "trusted",
+                "--render-once",
+                "--ascii",
+            ]
+        )
+        == 0
+    )
+    captured = capsys.readouterr()
+    assert "using render-once/plain-text mode" in captured.err
+    lines = captured.out.splitlines()
+    assert lines[0] == "Hello plain text"
+    assert lines[1] == "#" * 39 + "50" + "-" * 39
+    assert len(lines) == 24
+    assert "\x1b" not in captured.out
+    assert not marker.exists()
+
+    external = tmp_path / "external-theme.yaml"
+    write_config(
+        external,
+        "schema: avui.theme/v1\n"
+        "name: external\n"
+        "version: 1.0.0\n"
+        "glyphs: {requested: ascii, sets: [ascii]}\n",
+    )
+    assert (
+        main(
+            [
+                "run",
+                str(config),
+                "--trust",
+                "trusted",
+                "--profile",
+                "dashboard",
+                "--theme",
+                str(external),
+                "--render-once",
+            ]
+        )
+        == 0
+    )
+    assert "Hello plain text" in capsys.readouterr().out
+    assert not marker.exists()
+
+
+def test_run_term_dumb_uses_in_process_ascii_rendering(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = tmp_path / "dumb.yaml"
+    write_config(
+        config,
+        minimal_source(
+            "views: {main: {children: [{type: label, id: hello, text: Dumb mode}]}}\n"
+        ),
+    )
+    monkeypatch.setenv("TERM", "dumb")
+    monkeypatch.setattr(
+        cli,
+        "_native_runner",
+        lambda: pytest.fail("TERM=dumb must not locate the native runner"),
+    )
+    assert main(["run", str(config), "--trust", "trusted"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith("Dumb mode\n")
+    assert captured.out.isascii()
+    assert "TERM=dumb; using render-once/plain-text mode" in captured.err
 
 
 def test_run_safe_mode_is_in_process_and_provider_inert(

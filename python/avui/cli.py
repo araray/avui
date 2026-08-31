@@ -29,6 +29,7 @@ from .config import (
     LayoutContentError,
     LayoutExplanationError,
     LayoutSelectorError,
+    PlainRenderError,
     RegistryValidationOptions,
     SecurityValidationOptions,
     SemanticValidationOptions,
@@ -40,6 +41,7 @@ from .config import (
     load_fully_validated_app,
     layout_explanation_text,
     normalize_app_document,
+    render_plain_frame,
 )
 from .doctor import build_doctor_report, write_doctor_report
 
@@ -472,6 +474,53 @@ def _run_safe_mode(args: argparse.Namespace) -> int:
 def _run(args: argparse.Namespace) -> int:
     if args.safe_mode:
         return _run_safe_mode(args)
+    dumb_terminal = os.environ.get("TERM") == "dumb"
+    if args.render_once or dumb_terminal:
+        explicit_trust = args.trust is not None
+        values = vars(args).copy()
+        values.update(
+            trust=args.trust or TrustStance.RESTRICTED.value,
+            profile=args.profile if explicit_trust else "restricted",
+        )
+        if (
+            not explicit_trust
+            and args.profile is not None
+            and args.profile != "restricted"
+        ):
+            sys.stderr.write(
+                f"avui: --profile {args.profile!r} requires explicit --trust; "
+                "using restricted\n"
+            )
+        try:
+            result = _load(argparse.Namespace(**values))
+        except ValueError as error:
+            sys.stderr.write(f"avui: {error}\n")
+            return 2
+        if not result.ok or result.plan is None or result.source.document is None:
+            _write_diagnostics(result, args.config, sys.stderr)
+            return _exit_code(result)
+        _write_diagnostics(result, args.config, sys.stderr)
+        sys.stderr.write(
+            f"avui: {'TERM=dumb; ' if dumb_terminal else ''}"
+            "using render-once/plain-text mode\n"
+        )
+        try:
+            frame = render_plain_frame(
+                result.plan,
+                result.source.document,
+                args.config,
+                force_ascii=args.ascii or dumb_terminal,
+                theme=args.theme,
+                target_fps=args.fps,
+            )
+            sys.stdout.write(frame + "\n")
+            return 0
+        except PlainRenderError as error:
+            sys.stderr.write(f"avui: cannot render application: {error}\n")
+            return 2 if error.environment_error else 1
+        except (OSError, UnicodeError) as error:
+            sys.stderr.write(f"avui: cannot write plain-text frame: {error}\n")
+            return 2
     runner = _native_runner()
     if runner is None:
         sys.stderr.write(

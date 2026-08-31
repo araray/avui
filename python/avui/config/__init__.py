@@ -21,6 +21,7 @@ from .model_runtime import (
     RuntimeModelGraph,
     instantiate_model_graph,
 )
+from .plain_render import PlainRenderError, render_plain_frame
 from .normalize import normalize_app_document
 from .source import (
     APP_SCHEMA,
@@ -80,6 +81,7 @@ __all__ = [
     "LayoutExplanationError",
     "LayoutSelectorError",
     "ModelConstructionError",
+    "PlainRenderError",
     "RuntimeModelGraph",
     "RuntimeConstructionError",
     "RuntimeView",
@@ -110,6 +112,7 @@ __all__ = [
     "load_structurally_validated_app",
     "normalize_app_document",
     "parse_app_source",
+    "render_plain_frame",
     "interpolate_app",
     "validate_app_structure",
     "validate_app_references",
