@@ -339,6 +339,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   fails clearly, while immutable command-order diagnostics remain available.
   A held closed graph therefore no longer retains CommandRegistry, Keymap,
   widget forest, tag types, or diagnostic callback owners.
+- Python `Binding.detach()` now releases the complete leaf runtime graph:
+  provider/model/widget context, RuntimeQueue/Clock/Scope/Scheduler services,
+  transform executor/error callbacks, resolved endpoints and transform chain,
+  pending samples, and cached model values. A clearable callback lease keeps a
+  direct binding alive through active subscriptions without making stale
+  callbacks retain it after detach. Queue/timer/subscription callbacks use that
+  lease or weak ownership, recursive detach is guarded, and release is deferred
+  only until a callback that initiated detach finishes its current snapshotted
+  delivery. Immutable declaration/address/counter/error and endpoint-reference
+  diagnostics remain available.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -375,11 +385,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1572 Python tests passed with 18 expected platform skips**;
+  this slice); **1574 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
-- CI/workflow changes remain explicitly out of scope. The known Python command-
-  graph ownership gap is closed. Next, audit the source and progress matrix
+- CI/workflow changes remain explicitly out of scope. The known Python leaf-
+  binding ownership gap is closed. Next, audit the source and progress matrix
   for another concrete non-gated implementation gap;
   migration/reload/record/replay, persistence/export, control/approval, ABI/
   bindings, observability, and crash-report formats remain gated by missing
@@ -12868,3 +12878,28 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   **1572 Python tests passed with 18 expected platform skips**, Ruff clean over
   `python`, strict mypy clean over **179 package files**, and clean diff checks.
   No CI/workflow file was touched.
+
+### M5b-142 — terminal Python leaf-binding ownership (AVUI-DAT-032…040, AVUI-RUN-030/035)
+
+- `Binding.detach()` now clears its callback lifetime lease and all live
+  provider/model/widget subscription handles before releasing BindingContext,
+  BindingServices (queue/clock/scope/scheduler/executor/error callbacks),
+  resolved provider/model/widget adapters, registered transform chain, pending
+  sample queue, and cached source/target values. It retains only immutable
+  declaration/address/reference diagnostics plus counters and bounded errors;
+  the retained queue object is empty while preserving lifetime counters.
+- Direct low-level bindings previously relied on source subscriptions for
+  lifetime when callers intentionally discarded the returned object. A
+  clearable lease now preserves that behavior while active, but every callback
+  observes `lease.binding = None` immediately on detach; scheduler/queue/worker
+  callbacks use weak ownership. Failed unsubscribe/cancellation therefore
+  cannot make a stale callback retain or revive the detached binding.
+- A delivery-depth guard preserves the active collaborator snapshot when an
+  error sink, transform, adapter, or other callback recursively detaches the
+  binding; release occurs in the outermost delivery `finally`. Recursive
+  cleanup itself is one-shot. New regressions prove full graph/callback-owner
+  collection with the binding held alive, current-error projection after
+  self-detach, inert later delivery, and recursive hostile-unsubscribe cleanup.
+  The full gate is green: **1574 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, strict mypy clean over **179 package files**,
+  and clean diff checks. No CI/workflow file was touched.

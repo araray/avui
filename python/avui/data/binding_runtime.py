@@ -8,7 +8,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 import math
 from threading import RLock
-from typing import TypeAlias, cast
+from typing import TypeAlias, TypeVar, cast
 import weakref
 
 from avui.runtime import (
@@ -50,6 +50,7 @@ from .models import (
     JsonValue,
     JsonPointerSegment,
     MergePolicy,
+    Model,
     ModelPathSegment,
     ModelError,
     json_type_matches,
@@ -65,6 +66,12 @@ BINDING_PUMP_RECOVERY_MS = 50
 _UNSET = object()
 
 BindingErrorSink: TypeAlias = Callable[[BindingErrorRecord], None]
+_DeliveryResult = TypeVar("_DeliveryResult")
+
+
+@dataclass(frozen=True, slots=True)
+class _DetachedClock:
+    now_ms: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +158,11 @@ class _WorkerRun:
     transform_name: str
     transform_index: int
     timeout_timer: int
+
+
+@dataclass(slots=True)
+class _BindingCallbackLease:
+    binding: Binding | None
 
 
 def _path_value(
@@ -303,12 +315,17 @@ class Binding:
         self._counters = BindingCounters()
         self._counter_lock = RLock()
         self._errors: deque[BindingErrorRecord] = deque(maxlen=MAX_BINDING_ERRORS)
+        self._delivery_depth = 0
+        self._release_pending = False
+        self._runtime_released = False
+        self._detaching = False
+        self._callback_lease = _BindingCallbackLease(self)
         scope_cleanup = 0
         if services.scope is not None:
-            owner = weakref.ref(self)
+            lease = self._callback_lease
 
             def detach_owner() -> None:
-                binding = owner()
+                binding = lease.binding
                 if binding is not None:
                     binding.detach()
 
@@ -380,8 +397,49 @@ class Binding:
                 **{name: getattr(self._counters, name) + 1},
             )
 
+    def _guard_delivery(
+        self, callback: Callable[[], _DeliveryResult]
+    ) -> _DeliveryResult:
+        self._delivery_depth += 1
+        try:
+            return callback()
+        finally:
+            self._delivery_depth -= 1
+            if self._delivery_depth == 0 and self._release_pending:
+                self._release_runtime()
+
+    def _release_runtime(self) -> None:
+        if self._runtime_released:
+            return
+        resolved = self._resolved
+        transform_timeout_ms = self._services.transform_timeout_ms
+        self._queue.clear()
+        self._context = BindingContext()
+        self._services = BindingServices(
+            RuntimeQueue(),
+            _DetachedClock(),
+            transform_timeout_ms=transform_timeout_ms,
+        )
+        self._resolved = ResolvedBinding(
+            source=resolved.source,
+            target=resolved.target,
+            source_path=resolved.source_path,
+            chain=(),
+            effective_type=resolved.effective_type,
+        )
+        self._requires_worker = False
+        self._applying = False
+        self._pump_posted = False
+        self._worker_in_flight = False
+        self._worker_run = None
+        self._last_source_model_value = _UNSET
+        self._last_target_model_value = _UNSET
+        self._release_pending = False
+        self._runtime_released = True
+
     def _subscribe_source(self) -> None:
         forward = self._declaration.direction is not BindingDirection.ONE_WAY_TO_SOURCE
+        lease = self._callback_lease
         if self._resolved.source.kind is BindingRefKind.PROVIDER:
             providers = self._context.providers
             if providers is None:
@@ -391,11 +449,27 @@ class Binding:
                 if self._queue.config.overflow is BindingOverflow.PAUSE_UPSTREAM
                 else providers.subscribe
             )
+
+            def receive_sample(sample: Sample) -> SampleDisposition:
+                binding = lease.binding
+                if binding is None:
+                    return SampleDisposition.ACCEPTED
+                return binding._guard_delivery(
+                    lambda: binding._on_sample(sample)
+                )
+
+            def receive_state(event: Event) -> None:
+                binding = lease.binding
+                if binding is not None:
+                    binding._guard_delivery(
+                        lambda: binding._on_state_event(event)
+                    )
+
             self._sample_subscription = subscribe(
-                self._resolved.source.id, self._on_sample
+                self._resolved.source.id, receive_sample
             )
             self._state_subscription = providers.subscribe_state(
-                self._resolved.source.id, self._on_state_event
+                self._resolved.source.id, receive_state
             )
             self.refresh_freshness()
         elif self._resolved.source.kind is BindingRefKind.MODEL:
@@ -406,14 +480,26 @@ class Binding:
                 self._last_source_model_value = model.value_at(
                     self._resolved.source.path
                 )
+
+                def source_model_changed(_changed: Model) -> None:
+                    binding = lease.binding
+                    if binding is not None:
+                        binding._guard_delivery(binding._on_model_change)
+
                 self._model_subscription = model.subscribe(
-                    lambda _changed: self._on_model_change()
+                    source_model_changed
                 )
         else:
             adapter = self._resolved.source_adapter
             if forward and adapter is not None and adapter.observe is not None:
+
+                def source_widget_changed() -> None:
+                    binding = lease.binding
+                    if binding is not None:
+                        binding._guard_delivery(binding._on_source_widget_change)
+
                 self._source_widget_observer = adapter.observe(
-                    lambda: self._on_source_widget_change()
+                    source_widget_changed
                 )
         if self._declaration.direction is BindingDirection.ONE_WAY:
             return
@@ -421,18 +507,34 @@ class Binding:
             adapter = self._resolved.target_adapter
             if adapter is None or adapter.observe is None:
                 raise RuntimeError("resolved reverse widget target is not observable")
-            self._target_widget_observer = adapter.observe(self._on_target_change)
+
+            def target_widget_changed() -> None:
+                binding = lease.binding
+                if binding is not None:
+                    binding._guard_delivery(binding._on_target_change)
+
+            self._target_widget_observer = adapter.observe(target_widget_changed)
         else:
             model = self._resolved.target_model
             if model is None:
                 raise RuntimeError("resolved reverse model target is unavailable")
             self._last_target_model_value = model.value_at(self._resolved.target.path)
+
+            def target_model_changed(_changed: Model) -> None:
+                binding = lease.binding
+                if binding is not None:
+                    binding._guard_delivery(binding._on_target_change)
+
             self._target_model_subscription = model.subscribe(
-                lambda _changed: self._on_target_change()
+                target_model_changed
             )
 
     def synchronize(self) -> None:
         """Queue the current model/widget value after graph construction."""
+
+        self._guard_delivery(self._synchronize)
+
+    def _synchronize(self) -> None:
 
         if (
             not self._enabled
@@ -449,7 +551,7 @@ class Binding:
     def detach(self) -> None:
         """Stop all future delivery and detach source observers, idempotently."""
 
-        if (
+        if self._detaching or (
             not self._enabled
             and not self._sample_subscription
             and not self._state_subscription
@@ -462,6 +564,7 @@ class Binding:
             and not self._pump_recovery_timer
         ):
             return
+        self._detaching = True
         errors: list[BaseException] = []
 
         def attempt(callback: Callable[[], object]) -> None:
@@ -471,6 +574,7 @@ class Binding:
                 errors.append(error)
 
         self._enabled = False
+        self._callback_lease.binding = None
         self._generation += 1
         self._pump_posted = False
         if self._worker_run is not None:
@@ -537,6 +641,9 @@ class Binding:
                 attempt(lambda: unobserve(observer))
         self._last_source_model_value = _UNSET
         self._last_target_model_value = _UNSET
+        self._release_pending = True
+        if self._delivery_depth == 0:
+            self._release_runtime()
         if len(errors) == 1:
             raise errors[0]
         if errors:
@@ -570,12 +677,20 @@ class Binding:
             return
         delay_ms = max(1, math.ceil(self._declaration.update_window_seconds * 1000))
         generation = self._generation
+        owner = weakref.ref(self)
 
         def release_window() -> None:
-            if not self._enabled or generation != self._generation:
+            binding = owner()
+            if binding is None:
                 return
-            self._window_timer = 0
-            self._post_pump()
+
+            def deliver() -> None:
+                if not binding._enabled or generation != binding._generation:
+                    return
+                binding._window_timer = 0
+                binding._post_pump()
+
+            binding._guard_delivery(deliver)
 
         self._window_timer = scheduler.call_later(
             delay_ms,
@@ -596,9 +711,15 @@ class Binding:
     def refresh_freshness(self) -> None:
         """Project provider lifecycle and monotonic age onto a data target."""
 
+        self._guard_delivery(self._refresh_freshness)
+
+    def _refresh_freshness(self) -> None:
+
+        if not self._enabled:
+            return
         provider = self._resolved.provider
         data_widget = self._resolved.target_data_widget
-        if not self._enabled or provider is None or data_widget is None:
+        if provider is None or data_widget is None:
             return
         evaluation = evaluate_provider_freshness(
             provider,
@@ -641,12 +762,20 @@ class Binding:
             return
         deadline = provider.last_good_timestamp_ms + stale_after_ms + 1
         generation = self._generation
+        owner = weakref.ref(self)
 
         def stale_if_due() -> None:
-            if not self._enabled or generation != self._generation:
+            binding = owner()
+            if binding is None:
                 return
-            self._stale_timer = 0
-            self.refresh_freshness()
+
+            def deliver() -> None:
+                if not binding._enabled or generation != binding._generation:
+                    return
+                binding._stale_timer = 0
+                binding._refresh_freshness()
+
+            binding._guard_delivery(deliver)
 
         self._stale_timer = scheduler.call_at(
             deadline,
@@ -747,11 +876,19 @@ class Binding:
             return
         self._pump_posted = True
         generation = self._generation
+        owner = weakref.ref(self)
 
         def run() -> None:
-            if not self._enabled or generation != self._generation:
+            binding = owner()
+            if binding is None:
                 return
-            self._deliver_pump(recovered=False)
+
+            def deliver() -> None:
+                if not binding._enabled or generation != binding._generation:
+                    return
+                binding._deliver_pump(recovered=False)
+
+            binding._guard_delivery(deliver)
 
         result = self._services.queue.post(
             Message(
@@ -790,7 +927,7 @@ class Binding:
         def recover() -> None:
             binding = owner()
             if binding is not None:
-                binding._recover_pump()
+                binding._guard_delivery(binding._recover_pump)
 
         self._pump_recovery_timer = scheduler.call_later(
             BINDING_PUMP_RECOVERY_MS,
@@ -938,7 +1075,11 @@ class Binding:
                     and binding._enabled
                     and binding._generation == generation
                 ):
-                    binding._finish_worker_transform(worker_generation, outcome)
+                    binding._guard_delivery(
+                        lambda: binding._finish_worker_transform(
+                            worker_generation, outcome
+                        )
+                    )
 
             result = queue.post(Message(Lane.PROVIDER, finish))
             if result is PostResult.REJECTED:
@@ -960,9 +1101,18 @@ class Binding:
         self._worker_in_flight = True
         scheduler = self._services.scheduler
         assert scheduler is not None
+        timeout_owner = weakref.ref(self)
+
+        def worker_timeout() -> None:
+            binding = timeout_owner()
+            if binding is not None:
+                binding._guard_delivery(
+                    lambda: binding._on_worker_timeout(worker_generation)
+                )
+
         timeout_timer = scheduler.call_later(
             self._services.transform_timeout_ms,
-            lambda: self._on_worker_timeout(worker_generation),
+            worker_timeout,
             self._services.scope,
         )
         self._worker_run = _WorkerRun(

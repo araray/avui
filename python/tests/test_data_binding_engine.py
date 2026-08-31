@@ -304,6 +304,7 @@ def test_binding_detach_attempts_every_model_unsubscribe(
 
     def hostile_source(identifier: int) -> bool:
         calls.append("source")
+        binding.detach()
         source_unsubscribe(identifier)
         raise RuntimeError("source unsubscribe failed")
 
@@ -319,6 +320,11 @@ def test_binding_detach_attempts_every_model_unsubscribe(
 
     assert calls == ["source", "target"]
     assert not binding.enabled
+    assert binding._runtime_released
+    assert binding._context == BindingContext()
+    assert binding._services.scope is None
+    assert binding.resolved.source_model is None
+    assert binding.resolved.target_model is None
     binding.detach()
     assert calls == ["source", "target"]
     fixture.engine.close()

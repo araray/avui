@@ -139,6 +139,13 @@ class BindingQueue:
         self._bump("delivered")
         return first
 
+    def clear(self) -> int:
+        """Release every retained sample without changing lifetime counters."""
+
+        removed = len(self._queue)
+        self._queue.clear()
+        return removed
+
     def _bump(self, name: str) -> None:
         self._counters = replace(
             self._counters,

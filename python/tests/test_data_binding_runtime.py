@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+import gc
 import math
 import threading
 import time
 from typing import Any
+import weakref
 
 import pytest
 
@@ -19,6 +21,7 @@ from avui.data import (
     BindingError,
     BindingErrorRecord,
     BindingOverflow,
+    BindingPush,
     BindingServices,
     CallableProvider,
     CoalesceMode,
@@ -35,6 +38,7 @@ from avui.data import (
     ProviderMode,
     PropertyAdapter,
     RetryConfig,
+    Sample,
     ScalarModel,
     StaticProvider,
     TestProvider as ScriptedProvider,
@@ -465,6 +469,122 @@ def test_detach_cancels_binding_stale_timer_and_future_projection() -> None:
     fixture.drain()
 
     assert_presentation(gauge, PresentationState.NORMAL)
+
+
+def test_detach_releases_complete_runtime_graph_and_retained_samples() -> None:
+    class CallbackOwner:
+        def transform(
+            self, value: Any, _args: Mapping[str, Any]
+        ) -> TransformResult:
+            return TransformResult.success(value)
+
+        def observe(self, _record: BindingErrorRecord) -> None:
+            return None
+
+    fixture = Fixture()
+    provider = StaticProvider(ProviderConfig("source"), 1.0)
+    fixture.providers.add(provider)
+    gauge = fixture.progress("target")
+    owner = CallbackOwner()
+    fixture.transforms.add("owned-transform", owner.transform)
+    binding = fixture.bind(
+        BindingDeclaration(
+            "owned",
+            "provider:source",
+            "widget:target.value",
+            transform=("owned-transform",),
+        ),
+        error_sink=owner.observe,
+        error_boundary=owner.observe,
+    )
+    assert binding._queue.push(
+        Sample(7.0, 0, sequence=1, source_id="avui://app/test/provider/source")
+    ) is BindingPush.QUEUED
+    queue_counters = binding.queue_counters
+
+    application_ref = weakref.ref(fixture.application)
+    providers_ref = weakref.ref(fixture.providers)
+    models_ref = weakref.ref(fixture.models)
+    widgets_ref = weakref.ref(fixture.widgets)
+    transforms_ref = weakref.ref(fixture.transforms)
+    provider_ref = weakref.ref(provider)
+    gauge_ref = weakref.ref(gauge)
+    owner_ref = weakref.ref(owner)
+    binding.detach()
+
+    assert not binding.enabled
+    assert binding._runtime_released
+    assert binding._callback_lease.binding is None
+    assert binding._context == BindingContext()
+    assert binding._services.scope is None
+    assert binding._services.scheduler is None
+    assert binding._services.transform_executor is None
+    assert binding._services.error_sink is None
+    assert binding._services.error_boundary is None
+    assert binding.resolved.provider is None
+    assert binding.resolved.source_model is None
+    assert binding.resolved.target_model is None
+    assert binding.resolved.source_adapter is None
+    assert binding.resolved.target_adapter is None
+    assert binding.resolved.target_data_widget is None
+    assert binding.resolved.chain == ()
+    assert binding._queue.empty
+    assert binding.queue_counters == queue_counters
+    binding.synchronize()
+    binding.refresh_freshness()
+    binding.detach()
+
+    del provider
+    del gauge
+    del owner
+    del fixture
+    gc.collect()
+    assert application_ref() is None
+    assert providers_ref() is None
+    assert models_ref() is None
+    assert widgets_ref() is None
+    assert transforms_ref() is None
+    assert provider_ref() is None
+    assert gauge_ref() is None
+    assert owner_ref() is None
+
+
+def test_error_sink_may_detach_binding_during_active_delivery() -> None:
+    fixture = Fixture()
+    source = ObjectModel("source", {"value": 1.0})
+    fixture.models.add(source)
+    gauge = fixture.progress("target")
+    calls: list[BindingErrorRecord] = []
+    holder: dict[str, Binding] = {}
+
+    def detach_on_error(record: BindingErrorRecord) -> None:
+        calls.append(record)
+        holder["binding"].detach()
+        assert not holder["binding"]._runtime_released
+
+    binding = fixture.bind(
+        BindingDeclaration(
+            "self-detach",
+            "model:source.value",
+            "widget:target.value",
+            type="float",
+            on_error=ErrorPolicy.MARK_TARGET_ERROR,
+        ),
+        error_sink=detach_on_error,
+    )
+    holder["binding"] = binding
+    assert source.set_field("value", "invalid")
+    fixture.drain()
+
+    assert len(calls) == 1
+    assert not binding.enabled
+    assert binding._runtime_released
+    assert binding._delivery_depth == 0
+    assert binding._services.error_sink is None
+    assert gauge.presentation_state is PresentationState.ERROR
+    assert source.set_field("value", 2.0)
+    fixture.drain()
+    assert len(calls) == 1
 
 
 def test_model_synchronize_and_equal_target_write_are_successful_updates() -> None:
