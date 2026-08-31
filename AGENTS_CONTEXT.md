@@ -96,6 +96,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   canonical event carries exact from/to/reason fields and the state machine's
   own sequence while receiving a distinct event sequence and canonical app
   target address.
+- Python's declarative host now also forwards the application-owned
+  `ViewRegistry` event records unchanged through that direct route. Selected-
+  View activation and shutdown termination therefore share the host journal,
+  preserve the registry's canonical address and sequence, and match native
+  host behavior.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -136,8 +141,8 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is forwarding Python `ViewRegistry` lifecycle events through the
-  declarative host's ordinary direct-event route, matching the native host.
+  work is attaching Python declarative layout oscillation and widget-collapse
+  diagnostics to the ordinary direct-event route, matching the native host.
   Migration/reload/record/replay and crash-report/export remain spec-gated by
   missing chapters.
 
@@ -11703,3 +11708,16 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   YAML path. The full gate is green: **1484 Python tests passed with 18 expected
   platform skips**, Ruff clean over `python`, and strict mypy clean over **179
   package files**. No CI or workflow file was touched.
+
+### M5b-95 — Python declarative View event bridge (AVUI-RUN-027)
+
+- `DeclarativeRuntimeHost` now subscribes its owned `ViewRegistry` to
+  `EventRouter.dispatch_direct()`, matching the native runtime host. It forwards
+  the registry's already canonical immutable events rather than allocating a
+  second sequence or rebuilding their payloads.
+- The live lifecycle test now proves the selected View's exact
+  `INACTIVE→ACTIVE` startup and `ACTIVE→TERMINATED` shutdown edges, their
+  `view.activated`/`view.terminated` named companions, direct phase, canonical
+  percent-safe View address, and unchanged event/payload sequence through the
+  shared journal. Focused host tests, Ruff, and strict mypy are green. No CI or
+  workflow file was touched.

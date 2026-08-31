@@ -202,6 +202,25 @@ def test_lifecycle_transitions_use_the_direct_event_route() -> None:
         and event.payload["lifecycle_sequence"] < event.seq
         for event in lifecycle
     )
+    view_lifecycle = [
+        event for event in journal if event.type.startswith("view.")
+    ]
+    assert [event.type for event in view_lifecycle] == [
+        "view.state.changed",
+        "view.activated",
+        "view.state.changed",
+        "view.terminated",
+    ]
+    assert all(
+        event.phase.value == "direct"
+        and event.target == "avui://app/com.example.avui-hello/view/main"
+        and event.payload["sequence"] == event.seq
+        for event in view_lifecycle
+    )
+    assert view_lifecycle[0].payload["from"] == "INACTIVE"
+    assert view_lifecycle[0].payload["to"] == "ACTIVE"
+    assert view_lifecycle[-2].payload["from"] == "ACTIVE"
+    assert view_lifecycle[-2].payload["to"] == "TERMINATED"
     host.close()
 
 

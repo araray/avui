@@ -502,6 +502,11 @@ class DeclarativeRuntimeHost:
         for declared_view in self.forest.views:
             self.application.views.add(declared_view.id)
 
+        def observe_view_state(event: Event) -> None:
+            self.router.dispatch_direct(event)
+
+        self.application.views.add_event_observer(observe_view_state)
+
         self.tags = TagIndex()
         for identifier in self.forest.widget_ids:
             widget = self.forest.find(identifier)
