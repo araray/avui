@@ -79,12 +79,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- The current implementation slice completes Python declarative managed-
-  suspension integration. The host suspends focus and widget lifecycles before
-  external activity, then reapplies reacquired capabilities/title, resumes the
-  tree, restores focus, and lets `RuntimeSession` commit the mandatory full
-  repair. Embedders/tests can inject the activity; defaults use `SIGTSTP` on
-  POSIX and `COMSPEC` on Windows.
+- The current implementation slice aligns Python declarative shutdown with the
+  application lifecycle. Providers stop in `cancel_providers_workers`; aliases,
+  declared keymaps, modal confirmation attachment, and focus scopes are removed
+  before synchronous child-first tree unmount/disposal. `close()` remains an
+  idempotent final safety net rather than the first real cleanup point.
+- `d53cdc7` completed Python declarative managed-suspension integration,
+  including widget/focus pause and restoration, capability/title reacquisition,
+  injected activity, and native POSIX/Windows defaults.
 - `4344906` wired the existing staged interrupt policy through Python's
   declarative runtime host, including foreground cancellation, idle escalation,
   modal confirmation, orderly shutdown, and the agent profile fallback chord.
@@ -115,11 +117,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Ruff clean over `python`; strict mypy clean over **177 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is to align Python declarative shutdown ordering with the lifecycle:
-  stop providers in `cancel_providers_workers`, dismantle the command graph and
-  focus scopes before tree unmount, and leave `close()` as the idempotent safety
-  net. Migration/reload/record/replay and crash-report/export remain spec-gated
-  by missing chapters.
+  work is to expose Python declarative host service injection already supported
+  by `WidgetTreeConfig`: validators, clipboard/render registries, agent
+  completion/templates/actions, and the managed composer external-editor seam.
+  Migration/reload/record/replay and crash-report/export remain spec-gated by
+  missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11543,3 +11545,22 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `COMSPEC` directly. The full gate is green: **1471 Python tests passed with 18
   expected platform skips**, Ruff clean over `python`, and strict mypy clean
   over **177 package files**. No CI or workflow file was touched.
+
+### M5b-88 — lifecycle-ordered Python declarative shutdown (AVUI-RUN-030/031)
+
+- The host now stops its provider graph from the application's
+  `cancel_providers_workers` step, after new work and root scopes have been
+  closed but before widget teardown. Provider cancellation no longer waits
+  until `DeclarativeRuntimeHost.close()` after terminal restoration.
+- The `unmount_tree` step reverses command aliases and declared keymaps, pops
+  every focus scope, detaches the owned dialog confirmation service, and calls
+  `WidgetTree.shutdown_unmount_all()` for synchronous unmount hooks, child-first
+  disposal, and widget-scope teardown. Each independent cleanup is attempted;
+  failures aggregate without skipping the remaining owners.
+- The live static-provider host test observes the lifecycle boundaries after
+  the host callbacks and proves the provider graph is stopped, command graph is
+  absent, focus depth is zero, the mounted preorder is empty, and the former
+  root is detached before the session reaches `TERMINATED`. The full gate
+  remains green: **1471 Python tests passed with 18 expected platform skips**,
+  Ruff clean over `python`, and strict mypy clean over **177 package files**.
+  No CI or workflow file was touched.

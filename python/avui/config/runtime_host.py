@@ -698,16 +698,48 @@ class DeclarativeRuntimeHost:
         def first_frame_committed(_application: Application) -> None:
             self.tree.note_frame_committed()
 
+        def cancel_services(_application: Application) -> None:
+            self.providers.stop()
+
         def unmount_tree(_application: Application) -> None:
+            errors: list[BaseException] = []
+            if self.command_graph is not None:
+                try:
+                    self.command_graph.close()
+                except BaseException as error:
+                    errors.append(error)
+                finally:
+                    self.command_graph = None
+            while self.focus.scope_depth:
+                try:
+                    if not self.focus.pop_scope("application shutdown"):
+                        break
+                except BaseException as error:
+                    errors.append(error)
+                    break
             if self._confirmation_attached and isinstance(
                 self.confirmations, DialogConfirmationService
             ):
-                self.confirmations.detach()
-                self._confirmation_attached = False
-            self.tree.close()
-            self._mounted_root_id = ""
-            self._suspended_focus = None
-            self._widgets_suspended = False
+                try:
+                    self.confirmations.detach()
+                except BaseException as error:
+                    errors.append(error)
+                finally:
+                    self._confirmation_attached = False
+            try:
+                self.tree.shutdown_unmount_all()
+            except BaseExceptionGroup as group:
+                errors.extend(group.exceptions)
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                self._mounted_root_id = ""
+                self._suspended_focus = None
+                self._widgets_suspended = False
+            if errors:
+                raise BaseExceptionGroup(
+                    "declarative runtime unmount failed", errors
+                )
 
         for name, callback in (
             ("resolve_theme", resolve_theme),
@@ -715,6 +747,7 @@ class DeclarativeRuntimeHost:
             ("init_providers_bindings", initialize_services),
             ("establish_initial_focus", establish_focus),
             ("commit_first_frame", first_frame_committed),
+            ("cancel_providers_workers", cancel_services),
             ("unmount_tree", unmount_tree),
         ):
             self._hooks.append(self.application.set_step_hook(name, callback))

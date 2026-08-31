@@ -85,6 +85,24 @@ def test_starts_and_paints_every_example_without_activating_commands() -> None:
 def test_static_provider_reaches_first_frame_and_quit_terminates() -> None:
     host = host_at(EXAMPLES / "hello.yaml", activate_providers=True)
     host.start()
+    assert host.providers.started
+    root = host.tree.find("root")
+    assert root is not None
+    shutdown_observations: dict[str, object] = {}
+    host.application.set_step_hook(
+        "cancel_providers_workers",
+        lambda _application: shutdown_observations.update(
+            providers_started=host.providers.started
+        ),
+    )
+    host.application.set_step_hook(
+        "unmount_tree",
+        lambda _application: shutdown_observations.update(
+            command_graph=host.command_graph,
+            focus_depth=host.focus.scope_depth,
+            mounted_widgets=host.tree.preorder(),
+        ),
+    )
 
     frame = host.backend.plain_text()  # type: ignore[attr-defined]
     assert "Hello from a declarative AVUI application." in frame
@@ -92,6 +110,13 @@ def test_static_provider_reaches_first_frame_and_quit_terminates() -> None:
     assert result.status is CommandStatus.COMPLETED
     host.session.run_cycle()
     assert host.application.state is AppState.TERMINATED
+    assert shutdown_observations == {
+        "providers_started": False,
+        "command_graph": None,
+        "focus_depth": 0,
+        "mounted_widgets": (),
+    }
+    assert root.tree is None
 
     host.close()
     assert host.backend.shutdown_called  # type: ignore[attr-defined]
