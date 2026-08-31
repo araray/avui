@@ -165,6 +165,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   handler registrations plus the exact Router View-ID and Layout diagnostic
   callback objects. Normal close and failed construction remove all of them;
   caller replacements survive and hostile cleanup cannot skip later owners.
+- Python `InterruptController.close()` is now terminal and idempotent. It
+  clears retained hook and foreground-cancellation callbacks, invalidates any
+  outstanding confirmation resolver, releases its Application reference, and
+  rejects later operational use. Declarative-host close and failed construction
+  invoke it exhaustively without allowing an interrupt cleanup fault to skip
+  later owners.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -201,14 +207,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1521 Python tests passed with 18 expected platform skips**;
+  this slice); **1522 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is terminal Python `InterruptController` ownership: close must clear
-  retained host hooks and foreground cancellation callbacks, and declarative-
-  host teardown must invoke it exhaustively. Migration/reload/record/replay and
-  crash-report/export remain spec-gated by missing chapters.
+  gap is exception-safe Python `WidgetTree` construction: a late callback or
+  scheduler-observer setup failure must reverse every earlier shared-service
+  callback installation without disturbing caller replacements, preserve the
+  original setup error first, and release the partial tree graph. Migration/
+  reload/record/replay and crash-report/export remain spec-gated by missing
+  chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12034,3 +12042,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   **1521 Python tests passed with 18 expected platform skips**, Ruff clean over
   `python`, strict mypy clean over **179 package files**, and clean diff checks.
   No CI or workflow file was touched.
+
+### M5b-110 — terminal Python InterruptController ownership (AVUI-RUN-030, AVUI-RUN-032)
+
+- `InterruptController.close()` now makes controller ownership terminal before
+  cleanup, clears every retained hook and foreground-cancellation callback,
+  resets escalation and pending-confirmation state, and releases the retained
+  `Application`. Repeated close is inert; operational methods reject late use,
+  unregister remains harmless, and a resolver retained by an already-presented
+  confirmation cannot request shutdown after close.
+- `DeclarativeRuntimeHost` invokes interrupt close during both normal teardown
+  and failed-construction unwind. It continues through confirmation, binding,
+  provider, tree, model, and application cleanup if interrupt close raises, and
+  reports that fault in the established deterministic cleanup order.
+- Tests cover retained callback release, stale confirmation resolution,
+  post-close behavior, idempotence, normal hostile host close, and partial-host
+  unwind. The full gate is green: **1522 Python tests passed with 18 expected
+  platform skips**, Ruff clean over `python`, strict mypy clean over **179
+  package files**, and clean diff checks. No CI or workflow file was touched.

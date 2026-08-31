@@ -523,9 +523,15 @@ def test_close_attempts_every_owner_and_aggregates_failures(
     host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
     host.start()
     calls: list[str] = []
+    close_interrupts = host.interrupts.close
     close_bindings = host.bindings.close
     close_providers = host.providers.close
     close_tree = host.tree.close
+
+    def fail_interrupts() -> None:
+        calls.append("interrupts")
+        close_interrupts()
+        raise LookupError("interrupt cleanup failed")
 
     def fail_bindings() -> None:
         calls.append("bindings")
@@ -541,6 +547,7 @@ def test_close_attempts_every_owner_and_aggregates_failures(
         calls.append("tree")
         return close_tree()
 
+    monkeypatch.setattr(host.interrupts, "close", fail_interrupts)
     monkeypatch.setattr(host.bindings, "close", fail_bindings)
     monkeypatch.setattr(host.providers, "close", fail_providers)
     monkeypatch.setattr(host.tree, "close", record_tree)
@@ -548,15 +555,16 @@ def test_close_attempts_every_owner_and_aggregates_failures(
     with pytest.raises(BaseExceptionGroup) as captured:
         host.close()
     assert [str(error) for error in captured.value.exceptions] == [
+        "interrupt cleanup failed",
         "binding cleanup failed",
         "provider cleanup failed",
     ]
-    assert calls == ["bindings", "providers", "tree"]
+    assert calls == ["interrupts", "bindings", "providers", "tree"]
     assert host.application.state is AppState.TERMINATED
     assert host.backend.shutdown_called  # type: ignore[attr-defined]
     assert host.forest.closed
     host.close()
-    assert calls == ["bindings", "providers", "tree"]
+    assert calls == ["interrupts", "bindings", "providers", "tree"]
 
 
 def test_late_construction_failure_unwinds_every_acquired_owner(
@@ -568,9 +576,11 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     backend = HeadlessBackend(HeadlessConfig(Size(80, 20)))
     calls: list[str] = []
     applications: list[object] = []
+    interrupt_controllers: list[object] = []
 
     set_step_hook = runtime_host_module.Application.set_step_hook
     close_session = runtime_host_module.RuntimeSession.close
+    close_interrupts = runtime_host_module.InterruptController.close
     detach_confirmation = runtime_host_module.DialogConfirmationService.detach
     close_tree = runtime_host_module.WidgetTree.close
     close_forest = runtime_host_module.RuntimeWidgetForest.close
@@ -587,6 +597,11 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     def record_session(owner: object, reason: str = "runtime session closed") -> None:
         calls.append("session")
         close_session(owner, reason)
+
+    def record_interrupts(owner: object) -> None:
+        calls.append("interrupts")
+        interrupt_controllers.append(owner)
+        close_interrupts(owner)
 
     def record_confirmation(owner: object) -> None:
         calls.append("confirmation")
@@ -627,6 +642,11 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
         runtime_host_module.RuntimeSession,
         "close",
         record_session,
+    )
+    monkeypatch.setattr(
+        runtime_host_module.InterruptController,
+        "close",
+        record_interrupts,
     )
     monkeypatch.setattr(
         runtime_host_module.DialogConfirmationService,
@@ -675,6 +695,7 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     ]
     assert calls == [
         "session",
+        "interrupts",
         "confirmation",
         "tree",
         "bindings",
@@ -684,6 +705,10 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
         "application",
     ]
     assert len(applications) == 1
+    assert len(interrupt_controllers) == 1
+    interrupt_controller = interrupt_controllers[0]
+    assert isinstance(interrupt_controller, runtime_host_module.InterruptController)
+    assert interrupt_controller.closed
     application = applications[0]
     assert isinstance(application, runtime_host_module.Application)
     assert application.state is AppState.TERMINATED

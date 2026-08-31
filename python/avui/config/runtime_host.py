@@ -848,6 +848,10 @@ class DeclarativeRuntimeHost:
         if isinstance(session, RuntimeSession):
             attempt(session.close)
 
+        interrupts = getattr(self, "interrupts", None)
+        if isinstance(interrupts, InterruptController):
+            attempt(interrupts.close)
+
         confirmations = getattr(self, "confirmations", None)
         if (
             getattr(self, "_confirmation_attached", False)
@@ -1246,6 +1250,7 @@ class DeclarativeRuntimeHost:
             except BaseException as error:
                 errors.append(error)
         self._host_keymap_bindings.clear()
+        attempt(self.interrupts.close)
         if self._confirmation_attached and isinstance(
             self.confirmations, DialogConfirmationService
         ):

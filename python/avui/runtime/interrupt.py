@@ -101,6 +101,7 @@ class _Foreground:
 class _State:
     def __init__(self, hooks: InterruptHooks) -> None:
         self.lock = RLock()
+        self.closed = False
         self.hooks = hooks
         self.foreground: list[_Foreground] = []
         self.next_foreground_id = 1
@@ -127,7 +128,7 @@ class InterruptController:
     ) -> None:
         if not isinstance(application, Application):
             raise TypeError("interrupt controller requires an Application")
-        self._application = application
+        self._application: Application | None = application
         self._config = config or InterruptPolicyConfig()
         if not isinstance(self._config, InterruptPolicyConfig):
             raise TypeError("interrupt config must be an InterruptPolicyConfig")
@@ -140,6 +141,29 @@ class InterruptController:
     def config(self) -> InterruptPolicyConfig:
         return self._config
 
+    @property
+    def closed(self) -> bool:
+        with self._state.lock:
+            return self._state.closed
+
+    def close(self) -> None:
+        with self._state.lock:
+            if self._state.closed:
+                return
+            self._state.closed = True
+            self._state.hooks = InterruptHooks()
+            self._state.foreground.clear()
+            self._state.window_armed = False
+            self._state.last_interrupt_ms = -1
+            self._state.confirmation_pending = False
+            self._application = None
+
+    def _require_open_application_locked(self) -> Application:
+        application = self._application
+        if self._state.closed or application is None:
+            raise RuntimeError("interrupt controller is closed")
+        return application
+
     def register_foreground(
         self,
         scope: Scope,
@@ -148,12 +172,14 @@ class InterruptController:
     ) -> int:
         if not isinstance(scope, Scope):
             raise TypeError("interrupt foreground scope must be a Scope")
+        with self._state.lock:
+            application = self._require_open_application_locked()
         if scope.torn_down or scope.cancel_requested:
             raise ValueError("interrupt foreground scope must be live and uncancelled")
         root = scope
         while root.parent is not None:
             root = root.parent
-        if root is not self._application.root_scope:
+        if root is not application.root_scope:
             raise ValueError(
                 "interrupt foreground scope belongs to another application"
             )
@@ -162,6 +188,8 @@ class InterruptController:
         if cancelled is not None and not callable(cancelled):
             raise TypeError("interrupt cancellation callback must be callable or None")
         with self._state.lock:
+            if self._require_open_application_locked() is not application:
+                raise RuntimeError("interrupt controller application changed")
             identifier = self._state.next_foreground_id
             if identifier >= (1 << 64):
                 raise OverflowError("interrupt foreground ID space exhausted")
@@ -175,6 +203,8 @@ class InterruptController:
         if type(identifier) is not int:
             raise TypeError("interrupt foreground ID must be an int")
         with self._state.lock:
+            if self._state.closed:
+                return False
             for index, selected in enumerate(self._state.foreground):
                 if selected.identifier == identifier:
                     del self._state.foreground[index]
@@ -182,6 +212,9 @@ class InterruptController:
         return False
 
     def _active_foreground_locked(self) -> list[tuple[_Foreground, Scope]]:
+        if self._state.closed:
+            self._state.foreground.clear()
+            return []
         self._state.foreground[:] = [
             selected
             for selected in self._state.foreground
@@ -205,6 +238,8 @@ class InterruptController:
 
     def _diagnose(self, message: str) -> None:
         with self._state.lock:
+            if self._state.closed:
+                return
             self._state.callback_failures += 1
             sink = self._state.hooks.diagnostic
         if sink is not None:
@@ -216,6 +251,8 @@ class InterruptController:
     @staticmethod
     def _request_shutdown_state(state: _State, reason: str) -> bool:
         with state.lock:
+            if state.closed:
+                return False
             state.shutdown_requests += 1
             callback = state.hooks.request_shutdown
         if callback is None:
@@ -235,10 +272,11 @@ class InterruptController:
         return result is True
 
     def interrupt(self) -> InterruptOutcome:
-        if not self._config.enabled:
-            return InterruptOutcome.DISABLED
-        now = self._application.clock.now_ms
         with self._state.lock:
+            application = self._require_open_application_locked()
+            if not self._config.enabled:
+                return InterruptOutcome.DISABLED
+            now = application.clock.now_ms
             self._state.interrupt_requests += 1
             if self._state.confirmation_pending:
                 return InterruptOutcome.CONFIRMATION_PENDING
@@ -286,9 +324,10 @@ class InterruptController:
     def request_force_quit(self, last_resort: bool = False) -> InterruptOutcome:
         if type(last_resort) is not bool:
             raise TypeError("interrupt last-resort flag must be a boolean")
-        if not self._config.enabled:
-            return InterruptOutcome.DISABLED
         with self._state.lock:
+            self._require_open_application_locked()
+            if not self._config.enabled:
+                return InterruptOutcome.DISABLED
             if self._state.confirmation_pending:
                 return InterruptOutcome.CONFIRMATION_PENDING
             self._state.window_armed = False
@@ -305,7 +344,7 @@ class InterruptController:
             if state is None:
                 return
             with state.lock:
-                if not state.confirmation_pending:
+                if state.closed or not state.confirmation_pending:
                     return
                 state.confirmation_pending = False
                 state.window_armed = False
@@ -327,6 +366,8 @@ class InterruptController:
         if presented:
             return InterruptOutcome.CONFIRMATION_REQUESTED
         with self._state.lock:
+            if self._state.closed:
+                return InterruptOutcome.CONFIRMATION_UNAVAILABLE
             self._state.confirmation_pending = False
             self._state.confirmations_unavailable += 1
         if (
@@ -345,6 +386,7 @@ class InterruptController:
 
     def reset_window(self) -> None:
         with self._state.lock:
+            self._require_open_application_locked()
             self._state.window_armed = False
             self._state.last_interrupt_ms = -1
 

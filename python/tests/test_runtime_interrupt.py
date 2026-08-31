@@ -150,3 +150,57 @@ def test_disabled_interrupt_policy_is_inert() -> None:
     assert controller.interrupt() is InterruptOutcome.DISABLED
     assert controller.request_force_quit(last_resort=True) is InterruptOutcome.DISABLED
     assert calls == []
+
+
+def test_close_releases_callbacks_invalidates_resolution_and_is_terminal() -> None:
+    app = Application("interrupt", VirtualClock())
+    resolutions: list[Callable[[bool], None]] = []
+    shutdowns: list[str] = []
+
+    def confirm(_prompt: str, resolve: Callable[[bool], None]) -> bool:
+        resolutions.append(resolve)
+        return True
+
+    controller = InterruptController(
+        app,
+        hooks=InterruptHooks(
+            status_hint=lambda _message: None,
+            request_confirmation=confirm,
+            request_shutdown=lambda reason: not shutdowns.append(reason),
+            diagnostic=lambda _message: None,
+        ),
+    )
+    foreground = app.root_scope.create_child(ScopeKind.COMMAND, "foreground")
+    registration = controller.register_foreground(
+        foreground,
+        "foreground",
+        lambda: shutdowns.append("cancelled"),
+    )
+    assert (
+        controller.request_force_quit()
+        is InterruptOutcome.CONFIRMATION_REQUESTED
+    )
+    assert controller.confirmation_pending
+
+    controller.close()
+    assert controller.closed
+    assert controller.foreground_count == 0
+    assert not controller.confirmation_pending
+    assert controller._state.hooks == InterruptHooks()
+    assert controller._state.foreground == []
+    assert controller._application is None
+    resolutions[0](True)
+    assert shutdowns == []
+    assert not controller.unregister_foreground(registration)
+
+    with pytest.raises(RuntimeError, match="controller is closed"):
+        controller.register_foreground(foreground, "late")
+    with pytest.raises(RuntimeError, match="controller is closed"):
+        controller.interrupt()
+    with pytest.raises(RuntimeError, match="controller is closed"):
+        controller.request_force_quit()
+    with pytest.raises(RuntimeError, match="controller is closed"):
+        controller.reset_window()
+
+    controller.close()
+    assert controller.closed
