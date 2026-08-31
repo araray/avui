@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import gc
+import weakref
 
 import pytest
 
@@ -302,6 +303,46 @@ def test_application_admits_exactly_one_registry_until_close() -> None:
     gc.collect()
     after_finalizer = SelectionManager(application, index, address_of)
     after_finalizer.close()
+
+
+def test_closed_registry_releases_services_but_not_held_selection() -> None:
+    application = Application("fleet", VirtualClock())
+    index = TagIndex()
+    node = Node("metrics", "Table")
+    node.assign("prod", Provenance.CODE)
+    index.notify_mounted(node)
+
+    class ResolverOwner:
+        def resolve(self, selected: object) -> str:
+            return address_of(selected)
+
+    resolver_owner = ResolverOwner()
+    manager = SelectionManager(application, index, resolver_owner.resolve)
+    selection = manager.live("production", "prod")
+    application_ref = weakref.ref(application)
+    index_ref = weakref.ref(index)
+    resolver_ref = weakref.ref(resolver_owner)
+
+    manager.close()
+    assert manager._application is None
+    assert manager._index is None
+    assert manager._address_resolver is None
+    assert manager._claim_finalizer is None
+    with pytest.raises(SelectionError, match="registry is closed"):
+        manager.live("late", "prod")
+    manager.close()
+
+    del application, index, resolver_owner
+    gc.collect()
+    assert application_ref() is None
+    assert index_ref() is not None
+    assert resolver_ref() is not None
+    assert member_ids(selection) == ("metrics",)
+
+    del selection
+    gc.collect()
+    assert index_ref() is None
+    assert resolver_ref() is None
 
 
 def test_invalid_queries_identities_and_resolver_addresses_do_not_insert() -> None:

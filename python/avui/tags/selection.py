@@ -332,14 +332,14 @@ class SelectionManager:
             raise SelectionError(
                 "selection.registry: Application already has a selection manager"
             )
-        self._application = application
-        self._index = index
-        self._address_resolver = address_resolver
+        self._application: Application | None = application
+        self._index: TagIndex | None = index
+        self._address_resolver: SelectionAddressResolver | None = address_resolver
         self._by_id: dict[str, SelectionSet] = {}
         self._id_by_name: dict[str, str] = {}
         self._closed = False
-        self._claim_finalizer = weakref.finalize(
-            self, application._release_selection_manager
+        self._claim_finalizer: weakref.finalize[[], SelectionManager] | None = (
+            weakref.finalize(self, application._release_selection_manager)
         )
 
     def _ensure_open(self) -> None:
@@ -355,6 +355,11 @@ class SelectionManager:
         provenance: Provenance = Provenance.CODE,
     ) -> SelectionSet:
         self._ensure_open()
+        application = self._application
+        index = self._index
+        address_resolver = self._address_resolver
+        if application is None or index is None or address_resolver is None:
+            raise SelectionError("selection.registry: registry is closed")
         if not isinstance(identifier, str) or not isinstance(name, str):
             raise TypeError("selection id and name must be strings")
         if not isinstance(mode, SelectionMode):
@@ -387,11 +392,11 @@ class SelectionManager:
                 f"claimant {{id={identifier!r}, name={name!r}}}"
             )
 
-        matcher = _compile_failure(query, self._index)
+        matcher = _compile_failure(query, index)
         try:
             address = address_to_string(
                 Address(
-                    self._application.app_id,
+                    application.app_id,
                     (("selection", identifier),),
                 )
             )
@@ -407,10 +412,10 @@ class SelectionManager:
             mode,
             matcher,
             provenance,
-            self._application.next_sequence(),
-            self._application.clock.now_ms,
-            self._index,
-            self._address_resolver,
+            application.next_sequence(),
+            application.clock.now_ms,
+            index,
+            address_resolver,
         )
         selection._resolve_initial()
         self._id_by_name[name] = identifier
@@ -482,7 +487,12 @@ class SelectionManager:
         self._closed = True
         self._by_id.clear()
         self._id_by_name.clear()
-        self._claim_finalizer()
+        self._application = None
+        self._index = None
+        self._address_resolver = None
+        finalizer, self._claim_finalizer = self._claim_finalizer, None
+        if finalizer is not None:
+            finalizer()
 
     def __enter__(self) -> SelectionManager:
         self._ensure_open()
