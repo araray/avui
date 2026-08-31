@@ -79,11 +79,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- The current implementation slice aligns Python declarative shutdown with the
-  application lifecycle. Providers stop in `cancel_providers_workers`; aliases,
-  declared keymaps, modal confirmation attachment, and focus scopes are removed
-  before synchronous child-first tree unmount/disposal. `close()` remains an
-  idempotent final safety net rather than the first real cleanup point.
+- The current implementation slice exposes Python declarative host injection
+  for the services already consumed by `WidgetTree`: validator, clipboard,
+  item/canvas renderer, agent completion/template, and tool/diff/task action
+  services. Composer external editing now runs the injected draft callback
+  inside the host's managed suspension and returns through the ordinary strict
+  paste sanitizer.
+- `4da851b` aligned Python declarative shutdown with the application lifecycle:
+  providers stop before command/focus/tree teardown and synchronous child-first
+  disposal.
 - `d53cdc7` completed Python declarative managed-suspension integration,
   including widget/focus pause and restoration, capability/title reacquisition,
   injected activity, and native POSIX/Windows defaults.
@@ -113,15 +117,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1471 Python tests passed with 18 expected platform skips**;
+  this slice); **1472 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **177 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is to expose Python declarative host service injection already supported
-  by `WidgetTreeConfig`: validators, clipboard/render registries, agent
-  completion/templates/actions, and the managed composer external-editor seam.
-  Migration/reload/record/replay and crash-report/export remain spec-gated by
-  missing chapters.
+  work is to expose the remaining Python embedding construction seams already
+  accepted below the host: custom widget/provider registries and factory
+  services plus `RuntimeSessionConfig`. Migration/reload/record/replay and
+  crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11564,3 +11567,24 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   remains green: **1471 Python tests passed with 18 expected platform skips**,
   Ruff clean over `python`, and strict mypy clean over **177 package files**.
   No CI or workflow file was touched.
+
+### M5b-89 — Python declarative widget service injection (AVUI-CFG-028, AVUI-AGT-008/013…015)
+
+- `RuntimeHostConfig` now accepts the typed validator, clipboard, item-renderer,
+  canvas-renderer, agent-completion, prompt-template, tool-action, diff-review,
+  and agent-task services already supported by `WidgetTreeConfig`. The host
+  type-checks them once and preserves exact service identity in the live tree;
+  policy-bearing actions remain owned by the embedding application.
+- An optional `composer_editor_activity(draft)` is wrapped as a composer service
+  whose callback executes inside `RuntimeSession.suspend_for()`. It therefore
+  receives the same terminal release, suspended queue/widget/focus state,
+  capability rediscovery, focus restoration, and full frame repair as
+  `app.suspend`; the returned text still passes through `AgentComposer`'s exact
+  size/control/escape sanitizer and paste-region marking.
+- A validated `agent-repl` host test injects six concrete services, proves their
+  identity at the tree boundary, invokes `composer.external_editor`, observes
+  the released backend and empty focus stack during the callback, and verifies
+  sanitized text, paste metadata, running state, and exact composer focus after
+  repair. The full gate is green: **1472 Python tests passed with 18 expected
+  platform skips**, Ruff clean over `python`, and strict mypy clean over **177
+  package files**. No CI or workflow file was touched.

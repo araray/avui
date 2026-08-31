@@ -45,12 +45,25 @@ from avui.runtime import (
 from avui.style import StyleEngine
 from avui.tags import TagIndex
 from avui.widget import (
+    ClipboardService,
     ConfirmationRequest,
+    ItemRendererRegistry,
     ModalConfirmationService,
+    TextValidatorRegistry,
     WidgetTree,
     WidgetTreeConfig,
 )
-from avui.widgets import DialogConfirmationService
+from avui.widgets import (
+    AgentCompletionRegistry,
+    AgentTaskActionService,
+    CallbackComposerExternalEditor,
+    CanvasRendererRegistry,
+    ComposerExternalEditorService,
+    DialogConfirmationService,
+    DiffReviewActionService,
+    PromptTemplateRegistry,
+    ToolActionService,
+)
 
 from .binding_runtime import RuntimeBindingGraph, instantiate_binding_graph
 from .command_runtime import (
@@ -102,6 +115,16 @@ class RuntimeHostConfig:
     confirmation_service: ModalConfirmationService | None = None
     interrupt_status_hint: Callable[[str], None] | None = None
     suspension_activity: Callable[[], object] | None = None
+    text_validator_registry: TextValidatorRegistry | None = None
+    clipboard_service: ClipboardService | None = None
+    item_renderer_registry: ItemRendererRegistry | None = None
+    canvas_renderer_registry: CanvasRendererRegistry | None = None
+    agent_completion_registry: AgentCompletionRegistry | None = None
+    prompt_template_registry: PromptTemplateRegistry | None = None
+    composer_editor_activity: Callable[[str], str | None] | None = None
+    tool_action_service: ToolActionService | None = None
+    diff_review_action_service: DiffReviewActionService | None = None
+    agent_task_action_service: AgentTaskActionService | None = None
 
     def __post_init__(self) -> None:
         if self.view_id is not None and not isinstance(self.view_id, str):
@@ -140,6 +163,24 @@ class RuntimeHostConfig:
             self.suspension_activity
         ):
             raise TypeError("runtime host suspension activity must be callable")
+        services: tuple[tuple[str, object | None, type[object]], ...] = (
+            ("text validator registry", self.text_validator_registry, TextValidatorRegistry),
+            ("clipboard service", self.clipboard_service, ClipboardService),
+            ("item renderer registry", self.item_renderer_registry, ItemRendererRegistry),
+            ("canvas renderer registry", self.canvas_renderer_registry, CanvasRendererRegistry),
+            ("agent completion registry", self.agent_completion_registry, AgentCompletionRegistry),
+            ("prompt template registry", self.prompt_template_registry, PromptTemplateRegistry),
+            ("tool action service", self.tool_action_service, ToolActionService),
+            ("diff review action service", self.diff_review_action_service, DiffReviewActionService),
+            ("agent task action service", self.agent_task_action_service, AgentTaskActionService),
+        )
+        for name, service, expected in services:
+            if service is not None and not isinstance(service, expected):
+                raise TypeError(f"runtime host {name} has the wrong type")
+        if self.composer_editor_activity is not None and not callable(
+            self.composer_editor_activity
+        ):
+            raise TypeError("runtime host composer editor activity must be callable")
 
 
 def _fail(
@@ -446,6 +487,11 @@ class DeclarativeRuntimeHost:
         self.confirmations: ModalConfirmationService = (
             self.config.confirmation_service or DialogConfirmationService()
         )
+        self.composer_external_editor: ComposerExternalEditorService | None = None
+        if self.config.composer_editor_activity is not None:
+            self.composer_external_editor = CallbackComposerExternalEditor(
+                self._edit_composer_draft
+            )
         self.tree = WidgetTree(
             WidgetTreeConfig(
                 self.application.queue,
@@ -461,9 +507,19 @@ class DeclarativeRuntimeHost:
                 focus_manager=self.focus,
                 router=self.router,
                 confirmation_service=self.confirmations,
+                text_validator_registry=self.config.text_validator_registry,
+                clipboard_service=self.config.clipboard_service,
+                item_renderer_registry=self.config.item_renderer_registry,
+                canvas_renderer_registry=self.config.canvas_renderer_registry,
                 widget_workers=self.application.widget_workers,
                 binding_engine=self.bindings.engine,
                 provider_manager=self.providers.manager,
+                agent_completion_registry=self.config.agent_completion_registry,
+                prompt_template_registry=self.config.prompt_template_registry,
+                composer_external_editor=self.composer_external_editor,
+                tool_action_service=self.config.tool_action_service,
+                diff_review_action_service=self.config.diff_review_action_service,
+                agent_task_action_service=self.config.agent_task_action_service,
                 diagnostic_sink=self.diagnose,
             )
         )
@@ -531,6 +587,15 @@ class DeclarativeRuntimeHost:
 
     def _request_interrupt_shutdown(self, reason: str) -> bool:
         return self.session.request_shutdown(reason) is not PostResult.REJECTED
+
+    def _edit_composer_draft(self, draft: str) -> str | None:
+        activity = self.config.composer_editor_activity
+        if activity is None:
+            raise RuntimeHostError(
+                "/runtime/composer-editor",
+                "composer editor activity is unavailable",
+            )
+        return self.session.suspend_for(lambda: activity(draft))
 
     def _pause_for_suspension(self) -> None:
         self._suspended_focus = self.focus.suspend_scopes()

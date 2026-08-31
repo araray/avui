@@ -18,8 +18,14 @@ from avui.config import (
 from avui.core import Size
 from avui.input import make_chord
 from avui.runtime import AppState, InterruptPolicyConfig, ScopeKind
-from avui.widget import ConfirmationRequest
-from avui.widgets import Dialog
+from avui.widget import ConfirmationRequest, ItemRendererRegistry, TextValidatorRegistry
+from avui.widgets import (
+    AgentCompletionRegistry,
+    AgentComposer,
+    CanvasRendererRegistry,
+    Dialog,
+    PromptTemplateRegistry,
+)
 import avui.config.runtime_host as runtime_host_module
 
 
@@ -40,6 +46,18 @@ class RejectingConfirmations:
 
     def cancel(self, _owner_id: str) -> bool:
         return False
+
+
+class MemoryClipboard:
+    def __init__(self) -> None:
+        self.text: str | None = None
+
+    def write(self, text: str) -> bool:
+        self.text = text
+        return True
+
+    def read(self) -> str | None:
+        return self.text
 
 
 def host_at(
@@ -312,3 +330,86 @@ def test_windows_default_suspension_launches_comspec(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(subprocess, "run", run)
     runtime_host_module._default_suspension_activity()
     assert launches == [([r"C:\\Windows\\System32\\cmd.exe"], False)]
+
+
+def test_injected_widget_services_and_managed_composer_editor(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "composer.yaml"
+    config_path.write_text(
+        """\
+schema: avui.app/v1
+application:
+  name: Managed editor
+  id: com.example.managed-editor
+  profile: agent-repl
+views:
+  main:
+    focus: composer
+    children:
+      - {type: agent-composer, id: composer}
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    validators = TextValidatorRegistry()
+    clipboard = MemoryClipboard()
+    item_renderers = ItemRendererRegistry()
+    canvas_renderers = CanvasRendererRegistry()
+    completions = AgentCompletionRegistry()
+    templates = PromptTemplateRegistry()
+    hosts: list[DeclarativeRuntimeHost] = []
+    edited_drafts: list[str] = []
+
+    def edit(draft: str) -> str:
+        host = hosts[0]
+        assert host.application.state is AppState.SUSPENDED
+        assert host.focus.scope_depth == 0
+        assert not host.backend.initialized  # type: ignore[attr-defined]
+        edited_drafts.append(draft)
+        return f"{draft}\nreviewed"
+
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        config_path,
+        RuntimeHostConfig(
+            activate_providers=False,
+            force_ascii=True,
+            text_validator_registry=validators,
+            clipboard_service=clipboard,
+            item_renderer_registry=item_renderers,
+            canvas_renderer_registry=canvas_renderers,
+            agent_completion_registry=completions,
+            prompt_template_registry=templates,
+            composer_editor_activity=edit,
+        ),
+        HeadlessBackend(HeadlessConfig(Size(80, 20))),
+    )
+    hosts.append(host)
+    assert host.tree.text_validator_registry is validators
+    assert host.tree.clipboard_service is clipboard
+    assert host.tree.item_renderer_registry is item_renderers
+    assert host.tree.canvas_renderer_registry is canvas_renderers
+    assert host.tree.agent_completion_registry is completions
+    assert host.tree.prompt_template_registry is templates
+    assert host.tree.composer_external_editor is host.composer_external_editor
+
+    host.start()
+    composer = host.tree.find("composer")
+    assert isinstance(composer, AgentComposer)
+    composer.set_text("draft")
+    result = host.commands.invoke(
+        "composer.external_editor",
+        None,
+        CommandContext(target=composer),
+    )
+    assert result.status is CommandStatus.COMPLETED
+    assert edited_drafts == ["draft"]
+    assert composer.value == "draft\nreviewed"
+    assert composer.paste_region is not None
+    assert host.application.state is AppState.RUNNING
+    assert host.focus.focused is composer
+    host.close()
