@@ -5,6 +5,12 @@ from .binding_runtime import (
     RuntimeBindingGraph,
     instantiate_binding_graph,
 )
+from .command_runtime import (
+    CommandConstructionError,
+    RuntimeCommandGraph,
+    RuntimeCommandServices,
+    instantiate_command_graph,
+)
 from .composition import CompositionOptions, interpolate_app, load_composed_app
 from .construction import (
     ConstructionPlan,
@@ -89,6 +95,7 @@ from .widget_runtime import (
 __all__ = [
     "APP_SCHEMA",
     "BindingConstructionError",
+    "CommandConstructionError",
     "CompositionOptions",
     "ConstructionPlan",
     "ConstructionPlanOptions",
@@ -108,6 +115,8 @@ __all__ = [
     "RuntimeModelGraph",
     "RuntimeConstructionError",
     "RuntimeBindingGraph",
+    "RuntimeCommandGraph",
+    "RuntimeCommandServices",
     "RuntimeView",
     "RuntimeWidgetForest",
     "Severity",
@@ -133,6 +142,7 @@ __all__ = [
     "layout_explanation_text",
     "instantiate_model_graph",
     "instantiate_binding_graph",
+    "instantiate_command_graph",
     "instantiate_provider_graph",
     "instantiate_transform_graph",
     "load_resolved_app",
