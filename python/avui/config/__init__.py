@@ -22,6 +22,14 @@ from .model_runtime import (
     instantiate_model_graph,
 )
 from .plain_render import PlainRenderError, render_plain_frame
+from .provider_runtime import (
+    ProviderConstructionError,
+    RuntimeProviderGraph,
+    RuntimeProviderServices,
+    application_channel_services,
+    core_provider_registry,
+    instantiate_provider_graph,
+)
 from .normalize import normalize_app_document
 from .source import (
     APP_SCHEMA,
@@ -82,6 +90,9 @@ __all__ = [
     "LayoutSelectorError",
     "ModelConstructionError",
     "PlainRenderError",
+    "ProviderConstructionError",
+    "RuntimeProviderGraph",
+    "RuntimeProviderServices",
     "RuntimeModelGraph",
     "RuntimeConstructionError",
     "RuntimeView",
@@ -100,12 +111,14 @@ __all__ = [
     "build_app_construction_plan",
     "build_app_inspection",
     "build_layout_explanation",
+    "application_channel_services",
     "classify_app_security",
     "load_app_source",
     "load_composed_app",
     "load_fully_validated_app",
     "layout_explanation_text",
     "instantiate_model_graph",
+    "instantiate_provider_graph",
     "load_resolved_app",
     "load_semantically_validated_app",
     "load_security_validated_app",
@@ -121,6 +134,7 @@ __all__ = [
     "validate_app_security",
     "validate_schema_fragment",
     "core_declarative_catalog",
+    "core_provider_registry",
     "core_widget_registry",
     "declarative_catalog",
     "instantiate_widget_forest",
