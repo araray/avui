@@ -52,6 +52,13 @@ from .validation import (
     validate_app_registry,
     validate_app_semantics,
 )
+from .widget_runtime import (
+    RuntimeConstructionError,
+    RuntimeView,
+    RuntimeWidgetForest,
+    core_widget_registry,
+    instantiate_widget_forest,
+)
 
 __all__ = [
     "APP_SCHEMA",
@@ -64,6 +71,9 @@ __all__ = [
     "INSPECTION_SCHEMA",
     "ModelConstructionError",
     "RuntimeModelGraph",
+    "RuntimeConstructionError",
+    "RuntimeView",
+    "RuntimeWidgetForest",
     "Severity",
     "SourceDocument",
     "SourceLimits",
@@ -96,5 +106,7 @@ __all__ = [
     "validate_app_security",
     "validate_schema_fragment",
     "core_declarative_catalog",
+    "core_widget_registry",
     "declarative_catalog",
+    "instantiate_widget_forest",
 ]
