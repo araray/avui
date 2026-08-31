@@ -114,6 +114,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   command/keymap, confirmation, binding, provider, and widget-tree cleanup even
   when earlier owners fail. It clears ownership state exactly once and reports
   the original failure or a complete `BaseExceptionGroup` afterward.
+- `DeclarativeRuntimeHost` construction now has the same failure discipline.
+  Its guarded initializer unwinds only acquired owners in reverse, releases the
+  runtime-session claim and application root, preserves caller-owned services,
+  and never initializes or shuts down the terminal backend on a pre-start
+  failure. Cleanup faults join the original construction error without hiding
+  it or stopping later cleanup.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -150,14 +156,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1487 Python tests passed with 18 expected platform skips**;
+  this slice); **1488 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
-- CI/workflow changes remain explicitly out of scope. Next practical hardening
-  is making partial `DeclarativeRuntimeHost` construction unwind already-owned
-  graphs/services in reverse when a later constructor step fails, without
-  acquiring the terminal. Migration/reload/record/replay and crash-report/
-  export remain spec-gated by missing chapters.
+- CI/workflow changes remain explicitly out of scope. Next practical ownership
+  gap is deterministic `RuntimeModelGraph.close()` for selection/validation
+  host subscriptions, called from both normal host close and failed-
+  construction unwind. Migration/reload/record/replay and crash-report/export
+  remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11786,3 +11792,24 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   green: **1487 Python tests passed with 18 expected platform skips**, Ruff
   clean over `python`, and strict mypy clean over **179 package files**. No CI
   or workflow file was touched.
+
+### M5b-99 — exception-safe Python declarative host construction (AVUI-RUN-030/031)
+
+- Public construction is now a thin guard around the unchanged typed
+  initializer. Any failure invokes a partial-owner unwind that inspects only
+  successfully assigned resources and closes watcher, host hooks, command/
+  keymap ownership, session claim, confirmation attachment, tree, bindings,
+  providers, and finally the application root in reverse dependency order.
+- A clean unwind re-raises the original construction error unchanged. Cleanup
+  failures cannot stop later owners; they are appended after the construction
+  error in one `BaseExceptionGroup`. Caller-injected registries, factory
+  services, executor, and inert backend remain caller-owned.
+- A deterministic late-hook failure test reaches a fully built tree and live
+  session claim, injects an additional provider-unwind failure, and proves the
+  exact attempt order, both original errors, empty application hooks/Views,
+  released session ownership, terminated/torn-down application scope, and zero
+  backend acquisition/restoration calls. The existing missing-theme test also
+  proves a clean earlier unwind preserves its typed `RuntimeHostError`.
+  The full gate is green: **1488 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, and strict mypy clean over **179 package
+  files**. No CI or workflow file was touched.

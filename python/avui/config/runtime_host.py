@@ -429,6 +429,26 @@ class DeclarativeRuntimeHost:
         config: RuntimeHostConfig | None = None,
         backend: Backend | None = None,
     ) -> None:
+        self._closed = False
+        try:
+            self._initialize(plan, document, config_path, config, backend)
+        except BaseException as construction_error:
+            cleanup_errors = self._unwind_failed_construction()
+            if cleanup_errors:
+                raise BaseExceptionGroup(
+                    "declarative runtime construction cleanup failed",
+                    [construction_error, *cleanup_errors],
+                ) from None
+            raise
+
+    def _initialize(
+        self,
+        plan: ConstructionPlan,
+        document: SourceDocument,
+        config_path: Path,
+        config: RuntimeHostConfig | None = None,
+        backend: Backend | None = None,
+    ) -> None:
         if not isinstance(plan, ConstructionPlan):
             raise TypeError("runtime host requires a ConstructionPlan")
         if not isinstance(document, SourceDocument):
@@ -708,6 +728,84 @@ class DeclarativeRuntimeHost:
                     scope=self.application.root_scope,
                 ),
             )
+
+    def _unwind_failed_construction(self) -> list[BaseException]:
+        """Release only owners acquired before a constructor failure."""
+
+        self._closed = True
+        errors: list[BaseException] = []
+
+        def attempt(callback: Callable[[], object]) -> None:
+            try:
+                callback()
+            except BaseException as error:
+                errors.append(error)
+
+        watcher = getattr(self, "theme_watcher", None)
+        if isinstance(watcher, ThemeFileWatcher):
+            attempt(watcher.close)
+
+        hooks = getattr(self, "_hooks", None)
+        application = getattr(self, "application", None)
+        if isinstance(hooks, list) and isinstance(application, Application):
+            for identifier in hooks:
+                try:
+                    application.remove_step_hook(identifier)
+                except BaseException as error:
+                    errors.append(error)
+            hooks.clear()
+
+        command_graph = getattr(self, "command_graph", None)
+        if isinstance(command_graph, RuntimeCommandGraph):
+            self.command_graph = None
+            attempt(command_graph.close)
+
+        keymap_bindings = getattr(self, "_host_keymap_bindings", None)
+        router = getattr(self, "router", None)
+        if isinstance(keymap_bindings, list) and isinstance(router, EventRouter):
+            for identifier in reversed(keymap_bindings):
+                try:
+                    router.keymap.remove_binding(identifier)
+                except BaseException as error:
+                    errors.append(error)
+            keymap_bindings.clear()
+
+        session = getattr(self, "session", None)
+        if isinstance(session, RuntimeSession):
+            attempt(session.close)
+
+        confirmations = getattr(self, "confirmations", None)
+        if (
+            getattr(self, "_confirmation_attached", False)
+            and isinstance(confirmations, DialogConfirmationService)
+        ):
+            self._confirmation_attached = False
+            attempt(confirmations.detach)
+
+        tree = getattr(self, "tree", None)
+        if isinstance(tree, WidgetTree):
+            attempt(tree.close)
+
+        bindings = getattr(self, "bindings", None)
+        if isinstance(bindings, RuntimeBindingGraph):
+            attempt(bindings.close)
+
+        providers = getattr(self, "providers", None)
+        if isinstance(providers, RuntimeProviderGraph):
+            attempt(providers.close)
+
+        if isinstance(application, Application):
+
+            def shutdown_application() -> None:
+                application.run_shutdown("runtime host construction failed")
+
+            attempt(shutdown_application)
+
+        if hasattr(self, "_suspended_focus"):
+            self._suspended_focus = None
+        if hasattr(self, "_widgets_suspended"):
+            self._widgets_suspended = False
+        return errors
 
     def diagnose(self, message: str) -> None:
         if isinstance(message, str) and len(self.diagnostics) < 256:

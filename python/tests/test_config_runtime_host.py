@@ -356,6 +356,120 @@ def test_close_attempts_every_owner_and_aggregates_failures(
     assert calls == ["bindings", "providers", "tree"]
 
 
+def test_late_construction_failure_unwinds_every_acquired_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loaded = load_fully_validated_app(EXAMPLES / "hello.yaml")
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    backend = HeadlessBackend(HeadlessConfig(Size(80, 20)))
+    calls: list[str] = []
+    applications: list[object] = []
+
+    set_step_hook = runtime_host_module.Application.set_step_hook
+    close_session = runtime_host_module.RuntimeSession.close
+    detach_confirmation = runtime_host_module.DialogConfirmationService.detach
+    close_tree = runtime_host_module.WidgetTree.close
+    close_bindings = runtime_host_module.RuntimeBindingGraph.close
+    close_providers = runtime_host_module.RuntimeProviderGraph.close
+    shutdown_application = runtime_host_module.Application.run_shutdown
+
+    def reject_late_hook(owner: object, name: str, callback: object) -> int:
+        if name == "init_providers_bindings":
+            raise RuntimeError("late host construction failed")
+        return set_step_hook(owner, name, callback)
+
+    def record_session(owner: object, reason: str = "runtime session closed") -> None:
+        calls.append("session")
+        close_session(owner, reason)
+
+    def record_confirmation(owner: object) -> None:
+        calls.append("confirmation")
+        detach_confirmation(owner)
+
+    def record_tree(owner: object) -> object:
+        calls.append("tree")
+        return close_tree(owner)
+
+    def record_bindings(owner: object) -> None:
+        calls.append("bindings")
+        close_bindings(owner)
+
+    def fail_providers(owner: object) -> None:
+        calls.append("providers")
+        close_providers(owner)
+        raise ValueError("provider unwind failed")
+
+    def record_application(owner: object, reason: str) -> None:
+        calls.append("application")
+        applications.append(owner)
+        shutdown_application(owner, reason)
+
+    monkeypatch.setattr(
+        runtime_host_module.Application,
+        "set_step_hook",
+        reject_late_hook,
+    )
+    monkeypatch.setattr(
+        runtime_host_module.RuntimeSession,
+        "close",
+        record_session,
+    )
+    monkeypatch.setattr(
+        runtime_host_module.DialogConfirmationService,
+        "detach",
+        record_confirmation,
+    )
+    monkeypatch.setattr(runtime_host_module.WidgetTree, "close", record_tree)
+    monkeypatch.setattr(
+        runtime_host_module.RuntimeBindingGraph,
+        "close",
+        record_bindings,
+    )
+    monkeypatch.setattr(
+        runtime_host_module.RuntimeProviderGraph,
+        "close",
+        fail_providers,
+    )
+    monkeypatch.setattr(
+        runtime_host_module.Application,
+        "run_shutdown",
+        record_application,
+    )
+
+    with pytest.raises(BaseExceptionGroup) as captured:
+        DeclarativeRuntimeHost(
+            loaded.plan,
+            loaded.source.document,
+            EXAMPLES / "hello.yaml",
+            RuntimeHostConfig(activate_providers=False, force_ascii=True),
+            backend,
+        )
+
+    assert [str(error) for error in captured.value.exceptions] == [
+        "late host construction failed",
+        "provider unwind failed",
+    ]
+    assert calls == [
+        "session",
+        "confirmation",
+        "tree",
+        "bindings",
+        "providers",
+        "application",
+    ]
+    assert len(applications) == 1
+    application = applications[0]
+    assert isinstance(application, runtime_host_module.Application)
+    assert application.state is AppState.TERMINATED
+    assert application.root_scope.torn_down
+    assert application.views.size == 0
+    assert all(not entries for entries in application._step_hooks.values())
+    assert not application._runtime_session_bound
+    assert not backend.initialized
+    assert not backend.shutdown_called
+
+
 def test_interrupt_commands_cancel_foreground_and_confirm_shutdown() -> None:
     cancelling = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
     cancelling.start()
