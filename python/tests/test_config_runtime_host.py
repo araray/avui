@@ -24,6 +24,7 @@ from avui.events import ChannelHub
 from avui.input import make_chord
 from avui.runtime import (
     AppState,
+    Event,
     InterruptPolicyConfig,
     RuntimeSessionConfig,
     ScopeKind,
@@ -149,6 +150,39 @@ def test_static_provider_reaches_first_frame_and_quit_terminates() -> None:
 
     host.close()
     assert host.backend.shutdown_called  # type: ignore[attr-defined]
+
+
+def test_lifecycle_transitions_use_the_direct_event_route() -> None:
+    host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    journal: list[Event] = []
+    host.router.set_journal(journal.append)
+    host.start()
+    result = host.commands.invoke("app.quit", None, CommandContext())
+    assert result.status is CommandStatus.COMPLETED
+    host.session.run_cycle()
+
+    lifecycle = [
+        event
+        for event in journal
+        if getattr(event, "type", None) == "app.lifecycle.changed"
+    ]
+    assert [
+        (event.payload["from"], event.payload["to"])
+        for event in lifecycle
+    ] == [
+        ("CREATED", "VALIDATING"),
+        ("VALIDATING", "STARTING"),
+        ("STARTING", "RUNNING"),
+        ("RUNNING", "STOPPING"),
+        ("STOPPING", "TERMINATED"),
+    ]
+    assert all(
+        event.phase.value == "direct"
+        and event.target == "avui://app/com.example.avui-hello"
+        and event.payload["lifecycle_sequence"] < event.seq
+        for event in lifecycle
+    )
+    host.close()
 
 
 def test_interrupt_commands_cancel_foreground_and_confirm_shutdown() -> None:

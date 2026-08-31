@@ -37,6 +37,7 @@ from avui.runtime import (
     InterruptController,
     InterruptHooks,
     InterruptPolicyConfig,
+    LifecycleNotification,
     PostResult,
     RuntimeSession,
     RuntimeSessionConfig,
@@ -435,6 +436,25 @@ class DeclarativeRuntimeHost:
         self.focus = FocusManager(self.emitter)
         self.router = EventRouter(self.emitter, self.commands)
         self.router.set_view_id_provider(lambda: self.view.id)
+
+        def observe_lifecycle(note: LifecycleNotification) -> None:
+            self.router.dispatch_direct(
+                self.emitter.emit(
+                    "app.lifecycle.changed",
+                    {
+                        "from": note.from_state.value,
+                        "to": note.to_state.value,
+                        "reason": note.reason,
+                        "lifecycle_sequence": note.sequence,
+                    },
+                    (
+                        "avui://app/"
+                        f"{quote(self.application.app_id, safe='-._~')}"
+                    ),
+                )
+            )
+
+        self.application.add_lifecycle_observer(observe_lifecycle)
 
         self.models: RuntimeModelGraph = instantiate_model_graph(
             plan, self.application

@@ -79,11 +79,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- The current implementation slice exposes the remaining Python declarative
-  construction seams: a complete custom `WidgetRegistry`, provider registry and
-  factory services, and `RuntimeSessionConfig`. The host preserves injected
-  services, supplies its own live tag registry and a default application
-  channel only when absent, and uses the requested session limits/policies.
+- The current implementation slice forwards every Python application lifecycle
+  transition through the declarative host's ordinary direct-event route. The
+  canonical event carries exact from/to/reason fields and the state machine's
+  own sequence while receiving a distinct event sequence and canonical app
+  target address.
+- `f6509f9` exposed Python declarative custom widget/provider registries,
+  provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
   composer external editing.
 - `4da851b` aligned Python declarative shutdown with the application lifecycle:
@@ -118,14 +120,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1472 Python tests passed with 18 expected platform skips**;
+  this slice); **1473 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **177 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is to forward Python application lifecycle transitions through the
-  declarative host's ordinary direct-event route, matching its existing
-  provider-state bridge and the native host. Migration/reload/record/replay and
-  crash-report/export remain spec-gated by missing chapters.
+  work is Python declarative external-theme live reload: watch the selected
+  theme file at application scope, compile changes off the delivery path, apply
+  only valid themes atomically, preserve the last good theme on failure, and
+  stop before teardown. Migration/reload/record/replay and crash-report/export
+  remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11611,3 +11614,22 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   gate remains green: **1472 Python tests passed with 18 expected platform
   skips**, Ruff clean over `python`, and strict mypy clean over **177 package
   files**. No CI or workflow file was touched.
+
+### M5b-91 — Python declarative lifecycle event bridge (AVUI-RUN-025/026)
+
+- `DeclarativeRuntimeHost` now observes its owned `Application` from
+  construction time and emits `app.lifecycle.changed` through
+  `EventRouter.dispatch_direct()`. Events target the canonical percent-encoded
+  `avui://app/<id>` address and carry exact uppercase `from`/`to` states,
+  transition reason, and the originating lifecycle sequence.
+- The bridge does not reuse the lifecycle sequence as the event sequence:
+  `EventEmitter` allocates the next application-domain sequence, making causal
+  order explicit while preserving the original transition identifier in the
+  payload. It uses the same event journal seam as provider, command, focus, and
+  widget direct events.
+- A live host test records the complete normal chain—Created to Validating,
+  Starting, Running, Stopping, and Terminated—and verifies direct phase,
+  canonical target, exact edges, and causal sequence ordering. The full gate is
+  green: **1473 Python tests passed with 18 expected platform skips**, Ruff
+  clean over `python`, and strict mypy clean over **177 package files**. No CI
+  or workflow file was touched.
