@@ -52,6 +52,7 @@ from avui.widget import (
     ItemRendererRegistry,
     ModalConfirmationService,
     TextValidatorRegistry,
+    Widget,
     WidgetRegistry,
     WidgetTree,
     WidgetTreeConfig,
@@ -455,6 +456,13 @@ class DeclarativeRuntimeHost:
         self._suspended_focus: SuspendedStack | None = None
         self._widgets_suspended = False
         self.command_graph: RuntimeCommandGraph | None = None
+        injected_provider_services = (
+            self.config.provider_services or RuntimeProviderServices()
+        )
+        configured_channels = injected_provider_services.factories.channel_hub
+        self.channels = (
+            ChannelHub() if configured_channels is None else configured_channels
+        )
 
         self.emitter = EventEmitter(
             self.application.next_sequence,
@@ -467,7 +475,7 @@ class DeclarativeRuntimeHost:
         self.router.set_view_id_provider(lambda: self.view.id)
 
         def observe_lifecycle(note: LifecycleNotification) -> None:
-            self.router.dispatch_direct(
+            self._publish_direct(
                 self.emitter.emit(
                     "app.lifecycle.changed",
                     {
@@ -503,7 +511,7 @@ class DeclarativeRuntimeHost:
             self.application.views.add(declared_view.id)
 
         def observe_view_state(event: Event) -> None:
-            self.router.dispatch_direct(event)
+            self._publish_direct(event)
 
         self.application.views.add_event_observer(observe_view_state)
 
@@ -513,13 +521,9 @@ class DeclarativeRuntimeHost:
             if widget is None or not self.tags.types.register_type(widget.type_name):
                 _fail("/widgets", f"cannot register widget type for {identifier!r}")
         self.transforms: RuntimeTransformGraph = instantiate_transform_graph(plan)
-        injected_provider_services = (
-            self.config.provider_services or RuntimeProviderServices()
-        )
-        channel_hub = injected_provider_services.factories.channel_hub
         factories = replace(
             injected_provider_services.factories,
-            channel_hub=ChannelHub() if channel_hub is None else channel_hub,
+            channel_hub=self.channels,
             tag_types=self.tags.types,
         )
         self.provider_services = RuntimeProviderServices(
@@ -530,7 +534,7 @@ class DeclarativeRuntimeHost:
             plan, self.application, self.provider_services
         )
         def observe_provider_state(event: Event) -> None:
-            self.router.dispatch_direct(event)
+            self._publish_direct(event)
 
         self.providers.manager.set_state_observer(observe_provider_state)
         self.bindings: RuntimeBindingGraph = instantiate_binding_graph(
@@ -625,6 +629,7 @@ class DeclarativeRuntimeHost:
                 layout_engine=self.layout_engine,
                 parent_scope=view_scope,
                 address_prefix=address_prefix,
+                event_sink=self._publish_widget_event,
                 scheduler=self.application.scheduler,
                 transform_registry=self.transforms.registry,
                 command_registry=self.commands,
@@ -650,6 +655,8 @@ class DeclarativeRuntimeHost:
         if isinstance(self.confirmations, DialogConfirmationService):
             self.confirmations.attach(self.tree)
             self._confirmation_attached = True
+        self.focus.set_delivery(self._publish_focus_event)
+        self.commands.set_event_sink(self._publish_command_event)
         self.session = RuntimeSession(
             self.application,
             self.backend,
@@ -706,6 +713,46 @@ class DeclarativeRuntimeHost:
         if isinstance(message, str) and len(self.diagnostics) < 256:
             self.diagnostics.append(message)
 
+    def _event_origin(self, event: Event) -> Widget | None:
+        if event.target is None:
+            return None
+        return next(
+            (
+                widget
+                for widget in self.tree.preorder()
+                if widget.address == event.target
+            ),
+            None,
+        )
+
+    def _publish_direct(
+        self,
+        event: Event,
+        origin: Widget | None = None,
+    ) -> Event:
+        dispatched = self.router.dispatch_direct(event)
+        self.channels.publish(dispatched, origin)
+        return dispatched
+
+    def _publish_routed(self, event: Event, target: Widget | None) -> Event:
+        dispatched = (
+            self.router.dispatch_direct(event)
+            if target is None
+            else self.router.dispatch(event, target)
+        )
+        self.channels.publish(dispatched, target)
+        return dispatched
+
+    def _publish_focus_event(self, event: Event, node: object | None) -> bool:
+        target = node if isinstance(node, Widget) else None
+        return not self._publish_routed(event, target).default_prevented
+
+    def _publish_widget_event(self, event: Event) -> None:
+        self._publish_routed(event, self._event_origin(event))
+
+    def _publish_command_event(self, event: Event) -> None:
+        self._publish_direct(event)
+
     def _interrupt_status_hint(self, hint: str) -> None:
         callback = self.config.interrupt_status_hint
         if callback is not None:
@@ -750,7 +797,7 @@ class DeclarativeRuntimeHost:
         self,
         diagnostic: OscillationDiagnostic,
     ) -> None:
-        self.router.dispatch_direct(
+        self._publish_direct(
             self.emitter.emit("layout.oscillation", diagnostic.to_json())
         )
 
@@ -760,7 +807,7 @@ class DeclarativeRuntimeHost:
         geometry_epoch: int,
     ) -> None:
         widget = self.tree.find(identifier)
-        self.router.dispatch_direct(
+        self._publish_direct(
             self.emitter.emit(
                 "widget.collapsed",
                 {
@@ -768,7 +815,8 @@ class DeclarativeRuntimeHost:
                     "geometry_epoch": geometry_epoch,
                 },
                 None if widget is None else widget.address,
-            )
+            ),
+            widget,
         )
 
     def _pause_for_suspension(self) -> None:

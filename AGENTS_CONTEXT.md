@@ -105,6 +105,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   oscillation reports retain their participant/pass payload, while once-per-
   epoch widget collapse reports resolve the mounted widget's canonical address
   before direct dispatch.
+- Python's declarative host now publishes the same routed/direct event record
+  to its shared `ChannelHub` after router delivery. View/application/provider/
+  command/layout events carry no invented origin; focus and widget events keep
+  the mounted widget origin so combined event/tag subscriptions and declarative
+  channel providers observe the live graph without duplicate sequences.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -141,14 +146,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1485 Python tests passed with 18 expected platform skips**;
+  this slice); **1486 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
-- CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is publishing Python declarative host direct and routed events through
-  its shared `ChannelHub`, matching the native host without creating a second
-  event or sequence. Migration/reload/record/replay and crash-report/export
-  remain spec-gated by missing chapters.
+- CI/workflow changes remain explicitly out of scope. Next practical hardening
+  is making `DeclarativeRuntimeHost.close()` attempt every independent cleanup
+  owner and aggregate failures, so one hostile injected service cannot strand
+  later graphs or the widget tree. Migration/reload/record/replay and crash-
+  report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11739,4 +11744,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   widget identity/epoch, and exact canonical collapse target. Focused host
   tests and the full gate are green: **1485 Python tests passed with 18 expected
   platform skips**, Ruff clean over `python`, and strict mypy clean over **179
+  package files**. No CI or workflow file was touched.
+
+### M5b-97 — Python declarative event-channel publication (AVUI-EVT-013)
+
+- `DeclarativeRuntimeHost` now owns or preserves exactly one `ChannelHub` and
+  passes that same instance into provider factories. Its central direct and
+  routed publication helpers send the router-delivered immutable event to the
+  hub without allocating another event, timestamp, or sequence.
+- Application, View, provider, command, layout, focus, and widget events now
+  share the native host path. Routed focus/widget events retain the mounted
+  `Widget` as their `TaggableNode` origin, enabling combined selectors such as
+  `focus.in@#quit`; direct records retain no synthetic origin. The router
+  journal sees the same event object as channel subscribers.
+- A live-host test covers injected-hub identity, View/focus/widget/command
+  delivery, tag-filtered origins, event-object identity, and root-scope
+  subscription teardown. `examples/python/runtime_event_channels.py` is an
+  executable headless consumer showing the same end-to-end API. The full gate
+  is green: **1486 Python tests passed with 18 expected platform skips**, Ruff
+  clean over `python` and the new example, and strict mypy clean over **179
   package files**. No CI or workflow file was touched.

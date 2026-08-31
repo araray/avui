@@ -80,6 +80,7 @@ def host_at(
     path: Path,
     *,
     activate_providers: bool,
+    provider_services: RuntimeProviderServices | None = None,
 ) -> DeclarativeRuntimeHost:
     loaded = load_fully_validated_app(path)
     assert loaded.ok and loaded.plan is not None
@@ -91,6 +92,7 @@ def host_at(
         RuntimeHostConfig(
             activate_providers=activate_providers,
             force_ascii=True,
+            provider_services=provider_services,
         ),
         HeadlessBackend(HeadlessConfig(Size(100, 30))),
     )
@@ -257,6 +259,59 @@ def test_layout_diagnostics_use_the_direct_event_route() -> None:
         "widget_id": "root",
         "geometry_epoch": 7,
     }
+    host.close()
+
+
+def test_host_events_publish_through_the_shared_channel_hub() -> None:
+    channels = ChannelHub()
+    host = host_at(
+        EXAMPLES / "hello.yaml",
+        activate_providers=False,
+        provider_services=RuntimeProviderServices(
+            factories=ProviderFactoryServices(channel_hub=channels)
+        ),
+    )
+    journal: list[Event] = []
+    delivered: list[tuple[Event, object | None]] = []
+    host.router.set_journal(journal.append)
+    for selector in (
+        "view.activated",
+        "focus.in@#quit",
+        "command.invoked",
+        "widget.activated@#root",
+    ):
+        subscribed = channels.subscribe(
+            host.application.root_scope,
+            selector,
+            host.tags.types,
+            lambda event, origin: delivered.append((event, origin)),
+        )
+        assert subscribed.ok, subscribed.diagnostics
+
+    host.start()
+    root = host.tree.find("root")
+    assert root is not None
+    assert root.emit_event("widget.activated", {"source": "test"})
+    result = host.commands.invoke("app.quit", None, CommandContext())
+    assert result.status is CommandStatus.COMPLETED
+
+    assert [event.type for event, _origin in delivered] == [
+        "view.activated",
+        "focus.in",
+        "widget.activated",
+        "command.invoked",
+    ]
+    assert delivered[0][1] is None
+    assert delivered[1][1] is host.tree.find("quit")
+    assert delivered[2][1] is root
+    assert delivered[3][1] is None
+    for channel_event, _origin in delivered:
+        journal_event = next(
+            event for event in journal if event.seq == channel_event.seq
+        )
+        assert channel_event is journal_event
+    assert host.channels is channels
+    assert host.provider_services.factories.channel_hub is channels
     host.close()
 
 
