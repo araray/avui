@@ -25,6 +25,7 @@ from avui.runtime import (
     EventEmitter,
     EventEmitterOrigin,
     EventPhase,
+    Scheduler,
     VirtualClock,
 )
 from avui.runtime import RuntimeQueue
@@ -615,6 +616,16 @@ def test_widget_tree_close_detaches_only_its_shared_service_callbacks() -> None:
     assert focus._diagnostic is focus_diagnostic
     assert commands._sink is replacement_command
 
+    owned_focus = FocusManager(emitter)
+    router.set_focus_manager(None)
+    owned = WidgetTree(
+        WidgetTreeConfig(queue, router=router, focus_manager=owned_focus)
+    )
+    replacement_focus = FocusManager(emitter)
+    router.set_focus_manager(replacement_focus)
+    owned.close()
+    assert router.focus_manager is replacement_focus
+
 
 def test_widget_tree_close_attempts_every_callback_detach_after_failures(
     monkeypatch: pytest.MonkeyPatch,
@@ -674,6 +685,106 @@ def test_widget_tree_close_attempts_every_callback_detach_after_failures(
     assert tree._closed
     assert tree._config == WidgetTreeConfig(queue)
     assert tree.close() == ()
+
+
+def test_widget_tree_construction_unwinds_every_acquired_callback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    emitter = EventEmitter(lambda: 1, clock, "runtime")
+    commands = CommandRegistry(emitter)
+    focus = FocusManager(emitter)
+    router = EventRouter(emitter, commands)
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    calls: list[str] = []
+    set_command = commands.set_event_sink
+    remove_observer = scheduler.remove_reduced_motion_observer
+    clear_router = router.clear_diagnostic_sink_if
+    clear_delivery = focus.clear_delivery_if
+    clear_focus = focus.clear_diagnostic_sink_if
+    clear_command = commands.clear_event_sink_if
+    clear_manager = router.clear_focus_manager_if
+
+    def fail_command(callback: object) -> None:
+        set_command(callback)  # type: ignore[arg-type]
+        raise RuntimeError("late command setup failed")
+
+    def hostile_observer(identifier: int) -> bool:
+        calls.append("observer")
+        remove_observer(identifier)
+        raise LookupError("observer cleanup failed")
+
+    def hostile_router(callback: object) -> bool:
+        calls.append("router")
+        clear_router(callback)  # type: ignore[arg-type]
+        raise ValueError("router cleanup failed")
+
+    def hostile_delivery(callback: object) -> bool:
+        calls.append("delivery")
+        clear_delivery(callback)  # type: ignore[arg-type]
+        raise OSError("delivery cleanup failed")
+
+    def hostile_focus(callback: object) -> bool:
+        calls.append("focus")
+        clear_focus(callback)  # type: ignore[arg-type]
+        raise ArithmeticError("focus cleanup failed")
+
+    def hostile_command(callback: object) -> bool:
+        calls.append("command")
+        clear_command(callback)  # type: ignore[arg-type]
+        raise EOFError("command cleanup failed")
+
+    def hostile_manager(manager: object) -> bool:
+        calls.append("manager")
+        clear_manager(manager)  # type: ignore[arg-type]
+        raise ZeroDivisionError("manager cleanup failed")
+
+    monkeypatch.setattr(commands, "set_event_sink", fail_command)
+    monkeypatch.setattr(
+        scheduler,
+        "remove_reduced_motion_observer",
+        hostile_observer,
+    )
+    monkeypatch.setattr(router, "clear_diagnostic_sink_if", hostile_router)
+    monkeypatch.setattr(focus, "clear_delivery_if", hostile_delivery)
+    monkeypatch.setattr(focus, "clear_diagnostic_sink_if", hostile_focus)
+    monkeypatch.setattr(commands, "clear_event_sink_if", hostile_command)
+    monkeypatch.setattr(router, "clear_focus_manager_if", hostile_manager)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        WidgetTree(
+            WidgetTreeConfig(
+                queue,
+                scheduler=scheduler,
+                router=router,
+                focus_manager=focus,
+            )
+        )
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "late command setup failed",
+        "observer cleanup failed",
+        "router cleanup failed",
+        "delivery cleanup failed",
+        "focus cleanup failed",
+        "command cleanup failed",
+        "manager cleanup failed",
+    ]
+    assert calls == [
+        "observer",
+        "router",
+        "delivery",
+        "focus",
+        "command",
+        "manager",
+    ]
+    assert scheduler._reduced_motion_observers == []
+    assert router._diagnostic is None
+    assert focus._delivery is None
+    assert focus._diagnostic is None
+    assert commands._sink is None
+    assert router.focus_manager is None
 
 
 def test_dispatch_revalidates_mutated_payloads() -> None:

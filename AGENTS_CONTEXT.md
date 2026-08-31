@@ -161,6 +161,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Focus delivery/diagnostic, and Command event callbacks it installed, while
   preserving callbacks a caller replaced later. Close is terminal and
   exhaustive after faults and drops its retained service/callback graph.
+- Python `WidgetTree` construction is now transactional across those shared
+  services. A late setup failure removes any acquired reduced-motion observer,
+  every exact Router/Focus/Command callback, and a Router–Focus association the
+  tree itself installed; cleanup remains exhaustive under hostile removals and
+  the original setup error stays first.
 - Python `DeclarativeRuntimeHost` now also owns its five built-in command
   handler registrations plus the exact Router View-ID and Layout diagnostic
   callback objects. Normal close and failed construction remove all of them;
@@ -207,16 +212,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1522 Python tests passed with 18 expected platform skips**;
+  this slice); **1523 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is exception-safe Python `WidgetTree` construction: a late callback or
-  scheduler-observer setup failure must reverse every earlier shared-service
-  callback installation without disturbing caller replacements, preserve the
-  original setup error first, and release the partial tree graph. Migration/
-  reload/record/replay and crash-report/export remain spec-gated by missing
-  chapters.
+  gap is the Python declarative host's singleton Focus delivery and Command
+  event callbacks. The host must retain their exact installed objects, remove
+  only those objects in both teardown paths, preserve caller replacements, and
+  continue later cleanup after hostile removals. Migration/reload/record/replay
+  and crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12060,3 +12064,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   unwind. The full gate is green: **1522 Python tests passed with 18 expected
   platform skips**, Ruff clean over `python`, strict mypy clean over **179
   package files**, and clean diff checks. No CI or workflow file was touched.
+
+### M5b-111 — exception-safe Python WidgetTree setup (AVUI-WID-003, AVUI-RUN-030)
+
+- `WidgetTree` now treats shared-service setup as a transaction. A failure at
+  any later setup stage marks the partial tree terminal, removes an acquired
+  scheduler reduced-motion observer, clears each exact Router diagnostic,
+  Focus delivery/diagnostic, and Command event callback, tears down its owned
+  View scope, and drops the retained configuration graph.
+- EventRouter now provides identity-conditional FocusManager removal. A tree
+  claims that association only when it installed the manager into an empty
+  Router slot, clears it during normal close and failed construction, and
+  preserves both pre-existing and later caller replacements.
+- A hostile construction test performs every real removal and then raises from
+  all six cleanup seams. It proves the original late setup error remains first,
+  every later owner is still released, and no observer/callback/association
+  survives. Existing close coverage now also proves replacement FocusManager
+  preservation. The full gate is green: **1523 Python tests passed with 18
+  expected platform skips**, Ruff clean over `python`, strict mypy clean over
+  **179 package files**, and clean diff checks. No CI or workflow file was
+  touched.

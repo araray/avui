@@ -173,6 +173,14 @@ class EventRouter:
             raise TypeError("event router focus manager must be a FocusManager or None")
         self._focus = manager
 
+    def clear_focus_manager_if(self, manager: FocusManager) -> bool:
+        if not isinstance(manager, FocusManager):
+            raise TypeError("event router focus manager must be a FocusManager")
+        if self._focus is not manager:
+            return False
+        self._focus = None
+        return True
+
     def set_view_id_provider(self, provider: Callable[[], str] | None) -> None:
         if provider is not None and not callable(provider):
             raise TypeError("event router view ID provider must be callable or None")

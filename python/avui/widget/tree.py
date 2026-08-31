@@ -304,6 +304,7 @@ class WidgetTree:
         self._id_index: dict[str, tuple[Widget, Provenance]] = {}
         self._closed = False
         self._reduced_motion_observer = 0
+        self._router_focus_manager: FocusManager | None = None
         self._router_diagnostic_sink: DiagnosticSink | None = None
         self._focus_delivery: Callable[[Event, object | None], bool] | None = None
         self._focus_diagnostic_sink: DiagnosticSink | None = None
@@ -313,57 +314,89 @@ class WidgetTree:
         self._hook_recovery_timer = 0
         self._hook_queue_rejected = 0
         self._hook_batches_recovered = 0
-        if config.pipeline is not None and config.style_engine is not None:
-            config.pipeline.set_style_engine(config.style_engine)
-        focus_manager = config.focus_manager or (
-            config.router.focus_manager if config.router is not None else None
-        )
-        command_registry = config.command_registry or (
-            config.router.commands if config.router is not None else None
-        )
-        if config.router is not None:
-            if focus_manager is not None:
-                config.router.set_focus_manager(focus_manager)
-            self._router_diagnostic_sink = self.diagnose
-            config.router.set_diagnostic_sink(self._router_diagnostic_sink)
-        if focus_manager is not None:
-            self._focus_diagnostic_sink = self.diagnose
-            focus_manager.set_diagnostic_sink(self._focus_diagnostic_sink)
+        try:
+            if config.pipeline is not None and config.style_engine is not None:
+                config.pipeline.set_style_engine(config.style_engine)
+            focus_manager = config.focus_manager or (
+                config.router.focus_manager if config.router is not None else None
+            )
+            command_registry = config.command_registry or (
+                config.router.commands if config.router is not None else None
+            )
             if config.router is not None:
+                if focus_manager is not None:
+                    if config.router.focus_manager is None:
+                        self._router_focus_manager = focus_manager
+                    config.router.set_focus_manager(focus_manager)
+                self._router_diagnostic_sink = self.diagnose
+                config.router.set_diagnostic_sink(self._router_diagnostic_sink)
+            if focus_manager is not None:
+                self._focus_diagnostic_sink = self.diagnose
+                focus_manager.set_diagnostic_sink(self._focus_diagnostic_sink)
+                if config.router is not None:
+                    router = config.router
+
+                    def deliver_focus(event: Event, node: object | None) -> bool:
+                        routed = (
+                            router.dispatch_direct(event)
+                            if node is None
+                            else router.dispatch(event, cast(EventNode, node))
+                        )
+                        return not routed.default_prevented
+
+                    self._focus_delivery = deliver_focus
+                    focus_manager.set_delivery(self._focus_delivery)
+            if config.scheduler is not None:
+                self._apply_reduced_motion(config.scheduler.reduced_motion)
+                owner = weakref.ref(self)
+
+                def reduced_motion_changed(enabled: bool) -> None:
+                    tree = owner()
+                    if tree is not None and not tree._closed:
+                        tree._apply_reduced_motion(enabled)
+
+                self._reduced_motion_observer = (
+                    config.scheduler.add_reduced_motion_observer(
+                        reduced_motion_changed
+                    )
+                )
+            if command_registry is not None and config.router is not None:
                 router = config.router
 
-                def deliver_focus(event: Event, node: object | None) -> bool:
-                    routed = (
-                        router.dispatch_direct(event)
-                        if node is None
-                        else router.dispatch(event, cast(EventNode, node))
-                    )
-                    return not routed.default_prevented
+                def dispatch_command_event(event: Event) -> None:
+                    router.dispatch_direct(event)
 
-                self._focus_delivery = deliver_focus
-                focus_manager.set_delivery(self._focus_delivery)
-        if command_registry is not None and config.router is not None:
-            router = config.router
+                self._command_event_sink = dispatch_command_event
+                command_registry.set_event_sink(self._command_event_sink)
+        except BaseException as construction_error:
+            self._closed = True
+            cleanup_errors = self._release_construction_ownership()
+            if cleanup_errors:
+                raise BaseExceptionGroup(
+                    "widget tree construction cleanup failed",
+                    [construction_error, *cleanup_errors],
+                ) from None
+            raise
 
-            def dispatch_command_event(event: Event) -> None:
-                router.dispatch_direct(event)
-
-            self._command_event_sink = dispatch_command_event
-            command_registry.set_event_sink(self._command_event_sink)
-        if config.scheduler is not None:
-            self._apply_reduced_motion(config.scheduler.reduced_motion)
-            owner = weakref.ref(self)
-
-            def reduced_motion_changed(enabled: bool) -> None:
-                tree = owner()
-                if tree is not None and not tree._closed:
-                    tree._apply_reduced_motion(enabled)
-
-            self._reduced_motion_observer = (
-                config.scheduler.add_reduced_motion_observer(
-                    reduced_motion_changed
-                )
-            )
+    def _release_construction_ownership(self) -> list[BaseException]:
+        errors: list[BaseException] = []
+        config = self._config
+        if config.scheduler is not None and self._reduced_motion_observer:
+            observer = self._reduced_motion_observer
+            self._reduced_motion_observer = 0
+            try:
+                config.scheduler.remove_reduced_motion_observer(observer)
+            except BaseException as error:
+                errors.append(error)
+        errors.extend(self._detach_service_callbacks())
+        self._config = WidgetTreeConfig(config.queue)
+        self._parent_scope = self._owned_view_scope
+        try:
+            self._owned_view_scope.cancel()
+            self._owned_view_scope.teardown()
+        except BaseException as error:
+            errors.append(error)
+        return errors
 
     def _apply_reduced_motion(self, enabled: bool) -> None:
         if self._config.style_engine is not None:
@@ -1345,6 +1378,16 @@ class WidgetTree:
         if command_registry is not None and command_sink is not None:
             try:
                 command_registry.clear_event_sink_if(command_sink)
+            except BaseException as error:
+                errors.append(error)
+
+        router_focus, self._router_focus_manager = (
+            self._router_focus_manager,
+            None,
+        )
+        if router is not None and router_focus is not None:
+            try:
+                router.clear_focus_manager_if(router_focus)
             except BaseException as error:
                 errors.append(error)
         return errors
