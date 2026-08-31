@@ -571,6 +571,111 @@ def test_widget_tree_wires_concrete_focus_router_commands_and_unmount() -> None:
     assert not diagnostics
 
 
+def test_widget_tree_close_detaches_only_its_shared_service_callbacks() -> None:
+    clock = VirtualClock()
+    emitter = EventEmitter(lambda: 1, clock, "runtime")
+    commands = CommandRegistry(emitter)
+    focus = FocusManager(emitter)
+    router = EventRouter(emitter, commands)
+    router.set_focus_manager(focus)
+    queue = RuntimeQueue()
+    tree = WidgetTree(WidgetTreeConfig(queue, router=router))
+
+    assert router._diagnostic is not None
+    assert focus._delivery is not None
+    assert focus._diagnostic is not None
+    assert commands._sink is not None
+    tree.close()
+    assert router._diagnostic is None
+    assert focus._delivery is None
+    assert focus._diagnostic is None
+    assert commands._sink is None
+    assert tree._config == WidgetTreeConfig(queue)
+    assert tree._parent_scope is tree._owned_view_scope
+
+    replacement_diagnostics: list[str] = []
+
+    def replacement_delivery(_event: Event, _node: object | None) -> bool:
+        return False
+
+    def replacement_command(_event: Event) -> None:
+        return None
+
+    replacement = WidgetTree(WidgetTreeConfig(queue, router=router))
+    router.set_diagnostic_sink(replacement_diagnostics.append)
+    focus.set_delivery(replacement_delivery)
+    focus.set_diagnostic_sink(replacement_diagnostics.append)
+    commands.set_event_sink(replacement_command)
+    router_diagnostic = router._diagnostic
+    focus_diagnostic = focus._diagnostic
+
+    replacement.close()
+    assert router._diagnostic is router_diagnostic
+    assert focus._delivery is replacement_delivery
+    assert focus._diagnostic is focus_diagnostic
+    assert commands._sink is replacement_command
+
+
+def test_widget_tree_close_attempts_every_callback_detach_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    emitter = EventEmitter(lambda: 1, VirtualClock(), "runtime")
+    commands = CommandRegistry(emitter)
+    focus = FocusManager(emitter)
+    router = EventRouter(emitter, commands)
+    router.set_focus_manager(focus)
+    queue = RuntimeQueue()
+    tree = WidgetTree(WidgetTreeConfig(queue, router=router))
+    calls: list[str] = []
+    clear_router = router.clear_diagnostic_sink_if
+    clear_delivery = focus.clear_delivery_if
+    clear_focus = focus.clear_diagnostic_sink_if
+    clear_command = commands.clear_event_sink_if
+
+    def hostile_router(callback: object) -> bool:
+        calls.append("router")
+        clear_router(callback)  # type: ignore[arg-type]
+        raise RuntimeError("router callback cleanup failed")
+
+    def hostile_delivery(callback: object) -> bool:
+        calls.append("delivery")
+        clear_delivery(callback)  # type: ignore[arg-type]
+        raise ValueError("focus delivery cleanup failed")
+
+    def hostile_focus(callback: object) -> bool:
+        calls.append("focus")
+        clear_focus(callback)  # type: ignore[arg-type]
+        raise LookupError("focus callback cleanup failed")
+
+    def hostile_command(callback: object) -> bool:
+        calls.append("command")
+        clear_command(callback)  # type: ignore[arg-type]
+        raise OSError("command callback cleanup failed")
+
+    monkeypatch.setattr(router, "clear_diagnostic_sink_if", hostile_router)
+    monkeypatch.setattr(focus, "clear_delivery_if", hostile_delivery)
+    monkeypatch.setattr(focus, "clear_diagnostic_sink_if", hostile_focus)
+    monkeypatch.setattr(commands, "clear_event_sink_if", hostile_command)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        tree.close()
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "router callback cleanup failed",
+        "focus delivery cleanup failed",
+        "focus callback cleanup failed",
+        "command callback cleanup failed",
+    ]
+    assert calls == ["router", "delivery", "focus", "command"]
+    assert router._diagnostic is None
+    assert focus._delivery is None
+    assert focus._diagnostic is None
+    assert commands._sink is None
+    assert tree._closed
+    assert tree._config == WidgetTreeConfig(queue)
+    assert tree.close() == ()
+
+
 def test_dispatch_revalidates_mutated_payloads() -> None:
     harness = Harness()
     event = harness.emitter.emit("timer.fired", [])

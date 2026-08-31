@@ -191,6 +191,14 @@ class EventRouter:
             raise TypeError("event diagnostic sink must be callable or None")
         self._diagnostic = sink
 
+    def clear_diagnostic_sink_if(self, sink: Callable[[str], None]) -> bool:
+        if not callable(sink):
+            raise TypeError("event diagnostic sink must be callable")
+        if self._diagnostic is not sink:
+            return False
+        self._diagnostic = None
+        return True
+
     @staticmethod
     def _compile_pattern(type_pattern: str) -> EventPattern:
         if not isinstance(type_pattern, str) or not type_pattern:

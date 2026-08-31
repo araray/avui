@@ -161,10 +161,26 @@ class FocusManager:
             raise TypeError("focus delivery must be callable or None")
         self._delivery = delivery
 
+    def clear_delivery_if(self, delivery: FocusDelivery) -> bool:
+        if not callable(delivery):
+            raise TypeError("focus delivery must be callable")
+        if self._delivery is not delivery:
+            return False
+        self._delivery = None
+        return True
+
     def set_diagnostic_sink(self, sink: Callable[[str], None] | None) -> None:
         if sink is not None and not callable(sink):
             raise TypeError("focus diagnostic sink must be callable or None")
         self._diagnostic = sink
+
+    def clear_diagnostic_sink_if(self, sink: Callable[[str], None]) -> bool:
+        if not callable(sink):
+            raise TypeError("focus diagnostic sink must be callable")
+        if self._diagnostic is not sink:
+            return False
+        self._diagnostic = None
+        return True
 
     def _deliver(self, event: Event, node: FocusNode | None) -> bool:
         delivery = self._delivery

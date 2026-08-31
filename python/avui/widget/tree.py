@@ -304,6 +304,10 @@ class WidgetTree:
         self._id_index: dict[str, tuple[Widget, Provenance]] = {}
         self._closed = False
         self._reduced_motion_observer = 0
+        self._router_diagnostic_sink: DiagnosticSink | None = None
+        self._focus_delivery: Callable[[Event, object | None], bool] | None = None
+        self._focus_diagnostic_sink: DiagnosticSink | None = None
+        self._command_event_sink: WidgetEventSink | None = None
         self._active_hook_batches: list[HookBatch] = []
         self._pending_hook_batches: deque[HookBatch] = deque()
         self._hook_recovery_timer = 0
@@ -320,9 +324,11 @@ class WidgetTree:
         if config.router is not None:
             if focus_manager is not None:
                 config.router.set_focus_manager(focus_manager)
-            config.router.set_diagnostic_sink(self.diagnose)
+            self._router_diagnostic_sink = self.diagnose
+            config.router.set_diagnostic_sink(self._router_diagnostic_sink)
         if focus_manager is not None:
-            focus_manager.set_diagnostic_sink(self.diagnose)
+            self._focus_diagnostic_sink = self.diagnose
+            focus_manager.set_diagnostic_sink(self._focus_diagnostic_sink)
             if config.router is not None:
                 router = config.router
 
@@ -334,14 +340,16 @@ class WidgetTree:
                     )
                     return not routed.default_prevented
 
-                focus_manager.set_delivery(deliver_focus)
+                self._focus_delivery = deliver_focus
+                focus_manager.set_delivery(self._focus_delivery)
         if command_registry is not None and config.router is not None:
             router = config.router
 
             def dispatch_command_event(event: Event) -> None:
                 router.dispatch_direct(event)
 
-            command_registry.set_event_sink(dispatch_command_event)
+            self._command_event_sink = dispatch_command_event
+            command_registry.set_event_sink(self._command_event_sink)
         if config.scheduler is not None:
             self._apply_reduced_motion(config.scheduler.reduced_motion)
             owner = weakref.ref(self)
@@ -1296,35 +1304,108 @@ class WidgetTree:
         if self._config.router_roots_sink is not None:
             self._config.router_roots_sink(roots)
 
+    def _detach_service_callbacks(self) -> list[BaseException]:
+        errors: list[BaseException] = []
+        router = self._config.router
+        focus_manager = self._config.focus_manager or (
+            router.focus_manager if router is not None else None
+        )
+        command_registry = self._config.command_registry or (
+            router.commands if router is not None else None
+        )
+
+        router_diagnostic, self._router_diagnostic_sink = (
+            self._router_diagnostic_sink,
+            None,
+        )
+        if router is not None and router_diagnostic is not None:
+            try:
+                router.clear_diagnostic_sink_if(router_diagnostic)
+            except BaseException as error:
+                errors.append(error)
+
+        focus_delivery, self._focus_delivery = self._focus_delivery, None
+        if focus_manager is not None and focus_delivery is not None:
+            try:
+                focus_manager.clear_delivery_if(focus_delivery)
+            except BaseException as error:
+                errors.append(error)
+
+        focus_diagnostic, self._focus_diagnostic_sink = (
+            self._focus_diagnostic_sink,
+            None,
+        )
+        if focus_manager is not None and focus_diagnostic is not None:
+            try:
+                focus_manager.clear_diagnostic_sink_if(focus_diagnostic)
+            except BaseException as error:
+                errors.append(error)
+
+        command_sink, self._command_event_sink = self._command_event_sink, None
+        if command_registry is not None and command_sink is not None:
+            try:
+                command_registry.clear_event_sink_if(command_sink)
+            except BaseException as error:
+                errors.append(error)
+        return errors
+
     def close(self) -> tuple[Widget, ...]:
         """Detach all roots and external observers without draining the queue."""
 
         if self._closed:
             return ()
-        if self._config.scheduler is not None and self._reduced_motion_observer:
-            self._config.scheduler.remove_reduced_motion_observer(
-                self._reduced_motion_observer
-            )
-            self._reduced_motion_observer = 0
-        if self._config.router is not None:
-            self._config.router.set_roots(())
-        if self._config.router_roots_sink is not None:
-            self._config.router_roots_sink(())
+        self._closed = True
+        errors: list[BaseException] = []
         detached: list[Widget] = []
+        config = self._config
+        if config.scheduler is not None and self._reduced_motion_observer:
+            observer = self._reduced_motion_observer
+            self._reduced_motion_observer = 0
+            try:
+                config.scheduler.remove_reduced_motion_observer(observer)
+            except BaseException as error:
+                errors.append(error)
+        if config.router is not None:
+            try:
+                config.router.set_roots(())
+            except BaseException as error:
+                errors.append(error)
+        if config.router_roots_sink is not None:
+            try:
+                config.router_roots_sink(())
+            except BaseException as error:
+                errors.append(error)
         # Overlays are mounted after their owners. Detach in reverse mount
         # order so close() can return every root to the caller instead of
         # treating a still-mounted dependent overlay as framework-retired.
         for root in tuple(reversed(self._roots)):
-            owned = self.unmount(root.identifier)
+            try:
+                owned = self.unmount(root.identifier)
+            except BaseException as error:
+                errors.append(error)
+                continue
             if owned is not None:
                 detached.append(owned)
         detached.reverse()
-        if self._config.scheduler is not None and self._hook_recovery_timer:
-            self._config.scheduler.cancel(self._hook_recovery_timer)
+        if config.scheduler is not None and self._hook_recovery_timer:
+            recovery_timer = self._hook_recovery_timer
             self._hook_recovery_timer = 0
-        for batch in self._active_hook_batches:
-            self._drop_hook_batch(batch, finalize_retired=False)
+            try:
+                config.scheduler.cancel(recovery_timer)
+            except BaseException as error:
+                errors.append(error)
+        for batch in tuple(self._active_hook_batches):
+            try:
+                self._drop_hook_batch(batch, finalize_retired=False)
+            except BaseException as error:
+                errors.append(error)
         self._pending_hook_batches.clear()
         self._active_hook_batches.clear()
-        self._closed = True
+        errors.extend(self._detach_service_callbacks())
+        self._config = WidgetTreeConfig(config.queue)
+        self._parent_scope = self._owned_view_scope
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("widget tree close failed", errors)
         return tuple(detached)

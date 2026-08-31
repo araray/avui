@@ -253,6 +253,14 @@ class CommandRegistry:
             raise TypeError("command event sink must be callable or None")
         self._sink = sink
 
+    def clear_event_sink_if(self, sink: Callable[[Event], None]) -> bool:
+        if not callable(sink):
+            raise TypeError("command event sink must be callable")
+        if self._sink is not sink:
+            return False
+        self._sink = None
+        return True
+
     def add_observer(self, observer: Callable[[Event], None]) -> int:
         if not callable(observer):
             raise TypeError("command observer must be callable")

@@ -157,6 +157,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   detachable handles while preserving snapshot delivery. The declarative host
   removes both handles during normal close and construction unwind; detach
   faults cannot skip the other observer or any later owner.
+- Python `WidgetTree.close()` now conditionally detaches the Router diagnostic,
+  Focus delivery/diagnostic, and Command event callbacks it installed, while
+  preserving callbacks a caller replaced later. Close is terminal and
+  exhaustive after faults and drops its retained service/callback graph.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -193,14 +197,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1517 Python tests passed with 18 expected platform skips**;
+  this slice); **1519 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is closed Python `WidgetTree` callback ownership: release the callbacks
-  installed into Router/Focus/Commands and the tree's retained host callback
-  graph without clearing caller replacements. Migration/reload/record/replay
-  and crash-report/export remain spec-gated by missing chapters.
+  gap is the remaining declarative-host callback graph: detach its Router View
+  provider, Layout diagnostic sinks, and built-in command handlers during both
+  construction unwind and close without clearing replacements. Migration/
+  reload/record/replay and crash-report/export remain spec-gated by missing
+  chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11990,3 +11995,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   18 expected platform skips**, Ruff clean over `python`, strict mypy clean over
   **179 package files**, and clean diff checks. No CI or workflow file was
   touched.
+
+### M5b-108 — terminal Python WidgetTree callback ownership (AVUI-WID-003, AVUI-RUN-030)
+
+- Router, FocusManager, and CommandRegistry now expose identity-conditional
+  clearing for their singleton diagnostic/delivery/event callback slots.
+  `WidgetTree` retains the exact callback objects it installs and clears only
+  those objects, so a caller's later replacement survives tree shutdown.
+- `WidgetTree.close()` becomes terminal before external cleanup, independently
+  attempts scheduler observer/timer removal, router/root notification, every
+  root detach, hook-batch release, and all four service callback detachments,
+  then replaces its configuration with the queue-only inert form and drops the
+  external presentation scope reference before reporting failures.
+- Two tests prove owned callback removal, replacement preservation, retained
+  service-graph release, four simultaneous real-then-failing callback clears,
+  and idempotence after failure. The full gate is green: **1519 Python tests
+  passed with 18 expected platform skips**, Ruff clean over `python`, strict
+  mypy clean over **179 package files**, and clean diff checks. No CI or
+  workflow file was touched.
