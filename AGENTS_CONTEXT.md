@@ -173,6 +173,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   installs into `FramePipeline`. It snapshots the previous association,
   conditionally restores it on close or failed setup, preserves caller
   replacements, and clears its ownership before a hostile restoration call.
+- Python `WidgetTree` now applies the same ownership rule to structural Router
+  roots and the FramePipeline layout-root/engine pair. It advances those
+  associations only while its exact prior installation remains current,
+  handles pipeline-internal root clearing during base removal, restores the
+  pre-tree values on close, and permanently yields after caller replacement.
 - Python `DeclarativeRuntimeHost` now also owns its five built-in command
   handler registrations plus the exact Router View-ID and Layout diagnostic
   callback objects, Focus delivery, and Command event sink. Normal close and
@@ -225,15 +230,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1526 Python tests passed with 18 expected platform skips**;
+  this slice); **1527 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is Python `WidgetTree` structural association ownership: Router root
-  stacks and FramePipeline layout-root pairs installed during mount/unmount
-  must retain their prior values, update only while still owned, restore on
-  close, and preserve caller replacements. Migration/reload/record/replay and
-  crash-report/export remain spec-gated by missing chapters.
+  gap is Python `AgentComposer`'s Router default-key handler: mount must retain
+  the exact bound method it installs, unmount/dispose must clear only that
+  object even after asynchronous hook delivery, caller replacements must
+  survive, and hostile cleanup must not skip command/service detachment.
+  Migration/reload/record/replay and crash-report/export remain spec-gated by
+  missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12185,3 +12191,20 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   18 expected platform skips**, Ruff clean over `python`, strict mypy clean over
   **179 package files**, and clean diff checks. No CI or workflow file was
   touched.
+
+### M5b-117 — exact Python WidgetTree structural associations (AVUI-EVT-010, AVUI-LAY-010, AVUI-RUN-030)
+
+- EventRouter now exposes its exact root tuple plus identity-conditional root
+  replacement. FramePipeline likewise exposes its layout root/engine and can
+  replace the pair only when both expected objects remain current.
+- `WidgetTree` snapshots pre-tree Router/layout associations on first structural
+  synchronization, conditionally advances its exact installations across
+  mounts and unmounts, and recognizes the pipeline's own base-unmount clearing
+  before selecting the next base. A caller replacement permanently relinquishes
+  tree ownership; close restores prior values only while ownership remains.
+- Tests cover multiple base roots, base removal, prior restoration, Router and
+  layout caller replacements, two simultaneous real-then-failing close
+  restorations, later root disposal, and terminal close. The full gate is green:
+  **1527 Python tests passed with 18 expected platform skips**, Ruff clean over
+  `python`, strict mypy clean over **179 package files**, and clean diff checks.
+  No CI or workflow file was touched.

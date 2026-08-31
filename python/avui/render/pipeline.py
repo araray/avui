@@ -310,6 +310,40 @@ class FramePipeline:
         self._layout_recorder.clear()
         self._pending_damage.promote_full()
 
+    @property
+    def layout_root(self) -> LayoutNode | None:
+        return self._layout_root
+
+    @property
+    def layout_engine(self) -> LayoutEngine | None:
+        return self._layout_engine
+
+    def replace_layout_root_if(
+        self,
+        expected_root: LayoutNode | None,
+        expected_engine: LayoutEngine | None,
+        replacement_root: LayoutNode | None,
+        replacement_engine: LayoutEngine | None,
+    ) -> bool:
+        from avui.layout.engine import LayoutEngine
+
+        if (expected_root is None) != (expected_engine is None):
+            raise ValueError("expected layout root and engine must be paired")
+        if expected_root is not None and not isinstance(expected_root, LayoutNode):
+            raise TypeError("expected layout root must be a LayoutNode or None")
+        if expected_engine is not None and not isinstance(
+            expected_engine,
+            LayoutEngine,
+        ):
+            raise TypeError("expected layout engine must be a LayoutEngine or None")
+        if (
+            self._layout_root is not expected_root
+            or self._layout_engine is not expected_engine
+        ):
+            return False
+        self.set_layout_root(replacement_root, replacement_engine)
+        return True
+
     def mount(self, identifier: str, node: Paintable) -> None:
         self._mount(identifier, node, False, OverlayOptions())
 

@@ -14,7 +14,7 @@ from avui.core import Focus, Lifecycle, Rect, Visibility
 from avui.data import TransformRegistry
 from avui.events import EventNode, EventRouter
 from avui.focus import FocusManager
-from avui.layout import LayoutEngine
+from avui.layout import LayoutEngine, LayoutNode
 from avui.render import FramePipeline, OverlayOptions
 from avui.runtime import (
     Event,
@@ -306,6 +306,16 @@ class WidgetTree:
         self._reduced_motion_observer = 0
         self._pipeline_style_engine: StyleEngine | None = None
         self._pipeline_previous_style_engine: StyleEngine | None = None
+        self._pipeline_layout_owned = False
+        self._pipeline_layout_relinquished = False
+        self._pipeline_layout_root: LayoutNode | None = None
+        self._pipeline_layout_engine: LayoutEngine | None = None
+        self._pipeline_previous_layout_root: LayoutNode | None = None
+        self._pipeline_previous_layout_engine: LayoutEngine | None = None
+        self._router_roots_owned = False
+        self._router_roots_relinquished = False
+        self._router_roots: tuple[EventNode, ...] = ()
+        self._router_previous_roots: tuple[EventNode, ...] = ()
         self._router_focus_manager: FocusManager | None = None
         self._router_diagnostic_sink: DiagnosticSink | None = None
         self._focus_delivery: Callable[[Event, object | None], bool] | None = None
@@ -1332,7 +1342,9 @@ class WidgetTree:
         return True
 
     def _sync_layout_root(self) -> None:
-        if self.pipeline is None or self._config.layout_engine is None:
+        pipeline = self.pipeline
+        layout_engine = self._config.layout_engine
+        if self._closed or pipeline is None or layout_engine is None:
             return
         base = next(
             (
@@ -1342,14 +1354,84 @@ class WidgetTree:
             ),
             None,
         )
-        if base is None:
-            self.pipeline.set_layout_root(None, None)
-        else:
-            self.pipeline.set_layout_root(
-                base.layout_node(), self._config.layout_engine
+        desired_root = None if base is None else base.layout_node()
+        desired_engine = None if base is None else layout_engine
+        if self._pipeline_layout_relinquished:
+            return
+        if not self._pipeline_layout_owned:
+            previous_root = pipeline.layout_root
+            previous_engine = pipeline.layout_engine
+            if (
+                previous_root is desired_root
+                and previous_engine is desired_engine
+            ):
+                self._pipeline_layout_relinquished = True
+                return
+            self._pipeline_previous_layout_root = previous_root
+            self._pipeline_previous_layout_engine = previous_engine
+            try:
+                pipeline.set_layout_root(desired_root, desired_engine)
+            finally:
+                if (
+                    pipeline.layout_root is desired_root
+                    and pipeline.layout_engine is desired_engine
+                ):
+                    self._pipeline_layout_owned = True
+                    self._pipeline_layout_root = desired_root
+                    self._pipeline_layout_engine = desired_engine
+                elif (
+                    pipeline.layout_root is not previous_root
+                    or pipeline.layout_engine is not previous_engine
+                ):
+                    self._pipeline_layout_relinquished = True
+            return
+
+        current_root = self._pipeline_layout_root
+        current_engine = self._pipeline_layout_engine
+        if (
+            pipeline.layout_root is not current_root
+            or pipeline.layout_engine is not current_engine
+        ):
+            internally_cleared = (
+                current_root is not None
+                and pipeline.layout_root is None
+                and pipeline.layout_engine is None
+                and all(root.layout_node() is not current_root for root in self._roots)
             )
+            if not internally_cleared:
+                self._pipeline_layout_owned = False
+                self._pipeline_layout_relinquished = True
+                return
+            current_root = None
+            current_engine = None
+        if current_root is desired_root and current_engine is desired_engine:
+            self._pipeline_layout_root = desired_root
+            self._pipeline_layout_engine = desired_engine
+            return
+        try:
+            pipeline.replace_layout_root_if(
+                current_root,
+                current_engine,
+                desired_root,
+                desired_engine,
+            )
+        finally:
+            if (
+                pipeline.layout_root is desired_root
+                and pipeline.layout_engine is desired_engine
+            ):
+                self._pipeline_layout_root = desired_root
+                self._pipeline_layout_engine = desired_engine
+            elif (
+                pipeline.layout_root is not current_root
+                or pipeline.layout_engine is not current_engine
+            ):
+                self._pipeline_layout_owned = False
+                self._pipeline_layout_relinquished = True
 
     def _sync_router_roots(self) -> None:
+        if self._closed:
+            return
         base = [
             root for root in self._roots if root.identifier not in self._overlay_roots
         ]
@@ -1357,10 +1439,85 @@ class WidgetTree:
             root for root in self._roots if root.identifier in self._overlay_roots
         ]
         roots = tuple(base + overlays)
-        if self._config.router is not None:
-            self._config.router.set_roots(roots)
+        router = self._config.router
+        if router is not None:
+            if not self._router_roots_relinquished:
+                if not self._router_roots_owned:
+                    previous = router.roots
+                    self._router_previous_roots = previous
+                    try:
+                        router.set_roots(roots)
+                    finally:
+                        if router.roots is roots:
+                            self._router_roots_owned = True
+                            self._router_roots = roots
+                        elif router.roots is not previous:
+                            self._router_roots_relinquished = True
+                elif router.roots is not self._router_roots:
+                    self._router_roots_owned = False
+                    self._router_roots_relinquished = True
+                else:
+                    current = self._router_roots
+                    try:
+                        router.replace_roots_if(current, roots)
+                    finally:
+                        if router.roots is roots:
+                            self._router_roots = roots
+                        elif router.roots is not current:
+                            self._router_roots_owned = False
+                            self._router_roots_relinquished = True
         if self._config.router_roots_sink is not None:
             self._config.router_roots_sink(roots)
+
+    def _restore_structural_associations(self) -> list[BaseException]:
+        errors: list[BaseException] = []
+        router = self._config.router
+        router_owned, self._router_roots_owned = self._router_roots_owned, False
+        router_roots, self._router_roots = self._router_roots, ()
+        previous_roots, self._router_previous_roots = (
+            self._router_previous_roots,
+            (),
+        )
+        self._router_roots_relinquished = True
+        if router is not None and router_owned:
+            try:
+                router.replace_roots_if(router_roots, previous_roots)
+            except BaseException as error:
+                errors.append(error)
+
+        pipeline = self._config.pipeline
+        layout_owned, self._pipeline_layout_owned = (
+            self._pipeline_layout_owned,
+            False,
+        )
+        layout_root, self._pipeline_layout_root = (
+            self._pipeline_layout_root,
+            None,
+        )
+        layout_engine, self._pipeline_layout_engine = (
+            self._pipeline_layout_engine,
+            None,
+        )
+        previous_layout_root, self._pipeline_previous_layout_root = (
+            self._pipeline_previous_layout_root,
+            None,
+        )
+        previous_layout_engine, self._pipeline_previous_layout_engine = (
+            self._pipeline_previous_layout_engine,
+            None,
+        )
+        self._pipeline_layout_relinquished = True
+        if pipeline is not None and layout_owned:
+            try:
+                pipeline.replace_layout_root_if(
+                    layout_root,
+                    layout_engine,
+                    previous_layout_root,
+                    previous_layout_engine,
+                )
+            except BaseException as error:
+                errors.append(error)
+        return errors
 
     def _detach_service_callbacks(self) -> list[BaseException]:
         errors: list[BaseException] = []
@@ -1433,11 +1590,7 @@ class WidgetTree:
                 config.scheduler.remove_reduced_motion_observer(observer)
             except BaseException as error:
                 errors.append(error)
-        if config.router is not None:
-            try:
-                config.router.set_roots(())
-            except BaseException as error:
-                errors.append(error)
+        errors.extend(self._restore_structural_associations())
         if config.router_roots_sink is not None:
             try:
                 config.router_roots_sink(())

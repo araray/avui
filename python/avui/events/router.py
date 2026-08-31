@@ -197,6 +197,22 @@ class EventRouter:
     def set_roots(self, roots: Sequence[EventNode]) -> None:
         self._roots = tuple(roots)
 
+    @property
+    def roots(self) -> tuple[EventNode, ...]:
+        return self._roots
+
+    def replace_roots_if(
+        self,
+        expected: tuple[EventNode, ...],
+        replacement: Sequence[EventNode],
+    ) -> bool:
+        if not isinstance(expected, tuple):
+            raise TypeError("expected event roots must be a tuple")
+        if self._roots is not expected:
+            return False
+        self.set_roots(replacement)
+        return True
+
     def set_journal(self, journal: Callable[[Event], None] | None) -> None:
         if journal is not None and not callable(journal):
             raise TypeError("event journal must be callable or None")

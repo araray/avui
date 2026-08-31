@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.commands import (
     CommandRegistry,
     CommandResult,
@@ -11,7 +12,7 @@ from avui.commands import (
     KeyBinding,
     KeymapLayer,
 )
-from avui.core import Availability, Enablement, Rect, Visibility
+from avui.core import Availability, Enablement, Rect, Size, Visibility
 from avui.events import (
     EventContext,
     EventRouter,
@@ -20,6 +21,8 @@ from avui.events import (
 )
 from avui.focus import FocusManager, ScopeConfig, TrapState
 from avui.input import parse_key_chord
+from avui.layout import LayoutEngine, LayoutEngineConfig
+from avui.render import FramePipeline
 from avui.runtime import (
     Event,
     EventEmitter,
@@ -785,6 +788,117 @@ def test_widget_tree_construction_unwinds_every_acquired_callback(
     assert focus._diagnostic is None
     assert commands._sink is None
     assert router.focus_manager is None
+
+
+def test_widget_tree_restores_structural_associations_and_preserves_replacements(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    emitter = EventEmitter(lambda: 1, clock, "runtime")
+    commands = CommandRegistry(emitter)
+    router = EventRouter(emitter, commands)
+    external_router_root = Node("external-router")
+    router.set_roots((external_router_root,))
+    previous_router_roots = router.roots
+    backend = HeadlessBackend(HeadlessConfig(Size(20, 5)))
+    pipeline = FramePipeline(backend, clock)
+    previous_layout_widget = Widget(WidgetConfig("external-layout"))
+    previous_layout_root = previous_layout_widget.layout_node()
+    previous_layout_engine = LayoutEngine(LayoutEngineConfig(min_size=None))
+    pipeline.set_layout_root(previous_layout_root, previous_layout_engine)
+    tree_layout_engine = LayoutEngine(LayoutEngineConfig(min_size=None))
+    queue = RuntimeQueue()
+
+    restored = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            router=router,
+            pipeline=pipeline,
+            layout_engine=tree_layout_engine,
+        )
+    )
+    restored_root = Widget(WidgetConfig("restored"))
+    next_root = Widget(WidgetConfig("restored-next"))
+    restored.mount_root(restored_root)
+    restored.mount_root(next_root)
+    assert router.roots == (restored_root, next_root)
+    assert pipeline.layout_root is restored_root.layout_node()
+    assert restored.unmount(restored_root.identifier) is restored_root
+    assert router.roots == (next_root,)
+    assert pipeline.layout_root is next_root.layout_node()
+    restored.close()
+    assert router.roots is previous_router_roots
+    assert pipeline.layout_root is previous_layout_root
+    assert pipeline.layout_engine is previous_layout_engine
+
+    replacement_tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            router=router,
+            pipeline=pipeline,
+            layout_engine=tree_layout_engine,
+        )
+    )
+    replacement_tree.mount_root(Widget(WidgetConfig("replacement-tree")))
+    replacement_router_root = Node("replacement-router")
+    router.set_roots((replacement_router_root,))
+    replacement_router_roots = router.roots
+    replacement_layout_widget = Widget(WidgetConfig("replacement-layout"))
+    replacement_layout_root = replacement_layout_widget.layout_node()
+    replacement_layout_engine = LayoutEngine(LayoutEngineConfig(min_size=None))
+    pipeline.set_layout_root(replacement_layout_root, replacement_layout_engine)
+    replacement_tree.close()
+    assert router.roots is replacement_router_roots
+    assert pipeline.layout_root is replacement_layout_root
+    assert pipeline.layout_engine is replacement_layout_engine
+
+    router.set_roots((external_router_root,))
+    previous_router_roots = router.roots
+    pipeline.set_layout_root(previous_layout_root, previous_layout_engine)
+    hostile = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            router=router,
+            pipeline=pipeline,
+            layout_engine=tree_layout_engine,
+        )
+    )
+    hostile.mount_root(Widget(WidgetConfig("hostile")))
+    replace_roots = router.replace_roots_if
+    replace_layout = pipeline.replace_layout_root_if
+
+    def hostile_roots(expected: object, replacement: object) -> bool:
+        replace_roots(expected, replacement)  # type: ignore[arg-type]
+        raise RuntimeError("router roots cleanup failed")
+
+    def hostile_layout(
+        expected_root: object,
+        expected_engine: object,
+        replacement_root: object,
+        replacement_engine: object,
+    ) -> bool:
+        replace_layout(  # type: ignore[arg-type]
+            expected_root,
+            expected_engine,
+            replacement_root,
+            replacement_engine,
+        )
+        raise LookupError("layout root cleanup failed")
+
+    monkeypatch.setattr(router, "replace_roots_if", hostile_roots)
+    monkeypatch.setattr(pipeline, "replace_layout_root_if", hostile_layout)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        hostile.close()
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "router roots cleanup failed",
+        "layout root cleanup failed",
+    ]
+    assert router.roots is previous_router_roots
+    assert pipeline.layout_root is previous_layout_root
+    assert pipeline.layout_engine is previous_layout_engine
+    assert hostile._closed
 
 
 def test_dispatch_revalidates_mutated_payloads() -> None:
