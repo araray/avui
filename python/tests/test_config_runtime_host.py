@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 import subprocess
+import time
 
 import pytest
 
@@ -13,6 +14,7 @@ from avui.commands import CommandContext, CommandStatus, KeyContext
 from avui.config import (
     DeclarativeRuntimeHost,
     RuntimeHostConfig,
+    RuntimeHostError,
     RuntimeProviderServices,
     core_provider_registry,
     core_widget_registry,
@@ -29,6 +31,7 @@ from avui.runtime import (
     RuntimeSessionConfig,
     ScopeKind,
     SuspendFramePolicy,
+    ThreadExecutor,
 )
 from avui.widget import ConfirmationRequest, ItemRendererRegistry, TextValidatorRegistry
 from avui.widgets import (
@@ -99,6 +102,23 @@ def invoke_outcome(host: DeclarativeRuntimeHost, command: str) -> str:
     outcome = result.value.get("outcome")
     assert isinstance(outcome, str)
     return outcome
+
+
+def wait_for_executor(executor: ThreadExecutor, completed: int) -> None:
+    deadline = time.monotonic() + 2
+    while executor.counters.completed < completed and time.monotonic() < deadline:
+        time.sleep(0.001)
+    assert executor.counters.completed >= completed
+
+
+def runtime_theme_source(name: str, color: int) -> str:
+    return (
+        "schema: avui.theme/v1\n"
+        f"name: {name}\n"
+        "version: 1.0.0\n"
+        f"defaults: {{fg: {{n: {color}}}}}\n"
+        "glyphs: {requested: light, sets: [ascii, light]}\n"
+    )
 
 
 def test_starts_and_paints_every_example_without_activating_commands() -> None:
@@ -485,3 +505,116 @@ views:
     assert host.application.state is AppState.RUNNING
     assert host.focus.focused is composer
     host.close()
+
+
+def test_external_theme_reload_preserves_recovers_and_stops(
+    tmp_path: Path,
+) -> None:
+    theme_path = tmp_path / "live-theme.yaml"
+    theme_path.write_text(runtime_theme_source("initial", 1), encoding="utf-8")
+    config_path = tmp_path / "themed-app.yaml"
+    config_path.write_text(
+        """\
+schema: avui.app/v1
+application:
+  name: Themed application
+  id: com.example.themed
+  profile: core
+themes:
+  - {name: live, path: live-theme.yaml}
+views:
+  main:
+    children:
+      - {type: label, id: root, text: Theme reload}
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    backend = HeadlessBackend(HeadlessConfig(Size(80, 20)))
+    executor = ThreadExecutor(1, 1)
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        config_path,
+        RuntimeHostConfig(
+            activate_providers=False,
+            force_ascii=True,
+            theme="live",
+            theme_poll_interval_ms=60_000,
+            theme_executor=executor,
+        ),
+        backend,
+    )
+    assert not backend.initialized
+    assert host.theme_path == theme_path
+    assert host.style_engine.theme.name == "initial"
+    assert host.style_engine.theme.requested_glyph_set.value == "ascii"
+    assert host.theme_watcher is not None and not host.theme_watcher.running
+
+    host.start()
+    assert host.theme_watcher.running
+    initial_frames = host.pipeline.frames_committed
+
+    theme_path.write_text(
+        "schema: wrong/v1\nname: invalid\nversion: 1\n",
+        encoding="utf-8",
+    )
+    host.theme_watcher.poll_now()
+    wait_for_executor(executor, 1)
+    host.session.run_cycle()
+    assert host.application.state is AppState.RUNNING
+    assert host.style_engine.theme.name == "initial"
+    assert host.style_engine.theme_epoch == 0
+    assert any("AVC-THEME-STRUCTURE" in message for message in host.diagnostics)
+
+    theme_path.write_text(runtime_theme_source("recovered", 2), encoding="utf-8")
+    host.theme_watcher.poll_now()
+    wait_for_executor(executor, 2)
+    host.session.run_cycle()
+    assert host.style_engine.theme.name == "recovered"
+    assert host.style_engine.theme.requested_glyph_set.value == "ascii"
+    assert host.style_engine.theme_epoch == 1
+    assert host.pipeline.frames_committed >= initial_frames
+    assert host.theme_watcher.counters.reloads_applied == 1
+    assert host.theme_watcher.counters.reload_failures == 1
+
+    result = host.commands.invoke("app.quit", None, CommandContext())
+    assert result.status is CommandStatus.COMPLETED
+    host.session.run_cycle()
+    assert not host.theme_watcher.running
+    host.close()
+    assert not executor.stopping
+    executor.shutdown()
+
+
+def test_missing_initial_external_theme_fails_before_backend_acquisition(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "app.yaml"
+    config_path.write_text(
+        """\
+schema: avui.app/v1
+application: {name: Missing theme, id: com.example.missing-theme, profile: core}
+views:
+  main:
+    children:
+      - {type: label, id: root, text: Missing theme}
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    backend = HeadlessBackend(HeadlessConfig(Size(80, 20)))
+    with pytest.raises(RuntimeHostError) as captured:
+        DeclarativeRuntimeHost(
+            loaded.plan,
+            loaded.source.document,
+            config_path,
+            RuntimeHostConfig(theme=str(tmp_path / "missing-theme.yaml")),
+            backend,
+        )
+    assert captured.value.environment_error
+    assert not backend.initialized

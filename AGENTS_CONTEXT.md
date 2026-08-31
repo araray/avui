@@ -79,13 +79,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Python now owns the native-equivalent pure-data theme runtime. Generic bounded
+- Python external themes are now live in both execution paths. Generic bounded
   YAML 1.2/JSON loading feeds exact theme compilation and stable source
-  fingerprints; `ThemeFileWatcher` performs coalesced checks on the bounded
-  executor, returns immutable results through the Internal lane, preserves the
-  active theme across invalid input or capacity rejection, and makes retained
-  completions inert after stop. Declarative-host lifecycle attachment is the
-  remaining part of this active slice.
+  fingerprints; the interactive declarative host starts application-scoped
+  off-thread watching only after startup, atomically applies valid changes on
+  the Internal lane, invalidates the full frame, preserves the last good theme
+  across invalid input or capacity rejection, and stops before teardown. The
+  provider-inert one-frame renderer uses the same bounded initial loader.
 - Python now has the same runtime-wide bounded `ThreadExecutor` primitive as
   native AVUI: fixed workers, a bounded non-blocking submission queue, exact
   skip/completion/exception counters, contained task failures, and draining
@@ -132,15 +132,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1473 Python tests passed with 18 expected platform skips**;
-  Ruff clean over `python`; strict mypy clean over **177 package files**; clean
+  this slice); **1484 Python tests passed with 18 expected platform skips**;
+  Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is Python declarative external-theme live reload: watch the selected
-  theme file at application scope, compile changes off the delivery path, apply
-  only valid themes atomically, preserve the last good theme on failure, and
-  stop before teardown. Migration/reload/record/replay and crash-report/export
-  remain spec-gated by missing chapters.
+  work is forwarding Python `ViewRegistry` lifecycle events through the
+  declarative host's ordinary direct-event route, matching the native host.
+  Migration/reload/record/replay and crash-report/export remain spec-gated by
+  missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11684,5 +11683,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   contained, last-good state survives failures, requested rescans run after
   completion, and `stop()` clears callbacks so retained completions are inert.
 - Four watcher/load tests plus the ten existing source tests pass with Ruff and
-  strict mypy. Host lifecycle/apply integration and the new full-suite count
-  remain pending in the active slice. No CI or workflow file was touched.
+  strict mypy. No CI or workflow file was touched.
+
+### M5b-94 — Python declarative external-theme integration (AVUI-CFG-022, AVUI-STY-007)
+
+- `DeclarativeRuntimeHost` resolves named and direct external theme paths,
+  performs the bounded initial load before backend startup, and attaches one
+  application-scoped `ThemeFileWatcher` only after successful host
+  construction. Inline and built-in themes remain inert and allocate no worker.
+- The watcher starts at `enter_event_loop`, applies valid compiled themes
+  through the style engine's atomic epoch change, requests full frame damage,
+  and stops at `cancel_providers_workers` before widget teardown. Its private
+  executor is closed with the host; an injected executor remains caller-owned.
+- Host tests prove construction-time inertness, persistent ASCII selection,
+  invalid-file last-good preservation, later recovery and epoch advance,
+  diagnostics/counters, shutdown ordering, injected-executor ownership, and
+  environment-classified initial read failure. The provider-inert one-frame
+  renderer now shares the bounded loader rather than maintaining a separate
+  YAML path. The full gate is green: **1484 Python tests passed with 18 expected
+  platform skips**, Ruff clean over `python`, and strict mypy clean over **179
+  package files**. No CI or workflow file was touched.

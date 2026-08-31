@@ -393,11 +393,25 @@ class ThemeFileWatcher:
             if not self._active:
                 self._in_flight = False
                 return
-        result = load_theme_file(
-            self._config.path,
-            self._types,
-            self._config.load,
-        )
+        forced_failure = False
+        try:
+            result = load_theme_file(
+                self._config.path,
+                self._types,
+                self._config.load,
+            )
+        except BaseException as error:
+            forced_failure = True
+            result = ThemeLoadResult(
+                diagnostics=(
+                    _diagnostic(
+                        THEME_STRUCTURE_CODE,
+                        "theme reload check failed: "
+                        f"{type(error).__name__}: {error}",
+                        str(self._config.path),
+                    ),
+                )
+            )
         with self._lock:
             if not self._active:
                 self._in_flight = False
@@ -405,7 +419,7 @@ class ThemeFileWatcher:
         posted = self._queue.post(
             Message(
                 Lane.INTERNAL,
-                lambda: self._complete(result),
+                lambda: self._complete(result, forced_failure),
                 coalesce_key=f"theme-reload:{self._config.path}",
                 replace_on_coalesce=True,
             )
@@ -422,16 +436,24 @@ class ThemeFileWatcher:
                     )
                     self._completion_rejected = True
 
-    def _complete(self, result: ThemeLoadResult) -> None:
+    def _complete(
+        self,
+        result: ThemeLoadResult,
+        forced_failure: bool = False,
+    ) -> None:
         with self._lock:
             self._in_flight = False
             if not self._active:
                 return
             rescan = self._rescan_requested
             self._rescan_requested = False
-            changed = result.source_fingerprint != self._last_fingerprint
+            changed = (
+                forced_failure
+                or result.source_fingerprint != self._last_fingerprint
+            )
             if changed:
-                self._last_fingerprint = result.source_fingerprint
+                if not forced_failure:
+                    self._last_fingerprint = result.source_fingerprint
                 self._counters = replace(
                     self._counters,
                     **(

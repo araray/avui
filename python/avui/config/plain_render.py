@@ -6,8 +6,6 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-import yaml  # type: ignore[import-untyped]
-
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.core import Size
 from avui.layout import LayoutEngine, LayoutEngineConfig
@@ -26,6 +24,11 @@ from avui.widget import WidgetTree, WidgetTreeConfig
 from .construction import ConstructionPlan
 from .model_runtime import instantiate_model_graph
 from .source import SourceDocument
+from .theme_runtime import (
+    ThemeLoadOptions,
+    format_theme_diagnostic,
+    load_theme_file,
+)
 from .widget_runtime import instantiate_widget_forest
 
 
@@ -35,23 +38,6 @@ class PlainRenderError(RuntimeError):
     def __init__(self, detail: str, *, environment_error: bool = False) -> None:
         super().__init__(detail)
         self.environment_error = environment_error
-
-
-def _theme_file(path: Path) -> dict[str, Any]:
-    try:
-        source = path.read_text(encoding="utf-8")
-    except OSError as error:
-        raise PlainRenderError(
-            f"AVC-IO-READ: cannot read theme {str(path)!r}: {error}",
-            environment_error=True,
-        ) from error
-    try:
-        value = yaml.safe_load(source)
-    except yaml.YAMLError as error:
-        raise PlainRenderError(f"AVC-THEME-PARSE: invalid theme: {error}") from error
-    if not isinstance(value, dict):
-        raise PlainRenderError("AVC-THEME-STRUCTURE: theme root must be an object")
-    return value
 
 
 def _selected_theme_document(
@@ -64,18 +50,6 @@ def _selected_theme_document(
         for index, candidate in enumerate(themes):
             if not isinstance(candidate, dict) or candidate.get("name") != selection:
                 continue
-            path_value = candidate.get("path")
-            if isinstance(path_value, str):
-                selected = Path(path_value)
-                if not selected.is_absolute():
-                    source = document.location_for(f"/themes/{index}/path").file
-                    base = (
-                        Path(source).parent
-                        if source and not source.startswith("<")
-                        else config.parent
-                    )
-                    selected = base / selected
-                return _theme_file(selected.resolve(strict=False))
             styles = candidate.get("styles", {})
             if not isinstance(styles, dict):
                 raise PlainRenderError(
@@ -88,10 +62,46 @@ def _selected_theme_document(
             if "tokens" in candidate:
                 result["tokens"] = deepcopy(candidate["tokens"])
             return result
+    raise PlainRenderError(f"AVC-THEME-STRUCTURE: unknown inline theme {selection!r}")
+
+
+def selected_theme_path(
+    document: SourceDocument,
+    config: Path,
+    selection: str | None,
+) -> Path | None:
+    """Resolve an external theme selection, or return None for inline/default."""
+
+    if not isinstance(document, SourceDocument):
+        raise TypeError("theme path resolution requires a SourceDocument")
+    if not isinstance(config, Path):
+        raise TypeError("theme path resolution requires a config Path")
+    if selection is None:
+        return None
+    if not isinstance(selection, str):
+        raise TypeError("theme selection must be a string or None")
+    themes = document.value.get("themes") if isinstance(document.value, dict) else None
+    if isinstance(themes, list):
+        for index, candidate in enumerate(themes):
+            if not isinstance(candidate, dict) or candidate.get("name") != selection:
+                continue
+            path_value = candidate.get("path")
+            if not isinstance(path_value, str):
+                return None
+            selected = Path(path_value)
+            if not selected.is_absolute():
+                source = document.location_for(f"/themes/{index}/path").file
+                base = (
+                    Path(source).parent
+                    if source and not source.startswith("<")
+                    else config.parent
+                )
+                selected = base / selected
+            return selected.resolve(strict=False)
     selected = Path(selection)
     if not selected.is_absolute():
         selected = config.parent / selected
-    return _theme_file(selected.resolve(strict=False))
+    return selected.resolve(strict=False)
 
 
 def compile_initial_theme(
@@ -101,6 +111,27 @@ def compile_initial_theme(
     force_ascii: bool,
     tags: TagIndex,
 ) -> Any:
+    external_path = selected_theme_path(document, config, selection)
+    if external_path is not None:
+        loaded = load_theme_file(
+            external_path,
+            tags.types,
+            ThemeLoadOptions(force_ascii=force_ascii),
+        )
+        if not loaded.ok or loaded.theme is None:
+            detail = next(
+                (
+                    format_theme_diagnostic(item)
+                    for item in loaded.diagnostics
+                    if item.severity.value == "error"
+                ),
+                "theme did not compile",
+            )
+            raise PlainRenderError(
+                detail,
+                environment_error=loaded.environment_error,
+            )
+        return loaded.theme
     try:
         if selection is None:
             theme = Theme(name="avui-default", version="1.0.0")
@@ -212,4 +243,9 @@ def render_plain_frame(
         backend.shutdown()
 
 
-__all__ = ["PlainRenderError", "compile_initial_theme", "render_plain_frame"]
+__all__ = [
+    "PlainRenderError",
+    "compile_initial_theme",
+    "render_plain_frame",
+    "selected_theme_path",
+]

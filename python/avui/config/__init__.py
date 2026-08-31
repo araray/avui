@@ -32,7 +32,12 @@ from .model_runtime import (
     RuntimeModelGraph,
     instantiate_model_graph,
 )
-from .plain_render import PlainRenderError, compile_initial_theme, render_plain_frame
+from .plain_render import (
+    PlainRenderError,
+    compile_initial_theme,
+    render_plain_frame,
+    selected_theme_path,
+)
 from .provider_runtime import (
     ProviderConstructionError,
     RuntimeProviderGraph,
@@ -191,6 +196,7 @@ __all__ = [
     "parse_app_source",
     "parse_data_source",
     "render_plain_frame",
+    "selected_theme_path",
     "interpolate_app",
     "validate_app_structure",
     "validate_app_references",

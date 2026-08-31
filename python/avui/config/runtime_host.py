@@ -42,8 +42,9 @@ from avui.runtime import (
     RuntimeSession,
     RuntimeSessionConfig,
     RuntimeSuspensionHooks,
+    ThreadExecutor,
 )
-from avui.style import StyleEngine
+from avui.style import CompiledTheme, StyleEngine
 from avui.tags import TagIndex
 from avui.widget import (
     ClipboardService,
@@ -75,13 +76,24 @@ from .command_runtime import (
 )
 from .construction import ConstructionPlan
 from .model_runtime import RuntimeModelGraph, instantiate_model_graph
-from .plain_render import PlainRenderError, compile_initial_theme
+from .plain_render import (
+    PlainRenderError,
+    compile_initial_theme,
+    selected_theme_path,
+)
 from .provider_runtime import (
     RuntimeProviderGraph,
     RuntimeProviderServices,
     instantiate_provider_graph,
 )
-from .source import SourceDocument
+from .source import SourceDocument, SourceLimits
+from .theme_runtime import (
+    ThemeFileWatcher,
+    ThemeFileWatcherConfig,
+    ThemeLoadOptions,
+    format_theme_diagnostic,
+    load_theme_file,
+)
 from .transform_runtime import RuntimeTransformGraph, instantiate_transform_graph
 from .widget_runtime import (
     RuntimeView,
@@ -114,6 +126,10 @@ class RuntimeHostConfig:
     view_id: str | None = None
     target_fps: int | None = None
     theme: str | None = None
+    watch_theme: bool = True
+    theme_poll_interval_ms: int = 250
+    theme_source_limits: SourceLimits = SourceLimits()
+    theme_executor: ThreadExecutor | None = None
     force_ascii: bool = False
     colors: str = "auto"
     activate_providers: bool = True
@@ -145,6 +161,19 @@ class RuntimeHostConfig:
             raise ValueError("runtime host target FPS must be in [1, 120]")
         if self.theme is not None and not isinstance(self.theme, str):
             raise TypeError("runtime host theme must be a string or None")
+        if type(self.watch_theme) is not bool:
+            raise TypeError("runtime host theme watch flag must be a boolean")
+        if (
+            type(self.theme_poll_interval_ms) is not int
+            or self.theme_poll_interval_ms <= 0
+        ):
+            raise ValueError("runtime host theme poll interval must be positive")
+        if not isinstance(self.theme_source_limits, SourceLimits):
+            raise TypeError("runtime host theme source limits have the wrong type")
+        if self.theme_executor is not None and not isinstance(
+            self.theme_executor, ThreadExecutor
+        ):
+            raise TypeError("runtime host theme executor has the wrong type")
         if type(self.force_ascii) is not bool:
             raise TypeError("runtime host force_ascii must be a boolean")
         if self.colors not in {"auto", "truecolor", "256", "16", "8", "mono"}:
@@ -508,20 +537,52 @@ class DeclarativeRuntimeHost:
             self.transforms.registry,
         )
 
-        try:
-            compiled_theme = compile_initial_theme(
-                document,
-                config_path,
-                self.config.theme,
-                self.config.force_ascii,
-                self.tags,
+        self.theme_path = selected_theme_path(
+            document,
+            config_path,
+            self.config.theme,
+        )
+        self._initial_theme_fingerprint = 0
+        if self.theme_path is not None:
+            loaded_theme = load_theme_file(
+                self.theme_path,
+                self.tags.types,
+                ThemeLoadOptions(
+                    self.config.theme_source_limits,
+                    self.config.force_ascii,
+                ),
             )
-        except PlainRenderError as error:
-            raise RuntimeHostError(
-                "/runtime/theme",
-                str(error),
-                environment_error=error.environment_error,
-            ) from error
+            if not loaded_theme.ok or loaded_theme.theme is None:
+                detail = next(
+                    (
+                        format_theme_diagnostic(item)
+                        for item in loaded_theme.diagnostics
+                        if item.severity.value == "error"
+                    ),
+                    "theme did not compile",
+                )
+                raise RuntimeHostError(
+                    "/runtime/theme",
+                    detail,
+                    environment_error=loaded_theme.environment_error,
+                )
+            compiled_theme = loaded_theme.theme
+            self._initial_theme_fingerprint = loaded_theme.source_fingerprint
+        else:
+            try:
+                compiled_theme = compile_initial_theme(
+                    document,
+                    config_path,
+                    self.config.theme,
+                    self.config.force_ascii,
+                    self.tags,
+                )
+            except PlainRenderError as error:
+                raise RuntimeHostError(
+                    "/runtime/theme",
+                    str(error),
+                    environment_error=error.environment_error,
+                ) from error
         self.style_engine = StyleEngine(compiled_theme, CapabilityProfile())
         self.pipeline = FramePipeline(
             self.backend,
@@ -532,6 +593,7 @@ class DeclarativeRuntimeHost:
             ),
         )
         self.layout_engine = LayoutEngine(LayoutEngineConfig(min_size=None))
+        self.theme_watcher: ThemeFileWatcher | None = None
         view_scope = self.application.views.lifecycle_scope(self.view.id)
         address_prefix = (
             f"avui://app/{quote(self.application.app_id, safe='-._~')}"
@@ -610,6 +672,26 @@ class DeclarativeRuntimeHost:
         self._register_application_commands()
         self._install_profile_keybindings()
         self._install_lifecycle_hooks()
+        if self.theme_path is not None and self.config.watch_theme:
+            self.theme_watcher = ThemeFileWatcher(
+                self.application.scheduler,
+                self.application.queue,
+                self.tags.types,
+                ThemeFileWatcherConfig(
+                    path=self.theme_path,
+                    poll_interval_ms=self.config.theme_poll_interval_ms,
+                    load=ThemeLoadOptions(
+                        self.config.theme_source_limits,
+                        self.config.force_ascii,
+                    ),
+                    executor=self.config.theme_executor,
+                    apply=self._apply_reloaded_theme,
+                    diagnostic=lambda diagnostic: self.diagnose(
+                        format_theme_diagnostic(diagnostic)
+                    ),
+                    scope=self.application.root_scope,
+                ),
+            )
 
     def diagnose(self, message: str) -> None:
         if isinstance(message, str) and len(self.diagnostics) < 256:
@@ -650,6 +732,10 @@ class DeclarativeRuntimeHost:
                 "composer editor activity is unavailable",
             )
         return self.session.suspend_for(lambda: activity(draft))
+
+    def _apply_reloaded_theme(self, theme: CompiledTheme) -> None:
+        self.style_engine.apply_theme_change(theme)
+        self.pipeline.invalidate_all()
 
     def _pause_for_suspension(self) -> None:
         self._suspended_focus = self.focus.suspend_scopes()
@@ -818,7 +904,13 @@ class DeclarativeRuntimeHost:
             self.tree.note_frame_committed()
 
         def cancel_services(_application: Application) -> None:
+            if self.theme_watcher is not None:
+                self.theme_watcher.stop()
             self.providers.stop()
+
+        def enter_event_loop(_application: Application) -> None:
+            if self.theme_watcher is not None:
+                self.theme_watcher.start(self._initial_theme_fingerprint)
 
         def unmount_tree(_application: Application) -> None:
             errors: list[BaseException] = []
@@ -868,6 +960,7 @@ class DeclarativeRuntimeHost:
             ("commit_first_frame", first_frame_committed),
             ("cancel_providers_workers", cancel_services),
             ("unmount_tree", unmount_tree),
+            ("enter_event_loop", enter_event_loop),
         ):
             self._hooks.append(self.application.set_step_hook(name, callback))
 
@@ -884,6 +977,8 @@ class DeclarativeRuntimeHost:
         try:
             self.session.close()
         finally:
+            if self.theme_watcher is not None:
+                self.theme_watcher.close()
             for identifier in self._hooks:
                 self.application.remove_step_hook(identifier)
             self._hooks.clear()
