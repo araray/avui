@@ -366,6 +366,7 @@ def test_notification_overlay_is_bounded_focus_neutral_and_expires() -> None:
     harness.drain()
     layer = harness.tree.find(harness.center.overlay_root_id)
     assert layer is not None and layer.pointer_policy is PointerPolicy.CHILDREN_ONLY
+    layer_cards = tuple(layer.children)
     assert len(layer.children) == 3
     assert harness.center.active_count == 2 and harness.center.overflow_count == 1
     assert harness.center.history_count == 3
@@ -389,6 +390,8 @@ def test_notification_overlay_is_bounded_focus_neutral_and_expires() -> None:
     assert harness.center.dismiss_all() == 0
     harness.drain()
     assert harness.tree.find(harness.center.overlay_root_id) is None
+    assert layer.lifecycle is Lifecycle.DISPOSED
+    assert all(card.lifecycle is Lifecycle.DISPOSED for card in layer_cards)
 
 
 def test_notification_policy_commands_history_dialog_and_restoration() -> None:
@@ -430,11 +433,15 @@ def test_notification_policy_commands_history_dialog_and_restoration() -> None:
     harness.drain()
     history = harness.tree.find(harness.center.history_dialog_id)
     assert isinstance(history, Dialog) and history.is_open
+    history_visual = harness.tree.find(history.overlay_root_id)
+    assert history_visual is not None
     assert "persistent [acknowledged]" in history.body
     assert harness.focus.focused is not invoker
     assert history.cancel()
     harness.drain()
     assert harness.tree.find(harness.center.history_dialog_id) is None
+    assert history.lifecycle is Lifecycle.DISPOSED
+    assert history_visual.lifecycle is Lifecycle.DISPOSED
     assert harness.focus.focused is invoker
     inspection = harness.center.inspect()["notification_center"]
     assert inspection["muted_count"] == 1

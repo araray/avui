@@ -1369,7 +1369,7 @@ class NotificationCenter(Widget):
                 root_id = self.overlay_root_id
                 self._layer = None
                 self._cards.clear()
-                owner.unmount(root_id)
+                owner._retire_framework_owned(root_id)
             return
         if self._layer is None:
             self._layer = _NotificationLayer(self, self.overlay_root_id)
@@ -1378,7 +1378,7 @@ class NotificationCenter(Widget):
         self._cards.clear()
         for identifier in old_ids:
             if owner.find(identifier) is not None:
-                owner.unmount(identifier)
+                owner._retire_framework_owned(identifier)
         for entry in self._active:
             record = entry.record
             card = _NotificationCard(
@@ -1534,7 +1534,7 @@ class NotificationCenter(Widget):
                 and center._tree_service is not None
                 and center._tree_service.find(host_id) is not None
             ):
-                center._tree_service.unmount(host_id)
+                center._tree_service._retire_framework_owned(host_id)
 
         if not owner.defer_internal(remove, f"{host_id}:close"):
             self._diagnose(

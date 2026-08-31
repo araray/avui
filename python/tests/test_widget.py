@@ -632,6 +632,32 @@ def test_recovery_backlog_overflow_finalizes_retired_overlay_immediately() -> No
     tree_owner.dispose(owner)
 
 
+def test_framework_owned_retirement_finalizes_when_hook_queue_is_full() -> None:
+    queue = RuntimeQueue()
+    tree_owner = WidgetTree(WidgetTreeConfig(queue))
+    log: list[str] = []
+    owner = RecordingWidget("owner", log, "View")
+    retired = owner.add_child(RecordingWidget("retired", log))
+    tree_owner.mount_root(owner)
+    queue.drain()
+    retired_scope = retired.widget_scope
+    assert retired_scope is not None
+    log.clear()
+    for _index in range(lane_capacity(Lane.INTERNAL)):
+        assert queue.post(Message(Lane.INTERNAL, lambda: None)) is PostResult.ACCEPTED
+
+    assert tree_owner._retire_framework_owned("retired")
+    assert tree_owner.find("retired") is None
+    assert retired.lifecycle is Lifecycle.DISPOSED
+    assert retired_scope.cancel_requested and retired_scope.torn_down
+    assert log == ["dispose:retired"]
+
+    queue.set_shutdown_admission(True)
+    assert queue.discard_non_lifecycle() == lane_capacity(Lane.INTERNAL)
+    tree_owner.shutdown_unmount_all()
+    assert owner.lifecycle is Lifecycle.DISPOSED
+
+
 def test_shutdown_unmounts_and_disposes_every_widget_before_scope_teardown() -> None:
     class HostileCleanup(RecordingWidget):
         def on_unmount(self) -> None:

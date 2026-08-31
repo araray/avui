@@ -292,6 +292,9 @@ def test_select_filters_chooses_and_restores_invoker_focus() -> None:
     harness = mounted(select)
 
     harness.open_with_keyboard()
+    layer = harness.tree.roots[1]
+    panel = harness.tree.find(f"{select.popup_root_id}/panel")
+    assert panel is not None
     harness.router.dispatch_input(harness.text("be"))
     assert select.filter == "be"
     assert select.cursor_key == "beta"
@@ -311,6 +314,8 @@ def test_select_filters_chooses_and_restores_invoker_focus() -> None:
     assert harness.focus.focused is select
     harness.drain_and_arrange()
     assert len(harness.tree.roots) == 1
+    assert layer.lifecycle is Lifecycle.DISPOSED
+    assert panel.lifecycle is Lifecycle.DISPOSED
     assert harness.paint_rows()[1][1:9] == "Beta v  "
     assert not select.persistence_fields
     assert select.inspect()["accessibility"]["role"] == "combobox"
@@ -339,7 +344,8 @@ def test_saturated_close_queue_hides_overlay_and_reopen_recovers() -> None:
     harness.router.dispatch_input(harness.key("Escape"))
     assert not select.popup_open
     assert len(harness.tree.roots) == 2
-    assert harness.tree.roots[1].visibility is Visibility.HIDDEN
+    stale = harness.tree.roots[1]
+    assert stale.visibility is Visibility.HIDDEN
     assert "next open or owner unmount" in harness.diagnostics[-1]
 
     while harness.queue.depth(Lane.INTERNAL):
@@ -348,6 +354,8 @@ def test_saturated_close_queue_hides_overlay_and_reopen_recovers() -> None:
     harness.drain_and_arrange()
     assert select.popup_open
     assert len(harness.tree.roots) == 2
+    assert stale.lifecycle is Lifecycle.DISPOSED
+    assert harness.tree.roots[1] is not stale
     assert harness.tree.roots[1].visibility is Visibility.VISIBLE
 
 

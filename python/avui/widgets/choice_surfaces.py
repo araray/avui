@@ -1347,7 +1347,9 @@ class ChoiceSurface(DataWidget):
             return queued
 
         stale = self._mounted_tree.find(self.popup_root_id)
-        if stale is not None and self._mounted_tree.unmount(self.popup_root_id) is None:
+        if stale is not None and not self._mounted_tree._retire_framework_owned(
+            self.popup_root_id
+        ):
             self._diagnose(
                 f"{self._kind.value} {self.identifier!r} could not recover its "
                 "stale popup overlay"
@@ -1410,7 +1412,7 @@ class ChoiceSurface(DataWidget):
 
             def remove() -> None:
                 if owner_tree.find(root_id) is not None:
-                    owner_tree.unmount(root_id)
+                    owner_tree._retire_framework_owned(root_id)
 
             if not owner_tree.defer_internal(remove, f"{root_id}:close"):
                 self._diagnose(
@@ -1419,7 +1421,7 @@ class ChoiceSurface(DataWidget):
                     "unmount will recover it"
                 )
         else:
-            owner_tree.unmount(self.popup_root_id)
+            owner_tree._retire_framework_owned(self.popup_root_id)
 
     def dismiss_popup(self) -> bool:
         if not self._popup_open:

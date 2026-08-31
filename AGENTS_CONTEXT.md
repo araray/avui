@@ -254,6 +254,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   terminal state after hostile failures. Model-removed logical task proxies now
   transfer ownership to WidgetTree until asynchronous unmount and child-first
   disposal complete instead of being discarded in `DISPOSING`.
+- Every Python framework-owned explicit surface removal now uses that retained
+  retirement path. Choice popups, Dialog visuals and confirmation hosts, plus
+  NotificationCenter layers, cards, and history hosts survive through queued
+  unmount hooks and child-first disposal; normal close, stale recovery, live
+  rebuild, owner teardown, and full-queue fallback no longer discard widgets
+  in `DISPOSING` or strand their scopes.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -290,15 +296,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1545 Python tests passed with 18 expected platform skips**;
+  this slice); **1546 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the same discarded-unmount pattern in framework-owned popup, dialog,
-  and notification surfaces: explicit close/rebuild paths must retain returned
-  widgets through queued unmount hooks and disposal rather than losing ordinary
-  unmount ownership. Migration/reload/record/replay and crash-report/export
-  remain spec-gated by missing chapters.
+  gap is terminal runtime-callback retention: CanvasWidget keeps in-code paint/
+  measure callbacks after disposal, and ChoiceSurface keeps its model-refresh
+  callback unless a higher-level binding happened to close first. Both must
+  release external callback graphs without changing active-delivery snapshot
+  semantics. Migration/reload/record/replay and crash-report/export remain
+  spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12533,3 +12540,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   is green: **1545 Python tests passed with 18 expected platform skips**, Ruff
   clean over `python`, strict mypy clean over **179 package files**, and clean
   diff checks. No CI/workflow file was touched.
+
+### M5b-132 — retained Python framework-surface retirement (AVUI-WID-003, AVUI-RUN-030/035)
+
+- All fourteen internal direct-unmount call sites now transfer framework-owned
+  widgets into WidgetTree's retained retirement batches. This covers Choice
+  popup stale recovery/deferred/direct close; Dialog stale/error/deferred/direct
+  visuals and confirmation hosts; and NotificationCenter layers, replacement
+  cards, and history hosts. Public `WidgetTree.unmount()` remains caller-owned.
+- Existing normal-close, saturated-close recovery, notification expiry/history,
+  and real confirmation tests now retain the concrete old layer/panel/action/
+  card/dialog objects and prove that queued work advances each to `DISPOSED`
+  rather than merely removing its ID. Same-ID stale recovery also proves the
+  replacement is distinct while the retired instance finishes safely.
+- A new full-Internal-lane regression exercises a non-overlay framework child
+  with no recovery Scheduler: rejected hook admission drops the unavailable
+  unmount callback, immediately runs disposal, tears down the exact widget
+  scope, and leaves the still-mounted owner valid for managed shutdown. The
+  full gate is green: **1546 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, strict mypy clean over **179 package
+  files**, and clean diff checks. No CI/workflow file was touched.

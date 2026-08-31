@@ -1020,7 +1020,9 @@ class Dialog(Widget):
                 and self.mounted
             ):
                 self._mounted_tree.reparent(self._body_widget, self)
-            if self._mounted_tree.unmount(self.overlay_root_id) is None:
+            if not self._mounted_tree._retire_framework_owned(
+                self.overlay_root_id
+            ):
                 self._diagnose(
                     f"dialog {self.identifier!r} could not recover its stale overlay"
                 )
@@ -1059,7 +1061,7 @@ class Dialog(Widget):
                     )
                     self._body_widget = None
             if self._mounted_tree.find(self.overlay_root_id) is not None:
-                self._mounted_tree.unmount(self.overlay_root_id)
+                self._mounted_tree._retire_framework_owned(self.overlay_root_id)
             self._diagnose(
                 f"dialog {self.identifier!r} could not mount its overlay: {error}"
             )
@@ -1211,7 +1213,7 @@ class Dialog(Widget):
                 ):
                     owner_tree.reparent(dialog._body_widget, dialog)
                 if owner_tree.find(root_id) is not None:
-                    owner_tree.unmount(root_id)
+                    owner_tree._retire_framework_owned(root_id)
 
             if not owner_tree.defer_internal(remove, f"{root_id}:close"):
                 self._diagnose(
@@ -1227,7 +1229,7 @@ class Dialog(Widget):
                 and self.mounted
             ):
                 owner_tree.reparent(self._body_widget, self)
-            owner_tree.unmount(self.overlay_root_id)
+            owner_tree._retire_framework_owned(self.overlay_root_id)
         self._panel = None
         self._body_viewport = None
         self._action_widgets.clear()
@@ -1692,7 +1694,7 @@ class DialogConfirmationService:
             if isinstance(dialog, Dialog):
                 dialog.set_close_callback(None)
             if self._tree.find(self._active.host_id) is not None:
-                self._tree.unmount(self._active.host_id)
+                self._tree._retire_framework_owned(self._active.host_id)
         self._pending.clear()
         self._active = None
         self._present_pending = False
@@ -1775,7 +1777,7 @@ class DialogConfirmationService:
                 continue
             host_id = f"{pending.request.owner_id}/__confirmation_dialog"
             if self._tree.find(host_id) is not None:
-                self._tree.unmount(host_id)
+                self._tree._retire_framework_owned(host_id)
             dialog = Dialog(WidgetConfig(host_id))
             dialog.set_title("Confirm")
             dialog.set_body(pending.request.prompt)
@@ -1832,7 +1834,7 @@ class DialogConfirmationService:
 
         def cleanup() -> None:
             if owner_tree.find(finished.host_id) is not None:
-                owner_tree.unmount(finished.host_id)
+                owner_tree._retire_framework_owned(finished.host_id)
 
         dispatching = (
             self._tree.router is not None and self._tree.router.dispatch_depth != 0
@@ -1871,7 +1873,7 @@ class DialogConfirmationService:
 
             def cleanup() -> None:
                 if owner_tree.find(host_id) is not None:
-                    owner_tree.unmount(host_id)
+                    owner_tree._retire_framework_owned(host_id)
 
             dispatching = (
                 self._tree.router is not None and self._tree.router.dispatch_depth != 0

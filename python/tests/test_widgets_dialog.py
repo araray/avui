@@ -433,12 +433,20 @@ def test_modal_reject_modeless_and_live_policy_rebuild(harness: Harness) -> None
     rejecting = Dialog(WidgetConfig("rejecting"))
     rejecting.set_actions([{"label": "OK", "role": "default"}])
     harness.mount_dialog(rejecting)
+    rejecting_layer = harness.tree.find(rejecting.overlay_root_id)
+    rejecting_panel = rejecting._panel
+    rejecting_actions = tuple(rejecting._action_widgets)
+    assert rejecting_layer is not None and rejecting_panel is not None
+    assert rejecting_actions
     before = harness.focus.trap_violations
     harness.router.dispatch_input(harness.mouse("input.mouse.pressed", 0, 0))
     assert rejecting.is_open
     assert harness.focus.trap_violations == before + 1
     assert rejecting.dismiss()
     harness.drain()
+    assert rejecting_layer.lifecycle is Lifecycle.DISPOSED
+    assert rejecting_panel.lifecycle is Lifecycle.DISPOSED
+    assert all(action.lifecycle is Lifecycle.DISPOSED for action in rejecting_actions)
 
     modeless = Dialog(WidgetConfig("modeless"))
     modeless.set_modal(False)
@@ -552,8 +560,9 @@ def test_action_assignment_is_atomic_and_saturated_close_recovers(
     while harness.queue.depth(Lane.INTERNAL):
         harness.queue.drain()
     assert dialog.open()
-    harness.arrange_all()
+    harness.drain()
     recovered = harness.tree.find(dialog.overlay_root_id)
+    assert stale.lifecycle is Lifecycle.DISPOSED
     assert recovered is not None and recovered.visibility is Visibility.VISIBLE
 
 
@@ -586,6 +595,7 @@ def test_real_button_confirmation_cancel_accept_and_unmount(harness: Harness) ->
     assert isinstance(confirmation, Dialog) and confirmation.is_open
     harness.router.dispatch_input(harness.key("Escape"))
     harness.drain()
+    assert confirmation.lifecycle is Lifecycle.DISPOSED
     assert removals == 0 and not button.busy
     assert harness.confirmations.pending_count == 0
 
@@ -595,16 +605,20 @@ def test_real_button_confirmation_cancel_accept_and_unmount(harness: Harness) ->
     assert isinstance(confirmation, Dialog) and confirmation.is_open
     harness.router.dispatch_input(harness.key("Enter"))
     harness.drain()
+    assert confirmation.lifecycle is Lifecycle.DISPOSED
     assert removals == 1 and not button.busy
     assert harness.confirmations.pending_count == 0
 
     harness.router.dispatch_input(harness.key("Enter"))
     harness.drain()
     assert harness.confirmations.pending_count == 1
+    confirmation = harness.tree.find("remove/__confirmation_dialog")
+    assert isinstance(confirmation, Dialog)
     assert harness.tree.unmount("remove") is button
     harness.queue.drain()
     assert harness.confirmations.pending_count == 0
     assert harness.tree.find("remove/__confirmation_dialog") is None
+    assert confirmation.lifecycle is Lifecycle.DISPOSED
     assert removals == 1
 
 
