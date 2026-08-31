@@ -199,6 +199,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Caller-owned models therefore cannot retain disposed widget graphs, and a
   hostile real-then-failing removal still leaves the observer terminal and the
   widget fully disposed.
+- Their unmount paths are now exhaustive too. AgentToolInspector clears and
+  attempts its duration timer plus every command handler; AgentDiffView clears
+  and attempts every handler. Both release service references before external
+  calls, aggregate only afterward, and still proceed through model-observer
+  disposal under WidgetTree shutdown.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -235,16 +240,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1529 Python tests passed with 18 expected platform skips**;
+  this slice); **1531 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is exhaustive Python agent-view unmount: `AgentToolInspector` timer and
-  command handlers plus `AgentDiffView` handlers must all be attempted after
-  hostile removals, with ownership cleared first and later service references
-  released. `AgentComposer`'s type-level default key handler is static and
-  intentionally shared; it does not retain an instance. Migration/reload/
-  record/replay and crash-report/export remain spec-gated by missing chapters.
+  gap is the same hostile-unmount rule in the agent views' child controls and
+  the remaining built-ins: command and Router handler lists currently stop at
+  the first removal exception. Take the shared dependency-first fix through
+  Table/TextView, then the other controls, clearing ownership before callbacks
+  and preserving full WidgetTree shutdown. Migration/reload/record/replay and
+  crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12230,3 +12235,20 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   gate is green: **1529 Python tests passed with 18 expected platform skips**,
   Ruff clean over `python`, strict mypy clean over **179 package files**, and
   clean diff checks. No CI or workflow file was touched.
+
+### M5b-119 — exhaustive Python agent-view unmount (AVUI-AGT-013…014, AVUI-RUN-030)
+
+- `AgentToolInspector.on_unmount()` snapshots and clears its Scheduler,
+  duration-timer, CommandRegistry, handler IDs, and action service before any
+  callback. It then attempts timer cancellation, every handler removal, and the
+  superclass hook independently before reporting the complete failure set.
+- `AgentDiffView` applies the same terminal pattern to all command handlers and
+  retained services. WidgetTree synchronous shutdown continues into disposal,
+  scope teardown, and the model-observer cleanup from M5b-118 even when every
+  removal performs real cleanup and then raises.
+- Two hostile tests prove exact attempt order, empty parent handler ownership,
+  released timer/service references, terminal widget lifecycle, detached model
+  observers, and continued child-first shutdown. The full gate is green:
+  **1531 Python tests passed with 18 expected platform skips**, Ruff clean over
+  `python`, strict mypy clean over **179 package files**, and clean diff checks.
+  No CI or workflow file was touched.

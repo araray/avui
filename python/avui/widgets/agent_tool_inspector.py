@@ -868,16 +868,32 @@ class AgentToolInspector(DataWidget):
         self._rebuild_projection()
 
     def on_unmount(self) -> None:
-        if self._scheduler is not None and self._duration_timer is not None:
-            self._scheduler.cancel(self._duration_timer)
-        if self._commands is not None:
-            for handler in self._handlers:
-                self._commands.remove_handler(handler)
+        scheduler, self._scheduler = self._scheduler, None
+        duration_timer, self._duration_timer = self._duration_timer, None
+        commands, self._commands = self._commands, None
+        handlers = tuple(self._handlers)
         self._handlers.clear()
-        self._commands = None
         self._actions = None
-        self._scheduler = None
-        self._duration_timer = None
+        errors: list[BaseException] = []
+        if scheduler is not None and duration_timer is not None:
+            try:
+                scheduler.cancel(duration_timer)
+            except BaseException as error:
+                errors.append(error)
+        if commands is not None:
+            for handler in handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        try:
+            super().on_unmount()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("agent tool inspector unmount failed", errors)
 
     def on_dispose(self) -> None:
         observer, self._observer = self._observer, 0

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
 from avui.core import Lifecycle, Rect, Size, Visibility
 from avui.runtime import EventEmitter, RuntimeQueue, VirtualClock
@@ -204,3 +206,44 @@ def test_dispose_detaches_caller_owned_diff_model_observer() -> None:
     assert view.lifecycle is Lifecycle.DISPOSED
     model.load_unified(sample_diff(), "late", "trace")
     assert model.retained_hunks == 2
+
+
+def test_unmount_attempts_every_diff_handler_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    commands = CommandRegistry(EventEmitter(lambda: 1, clock, "diff-cleanup"))
+    view = AgentDiffView(WidgetConfig("review"))
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            command_registry=commands,
+            diff_review_action_service=Actions(),
+        )
+    )
+    tree.mount_root(view)
+    queue.drain()
+    handlers = tuple(view._handlers)
+    assert handlers
+    remove_handler = commands.remove_handler
+    calls: list[int] = []
+
+    def hostile_handler(identifier: int) -> bool:
+        calls.append(identifier)
+        remove_handler(identifier)
+        raise RuntimeError(f"diff handler {identifier} cleanup failed")
+
+    monkeypatch.setattr(commands, "remove_handler", hostile_handler)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        tree.shutdown_unmount_all()
+
+    assert calls == list(handlers)
+    assert view._commands is None
+    assert view._actions is None
+    assert view._handlers == []
+    assert all(
+        entry.id not in handlers for _command, entry in commands._handlers
+    )
+    assert view.model._observers == {}
+    assert view.lifecycle is Lifecycle.DISPOSED

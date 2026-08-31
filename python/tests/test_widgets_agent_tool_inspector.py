@@ -203,3 +203,60 @@ def test_dispose_detaches_model_observer_after_hostile_removal(
     assert model._observers == {}
     assert inspector.lifecycle is Lifecycle.DISPOSED
     assert model.begin_call("late", "tool", "tool.run", {}, "trace", 0)
+
+
+def test_unmount_attempts_timer_and_every_handler_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    commands = CommandRegistry(EventEmitter(lambda: 1, clock, "tool-cleanup"))
+    inspector = AgentToolInspector(WidgetConfig("tools"))
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            scheduler=scheduler,
+            command_registry=commands,
+            tool_action_service=Actions(),
+        )
+    )
+    tree.mount_root(inspector)
+    queue.drain()
+    handlers = tuple(inspector._handlers)
+    timer = inspector._duration_timer
+    assert handlers and timer is not None
+    cancel = scheduler.cancel
+    remove_handler = commands.remove_handler
+    calls: list[str] = []
+
+    def hostile_cancel(identifier: int) -> bool:
+        calls.append(f"timer:{identifier}")
+        cancel(identifier)
+        raise RuntimeError("duration timer cleanup failed")
+
+    def hostile_handler(identifier: int) -> bool:
+        calls.append(f"handler:{identifier}")
+        remove_handler(identifier)
+        raise ValueError(f"tool handler {identifier} cleanup failed")
+
+    monkeypatch.setattr(scheduler, "cancel", hostile_cancel)
+    monkeypatch.setattr(commands, "remove_handler", hostile_handler)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        tree.shutdown_unmount_all()
+
+    expected_calls = [
+        f"timer:{timer}",
+        *(f"handler:{identifier}" for identifier in handlers),
+    ]
+    assert [call for call in calls if call in expected_calls] == expected_calls
+    assert inspector._duration_timer is None
+    assert inspector._scheduler is None
+    assert inspector._commands is None
+    assert inspector._actions is None
+    assert inspector._handlers == []
+    assert all(
+        entry.id not in handlers for _command, entry in commands._handlers
+    )
+    assert inspector.model._observers == {}
+    assert inspector.lifecycle is Lifecycle.DISPOSED

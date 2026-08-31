@@ -1130,12 +1130,25 @@ class AgentDiffView(DataWidget):
         self._register_commands()
 
     def on_unmount(self) -> None:
-        if self._commands is not None:
-            for handler in self._handlers:
-                self._commands.remove_handler(handler)
+        commands, self._commands = self._commands, None
+        handlers = tuple(self._handlers)
         self._handlers.clear()
-        self._commands = None
         self._actions = None
+        errors: list[BaseException] = []
+        if commands is not None:
+            for handler in handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        try:
+            super().on_unmount()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("agent diff view unmount failed", errors)
 
     def on_dispose(self) -> None:
         observer, self._observer = self._observer, 0
