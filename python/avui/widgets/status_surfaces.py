@@ -513,20 +513,41 @@ class StatusBar(Widget):
         self._register_commands()
 
     def _detach_runtime_services(self) -> None:
-        if self._commands is not None:
-            for handler in self._command_handlers:
-                self._commands.remove_handler(handler)
+        commands, self._commands = self._commands, None
+        handlers = tuple(self._command_handlers)
         self._command_handlers.clear()
-        self._commands = None
         self._providers = None
         self._bindings = None
         self._tree_service = None
+        errors: list[BaseException] = []
+        if commands is not None:
+            for handler in handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("status bar runtime detach failed", errors)
 
     def on_unmount(self) -> None:
         self._detach_runtime_services()
 
     def on_dispose(self) -> None:
-        self._detach_runtime_services()
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("status bar disposal failed", errors)
 
     def inspect(self) -> dict[str, Any]:
         output = super().inspect()
@@ -760,16 +781,28 @@ class _NotificationCard(Widget):
         self._handler = self._router.add_handler(self, "input.mouse.released", released)
 
     def _detach(self) -> None:
-        if self._router is not None and self._handler:
-            self._router.remove_handler(self._handler)
-        self._handler = 0
-        self._router = None
+        router, self._router = self._router, None
+        handler, self._handler = self._handler, 0
+        if router is not None and handler:
+            router.remove_handler(handler)
 
     def on_unmount(self) -> None:
         self._detach()
 
     def on_dispose(self) -> None:
-        self._detach()
+        errors: list[BaseException] = []
+        try:
+            self._detach()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("notification card disposal failed", errors)
 
     def inspect(self) -> dict[str, Any]:
         output = super().inspect()
@@ -1580,26 +1613,56 @@ class NotificationCenter(Widget):
         self._register_commands()
 
     def _detach_runtime_services(self) -> None:
-        if self._commands is not None:
-            for handler in self._command_handlers:
-                self._commands.remove_handler(handler)
+        scheduler, self._scheduler = self._scheduler, None
+        timers = tuple(entry.timer for entry in self._active if entry.timer)
+        for entry in self._active:
+            entry.timer = 0
+        commands, self._commands = self._commands, None
+        handlers = tuple(self._command_handlers)
         self._command_handlers.clear()
         self._cards.clear()
         self._layer = None
-        self._scheduler = None
-        self._commands = None
         self._tree_service = None
         self._rebuild_pending = False
         self._history_present_pending = False
         self._history_open = False
+        errors: list[BaseException] = []
+        if scheduler is not None:
+            for timer in timers:
+                try:
+                    scheduler.cancel(timer)
+                except BaseException as error:
+                    errors.append(error)
+        if commands is not None:
+            for handler in handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup(
+                "notification center runtime detach failed", errors
+            )
 
     def on_unmount(self) -> None:
-        self._cancel_all_expiry()
         self._detach_runtime_services()
 
     def on_dispose(self) -> None:
-        self._cancel_all_expiry()
-        self._detach_runtime_services()
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("notification center disposal failed", errors)
 
     def on_measure(self, _context: LayoutContext, _available: Size) -> Size:
         return Size()

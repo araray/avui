@@ -8,7 +8,7 @@ import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.commands import CommandContext, CommandRegistry, CommandStatus
-from avui.core import Point, Rect, Size
+from avui.core import Lifecycle, Point, Rect, Size
 from avui.data import (
     BindingContext,
     BindingDeclaration,
@@ -130,6 +130,107 @@ class Harness:
             "".join(canvas.cell(Point(x, y)).grapheme for x in range(canvas.size.width))
             for y in range(canvas.size.height)
         )
+
+
+def test_status_notification_shutdown_exhausts_all_owned_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queue = RuntimeQueue()
+    clock = VirtualClock()
+    scheduler = Scheduler(clock, queue)
+    sequence = 0
+
+    def next_sequence() -> int:
+        nonlocal sequence
+        sequence += 1
+        return sequence
+
+    emitter = EventEmitter(next_sequence, clock, "status-hostile")
+    commands = CommandRegistry(emitter)
+    router = EventRouter(emitter, commands)
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            scheduler=scheduler,
+            command_registry=commands,
+            router=router,
+        )
+    )
+    status = StatusBar(WidgetConfig("status"))
+    center = NotificationCenter(WidgetConfig("notices"))
+    center.set_duration(10)
+    tree.mount_root(status)
+    tree.mount_root(center)
+    queue.drain()
+    assert center.post(NotificationRequest("first")).status is NotificationPostStatus.VISIBLE
+    assert center.post(NotificationRequest("second")).status is NotificationPostStatus.VISIBLE
+    for _pass in range(4):
+        queue.drain()
+
+    cards = tuple(center._cards)
+    card_handlers = tuple(card._handler for card in cards)
+    timers = tuple(entry.timer for entry in center._active)
+    center_handlers = tuple(center._command_handlers)
+    status_handlers = tuple(status._command_handlers)
+    assert cards and all(card_handlers) and all(timers)
+    assert center_handlers and status_handlers
+    cancel = scheduler.cancel
+    remove_command = commands.remove_handler
+    remove_router = router.remove_handler
+    calls: list[str] = []
+
+    def hostile_cancel(identifier: int) -> bool:
+        calls.append(f"timer:{identifier}")
+        cancel(identifier)
+        raise RuntimeError(f"timer {identifier} cleanup failed")
+
+    def hostile_command(identifier: int) -> bool:
+        calls.append(f"command:{identifier}")
+        remove_command(identifier)
+        raise ValueError(f"command {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router(identifier)
+        raise LookupError(f"router {identifier} cleanup failed")
+
+    monkeypatch.setattr(scheduler, "cancel", hostile_cancel)
+    monkeypatch.setattr(commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(router, "remove_handler", hostile_router)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        tree.shutdown_unmount_all()
+
+    assert calls == [
+        *(f"router:{identifier}" for identifier in card_handlers),
+        *(f"timer:{identifier}" for identifier in timers),
+        *(f"command:{identifier}" for identifier in center_handlers),
+        *(f"command:{identifier}" for identifier in status_handlers),
+    ]
+    assert scheduler._timers == {}
+    assert commands._handlers == []
+    assert router._handlers == []
+    for card in cards:
+        assert card._handler == 0
+        assert card._router is None
+        assert card.lifecycle is Lifecycle.DISPOSED
+    assert all(entry.timer == 0 for entry in center._active)
+    assert center._command_handlers == []
+    assert center._cards == []
+    assert center._layer is None
+    assert center._scheduler is None
+    assert center._commands is None
+    assert center._tree_service is None
+    assert not center._rebuild_pending
+    assert not center._history_present_pending
+    assert not center._history_open
+    assert status._command_handlers == []
+    assert status._commands is None
+    assert status._providers is None
+    assert status._bindings is None
+    assert status._tree_service is None
+    assert center.lifecycle is Lifecycle.DISPOSED
+    assert status.lifecycle is Lifecycle.DISPOSED
+    assert tree.roots == ()
 
 
 def test_status_fields_normalize_atomically_present_and_render() -> None:

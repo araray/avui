@@ -234,6 +234,9 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 - Python `SplitPane` now clears Router/handler ownership and active drag state
   before callbacks, then independently releases any retained pointer capture
   and attempts every Router removal before superclass disposal.
+- Python status surfaces now exhaustively detach StatusBar services,
+  NotificationCard routing, and every NotificationCenter expiry timer/command/
+  overlay reference while preserving terminal unmount semantics.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -270,15 +273,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1540 Python tests passed with 18 expected platform skips**;
+  this slice); **1541 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the status/notification group: StatusBar command services,
-  NotificationCard routing, and NotificationCenter expiry timers, commands,
-  overlay/card/tree state, and pending rebuild/history state must become
-  terminal after hostile callbacks. Migration/reload/record/replay and crash-
-  report/export remain spec-gated by missing chapters.
+  gap is the animated baseline pair, `Label` and `ProgressBar`: marquee/
+  animation Scheduler ownership and timers must clear before cancellation,
+  hostile cancellation must not repeat during disposal, and superclass
+  disposal must still run. Migration/reload/record/replay and crash-report/
+  export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12430,5 +12433,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   release-before-handler order, empty capture/Router state, cleared drag/service
   fields, child-first terminal disposal, and an empty tree. The full gate is
   green: **1540 Python tests passed with 18 expected platform skips**, Ruff
+  clean over `python`, strict mypy clean over **179 package files**, and clean
+  diff checks. No CI/workflow file was touched.
+
+### M5b-128 — exhaustive Python status-surface teardown (AVUI-WID-024…025, AVUI-RUN-030)
+
+- `StatusBar` now clears its CommandRegistry handlers plus ProviderManager,
+  BindingEngine, and WidgetTree services before removals, attempts every handler,
+  aggregates faults, and still invokes superclass disposal.
+- `_NotificationCard` clears its EventRouter and action handler before removal.
+  `NotificationCenter` snapshots every active expiry timer and clears each timer
+  token, Scheduler, CommandRegistry/handlers, cards/layer/tree references, and
+  rebuild/history state before attempting every cancellation and removal.
+  Terminal disposal invokes superclass cleanup without repeating callbacks.
+- A standalone StatusBar + NotificationCenter test posts two real timed
+  notifications, mounts their actionable overlay cards, then injects real-then-
+  failing cancellation/removal for both timers, both card routes, every center
+  command, and the status command. It proves exact cross-root order, empty
+  scheduler/command/Router registries, released service/overlay fields, zeroed
+  active timer tokens, disposed cards/owners, and an empty tree. The full gate
+  is green: **1541 Python tests passed with 18 expected platform skips**, Ruff
   clean over `python`, strict mypy clean over **179 package files**, and clean
   diff checks. No CI/workflow file was touched.
