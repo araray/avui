@@ -151,11 +151,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 - Python `RuntimeSession` construction and close now release every registered
   lifecycle step hook, the application-session claim, and the View full-damage
   sink even when several cleanup callbacks fail. The session also snapshots
-  and conditionally restores the `FramePipeline` sequence source it replaces,
-  so teardown neither retains Application through the pipeline nor overwrites
-  a later caller replacement. Ownership is cleared before external callbacks,
-  close remains terminal after an error, and a setup error stays ahead of
-  cleanup faults.
+  and conditionally restores both the `FramePipeline` sequence source and the
+  `ViewRegistry` full-damage sink it replaces, so teardown neither retains
+  Application/pipeline through stale callbacks nor overwrites a later caller
+  replacement. Ownership is cleared before external callbacks, close remains
+  terminal after an error, and a setup error stays ahead of cleanup faults.
 - Python Application lifecycle and View event observers now return stable,
   detachable handles while preserving snapshot delivery. The declarative host
   removes both handles during normal close and construction unwind; detach
@@ -229,12 +229,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the Python `RuntimeSession`→`ViewRegistry` full-damage callback:
-  session construction must retain the exact installed bound method and clear
-  it conditionally in construction unwind and close, so caller replacements
-  survive and no pipeline is retained through the registry after teardown.
-  Migration/reload/record/replay and crash-report/export remain spec-gated by
-  missing chapters.
+  gap is Python `WidgetTree` structural association ownership: Router root
+  stacks and FramePipeline layout-root pairs installed during mount/unmount
+  must retain their prior values, update only while still owned, restore on
+  close, and preserve caller replacements. Migration/reload/record/replay and
+  crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12168,3 +12167,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   gate is green: **1526 Python tests passed with 18 expected platform skips**,
   Ruff clean over `python`, strict mypy clean over **179 package files**, and
   clean diff checks. No CI or workflow file was touched.
+
+### M5b-116 — exact Python session-to-View damage ownership (AVUI-RUN-027, AVUI-RUN-030)
+
+- `ViewRegistry` now exposes its exact full-damage sink and an identity-
+  conditional replacement operation. `RuntimeSession` snapshots the prior
+  sink and retains the exact `FramePipeline.invalidate_all` bound method it
+  installs before any later setup can fail.
+- Session close and constructor rollback clear both ownership records first and
+  restore the prior sink only while the installed bound method is still
+  current. A caller's later sink survives, repeated sessions restore the sink
+  they displaced, and the registry cannot retain a stale pipeline callback.
+- Runtime-session tests cover exact installation, prior restoration, caller
+  replacement, repeated sessions, hostile real-then-failing damage restoration,
+  sequence restoration in the same teardown, terminal idempotence, and clean
+  construction unwind. The full gate is green: **1526 Python tests passed with
+  18 expected platform skips**, Ruff clean over `python`, strict mypy clean over
+  **179 package files**, and clean diff checks. No CI or workflow file was
+  touched.

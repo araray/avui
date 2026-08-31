@@ -163,6 +163,24 @@ class ViewRegistry:
             raise TypeError("full-damage sink must be callable or None")
         self._full_damage_sink = sink
 
+    @property
+    def full_damage_sink(self) -> FullDamageSink | None:
+        return self._full_damage_sink
+
+    def replace_full_damage_sink_if(
+        self,
+        expected: FullDamageSink | None,
+        replacement: FullDamageSink | None,
+    ) -> bool:
+        if expected is not None and not callable(expected):
+            raise TypeError("expected full-damage sink must be callable or None")
+        if replacement is not None and not callable(replacement):
+            raise TypeError("replacement full-damage sink must be callable or None")
+        if self._full_damage_sink is not expected:
+            return False
+        self.set_full_damage_sink(replacement)
+        return True
+
     def add_event_observer(self, observer: ViewEventObserver) -> int:
         if not callable(observer):
             raise TypeError("view event observer must be callable")

@@ -182,7 +182,9 @@ def test_close_attempts_every_registration_cleanup_after_failures(
     sequence_restores = 0
     remove_step_hook = fixture.application.remove_step_hook
     release_runtime_session = fixture.application._release_runtime_session
-    set_full_damage_sink = fixture.application.views.set_full_damage_sink
+    replace_full_damage_sink = (
+        fixture.application.views.replace_full_damage_sink_if
+    )
     replace_sequence_source = fixture.pipeline.replace_sequence_source_if
 
     def hostile_remove(identifier: int) -> bool:
@@ -198,12 +200,16 @@ def test_close_attempts_every_registration_cleanup_after_failures(
         release_runtime_session()
         raise ValueError("application claim cleanup failed")
 
-    def hostile_damage_clear(sink: object) -> None:
+    def hostile_damage_clear(expected: object, replacement: object) -> bool:
         nonlocal damage_clears
-        set_full_damage_sink(sink)  # type: ignore[arg-type]
-        if sink is None:
+        result = replace_full_damage_sink(  # type: ignore[arg-type]
+            expected,
+            replacement,
+        )
+        if replacement is None:
             damage_clears += 1
             raise LookupError("damage sink cleanup failed")
+        return result
 
     def hostile_sequence_restore(
         expected: Callable[[], int],
@@ -222,7 +228,7 @@ def test_close_attempts_every_registration_cleanup_after_failures(
     )
     monkeypatch.setattr(
         fixture.application.views,
-        "set_full_damage_sink",
+        "replace_full_damage_sink_if",
         hostile_damage_clear,
     )
     monkeypatch.setattr(
@@ -257,26 +263,45 @@ def test_close_attempts_every_registration_cleanup_after_failures(
     assert sequence_restores == 1
 
 
-def test_close_restores_pipeline_sequence_source_and_preserves_replacement() -> None:
+def test_close_restores_pipeline_and_view_callbacks_and_preserves_replacement() -> None:
     fixture = Fixture()
-    previous = fixture.pipeline.sequence_source
-    session = fixture.session()
-    installed = session._pipeline_sequence_source
-    assert installed is not None
-    assert fixture.pipeline.sequence_source is installed
+    previous_sequence = fixture.pipeline.sequence_source
+    damage_calls: list[str] = []
+
+    def previous_damage() -> None:
+        damage_calls.append("previous")
+
+    fixture.application.views.set_full_damage_sink(previous_damage)
+    first = fixture.session()
+    assert fixture.pipeline.sequence_source is first._pipeline_sequence_source
+    assert fixture.application.views.full_damage_sink is first._view_full_damage_sink
+    first.close()
+    assert fixture.pipeline.sequence_source is previous_sequence
+    assert fixture.application.views.full_damage_sink is previous_damage
 
     def replacement() -> int:
         return 99
 
+    def replacement_damage() -> None:
+        damage_calls.append("replacement")
+
+    session = fixture.session()
     fixture.pipeline.set_sequence_source(replacement)
+    fixture.application.views.set_full_damage_sink(replacement_damage)
     session.close()
     assert fixture.pipeline.sequence_source is replacement
+    assert fixture.application.views.full_damage_sink is replacement_damage
 
     restored = fixture.session()
     assert fixture.pipeline.sequence_source is restored._pipeline_sequence_source
+    assert (
+        fixture.application.views.full_damage_sink
+        is restored._view_full_damage_sink
+    )
     restored.close()
     assert fixture.pipeline.sequence_source is replacement
-    assert fixture.pipeline.sequence_source is not previous
+    assert fixture.application.views.full_damage_sink is replacement_damage
+    assert damage_calls == []
 
 
 def test_construction_preserves_setup_error_before_exhaustive_cleanup_error(
