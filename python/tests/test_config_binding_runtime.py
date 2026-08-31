@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import gc
 from pathlib import Path
+import weakref
 
 import pytest
 
@@ -84,6 +86,23 @@ def test_constructs_every_checked_declarative_application() -> None:
         "process_monitor.yaml": 4,
         "user_accounts.yaml": 3,
     }
+
+
+def test_closed_binding_graph_releases_its_widget_endpoint_registry() -> None:
+    parts = runtime_parts(plan_at(EXAMPLES / "hello.yaml"))
+    _application, models, providers, _transforms, forest, bindings = parts
+    registry_ref = weakref.ref(bindings.widgets)
+    assert bindings.widgets.widget_ids()
+
+    bindings.close()
+
+    assert bindings.closed
+    assert bindings.widgets.widget_ids() == ()
+    gc.collect()
+    assert registry_ref() is None
+    providers.close()
+    forest.close()
+    models.close()
 
 
 def test_provider_delivery_updates_widget_and_model_shorthand() -> None:

@@ -84,9 +84,9 @@ class BindingEngine:
             raise TypeError(
                 "binding engine transform executor must be a TransformExecutor or None"
             )
-        self._application = application
-        self._context = context
-        self._transforms = selected
+        self._application: Application | None = application
+        self._context: BindingContext | None = context
+        self._transforms: TransformRegistry | None = selected
         self._transform_executor = transform_executor
         self._owns_transform_executor = False
         self._bindings: dict[str, Binding] = {}
@@ -97,7 +97,10 @@ class BindingEngine:
 
     @property
     def application(self) -> Application:
-        return self._application
+        application = self._application
+        if application is None:
+            raise BindingError("binding engine: access application after close")
+        return application
 
     @property
     def size(self) -> int:
@@ -132,21 +135,32 @@ class BindingEngine:
     def set_error_sink(self, sink: BindingErrorSink | None) -> None:
         if sink is not None and not callable(sink):
             raise TypeError("binding error sink must be callable or None")
+        if self._closed:
+            if sink is None:
+                return
+            raise BindingError("binding engine: set error sink after close")
         self._error_sink = sink
 
     def set_error_boundary(self, boundary: BindingErrorSink | None) -> None:
         if boundary is not None and not callable(boundary):
             raise TypeError("binding error boundary must be callable or None")
+        if self._closed:
+            if boundary is None:
+                return
+            raise BindingError("binding engine: set error boundary after close")
         self._error_boundary = boundary
 
     def _default_error_boundary(self, record: BindingErrorRecord) -> None:
-        if self._application.can_transition(AppState.FAILED):
-            self._application.transition(
+        application = self._application
+        if application is not None and application.can_transition(AppState.FAILED):
+            application.transition(
                 AppState.FAILED,
                 f"binding {record.binding_id} failed: {record.message}",
             )
 
     def validate(self, declaration: BindingDeclaration) -> None:
+        if self._closed:
+            raise BindingError("binding engine: validate after close")
         resolved = self._resolve_candidate(declaration)
         cycle = self._detect_cycle(declaration, resolved)
         if cycle is not None:
@@ -160,11 +174,15 @@ class BindingEngine:
             raise BindingError(
                 f"binding engine: duplicate binding id {declaration.id!r}"
             )
-        return resolve_binding(declaration, self._context, self._transforms)
+        context = self._context
+        transforms = self._transforms
+        if context is None or transforms is None:
+            raise BindingError("binding engine: resolve after close")
+        return resolve_binding(declaration, context, transforms)
 
     def _candidate_address(self, declaration: BindingDeclaration) -> str:
         application_segment = _encode_segment(
-            self._application.app_id, context="binding application id"
+            self.application.app_id, context="binding application id"
         )
         binding_segment = _encode_segment(
             declaration.id, context=f"binding {declaration.id!r} id"
@@ -173,6 +191,11 @@ class BindingEngine:
 
     def add(self, declaration: BindingDeclaration) -> Binding:
         if self._closed:
+            raise BindingError("binding engine: add after close")
+        application = self.application
+        context = self._context
+        transforms = self._transforms
+        if context is None or transforms is None:
             raise BindingError("binding engine: add after close")
         resolved = self._resolve_candidate(declaration)
         cycle = self._detect_cycle(declaration, resolved)
@@ -188,7 +211,7 @@ class BindingEngine:
             self._owns_transform_executor = True
             created_executor = True
         try:
-            scope = self._application.root_scope.create_child(
+            scope = application.root_scope.create_child(
                 ScopeKind.BINDING, f"binding:{declaration.id}"
             )
         except RuntimeError as error:
@@ -212,17 +235,17 @@ class BindingEngine:
         try:
             binding = Binding(
                 declaration,
-                self._context,
+                context,
                 BindingServices(
-                    self._application.queue,
-                    self._application.clock,
+                    application.queue,
+                    application.clock,
                     scope,
-                    scheduler=self._application.scheduler,
+                    scheduler=application.scheduler,
                     transform_executor=self._transform_executor,
                     error_sink=self._error_sink,
                     error_boundary=self._error_boundary,
                 ),
-                self._transforms,
+                transforms,
             )
             binding._set_address(address)
             self._bindings[declaration.id] = binding
@@ -281,27 +304,42 @@ class BindingEngine:
         if self._closed:
             return
         self._closed = True
-        root_torn_down = self._application.root_scope.torn_down
+        application = self._application
+        root_torn_down = (
+            True if application is None else application.root_scope.torn_down
+        )
+        owned = tuple(
+            (self._bindings[identifier], self._scopes[identifier])
+            for identifier in self.binding_ids
+        )
+        executor = (
+            self._transform_executor if self._owns_transform_executor else None
+        )
+        self._bindings.clear()
+        self._scopes.clear()
+        self._application = None
+        self._context = None
+        self._transforms = None
+        self._transform_executor = None
+        self._owns_transform_executor = False
+        self._error_sink = None
+        self._error_boundary = None
         errors: list[BaseException] = []
-        for identifier in self.binding_ids:
-            binding = self._bindings[identifier]
+        for binding, scope in owned:
             try:
                 binding.detach()
             except BaseException as error:
                 errors.append(error)
-            scope = self._scopes[identifier]
             if not root_torn_down and not scope.torn_down:
                 try:
                     scope.teardown()
                 except BaseException as error:
                     errors.append(error)
-        if self._owns_transform_executor and self._transform_executor is not None:
+        if executor is not None:
             try:
-                self._transform_executor.shutdown()
+                executor.shutdown()
             except BaseException as error:
                 errors.append(error)
-        self._bindings.clear()
-        self._scopes.clear()
         self._raise_cleanup_errors("binding engine close failed", errors)
 
     @staticmethod

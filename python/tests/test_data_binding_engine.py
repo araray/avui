@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+import gc
 import threading
 import time
 from typing import Any
+import weakref
 
 import pytest
 
@@ -403,6 +405,73 @@ def test_engine_close_completes_bindings_scopes_and_executor_after_failures(
 
     fixture.engine.close()
     assert calls == ["alpha", "beta-scope", "executor"]
+
+
+def test_engine_close_releases_application_context_transforms_and_callbacks() -> None:
+    class CallbackOwner:
+        def transform(
+            self, value: Any, _args: Mapping[str, Any]
+        ) -> TransformResult:
+            return TransformResult.success(value)
+
+        def observe(self, _record: Any) -> None:
+            return None
+
+    application = Application("released-binding-engine", VirtualClock())
+    models = ModelRegistry(application)
+    widgets = WidgetBindingRegistry()
+    transforms = TransformRegistry.with_builtins()
+    owner = CallbackOwner()
+    transforms.add("owned-transform", owner.transform)
+    engine = BindingEngine(
+        application,
+        BindingContext(models=models, widgets=widgets),
+        transforms,
+    )
+    engine.set_error_sink(owner.observe)
+    engine.set_error_boundary(owner.observe)
+
+    application_ref = weakref.ref(application)
+    models_ref = weakref.ref(models)
+    widgets_ref = weakref.ref(widgets)
+    transforms_ref = weakref.ref(transforms)
+    owner_ref = weakref.ref(owner)
+    engine.close()
+
+    assert engine.closed
+    assert engine._application is None
+    assert engine._context is None
+    assert engine._transforms is None
+    assert engine.transform_executor is None
+    assert engine._error_sink is None
+    assert engine._error_boundary is None
+    with pytest.raises(BindingError, match="application after close"):
+        _ = engine.application
+    with pytest.raises(BindingError, match="validate after close"):
+        engine.validate(
+            BindingDeclaration(
+                "late", "model:source.value", "model:target.value"
+            )
+        )
+    with pytest.raises(BindingError, match="error sink after close"):
+        engine.set_error_sink(owner.observe)
+    with pytest.raises(BindingError, match="error boundary after close"):
+        engine.set_error_boundary(owner.observe)
+    engine.set_error_sink(None)
+    engine.set_error_boundary(None)
+    engine.close()
+
+    del application
+    del models
+    del widgets
+    del transforms
+    del owner
+    gc.collect()
+    assert application_ref() is None
+    assert models_ref() is None
+    assert widgets_ref() is None
+    assert transforms_ref() is None
+    assert owner_ref() is None
 
 
 def test_managed_transform_preserves_every_sample_order() -> None:

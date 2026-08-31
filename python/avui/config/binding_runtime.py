@@ -96,6 +96,7 @@ class RuntimeBindingGraph:
         if self._closed:
             return
         self._closed = True
+        self.widgets = WidgetBindingRegistry()
         self.engine.close()
 
 

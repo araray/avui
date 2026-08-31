@@ -315,6 +315,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   mutate released entries or touch a released Scheduler. Weak-reference tests
   prove that a caller-held closed manager retains none of the Application,
   provider, or callback-owner graph.
+- Python `BindingEngine.close()` now snapshots its live bindings/scopes and
+  owned executor, clears its Application, endpoint context, transform registry,
+  executor, and error callbacks before external detach/teardown, then performs
+  every cleanup attempt with the existing ordered aggregation. Closed engines
+  reject validation and new callback ownership, and their default error
+  boundary is inert if a previously snapshotted delivery reaches it late.
+  `RuntimeBindingGraph.close()` also replaces its owned widget endpoint
+  registry, so a caller-held closed graph cannot retain the widget forest.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -351,11 +359,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1567 Python tests passed with 18 expected platform skips**;
+  this slice); **1569 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
-- CI/workflow changes remain explicitly out of scope. The known Python provider-
-  manager ownership gap is closed. Next, audit the source and progress matrix
+- CI/workflow changes remain explicitly out of scope. The known Python binding-
+  engine ownership gap is closed. Next, audit the source and progress matrix
   for another concrete non-gated implementation gap;
   migration/reload/record/replay, persistence/export, control/approval, ABI/
   bindings, observability, and crash-report formats remain gated by missing
@@ -12780,3 +12788,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   the manager. The full gate is green: **1567 Python tests passed with 18
   expected platform skips**, Ruff clean over `python`, strict mypy clean over
   **179 package files**, and clean diff checks. No CI/workflow file was touched.
+
+### M5b-139 — terminal Python binding-engine ownership (AVUI-DAT-032…040, AVUI-RUN-030/035)
+
+- `BindingEngine.close()` now snapshots bindings/scopes and its owned transform
+  executor, then clears the Application, `BindingContext`, TransformRegistry,
+  executor reference, error sink, and error boundary before any external
+  unsubscribe, scope teardown, or executor shutdown. Existing hostile cleanup
+  ordering and aggregation remain intact, while repeated close remains inert.
+- A closed engine rejects validation, Application access, and installation of
+  new error callbacks without reacquiring ownership; explicit callback clearing
+  remains harmless. The default application-failure boundary safely becomes a
+  no-op if an already snapshotted late delivery reaches it after terminal close.
+  `RuntimeBindingGraph.close()` replaces its graph-owned widget endpoint
+  registry before delegating to the engine, releasing declarative widget
+  associations even when the graph object remains caller-held.
+- Two regressions prove collection of Application/model/widget/transform/
+  callback-owner state while the closed engine remains alive, cover every
+  post-close API boundary, and prove the closed declarative graph releases its
+  former endpoint registry. The full gate is green: **1569 Python tests passed
+  with 18 expected platform skips**, Ruff clean over `python`, strict mypy clean
+  over **179 package files**, and clean diff checks. No CI/workflow file was
+  touched.
