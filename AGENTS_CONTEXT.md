@@ -11349,3 +11349,36 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   dependency hosts, buffer eviction, table metadata, typed failures, and exact
   order coverage. The graph plus construction suites pass (**22 tests**), with
   Ruff, strict mypy, and clean diff checks. No CI or workflow file was touched.
+
+### M5b-79 — pure-Python declarative widget forest (AVUI-CFG-027/028, AVUI-WID-001…005)
+
+- `instantiate_widget_forest()` now turns the inert stage-10 widget list into
+  detached live View subtrees using an isolated complete built-in registry. It
+  applies tags, source provenance, container adapters, table/menu/highlight
+  configuration, progress property ordering, typed model injection, dialog
+  body slots, exact parent/relation ordering, planned roots, and focus checks.
+- Keyed list, table, tree, choice, scalar-progress, and stream-text references
+  are type checked against the constructed model graph. Stream-backed text
+  views mirror later model updates while construction itself remains provider-
+  and backend-inert.
+- Direct tests construct all **77 widgets in all seven checked-in declarative
+  examples**, inspect nested container/model/property state and live stream
+  propagation, and cover wrong keys, parent ordering, and root mismatches.
+  Focused tests, Ruff, strict mypy, and diff checks pass. No CI or workflow file
+  was touched.
+
+### M5b-80 — pure-Python layout explanation (AVUI-PY-001, AVUI-LAY-010, AVUI-CLI-002)
+
+- `avui explain-layout` no longer locates or launches `avui-run`. It performs
+  inspect-only validation, constructs the Python model/widget graph, runs the
+  fixed-point layout engine against the deterministic 80×24 headless viewport,
+  and emits the stable `avui.layout-explanation/v1` JSON or text projection.
+- Bounded style selectors retain the native exit behavior: malformed selectors
+  are usage errors, empty matches are content errors, and ancestor context plus
+  selected descendants are preserved. Providers and terminal backends remain
+  untouched.
+- The Python report was compared with the native report for the 14-widget live
+  telemetry example: every node, measurement, and arranged rectangle matches.
+  Focused CLI/runtime tests, Ruff, and strict mypy pass. Live/render-once `run`
+  is now the only remaining Python CLI bridge to the C++ runner. No CI or
+  workflow file was touched.
