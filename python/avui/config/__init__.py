@@ -1,5 +1,10 @@
 """Declarative AVUI configuration loading and validation."""
 
+from .binding_runtime import (
+    BindingConstructionError,
+    RuntimeBindingGraph,
+    instantiate_binding_graph,
+)
 from .composition import CompositionOptions, interpolate_app, load_composed_app
 from .construction import (
     ConstructionPlan,
@@ -83,6 +88,7 @@ from .widget_runtime import (
 
 __all__ = [
     "APP_SCHEMA",
+    "BindingConstructionError",
     "CompositionOptions",
     "ConstructionPlan",
     "ConstructionPlanOptions",
@@ -101,6 +107,7 @@ __all__ = [
     "RuntimeTransformGraph",
     "RuntimeModelGraph",
     "RuntimeConstructionError",
+    "RuntimeBindingGraph",
     "RuntimeView",
     "RuntimeWidgetForest",
     "Severity",
@@ -125,6 +132,7 @@ __all__ = [
     "load_fully_validated_app",
     "layout_explanation_text",
     "instantiate_model_graph",
+    "instantiate_binding_graph",
     "instantiate_provider_graph",
     "instantiate_transform_graph",
     "load_resolved_app",
