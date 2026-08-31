@@ -26,14 +26,19 @@ from .config import (
     CompositionOptions,
     ConstructionPlanOptions,
     ConstructionResult,
+    LayoutContentError,
+    LayoutExplanationError,
+    LayoutSelectorError,
     RegistryValidationOptions,
     SecurityValidationOptions,
     SemanticValidationOptions,
     StructuralValidationOptions,
     TrustStance,
     build_app_inspection,
+    build_layout_explanation,
     classify_app_security,
     load_fully_validated_app,
+    layout_explanation_text,
     normalize_app_document,
 )
 from .doctor import build_doctor_report, write_doctor_report
@@ -506,23 +511,40 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _explain_layout(args: argparse.Namespace) -> int:
-    runner = _native_runner()
-    if runner is None:
-        sys.stderr.write(
-            "avui: native runner not found; build AVUI or set AVUI_RUNNER\n"
-        )
-        return 2
-
-    command = [str(runner), str(args.config), "--explain-layout"]
-    if args.widget is not None:
-        command.extend(("--widget", args.widget))
-    command.extend(("--format", args.output_format))
-
     try:
-        return subprocess.run(command, check=False).returncode
-    except OSError as error:
-        sys.stderr.write(f"avui: cannot start native runner: {error}\n")
+        result = _load(
+            argparse.Namespace(
+                config=args.config,
+                assignments=[],
+                strict=False,
+                profile=None,
+                trust=TrustStance.INSPECT_ONLY.value,
+                no_shell=False,
+            )
+        )
+    except ValueError as error:
+        sys.stderr.write(f"avui: {error}\n")
         return 2
+    if not result.ok or result.plan is None:
+        _write_diagnostics(result, args.config, sys.stderr)
+        return _exit_code(result)
+    try:
+        report = build_layout_explanation(result.plan, args.config, args.widget)
+        if args.output_format == "json":
+            json.dump(report, sys.stdout, ensure_ascii=False, indent=2)
+            sys.stdout.write("\n")
+        else:
+            sys.stdout.write(layout_explanation_text(report))
+    except LayoutSelectorError as error:
+        sys.stderr.write(f"avui: {error}\n")
+        return 2
+    except (LayoutContentError, LayoutExplanationError) as error:
+        sys.stderr.write(f"avui: {error}\n")
+        return 1
+    except (OSError, UnicodeError) as error:
+        sys.stderr.write(f"avui: cannot write layout explanation: {error}\n")
+        return 2
+    return 0
 
 
 def _doctor(args: argparse.Namespace) -> int:

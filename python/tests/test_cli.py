@@ -522,22 +522,33 @@ def test_run_safe_mode_is_in_process_and_provider_inert(
     assert not marker.exists()
 
 
-def test_explain_layout_delegates_with_stable_tooling_flags(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_explain_layout_runs_in_process_with_selector_and_stable_report(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = tmp_path / "app.yaml"
-    write_config(config, minimal_source())
-    native = tmp_path / "avui-run"
-    calls: list[list[str]] = []
-
-    monkeypatch.setattr(cli, "_native_runner", lambda: native)
-
-    def invoke(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
-        assert check is False
-        calls.append(command)
-        return subprocess.CompletedProcess(command, 6)
-
-    monkeypatch.setattr(cli.subprocess, "run", invoke)
+    marker = tmp_path / "provider-must-not-run"
+    write_config(
+        config,
+        minimal_source(
+            "providers:\n"
+            f"  job: {{type: command, argv: [/usr/bin/touch, {marker}]}}\n"
+            "views:\n"
+            "  main:\n"
+            "    children:\n"
+            "      - type: stack\n"
+            "        id: root\n"
+            "        children:\n"
+            "          - {type: label, id: title, text: Hello}\n"
+            "          - {type: button, id: action, text: Go}\n"
+        ),
+    )
+    monkeypatch.setattr(
+        cli,
+        "_native_runner",
+        lambda: pytest.fail("layout explanation must not locate the native runner"),
+    )
     assert (
         main(
             [
@@ -549,19 +560,28 @@ def test_explain_layout_delegates_with_stable_tooling_flags(
                 "json",
             ]
         )
-        == 6
+        == 0
     )
-    assert calls == [
-        [
-            str(native),
-            str(config),
-            "--explain-layout",
-            "--widget",
-            "Label",
-            "--format",
-            "json",
-        ]
-    ]
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    report = json.loads(captured.out)
+    assert report["schema"] == "avui.layout-explanation/v1"
+    assert report["config"] == str(config)
+    assert report["view"] == "main"
+    assert report["viewport"] == {"width": 80, "height": 24}
+    assert report["epoch"] == 0
+    assert report["pass"] == 2
+    assert report["settled"] is True
+    assert report["selector"] == "Label"
+    assert report["roots"][0]["id"] == "root"
+    assert [child["id"] for child in report["roots"][0]["children"]] == ["title"]
+    assert report["roots"][0]["children"][0]["selected"] is True
+    assert not marker.exists()
+
+    assert main(["explain-layout", str(config), "--widget", "#missing"]) == 1
+    assert "matched no widgets" in capsys.readouterr().err
+    assert main(["explain-layout", str(config), "--widget", "???"]) == 2
+    assert "invalid --widget selector" in capsys.readouterr().err
 
 
 def test_doctor_runs_in_process_with_stable_diagnostic_flags(

@@ -9,6 +9,13 @@ from .construction import (
     load_fully_validated_app,
 )
 from .inspection import INSPECTION_SCHEMA, build_app_inspection
+from .layout_explanation import (
+    LayoutContentError,
+    LayoutExplanationError,
+    LayoutSelectorError,
+    build_layout_explanation,
+    layout_explanation_text,
+)
 from .model_runtime import (
     ModelConstructionError,
     RuntimeModelGraph,
@@ -69,6 +76,9 @@ __all__ = [
     "DeclarativeCatalog",
     "Diagnostic",
     "INSPECTION_SCHEMA",
+    "LayoutContentError",
+    "LayoutExplanationError",
+    "LayoutSelectorError",
     "ModelConstructionError",
     "RuntimeModelGraph",
     "RuntimeConstructionError",
@@ -87,10 +97,12 @@ __all__ = [
     "TrustStance",
     "build_app_construction_plan",
     "build_app_inspection",
+    "build_layout_explanation",
     "classify_app_security",
     "load_app_source",
     "load_composed_app",
     "load_fully_validated_app",
+    "layout_explanation_text",
     "instantiate_model_graph",
     "load_resolved_app",
     "load_semantically_validated_app",
