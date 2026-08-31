@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-import json
 import math
 from typing import Any, NoReturn, cast
-import weakref
 
 from avui.core import Point, Size
 from avui.data import (
@@ -40,7 +38,6 @@ from avui.widgets import (
     TableSortDescriptor,
     TableSortDirection,
     TextArea,
-    TextBuffer,
     TextHighlightRule,
     TextView,
     TreeView,
@@ -251,16 +248,6 @@ def _referenced_model(
     return model
 
 
-def _stream_text(model: StreamModel) -> str:
-    records = cast(list[JsonValue], model.value_at("records"))
-    return "\n".join(
-        record
-        if isinstance(record, str)
-        else json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        for record in records
-    )
-
-
 def _create_widget(
     type_name: str,
     registry: WidgetRegistry,
@@ -309,19 +296,7 @@ def _create_widget(
                     f"{object_path}/model",
                     "text-view requires a stream model",
                 )
-            buffer = TextBuffer()
-            buffer.set_text(_stream_text(model))
-            view = TextView(widget_config, buffer)
-            owner = weakref.ref(view)
-
-            def changed(changed_model: Model) -> None:
-                selected = owner()
-                if selected is not None and isinstance(changed_model, StreamModel):
-                    selected.set_text(_stream_text(changed_model))
-
-            subscription = model.subscribe(changed)
-            weakref.finalize(view, model.unsubscribe, subscription)
-            return view, True
+            return TextView(widget_config), True
         elif type_name == "list-view" and (
             "model" in config or "items" in config
         ):

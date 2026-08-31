@@ -54,7 +54,7 @@ def test_constructs_every_checked_in_declarative_example() -> None:
     }
 
 
-def test_preserves_container_models_properties_and_live_stream_text() -> None:
+def test_preserves_container_models_properties_and_inert_stream_text() -> None:
     graph, forest = _forest(_plan(EXAMPLES / "declarative" / "live_stream.yaml"))
     root = forest.find("root")
     workspace = forest.find("workspace")
@@ -88,7 +88,7 @@ def test_preserves_container_models_properties_and_live_stream_text() -> None:
         MergePolicy.APPEND,
     )
     assert outcome.applied == 2
-    assert text.export_text == '{"tick":1,"value":42}\n{"tick":2,"value":43}'
+    assert text.export_text == ""
 
 
 def test_rejects_wrong_model_key_and_invalid_plan_order_and_roots() -> None:

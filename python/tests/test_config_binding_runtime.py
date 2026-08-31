@@ -17,7 +17,7 @@ from avui.config import (
     instantiate_widget_forest,
     load_fully_validated_app,
 )
-from avui.data import BindingError, ObjectModel
+from avui.data import BindingError, IngestResult, MergePolicy, ObjectModel, StreamModel
 from avui.layout import Axis, DockEdge, Length
 from avui.runtime import Application, VirtualClock
 from avui.widget import PropertyAssignStatus
@@ -31,6 +31,7 @@ from avui.widgets import (
     Table,
     TableNulls,
     TableSortDirection,
+    TextView,
 )
 
 
@@ -77,7 +78,7 @@ def test_constructs_every_checked_declarative_application() -> None:
         "environment_browser.yaml": 4,
         "git_activity.yaml": 3,
         "hello.yaml": 1,
-        "live_stream.yaml": 5,
+        "live_stream.yaml": 6,
         "process_monitor.yaml": 4,
         "user_accounts.yaml": 3,
     }
@@ -103,8 +104,68 @@ def test_provider_delivery_updates_widget_and_model_shorthand() -> None:
     application.drain(4096)
     progress = forest.find("metric-bar")
     assert isinstance(progress, ProgressBar) and progress.value == 73
+
+    stream = models.find("metric-log")
+    text = forest.find("metric-log-view")
+    assert isinstance(stream, StreamModel)
+    assert isinstance(text, TextView)
+    outcome = stream.apply_merge(
+        [{"tick": 1, "value": 42}, {"tick": 2, "value": 43}],
+        MergePolicy.APPEND,
+    )
+    assert outcome.applied == 2
+    application.drain(4096)
+    assert text.export_text == '{"tick":1,"value":42}\n{"tick":2,"value":43}\n'
     bindings.close()
     providers.close()
+
+
+def test_stream_text_shorthand_is_incremental_owned_and_self_repairing() -> None:
+    source = plan_at(EXAMPLES / "declarative" / "live_stream.yaml")
+    plan = ConstructionPlan(deepcopy(source.value))
+    stream_config = plan.value["declarations"]["models"]["metric-log"]
+    stream_config["buffer"]["capacity"] = 2
+    application, models, providers, _transforms, forest, bindings = runtime_parts(plan)
+    try:
+        application.drain(4096)
+        stream = models.find("metric-log")
+        text = forest.find("metric-log-view")
+        adapter = bindings.widgets.property("metric-log-view", "__model_stream")
+        assert isinstance(stream, StreamModel)
+        assert isinstance(text, TextView)
+        assert adapter is not None and adapter.type == "object"
+        assert "widget-model/metric-log-view" in bindings.binding_order
+
+        outcome = stream.apply_merge(
+            [{"tick": 1}, {"tick": 2}], MergePolicy.APPEND
+        )
+        assert outcome.applied == 2
+        application.drain(4096)
+        assert text.export_text == '{"tick":1}\n{"tick":2}\n'
+        retained_line_id = text.buffer.line(1).id
+
+        assert stream.append({"tick": 3}) is IngestResult.APPENDED_WITH_EVICTION
+        application.drain(4096)
+        assert text.export_text == '{"tick":2}\n{"tick":3}\n'
+        assert text.buffer.line(0).id == retained_line_id
+
+        text.set_text("tampered")
+        assert stream.append({"tick": 4}) is IngestResult.APPENDED_WITH_EVICTION
+        application.drain(4096)
+        assert text.export_text == '{"tick":3}\n{"tick":4}\n'
+
+        before = text.export_text
+        with pytest.raises(BindingError, match="non-negative uint64"):
+            adapter.assign({"records": [{"seq": -1, "record": "bad"}]})
+        assert text.export_text == before
+
+        bindings.close()
+        assert stream.append({"tick": 5}) is IngestResult.APPENDED_WITH_EVICTION
+        application.drain(4096)
+        assert text.export_text == before
+    finally:
+        bindings.close()
+        providers.close()
 
 
 def test_live_special_widget_bindings_cover_containers_and_table(

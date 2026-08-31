@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import dataclass
+import json
 from typing import Any, NoReturn
 
 from avui.core import Point, Size
@@ -42,6 +44,7 @@ from avui.widgets import (
     TableNulls,
     TableSortDescriptor,
     TableSortDirection,
+    TextView,
 )
 
 from .construction import ConstructionPlan
@@ -90,6 +93,165 @@ class RuntimeBindingGraph:
 
 def _fail(binding_id: str, object_path: str, detail: str) -> NoReturn:
     raise BindingConstructionError(binding_id, object_path, detail)
+
+
+@dataclass(frozen=True, slots=True)
+class _StreamTextRecord:
+    sequence: int
+    text: str
+    lines: int
+
+
+class _StreamTextProjection:
+    """Incrementally project a bounded StreamModel snapshot into TextView."""
+
+    def __init__(self, view: TextView) -> None:
+        self._view = view
+        self._records: list[_StreamTextRecord] = []
+        self._observed_revision = 0
+        self._observed_dropped_lines = 0
+        self._incremental_safe = True
+        self._initialized = False
+
+    @staticmethod
+    def _render_record(record: JsonValue) -> str:
+        rendered = (
+            record
+            if isinstance(record, str)
+            else json.dumps(
+                record,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+        )
+        return rendered if rendered.endswith("\n") else rendered + "\n"
+
+    @classmethod
+    def _decode(cls, value: JsonValue) -> list[_StreamTextRecord]:
+        raw_records = value.get("records") if type(value) is dict else None
+        if type(raw_records) is not list:
+            raise BindingError(
+                "text-view.model: expected a stream-model projection"
+            )
+        records: list[_StreamTextRecord] = []
+        for index, raw in enumerate(raw_records):
+            prefix = f"text-view.model.records/{index}"
+            if type(raw) is not dict or "seq" not in raw or "record" not in raw:
+                raise BindingError(f"{prefix}: expected {{seq, record}}")
+            sequence = raw["seq"]
+            if (
+                type(sequence) is not int
+                or sequence < 0
+                or sequence > 2**64 - 1
+            ):
+                raise BindingError(f"{prefix}: seq must be a non-negative uint64")
+            text = cls._render_record(raw["record"])
+            records.append(_StreamTextRecord(sequence, text, text.count("\n")))
+        return records
+
+    def _append(self, records: list[_StreamTextRecord]) -> None:
+        for record in records:
+            self._view.append_bytes(record.text)
+
+    def _rebuild(self, records: list[_StreamTextRecord]) -> None:
+        dropped_before = self._view.buffer.dropped_lines
+        self._view.set_text("")
+        self._append(records)
+        self._incremental_safe = (
+            self._view.buffer.dropped_lines == dropped_before
+        )
+
+    def _observe_buffer(self) -> None:
+        self._observed_revision = self._view.buffer.revision
+        self._observed_dropped_lines = self._view.buffer.dropped_lines
+
+    def assign(self, value: JsonValue) -> PropertyAssignStatus:
+        before_revision = self._view.buffer.revision
+        current = self._decode(value)
+        if self._initialized and (
+            not self._incremental_safe
+            or self._view.buffer.revision != self._observed_revision
+            or self._view.buffer.dropped_lines != self._observed_dropped_lines
+        ):
+            self._rebuild(current)
+            self._records = current
+            self._observe_buffer()
+            return self._status(before_revision)
+        if not self._initialized:
+            self._rebuild(current)
+            self._initialized = True
+            self._records = current
+            self._observe_buffer()
+            return self._status(before_revision)
+        if not current:
+            if self._records:
+                self._rebuild(current)
+            self._records = []
+            self._observe_buffer()
+            return self._status(before_revision)
+        if not self._records:
+            dropped_before = self._view.buffer.dropped_lines
+            self._append(current)
+            self._incremental_safe = (
+                self._view.buffer.dropped_lines == dropped_before
+            )
+            self._records = current
+            self._observe_buffer()
+            return self._status(before_revision)
+
+        retained = next(
+            (
+                index
+                for index, record in enumerate(self._records)
+                if record.sequence == current[0].sequence
+            ),
+            None,
+        )
+        if retained is None:
+            self._rebuild(current)
+            self._records = current
+            self._observe_buffer()
+            return self._status(before_revision)
+        old_remaining = len(self._records) - retained
+        if len(current) < old_remaining or any(
+            before.sequence != after.sequence or before.text != after.text
+            for before, after in zip(
+                self._records[retained:], current[:old_remaining]
+            )
+        ):
+            self._rebuild(current)
+            self._records = current
+            self._observe_buffer()
+            return self._status(before_revision)
+
+        removed_lines = sum(record.lines for record in self._records[:retained])
+        dropped_before = self._view.buffer.dropped_lines
+        actually_removed = self._view.buffer.consume_front_lines(removed_lines)
+        if actually_removed != removed_lines:
+            self._rebuild(current)
+            self._records = current
+            self._observe_buffer()
+            return self._status(before_revision)
+        self._append(current[old_remaining:])
+        self._incremental_safe = (
+            self._view.buffer.dropped_lines == dropped_before + actually_removed
+        )
+        self._records = current
+        self._observe_buffer()
+        return self._status(before_revision)
+
+    def _status(self, before_revision: int) -> PropertyAssignStatus:
+        return (
+            PropertyAssignStatus.UNCHANGED
+            if self._view.buffer.revision == before_revision
+            else PropertyAssignStatus.CHANGED
+        )
+
+
+def _stream_text_adapter(view: TextView) -> PropertyAdapter:
+    projection = _StreamTextProjection(view)
+    return PropertyAdapter("object", projection.assign, lambda: None)
 
 
 def _write_adapter(
@@ -589,6 +751,12 @@ def _expose_widget_properties(
                         make_property_adapter(property),
                     )
             _expose_builtin_write_adapters(graph.widgets, identifier, widget)
+            if isinstance(widget, TextView):
+                graph.widgets.expose(
+                    identifier,
+                    "__model_stream",
+                    _stream_text_adapter(widget),
+                )
         except (TypeError, ValueError, RuntimeError) as error:
             _fail("", "/widgets", str(error))
 
@@ -696,17 +864,28 @@ def instantiate_binding_graph(
             ):
                 _fail("", plan_path, "planned widget/config must be objects")
             config = planned_widget["config"]
-            if "model" not in config or planned_widget.get("type") != "progress-bar":
+            if "model" not in config:
                 continue
             widget_id = planned_widget.get("id")
+            type_name = planned_widget.get("type")
             source = config.get("model")
-            if not isinstance(widget_id, str) or not widget_id or not isinstance(source, str):
+            if (
+                not isinstance(widget_id, str)
+                or not widget_id
+                or not isinstance(type_name, str)
+                or not isinstance(source, str)
+            ):
                 _fail("", plan_path, "model-bound widget plan is malformed")
+            if type_name not in {"progress-bar", "text-view"}:
+                continue
             object_path = planned_widget.get("object_path", plan_path)
             if not isinstance(object_path, str):
                 object_path = plan_path
             implicit_id = f"widget-model/{widget_id}"
-            target = f"widget:{widget_id}.value"
+            target_property = (
+                "value" if type_name == "progress-bar" else "__model_stream"
+            )
+            target = f"widget:{widget_id}.{target_property}"
             if implicit_id in by_id:
                 _fail(
                     implicit_id,
@@ -725,7 +904,7 @@ def instantiate_binding_graph(
                         id=implicit_id,
                         source=source,
                         target=target,
-                        type="number",
+                        type="number" if type_name == "progress-bar" else "object",
                     )
                 )
             except (BindingError, TypeError, ValueError, RuntimeError) as error:

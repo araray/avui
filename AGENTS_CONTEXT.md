@@ -79,10 +79,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- The current implementation slice closes the remaining declarative widget-
-  endpoint gap in Python. Stack, Dock, Overlay, ScrollView, and Table composite
-  fields now have the same bounded live adapters as the native host, including
-  two-way string/object table-filter projection.
+- The current implementation slice moves Python TextView stream-model shorthand
+  into the ordinary BindingEngine. Its private projection endpoint now owns
+  initial synchronization, bounded queued delivery, incremental retained-line
+  updates, authoritative rebuild, error accounting, and graph-close detachment.
+- `8085ffa` closed the remaining declarative widget-endpoint gap in Python.
+  Stack, Dock, Overlay, ScrollView, and Table composite fields now have the same
+  bounded live adapters as the native host, including two-way string/object
+  table-filter projection.
 - `8bf0f69` moved interactive `avui run` directly onto
   `DeclarativeRuntimeHost`; the old `avui-run` subprocess bridge and runner-
   discovery code are gone.
@@ -98,14 +102,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1465 Python tests passed with 18 expected platform skips**;
+  this slice); **1466 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **177 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical parity
-  work is to move TextView's stream-model shorthand from its construction-time
-  ad-hoc subscription into the BindingEngine, matching native lifetime,
-  backpressure, initial-sync, and error accounting. Migration/reload/record/
-  replay and crash-report/export remain spec-gated by the missing chapters.
+  work is to wire Python's existing staged `InterruptController` into the
+  declarative host; `app.interrupt` and `app.force_quit_confirmation` currently
+  collapse directly to shutdown instead of honoring policy, scope cancellation,
+  double-press escalation, confirmation, and diagnostics. Migration/reload/
+  record/replay and crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11463,5 +11468,24 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   then mutates source models live and writes a changed table filter back to its
   object model. Invalid offset and column assignments fail without mutation.
   The full gate is green: **1465 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, strict mypy clean over **177 package
+  files**, and clean diff checks. No CI or workflow file was touched.
+
+### M5b-85 — BindingEngine-owned Python stream TextView shorthand (AVUI-DAT-033/037, AVUI-WID-009)
+
+- A declarative TextView `model` reference is now syntax sugar for an ordinary
+  one-way binding from the whole StreamModel projection to a private widget
+  endpoint, matching the native host. Widget-forest construction remains inert
+  and no longer installs an untracked model subscription or finalizer.
+- The projection validates sequence-stamped stream snapshots, renders exact
+  bounded JSON records, incrementally consumes evicted record lines while
+  preserving retained TextBuffer identities, and appends only the new suffix.
+  If the buffer was externally mutated, truncated, or evicted unexpectedly, it
+  rebuilds from the authoritative retained model window before continuing.
+- Tests cover initial sync, buffer-window eviction without retained-line churn,
+  repair after hostile direct buffer mutation, malformed snapshot rejection,
+  and model detachment after BindingEngine close. The live-stream example now
+  owns six bindings, including both ProgressBar and TextView shorthands. The
+  full gate is green: **1466 Python tests passed with 18 expected platform
   skips**, Ruff clean over `python`, strict mypy clean over **177 package
   files**, and clean diff checks. No CI or workflow file was touched.
