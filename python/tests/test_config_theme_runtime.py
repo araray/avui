@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import time
 from pathlib import Path
+
+import pytest
 
 from avui.config import (
     THEME_STRUCTURE_CODE,
@@ -12,7 +15,7 @@ from avui.config import (
     ThemeLoadOptions,
     load_theme_file,
 )
-from avui.runtime import RuntimeQueue, Scheduler, ThreadExecutor, VirtualClock
+from avui.runtime import RuntimeQueue, Scheduler, Scope, ThreadExecutor, VirtualClock
 from avui.style import CompiledTheme, GlyphSetKind
 from avui.tags import TypeRegistry
 
@@ -157,4 +160,138 @@ def test_stopped_watcher_makes_queued_completion_inert(tmp_path: Path) -> None:
     watcher.stop()
     assert queue.drain() == 1
     assert applied == []
+    executor.shutdown()
+
+
+def test_close_attempts_timer_and_owned_executor_after_failures(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "theme.yaml"
+    path.write_text(theme_source("owned", 1), encoding="utf-8")
+    queue = RuntimeQueue()
+    scheduler = Scheduler(VirtualClock(), queue)
+    watcher = ThemeFileWatcher(
+        scheduler,
+        queue,
+        TypeRegistry(),
+        ThemeFileWatcherConfig(path, apply=lambda _theme: None),
+    )
+    watcher.start(0)
+    executor = watcher._executor
+    cancel = scheduler.cancel
+    shutdown = executor.shutdown
+    calls: list[str] = []
+
+    def hostile_cancel(identifier: int) -> bool:
+        calls.append("timer")
+        cancel(identifier)
+        raise RuntimeError("theme timer cleanup failed")
+
+    def hostile_shutdown() -> None:
+        calls.append("executor")
+        shutdown()
+        raise ValueError("theme executor cleanup failed")
+
+    monkeypatch.setattr(scheduler, "cancel", hostile_cancel)
+    monkeypatch.setattr(executor, "shutdown", hostile_shutdown)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        watcher.close()
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "theme timer cleanup failed",
+        "theme executor cleanup failed",
+    ]
+    assert calls == ["timer", "executor"]
+    assert watcher.closed
+    assert not watcher.running
+    assert scheduler.pending_count == 0
+    assert executor.stopping
+    with pytest.raises(RuntimeError, match="closed"):
+        watcher.start(0)
+
+    watcher.close()
+    assert calls == ["timer", "executor"]
+
+
+def test_close_never_shuts_down_injected_executor_after_timer_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "theme.yaml"
+    path.write_text(theme_source("injected", 2), encoding="utf-8")
+    queue = RuntimeQueue()
+    scheduler = Scheduler(VirtualClock(), queue)
+    executor = ThreadExecutor(1, 1)
+    watcher = ThemeFileWatcher(
+        scheduler,
+        queue,
+        TypeRegistry(),
+        ThemeFileWatcherConfig(
+            path,
+            executor=executor,
+            apply=lambda _theme: None,
+        ),
+    )
+    watcher.start(0)
+    cancel = scheduler.cancel
+
+    def hostile_cancel(identifier: int) -> bool:
+        cancel(identifier)
+        raise RuntimeError("injected timer cleanup failed")
+
+    monkeypatch.setattr(scheduler, "cancel", hostile_cancel)
+
+    with pytest.raises(RuntimeError, match="injected timer cleanup failed"):
+        watcher.close()
+
+    assert watcher.closed
+    assert not executor.stopping
+    executor.shutdown()
+
+
+def test_failed_timer_registration_can_be_retried(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "theme.yaml"
+    path.write_text(theme_source("retry", 3), encoding="utf-8")
+    queue = RuntimeQueue()
+    scheduler = Scheduler(VirtualClock(), queue)
+    executor = ThreadExecutor(1, 1)
+    watcher = ThemeFileWatcher(
+        scheduler,
+        queue,
+        TypeRegistry(),
+        ThemeFileWatcherConfig(
+            path,
+            executor=executor,
+            apply=lambda _theme: None,
+        ),
+    )
+    call_every = scheduler.call_every
+    attempts = 0
+
+    def fail_once(
+        interval_ms: int,
+        callback: Callable[[], None],
+        scope: Scope | None = None,
+    ) -> int:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("timer registration failed")
+        return call_every(interval_ms, callback, scope)
+
+    monkeypatch.setattr(scheduler, "call_every", fail_once)
+
+    with pytest.raises(RuntimeError, match="timer registration failed"):
+        watcher.start(0)
+    assert not watcher.running
+
+    watcher.start(0)
+    assert watcher.running
+    assert attempts == 2
+    watcher.close()
     executor.shutdown()

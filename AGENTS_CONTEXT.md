@@ -144,6 +144,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   executor, and failed graph construction keeps its original error ahead of
   cleanup faults. Failed managed-binding addition also rolls back a newly
   created executor.
+- Python `ThemeFileWatcher` close now attempts both timer cancellation and
+  owned-executor shutdown before reporting cleanup faults, never shuts down an
+  injected executor, and is terminal after either outcome. A failed scheduler
+  registration no longer consumes the watcher's one allowed start.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -180,14 +184,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1508 Python tests passed with 18 expected platform skips**;
+  this slice); **1511 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is failure-resilient `ThemeFileWatcher.close()`: timer cancellation and
-  owned-executor shutdown must both run when either cleanup raises, while
-  injected executors remain caller-owned. Migration/reload/record/replay and
-  crash-report/export remain spec-gated by missing chapters.
+  gap is failure-resilient `RuntimeSession` construction/close ownership: one
+  hostile step-hook removal must not skip later hooks, the application-session
+  claim, or the View damage sink, and construction errors must remain primary.
+  Migration/reload/record/replay and crash-report/export remain spec-gated by
+  missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11929,3 +11934,18 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   gate is green: **1508 Python tests passed with 18 expected platform skips**,
   Ruff clean over `python`, strict mypy clean over **179 package files**, and
   clean diff checks. No CI or workflow file was touched.
+
+### M5b-105 — failure-resilient Python theme-watcher close (AVUI-CFG-022, AVUI-STY-007, AVUI-RUN-030)
+
+- `ThemeFileWatcher.close()` marks ownership closed once, disables callbacks,
+  attempts timer cancellation and owned `ThreadExecutor` shutdown independently,
+  and reports one original fault or their complete group only after both.
+- Caller-injected executors remain caller-owned even when timer cleanup fails.
+  Starting after close is rejected, while scheduler registration failure resets
+  the one-shot start claim so the same watcher can retry safely.
+- Three tests inject simultaneous real timer/executor cleanup faults, verify
+  injected-executor ownership under failure, and prove retry after failed timer
+  registration. The full gate is green: **1511 Python tests passed with 18
+  expected platform skips**, Ruff clean over `python`, strict mypy clean over
+  **179 package files**, and clean diff checks. No CI or workflow file was
+  touched.

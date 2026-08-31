@@ -290,10 +290,17 @@ class ThemeFileWatcher:
         with self._lock:
             return self._counters
 
+    @property
+    def closed(self) -> bool:
+        with self._lock:
+            return self._closed
+
     def start(self, initial_fingerprint: int) -> None:
         if type(initial_fingerprint) is not int or initial_fingerprint < 0:
             raise ValueError("initial theme fingerprint must be non-negative")
         with self._lock:
+            if self._closed:
+                raise RuntimeError("theme watcher is closed")
             if self._active:
                 return
             if self._ever_started:
@@ -311,9 +318,17 @@ class ThemeFileWatcher:
         except BaseException:
             with self._lock:
                 self._active = False
+                if not self._closed:
+                    self._ever_started = False
             raise
+        cancel_timer = False
         with self._lock:
-            self._timer = timer
+            if self._closed or not self._active:
+                cancel_timer = True
+            else:
+                self._timer = timer
+        if cancel_timer:
+            self._scheduler.cancel(timer)
 
     def stop(self) -> None:
         with self._lock:
@@ -331,9 +346,20 @@ class ThemeFileWatcher:
             if self._closed:
                 return
             self._closed = True
-        self.stop()
+        errors: list[BaseException] = []
+        try:
+            self.stop()
+        except BaseException as error:
+            errors.append(error)
         if self._owns_executor:
-            self._executor.shutdown()
+            try:
+                self._executor.shutdown()
+            except BaseException as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("theme watcher close failed", errors)
 
     def poll_now(self) -> None:
         delayed: Diagnostic | None = None
