@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import gc
 from typing import Any
+import weakref
 
 import pytest
 
@@ -18,7 +20,7 @@ from avui.commands import (
 from avui.data import KeyedListModel, ProviderConfig, ProviderManager, StaticProvider
 from avui.runtime import Application, EventEmitter, VirtualClock
 from avui.tags import Provenance
-from avui.widget import WidgetConfig, WidgetTree, WidgetTreeConfig
+from avui.widget import Property, WidgetConfig, WidgetTree, WidgetTreeConfig
 from avui.widgets import CommandPalette, Label
 from avui.widgets.operations_palette import (
     OperationsPaletteBinding,
@@ -157,6 +159,7 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
     assert palette.visible_item_count == 0
 
     failed_palette = CommandPalette(WidgetConfig("failed-operations-palette"))
+    failed_filter_observers = failed_palette.filter_property.observer_count
 
     def unavailable_context() -> CommandContext:
         raise RuntimeError("context unavailable")
@@ -164,6 +167,10 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
     with pytest.raises(RuntimeError, match="context unavailable"):
         OperationsPaletteBinding(catalog, failed_palette, unavailable_context)
     assert not failed_palette.model_pre_filtered
+    assert failed_palette._model_refresh is None
+    assert (
+        failed_palette.filter_property.observer_count == failed_filter_observers
+    )
 
     bounded = OperationsPaletteCatalog(
         commands,
@@ -178,3 +185,262 @@ def test_shared_query_projects_commands_providers_widgets_and_recent() -> None:
     binding.close()
     bounded.close()
     catalog.close()
+
+
+def test_catalog_close_is_terminal_after_hostile_observer_removal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    commands = CommandRegistry(EventEmitter(lambda: 1, clock, "catalog-close"))
+    calls: list[int] = []
+    remove_observer = CommandRegistry.remove_observer
+
+    def hostile_remove(
+        selected: CommandRegistry, observer_id: int
+    ) -> bool:
+        calls.append(observer_id)
+        remove_observer(selected, observer_id)
+        raise RuntimeError("observer removal failed after cleanup")
+
+    monkeypatch.setattr(CommandRegistry, "remove_observer", hostile_remove)
+    catalog = OperationsPaletteCatalog(commands)
+    observer_id = catalog._observer
+
+    with pytest.raises(RuntimeError, match="after cleanup"):
+        catalog.close()
+
+    assert calls == [observer_id]
+    assert commands._observers == []
+    assert catalog._closed
+    assert catalog._observer == 0
+    assert catalog._commands is None
+    assert catalog._providers is None
+    assert catalog._widgets is None
+    with pytest.raises(RuntimeError, match="catalog is closed"):
+        catalog.project()
+    with pytest.raises(RuntimeError, match="catalog is closed"):
+        catalog.populate(KeyedListModel("closed-operations", "id"))
+
+    catalog.close()
+    assert calls == [observer_id]
+
+
+def test_catalog_close_releases_owned_runtime_services() -> None:
+    clock = VirtualClock()
+    application = Application("catalog-retention", clock)
+    commands = CommandRegistry(
+        EventEmitter(application.next_sequence, clock, "catalog-retention")
+    )
+    providers = ProviderManager(application)
+    tree = WidgetTree(WidgetTreeConfig(application.queue))
+    catalog = OperationsPaletteCatalog(commands, providers, tree)
+    commands_ref = weakref.ref(commands)
+    providers_ref = weakref.ref(providers)
+    tree_ref = weakref.ref(tree)
+
+    tree.close()
+    del commands, providers, tree
+    gc.collect()
+    assert commands_ref() is not None
+    assert providers_ref() is not None
+    assert tree_ref() is not None
+
+    catalog.close()
+    gc.collect()
+    assert commands_ref() is None
+    assert providers_ref() is None
+    assert tree_ref() is None
+
+
+def test_binding_close_attempts_every_detach_and_becomes_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    commands = CommandRegistry(EventEmitter(lambda: 1, clock, "binding-close"))
+    catalog = OperationsPaletteCatalog(commands)
+    palette = CommandPalette(WidgetConfig("binding-close"))
+    filter_observers = palette.filter_property.observer_count
+    binding = OperationsPaletteBinding(catalog, palette)
+    observer_id = binding._filter_observer
+    calls: list[str] = []
+    remove_observer = Property.remove_observer
+    set_pre_filtered = CommandPalette.set_model_pre_filtered
+    set_model_refresh = CommandPalette.set_model_refresh
+
+    def hostile_remove(
+        selected: Property[Any], selected_observer_id: int
+    ) -> bool:
+        calls.append("observer")
+        remove_observer(selected, selected_observer_id)
+        raise RuntimeError("filter observer removal failed after cleanup")
+
+    def hostile_pre_filtered(
+        selected: CommandPalette, value: bool
+    ) -> bool:
+        calls.append("pre-filtered")
+        set_pre_filtered(selected, value)
+        raise RuntimeError("pre-filtered reset failed after cleanup")
+
+    def hostile_refresh(
+        selected: CommandPalette, refresh: Any
+    ) -> None:
+        calls.append("refresh")
+        set_model_refresh(selected, refresh)
+        raise RuntimeError("refresh reset failed after cleanup")
+
+    monkeypatch.setattr(Property, "remove_observer", hostile_remove)
+    monkeypatch.setattr(
+        CommandPalette, "set_model_pre_filtered", hostile_pre_filtered
+    )
+    monkeypatch.setattr(CommandPalette, "set_model_refresh", hostile_refresh)
+
+    with pytest.raises(
+        BaseExceptionGroup, match="operations palette binding close failed"
+    ) as caught:
+        binding.close()
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "filter observer removal failed after cleanup",
+        "pre-filtered reset failed after cleanup",
+        "refresh reset failed after cleanup",
+    ]
+    assert calls == ["observer", "pre-filtered", "refresh"]
+    assert palette.filter_property.observer_count == filter_observers
+    assert not palette.model_pre_filtered
+    assert palette._model_refresh is None
+    assert binding._closed
+    assert binding._filter_observer == 0
+    assert binding._catalog is None
+    assert binding._palette is None
+    assert binding._context is None
+    with pytest.raises(RuntimeError, match="binding is closed"):
+        binding.refresh()
+
+    binding.close()
+    assert calls == ["observer", "pre-filtered", "refresh"]
+    assert observer_id > 0
+    catalog.close()
+
+
+def test_binding_construction_preserves_original_error_before_cleanup_faults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    commands = CommandRegistry(
+        EventEmitter(lambda: 1, clock, "binding-construction")
+    )
+    catalog = OperationsPaletteCatalog(commands)
+    palette = CommandPalette(WidgetConfig("binding-construction"))
+    filter_observers = palette.filter_property.observer_count
+    remove_observer = Property.remove_observer
+    set_pre_filtered = CommandPalette.set_model_pre_filtered
+    set_model_refresh = CommandPalette.set_model_refresh
+
+    def unavailable_context() -> CommandContext:
+        raise RuntimeError("context construction failed")
+
+    def hostile_remove(
+        selected: Property[Any], observer_id: int
+    ) -> bool:
+        remove_observer(selected, observer_id)
+        raise RuntimeError("construction observer cleanup failed")
+
+    def hostile_pre_filtered(
+        selected: CommandPalette, value: bool
+    ) -> bool:
+        changed = set_pre_filtered(selected, value)
+        if not value:
+            raise RuntimeError("construction pre-filter cleanup failed")
+        return changed
+
+    def hostile_refresh(
+        selected: CommandPalette, refresh: Any
+    ) -> None:
+        set_model_refresh(selected, refresh)
+        if refresh is None:
+            raise RuntimeError("construction refresh cleanup failed")
+
+    monkeypatch.setattr(Property, "remove_observer", hostile_remove)
+    monkeypatch.setattr(
+        CommandPalette, "set_model_pre_filtered", hostile_pre_filtered
+    )
+    monkeypatch.setattr(CommandPalette, "set_model_refresh", hostile_refresh)
+
+    with pytest.raises(
+        BaseExceptionGroup,
+        match="operations palette binding construction failed",
+    ) as caught:
+        OperationsPaletteBinding(catalog, palette, unavailable_context)
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "context construction failed",
+        "construction observer cleanup failed",
+        "construction pre-filter cleanup failed",
+        "construction refresh cleanup failed",
+    ]
+    assert palette.filter_property.observer_count == filter_observers
+    assert not palette.model_pre_filtered
+    assert palette._model_refresh is None
+    catalog.close()
+
+
+def test_binding_construction_rolls_back_real_then_failing_initial_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    commands = CommandRegistry(
+        EventEmitter(lambda: 1, clock, "binding-initial-mode")
+    )
+    catalog = OperationsPaletteCatalog(commands)
+    palette = CommandPalette(WidgetConfig("binding-initial-mode"))
+    filter_observers = palette.filter_property.observer_count
+    set_pre_filtered = CommandPalette.set_model_pre_filtered
+
+    def hostile_initial_mode(
+        selected: CommandPalette, value: bool
+    ) -> bool:
+        changed = set_pre_filtered(selected, value)
+        if value:
+            raise RuntimeError("initial mode failed after mutation")
+        return changed
+
+    monkeypatch.setattr(
+        CommandPalette, "set_model_pre_filtered", hostile_initial_mode
+    )
+
+    with pytest.raises(RuntimeError, match="initial mode failed after mutation"):
+        OperationsPaletteBinding(catalog, palette)
+
+    assert palette.filter_property.observer_count == filter_observers
+    assert not palette.model_pre_filtered
+    assert palette._model_refresh is None
+    catalog.close()
+
+
+def test_binding_close_releases_catalog_palette_and_context_graph() -> None:
+    class ContextProvider:
+        def __call__(self) -> CommandContext:
+            return CommandContext()
+
+    clock = VirtualClock()
+    commands = CommandRegistry(EventEmitter(lambda: 1, clock, "binding-retention"))
+    catalog = OperationsPaletteCatalog(commands)
+    palette = CommandPalette(WidgetConfig("binding-retention"))
+    context = ContextProvider()
+    binding = OperationsPaletteBinding(catalog, palette, context)
+    catalog_ref = weakref.ref(catalog)
+    palette_ref = weakref.ref(palette)
+    context_ref = weakref.ref(context)
+
+    del catalog, palette, context
+    gc.collect()
+    assert catalog_ref() is not None
+    assert palette_ref() is not None
+    assert context_ref() is not None
+
+    binding.close()
+    gc.collect()
+    assert catalog_ref() is None
+    assert palette_ref() is None
+    assert context_ref() is None
+    assert commands._observers == []

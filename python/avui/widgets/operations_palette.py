@@ -188,9 +188,9 @@ class OperationsPaletteCatalog:
             raise TypeError("operations palette widget tree must be typed or None")
         if not isinstance(options, OperationsPaletteOptions):
             raise TypeError("operations palette options must be typed")
-        self._commands = commands
-        self._providers = providers
-        self._widgets = widgets
+        self._commands: CommandRegistry | None = commands
+        self._providers: ProviderManager | None = providers
+        self._widgets: WidgetTree | None = widgets
         self._options = options
         self._recent: list[str] = []
         self._closed = False
@@ -202,11 +202,20 @@ class OperationsPaletteCatalog:
                 catalog._observe(event)
 
         self._observer = commands.add_observer(observe)
+        self._observer_finalizer = weakref.finalize(
+            self, commands.remove_observer, self._observer
+        )
 
     def close(self) -> None:
-        if not self._closed:
-            self._commands.remove_observer(self._observer)
-            self._closed = True
+        if self._closed:
+            return
+        self._closed = True
+        self._observer = 0
+        self._commands = None
+        self._providers = None
+        self._widgets = None
+        if self._observer_finalizer.alive:
+            self._observer_finalizer()
 
     @property
     def options(self) -> OperationsPaletteOptions:
@@ -218,7 +227,8 @@ class OperationsPaletteCatalog:
 
     def _observe(self, event: Event) -> None:
         if (
-            event.type != "command.invoked"
+            self._closed
+            or event.type != "command.invoked"
             or self._options.recent_capacity == 0
             or not isinstance(event.payload, dict)
         ):
@@ -256,13 +266,18 @@ class OperationsPaletteCatalog:
         selected_context = context or CommandContext()
         if not isinstance(selected_context, CommandContext):
             raise TypeError("operations palette context must be typed")
+        command_registry = self._commands
+        if self._closed or command_registry is None:
+            raise RuntimeError("operations palette catalog is closed")
+        providers = self._providers
+        widgets = self._widgets
 
         projection = OperationsPaletteProjection()
         types = TypeRegistry()
         for name in ("Command", "Provider", "Widget"):
             types.register_type(name)
-        if self._widgets is not None:
-            for widget in self._widgets.preorder():
+        if widgets is not None:
+            for widget in widgets.preorder():
                 types.register_type(widget.type_name)
 
         matcher: Matcher | None = None
@@ -289,7 +304,7 @@ class OperationsPaletteCatalog:
             _add_words(assignments, command_id, provenance)
             _add_words(assignments, title, provenance)
             _add_words(assignments, description, provenance)
-            enablement = self._commands.query_enablement(
+            enablement = command_registry.query_enablement(
                 command_id, selected_context
             )
             states: frozenset[str] = (
@@ -320,7 +335,7 @@ class OperationsPaletteCatalog:
                 )
             )
 
-        for metadata in self._commands.metadata:
+        for metadata in command_registry.metadata:
             add_command(
                 metadata.id,
                 metadata.title,
@@ -329,7 +344,7 @@ class OperationsPaletteCatalog:
                 {},
                 Provenance.CODE,
             )
-        aliases = self._commands.aliases
+        aliases = command_registry.aliases
         by_alias = {item.id: item for item in aliases}
         for alias in aliases:
             chain = []
@@ -344,7 +359,7 @@ class OperationsPaletteCatalog:
                 selected = by_alias[target_id]
                 chain.append(selected)
                 target_id = selected.target
-            target = None if cycle else self._commands.lookup(target_id)
+            target = None if cycle else command_registry.lookup(target_id)
             initial_args: dict[str, Any] = {}
             for selected in reversed(chain):
                 initial_args.update(deepcopy(selected.fixed_args))
@@ -381,10 +396,10 @@ class OperationsPaletteCatalog:
                     projection, candidate, matcher, self._options.max_items
                 )
 
-        if self._providers is not None:
-            projection.provider_count = len(self._providers.provider_ids)
-            for provider_id in self._providers.provider_ids:
-                provider = self._providers.lookup(provider_id)
+        if providers is not None:
+            projection.provider_count = len(providers.provider_ids)
+            for provider_id in providers.provider_ids:
+                provider = providers.lookup(provider_id)
                 if provider is None:
                     continue
                 assignments: list[TagAssignment] = []
@@ -428,10 +443,10 @@ class OperationsPaletteCatalog:
                     projection, candidate, matcher, self._options.max_items
                 )
 
-        if self._widgets is not None:
-            widgets = self._widgets.preorder()
-            projection.widget_count = len(widgets)
-            for widget in widgets:
+        if widgets is not None:
+            mounted_widgets = widgets.preorder()
+            projection.widget_count = len(mounted_widgets)
+            for widget in mounted_widgets:
                 assignments = list(widget.tag_assignments)
                 _add_tag(assignments, "operation:widget", Provenance.CODE)
                 _add_words(assignments, widget.identifier, widget.id_provenance)
@@ -495,57 +510,94 @@ class OperationsPaletteBinding:
             raise TypeError("operations binding context must be callable or None")
         if palette.model_pre_filtered:
             raise ValueError("command palette already has a projector")
-        self._catalog = catalog
-        self._palette = palette
-        self._context = context
+        self._catalog: OperationsPaletteCatalog | None = catalog
+        self._palette: CommandPalette | None = palette
+        self._context: Callable[[], CommandContext] | None = context
         self._closed = False
         self._last_projection = OperationsPaletteProjection()
         self._filter_observer = 0
-        palette.set_model_pre_filtered(True)
+
+        owner = weakref.ref(self)
 
         def refresh_before_open() -> None:
-            self.refresh()
+            selected = owner()
+            if selected is not None and not selected._closed:
+                selected.refresh()
+
+        def filter_changed(_old: str, _new: str) -> None:
+            selected = owner()
+            if selected is not None and not selected._closed:
+                selected.refresh()
 
         try:
+            palette.set_model_pre_filtered(True)
             palette.set_model_refresh(refresh_before_open)
             self._filter_observer = palette.filter_property.add_observer(
-                self._filter_changed
+                filter_changed
             )
             self.refresh()
-        except Exception:
-            if self._filter_observer:
-                palette.filter_property.remove_observer(self._filter_observer)
-                self._filter_observer = 0
-            palette.set_model_refresh(None)
-            palette.set_model_pre_filtered(False)
-            self._closed = True
+        except BaseException as construction_error:
+            cleanup_errors: list[BaseException] = []
+            try:
+                self.close()
+            except BaseExceptionGroup as group:
+                cleanup_errors.extend(group.exceptions)
+            except BaseException as error:
+                cleanup_errors.append(error)
+            if cleanup_errors:
+                raise BaseExceptionGroup(
+                    "operations palette binding construction failed",
+                    [construction_error, *cleanup_errors],
+                ) from None
             raise
-
-    def _filter_changed(self, _old: str, _new: str) -> None:
-        self.refresh()
 
     @property
     def last_projection(self) -> OperationsPaletteProjection:
         return deepcopy(self._last_projection)
 
     def refresh(self) -> OperationsPaletteProjection:
-        if self._closed:
+        catalog = self._catalog
+        palette = self._palette
+        context_provider = self._context
+        if self._closed or catalog is None or palette is None:
             raise RuntimeError("operations palette binding is closed")
-        context = None if self._context is None else self._context()
-        self._last_projection = self._catalog.populate(
-            self._palette.model,
-            self._palette.filter,
+        context = None if context_provider is None else context_provider()
+        projection = catalog.populate(
+            palette.model,
+            palette.filter,
             context,
         )
-        return deepcopy(self._last_projection)
+        if not self._closed:
+            self._last_projection = projection
+        return deepcopy(projection)
 
     def close(self) -> None:
         if self._closed:
             return
-        self._palette.filter_property.remove_observer(self._filter_observer)
-        self._palette.set_model_pre_filtered(False)
-        self._palette.set_model_refresh(None)
         self._closed = True
+        palette, self._palette = self._palette, None
+        observer, self._filter_observer = self._filter_observer, 0
+        self._catalog = None
+        self._context = None
+        errors: list[BaseException] = []
+        if palette is not None and observer:
+            try:
+                palette.filter_property.remove_observer(observer)
+            except BaseException as error:
+                errors.append(error)
+        if palette is not None:
+            try:
+                palette.set_model_pre_filtered(False)
+            except BaseException as error:
+                errors.append(error)
+            try:
+                palette.set_model_refresh(None)
+            except BaseException as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("operations palette binding close failed", errors)
 
 
 __all__ = [

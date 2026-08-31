@@ -266,6 +266,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   per-delivery local snapshots still let a callback clear or replace itself
   safely while the active invocation completes, but a caller-held disposed
   widget no longer retains the external callback owner.
+- Python `OperationsPaletteCatalog.close()` is now terminal: it clears its
+  CommandRegistry/ProviderManager/WidgetTree graph before invoking the exact
+  observer finalizer, rejects later projection/population, and cannot repeat a
+  hostile real-then-failing removal. `OperationsPaletteBinding` similarly
+  clears catalog/palette/context ownership before independently detaching its
+  filter observer, pre-filtered mode, and refresh callback. Its callbacks hold
+  only weak ownership, active refreshes use local snapshots, failed construction
+  rolls back every acquired mutation, and the original construction error stays
+  first when cleanup also fails.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -302,16 +311,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1548 Python tests passed with 18 expected platform skips**;
+  this slice); **1554 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
-- CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the operations-palette service pair: catalog close removes only its
-  observer but retains CommandRegistry/ProviderManager/WidgetTree, while binding
-  close retains catalog/palette/context and is not exhaustive if an unsubscribe
-  fails. Close must become terminal, exhaustive, and graph-releasing. Migration/
-  reload/record/replay and crash-report/export remain spec-gated by missing
-  chapters.
+- CI/workflow changes remain explicitly out of scope. The known locally
+  specified operations-palette ownership gap is closed. Next, audit the source
+  and progress matrix for another concrete non-gated implementation gap;
+  migration/reload/record/replay, persistence/export, control/approval, ABI/
+  bindings, observability, and crash-report formats remain gated by missing
+  normative chapters 10–15.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12584,3 +12592,28 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   current delivery. The full gate is green: **1548 Python tests passed with 18
   expected platform skips**, Ruff clean over `python`, strict mypy clean over
   **179 package files**, and clean diff checks. No CI/workflow file was touched.
+
+### M5b-134 — terminal Python operations-palette ownership (AVUI-AGT-023, AVUI-RUN-030/035)
+
+- `OperationsPaletteCatalog` now owns its CommandRegistry observer through an
+  exact weak finalizer. Close marks the catalog terminal, clears the observer
+  token and all CommandRegistry/ProviderManager/WidgetTree references before
+  the external removal, rejects later projection/population, and cannot repeat
+  cleanup after a real-then-failing observer removal.
+- `OperationsPaletteBinding` now installs weak refresh/filter callbacks and
+  clears catalog, palette, context provider, and observer ownership before any
+  detach callback. Filter-observer removal, pre-filtered reset, and refresh-
+  callback reset are attempted independently and aggregated after cleanup.
+  Refresh snapshots current collaborators so self-close during context lookup
+  cannot invalidate the active call, while terminal state prevents stale
+  callbacks and later explicit refresh.
+- Binding construction now guards the initial pre-filtered mutation as well as
+  callback installation and initial projection. Any failure rolls back every
+  acquired palette mutation; when rollback also fails, the construction error
+  remains first and every cleanup fault follows in exact attempt order.
+- Seven focused tests cover successful and hostile construction cleanup,
+  hostile catalog/binding detach, one-shot terminal state, post-close rejection,
+  and weak-reference release of the service graph. The full gate is green:
+  **1554 Python tests passed with 18 expected platform skips**, Ruff clean over
+  `python`, strict mypy clean over **179 package files**, and clean diff checks.
+  No CI/workflow file was touched.
