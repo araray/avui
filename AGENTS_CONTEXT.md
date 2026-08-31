@@ -110,6 +110,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   command/layout events carry no invented origin; focus and widget events keep
   the mounted widget origin so combined event/tag subscriptions and declarative
   channel providers observe the live graph without duplicate sequences.
+- `DeclarativeRuntimeHost.close()` now attempts session, watcher, hook,
+  command/keymap, confirmation, binding, provider, and widget-tree cleanup even
+  when earlier owners fail. It clears ownership state exactly once and reports
+  the original failure or a complete `BaseExceptionGroup` afterward.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -146,14 +150,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1486 Python tests passed with 18 expected platform skips**;
+  this slice); **1487 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical hardening
-  is making `DeclarativeRuntimeHost.close()` attempt every independent cleanup
-  owner and aggregate failures, so one hostile injected service cannot strand
-  later graphs or the widget tree. Migration/reload/record/replay and crash-
-  report/export remain spec-gated by missing chapters.
+  is making partial `DeclarativeRuntimeHost` construction unwind already-owned
+  graphs/services in reverse when a later constructor step fails, without
+  acquiring the terminal. Migration/reload/record/replay and crash-report/
+  export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11764,3 +11768,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   is green: **1486 Python tests passed with 18 expected platform skips**, Ruff
   clean over `python` and the new example, and strict mypy clean over **179
   package files**. No CI or workflow file was touched.
+
+### M5b-98 — failure-resilient Python declarative host close (AVUI-RUN-030/031)
+
+- `DeclarativeRuntimeHost.close()` now marks ownership closed once, attempts
+  every independent teardown in reverse responsibility order, and clears hook,
+  command-graph, keymap, confirmation, suspension, and widget-suspension state
+  even when an injected cleanup raises.
+- A single failure is re-raised unchanged; multiple failures are returned as
+  one `BaseExceptionGroup` only after session/terminal, watcher, bindings,
+  providers, and tree cleanup have all been attempted. Repeated close remains
+  inert after either success or failure.
+- A live-host test injects simultaneous binding/provider cleanup failures after
+  performing their real cleanup, proves the tree owner still runs, confirms
+  terminal restoration and application termination, verifies both original
+  errors and exact attempt order, and verifies idempotence. The full gate is
+  green: **1487 Python tests passed with 18 expected platform skips**, Ruff
+  clean over `python`, and strict mypy clean over **179 package files**. No CI
+  or workflow file was touched.

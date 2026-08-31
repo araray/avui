@@ -315,6 +315,47 @@ def test_host_events_publish_through_the_shared_channel_hub() -> None:
     host.close()
 
 
+def test_close_attempts_every_owner_and_aggregates_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    host.start()
+    calls: list[str] = []
+    close_bindings = host.bindings.close
+    close_providers = host.providers.close
+    close_tree = host.tree.close
+
+    def fail_bindings() -> None:
+        calls.append("bindings")
+        close_bindings()
+        raise RuntimeError("binding cleanup failed")
+
+    def fail_providers() -> None:
+        calls.append("providers")
+        close_providers()
+        raise ValueError("provider cleanup failed")
+
+    def record_tree() -> object:
+        calls.append("tree")
+        return close_tree()
+
+    monkeypatch.setattr(host.bindings, "close", fail_bindings)
+    monkeypatch.setattr(host.providers, "close", fail_providers)
+    monkeypatch.setattr(host.tree, "close", record_tree)
+
+    with pytest.raises(BaseExceptionGroup) as captured:
+        host.close()
+    assert [str(error) for error in captured.value.exceptions] == [
+        "binding cleanup failed",
+        "provider cleanup failed",
+    ]
+    assert calls == ["bindings", "providers", "tree"]
+    assert host.application.state is AppState.TERMINATED
+    assert host.backend.shutdown_called  # type: ignore[attr-defined]
+    host.close()
+    assert calls == ["bindings", "providers", "tree"]
+
+
 def test_interrupt_commands_cancel_foreground_and_confirm_shutdown() -> None:
     cancelling = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
     cancelling.start()

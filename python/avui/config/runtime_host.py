@@ -1056,30 +1056,47 @@ class DeclarativeRuntimeHost:
         if self._closed:
             return
         self._closed = True
-        try:
-            self.session.close()
-        finally:
-            if self.theme_watcher is not None:
-                self.theme_watcher.close()
-            for identifier in self._hooks:
+        errors: list[BaseException] = []
+
+        def attempt(callback: Callable[[], object]) -> None:
+            try:
+                callback()
+            except BaseException as error:
+                errors.append(error)
+
+        attempt(self.session.close)
+        if self.theme_watcher is not None:
+            attempt(self.theme_watcher.close)
+        for identifier in self._hooks:
+            try:
                 self.application.remove_step_hook(identifier)
-            self._hooks.clear()
-            if self.command_graph is not None:
-                self.command_graph.close()
-                self.command_graph = None
-            for identifier in reversed(self._host_keymap_bindings):
+            except BaseException as error:
+                errors.append(error)
+        self._hooks.clear()
+        if self.command_graph is not None:
+            command_graph = self.command_graph
+            self.command_graph = None
+            attempt(command_graph.close)
+        for identifier in reversed(self._host_keymap_bindings):
+            try:
                 self.router.keymap.remove_binding(identifier)
-            self._host_keymap_bindings.clear()
-            if self._confirmation_attached and isinstance(
-                self.confirmations, DialogConfirmationService
-            ):
-                self.confirmations.detach()
-                self._confirmation_attached = False
-            self.bindings.close()
-            self.providers.close()
-            self.tree.close()
-            self._suspended_focus = None
-            self._widgets_suspended = False
+            except BaseException as error:
+                errors.append(error)
+        self._host_keymap_bindings.clear()
+        if self._confirmation_attached and isinstance(
+            self.confirmations, DialogConfirmationService
+        ):
+            self._confirmation_attached = False
+            attempt(self.confirmations.detach)
+        attempt(self.bindings.close)
+        attempt(self.providers.close)
+        attempt(self.tree.close)
+        self._suspended_focus = None
+        self._widgets_suspended = False
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("declarative runtime close failed", errors)
 
     @property
     def running(self) -> bool:
