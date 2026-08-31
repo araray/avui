@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
-from avui.core import Rect, Size, Visibility
+from avui.core import Lifecycle, Rect, Size, Visibility
 from avui.runtime import EventEmitter, RuntimeQueue, VirtualClock
 from avui.widget import WidgetConfig, WidgetRegistry, WidgetTree, WidgetTreeConfig
 from avui.widgets import (
@@ -186,3 +186,21 @@ def test_builtin_registration_is_focusable_and_constructible() -> None:
     assert isinstance(
         registry.create("agent-diff-view", WidgetConfig("created")), AgentDiffView
     )
+
+
+def test_dispose_detaches_caller_owned_diff_model_observer() -> None:
+    model = AgentDiffModel()
+    view = AgentDiffView(WidgetConfig("review"), model)
+    queue = RuntimeQueue()
+    tree = WidgetTree(WidgetTreeConfig(queue))
+    tree.mount_root(view)
+    queue.drain()
+    assert view._observer in model._observers
+
+    tree.shutdown_unmount_all()
+
+    assert view._observer == 0
+    assert model._observers == {}
+    assert view.lifecycle is Lifecycle.DISPOSED
+    model.load_unified(sample_diff(), "late", "trace")
+    assert model.retained_hunks == 2

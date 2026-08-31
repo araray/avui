@@ -879,6 +879,14 @@ class AgentToolInspector(DataWidget):
         self._scheduler = None
         self._duration_timer = None
 
+    def on_dispose(self) -> None:
+        observer, self._observer = self._observer, 0
+        try:
+            if observer:
+                self.model.remove_observer(observer)
+        finally:
+            super().on_dispose()
+
     def inspect(self) -> dict[str, Any]:
         result = super().inspect()
         result.update(

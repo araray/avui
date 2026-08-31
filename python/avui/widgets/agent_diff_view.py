@@ -1137,6 +1137,14 @@ class AgentDiffView(DataWidget):
         self._commands = None
         self._actions = None
 
+    def on_dispose(self) -> None:
+        observer, self._observer = self._observer, 0
+        try:
+            if observer:
+                self.model.remove_observer(observer)
+        finally:
+            super().on_dispose()
+
     @property
     def style_parts(self) -> Sequence[str]:
         return (

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import pytest
+
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
+from avui.core import Lifecycle
 from avui.runtime import EventEmitter, RuntimeQueue, Scheduler, VirtualClock
 from avui.widget import WidgetConfig, WidgetRegistry, WidgetTree, WidgetTreeConfig
 from avui.widgets import (
@@ -170,3 +173,33 @@ def test_builtin_registration_is_focusable_and_constructible() -> None:
         registry.create("agent-tool-inspector", WidgetConfig("created")),
         AgentToolInspector,
     )
+
+
+def test_dispose_detaches_model_observer_after_hostile_removal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = AgentToolInspectorModel()
+    inspector = AgentToolInspector(WidgetConfig("tools"), model)
+    queue = RuntimeQueue()
+    tree = WidgetTree(WidgetTreeConfig(queue))
+    tree.mount_root(inspector)
+    queue.drain()
+    assert inspector._observer in model._observers
+    remove_observer = model.remove_observer
+    removals = 0
+
+    def hostile_remove(identifier: int) -> bool:
+        nonlocal removals
+        removals += 1
+        remove_observer(identifier)
+        raise RuntimeError("tool observer cleanup failed")
+
+    monkeypatch.setattr(model, "remove_observer", hostile_remove)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        tree.shutdown_unmount_all()
+
+    assert removals == 1
+    assert inspector._observer == 0
+    assert model._observers == {}
+    assert inspector.lifecycle is Lifecycle.DISPOSED
+    assert model.begin_call("late", "tool", "tool.run", {}, "trace", 0)
