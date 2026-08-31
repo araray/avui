@@ -413,23 +413,28 @@ def test_validate_never_executes_declared_command(
     assert not marker.exists()
 
 
-def test_run_delegates_to_native_runner_with_stable_flags(
+def test_run_constructs_python_runtime_host_with_stable_flags(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = tmp_path / "app.yaml"
     write_config(config, minimal_source())
-    native = tmp_path / "avui-run"
-    calls: list[list[str]] = []
-
-    monkeypatch.setattr(cli, "_native_runner", lambda: native)
+    calls: list[tuple[object, object, Path, object]] = []
     monkeypatch.setenv("TERM", "xterm-256color")
 
-    def invoke(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
-        assert check is False
-        calls.append(command)
-        return subprocess.CompletedProcess(command, 7)
+    class Host:
+        def __init__(self, plan: object, document: object, path: Path, options: object):
+            calls.append((plan, document, path, options))
 
-    monkeypatch.setattr(cli.subprocess, "run", invoke)
+        def __enter__(self) -> Host:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def run(self) -> None:
+            return None
+
+    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", Host)
     assert (
         main(
             [
@@ -452,29 +457,14 @@ def test_run_delegates_to_native_runner_with_stable_flags(
                 "256",
             ]
         )
-        == 7
+        == 0
     )
-    assert calls == [
-        [
-            str(native),
-            str(config),
-            "--set",
-            "answer=42",
-            "--no-shell",
-            "--profile",
-            "core",
-            "--trust",
-            "trusted",
-            "--strict",
-            "--fps",
-            "45",
-            "--theme",
-            "night",
-            "--ascii",
-            "--colors",
-            "256",
-        ]
-    ]
+    assert len(calls) == 1 and calls[0][2] == config
+    options = calls[0][3]
+    assert options.target_fps == 45
+    assert options.theme == "night"
+    assert options.force_ascii is True
+    assert options.colors == "256"
 
 
 def test_run_render_once_is_in_process_exact_and_provider_inert(
@@ -502,8 +492,8 @@ def test_run_render_once_is_in_process_exact_and_provider_inert(
     monkeypatch.setenv("TERM", "xterm-256color")
     monkeypatch.setattr(
         cli,
-        "_native_runner",
-        lambda: pytest.fail("render-once must not locate the native runner"),
+        "DeclarativeRuntimeHost",
+        lambda *_args: pytest.fail("render-once must not construct the live host"),
     )
     assert (
         main(
@@ -572,8 +562,8 @@ def test_run_term_dumb_uses_in_process_ascii_rendering(
     monkeypatch.setenv("TERM", "dumb")
     monkeypatch.setattr(
         cli,
-        "_native_runner",
-        lambda: pytest.fail("TERM=dumb must not locate the native runner"),
+        "DeclarativeRuntimeHost",
+        lambda *_args: pytest.fail("TERM=dumb must not construct the live host"),
     )
     assert main(["run", str(config), "--trust", "trusted"]) == 0
     captured = capsys.readouterr()
@@ -603,8 +593,8 @@ def test_run_safe_mode_is_in_process_and_provider_inert(
     )
     monkeypatch.setattr(
         cli,
-        "_native_runner",
-        lambda: pytest.fail("safe mode must not locate the native runner"),
+        "DeclarativeRuntimeHost",
+        lambda *_args: pytest.fail("safe mode must not construct the live host"),
     )
     assert main(["run", str(config), "--safe-mode"]) == 0
     captured = capsys.readouterr()
@@ -650,8 +640,8 @@ def test_explain_layout_runs_in_process_with_selector_and_stable_report(
     )
     monkeypatch.setattr(
         cli,
-        "_native_runner",
-        lambda: pytest.fail("layout explanation must not locate the native runner"),
+        "DeclarativeRuntimeHost",
+        lambda *_args: pytest.fail("layout explanation must not construct the live host"),
     )
     assert (
         main(
@@ -721,7 +711,6 @@ def test_doctor_runs_in_process_with_stable_diagnostic_flags(
         str(second),
     ]
 
-    monkeypatch.setattr(cli, "_native_runner", lambda: None)
     assert main(["doctor"]) == 0
     assert capsys.readouterr().out.startswith("AVUI doctor: ")
 
@@ -805,29 +794,41 @@ def test_python_doctor_is_read_only_and_reports_degraded_environment(
     assert not missing_plugins.exists()
 
 
-def test_run_omits_implicit_trust_and_reports_missing_runner(
+def test_run_defaults_to_restricted_python_host_and_reports_environment_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     config = tmp_path / "app.yaml"
     write_config(config, minimal_source())
-    calls: list[list[str]] = []
+    calls: list[object] = []
 
-    monkeypatch.setattr(cli, "_native_runner", lambda: Path("/native/avui-run"))
+    class Host:
+        def __init__(self, plan: object, *_args: object):
+            calls.append(plan)
 
-    def invoke(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
-        assert check is False
-        calls.append(command)
-        return subprocess.CompletedProcess(command, 0)
+        def __enter__(self) -> Host:
+            return self
 
-    monkeypatch.setattr(cli.subprocess, "run", invoke)
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def run(self) -> None:
+            return None
+
+    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", Host)
     assert main(["run", str(config)]) == 0
-    assert calls == [["/native/avui-run", str(config)]]
+    assert len(calls) == 1
 
-    monkeypatch.setattr(cli, "_native_runner", lambda: None)
+    class BrokenHost(Host):
+        def __init__(self, *_args: object):
+            raise cli.RuntimeHostError(
+                "/runtime/backend", "no terminal", environment_error=True
+            )
+
+    monkeypatch.setattr(cli, "DeclarativeRuntimeHost", BrokenHost)
     assert main(["run", str(config)]) == 2
-    assert "native runner not found" in capsys.readouterr().err
+    assert "no terminal" in capsys.readouterr().err
 
 
 def test_native_runner_preserves_usage_environment_and_content_exit_codes(

@@ -5,8 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -15,6 +13,7 @@ from typing import Any, Sequence, TextIO, cast
 import yaml  # type: ignore[import-untyped]
 
 from avui import __version__
+from avui.backend import BackendError
 from avui.config_schema import (
     app_schema,
     lint_catalog,
@@ -26,11 +25,14 @@ from .config import (
     CompositionOptions,
     ConstructionPlanOptions,
     ConstructionResult,
+    DeclarativeRuntimeHost,
     LayoutContentError,
     LayoutExplanationError,
     LayoutSelectorError,
     PlainRenderError,
     RegistryValidationOptions,
+    RuntimeHostConfig,
+    RuntimeHostError,
     SecurityValidationOptions,
     SemanticValidationOptions,
     StructuralValidationOptions,
@@ -404,18 +406,6 @@ def _normalize(args: argparse.Namespace) -> int:
     return 0
 
 
-def _native_runner() -> Path | None:
-    override = os.environ.get("AVUI_RUNNER")
-    if override:
-        return Path(override)
-    installed = shutil.which("avui-run")
-    if installed is not None:
-        return Path(installed)
-    runner_name = "avui-run.exe" if os.name == "nt" else "avui-run"
-    development = Path(__file__).resolve().parents[2] / "build" / "cpp" / runner_name
-    return development if development.is_file() else None
-
-
 def _declared_count(value: Any, key: str) -> int:
     if not isinstance(value, dict):
         return 0
@@ -521,42 +511,56 @@ def _run(args: argparse.Namespace) -> int:
         except (OSError, UnicodeError) as error:
             sys.stderr.write(f"avui: cannot write plain-text frame: {error}\n")
             return 2
-    runner = _native_runner()
-    if runner is None:
+    explicit_trust = args.trust is not None
+    values = vars(args).copy()
+    values.update(
+        trust=args.trust or TrustStance.RESTRICTED.value,
+        profile=args.profile if explicit_trust else "restricted",
+    )
+    if (
+        not explicit_trust
+        and args.profile is not None
+        and args.profile != "restricted"
+    ):
         sys.stderr.write(
-            "avui: native runner not found; build AVUI or set AVUI_RUNNER\n"
+            f"avui: --profile {args.profile!r} requires explicit --trust; "
+            "using restricted\n"
         )
-        return 2
-
-    command = [str(runner), str(args.config)]
-    for assignment in args.assignments:
-        command.extend(("--set", assignment))
-    if args.no_shell:
-        command.append("--no-shell")
-    if args.profile is not None:
-        command.extend(("--profile", args.profile))
-    if args.trust is not None:
-        command.extend(("--trust", args.trust))
-    if args.strict:
-        command.append("--strict")
-    if args.fps is not None:
-        command.extend(("--fps", str(args.fps)))
-    if args.theme is not None:
-        command.extend(("--theme", args.theme))
-    if args.ascii:
-        command.append("--ascii")
-    if args.colors != "auto":
-        command.extend(("--colors", args.colors))
-    if args.render_once:
-        command.append("--render-once")
-    if args.safe_mode:
-        command.append("--safe-mode")
-
     try:
-        return subprocess.run(command, check=False).returncode
-    except OSError as error:
-        sys.stderr.write(f"avui: cannot start native runner: {error}\n")
+        result = _load(argparse.Namespace(**values))
+    except ValueError as error:
+        sys.stderr.write(f"avui: {error}\n")
         return 2
+    if not result.ok or result.plan is None or result.source.document is None:
+        _write_diagnostics(result, args.config, sys.stderr)
+        return _exit_code(result)
+    _write_diagnostics(result, args.config, sys.stderr)
+    try:
+        with DeclarativeRuntimeHost(
+            result.plan,
+            result.source.document,
+            args.config,
+            RuntimeHostConfig(
+                target_fps=args.fps,
+                theme=args.theme,
+                force_ascii=args.ascii,
+                colors=args.colors,
+            ),
+        ) as host:
+            host.run()
+        return 0
+    except RuntimeHostError as error:
+        sys.stderr.write(f"avui: cannot run application: {error}\n")
+        return 2 if error.environment_error else 1
+    except BackendError as error:
+        sys.stderr.write(f"avui: terminal environment failure: {error}\n")
+        return 2
+    except (OSError, UnicodeError) as error:
+        sys.stderr.write(f"avui: terminal environment failure: {error}\n")
+        return 2
+    except (TypeError, ValueError, RuntimeError) as error:
+        sys.stderr.write(f"avui: runtime failure: {error}\n")
+        return 1
 
 
 def _explain_layout(args: argparse.Namespace) -> int:
