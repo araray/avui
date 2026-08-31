@@ -174,36 +174,45 @@ class ProviderManager:
             raise TypeError("provider manager requires an Application")
         if wall_now is not None and not callable(wall_now):
             raise TypeError("provider manager wall clock must be callable or None")
-        self._application = application
-        self._emitter = EventEmitter(
+        self._application: Application | None = application
+        self._emitter: EventEmitter | None = EventEmitter(
             application.next_sequence,
             application.clock,
             "runtime:provider-manager",
         )
         self._wall_now = wall_now
         self._entries: dict[str, _Entry] = {}
+        self._closed_provider_ids: tuple[str, ...] = ()
         self._next_subscription = 0
         self._state_observer: StateObserver | None = None
         self._jitter = random.Random(0xA701)
         self._shutdown = False
         self._alive = True
+        self._closing = False
         self._counters = ProviderManagerCounters()
 
     @property
     def application(self) -> Application:
-        return self._application
+        application = self._application
+        if application is None:
+            raise ProviderError("-", "access closed manager application", "*")
+        return application
 
     @property
     def scheduler(self) -> Scheduler:
-        return self._application.scheduler
+        return self.application.scheduler
 
     @property
     def queue(self) -> RuntimeQueue:
-        return self._application.queue
+        return self.application.queue
 
     @property
     def size(self) -> int:
-        return len(self._entries)
+        return (
+            len(self._entries)
+            if self._alive
+            else len(self._closed_provider_ids)
+        )
 
     @property
     def counters(self) -> ProviderManagerCounters:
@@ -221,14 +230,19 @@ class ProviderManager:
 
     @property
     def provider_ids(self) -> tuple[str, ...]:
-        return tuple(sorted(self._entries))
+        return (
+            tuple(sorted(self._entries))
+            if self._alive
+            else self._closed_provider_ids
+        )
 
     def add(self, provider: Provider) -> None:
         if not isinstance(provider, Provider):
             raise TypeError("provider manager add requires a Provider")
         if self._shutdown:
             raise ProviderError("-", "register after manager shutdown", provider.id)
-        if self._application.root_scope.torn_down:
+        application = self.application
+        if application.root_scope.torn_down:
             raise ProviderError(
                 "-", "register after application scope teardown", provider.id
             )
@@ -242,7 +256,7 @@ class ProviderManager:
             )
         try:
             application_segment = quote(
-                self._application.app_id, safe="-._~", errors="strict"
+                application.app_id, safe="-._~", errors="strict"
             )
             provider_segment = quote(provider.id, safe="-._~", errors="strict")
         except UnicodeEncodeError as error:
@@ -259,7 +273,7 @@ class ProviderManager:
                 provider.id,
             )
         provider._set_address(address)
-        scope = self._application.root_scope.create_child(
+        scope = application.root_scope.create_child(
             ScopeKind.PROVIDER, f"provider:{provider.id}"
         )
         self._entries[provider.id] = _Entry(provider, scope)
@@ -280,9 +294,10 @@ class ProviderManager:
         return self._entry(provider_id).provider.address
 
     def _context(self, entry: _Entry) -> ProviderContext:
+        application = self.application
         return ProviderContext(
-            scheduler=self._application.scheduler,
-            queue=self._application.queue,
+            scheduler=application.scheduler,
+            queue=application.queue,
             scope=entry.scope,
             uniform=self._jitter.random,
             wall_now=self._wall_now,
@@ -293,14 +308,15 @@ class ProviderManager:
     def start(self, provider_id: str) -> None:
         if self._shutdown:
             raise ProviderError("-", "start after manager shutdown", provider_id)
-        if self._application.root_scope.torn_down:
+        application = self.application
+        if application.root_scope.torn_down:
             raise ProviderError(
                 "-", "start after application scope teardown", provider_id
             )
         entry = self._entry(provider_id)
         provider = entry.provider
         if provider.state is ProviderState.STOPPED:
-            entry.scope = self._application.root_scope.create_child(
+            entry.scope = application.root_scope.create_child(
                 ScopeKind.PROVIDER, f"provider:{provider.id}"
             )
         provider.start(self._context(entry))
@@ -316,6 +332,9 @@ class ProviderManager:
             entry.provider.stop(reason)
         except BaseException as error:
             errors.append(error)
+        if not self._alive:
+            self._raise_cleanup_errors("provider stop failed", errors)
+            return
         if entry.pending is not None:
             entry.provider._note_dropped_post()
         for _sample in entry.ordered_samples:
@@ -335,7 +354,12 @@ class ProviderManager:
         self._raise_cleanup_errors("provider stop failed", errors)
 
     def request_refresh(self, provider_id: str) -> ProviderRefreshResult:
-        if self._shutdown or self._application.root_scope.torn_down:
+        application = self._application
+        if (
+            self._shutdown
+            or application is None
+            or application.root_scope.torn_down
+        ):
             return ProviderRefreshResult.failed(
                 "provider manager or application scope is shut down"
             )
@@ -351,11 +375,15 @@ class ProviderManager:
 
     def start_all(self) -> None:
         for provider_id in self.provider_ids:
+            if not self._alive:
+                break
             self.start(provider_id)
 
     def stop_all(self) -> None:
         errors: list[BaseException] = []
         for provider_id in self.provider_ids:
+            if not self._alive:
+                break
             try:
                 self.stop(provider_id)
             except BaseException as error:
@@ -369,28 +397,37 @@ class ProviderManager:
         self.stop_all()
 
     def close(self) -> None:
-        if not self._alive:
+        if not self._alive or self._closing:
             return
+        self._closing = True
         errors: list[BaseException] = []
         try:
             self.shutdown()
         except BaseException as error:
             errors.append(error)
+        application = self._application
+        scheduler = None if application is None else application.scheduler
+        entries = tuple(self._entries.values())
+        self._closed_provider_ids = tuple(sorted(self._entries))
+        self._entries.clear()
         self._alive = False
         self._state_observer = None
-        for entry in self._entries.values():
-            if entry.fanout_timer is not None:
-                try:
-                    self.scheduler.cancel(entry.fanout_timer)
-                except BaseException as error:
-                    errors.append(error)
-                entry.fanout_timer = None
+        self._application = None
+        self._emitter = None
+        self._wall_now = None
+        for entry in entries:
+            fanout_timer, entry.fanout_timer = entry.fanout_timer, None
             entry.pending = None
             entry.append_concat_sealed = False
             entry.ordered_samples.clear()
             entry.pending_states.clear()
             entry.sample_subscribers.clear()
             entry.state_subscribers.clear()
+            if fanout_timer is not None and scheduler is not None:
+                try:
+                    scheduler.cancel(fanout_timer)
+                except BaseException as error:
+                    errors.append(error)
         self._raise_cleanup_errors("provider manager close failed", errors)
 
     @staticmethod
@@ -440,7 +477,10 @@ class ProviderManager:
             )
             if subscriber is None or subscriber.deferred is None:
                 continue
-            if subscriber.callback(subscriber.deferred) is SampleDisposition.PAUSE:
+            disposition = subscriber.callback(subscriber.deferred)
+            if not self._alive:
+                return False
+            if disposition is SampleDisposition.PAUSE:
                 return False
             subscriber.deferred = None
             self._resume_provider_if_clear(entry)
@@ -473,11 +513,18 @@ class ProviderManager:
     def set_state_observer(self, observer: StateObserver | None) -> None:
         if observer is not None and not callable(observer):
             raise TypeError("provider state observer must be callable or None")
+        if not self._alive:
+            if observer is None:
+                return
+            raise ProviderError("-", "set observer after manager close", "*")
         self._state_observer = observer
 
     def _publish_state_change(
         self, provider: Provider, change: ProviderStateChange
     ) -> None:
+        emitter = self._emitter
+        if not self._alive or emitter is None:
+            return
         payload = {
             "provider": provider.address,
             "provider_id": provider.id,
@@ -487,11 +534,15 @@ class ProviderManager:
             "error": change.error_digest or None,
             "restarts": change.restart_count,
         }
-        event = self._emitter.emit("provider.state.changed", payload, provider.address)
+        event = emitter.emit("provider.state.changed", payload, provider.address)
         state_observer = self._state_observer
         if state_observer is not None:
             state_observer(event)
-        entry = self._entry(provider.id)
+        if not self._alive:
+            return
+        entry = self._entries.get(provider.id)
+        if entry is None:
+            return
         if not entry.state_subscribers:
             return
         if len(entry.pending_states) == PROVIDER_STATE_FANOUT_CAPACITY:
@@ -544,6 +595,8 @@ class ProviderManager:
         for event in events:
             for _identifier, callback in tuple(entry.state_subscribers):
                 callback(event)
+                if not self._alive:
+                    return
         self._maybe_cancel_fanout_recovery(entry)
 
     def _enqueue_ordered_sample(self, entry: _Entry, sample: Sample) -> int:
@@ -610,6 +663,8 @@ class ProviderManager:
                 continue
             entry.provider._note_sample_posted()
             self._fanout_sample(entry, sample)
+            if not self._alive:
+                return
             delivered = True
         if recovered and delivered:
             self._bump("sample_recovered")
@@ -635,6 +690,8 @@ class ProviderManager:
                 self._bump("sample_recovered")
             entry.provider._note_sample_posted()
             self._fanout_sample(entry, sample)
+            if not self._alive:
+                return
         self._maybe_cancel_fanout_recovery(entry)
 
     def _fanout_sample(self, entry: _Entry, sample: Sample) -> None:
@@ -655,7 +712,10 @@ class ProviderManager:
             if subscriber.deferred is not None:
                 entry.provider._note_dropped_post()
                 continue
-            if subscriber.callback(sample) is not SampleDisposition.PAUSE:
+            disposition = subscriber.callback(sample)
+            if not self._alive:
+                return
+            if disposition is not SampleDisposition.PAUSE:
                 continue
             subscriber.deferred = sample
             self._bump("flow_deferred")
@@ -765,23 +825,31 @@ class ProviderManager:
         return metadata
 
     def _publish_sample(self, provider: Provider, result: PollResult) -> None:
+        application = self._application
+        if not self._alive or application is None:
+            provider._note_dropped_post()
+            return
         entry = self._entry(provider.id)
         if provider.state in {ProviderState.STOPPING, ProviderState.STOPPED}:
             provider._note_dropped_post()
             return
         wall_timestamp: int | None = None
-        if self._wall_now is not None:
+        wall_now = self._wall_now
+        if wall_now is not None:
             try:
-                candidate = self._wall_now()
+                candidate = wall_now()
                 if type(candidate) is int and 0 <= candidate <= 2**63 - 1:
                     wall_timestamp = candidate
             except Exception:
                 # Optional display/logging time must never destabilize the
                 # monotonic acquisition path or leak arbitrary diagnostics.
                 wall_timestamp = None
+        if not self._alive:
+            provider._note_dropped_post()
+            return
         sample = Sample(
             value=result.value,
-            timestamp_ms=self._application.clock.now_ms,
+            timestamp_ms=application.clock.now_ms,
             wall_timestamp_ms=wall_timestamp,
             sequence=provider._next_sequence(),
             source_id=provider.address,

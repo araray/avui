@@ -305,6 +305,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   close falls back to owned-process close when Job termination fails, then
   still joins every thread. Failures are preserved singly or as complete
   ordered groups, and repeated close/terminate/kill/send cannot revive work.
+- Python `ProviderManager.close()` now snapshots only immutable provider IDs
+  for post-close diagnostics, then releases its Application, EventEmitter,
+  wall-clock callback, providers, scopes, fan-out mailboxes, subscribers, and
+  observer before residual timer cancellation. Close is terminal after hostile
+  stop/cancellation failures, rejects new callback ownership, and is guarded
+  against recursive close from provider state/sample callbacks. Delivery paths
+  recheck terminal state after every user callback, so reentrant close cannot
+  mutate released entries or touch a released Scheduler. Weak-reference tests
+  prove that a caller-held closed manager retains none of the Application,
+  provider, or callback-owner graph.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -341,11 +351,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1564 Python tests passed with 18 expected platform skips**;
+  this slice); **1567 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
-- CI/workflow changes remain explicitly out of scope. The known Python worker-
-  transport cleanup gap is closed. Next, audit the source and progress matrix
+- CI/workflow changes remain explicitly out of scope. The known Python provider-
+  manager ownership gap is closed. Next, audit the source and progress matrix
   for another concrete non-gated implementation gap;
   migration/reload/record/replay, persistence/export, control/approval, ABI/
   bindings, observability, and crash-report formats remain gated by missing
@@ -12749,3 +12759,24 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   The full gate is green: **1564 Python tests passed with 18 expected platform
   skips**, Ruff clean over `python`, strict mypy clean over **179 package files**,
   and clean diff checks. No CI/workflow file was touched.
+
+### M5b-138 — terminal Python provider-manager ownership (AVUI-DAT-001…009, AVUI-RUN-030/035)
+
+- `ProviderManager.close()` now preserves only an immutable provider-ID
+  diagnostic snapshot while releasing its live Application, EventEmitter,
+  wall-clock callback, provider/scope registry, state observer, subscribers,
+  pending samples/states, and recovery timers. `lookup()` no longer exposes a
+  retained provider after close, and access to the released Application or
+  installation of a new observer fails without reacquiring ownership.
+- Close marks recursive entry while provider shutdown is running, pre-clears
+  the complete live graph before residual timer cancellation, attempts cleanup
+  after hostile provider stops, and remains terminal and idempotent after an
+  error. State/sample delivery and resume paths recheck liveness after user
+  callbacks, preventing a callback-triggered close from continuing fan-out or
+  dereferencing the released Scheduler/entries.
+- Three regressions cover callback-owner/Application/provider collection while
+  the closed manager remains alive, recursively invoked close during state
+  delivery, and sample fan-out termination when its first subscriber closes
+  the manager. The full gate is green: **1567 Python tests passed with 18
+  expected platform skips**, Ruff clean over `python`, strict mypy clean over
+  **179 package files**, and clean diff checks. No CI/workflow file was touched.

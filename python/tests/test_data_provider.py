@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+import gc
 import threading
 import time
+import weakref
 
 import pytest
 
@@ -31,6 +33,7 @@ from avui.data import (
     ProviderState,
     RetryConfig,
     Sample,
+    SampleDisposition,
     SampleQuality,
     StaticProvider,
     TestProvider,
@@ -994,6 +997,119 @@ def test_manager_close_releases_every_provider_after_hostile_stop() -> None:
     assert not manager.unsubscribe(subscription)
 
     manager.close()
+
+
+def test_manager_close_releases_application_provider_and_callback_owners() -> None:
+    class CallbackOwner:
+        def wall_now(self) -> int:
+            return 1787702400123
+
+        def observe_state(self, _event: Event) -> None:
+            return None
+
+        def observe_sample(self, _sample: Sample) -> None:
+            return None
+
+    application = Application("released-manager", VirtualClock())
+    owner = CallbackOwner()
+    manager = ProviderManager(application, wall_now=owner.wall_now)
+    provider = StaticProvider(ProviderConfig("owned"), 7)
+    manager.set_state_observer(owner.observe_state)
+    manager.add(provider)
+    manager.subscribe("owned", owner.observe_sample)
+    manager.subscribe_state("owned", owner.observe_state)
+    manager.start("owned")
+    settle(application)
+
+    application_ref = weakref.ref(application)
+    owner_ref = weakref.ref(owner)
+    provider_ref = weakref.ref(provider)
+    manager.close()
+
+    assert manager.closed
+    assert manager.provider_ids == ("owned",)
+    assert manager.size == 1
+    assert manager.lookup("owned") is None
+    assert manager._application is None
+    assert manager._emitter is None
+    assert manager._wall_now is None
+    assert manager._entries == {}
+    with pytest.raises(ProviderError, match="closed manager application"):
+        _ = manager.application
+    with pytest.raises(ProviderError, match="observer after manager close"):
+        manager.set_state_observer(owner.observe_state)
+    manager.set_state_observer(None)
+    manager.close()
+
+    del application
+    del owner
+    del provider
+    gc.collect()
+    assert application_ref() is None
+    assert owner_ref() is None
+    assert provider_ref() is None
+
+
+def test_state_observer_may_close_manager_reentrantly() -> None:
+    application = Application("reentrant-manager", VirtualClock())
+    manager = ProviderManager(application)
+    events: list[str] = []
+    alpha = StopProbe(
+        ProviderConfig(
+            "alpha", run_on_start=False, initial_delay_ms=60_000
+        ),
+        events,
+    )
+    beta = StopProbe(
+        ProviderConfig(
+            "beta", run_on_start=False, initial_delay_ms=60_000
+        ),
+        events,
+    )
+    manager.add(alpha)
+    manager.add(beta)
+    manager.start_all()
+    settle(application)
+
+    def close_on_every_state(_event: Event) -> None:
+        manager.close()
+
+    manager.set_state_observer(close_on_every_state)
+    alpha.note_failure("trigger close")
+
+    assert manager.closed
+    assert manager.provider_ids == ("alpha", "beta")
+    assert alpha.state is ProviderState.STOPPED
+    assert beta.state is ProviderState.STOPPED
+    assert events == [
+        "stop:alpha",
+        "scope:alpha",
+        "stop:beta",
+        "scope:beta",
+    ]
+
+
+def test_sample_subscriber_close_stops_the_current_fanout() -> None:
+    application = Application("sample-close", VirtualClock())
+    manager = ProviderManager(application)
+    provider = ManualPush(ProviderConfig("push"))
+    manager.add(provider)
+    manager.start("push")
+    received: list[int] = []
+
+    def close_manager(sample: Sample) -> SampleDisposition:
+        received.append(sample.value)
+        manager.close()
+        return SampleDisposition.PAUSE
+
+    manager.subscribe("push", close_manager)
+    manager.subscribe("push", lambda sample: received.append(sample.value))
+    provider.emit(PollResult.good(42))
+    settle(application)
+
+    assert received == [42]
+    assert manager.closed
+    assert provider.state is ProviderState.STOPPED
 
 
 def test_application_teardown_rejects_new_or_started_providers() -> None:
