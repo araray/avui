@@ -4,22 +4,28 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import errno
+import gc
 from pathlib import Path
 import os
 import subprocess
 import sys
+import threading
 import time
+import weakref
 
 import pytest
 
 from avui.runtime import (
     Application,
+    IpcEnqueueResult,
     IpcFrame,
     IpcMessageType,
+    PosixViewWorkerTransport,
     ViewLifecycleMode,
     ViewWorkerConfig,
     ViewWorkerStatus,
     ViewWorkerSupervisor,
+    ViewWorkerTransportCallbacks,
     VirtualClock,
     decode_ipc_json,
     make_posix_view_worker_spawner,
@@ -137,6 +143,96 @@ def test_final_frame_is_delivered_before_unexpected_exit() -> None:
         ),
     )
     supervisor.close()
+
+
+def test_posix_transport_close_is_terminal_and_exhaustive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    class CallbackOwner:
+        def on_frame(self, _frame: IpcFrame) -> None:
+            raise AssertionError("closed transport delivered a frame")
+
+        def on_error(self, _error: object) -> None:
+            raise AssertionError("closed transport delivered a decode error")
+
+        def on_exit(self, _exit: object) -> None:
+            raise AssertionError("closed transport delivered an exit")
+
+    class HostileConnection:
+        def shutdown(self, _mode: int) -> None:
+            calls.append("shutdown")
+            raise OSError(errno.EIO, "socket shutdown failed")
+
+        def close(self) -> None:
+            calls.append("connection-close")
+            raise OSError(errno.EPERM, "socket close failed")
+
+    class HostileThread:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def join(self) -> None:
+            calls.append(self.name)
+            raise RuntimeError(f"{self.name} join failed")
+
+    owner = CallbackOwner()
+    owner_ref = weakref.ref(owner)
+    callbacks = ViewWorkerTransportCallbacks(
+        owner.on_frame,
+        owner.on_error,
+        owner.on_exit,
+    )
+    transport = object.__new__(PosixViewWorkerTransport)
+    transport._queue = Application("posix-close").queue
+    transport._pid = 99_999_999
+    transport._connection = HostileConnection()  # type: ignore[assignment]
+    transport._callbacks = callbacks
+    transport._condition = threading.Condition()
+    transport._closing = False
+    transport._closed = False
+    transport._process_done = False
+    transport._reader = HostileThread("reader")  # type: ignore[assignment]
+    transport._writer = HostileThread("writer")  # type: ignore[assignment]
+    transport._waiter = HostileThread("waiter")  # type: ignore[assignment]
+
+    def hostile_signal(selected: int, *, report_errors: bool = False) -> None:
+        assert selected > 0
+        assert report_errors
+        calls.append("signal")
+        raise RuntimeError("process signal failed")
+
+    monkeypatch.setattr(transport, "_signal_process_group", hostile_signal)
+    with pytest.raises(
+        BaseExceptionGroup, match="POSIX worker transport close failed"
+    ) as caught:
+        transport.close()
+
+    assert len(caught.value.exceptions) == 6
+    assert calls == [
+        "shutdown",
+        "signal",
+        "reader",
+        "writer",
+        "waiter",
+        "connection-close",
+    ]
+    assert transport._closed
+    assert transport._closing
+    assert transport._queue is None
+    assert transport._callbacks is None
+    assert transport.send(IpcFrame(IpcMessageType.PING, b"")) is (
+        IpcEnqueueResult.BACKPRESSURE
+    )
+    transport.request_terminate()
+    transport.force_kill()
+    transport.close()
+    assert len(calls) == 6
+
+    del callbacks, owner
+    gc.collect()
+    assert owner_ref() is None
 
 
 def _process_exists(process_id: int) -> bool:

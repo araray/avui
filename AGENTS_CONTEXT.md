@@ -299,6 +299,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   callback ownership, is idempotent, and makes later edits fail clearly; each
   active edit snapshots both collaborators so terminal mutation cannot
   invalidate the delivery already in progress.
+- Python POSIX and Windows View-worker transports now enter terminal state and
+  clear RuntimeQueue/callback delivery before native cleanup. POSIX close
+  attempts socket shutdown, kill, every thread join, and socket close; Windows
+  close falls back to owned-process close when Job termination fails, then
+  still joins every thread. Failures are preserved singly or as complete
+  ordered groups, and repeated close/terminate/kill/send cannot revive work.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -335,12 +341,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1562 Python tests passed with 18 expected platform skips**;
+  this slice); **1564 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
-- CI/workflow changes remain explicitly out of scope. The known Python managed-
-  editor terminal-ownership gap is closed. Next, audit the source and progress
-  matrix for another concrete non-gated implementation gap;
+- CI/workflow changes remain explicitly out of scope. The known Python worker-
+  transport cleanup gap is closed. Next, audit the source and progress matrix
+  for another concrete non-gated implementation gap;
   migration/reload/record/replay, persistence/export, control/approval, ABI/
   bindings, observability, and crash-report formats remain gated by missing
   normative chapters 10–15.
@@ -12722,3 +12728,24 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   **1562 Python tests passed with 18 expected platform skips**, Ruff clean over
   `python`, strict mypy clean over **179 package files**, and clean diff checks.
   No CI/workflow file was touched.
+
+### M6a-9 — terminal Python worker-process transports (AVUI-RUN-017/023/030/031)
+
+- Both concrete View-worker transports now mark close terminal, reject further
+  sending, and clear RuntimeQueue plus callback ownership before any native
+  cleanup. A caller-held closed transport therefore cannot retain or deliver
+  into its Application/supervisor graph, including while native cleanup fails.
+- POSIX close independently attempts socket shutdown, process-group kill, all
+  three thread joins, and socket close. Expected already-closed/not-connected
+  socket outcomes stay benign; other faults are preserved in exact order.
+- Windows close attempts Job termination first, closes the owned process early
+  to unblock I/O if that termination fails, joins reader/writer/waiter
+  independently, and otherwise closes handles after the joins. Normal
+  operational termination remains best-effort and contained, while terminal
+  close reports one failure directly or all failures as a `BaseExceptionGroup`.
+- Portable hostile seam regressions inject six simultaneous POSIX cleanup
+  faults and paired Windows Job/handle-close failures, then prove exact attempt
+  order, one-shot state, inert post-close operations, and callback-owner release.
+  The full gate is green: **1564 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, strict mypy clean over **179 package files**,
+  and clean diff checks. No CI/workflow file was touched.

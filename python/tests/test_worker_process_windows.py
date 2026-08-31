@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import gc
 import os
 from pathlib import Path
 import sys
 import threading
 import time
+import weakref
 
 import pytest
 
 from avui.runtime import (
     Application,
+    IpcEnqueueResult,
     IpcFrame,
     IpcFrameDecoder,
     IpcHello,
@@ -23,7 +26,10 @@ from avui.runtime import (
     ViewWorkerConfig,
     ViewWorkerStatus,
     ViewWorkerSupervisor,
+    ViewWorkerTransportCallbacks,
     VirtualClock,
+    ViewWorkerProcessOptions,
+    WindowsViewWorkerTransport,
     WindowsWorkerRead,
     WindowsWorkerReadStatus,
     decode_ipc_json,
@@ -253,6 +259,70 @@ def test_windows_seam_shutdown_escalates_leader_then_job() -> None:
     )
     assert process.terminate_job_calls >= 1
     supervisor.close()
+
+
+def test_windows_transport_close_is_terminal_and_exhaustive() -> None:
+    class HostileProcess(FakeWindowsWorkerProcess):
+        def terminate_job(self) -> None:
+            super().terminate_job()
+            raise RuntimeError("job termination failed")
+
+        def close(self) -> None:
+            super().close()
+            raise OSError("process handle close failed")
+
+    class CallbackOwner:
+        def on_frame(self, _frame: IpcFrame) -> None:
+            raise AssertionError("closed transport delivered a frame")
+
+        def on_error(self, _error: object) -> None:
+            raise AssertionError("closed transport delivered a decode error")
+
+        def on_exit(self, _exit: object) -> None:
+            raise AssertionError("closed transport delivered an exit")
+
+    process = HostileProcess()
+    owner = CallbackOwner()
+    owner_ref = weakref.ref(owner)
+    callbacks = ViewWorkerTransportCallbacks(
+        owner.on_frame,
+        owner.on_error,
+        owner.on_exit,
+    )
+    transport = WindowsViewWorkerTransport(
+        Application("windows-close").queue,
+        process,
+        callbacks,
+        ViewWorkerProcessOptions(),
+    )
+
+    with pytest.raises(
+        BaseExceptionGroup, match="Windows worker transport close failed"
+    ) as caught:
+        transport.close()
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "job termination failed",
+        "process handle close failed",
+    ]
+    assert process.terminate_job_calls == 1
+    assert process.close_calls == 1
+    assert transport._closed
+    assert transport._closing
+    assert transport._queue is None
+    assert transport._callbacks is None
+    assert transport.send(IpcFrame(IpcMessageType.PING, b"")) is (
+        IpcEnqueueResult.BACKPRESSURE
+    )
+    transport.request_terminate()
+    transport.force_kill()
+    transport.close()
+    assert process.terminate_job_calls == 1
+    assert process.close_calls == 1
+
+    del callbacks, owner
+    gc.collect()
+    assert owner_ref() is None
 
 
 def test_windows_native_pure_helpers_preserve_argv_and_environment() -> None:

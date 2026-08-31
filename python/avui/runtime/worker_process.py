@@ -89,10 +89,10 @@ class PosixViewWorkerTransport(ViewWorkerTransport):
         callbacks: ViewWorkerTransportCallbacks,
         options: ViewWorkerProcessOptions,
     ) -> None:
-        self._queue = runtime_queue
+        self._queue: RuntimeQueue | None = runtime_queue
         self._pid = process_id
         self._connection = connection
-        self._callbacks = callbacks
+        self._callbacks: ViewWorkerTransportCallbacks | None = callbacks
         self._decoder = IpcFrameDecoder(options.max_frame)
         self._outbound = IpcDeliveryQueue(
             options.outbound_capacity, options.max_frame
@@ -153,22 +153,36 @@ class PosixViewWorkerTransport(ViewWorkerTransport):
             return result
 
     def request_terminate(self) -> None:
+        with self._condition:
+            if self._closed:
+                return
         self._signal_process_group(signal.SIGTERM)
 
     def force_kill(self) -> None:
+        with self._condition:
+            if self._closed:
+                return
         self._begin_close()
         self._signal_process_group(signal.SIGKILL)
 
-    def _signal_process_group(self, selected_signal: int) -> None:
+    def _signal_process_group(
+        self,
+        selected_signal: int,
+        *,
+        report_errors: bool = False,
+    ) -> None:
         try:
             os.killpg(self._pid, selected_signal)
         except ProcessLookupError:
             return
-        except OSError:
+        except OSError as group_error:
             try:
                 os.kill(self._pid, selected_signal)
-            except OSError:
-                pass
+            except ProcessLookupError:
+                return
+            except OSError as process_error:
+                if report_errors:
+                    raise process_error from group_error
 
     def _begin_close(self) -> None:
         with self._condition:
@@ -182,26 +196,36 @@ class PosixViewWorkerTransport(ViewWorkerTransport):
             pass
 
     def _post(self, message: Message) -> bool:
-        result = self._queue.post(message)
+        queue = self._queue
+        if queue is None:
+            return False
+        result = queue.post(message)
         if result in {PostResult.ACCEPTED, PostResult.COALESCED}:
             return True
         self.force_kill()
         return False
 
     def _post_frame(self, frame: IpcFrame) -> bool:
+        callbacks = self._callbacks
+        if callbacks is None:
+            return False
+        callback = callbacks.on_frame
         return self._post(
             Message(
                 Lane.PROVIDER,
-                lambda: self._callbacks.on_frame(frame),
+                lambda: callback(frame),
             )
         )
 
     def _post_decode_batch(self, batch: IpcDecodeBatch) -> bool:
+        callbacks = self._callbacks
+        if callbacks is None:
+            return False
         for error in batch.errors:
             if not self._post(
                 Message(
                     Lane.PROVIDER,
-                    partial(self._callbacks.on_decode_error, error),
+                    partial(callbacks.on_decode_error, error),
                 )
             ):
                 return False
@@ -292,7 +316,10 @@ class PosixViewWorkerTransport(ViewWorkerTransport):
                 exit_code = os.WEXITSTATUS(status)
             elif os.WIFSIGNALED(status):
                 term_signal = os.WTERMSIG(status)
-        callback = self._callbacks.on_exit
+        callbacks = self._callbacks
+        if callbacks is None:
+            return
+        callback = callbacks.on_exit
         self._post(
             Message(
                 Lane.PROVIDER,
@@ -304,17 +331,42 @@ class PosixViewWorkerTransport(ViewWorkerTransport):
         with self._condition:
             if self._closed:
                 return
-        self.force_kill()
+            self._closed = True
+            should_kill = not self._process_done
+            self._closing = True
+            self._queue = None
+            self._callbacks = None
+            self._condition.notify_all()
+        errors: list[BaseException] = []
+        try:
+            self._connection.shutdown(socket.SHUT_RDWR)
+        except OSError as error:
+            if error.errno not in {errno.EBADF, errno.ENOTCONN}:
+                errors.append(error)
+        if should_kill:
+            try:
+                self._signal_process_group(
+                    signal.SIGKILL,
+                    report_errors=True,
+                )
+            except BaseException as error:
+                errors.append(error)
         current = threading.current_thread()
         for thread in (self._reader, self._writer, self._waiter):
             if thread is not current:
-                thread.join()
+                try:
+                    thread.join()
+                except BaseException as error:
+                    errors.append(error)
         try:
             self._connection.close()
-        except OSError:
-            pass
-        with self._condition:
-            self._closed = True
+        except OSError as error:
+            if error.errno != errno.EBADF:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("POSIX worker transport close failed", errors)
 
 
 def _worker_environment(config: ViewWorkerConfig) -> dict[str, str]:
@@ -603,9 +655,10 @@ class WindowsViewWorkerTransport(ViewWorkerTransport):
     ) -> None:
         if not isinstance(process.pid, int) or process.pid <= 0:
             raise ViewWorkerProcessError("invalid Windows worker process")
-        self._queue = runtime_queue
+        self._queue: RuntimeQueue | None = runtime_queue
         self._process = process
-        self._callbacks = callbacks
+        self._pid = process.pid
+        self._callbacks: ViewWorkerTransportCallbacks | None = callbacks
         self._decoder = IpcFrameDecoder(options.max_frame)
         self._outbound = IpcDeliveryQueue(
             options.outbound_capacity, options.max_frame
@@ -649,7 +702,7 @@ class WindowsViewWorkerTransport(ViewWorkerTransport):
 
     @property
     def pid(self) -> int:
-        return self._process.pid
+        return self._pid
 
     def send(self, frame: IpcFrame) -> IpcEnqueueResult:
         with self._condition:
@@ -661,6 +714,9 @@ class WindowsViewWorkerTransport(ViewWorkerTransport):
             return result
 
     def request_terminate(self) -> None:
+        with self._condition:
+            if self._closed:
+                return
         try:
             self._process.terminate_process()
         except BaseException:
@@ -668,6 +724,8 @@ class WindowsViewWorkerTransport(ViewWorkerTransport):
 
     def force_kill(self) -> None:
         with self._condition:
+            if self._closed:
+                return
             terminate = not self._process_done and not self._job_terminated
             self._job_terminated = self._job_terminated or terminate
             if not self._closing:
@@ -678,7 +736,9 @@ class WindowsViewWorkerTransport(ViewWorkerTransport):
         try:
             self._process.terminate_job()
         except BaseException:
-            pass
+            with self._condition:
+                if not self._process_done:
+                    self._job_terminated = False
 
     def _begin_close(self) -> None:
         with self._condition:
@@ -688,18 +748,24 @@ class WindowsViewWorkerTransport(ViewWorkerTransport):
             self._condition.notify_all()
 
     def _post(self, message: Message) -> bool:
-        result = self._queue.post(message)
+        queue = self._queue
+        if queue is None:
+            return False
+        result = queue.post(message)
         if result in {PostResult.ACCEPTED, PostResult.COALESCED}:
             return True
         self.force_kill()
         return False
 
     def _post_batch(self, batch: IpcDecodeBatch) -> bool:
+        callbacks = self._callbacks
+        if callbacks is None:
+            return False
         for error in batch.errors:
             if not self._post(
                 Message(
                     Lane.PROVIDER,
-                    partial(self._callbacks.on_decode_error, error),
+                    partial(callbacks.on_decode_error, error),
                 )
             ):
                 return False
@@ -707,7 +773,7 @@ class WindowsViewWorkerTransport(ViewWorkerTransport):
             if not self._post(
                 Message(
                     Lane.PROVIDER,
-                    partial(self._callbacks.on_frame, frame),
+                    partial(callbacks.on_frame, frame),
                 )
             ):
                 return False
@@ -776,7 +842,10 @@ class WindowsViewWorkerTransport(ViewWorkerTransport):
             while not self._reader_done:
                 self._condition.wait()
         self._begin_close()
-        callback = self._callbacks.on_exit
+        callbacks = self._callbacks
+        if callbacks is None:
+            return
+        callback = callbacks.on_exit
         self._post(
             Message(
                 Lane.PROVIDER,
@@ -795,17 +864,44 @@ class WindowsViewWorkerTransport(ViewWorkerTransport):
         with self._condition:
             if self._closed:
                 return
-        self.force_kill()
+            self._closed = True
+            terminate = not self._process_done and not self._job_terminated
+            self._job_terminated = self._job_terminated or terminate
+            self._closing = True
+            self._queue = None
+            self._callbacks = None
+            self._condition.notify_all()
+        errors: list[BaseException] = []
+        termination_failed = False
+        if terminate:
+            try:
+                self._process.terminate_job()
+            except BaseException as error:
+                errors.append(error)
+                termination_failed = True
+        process_closed = False
+        if termination_failed:
+            try:
+                self._process.close()
+            except BaseException as error:
+                errors.append(error)
+            process_closed = True
         current = threading.current_thread()
         for thread in (self._reader, self._writer, self._waiter):
             if thread is not current:
-                thread.join()
-        try:
-            self._process.close()
-        except BaseException:
-            pass
-        with self._condition:
-            self._closed = True
+                try:
+                    thread.join()
+                except BaseException as error:
+                    errors.append(error)
+        if not process_closed:
+            try:
+                self._process.close()
+            except BaseException as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("Windows worker transport close failed", errors)
 
 
 def make_windows_view_worker_spawner(
