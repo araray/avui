@@ -221,6 +221,9 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   panel Router handlers and the Select/Menu/CommandPalette timer, command,
   Router, focus, mounted-tree, interaction, argument-entry, and model-observer
   state all become terminal even when every cleanup callback fails.
+- Python Checkbox/Toggle and RadioGroup now clear Command/Router handler IDs,
+  service references, and pointer-option state before callbacks, attempt every
+  radio removal after failures, and still invoke superclass disposal.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -257,15 +260,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1536 Python tests passed with 18 expected platform skips**;
+  this slice); **1537 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the same hostile-unmount rule in the baseline form controls,
-  dependency-first through `BooleanControl` (Checkbox/Toggle) and `RadioGroup`:
-  clear command/Router handler and pointer ownership before callbacks, attempt
-  every removal, and preserve terminal superclass disposal. Migration/reload/
-  record/replay and crash-report/export remain spec-gated by missing chapters.
+  gap is `Button`, whose teardown owns independent busy-warning and confirmation
+  timers, confirmation cancellation/mailbox state, Router handlers, command
+  handler and observer, active command state, queue/Scheduler services, and
+  interaction reset. Migration/reload/record/replay and crash-report/export
+  remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12344,3 +12347,20 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   **1536 Python tests passed with 18 expected platform skips**, Ruff clean over
   `python`, strict mypy clean over **179 package files**, and clean diff checks.
   No CI or workflow file was touched.
+
+### M5b-124 — exhaustive Python baseline form-control teardown (AVUI-WID-023, AVUI-RUN-030)
+
+- Checkbox/Toggle (`BooleanControl`) now clear their CommandRegistry reference
+  and local handler token before removal, so a failing registry callback cannot
+  retain a mounted service graph or cause disposal to repeat the callback.
+- `RadioGroup` now snapshots and clears its EventRouter, CommandRegistry,
+  every Router handler, command handler, and pointer-option state before
+  callbacks. It attempts every Router removal and the command removal
+  independently, aggregates faults, and still invokes superclass disposal.
+- One two-root shutdown test injects real-then-failing removal for both form-
+  control command handlers and every radio Router handler. It proves exact
+  cleanup order, continued shutdown from RadioGroup to Checkbox, empty
+  registries and service fields, cleared pointer state, and terminal lifecycle
+  for both roots. The full gate is green: **1537 Python tests passed with 18
+  expected platform skips**, Ruff clean over `python`, strict mypy clean over
+  **179 package files**, and clean diff checks. No CI/workflow file was touched.

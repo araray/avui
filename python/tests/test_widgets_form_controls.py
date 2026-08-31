@@ -17,7 +17,7 @@ from avui.commands import (
     CommandStatus,
     HandlerTier,
 )
-from avui.core import Availability, Enablement, Point, Rect, Size
+from avui.core import Availability, Enablement, Lifecycle, Point, Rect, Size
 from avui.data import WidgetBindingRegistry, make_property_adapter
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
@@ -138,6 +138,61 @@ def mounted(control: Widget, size: Size) -> Harness:
         widget_events,
         diagnostics,
     )
+
+
+def test_shutdown_exhausts_boolean_and_radio_handler_cleanup_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checkbox = Checkbox(WidgetConfig("checkbox"))
+    runtime = mounted(checkbox, Size(16, 1))
+    radio = RadioGroup(WidgetConfig("radio"))
+    radio.set_options((RadioOption("a", "Alpha"), RadioOption("b", "Beta")))
+    runtime.tree.mount_root(radio)
+    radio.measure(Size(16, 2))
+    radio.arrange(Rect.from_xywh(0, 1, 16, 2))
+    runtime.queue.drain()
+    radio._pointer_option = 1
+
+    checkbox_handler = checkbox._command_handler
+    radio_handler = radio._command_handler
+    radio_router_handlers = tuple(radio._router_handlers)
+    assert checkbox_handler and radio_handler and radio_router_handlers
+    remove_command = runtime.commands.remove_handler
+    remove_router = runtime.router.remove_handler
+    calls: list[str] = []
+
+    def hostile_command(identifier: int) -> bool:
+        calls.append(f"command:{identifier}")
+        remove_command(identifier)
+        raise RuntimeError(f"command {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router(identifier)
+        raise ValueError(f"router {identifier} cleanup failed")
+
+    monkeypatch.setattr(runtime.commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(runtime.router, "remove_handler", hostile_router)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        runtime.tree.shutdown_unmount_all()
+
+    assert calls == [
+        *(f"router:{identifier}" for identifier in radio_router_handlers),
+        f"command:{radio_handler}",
+        f"command:{checkbox_handler}",
+    ]
+    assert runtime.commands._handlers == []
+    assert runtime.router._handlers == []
+    assert checkbox._command_handler == 0
+    assert checkbox._commands is None
+    assert radio._router_handlers == []
+    assert radio._command_handler == 0
+    assert radio._commands is None
+    assert radio._router is None
+    assert radio._pointer_option is None
+    assert checkbox.lifecycle is Lifecycle.DISPOSED
+    assert radio.lifecycle is Lifecycle.DISPOSED
+    assert runtime.tree.roots == ()
 
 
 def test_boolean_controls_render_semantics_and_persistence_without_color() -> None:

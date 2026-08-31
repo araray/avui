@@ -372,16 +372,28 @@ class BooleanControl(Widget):
         self._sync_disabled_state()
 
     def _detach_runtime_services(self) -> None:
-        if self._commands is not None and self._command_handler:
-            self._commands.remove_handler(self._command_handler)
-        self._command_handler = 0
-        self._commands = None
+        commands, self._commands = self._commands, None
+        command_handler, self._command_handler = self._command_handler, 0
+        if commands is not None and command_handler:
+            commands.remove_handler(command_handler)
 
     def on_unmount(self) -> None:
         self._detach_runtime_services()
 
     def on_dispose(self) -> None:
-        self._detach_runtime_services()
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("boolean control disposal failed", errors)
 
     def activate(self, trace_id: str = "") -> CommandResult:
         if self._commands is None:
@@ -1011,22 +1023,46 @@ class RadioGroup(Widget):
         self._sync_disabled_state()
 
     def _detach_runtime_services(self) -> None:
-        if self._router is not None:
-            for registration in self._router_handlers:
-                self._router.remove_handler(registration)
+        router, self._router = self._router, None
+        router_handlers = tuple(self._router_handlers)
         self._router_handlers.clear()
-        if self._commands is not None and self._command_handler:
-            self._commands.remove_handler(self._command_handler)
-        self._command_handler = 0
-        self._commands = None
-        self._router = None
+        commands, self._commands = self._commands, None
+        command_handler, self._command_handler = self._command_handler, 0
         self._pointer_option = None
+        errors: list[BaseException] = []
+        if router is not None:
+            for registration in router_handlers:
+                try:
+                    router.remove_handler(registration)
+                except BaseException as error:
+                    errors.append(error)
+        if commands is not None and command_handler:
+            try:
+                commands.remove_handler(command_handler)
+            except BaseException as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("radio group runtime detach failed", errors)
 
     def on_unmount(self) -> None:
         self._detach_runtime_services()
 
     def on_dispose(self) -> None:
-        self._detach_runtime_services()
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("radio group disposal failed", errors)
 
     def activate(self, trace_id: str = "") -> CommandResult:
         if self._commands is None:
