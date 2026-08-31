@@ -393,17 +393,38 @@ class _ChoicePopupPanel(Widget):
             self._handlers.append(self._router.add_handler(self, event_type, handler))
 
     def _detach(self) -> None:
-        if self._router is not None:
-            for handler in self._handlers:
-                self._router.remove_handler(handler)
+        router, self._router = self._router, None
+        handlers = tuple(self._handlers)
         self._handlers.clear()
-        self._router = None
+        errors: list[BaseException] = []
+        if router is not None:
+            for handler in handlers:
+                try:
+                    router.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("choice popup panel detach failed", errors)
 
     def on_unmount(self) -> None:
         self._detach()
 
     def on_dispose(self) -> None:
-        self._detach()
+        errors: list[BaseException] = []
+        try:
+            self._detach()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("choice popup panel disposal failed", errors)
 
 
 class _ChoicePopupLayer(Widget):
@@ -1910,35 +1931,81 @@ class ChoiceSurface(DataWidget):
         self._rebuild_items()
 
     def _detach_runtime_services(self) -> None:
-        if self._scheduler is not None and self._typeahead_timer is not None:
-            self._scheduler.cancel(self._typeahead_timer)
-        if self._commands is not None:
-            for handler in self._command_handlers:
-                self._commands.remove_handler(handler)
-        if self._router is not None:
-            for handler in self._router_handlers:
-                self._router.remove_handler(handler)
+        scheduler, self._scheduler = self._scheduler, None
+        typeahead_timer, self._typeahead_timer = self._typeahead_timer, None
+        commands, self._commands = self._commands, None
+        router, self._router = self._router, None
+        command_handlers = tuple(self._command_handlers)
+        router_handlers = tuple(self._router_handlers)
         self._command_handlers.clear()
         self._router_handlers.clear()
         self._reset_typeahead()
-        self._scheduler = None
-        self._commands = None
-        self._router = None
         self._focus = None
         self._mounted_tree = None
+        errors: list[BaseException] = []
+        if scheduler is not None and typeahead_timer is not None:
+            try:
+                scheduler.cancel(typeahead_timer)
+            except BaseException as error:
+                errors.append(error)
+        if commands is not None:
+            for handler in command_handlers:
+                try:
+                    commands.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if router is not None:
+            for handler in router_handlers:
+                try:
+                    router.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("choice surface runtime detach failed", errors)
 
     def on_unmount(self) -> None:
         self._popup_open = False
         self._opening_pending = False
-        self._clear_argument_entry()
-        self.set_interaction("open", "closed")
-        self._detach_runtime_services()
+        errors: list[BaseException] = []
+        try:
+            self._clear_argument_entry()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            self.set_interaction("open", "closed")
+        except BaseException as error:
+            errors.append(error)
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("choice surface unmount failed", errors)
 
     def on_dispose(self) -> None:
-        self._detach_runtime_services()
-        if self._model_finalizer.alive:
-            self._model_finalizer()
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            if self._model_finalizer.alive:
+                self._model_finalizer()
+        except BaseException as error:
+            errors.append(error)
         self._model_subscription = 0
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("choice surface disposal failed", errors)
 
     def inspect(self) -> dict[str, Any]:
         output = super().inspect()

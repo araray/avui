@@ -217,6 +217,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Router, and handler ownership before callbacks, attempt every timer/handler
   removal after hostile failures, and still detach their injected model
   observers during terminal disposal.
+- Python choice surfaces now exhaustively detach both ownership layers: popup-
+  panel Router handlers and the Select/Menu/CommandPalette timer, command,
+  Router, focus, mounted-tree, interaction, argument-entry, and model-observer
+  state all become terminal even when every cleanup callback fails.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -253,15 +257,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1535 Python tests passed with 18 expected platform skips**;
+  this slice); **1536 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the same hostile-unmount rule in both layers of `ChoiceSurface`: the
-  popup panel's Router handlers plus the owning Select/Menu/CommandPalette
-  timer, command, Router, focus, tree, and model-observer state. Migration/
-  reload/record/replay and crash-report/export remain spec-gated by missing
-  chapters.
+  gap is the same hostile-unmount rule in the baseline form controls,
+  dependency-first through `BooleanControl` (Checkbox/Toggle) and `RadioGroup`:
+  clear command/Router handler and pointer ownership before callbacks, attempt
+  every removal, and preserve terminal superclass disposal. Migration/reload/
+  record/replay and crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12321,3 +12325,22 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   environment: **1535 Python tests passed with 18 expected platform skips**;
   Ruff is clean over `python`, strict mypy is clean over **179 package files**,
   and diff checks pass. No CI or workflow file was touched.
+
+### M5b-123 — exhaustive Python choice-surface teardown (AVUI-WID-010…012, AVUI-RUN-030)
+
+- `_ChoicePopupPanel` now snapshots and clears its EventRouter and every handler
+  ID before callbacks, attempts every removal, aggregates faults, and still
+  reaches superclass disposal after a hostile unmount.
+- `ChoiceSurface` now does the same for its typeahead timer, Scheduler,
+  CommandRegistry, EventRouter, FocusManager, mounted WidgetTree, and handler
+  IDs. Its unmount independently closes popup/opening state, clears argument
+  entry, resets the open interaction, and detaches runtime services; disposal
+  independently finalizes the model observer and invokes its superclass.
+- A real open Menu test owns both trigger and popup handlers plus an active
+  typeahead timer, injects real-then-failing argument/interaction, timer,
+  command, and Router cleanup, and proves every callback ran exactly once,
+  both widget layers were disposed, all services/registries were empty, and
+  the injected model observer was detached. The full gate is green:
+  **1536 Python tests passed with 18 expected platform skips**, Ruff clean over
+  `python`, strict mypy clean over **179 package files**, and clean diff checks.
+  No CI or workflow file was touched.

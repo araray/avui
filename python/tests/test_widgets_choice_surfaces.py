@@ -17,7 +17,7 @@ from avui.commands import (
     CommandStatus,
     HandlerTier,
 )
-from avui.core import Point, Rect, Size, Visibility
+from avui.core import Lifecycle, Point, Rect, Size, Visibility
 from avui.data import (
     KeyedListModel,
     WidgetBindingRegistry,
@@ -191,6 +191,98 @@ def keyed_model(identifier: str, records: list[dict[str, object]]) -> KeyedListM
     model = KeyedListModel(identifier, "id")
     model.replace_all(records)
     return model
+
+
+def test_shutdown_exhausts_popup_trigger_timer_and_model_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = keyed_model(
+        "menus",
+        [item("alpha", "Alpha"), item("beta", "Beta")],
+    )
+    menu = Menu(WidgetConfig("menu"), source)
+    runtime = mounted(menu)
+    runtime.open_with_keyboard()
+    event = runtime.router.dispatch_input(runtime.text("a"))
+    assert event.handled
+    timer = menu._typeahead_timer
+    panel = runtime.tree.find(f"{menu.popup_root_id}/panel")
+    assert panel is not None
+    popup_handlers = tuple(panel._handlers)
+    command_handlers = tuple(menu._command_handlers)
+    router_handlers = tuple(menu._router_handlers)
+    assert timer is not None
+    assert popup_handlers and command_handlers and router_handlers
+    cancel = runtime.scheduler.cancel
+    remove_command = runtime.commands.remove_handler
+    remove_router = runtime.router.remove_handler
+    clear_argument = menu._clear_argument_entry
+    set_interaction = menu.set_interaction
+    calls: list[str] = []
+
+    def hostile_cancel(identifier: int) -> bool:
+        calls.append(f"timer:{identifier}")
+        cancel(identifier)
+        raise RuntimeError(f"timer {identifier} cleanup failed")
+
+    def hostile_command(identifier: int) -> bool:
+        calls.append(f"command:{identifier}")
+        remove_command(identifier)
+        raise ValueError(f"command {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router(identifier)
+        raise LookupError(f"router {identifier} cleanup failed")
+
+    def hostile_clear_argument() -> None:
+        calls.append("argument-state")
+        clear_argument()
+        raise OSError("argument state cleanup failed")
+
+    def hostile_set_interaction(dimension: str, value: str) -> bool:
+        calls.append(f"interaction:{dimension}:{value}")
+        set_interaction(dimension, value)
+        raise ArithmeticError("interaction cleanup failed")
+
+    monkeypatch.setattr(runtime.scheduler, "cancel", hostile_cancel)
+    monkeypatch.setattr(runtime.commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(runtime.router, "remove_handler", hostile_router)
+    monkeypatch.setattr(menu, "_clear_argument_entry", hostile_clear_argument)
+    monkeypatch.setattr(menu, "set_interaction", hostile_set_interaction)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        runtime.tree.shutdown_unmount_all()
+
+    assert calls == [
+        *(f"router:{identifier}" for identifier in popup_handlers),
+        "argument-state",
+        "interaction:open:closed",
+        f"timer:{timer}",
+        *(f"command:{identifier}" for identifier in command_handlers),
+        *(f"router:{identifier}" for identifier in router_handlers),
+    ]
+    assert timer not in runtime.scheduler._timers
+    assert runtime.commands._handlers == []
+    assert runtime.router._handlers == []
+    assert panel._handlers == []
+    assert panel._router is None
+    assert panel.lifecycle is Lifecycle.DISPOSED
+    assert menu._typeahead_timer is None
+    assert menu._typeahead == ""
+    assert menu._command_handlers == []
+    assert menu._router_handlers == []
+    assert menu._scheduler is None
+    assert menu._commands is None
+    assert menu._router is None
+    assert menu._focus is None
+    assert menu._mounted_tree is None
+    assert menu._model_subscription == 0
+    assert source._observers == []
+    assert not menu.popup_open
+    assert not menu._opening_pending
+    assert menu._argument_item is None
+    assert menu.lifecycle is Lifecycle.DISPOSED
+    assert runtime.tree.roots == ()
 
 
 def test_select_filters_chooses_and_restores_invoker_focus() -> None:
