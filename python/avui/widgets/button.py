@@ -779,40 +779,110 @@ class Button(Widget):
         self._sync_busy_state()
 
     def _detach_runtime_services(self) -> None:
-        self._cancel_busy_warning()
-        self._cancel_confirmation_watchdog()
-        if self._confirmation_pending and self._confirmations is not None:
-            self._confirmations.cancel(self.identifier)
+        had_runtime_state = bool(
+            self._warning_timer
+            or self._confirmation_watchdog
+            or self._confirmation_pending
+            or self._router_handlers
+            or self._command_handler
+            or self._command_observer
+            or self._active_command
+            or self._active_correlation
+            or self._runtime_busy
+            or self._commands is not None
+            or self._router is not None
+            or self._confirmations is not None
+            or self._runtime_queue is not None
+            or self._runtime_scheduler is not None
+        )
+        warning_scheduler, self._warning_scheduler = (
+            self._warning_scheduler,
+            None,
+        )
+        warning_timer, self._warning_timer = self._warning_timer, 0
+        runtime_scheduler, self._runtime_scheduler = (
+            self._runtime_scheduler,
+            None,
+        )
+        confirmation_watchdog, self._confirmation_watchdog = (
+            self._confirmation_watchdog,
+            0,
+        )
+        confirmations, self._confirmations = self._confirmations, None
+        confirmation_pending = self._confirmation_pending
         self._confirmation_pending = False
         self._confirmation_generation += 1
         self._confirmation_mailbox = None
         self._deferred_activation = None
-        if self._router is not None:
-            for registration in self._router_handlers:
-                self._router.remove_handler(registration)
+        router, self._router = self._router, None
+        router_handlers = tuple(self._router_handlers)
         self._router_handlers.clear()
-        if self._commands is not None:
-            if self._command_handler:
-                self._commands.remove_handler(self._command_handler)
-            if self._command_observer:
-                self._commands.remove_observer(self._command_observer)
-        self._command_handler = 0
-        self._command_observer = 0
+        commands, self._commands = self._commands, None
+        command_handler, self._command_handler = self._command_handler, 0
+        command_observer, self._command_observer = self._command_observer, 0
         self._active_command = ""
         self._active_correlation = ""
         self._runtime_busy = False
-        self._sync_busy_state()
-        self._commands = None
-        self._router = None
-        self._confirmations = None
         self._runtime_queue = None
-        self._runtime_scheduler = None
+        errors: list[BaseException] = []
+        if warning_scheduler is not None and warning_timer:
+            try:
+                warning_scheduler.cancel(warning_timer)
+            except BaseException as error:
+                errors.append(error)
+        if runtime_scheduler is not None and confirmation_watchdog:
+            try:
+                runtime_scheduler.cancel(confirmation_watchdog)
+            except BaseException as error:
+                errors.append(error)
+        if confirmation_pending and confirmations is not None:
+            try:
+                confirmations.cancel(self.identifier)
+            except BaseException as error:
+                errors.append(error)
+        if router is not None:
+            for registration in router_handlers:
+                try:
+                    router.remove_handler(registration)
+                except BaseException as error:
+                    errors.append(error)
+        if commands is not None and command_handler:
+            try:
+                commands.remove_handler(command_handler)
+            except BaseException as error:
+                errors.append(error)
+        if commands is not None and command_observer:
+            try:
+                commands.remove_observer(command_observer)
+            except BaseException as error:
+                errors.append(error)
+        if had_runtime_state:
+            try:
+                self._sync_busy_state()
+            except BaseException as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("button runtime detach failed", errors)
 
     def on_unmount(self) -> None:
         self._detach_runtime_services()
 
     def on_dispose(self) -> None:
-        self._detach_runtime_services()
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("button disposal failed", errors)
 
     def activate(self, trace_id: str = "") -> CommandResult:
         if self._commands is None:

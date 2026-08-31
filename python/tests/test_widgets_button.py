@@ -17,7 +17,7 @@ from avui.commands import (
     CommandStatus,
     HandlerTier,
 )
-from avui.core import Enablement, Point, Rect, Size
+from avui.core import Enablement, Lifecycle, Point, Rect, Size
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
 from avui.render import Attr, Canvas, Painter
@@ -179,6 +179,142 @@ def register_save(
         "app.save", HandlerTier.APPLICATION, "", None, handler
     )
     harness.button.set_command("app.save", {"count": 3})
+
+
+def test_shutdown_exhausts_button_timers_confirmation_and_handlers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    confirmations = Confirmations()
+    runtime = mounted_button(confirmations=confirmations)
+    register_save(runtime, lambda _context: CommandResult.pending())
+    assert runtime.button.activate().status is CommandStatus.COMPLETED
+    warning_timer = runtime.button._warning_timer
+    assert warning_timer
+
+    confirmation = Button(WidgetConfig("confirm"))
+    confirmation.set_command("app.save", {"count": 4})
+    confirmation.set_confirm("Confirm save?")
+    runtime.tree.mount_root(confirmation)
+    confirmation.measure(Size(20, 1))
+    confirmation.arrange(Rect.from_xywh(0, 1, 20, 1))
+    runtime.queue.drain()
+    assert confirmation.activate().status is CommandStatus.COMPLETED
+    watchdog = confirmation._confirmation_watchdog
+    assert watchdog
+
+    save_handler = runtime.button._command_handler
+    confirm_handler = confirmation._command_handler
+    save_observer = runtime.button._command_observer
+    confirm_observer = confirmation._command_observer
+    owned_handlers = {save_handler, confirm_handler}
+    owned_observers = {save_observer, confirm_observer}
+    assert all(owned_handlers) and all(owned_observers)
+    save_router_handlers = tuple(runtime.button._router_handlers)
+    confirm_router_handlers = tuple(confirmation._router_handlers)
+    cancel_timer = runtime.scheduler.cancel
+    cancel_confirmation = confirmations.cancel
+    remove_command = runtime.commands.remove_handler
+    remove_observer = runtime.commands.remove_observer
+    remove_router = runtime.router.remove_handler
+    sync_save = runtime.button._sync_busy_state
+    sync_confirmation = confirmation._sync_busy_state
+    calls: list[str] = []
+
+    def hostile_timer(identifier: int) -> bool:
+        calls.append(f"timer:{identifier}")
+        cancel_timer(identifier)
+        raise RuntimeError(f"timer {identifier} cleanup failed")
+
+    def hostile_confirmation(owner_id: str) -> bool:
+        calls.append(f"confirmation:{owner_id}")
+        cancel_confirmation(owner_id)
+        raise ValueError(f"confirmation {owner_id} cleanup failed")
+
+    def hostile_command(identifier: int) -> bool:
+        calls.append(f"command:{identifier}")
+        remove_command(identifier)
+        raise LookupError(f"command {identifier} cleanup failed")
+
+    def hostile_observer(identifier: int) -> bool:
+        calls.append(f"observer:{identifier}")
+        remove_observer(identifier)
+        raise OSError(f"observer {identifier} cleanup failed")
+
+    def hostile_router(identifier: int) -> bool:
+        calls.append(f"router:{identifier}")
+        remove_router(identifier)
+        raise ArithmeticError(f"router {identifier} cleanup failed")
+
+    def hostile_save_sync() -> None:
+        calls.append("sync:save")
+        sync_save()
+        raise AssertionError("save interaction cleanup failed")
+
+    def hostile_confirmation_sync() -> None:
+        calls.append("sync:confirm")
+        sync_confirmation()
+        raise AssertionError("confirmation interaction cleanup failed")
+
+    monkeypatch.setattr(runtime.scheduler, "cancel", hostile_timer)
+    monkeypatch.setattr(confirmations, "cancel", hostile_confirmation)
+    monkeypatch.setattr(runtime.commands, "remove_handler", hostile_command)
+    monkeypatch.setattr(runtime.commands, "remove_observer", hostile_observer)
+    monkeypatch.setattr(runtime.router, "remove_handler", hostile_router)
+    monkeypatch.setattr(runtime.button, "_sync_busy_state", hostile_save_sync)
+    monkeypatch.setattr(
+        confirmation,
+        "_sync_busy_state",
+        hostile_confirmation_sync,
+    )
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        runtime.tree.shutdown_unmount_all()
+
+    assert calls == [
+        f"timer:{watchdog}",
+        "confirmation:confirm",
+        *(f"router:{identifier}" for identifier in confirm_router_handlers),
+        f"command:{confirm_handler}",
+        f"observer:{confirm_observer}",
+        "sync:confirm",
+        f"timer:{warning_timer}",
+        *(f"router:{identifier}" for identifier in save_router_handlers),
+        f"command:{save_handler}",
+        f"observer:{save_observer}",
+        "sync:save",
+    ]
+    assert warning_timer not in runtime.scheduler._timers
+    assert watchdog not in runtime.scheduler._timers
+    assert confirmations.cancelled == ["confirm"]
+    assert confirmations._resolutions == {}
+    assert all(
+        entry.id not in owned_handlers
+        for _command, entry in runtime.commands._handlers
+    )
+    assert all(
+        identifier not in owned_observers
+        for identifier, _observer in runtime.commands._observers
+    )
+    assert runtime.router._handlers == []
+    for button in (runtime.button, confirmation):
+        assert button._warning_timer == 0
+        assert button._warning_scheduler is None
+        assert button._confirmation_watchdog == 0
+        assert not button._confirmation_pending
+        assert button._confirmation_mailbox is None
+        assert button._deferred_activation is None
+        assert button._router_handlers == []
+        assert button._command_handler == 0
+        assert button._command_observer == 0
+        assert button._active_command == ""
+        assert button._active_correlation == ""
+        assert not button._runtime_busy
+        assert button._commands is None
+        assert button._router is None
+        assert button._confirmations is None
+        assert button._runtime_queue is None
+        assert button._runtime_scheduler is None
+        assert button.lifecycle is Lifecycle.DISPOSED
+    assert runtime.tree.roots == ()
 
 
 def test_mnemonic_rendering_variant_and_accessibility() -> None:

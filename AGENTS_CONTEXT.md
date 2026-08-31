@@ -224,6 +224,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 - Python Checkbox/Toggle and RadioGroup now clear Command/Router handler IDs,
   service references, and pointer-option state before callbacks, attempt every
   radio removal after failures, and still invoke superclass disposal.
+- Python `Button` now atomically releases both timer owners, pending
+  confirmation state, Router handlers, command handler/observer, active-command
+  state, queue/Scheduler/services, and busy interaction before independently
+  attempting every external cleanup exactly once.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -260,15 +264,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1537 Python tests passed with 18 expected platform skips**;
+  this slice); **1538 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is `Button`, whose teardown owns independent busy-warning and confirmation
-  timers, confirmation cancellation/mailbox state, Router handlers, command
-  handler and observer, active command state, queue/Scheduler services, and
-  interaction reset. Migration/reload/record/replay and crash-report/export
-  remain spec-gated by missing chapters.
+  gap is the multi-layer `Dialog` graph: action-widget command handlers, panel
+  Router handlers, layer dismissal handler, and owner command/focus/tree/panel/
+  action state must all become terminal after hostile callbacks. Migration/
+  reload/record/replay and crash-report/export remain spec-gated by missing
+  chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12364,3 +12368,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   for both roots. The full gate is green: **1537 Python tests passed with 18
   expected platform skips**, Ruff clean over `python`, strict mypy clean over
   **179 package files**, and clean diff checks. No CI/workflow file was touched.
+
+### M5b-125 — exhaustive Python Button teardown (AVUI-WID-006, AVUI-RUN-030)
+
+- `Button` now computes whether it owns mounted runtime state, then snapshots
+  and clears its busy-warning Scheduler/timer, confirmation Scheduler/watchdog,
+  pending confirmation generation/mailbox/deferred activation, Router and
+  handler IDs, CommandRegistry handler and observer, active command/correlation,
+  runtime busy state, queue, Scheduler, and confirmation service before any
+  external callback.
+- Warning cancellation, watchdog cancellation, modal-confirmation cancellation,
+  every Router removal, command-handler removal, command-observer removal, and
+  busy-interaction reset run independently and aggregate faults. Disposal sees
+  terminal ownership and does not repeat those callbacks, while still invoking
+  superclass disposal.
+- A two-root test drives one Button into pending-command warning state and a
+  second into pending-confirmation watchdog state, then makes every cleanup
+  callback perform its real removal and fail. It proves exact one-shot order,
+  empty timer/observer/owned-handler state, released confirmation mailbox and
+  runtime services, continued sibling shutdown, and terminal lifecycle. The
+  full gate is green: **1538 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, strict mypy clean over **179 package
+  files**, and clean diff checks. No CI/workflow file was touched.
