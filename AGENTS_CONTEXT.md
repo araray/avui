@@ -168,8 +168,9 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   the original setup error stays first.
 - Python `DeclarativeRuntimeHost` now also owns its five built-in command
   handler registrations plus the exact Router View-ID and Layout diagnostic
-  callback objects. Normal close and failed construction remove all of them;
-  caller replacements survive and hostile cleanup cannot skip later owners.
+  callback objects, Focus delivery, and Command event sink. Normal close and
+  failed construction remove all of them; caller replacements survive and
+  hostile cleanup cannot skip later owners.
 - Python `InterruptController.close()` is now terminal and idempotent. It
   clears retained hook and foreground-cancellation callbacks, invalidates any
   outstanding confirmation resolver, releases its Application reference, and
@@ -216,11 +217,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the Python declarative host's singleton Focus delivery and Command
-  event callbacks. The host must retain their exact installed objects, remove
-  only those objects in both teardown paths, preserve caller replacements, and
-  continue later cleanup after hostile removals. Migration/reload/record/replay
-  and crash-report/export remain spec-gated by missing chapters.
+  gap is the host-created Python `CallbackComposerExternalEditor`: it must gain
+  terminal callback release, be closed in both host teardown paths after its
+  widget consumers, reject post-close edits, and remain exhaustive under a
+  hostile close. Migration/reload/record/replay and crash-report/export remain
+  spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12084,3 +12085,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   expected platform skips**, Ruff clean over `python`, strict mypy clean over
   **179 package files**, and clean diff checks. No CI or workflow file was
   touched.
+
+### M5b-112 — terminal Python host singleton callbacks (AVUI-API-002, AVUI-RUN-030)
+
+- `DeclarativeRuntimeHost` now snapshots the exact bound Focus delivery and
+  Command event callback objects it installs after tree construction. Its
+  shared callback cleanup clears ownership before invoking external services,
+  uses identity-conditional removal, and covers both normal close and failed-
+  construction unwind.
+- Caller replacements survive host close and remain usable. Host-owned slots
+  become empty, while five application handlers, Router View-ID provider,
+  Layout diagnostic sinks, Focus delivery, and Command event sink are all
+  attempted even when every matching removal performs the real cleanup and
+  then raises.
+- Existing normal-close, hostile-cleanup, replacement, and late-construction-
+  failure tests now assert the two singleton slots and their retained objects.
+  The full gate is green: **1523 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, strict mypy clean over **179 package
+  files**, and clean diff checks. No CI or workflow file was touched.

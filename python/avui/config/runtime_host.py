@@ -479,6 +479,10 @@ class DeclarativeRuntimeHost:
             Callable[[OscillationDiagnostic], None] | None
         ) = None
         self._layout_collapse_sink: Callable[[str, int], None] | None = None
+        self._host_focus_delivery: (
+            Callable[[Event, object | None], bool] | None
+        ) = None
+        self._host_command_event_sink: Callable[[Event], None] | None = None
         self._mounted_root_id = ""
         self._confirmation_attached = False
         self._suspended_focus: SuspendedStack | None = None
@@ -688,8 +692,10 @@ class DeclarativeRuntimeHost:
         if isinstance(self.confirmations, DialogConfirmationService):
             self.confirmations.attach(self.tree)
             self._confirmation_attached = True
-        self.focus.set_delivery(self._publish_focus_event)
-        self.commands.set_event_sink(self._publish_command_event)
+        self._host_focus_delivery = self._publish_focus_event
+        self.focus.set_delivery(self._host_focus_delivery)
+        self._host_command_event_sink = self._publish_command_event
+        self.commands.set_event_sink(self._host_command_event_sink)
         self.session = RuntimeSession(
             self.application,
             self.backend,
@@ -773,6 +779,23 @@ class DeclarativeRuntimeHost:
                     commands.remove_handler(identifier)
                 except BaseException as error:
                     errors.append(error)
+
+        command_sink = getattr(self, "_host_command_event_sink", None)
+        self._host_command_event_sink = None
+        if isinstance(commands, CommandRegistry) and command_sink is not None:
+            try:
+                commands.clear_event_sink_if(command_sink)
+            except BaseException as error:
+                errors.append(error)
+
+        focus = getattr(self, "focus", None)
+        focus_delivery = getattr(self, "_host_focus_delivery", None)
+        self._host_focus_delivery = None
+        if isinstance(focus, FocusManager) and focus_delivery is not None:
+            try:
+                focus.clear_delivery_if(focus_delivery)
+            except BaseException as error:
+                errors.append(error)
 
         router = getattr(self, "router", None)
         view_id_provider = getattr(self, "_router_view_id_provider", None)

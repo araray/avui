@@ -318,9 +318,13 @@ def test_close_detaches_host_callbacks_and_preserves_caller_replacements() -> No
     assert host._router_view_id_provider is None
     assert host._layout_oscillation_sink is None
     assert host._layout_collapse_sink is None
+    assert host._host_focus_delivery is None
+    assert host._host_command_event_sink is None
     assert host.router._view_id is None
     assert host.layout_engine._oscillation_sink is None
     assert host.layout_engine._collapse_sink is None
+    assert host.focus._delivery is None
+    assert host.commands._sink is None
     assert all(
         entry.id not in handler_ids for _command, entry in host.commands._handlers
     )
@@ -337,9 +341,17 @@ def test_close_detaches_host_callbacks_and_preserves_caller_replacements() -> No
     def collapse(_identifier: str, _epoch: int) -> None:
         calls.append("collapse")
 
+    def focus_delivery(_event: Event, _node: object | None) -> bool:
+        return False
+
+    command_events: list[Event] = []
+    command_sink = command_events.append
+
     replacement.router.set_view_id_provider(view_id)
     replacement.layout_engine.set_oscillation_sink(oscillation)
     replacement.layout_engine.set_collapse_sink(collapse)
+    replacement.focus.set_delivery(focus_delivery)
+    replacement.commands.set_event_sink(command_sink)
     external_handler = replacement.commands.add_handler(
         "app.quit",
         HandlerTier.APPLICATION,
@@ -352,6 +364,8 @@ def test_close_detaches_host_callbacks_and_preserves_caller_replacements() -> No
     assert replacement.router._view_id is view_id
     assert replacement.layout_engine._oscillation_sink is oscillation
     assert replacement.layout_engine._collapse_sink is collapse
+    assert replacement.focus._delivery is focus_delivery
+    assert replacement.commands._sink is command_sink
     assert any(
         entry.id == external_handler
         for _command, entry in replacement.commands._handlers
@@ -359,6 +373,10 @@ def test_close_detaches_host_callbacks_and_preserves_caller_replacements() -> No
     result = replacement.commands.invoke("app.quit", None, CommandContext())
     assert result.status is CommandStatus.COMPLETED
     assert result.value == "external"
+    assert [event.type for event in command_events] == [
+        "command.invoked",
+        "command.completed",
+    ]
     assert calls == []
 
 
@@ -372,6 +390,8 @@ def test_close_attempts_every_host_callback_cleanup_after_failures(
     clear_view = host.router.clear_view_id_provider_if
     clear_oscillation = host.layout_engine.clear_oscillation_sink_if
     clear_collapse = host.layout_engine.clear_collapse_sink_if
+    clear_command_sink = host.commands.clear_event_sink_if
+    clear_focus_delivery = host.focus.clear_delivery_if
 
     def hostile_handler(identifier: int) -> bool:
         calls.append(f"handler:{identifier}")
@@ -393,6 +413,20 @@ def test_close_attempts_every_host_callback_cleanup_after_failures(
         clear_collapse(callback)  # type: ignore[arg-type]
         raise OSError("collapse sink cleanup failed")
 
+    def hostile_command_sink(callback: object) -> bool:
+        removed = clear_command_sink(callback)  # type: ignore[arg-type]
+        if not removed:
+            return False
+        calls.append("command-sink")
+        raise EOFError("command sink cleanup failed")
+
+    def hostile_focus_delivery(callback: object) -> bool:
+        removed = clear_focus_delivery(callback)  # type: ignore[arg-type]
+        if not removed:
+            return False
+        calls.append("focus-delivery")
+        raise ArithmeticError("focus delivery cleanup failed")
+
     monkeypatch.setattr(host.commands, "remove_handler", hostile_handler)
     monkeypatch.setattr(
         host.router,
@@ -409,13 +443,25 @@ def test_close_attempts_every_host_callback_cleanup_after_failures(
         "clear_collapse_sink_if",
         hostile_collapse,
     )
+    monkeypatch.setattr(
+        host.commands,
+        "clear_event_sink_if",
+        hostile_command_sink,
+    )
+    monkeypatch.setattr(
+        host.focus,
+        "clear_delivery_if",
+        hostile_focus_delivery,
+    )
 
     with pytest.raises(BaseExceptionGroup) as caught:
         host.close()
 
-    assert len(caught.value.exceptions) == 8
+    assert len(caught.value.exceptions) == 10
     assert calls == [
         *(f"handler:{identifier}" for identifier in handler_ids),
+        "command-sink",
+        "focus-delivery",
         "view",
         "oscillation",
         "collapse",
@@ -424,9 +470,11 @@ def test_close_attempts_every_host_callback_cleanup_after_failures(
     assert host.router._view_id is None
     assert host.layout_engine._oscillation_sink is None
     assert host.layout_engine._collapse_sink is None
+    assert host.commands._sink is None
+    assert host.focus._delivery is None
     assert host.forest.closed
     host.close()
-    assert len(calls) == 8
+    assert len(calls) == 10
 
 
 def test_layout_diagnostics_use_the_direct_event_route() -> None:
@@ -577,8 +625,12 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     calls: list[str] = []
     applications: list[object] = []
     interrupt_controllers: list[object] = []
+    focus_managers: list[object] = []
+    command_registries: list[object] = []
 
     set_step_hook = runtime_host_module.Application.set_step_hook
+    clear_focus_delivery = runtime_host_module.FocusManager.clear_delivery_if
+    clear_command_sink = runtime_host_module.CommandRegistry.clear_event_sink_if
     close_session = runtime_host_module.RuntimeSession.close
     close_interrupts = runtime_host_module.InterruptController.close
     detach_confirmation = runtime_host_module.DialogConfirmationService.detach
@@ -597,6 +649,20 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     def record_session(owner: object, reason: str = "runtime session closed") -> None:
         calls.append("session")
         close_session(owner, reason)
+
+    def record_focus_delivery(owner: object, callback: object) -> bool:
+        removed = clear_focus_delivery(owner, callback)  # type: ignore[arg-type]
+        if removed:
+            calls.append("focus-delivery")
+            focus_managers.append(owner)
+        return removed
+
+    def record_command_sink(owner: object, callback: object) -> bool:
+        removed = clear_command_sink(owner, callback)  # type: ignore[arg-type]
+        if removed:
+            calls.append("command-sink")
+            command_registries.append(owner)
+        return removed
 
     def record_interrupts(owner: object) -> None:
         calls.append("interrupts")
@@ -642,6 +708,16 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
         runtime_host_module.RuntimeSession,
         "close",
         record_session,
+    )
+    monkeypatch.setattr(
+        runtime_host_module.FocusManager,
+        "clear_delivery_if",
+        record_focus_delivery,
+    )
+    monkeypatch.setattr(
+        runtime_host_module.CommandRegistry,
+        "clear_event_sink_if",
+        record_command_sink,
     )
     monkeypatch.setattr(
         runtime_host_module.InterruptController,
@@ -694,6 +770,8 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
         "provider unwind failed",
     ]
     assert calls == [
+        "command-sink",
+        "focus-delivery",
         "session",
         "interrupts",
         "confirmation",
@@ -706,6 +784,14 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     ]
     assert len(applications) == 1
     assert len(interrupt_controllers) == 1
+    assert len(focus_managers) == 1
+    assert len(command_registries) == 1
+    focus_manager = focus_managers[0]
+    command_registry = command_registries[0]
+    assert isinstance(focus_manager, runtime_host_module.FocusManager)
+    assert isinstance(command_registry, runtime_host_module.CommandRegistry)
+    assert focus_manager._delivery is None
+    assert command_registry._sink is None
     interrupt_controller = interrupt_controllers[0]
     assert isinstance(interrupt_controller, runtime_host_module.InterruptController)
     assert interrupt_controller.closed
