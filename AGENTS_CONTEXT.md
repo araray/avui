@@ -153,6 +153,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   sink even when several cleanup callbacks fail. Ownership is cleared before
   external callbacks, close remains terminal after an error, and a setup error
   stays ahead of cleanup faults.
+- Python Application lifecycle and View event observers now return stable,
+  detachable handles while preserving snapshot delivery. The declarative host
+  removes both handles during normal close and construction unwind; detach
+  faults cannot skip the other observer or any later owner.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -189,14 +193,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1513 Python tests passed with 18 expected platform skips**;
+  this slice); **1517 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is detachable Python Application-lifecycle and View-event observers, so
-  a closed declarative host cannot remain retained by its application or keep
-  receiving callbacks. Migration/reload/record/replay and crash-report/export
-  remain spec-gated by missing chapters.
+  gap is closed Python `WidgetTree` callback ownership: release the callbacks
+  installed into Router/Focus/Commands and the tree's retained host callback
+  graph without clearing caller replacements. Migration/reload/record/replay
+  and crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11969,3 +11973,20 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   The full gate is green: **1513 Python tests passed with 18 expected platform
   skips**, Ruff clean over `python`, strict mypy clean over **179 package
   files**, and clean diff checks. No CI or workflow file was touched.
+
+### M5b-107 — detachable Python host event observers (AVUI-API-002, AVUI-RUN-030)
+
+- `Application.add_lifecycle_observer()` and
+  `ViewRegistry.add_event_observer()` now return stable integer registrations;
+  their matching removal APIs are idempotent and preserve the callback snapshot
+  already selected for an active lifecycle transition or View event batch.
+- `DeclarativeRuntimeHost` owns both registrations explicitly. Failed
+  construction detaches them before application teardown; normal close retains
+  legitimate shutdown-event publication through `RuntimeSession.close()` and
+  then detaches both before the rest of the graph is released.
+- Four tests cover self/removal snapshot semantics, invalid handles, absence of
+  post-close delivery, exhaustive hostile detach, terminal idempotence, and
+  construction unwind. The full gate is green: **1517 Python tests passed with
+  18 expected platform skips**, Ruff clean over `python`, strict mypy clean over
+  **179 package files**, and clean diff checks. No CI or workflow file was
+  touched.

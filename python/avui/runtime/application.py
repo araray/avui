@@ -139,7 +139,8 @@ class Application:
             self.next_sequence,
             self._root_scope,
         )
-        self._observers: list[LifecycleObserver] = []
+        self._observers: list[tuple[int, LifecycleObserver]] = []
+        self._next_lifecycle_observer_id = 1
         self._step_hooks: dict[str, list[_StepHookEntry]] = {}
         self._next_step_hook_id = 0
         self._runtime_session_bound = False
@@ -227,13 +228,25 @@ class Application:
             reason,
             self.next_sequence(),
         )
-        for observer in tuple(self._observers):
+        for _identifier, observer in tuple(self._observers):
             observer(notification)
 
-    def add_lifecycle_observer(self, observer: LifecycleObserver) -> None:
+    def add_lifecycle_observer(self, observer: LifecycleObserver) -> int:
         if not callable(observer):
             raise TypeError("lifecycle observer must be callable")
-        self._observers.append(observer)
+        identifier = self._next_lifecycle_observer_id
+        self._next_lifecycle_observer_id += 1
+        self._observers.append((identifier, observer))
+        return identifier
+
+    def remove_lifecycle_observer(self, identifier: int) -> bool:
+        if type(identifier) is not int:
+            raise TypeError("lifecycle observer id must be an integer")
+        for index, (candidate, _observer) in enumerate(self._observers):
+            if candidate == identifier:
+                del self._observers[index]
+                return True
+        return False
 
     @staticmethod
     def startup_step_names() -> tuple[str, ...]:

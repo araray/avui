@@ -126,7 +126,8 @@ class ViewRegistry:
         self._views: dict[str, _ViewEntry] = {}
         self._active_view: str | None = None
         self._pending_removals: list[str] = []
-        self._observers: list[ViewEventObserver] = []
+        self._observers: list[tuple[int, ViewEventObserver]] = []
+        self._next_event_observer_id = 1
         self._full_damage_sink: FullDamageSink | None = None
         self._event_history: deque[Event] = deque()
         self._observer_failures = 0
@@ -162,10 +163,22 @@ class ViewRegistry:
             raise TypeError("full-damage sink must be callable or None")
         self._full_damage_sink = sink
 
-    def add_event_observer(self, observer: ViewEventObserver) -> None:
+    def add_event_observer(self, observer: ViewEventObserver) -> int:
         if not callable(observer):
             raise TypeError("view event observer must be callable")
-        self._observers.append(observer)
+        identifier = self._next_event_observer_id
+        self._next_event_observer_id += 1
+        self._observers.append((identifier, observer))
+        return identifier
+
+    def remove_event_observer(self, identifier: int) -> bool:
+        if type(identifier) is not int:
+            raise TypeError("view event observer id must be an integer")
+        for index, (candidate, _observer) in enumerate(self._observers):
+            if candidate == identifier:
+                del self._observers[index]
+                return True
+        return False
 
     @classmethod
     def _validate_retained_value(
@@ -487,7 +500,7 @@ class ViewRegistry:
                 self._event_history.popleft()
                 self._event_history_dropped += 1
             self._event_history.append(event)
-            for observer in observers:
+            for _identifier, observer in observers:
                 try:
                     observer(event)
                 except BaseException:

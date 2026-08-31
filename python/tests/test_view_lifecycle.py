@@ -194,6 +194,45 @@ def test_full_damage_sink_may_remove_itself_during_delivery() -> None:
     assert calls == 1
 
 
+def test_event_observer_removal_is_idempotent_and_batch_snapshot_owned() -> None:
+    app = Application("observer", VirtualClock())
+    views = app.views
+    views.add("main")
+    seen: list[str] = []
+    first_id = 0
+    second_id = 0
+    detached = False
+
+    def first(event: Event) -> None:
+        nonlocal detached
+        seen.append(f"first:{event.type}")
+        if not detached:
+            detached = True
+            assert views.remove_event_observer(first_id)
+            assert views.remove_event_observer(second_id)
+
+    def second(event: Event) -> None:
+        seen.append(f"second:{event.type}")
+
+    first_id = views.add_event_observer(first)
+    second_id = views.add_event_observer(second)
+    assert first_id != second_id
+
+    assert views.activate("main", "show")
+    assert seen == [
+        "first:view.state.changed",
+        "second:view.state.changed",
+        "first:view.activated",
+        "second:view.activated",
+    ]
+    views.transition("main", ViewState.INACTIVE, "hide")
+    assert len(seen) == 4
+    assert not views.remove_event_observer(first_id)
+    assert not views.remove_event_observer(second_id)
+    with pytest.raises(TypeError, match="id must be an integer"):
+        views.remove_event_observer(True)
+
+
 def test_wip_deadline_is_monotonic_and_fails_retained_state_closed() -> None:
     clock = VirtualClock()
     app = Application("wip", clock)

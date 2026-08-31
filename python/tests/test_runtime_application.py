@@ -72,6 +72,34 @@ def test_lifecycle_observer_registration_uses_a_stable_snapshot() -> None:
     assert late_calls == 1
 
 
+def test_lifecycle_observer_removal_is_idempotent_and_snapshot_owned() -> None:
+    application = Application("test-app")
+    seen: list[str] = []
+    first_id = 0
+    second_id = 0
+
+    def first(_note: LifecycleNotification) -> None:
+        seen.append("first")
+        assert application.remove_lifecycle_observer(first_id)
+        assert application.remove_lifecycle_observer(second_id)
+
+    def second(_note: LifecycleNotification) -> None:
+        seen.append("second")
+
+    first_id = application.add_lifecycle_observer(first)
+    second_id = application.add_lifecycle_observer(second)
+    assert first_id != second_id
+
+    application.transition(AppState.VALIDATING, "validate")
+    assert seen == ["first", "second"]
+    application.transition(AppState.STARTING, "validated")
+    assert seen == ["first", "second"]
+    assert not application.remove_lifecycle_observer(first_id)
+    assert not application.remove_lifecycle_observer(second_id)
+    with pytest.raises(TypeError, match="id must be an integer"):
+        application.remove_lifecycle_observer(True)
+
+
 def test_step_hook_mutation_uses_a_stable_snapshot() -> None:
     application = Application("test-app")
     removed_calls = 0

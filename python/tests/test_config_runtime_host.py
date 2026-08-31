@@ -228,6 +228,80 @@ def test_lifecycle_transitions_use_the_direct_event_route() -> None:
     host.close()
 
 
+def test_close_detaches_lifecycle_and_view_observers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    application = host.application
+    view_id = host.view.id
+    published: list[Event] = []
+
+    def record(event: Event, _origin: object = None) -> Event:
+        published.append(event)
+        return event
+
+    monkeypatch.setattr(host, "_publish_direct", record)
+    host.close()
+
+    assert host._lifecycle_observer == 0
+    assert host._view_event_observer == 0
+    assert not application._observers
+    assert not application.views._observers
+    application.transition(AppState.VALIDATING, "post-close validation")
+    assert application.views.activate(view_id, "post-close activation")
+    assert published == []
+
+
+def test_close_attempts_both_observer_detaches_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    lifecycle_calls = 0
+    view_calls = 0
+    remove_lifecycle_observer = host.application.remove_lifecycle_observer
+    remove_event_observer = host.application.views.remove_event_observer
+
+    def hostile_lifecycle(identifier: int) -> bool:
+        nonlocal lifecycle_calls
+        lifecycle_calls += 1
+        remove_lifecycle_observer(identifier)
+        raise RuntimeError("lifecycle observer cleanup failed")
+
+    def hostile_view(identifier: int) -> bool:
+        nonlocal view_calls
+        view_calls += 1
+        remove_event_observer(identifier)
+        raise ValueError("view observer cleanup failed")
+
+    monkeypatch.setattr(
+        host.application,
+        "remove_lifecycle_observer",
+        hostile_lifecycle,
+    )
+    monkeypatch.setattr(
+        host.application.views,
+        "remove_event_observer",
+        hostile_view,
+    )
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        host.close()
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "lifecycle observer cleanup failed",
+        "view observer cleanup failed",
+    ]
+    assert lifecycle_calls == 1
+    assert view_calls == 1
+    assert not host.application._observers
+    assert not host.application.views._observers
+    assert host.forest.closed
+
+    host.close()
+    assert lifecycle_calls == 1
+    assert view_calls == 1
+
+
 def test_layout_diagnostics_use_the_direct_event_route() -> None:
     host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
     journal: list[Event] = []
@@ -488,6 +562,8 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     assert application.state is AppState.TERMINATED
     assert application.root_scope.torn_down
     assert application.views.size == 0
+    assert not application._observers
+    assert not application.views._observers
     assert all(not entries for entries in application._step_hooks.values())
     assert not application._runtime_session_bound
     assert not backend.initialized

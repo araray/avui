@@ -471,6 +471,8 @@ class DeclarativeRuntimeHost:
         self._closed = False
         self._hooks: list[int] = []
         self._host_keymap_bindings: list[int] = []
+        self._lifecycle_observer = 0
+        self._view_event_observer = 0
         self._mounted_root_id = ""
         self._confirmation_attached = False
         self._suspended_focus: SuspendedStack | None = None
@@ -511,7 +513,9 @@ class DeclarativeRuntimeHost:
                 )
             )
 
-        self.application.add_lifecycle_observer(observe_lifecycle)
+        self._lifecycle_observer = self.application.add_lifecycle_observer(
+            observe_lifecycle
+        )
 
         self.models: RuntimeModelGraph = instantiate_model_graph(
             plan, self.application
@@ -533,7 +537,9 @@ class DeclarativeRuntimeHost:
         def observe_view_state(event: Event) -> None:
             self._publish_direct(event)
 
-        self.application.views.add_event_observer(observe_view_state)
+        self._view_event_observer = self.application.views.add_event_observer(
+            observe_view_state
+        )
 
         self.tags = TagIndex()
         for identifier in self.forest.widget_ids:
@@ -729,6 +735,25 @@ class DeclarativeRuntimeHost:
                 ),
             )
 
+    def _detach_event_observers(self) -> list[BaseException]:
+        errors: list[BaseException] = []
+        application = getattr(self, "application", None)
+        lifecycle_observer = getattr(self, "_lifecycle_observer", 0)
+        self._lifecycle_observer = 0
+        if isinstance(application, Application) and lifecycle_observer:
+            try:
+                application.remove_lifecycle_observer(lifecycle_observer)
+            except BaseException as error:
+                errors.append(error)
+        view_event_observer = getattr(self, "_view_event_observer", 0)
+        self._view_event_observer = 0
+        if isinstance(application, Application) and view_event_observer:
+            try:
+                application.views.remove_event_observer(view_event_observer)
+            except BaseException as error:
+                errors.append(error)
+        return errors
+
     def _unwind_failed_construction(self) -> list[BaseException]:
         """Release only owners acquired before a constructor failure."""
 
@@ -740,6 +765,8 @@ class DeclarativeRuntimeHost:
                 callback()
             except BaseException as error:
                 errors.append(error)
+
+        errors.extend(self._detach_event_observers())
 
         watcher = getattr(self, "theme_watcher", None)
         if isinstance(watcher, ThemeFileWatcher):
@@ -1171,6 +1198,7 @@ class DeclarativeRuntimeHost:
                 errors.append(error)
 
         attempt(self.session.close)
+        errors.extend(self._detach_event_observers())
         if self.theme_watcher is not None:
             attempt(self.theme_watcher.close)
         for identifier in self._hooks:
