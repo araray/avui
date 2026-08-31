@@ -147,9 +147,15 @@ class RuntimeSession:
             self._step_hooks.append(
                 self._app.set_step_hook("restore_terminal", self._restore_terminal)
             )
-        except BaseException:
-            self._app.views.set_full_damage_sink(None)
-            self._release_hooks_and_owner()
+        except BaseException as error:
+            self._closed = True
+            try:
+                self._release_hooks_and_owner()
+            except BaseException as cleanup_error:
+                raise BaseExceptionGroup(
+                    "runtime session construction and cleanup failed",
+                    [error, cleanup_error],
+                ) from error
             raise
 
     @property
@@ -212,13 +218,28 @@ class RuntimeSession:
             self._backend_started = False
 
     def _release_hooks_and_owner(self) -> None:
-        for identifier in self._step_hooks:
-            self._app.remove_step_hook(identifier)
+        errors: list[BaseException] = []
+        identifiers = tuple(self._step_hooks)
         self._step_hooks.clear()
+        for identifier in identifiers:
+            try:
+                self._app.remove_step_hook(identifier)
+            except BaseException as error:
+                errors.append(error)
         if self._application_claimed:
-            self._app._release_runtime_session()
             self._application_claimed = False
-        self._app.views.set_full_damage_sink(None)
+            try:
+                self._app._release_runtime_session()
+            except BaseException as error:
+                errors.append(error)
+        try:
+            self._app.views.set_full_damage_sink(None)
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("runtime session cleanup failed", errors)
 
     def _assert_writer(self, operation: str) -> None:
         if self._writer_thread is None or threading.get_ident() != self._writer_thread:
@@ -573,12 +594,30 @@ class RuntimeSession:
             return
         if self._writer_thread is not None:
             self._assert_writer("close")
-            if self._app.state is not AppState.TERMINATED:
-                self._fail_and_shutdown(reason)
-        if self._async_wake is not None:
-            self._async_wake.set()
-        self._release_hooks_and_owner()
         self._closed = True
+        errors: list[BaseException] = []
+        if self._writer_thread is not None:
+            if self._app.state is not AppState.TERMINATED:
+                try:
+                    self._fail_and_shutdown(reason)
+                except BaseException as error:
+                    errors.append(error)
+        if self._async_wake is not None:
+            try:
+                self._async_wake.set()
+            except BaseException as error:
+                errors.append(error)
+        try:
+            self._release_hooks_and_owner()
+        except BaseException as error:
+            errors.append(error)
+        self._event_handler = None
+        self._suspension_hooks = RuntimeSuspensionHooks()
+        self._deferred_events.clear()
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("runtime session close failed", errors)
 
     def __enter__(self) -> RuntimeSession:
         if self._closed:

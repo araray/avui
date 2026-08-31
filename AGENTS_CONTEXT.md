@@ -148,6 +148,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   owned-executor shutdown before reporting cleanup faults, never shuts down an
   injected executor, and is terminal after either outcome. A failed scheduler
   registration no longer consumes the watcher's one allowed start.
+- Python `RuntimeSession` construction and close now release every registered
+  lifecycle step hook, the application-session claim, and the View full-damage
+  sink even when several cleanup callbacks fail. Ownership is cleared before
+  external callbacks, close remains terminal after an error, and a setup error
+  stays ahead of cleanup faults.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -184,15 +189,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1511 Python tests passed with 18 expected platform skips**;
+  this slice); **1513 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is failure-resilient `RuntimeSession` construction/close ownership: one
-  hostile step-hook removal must not skip later hooks, the application-session
-  claim, or the View damage sink, and construction errors must remain primary.
-  Migration/reload/record/replay and crash-report/export remain spec-gated by
-  missing chapters.
+  gap is detachable Python Application-lifecycle and View-event observers, so
+  a closed declarative host cannot remain retained by its application or keep
+  receiving callbacks. Migration/reload/record/replay and crash-report/export
+  remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11949,3 +11953,19 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   expected platform skips**, Ruff clean over `python`, strict mypy clean over
   **179 package files**, and clean diff checks. No CI or workflow file was
   touched.
+
+### M5b-106 — failure-resilient Python RuntimeSession ownership (AVUI-RUN-029…031)
+
+- `RuntimeSession` cleanup now snapshots and clears its hook ownership before
+  callbacks, attempts all step-hook removals, releases the application-session
+  claim, and clears the View full-damage sink before reporting any failure.
+- Construction failure keeps the originating setup exception first and adds
+  cleanup faults afterward. Authorized close becomes terminal before teardown,
+  attempts shutdown, async wakeup, and registration cleanup independently, and
+  releases retained event/suspension/deferred-event state after either outcome.
+- Two hostile-path tests combine real cleanup with injected hook, claim, and
+  damage-sink faults, prove that later resources are still released, verify
+  stable construction-error ordering, and confirm failed close is idempotent.
+  The full gate is green: **1513 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, strict mypy clean over **179 package
+  files**, and clean diff checks. No CI or workflow file was touched.

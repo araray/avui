@@ -169,6 +169,110 @@ def test_unstarted_close_removes_hooks_without_touching_backend() -> None:
     fixture.application.run_shutdown("lifecycle only")
 
 
+def test_close_attempts_every_registration_cleanup_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = Fixture()
+    session = fixture.session()
+    removed: list[int] = []
+    releases = 0
+    damage_clears = 0
+    remove_step_hook = fixture.application.remove_step_hook
+    release_runtime_session = fixture.application._release_runtime_session
+    set_full_damage_sink = fixture.application.views.set_full_damage_sink
+
+    def hostile_remove(identifier: int) -> bool:
+        removed.append(identifier)
+        result = remove_step_hook(identifier)
+        if len(removed) == 1:
+            raise RuntimeError("hook cleanup failed")
+        return result
+
+    def hostile_release() -> None:
+        nonlocal releases
+        releases += 1
+        release_runtime_session()
+        raise ValueError("application claim cleanup failed")
+
+    def hostile_damage_clear(sink: object) -> None:
+        nonlocal damage_clears
+        set_full_damage_sink(sink)  # type: ignore[arg-type]
+        if sink is None:
+            damage_clears += 1
+            raise LookupError("damage sink cleanup failed")
+
+    monkeypatch.setattr(fixture.application, "remove_step_hook", hostile_remove)
+    monkeypatch.setattr(
+        fixture.application,
+        "_release_runtime_session",
+        hostile_release,
+    )
+    monkeypatch.setattr(
+        fixture.application.views,
+        "set_full_damage_sink",
+        hostile_damage_clear,
+    )
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        session.close()
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "hook cleanup failed",
+        "application claim cleanup failed",
+        "damage sink cleanup failed",
+    ]
+    assert len(removed) == 3
+    assert releases == 1
+    assert damage_clears == 1
+    assert not fixture.application._step_hooks
+    assert not fixture.application._runtime_session_bound
+    assert fixture.application.views._full_damage_sink is None
+    assert session.closed
+
+    session.close()
+    assert len(removed) == 3
+    assert releases == 1
+    assert damage_clears == 1
+
+
+def test_construction_preserves_setup_error_before_exhaustive_cleanup_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = Fixture()
+    registered = 0
+    removed: list[int] = []
+    set_step_hook = fixture.application.set_step_hook
+    remove_step_hook = fixture.application.remove_step_hook
+
+    def hostile_register(step_name: str, hook: object) -> int:
+        nonlocal registered
+        registered += 1
+        if registered == 3:
+            raise RuntimeError("hook registration failed")
+        return set_step_hook(step_name, hook)  # type: ignore[arg-type]
+
+    def hostile_remove(identifier: int) -> bool:
+        removed.append(identifier)
+        result = remove_step_hook(identifier)
+        if len(removed) == 1:
+            raise ValueError("construction hook cleanup failed")
+        return result
+
+    monkeypatch.setattr(fixture.application, "set_step_hook", hostile_register)
+    monkeypatch.setattr(fixture.application, "remove_step_hook", hostile_remove)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        fixture.session()
+
+    assert str(caught.value.exceptions[0]) == "hook registration failed"
+    assert str(caught.value.exceptions[1]) == "construction hook cleanup failed"
+    assert registered == 3
+    assert len(removed) == 2
+    assert not fixture.application._step_hooks
+    assert not fixture.application._runtime_session_bound
+    assert fixture.application.views._full_damage_sink is None
+
+
 def test_sync_run_routes_input_through_queue_and_honors_handler_stop() -> None:
     fixture = Fixture()
     session = fixture.session()
