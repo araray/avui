@@ -170,10 +170,30 @@ class LayoutEngine:
             raise TypeError("oscillation sink must be callable or None")
         self._oscillation_sink = sink
 
+    def clear_oscillation_sink_if(
+        self, sink: Callable[[OscillationDiagnostic], None]
+    ) -> bool:
+        if not callable(sink):
+            raise TypeError("oscillation sink must be callable")
+        if self._oscillation_sink is not sink:
+            return False
+        self._oscillation_sink = None
+        return True
+
     def set_collapse_sink(self, sink: Callable[[str, int], None] | None) -> None:
         if sink is not None and not callable(sink):
             raise TypeError("collapse sink must be callable or None")
         self._collapse_sink = sink
+
+    def clear_collapse_sink_if(
+        self, sink: Callable[[str, int], None]
+    ) -> bool:
+        if not callable(sink):
+            raise TypeError("collapse sink must be callable")
+        if self._collapse_sink is not sink:
+            return False
+        self._collapse_sink = None
+        return True
 
     def run(
         self, context: LayoutContext, root: LayoutNode, viewport: Size

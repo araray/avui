@@ -161,6 +161,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Focus delivery/diagnostic, and Command event callbacks it installed, while
   preserving callbacks a caller replaced later. Close is terminal and
   exhaustive after faults and drops its retained service/callback graph.
+- Python `DeclarativeRuntimeHost` now also owns its five built-in command
+  handler registrations plus the exact Router View-ID and Layout diagnostic
+  callback objects. Normal close and failed construction remove all of them;
+  caller replacements survive and hostile cleanup cannot skip later owners.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -197,15 +201,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1519 Python tests passed with 18 expected platform skips**;
+  this slice); **1521 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is the remaining declarative-host callback graph: detach its Router View
-  provider, Layout diagnostic sinks, and built-in command handlers during both
-  construction unwind and close without clearing replacements. Migration/
-  reload/record/replay and crash-report/export remain spec-gated by missing
-  chapters.
+  gap is terminal Python `InterruptController` ownership: close must clear
+  retained host hooks and foreground cancellation callbacks, and declarative-
+  host teardown must invoke it exhaustively. Migration/reload/record/replay and
+  crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12013,3 +12016,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   passed with 18 expected platform skips**, Ruff clean over `python`, strict
   mypy clean over **179 package files**, and clean diff checks. No CI or
   workflow file was touched.
+
+### M5b-109 — terminal Python declarative-host callback graph (AVUI-API-002, AVUI-RUN-030)
+
+- EventRouter and LayoutEngine now provide identity-conditional removal for
+  the View-ID provider and oscillation/collapse sinks. The declarative host
+  retains the exact installed objects and therefore removes its callbacks
+  without clearing a caller's later replacement.
+- The host also retains all five built-in application command-handler IDs and
+  removes them in reverse order. Normal close performs this after legitimate
+  RuntimeSession shutdown delivery; construction unwind performs it before
+  tearing down the partial runtime, with ownership cleared before callbacks in
+  both paths.
+- Two tests prove exact callback/handler removal, preservation and usability of
+  caller replacements, eight simultaneous real-then-failing cleanup callbacks,
+  later-owner cleanup, and terminal idempotence. The full gate is green:
+  **1521 Python tests passed with 18 expected platform skips**, Ruff clean over
+  `python`, strict mypy clean over **179 package files**, and clean diff checks.
+  No CI or workflow file was touched.

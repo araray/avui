@@ -178,6 +178,14 @@ class EventRouter:
             raise TypeError("event router view ID provider must be callable or None")
         self._view_id = provider
 
+    def clear_view_id_provider_if(self, provider: Callable[[], str]) -> bool:
+        if not callable(provider):
+            raise TypeError("event router view ID provider must be callable")
+        if self._view_id is not provider:
+            return False
+        self._view_id = None
+        return True
+
     def set_roots(self, roots: Sequence[EventNode]) -> None:
         self._roots = tuple(roots)
 

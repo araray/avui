@@ -10,7 +10,13 @@ import time
 import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
-from avui.commands import CommandContext, CommandStatus, KeyContext
+from avui.commands import (
+    CommandContext,
+    CommandResult,
+    CommandStatus,
+    HandlerTier,
+    KeyContext,
+)
 from avui.config import (
     DeclarativeRuntimeHost,
     RuntimeHostConfig,
@@ -300,6 +306,127 @@ def test_close_attempts_both_observer_detaches_after_failures(
     host.close()
     assert lifecycle_calls == 1
     assert view_calls == 1
+
+
+def test_close_detaches_host_callbacks_and_preserves_caller_replacements() -> None:
+    host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    handler_ids = set(host._application_command_handlers)
+    assert len(handler_ids) == 5
+    host.close()
+
+    assert host._application_command_handlers == []
+    assert host._router_view_id_provider is None
+    assert host._layout_oscillation_sink is None
+    assert host._layout_collapse_sink is None
+    assert host.router._view_id is None
+    assert host.layout_engine._oscillation_sink is None
+    assert host.layout_engine._collapse_sink is None
+    assert all(
+        entry.id not in handler_ids for _command, entry in host.commands._handlers
+    )
+
+    replacement = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    calls: list[str] = []
+
+    def view_id() -> str:
+        return "replacement"
+
+    def oscillation(_diagnostic: OscillationDiagnostic) -> None:
+        calls.append("oscillation")
+
+    def collapse(_identifier: str, _epoch: int) -> None:
+        calls.append("collapse")
+
+    replacement.router.set_view_id_provider(view_id)
+    replacement.layout_engine.set_oscillation_sink(oscillation)
+    replacement.layout_engine.set_collapse_sink(collapse)
+    external_handler = replacement.commands.add_handler(
+        "app.quit",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda _context: CommandResult.completed("external"),
+    )
+    replacement.close()
+
+    assert replacement.router._view_id is view_id
+    assert replacement.layout_engine._oscillation_sink is oscillation
+    assert replacement.layout_engine._collapse_sink is collapse
+    assert any(
+        entry.id == external_handler
+        for _command, entry in replacement.commands._handlers
+    )
+    result = replacement.commands.invoke("app.quit", None, CommandContext())
+    assert result.status is CommandStatus.COMPLETED
+    assert result.value == "external"
+    assert calls == []
+
+
+def test_close_attempts_every_host_callback_cleanup_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    handler_ids = tuple(reversed(host._application_command_handlers))
+    calls: list[str] = []
+    remove_handler = host.commands.remove_handler
+    clear_view = host.router.clear_view_id_provider_if
+    clear_oscillation = host.layout_engine.clear_oscillation_sink_if
+    clear_collapse = host.layout_engine.clear_collapse_sink_if
+
+    def hostile_handler(identifier: int) -> bool:
+        calls.append(f"handler:{identifier}")
+        remove_handler(identifier)
+        raise RuntimeError(f"handler {identifier} cleanup failed")
+
+    def hostile_view(callback: object) -> bool:
+        calls.append("view")
+        clear_view(callback)  # type: ignore[arg-type]
+        raise ValueError("view provider cleanup failed")
+
+    def hostile_oscillation(callback: object) -> bool:
+        calls.append("oscillation")
+        clear_oscillation(callback)  # type: ignore[arg-type]
+        raise LookupError("oscillation sink cleanup failed")
+
+    def hostile_collapse(callback: object) -> bool:
+        calls.append("collapse")
+        clear_collapse(callback)  # type: ignore[arg-type]
+        raise OSError("collapse sink cleanup failed")
+
+    monkeypatch.setattr(host.commands, "remove_handler", hostile_handler)
+    monkeypatch.setattr(
+        host.router,
+        "clear_view_id_provider_if",
+        hostile_view,
+    )
+    monkeypatch.setattr(
+        host.layout_engine,
+        "clear_oscillation_sink_if",
+        hostile_oscillation,
+    )
+    monkeypatch.setattr(
+        host.layout_engine,
+        "clear_collapse_sink_if",
+        hostile_collapse,
+    )
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        host.close()
+
+    assert len(caught.value.exceptions) == 8
+    assert calls == [
+        *(f"handler:{identifier}" for identifier in handler_ids),
+        "view",
+        "oscillation",
+        "collapse",
+    ]
+    assert not host.commands._handlers
+    assert host.router._view_id is None
+    assert host.layout_engine._oscillation_sink is None
+    assert host.layout_engine._collapse_sink is None
+    assert host.forest.closed
+    host.close()
+    assert len(calls) == 8
 
 
 def test_layout_diagnostics_use_the_direct_event_route() -> None:

@@ -471,8 +471,14 @@ class DeclarativeRuntimeHost:
         self._closed = False
         self._hooks: list[int] = []
         self._host_keymap_bindings: list[int] = []
+        self._application_command_handlers: list[int] = []
         self._lifecycle_observer = 0
         self._view_event_observer = 0
+        self._router_view_id_provider: Callable[[], str] | None = None
+        self._layout_oscillation_sink: (
+            Callable[[OscillationDiagnostic], None] | None
+        ) = None
+        self._layout_collapse_sink: Callable[[str, int], None] | None = None
         self._mounted_root_id = ""
         self._confirmation_attached = False
         self._suspended_focus: SuspendedStack | None = None
@@ -494,7 +500,6 @@ class DeclarativeRuntimeHost:
         self.commands = CommandRegistry(self.emitter)
         self.focus = FocusManager(self.emitter)
         self.router = EventRouter(self.emitter, self.commands)
-        self.router.set_view_id_provider(lambda: self.view.id)
 
         def observe_lifecycle(note: LifecycleNotification) -> None:
             self._publish_direct(
@@ -531,6 +536,8 @@ class DeclarativeRuntimeHost:
             models=self.models.registry,
         )
         self.view = _selected_view(self.forest, self.config.view_id)
+        self._router_view_id_provider = lambda: self.view.id
+        self.router.set_view_id_provider(self._router_view_id_provider)
         for declared_view in self.forest.views:
             self.application.views.add(declared_view.id)
 
@@ -628,10 +635,10 @@ class DeclarativeRuntimeHost:
             ),
         )
         self.layout_engine = LayoutEngine(LayoutEngineConfig(min_size=None))
-        self.layout_engine.set_oscillation_sink(
-            self._publish_layout_oscillation
-        )
-        self.layout_engine.set_collapse_sink(self._publish_widget_collapsed)
+        self._layout_oscillation_sink = self._publish_layout_oscillation
+        self.layout_engine.set_oscillation_sink(self._layout_oscillation_sink)
+        self._layout_collapse_sink = self._publish_widget_collapsed
+        self.layout_engine.set_collapse_sink(self._layout_collapse_sink)
         self.theme_watcher: ThemeFileWatcher | None = None
         view_scope = self.application.views.lifecycle_scope(self.view.id)
         address_prefix = (
@@ -754,6 +761,45 @@ class DeclarativeRuntimeHost:
                 errors.append(error)
         return errors
 
+    def _detach_host_callbacks(self) -> list[BaseException]:
+        errors: list[BaseException] = []
+        commands = getattr(self, "commands", None)
+        handlers = getattr(self, "_application_command_handlers", None)
+        if isinstance(commands, CommandRegistry) and isinstance(handlers, list):
+            identifiers = tuple(reversed(handlers))
+            handlers.clear()
+            for identifier in identifiers:
+                try:
+                    commands.remove_handler(identifier)
+                except BaseException as error:
+                    errors.append(error)
+
+        router = getattr(self, "router", None)
+        view_id_provider = getattr(self, "_router_view_id_provider", None)
+        self._router_view_id_provider = None
+        if isinstance(router, EventRouter) and view_id_provider is not None:
+            try:
+                router.clear_view_id_provider_if(view_id_provider)
+            except BaseException as error:
+                errors.append(error)
+
+        layout_engine = getattr(self, "layout_engine", None)
+        oscillation_sink = getattr(self, "_layout_oscillation_sink", None)
+        self._layout_oscillation_sink = None
+        if isinstance(layout_engine, LayoutEngine) and oscillation_sink is not None:
+            try:
+                layout_engine.clear_oscillation_sink_if(oscillation_sink)
+            except BaseException as error:
+                errors.append(error)
+        collapse_sink = getattr(self, "_layout_collapse_sink", None)
+        self._layout_collapse_sink = None
+        if isinstance(layout_engine, LayoutEngine) and collapse_sink is not None:
+            try:
+                layout_engine.clear_collapse_sink_if(collapse_sink)
+            except BaseException as error:
+                errors.append(error)
+        return errors
+
     def _unwind_failed_construction(self) -> list[BaseException]:
         """Release only owners acquired before a constructor failure."""
 
@@ -767,6 +813,7 @@ class DeclarativeRuntimeHost:
                 errors.append(error)
 
         errors.extend(self._detach_event_observers())
+        errors.extend(self._detach_host_callbacks())
 
         watcher = getattr(self, "theme_watcher", None)
         if isinstance(watcher, ThemeFileWatcher):
@@ -1017,41 +1064,22 @@ class DeclarativeRuntimeHost:
             )
             return CommandResult.completed()
 
-        self.commands.add_handler(
-            "app.force_quit_confirmation",
-            HandlerTier.APPLICATION,
-            "",
-            None,
-            force_quit,
-        )
-        self.commands.add_handler(
-            "app.interrupt",
-            HandlerTier.APPLICATION,
-            "",
-            None,
-            interrupt,
-        )
-        self.commands.add_handler(
-            "app.quit",
-            HandlerTier.APPLICATION,
-            "",
-            None,
-            request_shutdown,
-        )
-        self.commands.add_handler(
-            "app.diagnostics_dump",
-            HandlerTier.APPLICATION,
-            "",
-            None,
-            dump_diagnostics,
-        )
-        self.commands.add_handler(
-            "app.suspend",
-            HandlerTier.APPLICATION,
-            "",
-            None,
-            suspend,
-        )
+        for command_id, handler in (
+            ("app.force_quit_confirmation", force_quit),
+            ("app.interrupt", interrupt),
+            ("app.quit", request_shutdown),
+            ("app.diagnostics_dump", dump_diagnostics),
+            ("app.suspend", suspend),
+        ):
+            self._application_command_handlers.append(
+                self.commands.add_handler(
+                    command_id,
+                    HandlerTier.APPLICATION,
+                    "",
+                    None,
+                    handler,
+                )
+            )
 
     def _install_profile_keybindings(self) -> None:
         if _application_value(self.plan, "profile") != "agent-repl":
@@ -1199,6 +1227,7 @@ class DeclarativeRuntimeHost:
 
         attempt(self.session.close)
         errors.extend(self._detach_event_observers())
+        errors.extend(self._detach_host_callbacks())
         if self.theme_watcher is not None:
             attempt(self.theme_watcher.close)
         for identifier in self._hooks:
