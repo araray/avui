@@ -282,6 +282,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   attempted and faults are reported only afterward. Transport and scheduled
   callbacks use weak ownership, so stale deliveries are inert and even a timer
   cancellation rejected before cleanup cannot retain or revive the supervisor.
+- Python `WidgetWorkerFacility.close()` now clears its callback table,
+  outstanding/deadline state, RuntimeQueue, Scheduler, and owned executor before
+  external cleanup, attempts every timer cancellation and executor shutdown,
+  and remains terminal after any reported failure. Worker, queued completion,
+  and timeout closures carry no user completion callback; failed admission or
+  timer registration rolls back callback ownership, late work is inert, and
+  supplied lifecycle scopes own the completion deadline in both runtimes.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -318,12 +325,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1557 Python tests passed with 18 expected platform skips**;
+  this slice); **1560 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
-- CI/workflow changes remain explicitly out of scope. The known locally
-  specified operations-palette ownership gap is closed. Next, audit the source
-  and progress matrix for another concrete non-gated implementation gap;
+- CI/workflow changes remain explicitly out of scope. The known Python widget-
+  worker terminal-ownership gap is closed. Next, audit the source and progress
+  matrix for another concrete non-gated implementation gap;
   migration/reload/record/replay, persistence/export, control/approval, ABI/
   bindings, observability, and crash-report formats remain gated by missing
   normative chapters 10–15.
@@ -12649,3 +12656,25 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   passed with 18 expected platform skips**, Ruff clean over `python`, strict
   mypy clean over **179 package files**, and clean diff checks. No CI/workflow
   file was touched.
+
+### M5b-135 — terminal Python widget-worker ownership (AVUI-WID-034, AVUI-RUN-030/031/035/040)
+
+- `WidgetWorkerFacility` now owns accepted completion callbacks in its guarded
+  task table instead of capturing them in worker, queued-delivery, or timeout
+  closures. Completion, cancellation, saturation, failed admission, and failed
+  timer registration each release the exact task callback; queued or timed work
+  remaining after close can observe only weak terminal state and is inert.
+- Close atomically marks the facility inactive, clears outstanding tasks,
+  deadlines, callbacks, RuntimeQueue, Scheduler, and its executor reference,
+  then attempts every deadline cancellation and executor shutdown independently.
+  One failure is preserved directly, multiple failures form an ordered
+  `BaseExceptionGroup`, and repeated close cannot retry external cleanup.
+- Python completion deadlines now register with the optional supplied lifecycle
+  scope, matching native behavior, so scope teardown removes the timer while
+  cancellation still suppresses late completion delivery.
+- Three hostile regressions cover simultaneous timer/executor cleanup failures,
+  pre-cleanup timer-cancellation failure with later timer and queued delivery,
+  weak-reference release of callback owners, and timer-registration rollback.
+  The full gate is green: **1560 Python tests passed with 18 expected platform
+  skips**, Ruff clean over `python`, strict mypy clean over **179 package files**,
+  and clean diff checks. No CI/workflow file was touched.

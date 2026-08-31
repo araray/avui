@@ -345,13 +345,14 @@ class _BoundedExecutor:
 
 class _WorkerState:
     def __init__(self, queue: RuntimeQueue, scheduler: Scheduler) -> None:
-        self.queue = queue
-        self.scheduler = scheduler
+        self.queue: RuntimeQueue | None = queue
+        self.scheduler: Scheduler | None = scheduler
         self.lock = Lock()
         self.active = True
         self.next_task_id = 0
         self.outstanding: set[int] = set()
         self.deadlines: dict[int, int] = {}
+        self.callbacks: dict[int, WidgetWorkerCompletionCallback] = {}
         self.submitted = 0
         self.rejected = 0
         self.completed = 0
@@ -463,6 +464,13 @@ class WidgetWorkerFacility:
             self._state.next_task_id += 1
             task_id = self._state.next_task_id
             self._state.outstanding.add(task_id)
+            self._state.callbacks[task_id] = callback
+            scheduler = self._state.scheduler
+        if scheduler is None:
+            with self._state.lock:
+                self._state.outstanding.discard(task_id)
+                self._state.callbacks.pop(task_id, None)
+            raise RuntimeError("active widget worker lost its scheduler")
         state_ref = weakref.ref(self._state)
         scope_ref = None if scope is None else weakref.ref(scope)
 
@@ -520,11 +528,17 @@ class WidgetWorkerFacility:
                     return
                 selected_scope = None if scope_ref is None else scope_ref()
                 deadline = 0
+                completion_callback: WidgetWorkerCompletionCallback | None = None
                 should_deliver = False
+                scheduler: Scheduler | None = None
                 with delivery_state.lock:
                     deadline = delivery_state.deadlines.pop(task_id, 0)
                     was_outstanding = task_id in delivery_state.outstanding
                     delivery_state.outstanding.discard(task_id)
+                    completion_callback = delivery_state.callbacks.pop(
+                        task_id, None
+                    )
+                    scheduler = delivery_state.scheduler
                     scope_cancelled = scope_ref is not None and (
                         selected_scope is None or selected_scope.cancel_requested
                     )
@@ -534,13 +548,14 @@ class WidgetWorkerFacility:
                         was_outstanding
                         and delivery_state.active
                         and not scope_cancelled
+                        and completion_callback is not None
                     )
-                if deadline:
-                    delivery_state.scheduler.cancel(deadline)
-                if not should_deliver:
+                if deadline and scheduler is not None:
+                    scheduler.cancel(deadline)
+                if not should_deliver or completion_callback is None:
                     return
                 try:
-                    callback(completion)
+                    completion_callback(completion)
                 except BaseException:
                     with delivery_state.lock:
                         delivery_state.callback_failures += 1
@@ -548,14 +563,25 @@ class WidgetWorkerFacility:
                     with delivery_state.lock:
                         delivery_state.delivered += 1
 
-            if state.queue.post(Message(Lane.PROVIDER, deliver)) is PostResult.REJECTED:
+            with state.lock:
+                queue = state.queue
+            if queue is None:
+                return
+            if queue.post(Message(Lane.PROVIDER, deliver)) is PostResult.REJECTED:
                 with state.lock:
                     state.queue_rejected += 1
 
-        accepted = self._ensure_executor().submit(run)
+        try:
+            accepted = self._ensure_executor().submit(run)
+        except BaseException:
+            with self._state.lock:
+                self._state.outstanding.discard(task_id)
+                self._state.callbacks.pop(task_id, None)
+            raise
         with self._state.lock:
             if not accepted:
                 self._state.outstanding.discard(task_id)
+                self._state.callbacks.pop(task_id, None)
                 self._state.rejected += 1
                 return WidgetWorkerSubmission(
                     False,
@@ -564,23 +590,26 @@ class WidgetWorkerFacility:
                     "widget worker executor is saturated or stopping",
                 )
             self._state.submitted += 1
-        timeout_callback = callback
-
         def timeout() -> None:
             state = state_ref()
             if state is None:
                 return
             selected_scope = None if scope_ref is None else scope_ref()
+            completion_callback: WidgetWorkerCompletionCallback | None = None
             with state.lock:
                 state.deadlines.pop(task_id, None)
                 if not state.active or task_id not in state.outstanding:
+                    state.callbacks.pop(task_id, None)
                     return
                 state.outstanding.discard(task_id)
+                completion_callback = state.callbacks.pop(task_id, None)
                 scope_cancelled = scope_ref is not None and (
                     selected_scope is None or selected_scope.cancel_requested
                 )
                 if scope_cancelled:
                     state.cancelled += 1
+                    return
+                if completion_callback is None:
                     return
                 state.timed_out += 1
                 state.late_discarded += 1
@@ -592,7 +621,7 @@ class WidgetWorkerFacility:
                 WidgetWorkerErrorCode.COMPLETION_TIMEOUT,
             )
             try:
-                timeout_callback(completion)
+                completion_callback(completion)
             except BaseException:
                 with state.lock:
                     state.callback_failures += 1
@@ -600,15 +629,22 @@ class WidgetWorkerFacility:
                 with state.lock:
                     state.delivered += 1
 
-        deadline = self._state.scheduler.call_later(
-            self._completion_timeout_ms,
-            timeout,
-        )
+        try:
+            deadline = scheduler.call_later(
+                self._completion_timeout_ms,
+                timeout,
+                scope,
+            )
+        except BaseException:
+            with self._state.lock:
+                self._state.outstanding.discard(task_id)
+                self._state.callbacks.pop(task_id, None)
+            raise
         with self._state.lock:
             if self._state.active and task_id in self._state.outstanding:
                 self._state.deadlines[task_id] = deadline
             else:
-                self._state.scheduler.cancel(deadline)
+                scheduler.cancel(deadline)
         return WidgetWorkerSubmission(True, task_id)
 
     def cancel(self, task_id: int) -> bool:
@@ -619,9 +655,11 @@ class WidgetWorkerFacility:
                 return False
             self._state.outstanding.discard(task_id)
             deadline = self._state.deadlines.pop(task_id, 0)
+            self._state.callbacks.pop(task_id, None)
+            scheduler = self._state.scheduler
             self._state.cancelled += 1
-        if deadline:
-            self._state.scheduler.cancel(deadline)
+        if deadline and scheduler is not None:
+            scheduler.cancel(deadline)
         return True
 
     def close(self) -> None:
@@ -633,10 +671,27 @@ class WidgetWorkerFacility:
             self._state.outstanding.clear()
             deadlines = tuple(self._state.deadlines.values())
             self._state.deadlines.clear()
+            self._state.callbacks.clear()
+            scheduler, self._state.scheduler = self._state.scheduler, None
+            self._state.queue = None
+            executor, self._executor = self._executor, None
+        errors: list[BaseException] = []
         for deadline in deadlines:
-            self._state.scheduler.cancel(deadline)
-        if self._executor is not None:
-            self._executor.shutdown()
+            if scheduler is None:
+                break
+            try:
+                scheduler.cancel(deadline)
+            except BaseException as error:
+                errors.append(error)
+        if executor is not None:
+            try:
+                executor.shutdown()
+            except BaseException as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("widget worker close failed", errors)
 
     @property
     def closed(self) -> bool:

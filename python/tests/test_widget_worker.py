@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
+import gc
 import multiprocessing
 from threading import Event, get_ident
 import time
+import weakref
+
+import pytest
 
 from avui.runtime import (
     Application,
@@ -187,7 +191,10 @@ def test_failures_are_typed_and_cancelled_scope_suppresses_delivery() -> None:
     )
     assert submission.accepted
     assert _blocker_started.wait(5)
-    scope.cancel()
+    assert facility._state.scheduler is not None
+    assert facility._state.scheduler.pending_count == 1
+    scope.teardown()
+    assert facility._state.scheduler.pending_count == 0
     _blocker_release.set()
     deadline = time.monotonic() + 5
     while facility.counters.completed < 3 and time.monotonic() < deadline:
@@ -296,3 +303,184 @@ def test_evicted_completion_delivers_typed_timeout_and_clears_task() -> None:
     assert facility.counters.delivered == 1
     assert facility.counters.outstanding == 0
     facility.close()
+
+
+def test_close_exhausts_cleanup_and_releases_queued_callbacks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    facility = WidgetWorkerFacility(
+        queue,
+        scheduler,
+        max_workers=1,
+        max_pending=4,
+    )
+    assert facility.registry.add(_double_payload, "test").ok
+    name = qualified_widget_worker_name(_double_payload)
+
+    class CallbackOwner:
+        def __init__(self) -> None:
+            self.completions: list[WidgetWorkerCompletion] = []
+
+        def receive(self, completion: WidgetWorkerCompletion) -> None:
+            self.completions.append(completion)
+
+    first_owner = CallbackOwner()
+    second_owner = CallbackOwner()
+    first_ref = weakref.ref(first_owner)
+    second_ref = weakref.ref(second_owner)
+    assert facility.submit(name, {"value": 1}, first_owner.receive).accepted
+    assert facility.submit(name, {"value": 2}, second_owner.receive).accepted
+    _wait_for_provider_depth(queue, 2)
+
+    state = facility._state
+    with state.lock:
+        deadlines = tuple(state.deadlines.values())
+        assert len(state.callbacks) == 2
+    assert len(deadlines) == 2
+    executor = facility._executor
+    assert executor is not None
+    cancel = scheduler.cancel
+    shutdown = executor.shutdown
+    calls: list[str] = []
+
+    def hostile_cancel(deadline: int) -> bool:
+        calls.append(f"cancel:{deadline}")
+        cancel(deadline)
+        raise RuntimeError(f"timer {deadline} failed after cancellation")
+
+    def hostile_shutdown() -> None:
+        calls.append("executor")
+        shutdown()
+        raise OSError("executor shutdown failed after shutdown")
+
+    monkeypatch.setattr(scheduler, "cancel", hostile_cancel)
+    monkeypatch.setattr(executor, "shutdown", hostile_shutdown)
+
+    with pytest.raises(
+        BaseExceptionGroup, match="widget worker close failed"
+    ) as caught:
+        facility.close()
+
+    assert len(caught.value.exceptions) == 3
+    assert calls == [
+        *(f"cancel:{deadline}" for deadline in deadlines),
+        "executor",
+    ]
+    assert facility.closed
+    with state.lock:
+        assert not state.outstanding
+        assert not state.deadlines
+        assert not state.callbacks
+        assert state.queue is None
+        assert state.scheduler is None
+    assert facility._executor is None
+    assert scheduler.pending_count == 0
+
+    facility.close()
+    assert calls == [
+        *(f"cancel:{deadline}" for deadline in deadlines),
+        "executor",
+    ]
+
+    del first_owner, second_owner
+    gc.collect()
+    assert first_ref() is None
+    assert second_ref() is None
+    assert queue.drain() == 2
+    assert facility.counters.delivered == 0
+
+
+def test_failed_timer_cancellation_cannot_retain_or_revive_callback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    queue = RuntimeQueue()
+    scheduler = Scheduler(clock, queue)
+    facility = WidgetWorkerFacility(
+        queue,
+        scheduler,
+        max_workers=1,
+        max_pending=2,
+        completion_timeout_ms=25,
+    )
+    assert facility.registry.add(_double_payload, "test").ok
+
+    class CallbackOwner:
+        def receive(self, _completion: WidgetWorkerCompletion) -> None:
+            raise AssertionError("closed facility delivered a completion")
+
+    owner = CallbackOwner()
+    owner_ref = weakref.ref(owner)
+    submission = facility.submit(
+        qualified_widget_worker_name(_double_payload),
+        {"value": 21},
+        owner.receive,
+    )
+    assert submission.accepted
+    _wait_for_provider_depth(queue, 1)
+    with facility._state.lock:
+        (deadline,) = facility._state.deadlines.values()
+
+    def reject_cancel(selected: int) -> bool:
+        assert selected == deadline
+        raise RuntimeError("timer cancellation rejected")
+
+    monkeypatch.setattr(scheduler, "cancel", reject_cancel)
+    with pytest.raises(RuntimeError, match="timer cancellation rejected"):
+        facility.close()
+
+    assert facility.closed
+    assert scheduler.pending_count == 1
+    assert facility.counters.cancelled == 1
+    del owner
+    gc.collect()
+    assert owner_ref() is None
+
+    clock.advance_ms(25)
+    assert scheduler.run_due() == 1
+    assert queue.drain() == 2
+    assert scheduler.pending_count == 0
+    assert facility.counters.timed_out == 0
+    assert facility.counters.delivered == 0
+    facility.close()
+
+
+def test_timer_registration_failure_rolls_back_accepted_task(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queue = RuntimeQueue()
+    scheduler = Scheduler(VirtualClock(), queue)
+    facility = WidgetWorkerFacility(
+        queue,
+        scheduler,
+        max_workers=1,
+        max_pending=2,
+    )
+    assert facility.registry.add(_double_payload, "test").ok
+
+    def reject_timer(
+        _delay_ms: int,
+        _callback: object,
+        _scope: Scope | None = None,
+    ) -> int:
+        raise RuntimeError("timer registration rejected")
+
+    monkeypatch.setattr(scheduler, "call_later", reject_timer)
+    with pytest.raises(RuntimeError, match="timer registration rejected"):
+        facility.submit(
+            qualified_widget_worker_name(_double_payload),
+            {"value": 21},
+            lambda _completion: None,
+        )
+
+    with facility._state.lock:
+        assert not facility._state.outstanding
+        assert not facility._state.deadlines
+        assert not facility._state.callbacks
+    assert facility.counters.submitted == 1
+    facility.close()
+    queue.drain()
+    assert facility.counters.delivered == 0
