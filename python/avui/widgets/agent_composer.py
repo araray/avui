@@ -309,11 +309,23 @@ class ManagedComposerExternalEditor(ComposerExternalEditorService):
             raise TypeError("managed composer editor requires a RuntimeSession")
         if not callable(callback):
             raise TypeError("external editor callback must be callable")
-        self._session = session
-        self._callback = callback
+        self._session: RuntimeSession | None = session
+        self._callback: Callable[[str], str | None] | None = callback
+
+    @property
+    def closed(self) -> bool:
+        return self._session is None
+
+    def close(self) -> None:
+        self._session = None
+        self._callback = None
 
     def edit(self, draft: str) -> str | None:
-        result = self._session.suspend_for(lambda: self._callback(draft))
+        session = self._session
+        callback = self._callback
+        if session is None or callback is None:
+            raise RuntimeError("external editor is closed")
+        result = session.suspend_for(lambda: callback(draft))
         if result is not None and not isinstance(result, str):
             raise TypeError("external editor must return text or None")
         return result

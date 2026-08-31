@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import gc
 from typing import Any
+import weakref
 
 import pytest
 
@@ -596,3 +598,36 @@ def test_managed_python_editor_adapter_releases_and_fully_repairs_runtime_sessio
     assert session.request_shutdown("done") is PostResult.ACCEPTED
     session.run_cycle()
     session.close()
+
+
+def test_managed_editor_close_releases_session_and_callback_owner() -> None:
+    clock = VirtualClock()
+    application = Application("composer-managed-editor-close", clock)
+    backend = HeadlessBackend(HeadlessConfig(Size(20, 5), backend_version="test"))
+    pipeline = FramePipeline(backend, clock)
+    pipeline.mount("root", _TextRoot())
+    session = RuntimeSession(application, backend, pipeline)
+
+    class EditorOwner:
+        def edit(self, draft: str) -> str:
+            return draft + " edited"
+
+    owner = EditorOwner()
+    owner_ref = weakref.ref(owner)
+    session_ref = weakref.ref(session)
+    editor = ManagedComposerExternalEditor(session, owner.edit)
+    assert not editor.closed
+
+    session.close()
+    editor.close()
+    assert editor.closed
+    assert editor._session is None
+    assert editor._callback is None
+    editor.close()
+    with pytest.raises(RuntimeError, match="external editor is closed"):
+        editor.edit("late")
+
+    del owner, session
+    gc.collect()
+    assert owner_ref() is None
+    assert session_ref() is None

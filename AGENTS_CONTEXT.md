@@ -294,6 +294,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   registry. A caller-held closed manager therefore cannot retain the runtime
   graph, while independently held live/frozen `SelectionSet` objects keep the
   exact index/resolver ownership required for their documented continued use.
+- Python `ManagedComposerExternalEditor` now has the same explicit terminal
+  contract as the callback-only adapter. Close clears both RuntimeSession and
+  callback ownership, is idempotent, and makes later edits fail clearly; each
+  active edit snapshots both collaborators so terminal mutation cannot
+  invalidate the delivery already in progress.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -330,12 +335,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1561 Python tests passed with 18 expected platform skips**;
+  this slice); **1562 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
-- CI/workflow changes remain explicitly out of scope. The known Python
-  selection-manager terminal-ownership gap is closed. Next, audit the source
-  and progress matrix for another concrete non-gated implementation gap;
+- CI/workflow changes remain explicitly out of scope. The known Python managed-
+  editor terminal-ownership gap is closed. Next, audit the source and progress
+  matrix for another concrete non-gated implementation gap;
   migration/reload/record/replay, persistence/export, control/approval, ABI/
   bindings, observability, and crash-report formats remain gated by missing
   normative chapters 10–15.
@@ -12699,5 +12704,21 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   operational with its index/resolver owner, then proves those services become
   collectible when the final selection is released. The full gate is green:
   **1561 Python tests passed with 18 expected platform skips**, Ruff clean over
+  `python`, strict mypy clean over **179 package files**, and clean diff checks.
+  No CI/workflow file was touched.
+
+### M5b-137 — terminal Python managed composer editor (AVUI-AGT-008, AVUI-RUN-030)
+
+- `ManagedComposerExternalEditor` now exposes explicit `closed` state and an
+  idempotent `close()` that releases both its RuntimeSession and embedding
+  callback. Post-close `edit()` raises the same clear terminal diagnostic as
+  the callback-only adapter instead of retaining or using a stale session.
+- `edit()` snapshots the active session/callback pair before suspension, so a
+  callback may close or replace embedding ownership without invalidating the
+  invocation already in progress.
+- A weak-reference regression keeps the terminal adapter alive, proves its
+  callback owner and a separately closed RuntimeSession are collectible, and
+  covers repeated close plus post-close rejection. The full gate is green:
+  **1562 Python tests passed with 18 expected platform skips**, Ruff clean over
   `python`, strict mypy clean over **179 package files**, and clean diff checks.
   No CI/workflow file was touched.
