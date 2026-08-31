@@ -480,6 +480,18 @@ class Model(ABC):
         self._queue = queue
         self._scheduler = scheduler
 
+    def _detach_runtime(self) -> None:
+        """Release registry-owned delivery services and observer callbacks."""
+
+        scheduler, self._scheduler = self._scheduler, None
+        timer, self._notification_timer = self._notification_timer, None
+        self._queue = None
+        self._notification_pending = False
+        self._notification_posted = False
+        self._observers.clear()
+        if scheduler is not None and timer is not None:
+            scheduler.cancel(timer)
+
     def _notify_change(self) -> None:
         self._version += 1
         if not self._observers:
@@ -1875,10 +1887,14 @@ class ModelRegistry:
             self._application_id, context="application id"
         )
         self._models: dict[str, Model] = {}
+        self._closed_model_ids: tuple[str, ...] = ()
+        self._closed = False
 
     def add(self, model: Model) -> Model:
         if not isinstance(model, Model):
             raise TypeError("model registry requires a Model")
+        if self._closed:
+            raise ModelError("model registry: add after close")
         if model.id in self._models:
             raise ModelError(f"model registry: duplicate id {model.id!r}")
         model_segment = _encode_address_segment(model.id, context="model id")
@@ -1900,7 +1916,39 @@ class ModelRegistry:
 
     @property
     def model_ids(self) -> tuple[str, ...]:
-        return tuple(sorted(self._models))
+        return (
+            tuple(sorted(self._models))
+            if not self._closed
+            else self._closed_model_ids
+        )
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        models = tuple(self._models.values())
+        self._closed_model_ids = tuple(sorted(self._models))
+        self._models.clear()
+        self._queue = None
+        self._scheduler = None
+        errors: list[BaseException] = []
+        for model in models:
+            try:
+                model._detach_runtime()
+            except BaseException as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("model registry close failed", errors)
 
     def __len__(self) -> int:
-        return len(self._models)
+        return (
+            len(self._models)
+            if not self._closed
+            else len(self._closed_model_ids)
+        )

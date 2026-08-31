@@ -77,6 +77,10 @@ class RuntimeModelGraph:
                 model.close()
             except BaseException as error:
                 errors.append(error)
+        try:
+            self.registry.close()
+        except BaseException as error:
+            errors.append(error)
         if len(errors) == 1:
             raise errors[0]
         if errors:

@@ -130,6 +130,9 @@ views: {}
     graph.close()
     assert graph.closed
     assert graph.model_order == ("form", "checked", "items", "chosen")
+    assert graph.registry.closed
+    assert graph.registry.model_ids == ("checked", "chosen", "form", "items")
+    assert graph.find("form") is None
     assert items.apply_merge([{"id": "a"}], MergePolicy.REPLACE).ok
     assert form.set_field("name", "")
     assert chosen.selected == ("b",)

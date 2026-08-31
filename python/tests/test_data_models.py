@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import gc
 import math
+import weakref
 
 import pytest
 
@@ -656,6 +658,97 @@ def test_registry_assigns_canonical_addresses_and_coalesces_notifications() -> N
         registry.add(ScalarModel("..", "float", 0.0))
     with pytest.raises(ModelError, match="already registered"):
         ModelRegistry("other").add(scalar)
+
+
+def test_registry_close_releases_runtime_services_models_and_observers() -> None:
+    class ObserverOwner:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def observe(self, _model: Model) -> None:
+            self.calls += 1
+
+    application = Application("released-models", VirtualClock())
+    registry = ModelRegistry(application)
+    scalar = ScalarModel("value", "int", 0)
+    owner = ObserverOwner()
+    registry.add(scalar)
+    scalar.subscribe(owner.observe)
+    assert scalar.set(1)
+
+    application_ref = weakref.ref(application)
+    scalar_ref = weakref.ref(scalar)
+    owner_ref = weakref.ref(owner)
+    registry.close()
+
+    assert registry.closed
+    assert registry.model_ids == ("value",)
+    assert len(registry) == 1
+    assert registry.lookup("value") is None
+    assert registry._queue is None
+    assert registry._scheduler is None
+    assert scalar._queue is None
+    assert scalar._scheduler is None
+    assert scalar._notification_timer is None
+    assert scalar._observers == []
+    assert scalar.set(2)
+    assert owner.calls == 0
+    with pytest.raises(ModelError, match="add after close"):
+        registry.add(ScalarModel("late", "int", 0))
+    registry.close()
+
+    del application
+    del scalar
+    del owner
+    gc.collect()
+    assert application_ref() is None
+    assert scalar_ref() is None
+    assert owner_ref() is None
+
+
+def test_registry_close_attempts_every_notification_timer_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application = Application("hostile-model-close", VirtualClock())
+    registry = ModelRegistry(application)
+    first = ScalarModel("first", "int", 0)
+    second = ScalarModel("second", "int", 0)
+    registry.add(first)
+    registry.add(second)
+    first.subscribe(lambda _model: None)
+    second.subscribe(lambda _model: None)
+    application.queue.set_shutdown_admission(True)
+    assert first.set(1)
+    assert second.set(2)
+    assert first._notification_timer is not None
+    assert second._notification_timer is not None
+
+    cancel = application.scheduler.cancel
+    cancelled: list[int] = []
+
+    def hostile_cancel(timer_id: int) -> bool:
+        cancelled.append(timer_id)
+        cancel(timer_id)
+        raise RuntimeError(f"timer {timer_id} cancellation failed")
+
+    monkeypatch.setattr(application.scheduler, "cancel", hostile_cancel)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        registry.close()
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        f"timer {cancelled[0]} cancellation failed",
+        f"timer {cancelled[1]} cancellation failed",
+    ]
+    assert len(cancelled) == 2
+    assert registry.closed
+    assert registry.lookup("first") is None
+    assert first._notification_timer is None
+    assert second._notification_timer is None
+    assert first._scheduler is None
+    assert second._scheduler is None
+    registry.close()
+    assert len(cancelled) == 2
 
 
 def test_rejected_model_notification_recovers_latest_version() -> None:

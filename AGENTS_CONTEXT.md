@@ -323,6 +323,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   boundary is inert if a previously snapshotted delivery reaches it late.
   `RuntimeBindingGraph.close()` also replaces its owned widget endpoint
   registry, so a caller-held closed graph cannot retain the widget forest.
+- Python `ModelRegistry.close()` is now terminal and exhaustive. It retains
+  only an immutable model-ID diagnostic snapshot, clears its model map plus
+  RuntimeQueue/Scheduler ownership, and detaches every model's queued-delivery
+  services, recovery timer, pending state, and observers before attempting
+  cancellation. `RuntimeModelGraph.close()` always invokes that registry close
+  after dependent projection unsubscribe, even when either layer fails.
+  Separately held models remain ordinary detached values for inspection and
+  mutation, while a caller-held closed graph/registry retains no model or
+  callback owner.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -359,11 +368,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1569 Python tests passed with 18 expected platform skips**;
+  this slice); **1571 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
-- CI/workflow changes remain explicitly out of scope. The known Python binding-
-  engine ownership gap is closed. Next, audit the source and progress matrix
+- CI/workflow changes remain explicitly out of scope. The known Python model-
+  registry ownership gap is closed. Next, audit the source and progress matrix
   for another concrete non-gated implementation gap;
   migration/reload/record/replay, persistence/export, control/approval, ABI/
   bindings, observability, and crash-report formats remain gated by missing
@@ -12810,3 +12819,26 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   with 18 expected platform skips**, Ruff clean over `python`, strict mypy clean
   over **179 package files**, and clean diff checks. No CI/workflow file was
   touched.
+
+### M5b-140 — terminal Python model-registry ownership (AVUI-DAT-024/030/031, AVUI-RUN-030/035)
+
+- `ModelRegistry.close()` now marks the registry terminal, snapshots immutable
+  sorted model IDs for diagnostics, clears its live model map and RuntimeQueue/
+  Scheduler references, and rejects later registration. Every formerly owned
+  model pre-clears observers, pending/posted notification state, runtime queue,
+  scheduler, and recovery-timer ownership before timer cancellation; late weak
+  queue/timer callbacks therefore remain inert even when cancellation fails.
+- `RuntimeModelGraph.close()` still detaches SelectionModel/ValidationModel host
+  subscriptions in dependency-reverse order, then always closes the registry
+  and aggregates a registry fault after earlier projection faults. Separately
+  held models retain their value/projection APIs as detached objects, matching
+  the existing post-graph-close contract, while the graph itself no longer
+  retains them or their callback owners.
+- Two new regressions prove Application/model/observer collection while the
+  closed registry remains alive, post-close registration rejection, inert
+  detached mutation, and exhaustive terminal cleanup when two recovery-timer
+  cancellations both fail. The existing graph test now proves the registry is
+  closed and lookup is empty while held projections preserve their documented
+  values. The full gate is green: **1571 Python tests passed with 18 expected
+  platform skips**, Ruff clean over `python`, strict mypy clean over **179
+  package files**, and clean diff checks. No CI/workflow file was touched.
