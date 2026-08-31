@@ -9,6 +9,11 @@ from .construction import (
     load_fully_validated_app,
 )
 from .inspection import INSPECTION_SCHEMA, build_app_inspection
+from .model_runtime import (
+    ModelConstructionError,
+    RuntimeModelGraph,
+    instantiate_model_graph,
+)
 from .normalize import normalize_app_document
 from .source import (
     APP_SCHEMA,
@@ -57,6 +62,8 @@ __all__ = [
     "DeclarativeCatalog",
     "Diagnostic",
     "INSPECTION_SCHEMA",
+    "ModelConstructionError",
+    "RuntimeModelGraph",
     "Severity",
     "SourceDocument",
     "SourceLimits",
@@ -74,6 +81,7 @@ __all__ = [
     "load_app_source",
     "load_composed_app",
     "load_fully_validated_app",
+    "instantiate_model_graph",
     "load_resolved_app",
     "load_semantically_validated_app",
     "load_security_validated_app",
