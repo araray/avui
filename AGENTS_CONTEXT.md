@@ -138,6 +138,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   alias even when one removal raises. Construction cleanup preserves the
   command/keymap construction error first and reports cleanup faults after it;
   close is terminal and idempotent after either outcome.
+- Python binding ownership now follows the same rule from the leaf upward.
+  `Binding.detach()` attempts every provider/model/widget unsubscribe and timer
+  cancellation, `BindingEngine` completes every scope plus its owned transform
+  executor, and failed graph construction keeps its original error ahead of
+  cleanup faults. Failed managed-binding addition also rolls back a newly
+  created executor.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -174,15 +180,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1502 Python tests passed with 18 expected platform skips**;
+  this slice); **1508 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is failure-resilient Python `BindingEngine.close()` and declarative
-  binding construction unwind: one hostile binding/scope/executor cleanup must
-  not skip the remaining graph or replace the construction error. Migration/
-  reload/record/replay and crash-report/export remain spec-gated by missing
-  chapters.
+  gap is failure-resilient `ThemeFileWatcher.close()`: timer cancellation and
+  owned-executor shutdown must both run when either cleanup raises, while
+  injected executors remain caller-owned. Migration/reload/record/replay and
+  crash-report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11903,5 +11908,24 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   the real removals, and separately combine a reserved-key construction error
   with a hostile cleanup. Both prove no registered route survives. The full
   gate is green: **1502 Python tests passed with 18 expected platform skips**,
+  Ruff clean over `python`, strict mypy clean over **179 package files**, and
+  clean diff checks. No CI or workflow file was touched.
+
+### M5b-104 — failure-resilient Python binding ownership (AVUI-DAT-032…034, AVUI-RUN-030)
+
+- `Binding.detach()` now clears every provider/model/widget subscription and
+  every worker/stale/window/recovery timer before reporting cleanup failures.
+  Handles become terminal before callbacks run, so reentrant or repeated detach
+  cannot repeat a failed external cleanup.
+- `BindingEngine.remove()` and `close()` attempt binding detach, binding-scope
+  teardown, and owned transform-executor shutdown independently, clear graph
+  ownership once, and aggregate only afterward. Failed managed-binding addition
+  rolls back its new executor both after subscription failure and after root-
+  scope rejection.
+- Declarative graph construction preserves the typed construction error ahead
+  of any engine-close fault. Six tests cover partial constructor cleanup,
+  managed-add rollback, scope rejection, multiple hostile unsubscribes/scopes/
+  executor shutdown, terminal idempotence, and declarative unwind. The full
+  gate is green: **1508 Python tests passed with 18 expected platform skips**,
   Ruff clean over `python`, strict mypy clean over **179 package files**, and
   clean diff checks. No CI or workflow file was touched.

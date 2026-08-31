@@ -20,6 +20,7 @@ from avui.data import (
     ObjectModel,
     ProviderConfig,
     ProviderManager,
+    PropertyAdapter,
     StaticProvider,
     TransformRegistry,
     TransformPlacement,
@@ -208,6 +209,200 @@ def test_managed_transform_runs_off_writer_and_returns_through_lane_two() -> Non
     assert binding.counters.worker_submitted == 2
     assert binding.counters.worker_completed == 2
     fixture.engine.close()
+
+
+def test_failed_managed_binding_add_releases_subscription_scope_and_executor() -> None:
+    fixture = Fixture()
+    source = fixture.progress("source")
+    fixture.progress("target")
+    target_adapter = fixture.widgets.property("target", "value")
+    assert target_adapter is not None
+    fixture.transforms.add(
+        "managed",
+        lambda value, _args: TransformResult.success(value),
+        placement=TransformPlacement.MANAGED_WORKER,
+    )
+
+    def fail_observe(_callback: Callable[[], None]) -> int:
+        raise RuntimeError("target observer failed")
+
+    fixture.widgets.expose(
+        "target",
+        "value",
+        PropertyAdapter(
+            target_adapter.type,
+            target_adapter.assign,
+            target_adapter.current,
+            fail_observe,
+            target_adapter.unobserve,
+        ),
+    )
+    observers_before = source.value_property.observer_count
+
+    with pytest.raises(RuntimeError, match="target observer failed"):
+        fixture.engine.add(
+            BindingDeclaration(
+                "managed-failure",
+                "widget:source.value",
+                "widget:target.value",
+                direction=BindingDirection.TWO_WAY,
+                transform=("managed",),
+            )
+        )
+
+    assert source.value_property.observer_count == observers_before
+    assert fixture.engine.transform_executor is None
+    assert fixture.engine.size == 0
+
+
+def test_scope_rejection_rolls_back_new_managed_executor() -> None:
+    fixture = Fixture()
+    fixture.transforms.add(
+        "managed",
+        lambda value, _args: TransformResult.success(value),
+        placement=TransformPlacement.MANAGED_WORKER,
+    )
+    fixture.object("source", {"value": 1})
+    fixture.object("target", {"value": 0})
+    fixture.application.root_scope.teardown()
+
+    with pytest.raises(BindingError, match="application scope is torn down"):
+        fixture.engine.add(
+            BindingDeclaration(
+                "scope-rejected",
+                "model:source.value",
+                "model:target.value",
+                type="int",
+                transform=("managed",),
+            )
+        )
+
+    assert fixture.engine.transform_executor is None
+    assert fixture.engine.size == 0
+
+
+def test_binding_detach_attempts_every_model_unsubscribe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = Fixture()
+    source = fixture.object("source", {"value": 1})
+    target = fixture.object("target", {"value": 2})
+    binding = fixture.engine.add(
+        BindingDeclaration(
+            "two-way",
+            "model:source.value",
+            "model:target.value",
+            type="int",
+            direction=BindingDirection.TWO_WAY,
+        )
+    )
+    source_unsubscribe = source.unsubscribe
+    target_unsubscribe = target.unsubscribe
+    calls: list[str] = []
+
+    def hostile_source(identifier: int) -> bool:
+        calls.append("source")
+        source_unsubscribe(identifier)
+        raise RuntimeError("source unsubscribe failed")
+
+    def record_target(identifier: int) -> bool:
+        calls.append("target")
+        return target_unsubscribe(identifier)
+
+    monkeypatch.setattr(source, "unsubscribe", hostile_source)
+    monkeypatch.setattr(target, "unsubscribe", record_target)
+
+    with pytest.raises(RuntimeError, match="source unsubscribe failed"):
+        binding.detach()
+
+    assert calls == ["source", "target"]
+    assert not binding.enabled
+    binding.detach()
+    assert calls == ["source", "target"]
+    fixture.engine.close()
+
+
+def test_engine_close_completes_bindings_scopes_and_executor_after_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = Fixture()
+    fixture.transforms.add(
+        "managed",
+        lambda value, _args: TransformResult.success(value),
+        placement=TransformPlacement.MANAGED_WORKER,
+    )
+    fixture.object("source", {"value": 1})
+    target = fixture.object("target", {"alpha": 0, "beta": 0})
+    alpha = fixture.engine.add(
+        BindingDeclaration(
+            "alpha",
+            "model:source.value",
+            "model:target.alpha",
+            type="int",
+            transform=("managed",),
+        )
+    )
+    fixture.engine.add(
+        BindingDeclaration(
+            "beta",
+            "model:source.value",
+            "model:target.beta",
+            type="int",
+            transform=("managed",),
+        )
+    )
+    alpha_detach = alpha.detach
+    alpha_scope = fixture.engine._scopes["alpha"]
+    beta_scope = fixture.engine._scopes["beta"]
+    beta_teardown = beta_scope.teardown
+    executor = fixture.engine.transform_executor
+    assert executor is not None
+    shutdown = executor.shutdown
+    alpha_calls = 0
+    calls: list[str] = []
+
+    def hostile_alpha() -> None:
+        nonlocal alpha_calls
+        alpha_calls += 1
+        alpha_detach()
+        if alpha_calls == 1:
+            calls.append("alpha")
+            raise RuntimeError("alpha detach failed")
+
+    def hostile_beta_scope(grace_deadline_ms: int = -1) -> None:
+        calls.append("beta-scope")
+        beta_teardown(grace_deadline_ms)
+        raise ValueError("beta scope failed")
+
+    def hostile_executor(*, cancel: bool = False) -> None:
+        calls.append("executor")
+        shutdown(cancel=cancel)
+        raise OSError("executor shutdown failed")
+
+    monkeypatch.setattr(alpha, "detach", hostile_alpha)
+    monkeypatch.setattr(beta_scope, "teardown", hostile_beta_scope)
+    monkeypatch.setattr(executor, "shutdown", hostile_executor)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        fixture.engine.close()
+
+    assert [str(error) for error in caught.value.exceptions] == [
+        "alpha detach failed",
+        "beta scope failed",
+        "executor shutdown failed",
+    ]
+    assert calls == ["alpha", "beta-scope", "executor"]
+    assert fixture.engine.closed
+    assert fixture.engine.size == 0
+    assert alpha_scope.torn_down
+    assert beta_scope.torn_down
+    assert not executor.submit(lambda: None)
+    fixture.object("late", {"value": 4})
+    fixture.drain()
+    assert target.to_json() == {"alpha": 0, "beta": 0}
+
+    fixture.engine.close()
+    assert calls == ["alpha", "beta-scope", "executor"]
 
 
 def test_managed_transform_preserves_every_sample_order() -> None:

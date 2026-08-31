@@ -315,10 +315,22 @@ class Binding:
             scope_cleanup = services.scope.on_cleanup(detach_owner)
         try:
             self._subscribe_source()
-        except Exception:
-            self.detach()
+        except BaseException as error:
+            cleanup_errors: list[BaseException] = []
+            try:
+                self.detach()
+            except BaseException as cleanup_error:
+                cleanup_errors.append(cleanup_error)
             if services.scope is not None:
-                services.scope.remove_cleanup(scope_cleanup)
+                try:
+                    services.scope.remove_cleanup(scope_cleanup)
+                except BaseException as cleanup_error:
+                    cleanup_errors.append(cleanup_error)
+            if cleanup_errors:
+                raise BaseExceptionGroup(
+                    "binding construction and cleanup failed",
+                    [error, *cleanup_errors],
+                )
             raise
 
     @property
@@ -450,58 +462,85 @@ class Binding:
             and not self._pump_recovery_timer
         ):
             return
+        errors: list[BaseException] = []
+
+        def attempt(callback: Callable[[], object]) -> None:
+            try:
+                callback()
+            except BaseException as error:
+                errors.append(error)
+
         self._enabled = False
         self._generation += 1
         self._pump_posted = False
         if self._worker_run is not None:
             scheduler = self._services.scheduler
-            if self._worker_run.timeout_timer and scheduler is not None:
-                scheduler.cancel(self._worker_run.timeout_timer)
+            timeout_timer = self._worker_run.timeout_timer
             self._worker_run = None
             self._worker_in_flight = False
             self._bump("worker_late_discarded")
+            if timeout_timer and scheduler is not None:
+                selected_scheduler = scheduler
+                attempt(lambda: selected_scheduler.cancel(timeout_timer))
         providers = self._context.providers
-        if self._sample_subscription and providers is not None:
-            providers.unsubscribe(self._sample_subscription)
+        if self._sample_subscription:
+            subscription = self._sample_subscription
             self._sample_subscription = 0
-        if self._state_subscription and providers is not None:
-            providers.unsubscribe(self._state_subscription)
+            if providers is not None:
+                attempt(lambda: providers.unsubscribe(subscription))
+        if self._state_subscription:
+            subscription = self._state_subscription
             self._state_subscription = 0
-        if self._stale_timer and self._services.scheduler is not None:
-            self._services.scheduler.cancel(self._stale_timer)
+            if providers is not None:
+                attempt(lambda: providers.unsubscribe(subscription))
+        scheduler = self._services.scheduler
+        if self._stale_timer:
+            timer = self._stale_timer
             self._stale_timer = 0
-        if self._window_timer and self._services.scheduler is not None:
-            self._services.scheduler.cancel(self._window_timer)
+            if scheduler is not None:
+                attempt(lambda: scheduler.cancel(timer))
+        if self._window_timer:
+            timer = self._window_timer
             self._window_timer = 0
-        if self._pump_recovery_timer and self._services.scheduler is not None:
-            self._services.scheduler.cancel(self._pump_recovery_timer)
+            if scheduler is not None:
+                attempt(lambda: scheduler.cancel(timer))
+        if self._pump_recovery_timer:
+            timer = self._pump_recovery_timer
             self._pump_recovery_timer = 0
+            if scheduler is not None:
+                attempt(lambda: scheduler.cancel(timer))
         model = self._resolved.source_model
-        if self._model_subscription and model is not None:
-            model.unsubscribe(self._model_subscription)
+        if self._model_subscription:
+            subscription = self._model_subscription
             self._model_subscription = 0
+            if model is not None:
+                attempt(lambda: model.unsubscribe(subscription))
         target_model = self._resolved.target_model
-        if self._target_model_subscription and target_model is not None:
-            target_model.unsubscribe(self._target_model_subscription)
+        if self._target_model_subscription:
+            subscription = self._target_model_subscription
             self._target_model_subscription = 0
+            if target_model is not None:
+                attempt(lambda: target_model.unsubscribe(subscription))
         adapter = self._resolved.source_adapter
-        if (
-            self._source_widget_observer
-            and adapter is not None
-            and adapter.unobserve is not None
-        ):
-            adapter.unobserve(self._source_widget_observer)
+        if self._source_widget_observer:
+            observer = self._source_widget_observer
             self._source_widget_observer = 0
+            if adapter is not None and adapter.unobserve is not None:
+                unobserve = adapter.unobserve
+                attempt(lambda: unobserve(observer))
         target_adapter = self._resolved.target_adapter
-        if (
-            self._target_widget_observer
-            and target_adapter is not None
-            and target_adapter.unobserve is not None
-        ):
-            target_adapter.unobserve(self._target_widget_observer)
+        if self._target_widget_observer:
+            observer = self._target_widget_observer
             self._target_widget_observer = 0
+            if target_adapter is not None and target_adapter.unobserve is not None:
+                unobserve = target_adapter.unobserve
+                attempt(lambda: unobserve(observer))
         self._last_source_model_value = _UNSET
         self._last_target_model_value = _UNSET
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("binding detach failed", errors)
 
     def _on_sample(self, sample: Sample) -> SampleDisposition:
         if not self._enabled:

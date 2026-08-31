@@ -1352,6 +1352,64 @@ def test_binding_constructor_failure_unwinds_partial_widget_subscription() -> No
     assert source.value_property.observer_count == observers_before
 
 
+def test_binding_constructor_preserves_subscription_and_cleanup_failures() -> None:
+    fixture = Fixture()
+    source = fixture.progress("source")
+    fixture.progress("target")
+    source_adapter = fixture.widgets.property("source", "value")
+    target_adapter = fixture.widgets.property("target", "value")
+    assert source_adapter is not None and source_adapter.unobserve is not None
+    assert target_adapter is not None
+    source_unobserve = source_adapter.unobserve
+
+    def hostile_unobserve(identifier: int) -> bool:
+        source_unobserve(identifier)
+        raise ValueError("source cleanup failed")
+
+    def fail_observe(_callback: Callable[[], None]) -> int:
+        raise RuntimeError("target subscribe failed")
+
+    fixture.widgets.expose(
+        "source",
+        "value",
+        PropertyAdapter(
+            source_adapter.type,
+            source_adapter.assign,
+            source_adapter.current,
+            source_adapter.observe,
+            hostile_unobserve,
+        ),
+    )
+    fixture.widgets.expose(
+        "target",
+        "value",
+        PropertyAdapter(
+            target_adapter.type,
+            target_adapter.assign,
+            target_adapter.current,
+            fail_observe,
+            target_adapter.unobserve,
+        ),
+    )
+    observers_before = source.value_property.observer_count
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        fixture.bind(
+            BindingDeclaration(
+                "partial-hostile",
+                "widget:source.value",
+                "widget:target.value",
+                direction=BindingDirection.TWO_WAY,
+            )
+        )
+
+    assert isinstance(caught.value.exceptions[0], RuntimeError)
+    assert "target subscribe failed" in str(caught.value.exceptions[0])
+    assert isinstance(caught.value.exceptions[1], ValueError)
+    assert "source cleanup failed" in str(caught.value.exceptions[1])
+    assert source.value_property.observer_count == observers_before
+
+
 def test_reverse_write_failure_is_diagnosed_without_mutating_the_source() -> None:
     fixture = Fixture()
     source = ScalarModel("source", "float", 1.0)

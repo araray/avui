@@ -82,12 +82,20 @@ class RuntimeBindingGraph:
             transforms,
         )
         self._binding_order: list[str] = []
+        self._closed = False
 
     @property
     def binding_order(self) -> tuple[str, ...]:
         return tuple(self._binding_order)
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
         self.engine.close()
 
 
@@ -913,8 +921,14 @@ def instantiate_binding_graph(
 
         graph.engine.synchronize()
         return graph
-    except BaseException:
-        graph.close()
+    except BaseException as error:
+        try:
+            graph.close()
+        except BaseException as cleanup_error:
+            raise BaseExceptionGroup(
+                "binding graph construction and cleanup failed",
+                [error, cleanup_error],
+            )
         raise
 
 

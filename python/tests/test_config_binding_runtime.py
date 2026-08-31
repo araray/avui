@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+import avui.config.binding_runtime as binding_runtime_module
+
 from avui.config import (
     BindingConstructionError,
     ConstructionPlan,
@@ -333,3 +335,54 @@ def test_rejects_incomplete_binding_order_and_endpoint_cycles() -> None:
             providers.manager,
         )
     providers.close()
+
+
+def test_construction_preserves_binding_and_cleanup_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = plan_at(EXAMPLES / "hello.yaml")
+    plan = ConstructionPlan(deepcopy(source.value))
+    plan.value["binding_order"] = ["greeting-text", "greeting-text"]
+    application = Application("com.example.binding-unwind", VirtualClock())
+    models = instantiate_model_graph(plan, application)
+    providers = instantiate_provider_graph(plan, application)
+    transforms = instantiate_transform_graph(plan)
+    forest = instantiate_widget_forest(plan, models=models.registry)
+    close_engine = binding_runtime_module.BindingEngine.close
+    unsubscribe = providers.manager.unsubscribe
+    unsubscribed: list[int] = []
+
+    def record_unsubscribe(identifier: int) -> bool:
+        unsubscribed.append(identifier)
+        return unsubscribe(identifier)
+
+    def hostile_close(owner: object) -> None:
+        close_engine(owner)
+        raise RuntimeError("binding graph cleanup failed")
+
+    monkeypatch.setattr(providers.manager, "unsubscribe", record_unsubscribe)
+    monkeypatch.setattr(
+        binding_runtime_module.BindingEngine,
+        "close",
+        hostile_close,
+    )
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        instantiate_binding_graph(
+            plan,
+            application,
+            models.registry,
+            forest,
+            providers.manager,
+            transforms.registry,
+        )
+
+    assert isinstance(caught.value.exceptions[0], BindingConstructionError)
+    assert "duplicate binding order" in str(caught.value.exceptions[0])
+    assert isinstance(caught.value.exceptions[1], RuntimeError)
+    assert "binding graph cleanup failed" in str(caught.value.exceptions[1])
+    assert len(unsubscribed) == 2
+
+    providers.close()
+    forest.close()
+    models.close()

@@ -111,6 +111,10 @@ class BindingEngine:
     def transform_executor(self) -> TransformExecutor | None:
         return self._transform_executor
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def __len__(self) -> int:
         return self.size
 
@@ -175,20 +179,36 @@ class BindingEngine:
         if cycle is not None:
             raise BindingError(cycle)
         address = self._candidate_address(declaration)
+        created_executor = False
         if self._transform_executor is None and any(
             transform.placement is TransformPlacement.MANAGED_WORKER
             for transform in resolved.chain
         ):
             self._transform_executor = TransformExecutor()
             self._owns_transform_executor = True
+            created_executor = True
         try:
             scope = self._application.root_scope.create_child(
                 ScopeKind.BINDING, f"binding:{declaration.id}"
             )
         except RuntimeError as error:
-            raise BindingError(
+            failure = BindingError(
                 f"binding {declaration.id!r}: application scope is torn down"
-            ) from error
+            )
+            cleanup_errors: list[BaseException] = []
+            if created_executor and self._transform_executor is not None:
+                executor, self._transform_executor = self._transform_executor, None
+                self._owns_transform_executor = False
+                try:
+                    executor.shutdown()
+                except BaseException as cleanup_error:
+                    cleanup_errors.append(cleanup_error)
+            if cleanup_errors:
+                raise BaseExceptionGroup(
+                    "binding add and cleanup failed",
+                    [failure, *cleanup_errors],
+                )
+            raise failure from error
         try:
             binding = Binding(
                 declaration,
@@ -205,12 +225,30 @@ class BindingEngine:
                 self._transforms,
             )
             binding._set_address(address)
-        except Exception:
+            self._bindings[declaration.id] = binding
+            self._scopes[declaration.id] = scope
+        except BaseException as error:
+            self._bindings.pop(declaration.id, None)
+            self._scopes.pop(declaration.id, None)
+            cleanup_errors = []
             if not scope.torn_down:
-                scope.teardown()
+                try:
+                    scope.teardown()
+                except BaseException as cleanup_error:
+                    cleanup_errors.append(cleanup_error)
+            if created_executor and self._transform_executor is not None:
+                executor, self._transform_executor = self._transform_executor, None
+                self._owns_transform_executor = False
+                try:
+                    executor.shutdown()
+                except BaseException as cleanup_error:
+                    cleanup_errors.append(cleanup_error)
+            if cleanup_errors:
+                raise BaseExceptionGroup(
+                    "binding add and cleanup failed",
+                    [error, *cleanup_errors],
+                )
             raise
-        self._bindings[declaration.id] = binding
-        self._scopes[declaration.id] = scope
         return binding
 
     def synchronize(self) -> None:
@@ -222,14 +260,21 @@ class BindingEngine:
     def remove(self, identifier: str) -> bool:
         if not isinstance(identifier, str):
             raise TypeError("binding removal id must be a string")
-        binding = self._bindings.get(identifier)
+        binding = self._bindings.pop(identifier, None)
         if binding is None:
             return False
-        binding.detach()
         scope = self._scopes.pop(identifier)
+        errors: list[BaseException] = []
+        try:
+            binding.detach()
+        except BaseException as error:
+            errors.append(error)
         if not scope.torn_down:
-            scope.teardown()
-        del self._bindings[identifier]
+            try:
+                scope.teardown()
+            except BaseException as error:
+                errors.append(error)
+        self._raise_cleanup_errors("binding removal failed", errors)
         return True
 
     def close(self) -> None:
@@ -237,16 +282,36 @@ class BindingEngine:
             return
         self._closed = True
         root_torn_down = self._application.root_scope.torn_down
+        errors: list[BaseException] = []
         for identifier in self.binding_ids:
             binding = self._bindings[identifier]
-            binding.detach()
+            try:
+                binding.detach()
+            except BaseException as error:
+                errors.append(error)
             scope = self._scopes[identifier]
             if not root_torn_down and not scope.torn_down:
-                scope.teardown()
+                try:
+                    scope.teardown()
+                except BaseException as error:
+                    errors.append(error)
         if self._owns_transform_executor and self._transform_executor is not None:
-            self._transform_executor.shutdown()
+            try:
+                self._transform_executor.shutdown()
+            except BaseException as error:
+                errors.append(error)
         self._bindings.clear()
         self._scopes.clear()
+        self._raise_cleanup_errors("binding engine close failed", errors)
+
+    @staticmethod
+    def _raise_cleanup_errors(
+        message: str, errors: list[BaseException]
+    ) -> None:
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup(message, errors)
 
     def provider_ids_bound_to_widget(self, widget_id: str) -> tuple[str, ...]:
         if not isinstance(widget_id, str):
