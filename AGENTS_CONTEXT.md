@@ -332,6 +332,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Separately held models remain ordinary detached values for inspection and
   mutation, while a caller-held closed graph/registry retains no model or
   callback owner.
+- Python `RuntimeCommandGraph.close()` now snapshots its tracked keymap and
+  alias cleanup set, clears both handle lists and the complete
+  `RuntimeCommandServices` bundle before invoking external removals, and keeps
+  the existing exhaustive ordered error reporting. Closed graph service access
+  fails clearly, while immutable command-order diagnostics remain available.
+  A held closed graph therefore no longer retains CommandRegistry, Keymap,
+  widget forest, tag types, or diagnostic callback owners.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -368,11 +375,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1571 Python tests passed with 18 expected platform skips**;
+  this slice); **1572 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
-- CI/workflow changes remain explicitly out of scope. The known Python model-
-  registry ownership gap is closed. Next, audit the source and progress matrix
+- CI/workflow changes remain explicitly out of scope. The known Python command-
+  graph ownership gap is closed. Next, audit the source and progress matrix
   for another concrete non-gated implementation gap;
   migration/reload/record/replay, persistence/export, control/approval, ABI/
   bindings, observability, and crash-report formats remain gated by missing
@@ -12842,3 +12849,22 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   values. The full gate is green: **1571 Python tests passed with 18 expected
   platform skips**, Ruff clean over `python`, strict mypy clean over **179
   package files**, and clean diff checks. No CI/workflow file was touched.
+
+### M5b-141 — terminal Python command-graph ownership (AVUI-CMD-001…004, AVUI-RUN-030)
+
+- `RuntimeCommandGraph.close()` now snapshots reverse keymap/alias cleanup
+  order, clears the tracked handles and its entire `RuntimeCommandServices`
+  reference before calling external registries, then preserves the established
+  exhaustive removal and ordered exception aggregation. Reentrant or repeated
+  close cannot retry a real-then-failing removal or reacquire collaborators.
+- The active `services` property retains its typed public surface, while access
+  after terminal close raises the existing structured construction diagnostic.
+  Immutable command-order history remains inspectable and keymap ownership is
+  visibly empty. A caller-held graph no longer retains CommandRegistry, Keymap,
+  RuntimeWidgetForest, TypeRegistry, or the diagnostic callback owner.
+- The existing hostile cleanup regression now proves service pre-clear; a new
+  weak-reference regression covers the complete service bundle, repeated close,
+  post-close rejection, and callback-owner release. The full gate is green:
+  **1572 Python tests passed with 18 expected platform skips**, Ruff clean over
+  `python`, strict mypy clean over **179 package files**, and clean diff checks.
+  No CI/workflow file was touched.

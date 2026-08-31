@@ -69,7 +69,9 @@ class RuntimeCommandGraph:
     """Own reversible alias and keymap registrations."""
 
     def __init__(self, services: RuntimeCommandServices) -> None:
-        self.services = services
+        if not isinstance(services, RuntimeCommandServices):
+            raise TypeError("runtime command graph requires typed services")
+        self._services: RuntimeCommandServices | None = services
         self._command_order: list[str] = []
         self._registered_aliases: list[str] = []
         self._keymap_bindings: list[int] = []
@@ -87,24 +89,38 @@ class RuntimeCommandGraph:
     def closed(self) -> bool:
         return self._closed
 
+    @property
+    def services(self) -> RuntimeCommandServices:
+        services = self._services
+        if services is None:
+            raise CommandConstructionError(
+                "", "", "access services after graph close"
+            )
+        return services
+
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
-        errors: list[BaseException] = []
-        if self.services.keymap is not None:
-            for identifier in reversed(self._keymap_bindings):
-                try:
-                    self.services.keymap.remove_binding(identifier)
-                except BaseException as error:
-                    errors.append(error)
-        for alias in reversed(self._registered_aliases):
-            try:
-                self.services.commands.remove_alias(alias)
-            except BaseException as error:
-                errors.append(error)
+        services, self._services = self._services, None
+        keymap_bindings = tuple(reversed(self._keymap_bindings))
+        aliases = tuple(reversed(self._registered_aliases))
         self._keymap_bindings.clear()
         self._registered_aliases.clear()
+        if services is None:
+            return
+        errors: list[BaseException] = []
+        if services.keymap is not None:
+            for identifier in keymap_bindings:
+                try:
+                    services.keymap.remove_binding(identifier)
+                except BaseException as error:
+                    errors.append(error)
+        for alias in aliases:
+            try:
+                services.commands.remove_alias(alias)
+            except BaseException as error:
+                errors.append(error)
         if len(errors) == 1:
             raise errors[0]
         if errors:

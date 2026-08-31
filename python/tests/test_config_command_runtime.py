@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import gc
 from pathlib import Path
+import weakref
 
 import pytest
 
@@ -26,6 +28,7 @@ from avui.config import (
 )
 from avui.input import parse_key_chord
 from avui.runtime import Application, EventEmitter, VirtualClock
+from avui.tags import TypeRegistry
 
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -159,11 +162,66 @@ def test_close_removes_every_keymap_and_alias_after_hostile_cleanup(
         "alias:quit",
     ]
     assert graph.closed
+    assert graph._services is None
     assert not commands.is_alias("quit")
     assert not commands.is_alias("inspect")
     assert keymap.effective(parse_key_chord("Ctrl+X"), KeyContext()) is None
     assert keymap.effective(parse_key_chord("Ctrl+Y"), KeyContext()) is None
     graph.close()
+
+
+def test_closed_command_graph_releases_its_complete_service_bundle() -> None:
+    class DiagnosticOwner:
+        def diagnose(self, _message: str) -> None:
+            return None
+
+    plan = plan_at(EXAMPLES / "hello.yaml")
+    application = Application("released-command-graph", VirtualClock())
+    commands, keymap, created_services = command_services(application, plan)
+    forest = created_services.widgets
+    assert forest is not None
+    tag_types = TypeRegistry()
+    owner = DiagnosticOwner()
+    services = RuntimeCommandServices(
+        commands,
+        keymap,
+        forest,
+        tag_types,
+        owner.diagnose,
+    )
+    del created_services
+    graph = instantiate_command_graph(plan, services)
+
+    application_ref = weakref.ref(application)
+    commands_ref = weakref.ref(commands)
+    keymap_ref = weakref.ref(keymap)
+    forest_ref = weakref.ref(forest)
+    tag_types_ref = weakref.ref(tag_types)
+    owner_ref = weakref.ref(owner)
+    graph.close()
+
+    assert graph.closed
+    assert graph._services is None
+    assert graph.keymap_bindings == ()
+    with pytest.raises(CommandConstructionError, match="services after graph close"):
+        _ = graph.services
+    graph.close()
+    forest.close()
+
+    del application
+    del commands
+    del keymap
+    del forest
+    del tag_types
+    del owner
+    del services
+    gc.collect()
+    assert application_ref() is None
+    assert commands_ref() is None
+    assert keymap_ref() is None
+    assert forest_ref() is None
+    assert tag_types_ref() is None
+    assert owner_ref() is None
 
 
 def test_construction_preserves_keymap_and_cleanup_failures(
