@@ -78,10 +78,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `30f7455` (`feat(cli): run safe mode in pure
-  Python`). Python safe mode now validates and reports directly from the inert
-  stage-10 construction plan without locating a native executable, acquiring a
-  terminal, or activating providers, commands, plugins, or transports.
+- Latest implementation commit: `118bc40` (`feat(data): complete Python model
+  catalog`). Python now implements the two previously advertised-but-missing
+  `ValidationModel` and `StreamModel` types, completing the eight-type model
+  catalog required by declarative graph construction.
+- `30f7455` moved Python safe mode onto the inert stage-10 plan without a native
+  executable, terminal, or activated providers/commands/plugins/transports.
 - `142863b` similarly moved `avui doctor` in process. Live/render-once `run`
   and `explain-layout` still use the native runner and are the remaining CLI
   bridge work under AVUI-PY-001.
@@ -11305,3 +11307,22 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   escape-free output with no provider side effect.
 - The complete CLI suite passes (**32 tests**), alongside Ruff, strict mypy,
   and clean diff checks. No CI or workflow file was touched.
+
+### M5b-77 — complete pure-Python model catalog (AVUI-DAT-024/030/031 HARDENING)
+
+- `ModelKind` and the declarative schema exposed all eight stable model kinds,
+  but Python had no `ValidationModel` or `StreamModel` classes. This prevented
+  a native Python declarative graph from constructing form validation and the
+  bounded stream used by the richer live telemetry example.
+- `ValidationModel` now observes an `ObjectModel`, owns deterministic per-field
+  validators/errors and validity projection, forwards field writes, emits
+  model notifications, and can detach cleanly from its host.
+- `StreamModel` now owns the existing bounded `RecordBuffer`, monotonic record
+  identities, append/replace/upsert merge semantics, declared-key enforcement,
+  malformed/drop accounting, read-only buffer projection, and `rows`/`records`
+  binding views.
+- Direct tests cover validation transitions/detachment, bounded eviction and
+  record sequences, keyless-upsert refusal, keyed replacement with identity
+  preservation, malformed accounting, and exact JSON projection. The full
+  data-model file passes (**25 tests**), alongside Ruff and strict mypy. No CI
+  or workflow file was touched.
