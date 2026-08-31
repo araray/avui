@@ -3,23 +3,93 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from avui.config import (
     ConstructionPlan,
     RuntimeConstructionError,
+    core_widget_registry,
     instantiate_model_graph,
     instantiate_widget_forest,
     load_fully_validated_app,
 )
+from avui.core import Lifecycle
 from avui.data import MergePolicy, StreamModel
 from avui.layout import Axis, DockEdge
-from avui.widgets import Dock, ProgressBar, SplitPane, Table, TextView
+from avui.widget import Widget, WidgetConfig, WidgetRegistry
+from avui.widgets import (
+    Dock,
+    Label,
+    ProgressBar,
+    SplitPane,
+    Stack,
+    Table,
+    TextView,
+)
 
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
+
+
+class ProbeLabel(Label):
+    def __init__(
+        self,
+        config: WidgetConfig,
+        events: list[str],
+        *,
+        fail_dispose: bool = False,
+    ) -> None:
+        super().__init__(config)
+        self._events = events
+        self._fail_dispose = fail_dispose
+
+    def on_dispose(self) -> None:
+        self._events.append(f"dispose:{self.identifier}")
+        super().on_dispose()
+        if self._fail_dispose:
+            raise RuntimeError(f"dispose failed: {self.identifier}")
+
+
+class ProbeStack(Stack):
+    def __init__(
+        self,
+        config: WidgetConfig,
+        events: list[str],
+        *,
+        fail_second_child: bool = False,
+    ) -> None:
+        super().__init__(config)
+        self._events = events
+        self._fail_second_child = fail_second_child
+
+    def on_children_changed(self) -> None:
+        if self._fail_second_child and len(self.children) == 2:
+            raise RuntimeError("second child rejected")
+
+    def on_dispose(self) -> None:
+        self._events.append(f"dispose:{self.identifier}")
+
+
+def _override_factory(
+    registry: WidgetRegistry,
+    name: str,
+    factory: Any,
+) -> None:
+    registration = registry.lookup(name)
+    assert registration is not None
+    result = registry.add(
+        replace(
+            registration,
+            configured_factory=factory,
+            origin=f"test:{name}",
+            override_existing=True,
+        )
+    )
+    assert result.ok
 
 
 def _plan(path: Path) -> ConstructionPlan:
@@ -123,3 +193,127 @@ def test_rejects_wrong_model_key_and_invalid_plan_order_and_roots() -> None:
     wrong_roots.value["views"][0]["roots"] = ["title"]
     with pytest.raises(RuntimeConstructionError, match="do not match its planned roots"):
         instantiate_widget_forest(wrong_roots, models=graph.registry)
+
+
+def test_late_factory_failure_disposes_earlier_widget_results() -> None:
+    registry = core_widget_registry()
+    events: list[str] = []
+    created: list[ProbeLabel] = []
+
+    def create_label(config: WidgetConfig) -> Widget:
+        if config.id == "greeting":
+            raise RuntimeError("label factory exploded")
+        widget = ProbeLabel(config, events)
+        created.append(widget)
+        return widget
+
+    _override_factory(registry, "label", create_label)
+
+    with pytest.raises(RuntimeConstructionError, match="label factory exploded"):
+        instantiate_widget_forest(_plan(EXAMPLES / "hello.yaml"), registry)
+
+    assert events == ["dispose:title"]
+    assert created[0].lifecycle is Lifecycle.DISPOSED
+    assert created[0].parent is None
+
+
+def test_rejected_current_factory_result_is_disposed() -> None:
+    registry = core_widget_registry()
+    events: list[str] = []
+    created: list[ProbeLabel] = []
+
+    def create_wrong_label(config: WidgetConfig) -> Widget:
+        widget = ProbeLabel(
+            replace(config, id=f"{config.id}-wrong"), events
+        )
+        created.append(widget)
+        return widget
+
+    _override_factory(registry, "label", create_wrong_label)
+
+    with pytest.raises(RuntimeConstructionError, match="preserve the validated widget id"):
+        instantiate_widget_forest(_plan(EXAMPLES / "hello.yaml"), registry)
+
+    assert events == ["dispose:title-wrong"]
+    assert created[0].lifecycle is Lifecycle.DISPOSED
+
+
+def test_partial_attachment_failure_disposes_child_first_and_detaches() -> None:
+    registry = core_widget_registry()
+    events: list[str] = []
+    labels: list[ProbeLabel] = []
+    stacks: list[ProbeStack] = []
+
+    def create_label(config: WidgetConfig) -> Widget:
+        widget = ProbeLabel(config, events)
+        labels.append(widget)
+        return widget
+
+    def create_stack(config: WidgetConfig) -> Widget:
+        widget = ProbeStack(config, events, fail_second_child=True)
+        stacks.append(widget)
+        return widget
+
+    _override_factory(registry, "label", create_label)
+    _override_factory(registry, "stack", create_stack)
+
+    with pytest.raises(RuntimeConstructionError, match="second child rejected"):
+        instantiate_widget_forest(_plan(EXAMPLES / "hello.yaml"), registry)
+
+    assert events == ["dispose:greeting", "dispose:title", "dispose:root"]
+    assert stacks[0].children == ()
+    assert all(widget.parent is None for widget in labels)
+    assert all(widget.lifecycle is Lifecycle.DISPOSED for widget in [*labels, *stacks])
+
+
+def test_construction_preserves_factory_and_disposal_failures() -> None:
+    registry = core_widget_registry()
+    events: list[str] = []
+    created: list[ProbeLabel] = []
+
+    def create_label(config: WidgetConfig) -> Widget:
+        if config.id == "greeting":
+            raise RuntimeError("late label failure")
+        widget = ProbeLabel(config, events, fail_dispose=True)
+        created.append(widget)
+        return widget
+
+    _override_factory(registry, "label", create_label)
+
+    with pytest.raises(BaseExceptionGroup) as caught:
+        instantiate_widget_forest(_plan(EXAMPLES / "hello.yaml"), registry)
+
+    assert isinstance(caught.value.exceptions[0], RuntimeConstructionError)
+    assert "late label failure" in str(caught.value.exceptions[0])
+    assert isinstance(caught.value.exceptions[1], RuntimeError)
+    assert "dispose failed: title" in str(caught.value.exceptions[1])
+    assert events == ["dispose:title"]
+    assert created[0].lifecycle is Lifecycle.DISPOSED
+
+
+def test_widget_forest_close_is_child_first_idempotent_and_terminal() -> None:
+    registry = core_widget_registry()
+    events: list[str] = []
+
+    def create_label(config: WidgetConfig) -> Widget:
+        return ProbeLabel(config, events)
+
+    def create_stack(config: WidgetConfig) -> Widget:
+        return ProbeStack(config, events)
+
+    _override_factory(registry, "label", create_label)
+    _override_factory(registry, "stack", create_stack)
+    forest = instantiate_widget_forest(
+        _plan(EXAMPLES / "hello.yaml"), registry
+    )
+    widgets = [forest.find(identifier) for identifier in forest.widget_ids]
+
+    forest.close()
+    forest.close()
+
+    assert forest.closed
+    assert events == ["dispose:greeting", "dispose:title", "dispose:root"]
+    assert all(
+        widget is not None and widget.lifecycle is Lifecycle.DISPOSED
+        for widget in widgets
+    )

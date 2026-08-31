@@ -129,6 +129,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   factory/order failures close the accumulated graph and manager, and hostile
   cleanup cannot prevent remaining providers, scopes, or fan-out state from
   being released. The original construction failure remains first.
+- Python widget-forest construction now owns every factory result immediately.
+  Later configuration, identity, attachment, or forest-invariant failures
+  dispose the complete detached forest child-first, including a partially
+  attached current widget, before propagating the original error. Forest close
+  is terminal, idempotent, and part of both host cleanup paths.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -165,14 +170,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1495 Python tests passed with 18 expected platform skips**;
+  this slice); **1500 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is exception-safe `instantiate_widget_forest()`: a later custom factory,
-  attachment, or invariant failure must dispose every already-created widget
-  and subtree without mounting or acquiring a backend. Migration/reload/record/
-  replay and crash-report/export remain spec-gated by missing chapters.
+  gap is failure-resilient `RuntimeCommandGraph` construction/close: a hostile
+  alias or keymap removal must not skip later registrations or replace the
+  original construction error. Migration/reload/record/replay and crash-report/
+  export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11859,3 +11864,23 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   gate is green: **1495 Python tests passed with 18 expected platform skips**,
   Ruff clean over `python`, strict mypy clean over **179 package files**, and
   clean diff checks. No CI or workflow file was touched.
+
+### M5b-102 — exception-safe Python widget-forest ownership (AVUI-WID-001…005, AVUI-RUN-030)
+
+- `RuntimeWidgetForest` now adopts a factory result before validating its
+  identity, type, live configuration, or planned attachment. Any later failure
+  closes the forest in reverse preorder, so descendants, later siblings, and
+  parents are disposed deterministically even after a parent hook partially
+  attached the current child.
+- Detached inert widgets have a terminal cleanup path that invokes their
+  disposal hook, releases constructor-time model/buffer observers, severs the
+  unmounted structure, and reaches `DISPOSED` even when the hook raises. A clean
+  unwind preserves the original construction exception; cleanup faults follow
+  it in a `BaseExceptionGroup`.
+- Normal and failed declarative-host cleanup close the forest after tree
+  ownership. Tests cover late factory failure, a bad returned identity, partial
+  attachment, simultaneous factory/disposal faults, idempotent child-first
+  close, and host integration. The full gate is green: **1500 Python tests
+  passed with 18 expected platform skips**, Ruff clean over `python`, strict
+  mypy clean over **179 package files**, and clean diff checks. No CI or
+  workflow file was touched.

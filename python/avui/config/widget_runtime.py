@@ -88,6 +88,8 @@ class RuntimeWidgetForest:
         self.views: list[RuntimeView] = []
         self._widgets: dict[str, Widget] = {}
         self._widget_views: dict[str, str] = {}
+        self._widget_order: list[Widget] = []
+        self._closed = False
 
     def find(self, identifier: str) -> Widget | None:
         return self._widgets.get(identifier)
@@ -98,6 +100,44 @@ class RuntimeWidgetForest:
     @property
     def widget_ids(self) -> tuple[str, ...]:
         return tuple(sorted(self._widgets))
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def _adopt(self, identifier: str, view_id: str, widget: Widget) -> None:
+        self._widgets[identifier] = widget
+        self._widget_views[identifier] = view_id
+        self._widget_order.append(widget)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        preorder: list[Widget] = []
+        seen: set[int] = set()
+
+        def collect(widget: Widget) -> None:
+            identity = id(widget)
+            if identity in seen:
+                return
+            seen.add(identity)
+            preorder.append(widget)
+            for child in widget.children:
+                collect(child)
+
+        for widget in self._widget_order:
+            collect(widget)
+        errors: list[BaseException] = []
+        for widget in reversed(preorder):
+            try:
+                widget._dispose_inert()
+            except BaseException as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("widget forest close failed", errors)
 
 
 _REGISTRATION_GROUPS = (
@@ -893,6 +933,33 @@ def instantiate_widget_forest(
     )
     selected_registry = registry or core_widget_registry()
     result = RuntimeWidgetForest()
+    try:
+        _populate_widget_forest(
+            result,
+            raw_views,
+            raw_widgets,
+            selected_registry,
+            models,
+        )
+    except BaseException as error:
+        try:
+            result.close()
+        except BaseException as cleanup_error:
+            raise BaseExceptionGroup(
+                "widget forest construction and cleanup failed",
+                [error, cleanup_error],
+            )
+        raise
+    return result
+
+
+def _populate_widget_forest(
+    result: RuntimeWidgetForest,
+    raw_views: list[Any],
+    raw_widgets: list[Any],
+    selected_registry: WidgetRegistry,
+    models: ModelRegistry | None,
+) -> None:
     views_by_id: dict[str, RuntimeView] = {}
     expected_roots: dict[str, list[str]] = {}
     for index, raw in enumerate(raw_views):
@@ -966,6 +1033,7 @@ def instantiate_widget_forest(
             identifier,
             object_path,
         )
+        result._adopt(identifier, view_id, widget)
         if widget.identifier != identifier:
             _fail(
                 identifier,
@@ -1045,9 +1113,6 @@ def instantiate_widget_forest(
                         object_path,
                         f"cannot attach to parent {parent!r}: {error}",
                     )
-        result._widgets[identifier] = widget
-        result._widget_views[identifier] = view_id
-
     for view in result.views:
         actual_roots = [root.identifier for root in view.roots]
         if actual_roots != expected_roots[view.id]:
@@ -1070,7 +1135,6 @@ def instantiate_widget_forest(
                     "/views",
                     f"focus entry {view.focus_entry!r} belongs to a different view",
                 )
-    return result
 
 
 __all__ = [

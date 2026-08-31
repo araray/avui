@@ -353,6 +353,7 @@ def test_close_attempts_every_owner_and_aggregates_failures(
     assert calls == ["bindings", "providers", "tree"]
     assert host.application.state is AppState.TERMINATED
     assert host.backend.shutdown_called  # type: ignore[attr-defined]
+    assert host.forest.closed
     host.close()
     assert calls == ["bindings", "providers", "tree"]
 
@@ -371,6 +372,7 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     close_session = runtime_host_module.RuntimeSession.close
     detach_confirmation = runtime_host_module.DialogConfirmationService.detach
     close_tree = runtime_host_module.WidgetTree.close
+    close_forest = runtime_host_module.RuntimeWidgetForest.close
     close_bindings = runtime_host_module.RuntimeBindingGraph.close
     close_providers = runtime_host_module.RuntimeProviderGraph.close
     close_models = runtime_host_module.RuntimeModelGraph.close
@@ -392,6 +394,10 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
     def record_tree(owner: object) -> object:
         calls.append("tree")
         return close_tree(owner)
+
+    def record_forest(owner: object) -> None:
+        calls.append("forest")
+        close_forest(owner)
 
     def record_bindings(owner: object) -> None:
         calls.append("bindings")
@@ -427,6 +433,11 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
         record_confirmation,
     )
     monkeypatch.setattr(runtime_host_module.WidgetTree, "close", record_tree)
+    monkeypatch.setattr(
+        runtime_host_module.RuntimeWidgetForest,
+        "close",
+        record_forest,
+    )
     monkeypatch.setattr(
         runtime_host_module.RuntimeBindingGraph,
         "close",
@@ -467,6 +478,7 @@ def test_late_construction_failure_unwinds_every_acquired_owner(
         "tree",
         "bindings",
         "providers",
+        "forest",
         "models",
         "application",
     ]

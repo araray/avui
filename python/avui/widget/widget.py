@@ -1026,6 +1026,27 @@ class Widget(Paintable):
         self.on_create()
         self._created = True
 
+    def _dispose_inert(self) -> bool:
+        """Dispose an unmounted factory result that never reached a tree."""
+
+        if self._lifecycle is Lifecycle.DISPOSED:
+            return False
+        if self._tree is not None or self._lifecycle is not Lifecycle.UNMOUNTED:
+            raise WidgetError(
+                f"widget.dispose-inert: widget {self.identifier!r} is owned by a tree"
+            )
+        self._lifecycle = Lifecycle.DISPOSING
+        try:
+            self.on_dispose()
+        finally:
+            self._lifecycle = Lifecycle.DISPOSED
+            self._parent = None
+            for child in self._children:
+                if child._parent is self:
+                    child._parent = None
+            self._children.clear()
+        return True
+
     def _run_hook(self, kind: str) -> None:
         if kind == "unmount":
             if self._lifecycle is Lifecycle.DISPOSING:

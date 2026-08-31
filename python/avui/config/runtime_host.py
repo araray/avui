@@ -794,6 +794,10 @@ class DeclarativeRuntimeHost:
         if isinstance(providers, RuntimeProviderGraph):
             attempt(providers.close)
 
+        forest = getattr(self, "forest", None)
+        if isinstance(forest, RuntimeWidgetForest):
+            attempt(forest.close)
+
         models = getattr(self, "models", None)
         if isinstance(models, RuntimeModelGraph):
             attempt(models.close)
@@ -1193,6 +1197,7 @@ class DeclarativeRuntimeHost:
         attempt(self.bindings.close)
         attempt(self.providers.close)
         attempt(self.tree.close)
+        attempt(self.forest.close)
         attempt(self.models.close)
         self._suspended_focus = None
         self._widgets_suspended = False
