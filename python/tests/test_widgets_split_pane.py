@@ -13,7 +13,7 @@ from avui.backend import (
     UnicodeCapabilities,
 )
 from avui.commands import CommandRegistry
-from avui.core import Point, Rect, Size
+from avui.core import Lifecycle, Point, Rect, Size
 from avui.data import WidgetBindingRegistry, make_property_adapter
 from avui.events import EventRouter
 from avui.layout import Axis, LayoutContext, LayoutEngine, LayoutEngineConfig
@@ -241,6 +241,62 @@ def test_split_pane_pointer_drag_captures_and_cleans_up_on_unmount() -> None:
     detached = tree.unmount("split")
     queue.drain()
     assert detached is split and router.pointer_capture is None
+
+
+def test_split_pane_shutdown_exhausts_capture_and_handler_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = VirtualClock()
+    sequence = count(1)
+    emitter = EventEmitter(lambda: next(sequence), clock, "split-hostile")
+    commands = CommandRegistry(emitter)
+    router = EventRouter(emitter, commands)
+    queue = RuntimeQueue()
+    tree = WidgetTree(WidgetTreeConfig(queue, router=router))
+    split = SplitPane(WidgetConfig("split"))
+    split.add_child(Rows("first", ["A"]))
+    split.add_child(Rows("second", ["B"]))
+    tree.mount_root(split)
+    queue.drain()
+    split.measure(Size(13, 2))
+    split.arrange(Rect.from_xywh(0, 0, 13, 2))
+    pressed = router.dispatch_input(_mouse(emitter, "input.mouse.pressed", 6, 0))
+    assert pressed.handled and router.pointer_capture is split
+
+    handlers = tuple(split._router_handlers)
+    release_capture = router.release_pointer_capture
+    remove_handler = router.remove_handler
+    calls: list[str] = []
+
+    def preserve_for_widget_cleanup(_root: object) -> None:
+        return None
+
+    def hostile_release() -> None:
+        calls.append("release")
+        release_capture()
+        raise RuntimeError("pointer capture release failed")
+
+    def hostile_remove(identifier: int) -> bool:
+        calls.append(f"handler:{identifier}")
+        remove_handler(identifier)
+        raise ValueError(f"handler {identifier} cleanup failed")
+
+    monkeypatch.setattr(router, "notify_unmounted", preserve_for_widget_cleanup)
+    monkeypatch.setattr(router, "release_pointer_capture", hostile_release)
+    monkeypatch.setattr(router, "remove_handler", hostile_remove)
+    with pytest.raises(BaseExceptionGroup, match="widget shutdown cleanup failed"):
+        tree.shutdown_unmount_all()
+
+    assert calls == ["release", *(f"handler:{identifier}" for identifier in handlers)]
+    assert router.pointer_capture is None
+    assert router._handlers == []
+    assert split._router_handlers == []
+    assert split._router is None
+    assert split._dragging_divider is None
+    assert split._drag_start_coordinate == 0
+    assert split.lifecycle is Lifecycle.DISPOSED
+    assert all(child.lifecycle is Lifecycle.DISPOSED for child in split.children)
+    assert tree.roots == ()
 
 
 def test_split_pane_factory_schema_config_and_live_binding_are_staged() -> None:

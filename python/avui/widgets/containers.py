@@ -1584,20 +1584,46 @@ class SplitPane(_ClippedContainer):
         self._register_input_handlers()
 
     def _detach_runtime_services(self) -> None:
-        if self._router is not None:
-            if self._router.pointer_capture is self:
-                self._router.release_pointer_capture()
-            for handler in self._router_handlers:
-                self._router.remove_handler(handler)
+        router, self._router = self._router, None
+        handlers = tuple(self._router_handlers)
         self._router_handlers.clear()
-        self._router = None
+        captured = router is not None and router.pointer_capture is self
         self._dragging_divider = None
+        self._drag_start_coordinate = 0
+        errors: list[BaseException] = []
+        if router is not None and captured:
+            try:
+                router.release_pointer_capture()
+            except BaseException as error:
+                errors.append(error)
+        if router is not None:
+            for handler in handlers:
+                try:
+                    router.remove_handler(handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("split pane runtime detach failed", errors)
 
     def on_unmount(self) -> None:
         self._detach_runtime_services()
 
     def on_dispose(self) -> None:
-        self._detach_runtime_services()
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("split pane disposal failed", errors)
 
     def inspect(self) -> dict[str, Any]:
         output = super().inspect()

@@ -231,6 +231,9 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 - Python `Dialog` now does the same across all four ownership layers: action-
   widget command handlers, panel Router handlers, layer dismissal routing, and
   owner command/focus/tree/panel/action/pending/invoker/callback state.
+- Python `SplitPane` now clears Router/handler ownership and active drag state
+  before callbacks, then independently releases any retained pointer capture
+  and attempts every Router removal before superclass disposal.
 - `f6509f9` exposed Python declarative custom widget/provider registries,
   provider factory services, and `RuntimeSessionConfig`.
 - `e13e2a1` exposed Python declarative widget service injection and managed
@@ -267,14 +270,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   0, and emitted cursor restoration. This exercises the Python CLI path, not a
   headless substitute.
 - Current full gates: historical native **1409/1409 CTest** (no C++ files in
-  this slice); **1539 Python tests passed with 18 expected platform skips**;
+  this slice); **1540 Python tests passed with 18 expected platform skips**;
   Ruff clean over `python`; strict mypy clean over **179 package files**; clean
   diff checks.
 - CI/workflow changes remain explicitly out of scope. Next practical ownership
-  gap is `SplitPane`: pointer capture, every Router handler, active divider drag,
-  and superclass disposal must all complete independently after hostile release
-  or removal callbacks. Status/notification surfaces follow. Migration/reload/
-  record/replay and crash-report/export remain spec-gated by missing chapters.
+  gap is the status/notification group: StatusBar command services,
+  NotificationCard routing, and NotificationCenter expiry timers, commands,
+  overlay/card/tree state, and pending rebuild/history state must become
+  terminal after hostile callbacks. Migration/reload/record/replay and crash-
+  report/export remain spec-gated by missing chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -12413,3 +12417,18 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   and an empty tree. The full gate is green: **1539 Python tests passed with 18
   expected platform skips**, Ruff clean over `python`, strict mypy clean over
   **179 package files**, and clean diff checks. No CI/workflow file was touched.
+
+### M5b-127 — exhaustive Python SplitPane teardown (AVUI-WID-020, AVUI-RUN-030)
+
+- `SplitPane` now snapshots and clears its EventRouter, every input-handler ID,
+  active divider, and drag origin before external cleanup. Pointer-capture
+  release and all three Router removals run independently and aggregate faults;
+  disposal sees terminal ownership and still invokes its superclass.
+- A real arranged two-region SplitPane test begins a divider drag, preserves
+  Router capture through tree notification so the widget fallback owns release,
+  and injects real-then-failing release/removal callbacks. It proves exact
+  release-before-handler order, empty capture/Router state, cleared drag/service
+  fields, child-first terminal disposal, and an empty tree. The full gate is
+  green: **1540 Python tests passed with 18 expected platform skips**, Ruff
+  clean over `python`, strict mypy clean over **179 package files**, and clean
+  diff checks. No CI/workflow file was touched.
