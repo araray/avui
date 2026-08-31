@@ -41,10 +41,11 @@ post-build invariants (stages 1–10), backed by shared C++/Python corpora — t
 full Table 8.8 pipeline has cross-runtime parity; the Python `avui` entry point
 now exposes full-pipeline `validate`/`check`, canonical `config normalize`,
 generated-artifact `schema`, tool/artifact/ABI-status `version`, resolved,
-redacted, provenance-rich `inspect`, and a stable bridge from `avui run` to
-the native ANSI/VT runtime for live/render-once execution, while `avui doctor`
-and `avui run --safe-mode` now execute completely inside the pure-Python
-package; M4g-1
+redacted, provenance-rich `inspect`, and direct pure-Python `avui run` paths
+for interactive ANSI/VT sessions, render-once/plain-text output, and safe mode.
+Interactive execution now constructs the complete provider/transform/model/
+widget/binding/command/keymap graph in process and owns terminal restoration;
+no Python CLI path launches `avui-run`; M4g-1
 completes the backend-neutral typed
 capability-discovery contract, deterministic layered merge, and hardened
 `TERM=dumb` posture; M4g-2 adds the separate warning-clean ANSI/VT target and
@@ -65,9 +66,9 @@ preferred Windows Console VT terminal tier, native event translation, and
 Win32 runner build path; M4i-3 completes the honest legacy Windows Console API
 fallback and typed VT-to-legacy selection; M4i-4 completes scenario-scoped
 ConPTY hosting with bounded VT I/O, resize, and owned child-tree teardown —
-the C++ Windows tiering of AVUI-BCK-009 is complete; M4j-1 adds the native
-and Python-bridged render-once/plain-text runner path, selected automatically
-for `TERM=dumb`, completing AVUI-BCK-010; M4j-2 exposes the settled layout
+the C++ Windows tiering of AVUI-BCK-009 is complete; M4j-1 adds native and
+pure-Python render-once/plain-text runner paths, selected automatically for
+`TERM=dumb`, completing AVUI-BCK-010; M4j-2 exposes the settled layout
 derivation through non-executing, provenance-rich text/JSON `explain-layout`
 output with bounded selector filtering; M4j-3 adds the read-only, stable
 text/JSON `doctor` report across terminal, backend, path, plugin, and secret-
@@ -78,28 +79,30 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 ## Current checkpoint
 
-- Latest implementation commit: `7e0b7ca` (`feat(config): construct Python
-  model graphs`). A validated stage-10 plan now becomes a fully owned Python
-  `ModelRegistry` in exact dependency order, covering all eight model kinds,
-  initial data, hosts, buffers, columns, addresses, and typed failures without
-  provider or terminal activation.
-- `118bc40` supplied the previously missing Python `ValidationModel` and
-  `StreamModel` types consumed by this graph constructor.
-- `30f7455` moved Python safe mode onto the inert stage-10 plan without a native
-  executable, terminal, or activated providers/commands/plugins/transports.
-- `142863b` similarly moved `avui doctor` in process. Live/render-once `run`
-  and `explain-layout` still use the native runner and are the remaining CLI
-  bridge work under AVUI-PY-001.
-- `48e6549` made the native runner survive `AVUI_BUILD_ANSI_VT=OFF`, retaining
-  every backend-neutral mode and rejecting only interactive acquisition.
-- The preceding `827b3ef` and `fe1fbc2` slices removed the unused confy link
-  path and the unimplemented MCP adapter stub.
-- Current full gates: warning-clean build; **1409/1409 CTest**; **1435 Python
-  tests passed with 18 expected platform skips**; Ruff over `python` and
-  `examples`; strict mypy over 168 package files; clean diff checks.
-- CI/workflow changes remain explicitly out of scope. Next: continue with
-  user-visible, locally specified slices; the crash-report/export half of safe
-  mode remains gated by file 13.
+- Latest implementation commit: `8bf0f69` (`feat(cli): run declarative apps in
+  pure Python`). Interactive `avui run` now loads the validated plan and starts
+  `DeclarativeRuntimeHost` directly; the old `avui-run` subprocess bridge and
+  runner-discovery code are gone.
+- `e13081f` added the complete Python declarative host: native platform backend,
+  lifecycle, View/tree ownership, style/layout/frame pipeline, input routing,
+  providers, bindings, commands, keymaps, focus, suspension, and restoration.
+- `137189d`, `ccb120b`, `145a73a`, and `8dc3842` construct the live provider,
+  named-transform, binding, command-alias, and keymap graphs from the stage-10
+  plan. Earlier model/widget graph construction remains inert until this host
+  activates it.
+- A real 80x24 POSIX PTY smoke test rendered the declared static-provider value
+  before the first frame, routed F10 through the input stack, exited with status
+  0, and emitted cursor restoration. This exercises the Python CLI path, not a
+  headless substitute.
+- Current full gates: historical native **1409/1409 CTest** (no C++ files in
+  this slice); **1464 Python tests passed with 18 expected platform skips**;
+  Ruff clean over `python`; strict mypy clean over **177 package files**; clean
+  diff checks.
+- CI/workflow changes remain explicitly out of scope. Next practical parity
+  work is declarative adapters for mutable container/table fields that are not
+  ordinary reactive properties, followed by defects exposed by richer
+  examples. Migration/reload/record/replay and crash-report/export remain
+  spec-gated by the missing owning chapters.
 
 M4j-5 adds bounded pure-data `avui.theme/v1` YAML/JSON loading, runtime-owned
 theme-file watching with off-writer validation and atomic queue-side apply,
@@ -11379,9 +11382,9 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   untouched.
 - The Python report was compared with the native report for the 14-widget live
   telemetry example: every node, measurement, and arranged rectangle matches.
-  Focused CLI/runtime tests, Ruff, and strict mypy pass. Live/render-once `run`
-  is now the only remaining Python CLI bridge to the C++ runner. No CI or
-  workflow file was touched.
+  Focused CLI/runtime tests, Ruff, and strict mypy pass. At this checkpoint,
+  live/render-once `run` was the only remaining Python CLI bridge to the C++
+  runner. No CI or workflow file was touched.
 
 ### M5b-81 — pure-Python plain-frame execution (AVUI-PY-001, AVUI-REN-007/008, AVUI-BCK-008/010)
 
@@ -11401,5 +11404,43 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   the 14-widget live telemetry dashboard. Focused tests, Ruff, and strict mypy
   pass. The complete gate is green: **1445 Python tests passed with 18 expected
   platform skips**, Ruff over project Python/examples, strict mypy over 172
-  package files, and clean diff checks. Interactive live `run` is now the sole
-  remaining Python CLI bridge to C++. No CI or workflow file was touched.
+  package files, and clean diff checks. At this checkpoint, interactive live
+  `run` was the sole remaining Python CLI bridge to C++. No CI or workflow file
+  was touched.
+
+### M5b-82 — complete pure-Python declarative graph assembly (AVUI-CFG-027…031, AVUI-DAT-001…040)
+
+- The Python construction layer now turns a validated stage-10 plan into owned
+  provider, named-transform, model, widget, binding, command-alias, and keymap
+  graphs. Dependencies are resolved in plan order, provider activation remains
+  separate from inert construction, aliases are reversible, key conflicts and
+  reserved emergency chords are checked, and bindings perform initial sync.
+- All core configured provider factories are registered, including static,
+  timer, test, command/stream, file, environment, system, HTTP, channel, and
+  combined sources. Policy fields, retries, freshness, overlap, dependency
+  activation, and reverse-order teardown flow into the existing bounded data
+  runtime rather than a parallel implementation.
+- Named expressions compile through the bounded transform engine. Explicit
+  provider/model/widget endpoints plus supported model shorthands connect to
+  the shared binding engine with the declared transform/update/backpressure/
+  failure policies. Application commands and aliases resolve through the
+  ordinary command registry and router.
+
+### M5b-83 — direct pure-Python interactive runner (COMPLETE AVUI-PY-001)
+
+- `DeclarativeRuntimeHost` owns the complete live application: platform
+  backend, terminal session, application/runtime lifecycle, View registry,
+  widget tree, focus, tags, styles, layout, frame pipeline, providers,
+  bindings, commands, keymaps, input routing, suspend/resume, and cleanup.
+- Interactive `avui run` now constructs that host directly. The previous
+  `shutil`/`subprocess` runner discovery and `avui-run` bridge are removed;
+  validation, doctor, inspection, safe mode, layout explanation, render-once,
+  dumb-terminal rendering, and interactive execution are all in-process Python
+  paths.
+- A real 80x24 PTY run of `examples/hello.yaml` rendered the application and
+  its declared static-provider greeting before the first frame, accepted F10
+  through the actual input router, exited 0, and restored the cursor. The full
+  gate is green: **1464 Python tests passed with 18 expected platform skips**,
+  Ruff clean over `python`, strict mypy clean over **177 package files**, and
+  clean diff checks. The native gate remains **1409/1409 CTest** from the last
+  C++ change. No CI or workflow file was touched.
