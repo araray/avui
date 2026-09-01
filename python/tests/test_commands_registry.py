@@ -6,6 +6,8 @@ from avui.commands import (
     ArgField,
     ArgKind,
     CommandContext,
+    CommandExposure,
+    CommandExposureKind,
     CommandRegistry,
     CommandResult,
     CommandStatus,
@@ -69,20 +71,28 @@ def test_command_registration_argument_validation_and_precedence() -> None:
         None,
         lambda _context: fired.append("app") or CommandResult.completed(),
     )
-    assert registry.invoke(
-        "table.sort", {"column": "name", "ascending": False}, harness.context()
-    ).status is CommandStatus.COMPLETED
+    assert (
+        registry.invoke(
+            "table.sort", {"column": "name", "ascending": False}, harness.context()
+        ).status
+        is CommandStatus.COMPLETED
+    )
     assert fired == ["app"]
-    assert registry.invoke(
-        "table.sort", {"ascending": True}, harness.context()
-    ).status is CommandStatus.FAILED
+    assert (
+        registry.invoke("table.sort", {"ascending": True}, harness.context()).status
+        is CommandStatus.FAILED
+    )
     assert harness.events[-1].type == "command.failed"
-    assert registry.invoke(
-        "table.sort", {"column": 3}, harness.context()
-    ).status is CommandStatus.FAILED
-    assert registry.invoke(
-        "table.sort", {"column": "x", "bogus": 1}, harness.context()
-    ).status is CommandStatus.FAILED
+    assert (
+        registry.invoke("table.sort", {"column": 3}, harness.context()).status
+        is CommandStatus.FAILED
+    )
+    assert (
+        registry.invoke(
+            "table.sort", {"column": "x", "bogus": 1}, harness.context()
+        ).status
+        is CommandStatus.FAILED
+    )
 
 
 def test_enablement_queries_do_not_execute_handlers() -> None:
@@ -114,7 +124,10 @@ def test_enablement_queries_do_not_execute_handlers() -> None:
     assert not enablement.enabled
     assert enablement.reason == "missing capability network.http"
     assert predicate_calls == 1 and handler_calls == 0
-    assert registry.invoke("view.next", None, harness.context()).status is CommandStatus.DISABLED
+    assert (
+        registry.invoke("view.next", None, harness.context()).status
+        is CommandStatus.DISABLED
+    )
     assert handler_calls == 0 and not harness.events
     assert (
         registry.query_enablement("missing.command", harness.context()).reason
@@ -128,7 +141,9 @@ def test_enablement_queries_do_not_execute_handlers() -> None:
         None,
         lambda _context: CommandResult.completed(),
     )
-    other = CommandContext(target=harness.target, view_id="settings", scope_id="settings")
+    other = CommandContext(
+        target=harness.target, view_id="settings", scope_id="settings"
+    )
     assert registry.query_enablement("view.only", other).reason == "wrong focus scope"
 
 
@@ -158,9 +173,10 @@ def test_aliases_merge_override_target_validate_and_detect_cycles() -> None:
         lambda: harness.target,
     )
     assert registry.validate_alias("capture-now") == (True, "")
-    assert registry.invoke(
-        "capture-now", {"count": 2}, CommandContext()
-    ).status is CommandStatus.COMPLETED
+    assert (
+        registry.invoke("capture-now", {"count": 2}, CommandContext()).status
+        is CommandStatus.COMPLETED
+    )
     assert received[0].args == {"message": "fixed", "count": 2}
     assert received[0].target is harness.target
     assert [event.payload["command"] for event in harness.events] == [
@@ -222,7 +238,9 @@ def test_async_lifecycle_observers_completion_cancellation_and_exceptions() -> N
     pending = registry.invoke("provider.refresh", None, harness.context())
     assert pending.status is CommandStatus.PENDING
     assert registry.pending_count == 1
-    assert registry.complete(pending.correlation_id, CommandResult.completed({"rows": 3}))
+    assert registry.complete(
+        pending.correlation_id, CommandResult.completed({"rows": 3})
+    )
     assert harness.events[-1].payload["result"] == {"rows": 3}
     second = registry.invoke("provider.refresh", None, harness.context())
     assert registry.cancel(second.correlation_id, "user aborted")
@@ -241,9 +259,7 @@ def test_async_lifecycle_observers_completion_cancellation_and_exceptions() -> N
     def crash(_context: CommandContext) -> CommandResult:
         raise RuntimeError("handler blew up")
 
-    registry.add_handler(
-        "app.crash", HandlerTier.APPLICATION, "", None, crash
-    )
+    registry.add_handler("app.crash", HandlerTier.APPLICATION, "", None, crash)
     failed = registry.invoke("app.crash", None, harness.context())
     assert failed.status is CommandStatus.FAILED
     assert failed.error == "handler blew up"
@@ -305,9 +321,7 @@ def test_lifecycle_observer_delivery_uses_a_stable_snapshot() -> None:
             registry.add_observer(lambda late: late_events.append(late.type))
 
     registry.add_observer(first)
-    second = registry.add_observer(
-        lambda event: second_events.append(event.type)
-    )
+    second = registry.add_observer(lambda event: second_events.append(event.type))
     assert (
         registry.invoke("app.quit", None, harness.context()).status
         is CommandStatus.COMPLETED
@@ -322,7 +336,11 @@ def test_invocation_owns_a_stable_handler_snapshot() -> None:
     assert registry.register_command("app.quit", "Quit")
     try:
         registry.add_handler(
-            "app.quit", HandlerTier.APPLICATION, "", None, None  # type: ignore[arg-type]
+            "app.quit",
+            HandlerTier.APPLICATION,
+            "",
+            None,
+            None,  # type: ignore[arg-type]
         )
     except TypeError as error:
         assert "handler must be callable" in str(error)
@@ -353,4 +371,84 @@ def test_invocation_owns_a_stable_handler_snapshot() -> None:
     assert (
         registry.invoke("app.quit", None, harness.context()).status
         is CommandStatus.DISABLED
+    )
+
+
+def test_agent_exposure_is_explicit_typed_and_admission_safe() -> None:
+    harness = Harness()
+    registry = harness.registry
+    assert registry.register_command(
+        "app.search",
+        "Search",
+        (
+            ArgField("query", ArgKind.STRING, required=True, sensitive=True),
+            ArgField("limit", ArgKind.INTEGER),
+        ),
+        CommandExposure.safe(),
+    )
+    assert registry.register_alias(
+        "search-now",
+        "app.search",
+        {"limit": 5},
+        title="Search now",
+        exposure=CommandExposure.provider("search-provider"),
+    )
+
+    safe = registry.prepare_agent_invocation(
+        "app.search", {"query": "private", "limit": 2}
+    )
+    assert safe.exposure.kind is CommandExposureKind.SAFE
+    assert safe.effective_args == {"query": "private", "limit": 2}
+    assert safe.redacted_args == {"query": "[REDACTED]", "limit": 2}
+
+    provider = registry.prepare_agent_invocation("search-now", {"query": "private"})
+    assert provider.exposure == CommandExposure.provider("search-provider")
+    assert provider.effective_args == {"query": "private", "limit": 5}
+    assert provider.redacted_args == {"query": "[REDACTED]", "limit": 5}
+
+    assert registry.register_command("app.local", "Local")
+    try:
+        registry.prepare_agent_invocation("app.local", None)
+    except ValueError as error:
+        assert "not agent-exposable" in str(error)
+    else:
+        raise AssertionError("local command was agent-exposable")
+    assert registry.set_agent_exposure("app.local", CommandExposure.safe())
+    assert registry.prepare_agent_invocation("app.local", None).effective_args == {}
+    assert not registry.set_agent_exposure("missing.command", CommandExposure.safe())
+
+
+def test_pending_observer_receives_exactly_one_terminal_result() -> None:
+    harness = Harness()
+    registry = harness.registry
+    assert registry.register_command("app.async", "Async")
+    registry.add_handler(
+        "app.async",
+        HandlerTier.APPLICATION,
+        "",
+        None,
+        lambda _context: CommandResult.pending(),
+    )
+    observed: list[CommandResult] = []
+    pending = registry.invoke("app.async", None, harness.context())
+    assert registry.observe_pending(pending.correlation_id, observed.append)
+    assert not registry.observe_pending(pending.correlation_id, observed.append)
+    assert registry.complete(
+        pending.correlation_id, CommandResult.completed({"done": True})
+    )
+    assert observed == [
+        CommandResult(
+            CommandStatus.COMPLETED,
+            {"done": True},
+            correlation_id=pending.correlation_id,
+        )
+    ]
+
+    cancelled = registry.invoke("app.async", None, harness.context())
+    assert registry.observe_pending(cancelled.correlation_id, observed.append)
+    assert registry.cancel(cancelled.correlation_id, "stopped")
+    assert observed[-1] == CommandResult(
+        CommandStatus.CANCELLED,
+        error="stopped",
+        correlation_id=cancelled.correlation_id,
     )

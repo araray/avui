@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum, IntEnum
 import json
 import math
+from threading import RLock
 from typing import Any
 
 from avui.runtime import Event, EventEmitter, EventPhase
@@ -36,7 +37,11 @@ def valid_command_id(command_id: str) -> bool:
         or ".." in command_id
     ):
         return False
-    return all(character.isascii() and (character.islower() or character.isdigit() or character in "_.") for character in command_id)
+    return all(
+        character.isascii()
+        and (character.islower() or character.isdigit() or character in "_.")
+        for character in command_id
+    )
 
 
 def valid_command_alias_id(alias_id: str) -> bool:
@@ -49,8 +54,7 @@ def valid_command_alias_id(alias_id: str) -> bool:
     ):
         return False
     return all(
-        character.isascii()
-        and (character.isalnum() or character in "._/-")
+        character.isascii() and (character.isalnum() or character in "._/-")
         for character in alias_id
     )
 
@@ -112,9 +116,7 @@ def validate_args(schema: Sequence[ArgField], args: Any) -> None:
         if field is None:
             raise CommandError(f"command argument {key!r}: unknown argument")
         if not _kind_matches(field.kind, value):
-            raise CommandError(
-                f"command argument {key!r}: expected {field.kind.value}"
-            )
+            raise CommandError(f"command argument {key!r}: expected {field.kind.value}")
     for field in schema:
         if field.required and field.name not in args:
             raise CommandError(
@@ -170,6 +172,49 @@ class CommandResult:
         return cls(CommandStatus.PENDING)
 
 
+class CommandExposureKind(str, Enum):
+    LOCAL = "local"
+    SAFE = "safe"
+    PROVIDER = "provider"
+
+
+@dataclass(frozen=True, slots=True)
+class CommandExposure:
+    kind: CommandExposureKind = CommandExposureKind.LOCAL
+    provider_id: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, CommandExposureKind):
+            raise TypeError("command exposure kind is invalid")
+        if self.kind in {CommandExposureKind.LOCAL, CommandExposureKind.SAFE}:
+            if self.provider_id:
+                raise CommandError(
+                    "local/safe command exposure must not name a provider"
+                )
+            return
+        if not valid_command_alias_id(self.provider_id):
+            raise CommandError("provider command exposure requires a valid provider ID")
+
+    @classmethod
+    def local_only(cls) -> CommandExposure:
+        return cls()
+
+    @classmethod
+    def safe(cls) -> CommandExposure:
+        return cls(CommandExposureKind.SAFE)
+
+    @classmethod
+    def provider(cls, provider_id: str) -> CommandExposure:
+        return cls(CommandExposureKind.PROVIDER, provider_id)
+
+
+@dataclass(frozen=True, slots=True)
+class AgentInvocationPlan:
+    exposure: CommandExposure
+    effective_args: dict[str, Any]
+    redacted_args: dict[str, Any]
+
+
 class HandlerTier(IntEnum):
     APPLICATION = 0
     VIEW_SCOPE = 1
@@ -192,6 +237,7 @@ class CommandMetadata:
     id: str
     title: str
     arg_schema: tuple[ArgField, ...]
+    exposure: CommandExposure = CommandExposure()
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +247,7 @@ class AliasMetadata:
     title: str = ""
     description: str = ""
     fixed_args: dict[str, Any] = field(default_factory=dict)
+    exposure: CommandExposure = CommandExposure()
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,6 +264,13 @@ class _HandlerEntry:
     enabled: EnabledPredicate | None
     handler: CommandHandler
     disabled_reason: DisabledReason | None
+
+
+@dataclass(slots=True)
+class _PendingInvocation:
+    command_id: str
+    correlation_id: str
+    observer: Callable[[CommandResult], None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,7 +299,8 @@ class CommandRegistry:
         self._aliases: list[_AliasEntry] = []
         self._handlers: list[tuple[str, _HandlerEntry]] = []
         self._next_handler_id = 1
-        self._pending: list[tuple[str, str]] = []
+        self._pending: list[_PendingInvocation] = []
+        self._admission_lock = RLock()
         self._correlation_counter = 0
 
     def set_event_sink(self, sink: Callable[[Event], None] | None) -> None:
@@ -281,17 +336,20 @@ class CommandRegistry:
         command_id: str,
         title: str,
         arg_schema: Sequence[ArgField] = (),
+        exposure: CommandExposure = CommandExposure(),
     ) -> bool:
         if (
             not valid_command_id(command_id)
             or self.is_registered(command_id)
             or not isinstance(title, str)
             or any(not isinstance(field, ArgField) for field in arg_schema)
+            or not isinstance(exposure, CommandExposure)
         ):
             return False
-        self._commands.append(
-            CommandMetadata(command_id, title, tuple(arg_schema))
-        )
+        with self._admission_lock:
+            self._commands.append(
+                CommandMetadata(command_id, title, tuple(arg_schema), exposure)
+            )
         return True
 
     def lookup(self, command_id: str) -> CommandMetadata | None:
@@ -321,6 +379,7 @@ class CommandRegistry:
         target_resolver: Callable[[], Any] | None = None,
         title: str = "",
         description: str = "",
+        exposure: CommandExposure = CommandExposure(),
     ) -> bool:
         if (
             not valid_command_alias_id(alias_id)
@@ -331,25 +390,35 @@ class CommandRegistry:
             or (target_resolver is not None and not callable(target_resolver))
             or not isinstance(title, str)
             or not isinstance(description, str)
+            or not isinstance(exposure, CommandExposure)
         ):
             return False
         try:
             copied = _json_copy(dict(fixed_args or {}))
         except CommandError:
             return False
-        self._aliases.append(
-            _AliasEntry(
-                AliasMetadata(alias_id, target, title, description, copied),
-                target_resolver,
+        with self._admission_lock:
+            self._aliases.append(
+                _AliasEntry(
+                    AliasMetadata(
+                        alias_id,
+                        target,
+                        title,
+                        description,
+                        copied,
+                        exposure,
+                    ),
+                    target_resolver,
+                )
             )
-        )
         return True
 
     def remove_alias(self, alias_id: str) -> bool:
-        for index, entry in enumerate(self._aliases):
-            if entry.metadata.id == alias_id:
-                del self._aliases[index]
-                return True
+        with self._admission_lock:
+            for index, entry in enumerate(self._aliases):
+                if entry.metadata.id == alias_id:
+                    del self._aliases[index]
+                    return True
         return False
 
     def is_alias(self, alias_id: str) -> bool:
@@ -436,6 +505,98 @@ class CommandRegistry:
             return False, str(exception)
         return True, ""
 
+    def set_agent_exposure(self, command_id: str, exposure: CommandExposure) -> bool:
+        if not isinstance(command_id, str) or not isinstance(exposure, CommandExposure):
+            return False
+        with self._admission_lock:
+            for index, entry in enumerate(self._aliases):
+                if entry.metadata.id == command_id:
+                    self._aliases[index] = replace(
+                        entry,
+                        metadata=replace(entry.metadata, exposure=exposure),
+                    )
+                    return True
+            for index, metadata in enumerate(self._commands):
+                if metadata.id == command_id:
+                    self._commands[index] = replace(metadata, exposure=exposure)
+                    return True
+        return False
+
+    def prepare_agent_invocation(
+        self, command_id: str, args: Any
+    ) -> AgentInvocationPlan:
+        if not isinstance(command_id, str):
+            raise TypeError("command ID must be text")
+        with self._admission_lock:
+            public_alias = next(
+                (entry for entry in self._aliases if entry.metadata.id == command_id),
+                None,
+            )
+            public_command = next(
+                (metadata for metadata in self._commands if metadata.id == command_id),
+                None,
+            )
+            if public_alias is None and public_command is None:
+                raise CommandError(f"unregistered command {command_id!r}")
+            if public_alias is not None:
+                exposure = public_alias.metadata.exposure
+            else:
+                assert public_command is not None
+                exposure = public_command.exposure
+            if exposure.kind is CommandExposureKind.LOCAL:
+                raise CommandError(f"command {command_id!r} is not agent-exposable")
+
+            chain: list[_AliasEntry] = []
+            visited: set[str] = set()
+            target = command_id
+            while True:
+                alias = next(
+                    (entry for entry in self._aliases if entry.metadata.id == target),
+                    None,
+                )
+                if alias is None:
+                    break
+                if target in visited:
+                    raise CommandError(f"declarative command alias cycle at {target!r}")
+                visited.add(target)
+                chain.append(alias)
+                target = alias.metadata.target
+                if len(chain) > len(self._aliases):
+                    raise CommandError(
+                        "declarative command alias chain exceeds its bound"
+                    )
+            metadata = next(
+                (item for item in self._commands if item.id == target),
+                None,
+            )
+            if metadata is None:
+                raise CommandError(f"unregistered command {target!r}")
+            effective = _json_copy(args)
+            if chain:
+                if effective is not None and not isinstance(effective, dict):
+                    raise CommandError(
+                        "declarative command invocation arguments must be an object"
+                    )
+                merged: dict[str, Any] = {}
+                for alias in reversed(chain):
+                    merged.update(deepcopy(alias.metadata.fixed_args))
+                if isinstance(effective, dict):
+                    merged.update(effective)
+                effective = merged
+            validate_args(metadata.arg_schema, effective)
+            normalized = {} if effective is None else effective
+            if not isinstance(normalized, dict):
+                raise CommandError("command arguments must be a JSON object")
+            redacted = deepcopy(normalized)
+            for argument_field in metadata.arg_schema:
+                if argument_field.sensitive and argument_field.name in redacted:
+                    redacted[argument_field.name] = "[REDACTED]"
+            return AgentInvocationPlan(
+                exposure,
+                deepcopy(normalized),
+                redacted,
+            )
+
     def add_handler(
         self,
         command_id: str,
@@ -485,9 +646,8 @@ class CommandRegistry:
             return True
         if entry.tier is HandlerTier.VIEW_SCOPE:
             return entry.scope_id in {context.view_id, context.scope_id}
-        return (
-            context.target is not None
-            and entry.scope_id == _target_identifier(context.target)
+        return context.target is not None and entry.scope_id == _target_identifier(
+            context.target
         )
 
     def _select_handler(
@@ -642,7 +802,7 @@ class CommandRegistry:
                 {"result": handler_result.value},
             )
         elif handler_result.status is CommandStatus.PENDING:
-            self._pending.append((command_id, correlation))
+            self._pending.append(_PendingInvocation(command_id, correlation))
         elif handler_result.status is CommandStatus.CANCELLED:
             self._emit_command_event(
                 "command.cancelled",
@@ -659,13 +819,31 @@ class CommandRegistry:
             )
         return handler_result
 
+    def observe_pending(
+        self,
+        correlation_id: str,
+        observer: Callable[[CommandResult], None],
+    ) -> bool:
+        if not isinstance(correlation_id, str) or not callable(observer):
+            raise TypeError("pending command observer requires text and a callable")
+        for pending in self._pending:
+            if pending.correlation_id != correlation_id:
+                continue
+            if pending.observer is not None:
+                return False
+            pending.observer = observer
+            return True
+        return False
+
     def complete(self, correlation_id: str, result: CommandResult) -> bool:
         if not isinstance(result, CommandResult):
             raise TypeError("command completion requires a CommandResult")
-        for index, (command_id, pending_id) in enumerate(self._pending):
-            if pending_id != correlation_id:
+        for index, pending in enumerate(self._pending):
+            if pending.correlation_id != correlation_id:
                 continue
             del self._pending[index]
+            command_id = pending.command_id
+            result = replace(result, correlation_id=correlation_id)
             if result.status is CommandStatus.COMPLETED:
                 self._emit_command_event(
                     "command.completed",
@@ -680,20 +858,36 @@ class CommandRegistry:
                     correlation_id,
                     {"error": result.error},
                 )
+            if pending.observer is not None:
+                try:
+                    pending.observer(result)
+                except Exception:
+                    pass
             return True
         return False
 
     def cancel(self, correlation_id: str, reason: str) -> bool:
-        for index, (command_id, pending_id) in enumerate(self._pending):
-            if pending_id != correlation_id:
+        for index, pending in enumerate(self._pending):
+            if pending.correlation_id != correlation_id:
                 continue
             del self._pending[index]
+            command_id = pending.command_id
+            result = CommandResult(
+                CommandStatus.CANCELLED,
+                error=reason,
+                correlation_id=correlation_id,
+            )
             self._emit_command_event(
                 "command.cancelled",
                 command_id,
                 correlation_id,
                 {"reason": reason},
             )
+            if pending.observer is not None:
+                try:
+                    pending.observer(result)
+                except Exception:
+                    pass
             return True
         return False
 

@@ -94,6 +94,7 @@ def test_current_profile_advertises_only_the_complete_control_rows() -> None:
         "list",
         "get",
         "watch",
+        "command.invoke",
         "property.set",
         "focus.set",
         "selection.apply",

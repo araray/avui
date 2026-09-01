@@ -1,3 +1,4 @@
+#include <avui/commands/commands.hpp>
 #include <avui/control/approval.hpp>
 #include <avui/control/audit.hpp>
 #include <avui/control/dispatcher.hpp>
@@ -43,7 +44,8 @@ envelope(std::string method, std::string target,
          std::optional<std::uint32_t> timeout_ms = std::nullopt,
          std::optional<std::string> session_id = std::nullopt,
          std::optional<std::string> capability_token = std::nullopt,
-         std::optional<std::string> cancellation_token = std::nullopt) {
+         std::optional<std::string> cancellation_token = std::nullopt,
+         std::optional<std::string> idempotency_key = std::nullopt) {
   if (arguments.is_null()) {
     arguments = nlohmann::json::object();
   }
@@ -62,6 +64,9 @@ envelope(std::string method, std::string target,
   }
   if (cancellation_token) {
     document["cancellationToken"] = *cancellation_token;
+  }
+  if (idempotency_key) {
+    document["idempotencyKey"] = *idempotency_key;
   }
   return avui::control::ControlEnvelope::from_json(document);
 }
@@ -84,7 +89,7 @@ protected:
   ControlDispatcherFixture()
       : application("demo", clock), providers(application),
         emitter([this] { return ++event_sequence; }, clock, "control-test"),
-        focus(emitter), audit(audit_options()),
+        commands(emitter), focus(emitter), audit(audit_options()),
         approvals("avui://app/demo", application.scheduler(), emitter, {}, {},
                   &audit),
         sessions("avui://app/demo", application.scheduler(), emitter, {},
@@ -115,8 +120,8 @@ protected:
     resolver = std::make_shared<avui::control::RuntimeControlObjectResolver>(
         application, *tree, "main",
         avui::control::RuntimeControlObjectSources{
-            &providers, nullptr, nullptr, nullptr, nullptr, nullptr, &approvals,
-            &sessions, &diagnostics, &snapshots});
+            &providers, nullptr, nullptr, &commands, nullptr, nullptr,
+            &approvals, &sessions, &diagnostics, &snapshots});
     dispatcher = std::make_unique<avui::control::ControlDispatcher>(
         application.queue(), application.scheduler(), resolver, &sessions,
         &approvals, &audit);
@@ -138,6 +143,7 @@ protected:
   avui::data::ProviderManager providers;
   std::uint64_t event_sequence = 0;
   avui::EventEmitter emitter;
+  avui::commands::CommandRegistry commands;
   avui::focus::FocusManager focus;
   avui::control::AuditLog audit;
   avui::control::ApprovalRegistry approvals;
@@ -218,6 +224,263 @@ TEST_F(ControlDispatcherFixture, ResolvesLiveSessionWithoutBearerToken) {
   EXPECT_NE(std::find(app->child_addresses.begin(), app->child_addresses.end(),
                       "avui://app/demo/session/ses-1"),
             app->child_addresses.end());
+}
+
+TEST_F(ControlDispatcherFixture,
+       CommandInvokeUsesTypedRouterAndRejectsLocalExposure) {
+  using namespace avui::commands;
+  using namespace avui::control;
+  ASSERT_TRUE(commands.register_command(
+      "app.greet", "Greet",
+      {ArgField{"name", ArgKind::String, true},
+       ArgField{"secret", ArgKind::String, false, true}},
+      CommandExposure::safe()));
+  std::size_t calls = 0;
+  commands.add_handler(
+      "app.greet", HandlerTier::Application, "", {},
+      [&calls](const CommandContext &context) {
+        ++calls;
+        EXPECT_EQ(context.view_id, "main");
+        EXPECT_EQ(context.trace_id, "trace-command-greet");
+        EXPECT_EQ(context.args.at("secret"), "hidden");
+        return CommandResult::completed(
+            {{"message",
+              "hello " + context.args.at("name").get<std::string>()}});
+      });
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("command.invoke", "avui://app/demo/command/app.greet",
+               {{"name", "Ada"}, {"secret", "hidden"}}, "command-greet",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes[0].ok());
+  EXPECT_EQ(*outcomes[0].result,
+            (nlohmann::json{{"status", "completed"},
+                            {"correlationId", "trace-command-greet"},
+                            {"value", {{"message", "hello Ada"}}},
+                            {"diagnostic", nullptr}}));
+  EXPECT_EQ(calls, 1u);
+  const auto records = audit.records();
+  const auto invoked = std::find_if(
+      records.begin(), records.end(), [](const AuditRecord &record) {
+        return record.trace_id == "trace-command-greet" &&
+               record.event == "operation.invoke";
+      });
+  ASSERT_NE(invoked, records.end());
+  EXPECT_NE(std::find(invoked->redaction_fields.begin(),
+                      invoked->redaction_fields.end(), "arguments.secret"),
+            invoked->redaction_fields.end());
+
+  ASSERT_TRUE(commands.register_command("app.local", "Local"));
+  EXPECT_THROW(dispatcher->submit(envelope("command.invoke",
+                                           "avui://app/demo/command/app.local",
+                                           {}, "command-local", std::nullopt,
+                                           "internal", "internal"),
+                                  [](ControlOutcome) {}),
+               ControlEnvelopeError);
+}
+
+TEST_F(ControlDispatcherFixture,
+       CommandInvokeDeduplicatesPendingAndCompletedRetriesAndCancels) {
+  using namespace avui::commands;
+  using namespace avui::control;
+  ASSERT_TRUE(commands.register_command(
+      "app.slow", "Slow", {ArgField{"value", ArgKind::Integer, true}},
+      CommandExposure::safe()));
+  std::size_t calls = 0;
+  commands.add_handler("app.slow", HandlerTier::Application, "", {},
+                       [&calls](const CommandContext &) {
+                         ++calls;
+                         return CommandResult::pending();
+                       });
+  std::vector<ControlOutcome> first;
+  std::vector<ControlOutcome> second;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("command.invoke", "avui://app/demo/command/app.slow",
+               {{"value", 7}}, "slow-first", std::nullopt, "internal",
+               "internal", "cancel-slow", "retry-slow"),
+      [&first](ControlOutcome outcome) {
+        first.push_back(std::move(outcome));
+      }));
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("command.invoke", "avui://app/demo/command/app.slow",
+               {{"value", 7}}, "slow-second", std::nullopt, "internal",
+               "internal", std::nullopt, "retry-slow"),
+      [&second](ControlOutcome outcome) {
+        second.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  EXPECT_EQ(calls, 1u);
+  EXPECT_TRUE(first.empty());
+  EXPECT_TRUE(second.empty());
+  ASSERT_TRUE(commands.complete("trace-slow-first",
+                                CommandResult::completed({{"done", true}})));
+  application.queue().drain(4096);
+  ASSERT_EQ(first.size(), 1u);
+  ASSERT_EQ(second.size(), 1u);
+  EXPECT_EQ(first[0].result->at("value"), nlohmann::json({{"done", true}}));
+  EXPECT_EQ(second[0].result->at("correlationId"), "trace-slow-first");
+
+  std::vector<ControlOutcome> cached;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("command.invoke", "avui://app/demo/command/app.slow",
+               {{"value", 7}}, "slow-third", std::nullopt, "internal",
+               "internal", std::nullopt, "retry-slow"),
+      [&cached](ControlOutcome outcome) {
+        cached.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(cached.size(), 1u);
+  EXPECT_EQ(calls, 1u);
+
+  std::vector<ControlOutcome> conflict;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("command.invoke", "avui://app/demo/command/app.slow",
+               {{"value", 8}}, "slow-conflict", std::nullopt, "internal",
+               "internal", std::nullopt, "retry-slow"),
+      [&conflict](ControlOutcome outcome) {
+        conflict.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(conflict.size(), 1u);
+  ASSERT_TRUE(conflict[0].error.has_value());
+  EXPECT_EQ(conflict[0].error->code, ControlErrorCode::ValidationFailed);
+
+  std::vector<ControlOutcome> cancelled;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("command.invoke", "avui://app/demo/command/app.slow",
+               {{"value", 9}}, "slow-cancel", std::nullopt, "internal",
+               "internal", "cancel-now"),
+      [&cancelled](ControlOutcome outcome) {
+        cancelled.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(dispatcher->cancel("cancel-now"));
+  application.queue().drain(4096);
+  ASSERT_EQ(cancelled.size(), 1u);
+  ASSERT_TRUE(cancelled[0].error.has_value());
+  EXPECT_EQ(cancelled[0].error->code, ControlErrorCode::OperationCancelled);
+  EXPECT_EQ(commands.pending_count(), 0u);
+
+  std::vector<ControlOutcome> timed_out;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("command.invoke", "avui://app/demo/command/app.slow",
+               {{"value", 10}}, "slow-timeout", 1000, "internal", "internal",
+               "timeout-command"),
+      [&timed_out](ControlOutcome outcome) {
+        timed_out.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  clock.advance_ms(1000);
+  application.scheduler().run_due();
+  application.queue().drain(4096);
+  ASSERT_EQ(timed_out.size(), 1u);
+  ASSERT_TRUE(timed_out[0].error.has_value());
+  EXPECT_EQ(timed_out[0].error->code, ControlErrorCode::OperationTimeout);
+  EXPECT_EQ(commands.pending_count(), 0u);
+  EXPECT_EQ(dispatcher->counters().command_timed_out, 1u);
+
+  std::vector<ControlOutcome> closed;
+  ASSERT_TRUE(dispatcher->submit(envelope("command.invoke",
+                                          "avui://app/demo/command/app.slow",
+                                          {{"value", 11}}, "slow-close",
+                                          std::nullopt, "internal", "internal"),
+                                 [&closed](ControlOutcome outcome) {
+                                   closed.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  dispatcher->close();
+  ASSERT_EQ(closed.size(), 1u);
+  ASSERT_TRUE(closed[0].error.has_value());
+  EXPECT_EQ(closed[0].error->code, ControlErrorCode::OperationCancelled);
+  EXPECT_EQ(commands.pending_count(), 0u);
+  const auto closed_records = audit.records();
+  EXPECT_NE(std::find_if(closed_records.begin(), closed_records.end(),
+                         [](const AuditRecord &record) {
+                           return record.trace_id == "trace-slow-close" &&
+                                  record.event == "operation.result" &&
+                                  record.error_code == "operation.cancelled";
+                         }),
+            closed_records.end());
+}
+
+TEST_F(ControlDispatcherFixture,
+       ProviderCommandRequiresConsentAndRechecksExposureBeforeExecution) {
+  using namespace avui::commands;
+  using namespace avui::control;
+  avui::data::ProviderConfig provider_config;
+  provider_config.id = "feed";
+  providers.add(std::make_unique<avui::data::StaticProvider>(
+      std::move(provider_config), nlohmann::json{{"value", 1}}));
+  ASSERT_TRUE(commands.register_command(
+      "entry.append", "Append",
+      {ArgField{"secret", ArgKind::String, true, true}},
+      CommandExposure::provider("feed")));
+  std::size_t calls = 0;
+  commands.add_handler("entry.append", HandlerTier::Application, "", {},
+                       [&calls](const CommandContext &) {
+                         ++calls;
+                         return CommandResult::completed({{"appended", true}});
+                       });
+  sessions.connect("agent-command", SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"},
+                   "trace-connect-agent-command");
+  sessions.authenticate("agent-command", "trace-auth-agent-command");
+  const std::string token = sessions
+                                .activate("agent-command", {"2026-07-28"}, {},
+                                          "trace-active-agent-command")
+                                .token.value;
+
+  std::vector<ControlOutcome> changed;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("command.invoke", "avui://app/demo/command/entry.append",
+               {{"secret", "private"}}, "provider-command-changed",
+               std::nullopt, "agent-command", token),
+      [&changed](ControlOutcome outcome) {
+        changed.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(changed.size(), 1u);
+  ASSERT_TRUE(changed[0].error.has_value());
+  EXPECT_EQ(changed[0].error->code, ControlErrorCode::ConsentRequired);
+  const auto first_approval = approvals.find("control-1");
+  ASSERT_TRUE(first_approval.has_value());
+  EXPECT_EQ(first_approval->request.capability, "provider.exec");
+  EXPECT_EQ(first_approval->request.arguments.at("secret"), "[REDACTED]");
+  ASSERT_TRUE(commands.set_agent_exposure("entry.append",
+                                          CommandExposure::local_only()));
+  approvals.present("control-1");
+  approvals.decide_operator("control-1", ApprovalVerdict::Allow,
+                            ApprovalScope::Once);
+  application.queue().drain(4096);
+  ASSERT_EQ(changed.size(), 2u);
+  ASSERT_TRUE(changed.back().error.has_value());
+  EXPECT_EQ(changed.back().error->code, ControlErrorCode::ValidationFailed);
+  EXPECT_EQ(calls, 0u);
+
+  ASSERT_TRUE(commands.set_agent_exposure("entry.append",
+                                          CommandExposure::provider("feed")));
+  std::vector<ControlOutcome> allowed;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("command.invoke", "avui://app/demo/command/entry.append",
+               {{"secret", "private"}}, "provider-command-allowed",
+               std::nullopt, "agent-command", token),
+      [&allowed](ControlOutcome outcome) {
+        allowed.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  approvals.present("control-2");
+  approvals.decide_operator("control-2", ApprovalVerdict::Allow,
+                            ApprovalScope::Once);
+  application.queue().drain(4096);
+  ASSERT_EQ(allowed.size(), 2u);
+  EXPECT_TRUE(allowed.back().ok());
+  EXPECT_EQ(calls, 1u);
 }
 
 TEST_F(ControlDispatcherFixture, ResolvesLiveHierarchy) {

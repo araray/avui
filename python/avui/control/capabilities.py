@@ -548,6 +548,7 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
                 "list",
                 "get",
                 "watch",
+                "command.invoke",
                 "property.set",
                 "focus.set",
                 "selection.apply",

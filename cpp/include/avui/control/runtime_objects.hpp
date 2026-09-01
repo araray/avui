@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -21,11 +22,11 @@ namespace data {
 class BindingEngine;
 class ModelRegistry;
 class ProviderManager;
-}
+} // namespace data
 namespace tags {
 class SelectionManager;
 class TagIndex;
-}
+} // namespace tags
 } // namespace avui
 
 namespace avui::control {
@@ -110,6 +111,31 @@ struct SelectionResult {
   nlohmann::json to_json() const;
 };
 
+struct CommandInvocationAdmission {
+  std::string capability;
+  std::string resource;
+  nlohmann::json redacted_arguments = nlohmann::json::object();
+
+  void validate() const;
+};
+
+struct CommandInvocationResult {
+  std::string status;
+  std::string correlation_id;
+  nlohmann::json value = nullptr;
+  std::optional<std::string> diagnostic;
+
+  void validate() const;
+  nlohmann::json to_json() const;
+};
+
+struct CommandInvocationStart {
+  std::string correlation_id;
+  std::optional<CommandInvocationResult> terminal;
+
+  void validate() const;
+};
+
 struct RuntimeSnapshotRecord {
   std::string identifier;
   std::uint64_t created_ms = 0;
@@ -118,6 +144,8 @@ struct RuntimeSnapshotRecord {
 
 class ControlObjectResolver {
 public:
+  using CommandCompletion = std::function<void(CommandInvocationResult)>;
+
   virtual ~ControlObjectResolver() = default;
 
   // These methods are called only by the central runtime queue's writer.
@@ -138,12 +166,25 @@ public:
   provider_refresh(std::string_view canonical_target,
                    std::string_view run_id) = 0;
   virtual std::optional<ScrollResult>
-  scroll_to(std::string_view canonical_target,
-            std::optional<std::uint64_t> row, std::uint32_t column,
-            std::optional<nlohmann::json> anchor) = 0;
+  scroll_to(std::string_view canonical_target, std::optional<std::uint64_t> row,
+            std::uint32_t column, std::optional<nlohmann::json> anchor) = 0;
   virtual std::optional<SelectionResult>
   selection_apply(std::string_view canonical_target,
                   const nlohmann::json &ranges) = 0;
+  // The only resolver read permitted before queue admission. Implementations
+  // must serve it from an immutable or separately synchronized command-policy
+  // snapshot and must not call UI-owned predicates, target resolvers, or
+  // handlers.
+  virtual std::optional<CommandInvocationAdmission>
+  command_invocation_admission(std::string_view canonical_target,
+                               const nlohmann::json &arguments) const = 0;
+  virtual std::optional<CommandInvocationStart>
+  command_invoke(std::string_view canonical_target,
+                 const nlohmann::json &arguments, std::string_view trace_id,
+                 const CommandInvocationAdmission &admission,
+                 CommandCompletion completion) = 0;
+  virtual bool command_cancel(std::string_view correlation_id,
+                              std::string reason) = 0;
 };
 
 struct RuntimeControlObjectSources {
@@ -184,12 +225,22 @@ public:
   provider_refresh(std::string_view canonical_target,
                    std::string_view run_id) override;
   std::optional<ScrollResult>
-  scroll_to(std::string_view canonical_target,
-            std::optional<std::uint64_t> row, std::uint32_t column,
+  scroll_to(std::string_view canonical_target, std::optional<std::uint64_t> row,
+            std::uint32_t column,
             std::optional<nlohmann::json> anchor) override;
   std::optional<SelectionResult>
   selection_apply(std::string_view canonical_target,
                   const nlohmann::json &ranges) override;
+  std::optional<CommandInvocationAdmission>
+  command_invocation_admission(std::string_view canonical_target,
+                               const nlohmann::json &arguments) const override;
+  std::optional<CommandInvocationStart>
+  command_invoke(std::string_view canonical_target,
+                 const nlohmann::json &arguments, std::string_view trace_id,
+                 const CommandInvocationAdmission &admission,
+                 CommandCompletion completion) override;
+  bool command_cancel(std::string_view correlation_id,
+                      std::string reason) override;
 
 private:
   std::string view_address(std::string_view identifier) const;

@@ -68,6 +68,9 @@ struct ControlDispatcherCounters {
   std::uint64_t consent_resumed = 0;
   std::uint64_t consent_denied = 0;
   std::uint64_t consent_continuation_rejected = 0;
+  std::uint64_t active_command_invocations = 0;
+  std::uint64_t command_cancelled = 0;
+  std::uint64_t command_timed_out = 0;
 };
 
 class ControlDispatcher {

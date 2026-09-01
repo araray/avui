@@ -71,6 +71,9 @@ struct AuditEntry {
   std::optional<std::string> approval_ref;
   std::optional<std::string> error_code;
   AuditCorrelation correlation;
+  // Optional schema-aware redacted projection. The digest always covers
+  // `payload`; this projection only contributes redaction-field metadata.
+  std::optional<nlohmann::json> redacted_payload;
 
   void validate() const;
 };

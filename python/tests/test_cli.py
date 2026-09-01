@@ -164,6 +164,7 @@ def test_inspect_reports_resolved_document_references_graphs_and_provenance(
         "list",
         "get",
         "watch",
+        "command.invoke",
         "property.set",
         "focus.set",
         "selection.apply",
@@ -660,7 +661,9 @@ def test_explain_layout_runs_in_process_with_selector_and_stable_report(
     monkeypatch.setattr(
         cli,
         "DeclarativeRuntimeHost",
-        lambda *_args: pytest.fail("layout explanation must not construct the live host"),
+        lambda *_args: pytest.fail(
+            "layout explanation must not construct the live host"
+        ),
     )
     assert (
         main(
@@ -730,6 +733,7 @@ def test_doctor_runs_in_process_with_stable_diagnostic_flags(
         "list",
         "get",
         "watch",
+        "command.invoke",
         "property.set",
         "focus.set",
         "selection.apply",
@@ -813,15 +817,15 @@ def test_python_doctor_is_read_only_and_reports_degraded_environment(
         "plugins.hygiene",
         "secrets.reachability",
     }
-    assert checks["terminal.capabilities"]["details"]["capabilities"]["terminal"][
-        "term"
-    ] == "dumb"
+    assert (
+        checks["terminal.capabilities"]["details"]["capabilities"]["terminal"]["term"]
+        == "dumb"
+    )
     assert checks["backend.availability"]["details"]["backends"][0]["name"] == (
         "headless"
     )
     assert all(
-        not item["healthy"]
-        for item in checks["paths.permissions"]["details"]["paths"]
+        not item["healthy"] for item in checks["paths.permissions"]["details"]["paths"]
     )
     plugin_paths = checks["plugins.hygiene"]["details"]["paths"]
     assert plugin_paths[0]["group_or_world_writable"] is True
@@ -837,6 +841,7 @@ def test_run_defaults_to_restricted_python_host_and_reports_environment_failure(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.setenv("TERM", "xterm-256color")
     config = tmp_path / "app.yaml"
     write_config(config, minimal_source())
     calls: list[object] = []
@@ -936,9 +941,7 @@ def test_native_runner_exits_after_one_interactive_lifecycle(tmp_path: Path) -> 
     write_config(
         config,
         minimal_source(
-            "views:\n"
-            "  main:\n"
-            "    children: [{type: label, id: ready, text: Ready}]\n"
+            "views:\n  main:\n    children: [{type: label, id: ready, text: Ready}]\n"
         ),
     )
 
@@ -1545,6 +1548,7 @@ def test_native_doctor_reports_degradation_without_mutating_environment(
         "list",
         "get",
         "watch",
+        "command.invoke",
         "property.set",
         "focus.set",
         "selection.apply",

@@ -170,6 +170,48 @@
         "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
       },
       "properties": {
+        "agent": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+              },
+              "properties": {
+                "exposure": {
+                  "enum": [
+                    "local",
+                    "safe"
+                  ]
+                }
+              },
+              "required": [
+                "exposure"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+              },
+              "properties": {
+                "exposure": {
+                  "const": "provider"
+                },
+                "provider": {
+                  "pattern": "^provider:[A-Za-z0-9._/-]+$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "exposure",
+                "provider"
+              ],
+              "type": "object"
+            }
+          ]
+        },
         "args": {
           "type": "object"
         },

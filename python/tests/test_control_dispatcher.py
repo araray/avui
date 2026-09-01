@@ -8,6 +8,16 @@ from collections.abc import Generator
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 import pytest
 
+from avui.commands import (
+    ArgField,
+    ArgKind,
+    CommandContext,
+    CommandExposure,
+    CommandRegistry,
+    CommandResult,
+    HandlerTier,
+)
+
 from avui.control import (
     ApprovalOrigin,
     ApprovalOriginKind,
@@ -91,6 +101,7 @@ def _envelope(
     session_id: str | None = None,
     capability_token: str | None = None,
     cancellation_token: str | None = None,
+    idempotency_key: str | None = None,
 ) -> ControlEnvelope:
     document: dict[str, object] = {
         "envelope": "avui.control/v1",
@@ -108,6 +119,8 @@ def _envelope(
         document["capabilityToken"] = capability_token
     if cancellation_token is not None:
         document["cancellationToken"] = cancellation_token
+    if idempotency_key is not None:
+        document["idempotencyKey"] = idempotency_key
     return ControlEnvelope.from_json(document)
 
 
@@ -125,6 +138,7 @@ class RuntimeFixture:
             return self.event_sequence
 
         self.emitter = EventEmitter(next_event_sequence, self.clock, "control-test")
+        self.commands = CommandRegistry(self.emitter)
         self.focus = FocusManager(self.emitter)
         self.tree = WidgetTree(
             WidgetTreeConfig(
@@ -166,6 +180,7 @@ class RuntimeFixture:
             self.tree,
             "main",
             providers=self.providers,
+            commands=self.commands,
             approvals=self.approvals,
             sessions=self.sessions,
             diagnostics=self.diagnostics,
@@ -231,6 +246,306 @@ def test_introspection_schema_is_packaged_and_results_validate(
             "avui://app/demo/view/metrics",
         ],
     }
+
+
+def test_command_invoke_uses_typed_router_and_rejects_local_exposure(
+    runtime: RuntimeFixture,
+) -> None:
+    assert runtime.commands.register_command(
+        "app.greet",
+        "Greet",
+        (
+            ArgField("name", ArgKind.STRING, required=True),
+            ArgField("secret", ArgKind.STRING, sensitive=True),
+        ),
+        CommandExposure.safe(),
+    )
+    calls = 0
+
+    def greet(context: CommandContext) -> CommandResult:
+        nonlocal calls
+        calls += 1
+        assert context.view_id == "main"
+        assert context.trace_id == "trace-command-greet"
+        args = context.args
+        assert args["secret"] == "hidden"
+        return CommandResult.completed({"message": f"hello {args['name']}"})
+
+    runtime.commands.add_handler("app.greet", HandlerTier.APPLICATION, "", None, greet)
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "command.invoke",
+            "avui://app/demo/command/app.greet",
+            {"name": "Ada", "secret": "hidden"},
+            identifier="command-greet",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[0].to_json()["result"] == {
+        "status": "completed",
+        "correlationId": "trace-command-greet",
+        "value": {"message": "hello Ada"},
+        "diagnostic": None,
+    }
+    assert calls == 1
+    invoked = next(
+        record
+        for record in runtime.audit.records
+        if record.trace_id == "trace-command-greet"
+        and record.event == "operation.invoke"
+    )
+    assert "arguments.secret" in invoked.redaction_fields
+
+    assert runtime.commands.register_command("app.local", "Local")
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope(
+                "command.invoke",
+                "avui://app/demo/command/app.local",
+                identifier="command-local",
+                session_id="internal",
+                capability_token="internal",
+            ),
+            lambda _outcome: None,
+        )
+
+
+def test_command_invoke_deduplicates_retries_and_cancels(
+    runtime: RuntimeFixture,
+) -> None:
+    assert runtime.commands.register_command(
+        "app.slow",
+        "Slow",
+        (ArgField("value", ArgKind.INTEGER, required=True),),
+        CommandExposure.safe(),
+    )
+    calls = 0
+
+    def pending(_context: CommandContext) -> CommandResult:
+        nonlocal calls
+        calls += 1
+        return CommandResult.pending()
+
+    runtime.commands.add_handler("app.slow", HandlerTier.APPLICATION, "", None, pending)
+    first: list[ControlOutcome] = []
+    second: list[ControlOutcome] = []
+    for identifier, output, cancellation in (
+        ("slow-first", first, "cancel-slow"),
+        ("slow-second", second, None),
+    ):
+        assert runtime.dispatcher.submit(
+            _envelope(
+                "command.invoke",
+                "avui://app/demo/command/app.slow",
+                {"value": 7},
+                identifier=identifier,
+                session_id="internal",
+                capability_token="internal",
+                cancellation_token=cancellation,
+                idempotency_key="retry-slow",
+            ),
+            output.append,
+        )
+    runtime.application.queue.drain(4096)
+    assert calls == 1
+    assert not first and not second
+    assert runtime.commands.complete(
+        "trace-slow-first", CommandResult.completed({"done": True})
+    )
+    runtime.application.queue.drain(4096)
+    assert first[0].to_json()["result"]["value"] == {"done": True}
+    assert second[0].to_json()["result"]["correlationId"] == "trace-slow-first"
+
+    cached: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "command.invoke",
+            "avui://app/demo/command/app.slow",
+            {"value": 7},
+            identifier="slow-third",
+            session_id="internal",
+            capability_token="internal",
+            idempotency_key="retry-slow",
+        ),
+        cached.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert cached and calls == 1
+
+    conflict: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "command.invoke",
+            "avui://app/demo/command/app.slow",
+            {"value": 8},
+            identifier="slow-conflict",
+            session_id="internal",
+            capability_token="internal",
+            idempotency_key="retry-slow",
+        ),
+        conflict.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert conflict[0].error is not None
+    assert conflict[0].error.code is ControlErrorCode.VALIDATION_FAILED
+
+    cancelled: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "command.invoke",
+            "avui://app/demo/command/app.slow",
+            {"value": 9},
+            identifier="slow-cancel",
+            session_id="internal",
+            capability_token="internal",
+            cancellation_token="cancel-now",
+        ),
+        cancelled.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert runtime.dispatcher.cancel("cancel-now")
+    runtime.application.queue.drain(4096)
+    assert cancelled[0].error is not None
+    assert cancelled[0].error.code is ControlErrorCode.OPERATION_CANCELLED
+    assert runtime.commands.pending_count == 0
+
+    timed_out: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "command.invoke",
+            "avui://app/demo/command/app.slow",
+            {"value": 10},
+            identifier="slow-timeout",
+            timeout_ms=1_000,
+            session_id="internal",
+            capability_token="internal",
+            cancellation_token="timeout-command",
+        ),
+        timed_out.append,
+    )
+    runtime.application.queue.drain(4096)
+    runtime.clock.advance_ms(1_000)
+    runtime.application.scheduler.run_due()
+    runtime.application.queue.drain(4096)
+    assert timed_out[0].error is not None
+    assert timed_out[0].error.code is ControlErrorCode.OPERATION_TIMEOUT
+    assert runtime.commands.pending_count == 0
+    assert runtime.dispatcher.counters.command_timed_out == 1
+
+    closed: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "command.invoke",
+            "avui://app/demo/command/app.slow",
+            {"value": 11},
+            identifier="slow-close",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        closed.append,
+    )
+    runtime.application.queue.drain(4096)
+    runtime.dispatcher.close()
+    assert closed[0].error is not None
+    assert closed[0].error.code is ControlErrorCode.OPERATION_CANCELLED
+    assert runtime.commands.pending_count == 0
+    assert any(
+        record.trace_id == "trace-slow-close"
+        and record.event == "operation.result"
+        and record.error_code == "operation.cancelled"
+        for record in runtime.audit.records
+    )
+
+
+def test_provider_command_requires_consent_and_rechecks_exposure(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.providers.add(StaticProvider(ProviderConfig("feed"), {"value": 1}))
+    assert runtime.commands.register_command(
+        "entry.append",
+        "Append",
+        (ArgField("secret", ArgKind.STRING, required=True, sensitive=True),),
+        CommandExposure.provider("feed"),
+    )
+    calls = 0
+
+    def append(_context: CommandContext) -> CommandResult:
+        nonlocal calls
+        calls += 1
+        return CommandResult.completed({"appended": True})
+
+    runtime.commands.add_handler(
+        "entry.append", HandlerTier.APPLICATION, "", None, append
+    )
+    runtime.sessions.connect(
+        "agent-command",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect-agent-command",
+    )
+    runtime.sessions.authenticate("agent-command", "trace-auth-agent-command")
+    token = runtime.sessions.activate(
+        "agent-command", ("2026-07-28",), (), "trace-active-agent-command"
+    ).token.value
+
+    changed: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "command.invoke",
+            "avui://app/demo/command/entry.append",
+            {"secret": "private"},
+            identifier="provider-command-changed",
+            session_id="agent-command",
+            capability_token=token,
+        ),
+        changed.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert changed[0].error is not None
+    assert changed[0].error.code is ControlErrorCode.CONSENT_REQUIRED
+    first_approval = runtime.approvals.find("control-1")
+    assert first_approval is not None
+    assert first_approval.request.capability == "provider.exec"
+    assert first_approval.request.arguments["secret"] == "[REDACTED]"
+    assert runtime.commands.set_agent_exposure(
+        "entry.append", CommandExposure.local_only()
+    )
+    runtime.approvals.present("control-1")
+    runtime.approvals.decide_operator(
+        "control-1", ApprovalVerdict.ALLOW, ApprovalScope.ONCE
+    )
+    runtime.application.queue.drain(4096)
+    assert changed[-1].error is not None
+    assert changed[-1].error.code is ControlErrorCode.VALIDATION_FAILED
+    assert calls == 0
+
+    assert runtime.commands.set_agent_exposure(
+        "entry.append", CommandExposure.provider("feed")
+    )
+    allowed: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "command.invoke",
+            "avui://app/demo/command/entry.append",
+            {"secret": "private"},
+            identifier="provider-command-allowed",
+            session_id="agent-command",
+            capability_token=token,
+        ),
+        allowed.append,
+    )
+    runtime.application.queue.drain(4096)
+    runtime.approvals.present("control-2")
+    runtime.approvals.decide_operator(
+        "control-2", ApprovalVerdict.ALLOW, ApprovalScope.ONCE
+    )
+    runtime.application.queue.drain(4096)
+    assert allowed[-1].ok
+    assert calls == 1
 
 
 def test_resolver_exposes_live_view_and_widget_hierarchy(
@@ -1118,9 +1433,7 @@ def test_selection_apply_replaces_every_widget_shape(
 
     list_model = KeyedListModel("selection-items", "id")
     list_model.replace_all([{"id": "a"}, {"id": "b"}, {"id": "c"}])
-    listing = ListView(
-        WidgetConfig("selection-list", type_name="ListView"), list_model
-    )
+    listing = ListView(WidgetConfig("selection-list", type_name="ListView"), list_model)
     listing.set_selection_mode(ListSelectionMode.MULTI)
     runtime.tree.mount_root(listing)
 
@@ -1144,14 +1457,10 @@ def test_selection_apply_replaces_every_widget_shape(
     tree_model = TreeModel("selection-tree-model", "id")
     assert tree_model.add_node({"id": "a", "label": "alpha"})
     assert tree_model.add_node({"id": "c", "label": "gamma"})
-    tree = TreeView(
-        WidgetConfig("selection-tree", type_name="TreeView"), tree_model
-    )
+    tree = TreeView(WidgetConfig("selection-tree", type_name="TreeView"), tree_model)
     runtime.tree.mount_root(tree)
 
-    text_input = TextInput(
-        WidgetConfig("selection-input", type_name="TextInput")
-    )
+    text_input = TextInput(WidgetConfig("selection-input", type_name="TextInput"))
     text_input.set_value("A👍B")
     runtime.tree.mount_root(text_input)
 
@@ -1270,9 +1579,7 @@ def test_selection_apply_replaces_every_widget_shape(
         outcomes.append,
     )
     runtime.application.queue.drain(4096)
-    assert outcomes[-1].to_json()["result"]["ranges"] == [
-        {"start": 1, "end": 2}
-    ]
+    assert outcomes[-1].to_json()["result"]["ranges"] == [{"start": 1, "end": 2}]
 
     area_first = area.buffer.line(0).id
     area_second = area.buffer.line(1).id
@@ -1326,6 +1633,7 @@ def test_selection_apply_replaces_every_widget_shape(
         TextLocation(text_second, 2),
     )
 
+
 def test_selection_apply_isolates_heterogeneous_named_set_members(
     runtime: RuntimeFixture,
 ) -> None:
@@ -1344,9 +1652,7 @@ def test_selection_apply_isolates_heterogeneous_named_set_members(
     local_tree.mount_root(first)
     second_model = KeyedListModel("named-second-model", "id")
     second_model.replace_all([{"id": "b"}, {"id": "c"}])
-    second = ListView(
-        WidgetConfig("named-second", type_name="ListView"), second_model
-    )
+    second = ListView(WidgetConfig("named-second", type_name="ListView"), second_model)
     second.set_selection_mode(ListSelectionMode.MULTI)
     local_tree.mount_root(second)
     text = TextView(WidgetConfig("named-text", type_name="TextView"))
@@ -1448,9 +1754,7 @@ def test_selection_apply_requires_scoped_write_grant_and_rechecks_at_execution(
 ) -> None:
     model = KeyedListModel("selection-auth-items", "id")
     model.replace_all([{"id": "a"}, {"id": "b"}])
-    listing = ListView(
-        WidgetConfig("selection-auth-list", type_name="ListView"), model
-    )
+    listing = ListView(WidgetConfig("selection-auth-list", type_name="ListView"), model)
     listing.set_selection_mode(ListSelectionMode.MULTI)
     runtime.tree.mount_root(listing)
     runtime.application.queue.drain(4096)

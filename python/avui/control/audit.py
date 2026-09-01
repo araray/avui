@@ -119,13 +119,21 @@ def _digest(value: JsonValue) -> str:
 def _diff_paths(raw: JsonValue, redacted: JsonValue, path: str = "") -> list[str]:
     if raw == redacted:
         return []
-    if isinstance(raw, dict) and isinstance(redacted, dict) and raw.keys() == redacted.keys():
+    if (
+        isinstance(raw, dict)
+        and isinstance(redacted, dict)
+        and raw.keys() == redacted.keys()
+    ):
         output: list[str] = []
         for key in sorted(raw):
             child = f"{path}.{key}" if path else key
             output.extend(_diff_paths(raw[key], redacted[key], child))
         return output
-    if isinstance(raw, list) and isinstance(redacted, list) and len(raw) == len(redacted):
+    if (
+        isinstance(raw, list)
+        and isinstance(redacted, list)
+        and len(raw) == len(redacted)
+    ):
         output = []
         for index, item in enumerate(raw):
             child = f"{path}[{index}]" if path else f"[{index}]"
@@ -209,6 +217,7 @@ class AuditEntry:
     approval_ref: str | None = None
     error_code: str | None = None
     correlation: AuditCorrelation = AuditCorrelation()
+    redacted_payload: JsonValue | None = None
 
     def __post_init__(self) -> None:
         _text(self.session_id, "session id", 256)
@@ -241,6 +250,11 @@ class AuditEntry:
                 raise AuditError(f"audit {field} must be a canonical address")
         payload = exact_json_value(self.payload, context="audit payload")
         object.__setattr__(self, "payload", deepcopy(payload))
+        if self.redacted_payload is not None:
+            redacted = exact_json_value(
+                self.redacted_payload, context="audit redacted payload"
+            )
+            object.__setattr__(self, "redacted_payload", deepcopy(redacted))
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,10 +284,7 @@ class AuditRecord:
             self.timestamp
         ):
             raise AuditError("audit timestamp must be an RFC3339 UTC value")
-        if (
-            type(self.sequence) is not int
-            or not 1 <= self.sequence <= 2**64 - 1
-        ):
+        if type(self.sequence) is not int or not 1 <= self.sequence <= 2**64 - 1:
             raise AuditError("audit sequence must be a positive uint64")
         _text(self.session_id, "session id", 256)
         if self.adapter not in _ADAPTERS:
@@ -437,9 +448,7 @@ class AuditRecord:
             _optional_text(document["operation"], "operation", 128),
             _optional_text(document["target"], "target", 4_096),
             capability,
-            _optional_text(
-                document["approvalRef"], "approval reference", 4_096
-            ),
+            _optional_text(document["approvalRef"], "approval reference", 4_096),
             _text(outcome["status"], "outcome status", 256),
             _optional_text(outcome["errorCode"], "error code", 256),
             tuple(_text(field, "redaction field", 4_096) for field in fields),
@@ -559,7 +568,13 @@ class AuditLog:
         if not isinstance(timestamp, str) or not _TIMESTAMP.fullmatch(timestamp):
             raise AuditError("audit timestamp factory returned a non-RFC3339 value")
         raw_payload = deepcopy(entry.payload)
-        redacted_payload = self._redactor.redact(raw_payload)
+        redacted_payload = self._redactor.redact(
+            deepcopy(
+                raw_payload
+                if entry.redacted_payload is None
+                else entry.redacted_payload
+            )
+        )
         fields = _diff_paths(raw_payload, redacted_payload)
         self._next_record += 1
         sequence = self._sequences.get(entry.session_id, 0) + 1
@@ -693,9 +708,7 @@ class AuditLog:
             ):
                 raise AuditError("audit record and retention marker exceed the bound")
         if self._record_sink is not None:
-            self._record_sink(
-                (record,) if marker is None else (record, marker[0])
-            )
+            self._record_sink((record,) if marker is None else (record, marker[0]))
         if eviction_count:
             self._records[:eviction_count] = []
             self._bytes = retained_after_eviction

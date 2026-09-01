@@ -333,12 +333,31 @@ def generated_schema() -> Json:
             "focus": string(minimum=1),
         }
     )
+    command_agent = {
+        "oneOf": [
+            strict_object(
+                {"exposure": {"enum": ["local", "safe"]}},
+                required=("exposure",),
+            ),
+            strict_object(
+                {
+                    "exposure": {"const": "provider"},
+                    "provider": {
+                        "type": "string",
+                        "pattern": r"^provider:[A-Za-z0-9._/-]+$",
+                    },
+                },
+                required=("exposure", "provider"),
+            ),
+        ]
+    }
     command = strict_object(
         {
             "command": reference,
             "args": {"type": "object"},
             "title": string(minimum=1),
             "description": string(),
+            "agent": command_agent,
         },
         required=("command",),
     )
@@ -360,9 +379,7 @@ def generated_schema() -> Json:
             "key": string(minimum=1),
             "type": string(minimum=1),
             "default": True,
-            "sensitivity": {
-                "enum": ["public", "internal", "sensitive", "secret"]
-            },
+            "sensitivity": {"enum": ["public", "internal", "sensitive", "secret"]},
         },
         required=("key", "type", "default", "sensitivity"),
     )

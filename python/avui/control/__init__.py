@@ -91,6 +91,9 @@ from .envelope import (
     encode_control_envelope,
 )
 from .runtime_objects import (
+    CommandInvocationAdmission,
+    CommandInvocationResult,
+    CommandInvocationStart,
     ControlObjectResolver,
     ControlObjectResolverError,
     FocusSetResult,
@@ -163,6 +166,9 @@ __all__ = [
     "DEFAULT_SESSION_TIMEOUT_MS",
     "GrantId",
     "INTERNAL_AUDIT_IDENTITY",
+    "CommandInvocationAdmission",
+    "CommandInvocationResult",
+    "CommandInvocationStart",
     "InspectionReport",
     "ObjectState",
     "PropertySetResult",

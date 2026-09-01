@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from threading import Lock
 from types import MappingProxyType
@@ -39,6 +39,8 @@ from .envelope import (
     ControlErrorCode,
 )
 from .runtime_objects import (
+    CommandInvocationAdmission,
+    CommandInvocationResult,
     ControlObjectResolver,
     ControlObjectResolverError,
     InspectionReport,
@@ -76,6 +78,7 @@ _MAX_PAGE_SIZE: Final = 1000
 _MAX_SUBSCRIPTIONS_PER_SESSION: Final = 64
 _MAX_PARKED_ENVELOPES: Final = MAX_PENDING_APPROVALS
 _WATCH_POLL_INTERVAL_MS: Final = 50
+_MAX_COMMAND_IDEMPOTENCY_ENTRIES: Final = 1024
 
 
 def _freeze_json(value: object) -> object:
@@ -194,6 +197,9 @@ class ControlDispatcherCounters:
     consent_resumed: int = 0
     consent_denied: int = 0
     consent_continuation_rejected: int = 0
+    active_command_invocations: int = 0
+    command_cancelled: int = 0
+    command_timed_out: int = 0
 
 
 ControlCompletion = Callable[[ControlOutcome], None]
@@ -229,6 +235,31 @@ class _DispatchArguments:
     scroll_row: int | None = None
     scroll_column: int = 0
     scroll_anchor: JsonValue | None = None
+    command_arguments: Mapping[str, JsonValue] | None = None
+    command_admission: CommandInvocationAdmission | None = None
+
+
+@dataclass(slots=True)
+class _CommandOperation:
+    envelope: ControlEnvelope
+    completion: ControlCompletion
+    correlation_id: str
+    cancellation_token: str | None
+    timer_id: int = 0
+    idempotency_cache_key: str | None = None
+
+
+@dataclass(slots=True)
+class _CommandWaiter:
+    envelope: ControlEnvelope
+    completion: ControlCompletion
+
+
+@dataclass(slots=True)
+class _CommandIdempotencyEntry:
+    fingerprint: str
+    waiters: list[_CommandWaiter]
+    terminal: ControlOutcome | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,6 +295,10 @@ def _error(
 
 def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArguments:
     arguments = dict(envelope.arguments)
+    if envelope.method == "command.invoke":
+        return _DispatchArguments(
+            command_arguments=cast(Mapping[str, JsonValue], arguments)
+        )
     if envelope.method in {
         "inspect",
         "get",
@@ -538,6 +573,7 @@ def _audit_append(
     capability_check: AuditCapabilityCheck | None = None,
     approval_ref: str | None = None,
     error_code: str | None = None,
+    redacted_payload: JsonValue | None = None,
 ) -> None:
     if audit is None:
         return
@@ -556,6 +592,7 @@ def _audit_append(
             capability_check=capability_check,
             approval_ref=approval_ref,
             error_code=error_code,
+            redacted_payload=redacted_payload,
         )
     )
 
@@ -568,6 +605,7 @@ def _audit_capability(
     authorization: AuthorizationResult,
     *,
     approval_ref: str | None = None,
+    redacted_payload: JsonValue | None = None,
 ) -> None:
     result = "granted" if authorization is AuthorizationResult.GRANTED else "denied"
     _audit_append(
@@ -584,6 +622,7 @@ def _audit_capability(
             if authorization is AuthorizationResult.GRANTED
             else authorization.value
         ),
+        redacted_payload=redacted_payload,
     )
 
 
@@ -596,6 +635,7 @@ def _audit_policy(
     verdict: CapabilityPolicyVerdict,
     *,
     approval_ref: str | None = None,
+    redacted_payload: JsonValue | None = None,
 ) -> None:
     _audit_append(
         audit,
@@ -619,6 +659,7 @@ def _audit_policy(
                 )
             )
         ),
+        redacted_payload=redacted_payload,
     )
 
 
@@ -1388,6 +1429,12 @@ class _DispatcherState:
         "consent_resumed",
         "consent_denied",
         "consent_continuation_rejected",
+        "command_operations",
+        "commands_by_cancellation",
+        "command_cancelled",
+        "command_timed_out",
+        "command_idempotency",
+        "completed_command_idempotency",
         "closed",
     )
 
@@ -1432,6 +1479,12 @@ class _DispatcherState:
         self.consent_resumed = 0
         self.consent_denied = 0
         self.consent_continuation_rejected = 0
+        self.command_operations: dict[str, _CommandOperation] = {}
+        self.commands_by_cancellation: dict[str, str] = {}
+        self.command_cancelled = 0
+        self.command_timed_out = 0
+        self.command_idempotency: dict[str, _CommandIdempotencyEntry] = {}
+        self.completed_command_idempotency: list[str] = []
 
     def deliver(self, completion: ControlCompletion, outcome: ControlOutcome) -> None:
         with self.lock:
@@ -1679,6 +1732,16 @@ def _approval_terminal(state: _DispatcherState, record: ApprovalRecord) -> None:
                 selected,
                 envelope,
                 resumed_ms,
+                parked.completion,
+                one_shot,
+            )
+            return
+        if envelope.method == "command.invoke":
+            _execute_command(
+                selected,
+                envelope,
+                resumed_ms,
+                parked.arguments,
                 parked.completion,
                 one_shot,
             )
@@ -2111,6 +2174,374 @@ def _execute_watch(
     _schedule_watch_tick(state)
 
 
+def _deliver_command_outcome(
+    state: _DispatcherState,
+    operation: _CommandOperation,
+    outcome: ControlOutcome,
+) -> None:
+    cache_key = operation.idempotency_cache_key
+    if cache_key is None:
+        _deliver_outcome(state, operation.envelope, operation.completion, outcome)
+        return
+    with state.lock:
+        entry = state.command_idempotency.get(cache_key)
+        if entry is None or entry.terminal is not None:
+            return
+        entry.terminal = outcome
+        waiters = tuple(entry.waiters)
+        entry.waiters.clear()
+        state.completed_command_idempotency.append(cache_key)
+        while (
+            len(state.completed_command_idempotency) > _MAX_COMMAND_IDEMPOTENCY_ENTRIES
+        ):
+            expired = state.completed_command_idempotency.pop(0)
+            state.command_idempotency.pop(expired, None)
+    for waiter in waiters:
+        selected = (
+            ControlOutcome(
+                waiter.envelope.id,
+                waiter.envelope.trace_id,
+                outcome.result,
+            )
+            if outcome.ok
+            else ControlOutcome(
+                waiter.envelope.id,
+                waiter.envelope.trace_id,
+                error=outcome.error,
+            )
+        )
+        _deliver_outcome(state, waiter.envelope, waiter.completion, selected)
+
+
+def _command_terminal(
+    state: _DispatcherState,
+    correlation_id: str,
+    terminal: CommandInvocationResult,
+) -> None:
+    with state.lock:
+        operation = state.command_operations.pop(correlation_id, None)
+        if operation is None:
+            return
+        if operation.cancellation_token is not None:
+            state.commands_by_cancellation.pop(operation.cancellation_token, None)
+    if operation.timer_id:
+        state.scheduler.cancel(operation.timer_id)
+    if terminal.correlation_id != correlation_id:
+        outcome = _error(
+            operation.envelope,
+            ControlErrorCode.VALIDATION_FAILED,
+            "application",
+            False,
+            "command completion correlation did not match its invocation",
+            {"target": operation.envelope.target},
+        )
+    else:
+        outcome = ControlOutcome(
+            operation.envelope.id,
+            operation.envelope.trace_id,
+            terminal.to_json(),
+        )
+    _deliver_command_outcome(state, operation, outcome)
+
+
+def _command_timeout(state: _DispatcherState, correlation_id: str) -> None:
+    with state.lock:
+        operation = state.command_operations.pop(correlation_id, None)
+        if operation is None:
+            return
+        if operation.cancellation_token is not None:
+            state.commands_by_cancellation.pop(operation.cancellation_token, None)
+        resolver = state.resolver
+        state.command_timed_out += 1
+    if resolver is not None:
+        resolver.command_cancel(correlation_id, "control operation timed out")
+    _deliver_command_outcome(
+        state,
+        operation,
+        _error(
+            operation.envelope,
+            ControlErrorCode.OPERATION_TIMEOUT,
+            "protocol",
+            True,
+            "command invocation exceeded its timeout",
+            {
+                "target": operation.envelope.target,
+                "correlationId": correlation_id,
+            },
+        ),
+    )
+
+
+def _execute_command(
+    state: _DispatcherState,
+    envelope: ControlEnvelope,
+    submitted_ms: int,
+    arguments: _DispatchArguments,
+    completion: ControlCompletion,
+    one_shot: tuple[GrantId, str] | None = None,
+) -> None:
+    admission = arguments.command_admission
+    command_arguments = arguments.command_arguments
+    if admission is None or command_arguments is None:
+        _deliver_outcome(
+            state,
+            envelope,
+            completion,
+            _error(
+                envelope,
+                ControlErrorCode.VALIDATION_FAILED,
+                "protocol",
+                False,
+                "command invocation was not admitted",
+            ),
+        )
+        return
+    elapsed = max(0, state.scheduler.now_ms - submitted_ms)
+    if elapsed >= envelope.effective_timeout_ms:
+        _deliver_outcome(
+            state,
+            envelope,
+            completion,
+            _error(
+                envelope,
+                ControlErrorCode.OPERATION_TIMEOUT,
+                "protocol",
+                True,
+                "control operation exceeded its timeout",
+                {"target": envelope.target, "method": envelope.method},
+            ),
+        )
+        return
+    required = _CAPABILITY_GRANTS.get(admission.capability)
+    if required is None:
+        _deliver_outcome(
+            state,
+            envelope,
+            completion,
+            _error(
+                envelope,
+                ControlErrorCode.VALIDATION_FAILED,
+                "capability",
+                False,
+                "command admission selected an unknown capability",
+            ),
+        )
+        return
+    if envelope.session_id not in {None, "internal"}:
+        assert envelope.session_id is not None
+        authorization = (
+            AuthorizationResult.SESSION_NOT_ACTIVE
+            if state.sessions is None
+            else state.sessions.authorize(
+                envelope.session_id,
+                envelope.capability_token,
+                required,
+                admission.resource,
+            )
+        )
+        allowed = authorization is AuthorizationResult.GRANTED or (
+            one_shot == (required, admission.resource)
+            and authorization
+            in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+        )
+        if not allowed:
+            _audit_capability(
+                state.audit,
+                state.sessions,
+                envelope,
+                required,
+                authorization,
+                redacted_payload=cast(
+                    JsonValue,
+                    replace(envelope, arguments=admission.redacted_arguments).to_json(),
+                ),
+            )
+            _deliver_outcome(
+                state,
+                envelope,
+                completion,
+                _error(
+                    envelope,
+                    (
+                        ControlErrorCode.SESSION_NOT_ACTIVE
+                        if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                        else ControlErrorCode.CAPABILITY_DENIED
+                    ),
+                    "capability",
+                    authorization is AuthorizationResult.TOKEN_EXPIRED,
+                    "control session cannot invoke this command",
+                    {
+                        "target": envelope.target,
+                        "resource": admission.resource,
+                        "authorization": authorization.value,
+                    },
+                ),
+            )
+            return
+    idempotency_cache_key: str | None = None
+    if envelope.idempotency_key is not None:
+        idempotency_cache_key = (
+            f"{envelope.session_id or 'internal'}\x1f{envelope.idempotency_key}"
+        )
+        fingerprint = "\n".join(
+            (
+                envelope.method,
+                envelope.target,
+                json.dumps(
+                    dict(command_arguments),
+                    allow_nan=False,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    sort_keys=True,
+                ),
+            )
+        )
+        with state.lock:
+            entry = state.command_idempotency.get(idempotency_cache_key)
+            if entry is None:
+                state.command_idempotency[idempotency_cache_key] = (
+                    _CommandIdempotencyEntry(
+                        fingerprint,
+                        [_CommandWaiter(envelope, completion)],
+                    )
+                )
+                cached = None
+                conflict = False
+                joined = False
+            elif entry.fingerprint != fingerprint:
+                cached = None
+                conflict = True
+                joined = False
+            elif entry.terminal is not None:
+                cached = entry.terminal
+                conflict = False
+                joined = False
+            else:
+                entry.waiters.append(_CommandWaiter(envelope, completion))
+                cached = None
+                conflict = False
+                joined = True
+        if conflict:
+            _deliver_outcome(
+                state,
+                envelope,
+                completion,
+                _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "protocol",
+                    False,
+                    "idempotencyKey was reused for a different command request",
+                ),
+            )
+            return
+        if cached is not None:
+            selected = (
+                ControlOutcome(envelope.id, envelope.trace_id, cached.result)
+                if cached.ok
+                else ControlOutcome(envelope.id, envelope.trace_id, error=cached.error)
+            )
+            _deliver_outcome(state, envelope, completion, selected)
+            return
+        if joined:
+            return
+
+    def finish_immediate(outcome: ControlOutcome) -> None:
+        _deliver_command_outcome(
+            state,
+            _CommandOperation(
+                envelope,
+                completion,
+                envelope.trace_id,
+                envelope.cancellation_token,
+                idempotency_cache_key=idempotency_cache_key,
+            ),
+            outcome,
+        )
+
+    with state.lock:
+        active_identity_conflict = envelope.trace_id in state.command_operations or (
+            envelope.cancellation_token is not None
+            and (
+                envelope.cancellation_token in state.commands_by_cancellation
+                or envelope.cancellation_token in state.watches_by_cancellation
+            )
+        )
+        resolver = state.resolver
+    if active_identity_conflict:
+        finish_immediate(
+            _error(
+                envelope,
+                ControlErrorCode.VALIDATION_FAILED,
+                "protocol",
+                False,
+                "command trace or cancellation token is already active",
+            )
+        )
+        return
+    if resolver is None:
+        return
+    owner = weakref.ref(state)
+
+    def completed(terminal: CommandInvocationResult) -> None:
+        selected = owner()
+        if selected is None:
+            return
+        _command_terminal(selected, terminal.correlation_id, terminal)
+
+    try:
+        start = resolver.command_invoke(
+            envelope.target,
+            dict(command_arguments),
+            envelope.trace_id,
+            admission,
+            completed,
+        )
+    except (ControlObjectResolverError, ValueError, TypeError):
+        start = None
+    if start is None:
+        finish_immediate(
+            _error(
+                envelope,
+                ControlErrorCode.VALIDATION_FAILED,
+                "application",
+                False,
+                "command target rejected the invocation",
+                {"target": envelope.target},
+            )
+        )
+        return
+    if start.terminal is not None:
+        finish_immediate(
+            ControlOutcome(envelope.id, envelope.trace_id, start.terminal.to_json())
+        )
+        return
+    operation = _CommandOperation(
+        envelope,
+        completion,
+        start.correlation_id,
+        envelope.cancellation_token,
+        idempotency_cache_key=idempotency_cache_key,
+    )
+    with state.lock:
+        state.command_operations[start.correlation_id] = operation
+        if envelope.cancellation_token is not None:
+            state.commands_by_cancellation[envelope.cancellation_token] = (
+                start.correlation_id
+            )
+    remaining = envelope.effective_timeout_ms - elapsed
+    timer_id = state.scheduler.call_later(
+        remaining,
+        lambda: _command_timeout(state, start.correlation_id),
+    )
+    with state.lock:
+        retained = state.command_operations.get(start.correlation_id)
+        if retained is None:
+            state.scheduler.cancel(timer_id)
+        else:
+            retained.timer_id = timer_id
+
+
 class ControlDispatcher:
     """Run neutral operations and bounded watch streams on the runtime queue."""
 
@@ -2163,10 +2594,37 @@ class ControlDispatcher:
         with state.lock:
             if state.closed:
                 raise RuntimeError("control dispatcher is closed")
+            resolver = state.resolver
             sessions = state.sessions
             approvals = state.approvals
             audit = state.audit
             policy = state.policy
+        if envelope.method == "command.invoke":
+            assert resolver is not None
+            try:
+                admission = resolver.command_invocation_admission(
+                    envelope.target,
+                    cast(dict[str, JsonValue], dict(envelope.arguments)),
+                )
+            except (ControlObjectResolverError, ValueError, TypeError) as error:
+                raise ControlEnvelopeError(
+                    ControlErrorCode.VALIDATION_FAILED,
+                    f"command.invoke admission rejected: {error}",
+                ) from error
+            if admission is None:
+                raise ControlEnvelopeError(
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "command.invoke target is not an exposed live command",
+                )
+            arguments = replace(arguments, command_admission=admission)
+        audit_envelope = (
+            replace(
+                envelope,
+                arguments=arguments.command_admission.redacted_arguments,
+            )
+            if arguments.command_admission is not None
+            else envelope
+        )
         approval_ref = (
             envelope.target
             if parse_address(envelope.target).object_class == "approval"
@@ -2180,6 +2638,11 @@ class ControlDispatcher:
             "pending",
             payload=cast(JsonValue, envelope.to_json()),
             approval_ref=approval_ref,
+            redacted_payload=(
+                cast(JsonValue, audit_envelope.to_json())
+                if arguments.command_admission is not None
+                else None
+            ),
         )
 
         def complete_before_queue(outcome: ControlOutcome) -> None:
@@ -2213,8 +2676,16 @@ class ControlDispatcher:
                 )
                 return True
 
-            required = _catalog_grant_for_operation(envelope)
-            resource = envelope.target
+            required = (
+                _CAPABILITY_GRANTS.get(arguments.command_admission.capability)
+                if arguments.command_admission is not None
+                else _catalog_grant_for_operation(envelope)
+            )
+            resource = (
+                arguments.command_admission.resource
+                if arguments.command_admission is not None
+                else envelope.target
+            )
             capability_approval_ref: str | None = None
             if envelope.method == "approval.decide":
                 parsed = parse_address(envelope.target)
@@ -2287,7 +2758,11 @@ class ControlDispatcher:
                             envelope.method,
                             descriptor.side_effect,
                             envelope.target,
-                            cast(Mapping[str, JsonValue], envelope.arguments),
+                            (
+                                arguments.command_admission.redacted_arguments
+                                if arguments.command_admission is not None
+                                else cast(Mapping[str, JsonValue], envelope.arguments)
+                            ),
                             external_session,
                             session.adapter,
                             session.identity,
@@ -2305,6 +2780,11 @@ class ControlDispatcher:
                     authorization,
                     decision.verdict,
                     approval_ref=capability_approval_ref,
+                    redacted_payload=(
+                        cast(JsonValue, audit_envelope.to_json())
+                        if arguments.command_admission is not None
+                        else None
+                    ),
                 )
                 if decision.verdict is CapabilityPolicyVerdict.CONSENT_REQUIRED:
                     consent = _ConsentAdmission(required, resource, decision)
@@ -2442,10 +2922,14 @@ class ControlDispatcher:
                             consent.grant.value,
                             envelope.method,
                             envelope.target,
-                            selected.policy.redact_arguments(
-                                cast(
-                                    Mapping[str, JsonValue],
-                                    envelope.arguments,
+                            (
+                                arguments.command_admission.redacted_arguments
+                                if arguments.command_admission is not None
+                                else selected.policy.redact_arguments(
+                                    cast(
+                                        Mapping[str, JsonValue],
+                                        envelope.arguments,
+                                    )
                                 )
                             ),
                             ApprovalOrigin(
@@ -2518,6 +3002,14 @@ class ControlDispatcher:
                 return
             if envelope.method == "watch":
                 _execute_watch(selected, envelope, submitted_ms, callback)
+            elif envelope.method == "command.invoke":
+                _execute_command(
+                    selected,
+                    envelope,
+                    submitted_ms,
+                    arguments,
+                    callback,
+                )
             else:
                 outcome = _execute(
                     resolver,
@@ -2575,6 +3067,9 @@ class ControlDispatcher:
                 consent_resumed=state.consent_resumed,
                 consent_denied=state.consent_denied,
                 consent_continuation_rejected=(state.consent_continuation_rejected),
+                active_command_invocations=len(state.command_operations),
+                command_cancelled=state.command_cancelled,
+                command_timed_out=state.command_timed_out,
             )
 
     def cancel(self, cancellation_token: str) -> bool:
@@ -2591,12 +3086,62 @@ class ControlDispatcher:
                 return False
             identifier = state.watches_by_cancellation.get(cancellation_token)
             if identifier is None:
-                return False
-            subscription = state.watches.get(identifier)
-            if subscription is None:
-                return False
-            envelope = subscription.envelope
+                correlation = state.commands_by_cancellation.get(cancellation_token)
+                if correlation is None:
+                    return False
+                operation = state.command_operations.get(correlation)
+                if operation is None:
+                    return False
+                envelope = operation.envelope
+            else:
+                correlation = None
+                subscription = state.watches.get(identifier)
+                if subscription is None:
+                    return False
+                envelope = subscription.envelope
         owner = weakref.ref(state)
+
+        if correlation is not None:
+
+            def cancel_command() -> None:
+                selected = owner()
+                if selected is None:
+                    return
+                with selected.lock:
+                    current = selected.commands_by_cancellation.get(cancellation_token)
+                    operation = selected.command_operations.get(correlation)
+                    if current != correlation or operation is None:
+                        return
+                    del selected.command_operations[correlation]
+                    del selected.commands_by_cancellation[cancellation_token]
+                    resolver = selected.resolver
+                    selected.command_cancelled += 1
+                if operation.timer_id:
+                    selected.scheduler.cancel(operation.timer_id)
+                if resolver is not None:
+                    resolver.command_cancel(correlation, "control operation cancelled")
+                _deliver_command_outcome(
+                    selected,
+                    operation,
+                    _error(
+                        operation.envelope,
+                        ControlErrorCode.OPERATION_CANCELLED,
+                        "protocol",
+                        False,
+                        "command invocation cancelled",
+                        {
+                            "correlationId": correlation,
+                            "target": operation.envelope.target,
+                        },
+                    ),
+                )
+
+            return (
+                state.queue.post(Message(Lane.INTERNAL, cancel_command))
+                is not PostResult.REJECTED
+            )
+
+        assert identifier is not None
 
         def cancel_watch() -> None:
             selected = owner()
@@ -2638,16 +3183,19 @@ class ControlDispatcher:
             watches = tuple(state.watches.values())
             state.watches.clear()
             state.watches_by_cancellation.clear()
+            command_operations = tuple(state.command_operations.values())
+            state.command_operations.clear()
+            state.commands_by_cancellation.clear()
             watch_timer_id = state.watch_timer_id
             state.watch_timer_id = 0
+            resolver = state.resolver
             state.resolver = None
             sessions = state.sessions
             approvals = state.approvals
             audit = state.audit
-            state.sessions = None
-            state.approvals = None
-            state.audit = None
-            state.cancelled_on_close += len(pending) + len(parked) + len(watches)
+            state.cancelled_on_close += (
+                len(pending) + len(parked) + len(watches) + len(command_operations)
+            )
         if watch_timer_id:
             state.scheduler.cancel(watch_timer_id)
         for envelope, completion in pending:
@@ -2713,6 +3261,35 @@ class ControlDispatcher:
                 subscription.completion,
                 outcome,
             )
+        for operation in command_operations:
+            if operation.timer_id:
+                state.scheduler.cancel(operation.timer_id)
+            if resolver is not None:
+                try:
+                    resolver.command_cancel(
+                        operation.correlation_id,
+                        "control dispatcher closed",
+                    )
+                except (ControlObjectResolverError, ValueError, TypeError):
+                    pass
+            outcome = _error(
+                operation.envelope,
+                ControlErrorCode.OPERATION_CANCELLED,
+                "protocol",
+                False,
+                "control dispatcher closed command invocation",
+                {
+                    "correlationId": operation.correlation_id,
+                    "target": operation.envelope.target,
+                },
+            )
+            _deliver_command_outcome(state, operation, outcome)
+        with state.lock:
+            state.command_idempotency.clear()
+            state.completed_command_idempotency.clear()
+            state.sessions = None
+            state.approvals = None
+            state.audit = None
 
     def __enter__(self) -> ControlDispatcher:
         return self

@@ -140,7 +140,7 @@ Table 11.5 is the closed 1.0 operation catalog [SRC-C N-48]. Side-effect levels 
 | `list` | application, view, overlay, provider, model, command, tag, selection, snapshot scopes | S0 read | none (baseline); membership filtered by grant set | yes | 2 s (0.5–10 s) | immediate | `AddressPage` (addresses, cursor for pagination) |
 | `get` | widget, provider, model, binding, command, selection, approval, diagnostic, semantree | S0 read | `state.read` (semantree: `tree.read`) | yes | 2 s (0.5–10 s) | immediate | `ObjectState` (typed per class) |
 | `watch` | view, widget, provider, model, selection, tag, semantree | S0 read | as `get`, per watched class | yes (subscribe/renew) | subscription lifetime; renew ≤ 60 s | cancel token ends stream | `ChangeEvent` stream (sequence, diff, generation) |
-| `command.invoke` | command | S3 critical | `command.invoke` (safe-declared commands) or `provider.exec` | no (use `idempotencyKey`) | 30 s (1–300 s) | cooperative; interruption reported | `CommandResult` (exit status, captured output reference) |
+| `command.invoke` | command | S3 critical | `command.invoke` (safe-declared commands) or `provider.exec` | no (use `idempotencyKey`) | 30 s (1–300 s) | cooperative; interruption reported | `CommandResult` (terminal status, correlation, value/diagnostic) |
 | `property.set` | widget | S2 mutating | `property.write` | yes for same (property, value) | 5 s (0.5–30 s) | pre-dispatch only | `PropertySetResult` (applied value, validation diagnostics) |
 | `focus.set` | view, widget | S1 ui-local | `property.write` | yes | 2 s (0.5–10 s) | pre-dispatch only | `FocusResult` (focused address, prior focus) |
 | `selection.apply` | selection, view, widget | S1 ui-local | `property.write` | yes | 2 s (0.5–10 s) | pre-dispatch only | `SelectionResult` (applied ranges, member count) |
@@ -152,6 +152,36 @@ Table 11.5 is the closed 1.0 operation catalog [SRC-C N-48]. Side-effect levels 
 | `snapshot.capture` / `snapshot.restore` | application, view | capture: S2 mutating (reads source state but creates a new addressable, application-authoritative snapshot object with retention and audit consequences); restore: S3 critical | `data.export` (capture); `lifecycle.control` (restore) | capture yes; restore no | 60 s (5–300 s) | cooperative | `SnapshotRef` / `RestoreResult` (snapshot address, restored generation) |
 | `approval.decide` | approval | S2 mutating | `approval.manage` | yes (first decision wins) | 2 s (0.5–10 s) | none (decision is atomic) | `ApprovalResult` (outcome, scope, trace ID) |
 | `lifecycle.control` | application, view, session | S3 critical | `lifecycle.control` | no | 10 s (1–60 s) | pre-dispatch only | `LifecycleResult` (state transition emitted, per [file 03, §4.3]) |
+
+`command.invoke` passes the envelope's `arguments` object directly through the
+typed command declaration of [file 04, §5.6.7]; there is no second wrapper.
+External invocation is deny-by-default metadata on each public command or
+declarative alias: `local` (the default, not agent-invocable), `safe` (requires
+`command.invoke` scoped to the public command ID), or `provider` (requires a
+named live provider and `provider.exec` scoped to that provider's canonical
+address). Alias exposure is explicit on the outer public alias and is never
+inherited implicitly from another alias or its target. Admission resolves
+fixed alias arguments, validates the final command schema, and redacts every
+field marked sensitive before audit or consent presentation; execution repeats
+the exposure/schema check on the runtime writer and invokes the existing
+command router with the envelope trace ID, selected view, active focus scope,
+and currently focused widget. A changed/withdrawn exposure or provider is a
+fail-closed rejection.
+
+The protocol result is exactly `{ "status": "completed"|"failed"|"cancelled"|
+"disabled", "correlationId": string, "value": exact-json|null,
+"diagnostic": string|null }`. `value` is non-null only when supplied by a
+completed handler; `diagnostic` is non-null only for failed, cancelled, or
+disabled results. Serialized results are bounded by the control-envelope byte
+limit. The router's internal `pending` state is never returned as a terminal
+control result: the envelope remains active until `complete`/`cancel`, its
+deadline, explicit cancellation, dispatcher close, or session teardown.
+Explicit cancellation and deadline expiry call the command registry's
+cooperative cancellation owner before reporting `operation.cancelled` or
+`operation.timeout`, respectively. An `idempotencyKey` follows §11.3.1: equal
+in-flight retries join the original invocation and completed retries return
+the recorded first result without running the handler again; reusing a key for
+a different method, target, or argument object is a validation failure.
 
 `selection.apply` replaces the target's current selection and has the exact
 argument shape `{ "ranges": [Range] }`, bounded to 4,096 ranges; an empty
@@ -402,7 +432,7 @@ A built-in diagnostic view — the agent-control inspector — gives the operato
 
 #### 11.8.2 Protocol/session record and replay
 
-External-agent protocol traffic can be recorded and replayed headlessly for regression tests, security review, and bug reports [SRC-C N-60]. Recording captures, per session, the ordered envelope stream (requests and results), AHP snapshots and ordered actions where applicable, approval requests and decisions, and reconciliation outcomes (accepted, rebased, stale-rejected), all through the same redaction pipeline as Schema 11.2 — recorded traffic contains no recoverable secrets, and `payloadDigest` values let a reviewer verify that replay consumed the same logical inputs. Replay reconstructs the session against a headless runtime ([file 03, §4.1]) with three guarantees: ordering is preserved exactly (sequence numbers and inter-envelope dependencies are replayed, not re-timed); approvals resolve from the recording rather than prompting; and destructive side effects are not re-executed by default — `command.invoke` on non-safe commands, `input.inject`, `fs.write`-backed operations, `snapshot.restore`, and `lifecycle.control` replay as verified stubs whose recorded results are asserted against the catalog result schemas, with live re-execution available only behind an explicit opt-in flag recorded in the replay metadata. File 13 owns the recording file format, retention, and the `record`/`replay` CLI mechanics; this chapter owns what is captured per protocol and the semantic equivalence a replay must demonstrate.
+External-agent protocol traffic can be recorded and replayed headlessly for regression tests, security review, and bug reports [SRC-C N-60]. Recording captures, per session, the ordered envelope stream (requests and results), AHP snapshots and ordered actions where applicable, approval requests and decisions, and reconciliation outcomes (accepted, rebased, stale-rejected), all through the same redaction pipeline as Schema 11.2 — recorded traffic contains no recoverable secrets, and `payloadDigest` values let a reviewer verify that replay consumed the same logical inputs. Replay reconstructs the session against a headless runtime ([file 03, §4.1]) with three guarantees: ordering is preserved exactly (sequence numbers and inter-envelope dependencies are replayed, not re-timed); approvals resolve from the recording rather than prompting; and destructive side effects are not re-executed by default — `command.invoke` for provider-exposed commands, `input.inject`, `fs.write`-backed operations, `snapshot.restore`, and `lifecycle.control` replay as verified stubs whose recorded results are asserted against the catalog result schemas, with live re-execution available only behind an explicit opt-in flag recorded in the replay metadata. File 13 owns the recording file format, retention, and the `record`/`replay` CLI mechanics; this chapter owns what is captured per protocol and the semantic equivalence a replay must demonstrate.
 
 #### 11.8.3 Cross-language parity
 

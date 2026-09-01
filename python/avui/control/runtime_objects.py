@@ -5,9 +5,15 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 import json
-from typing import Any, Final, Protocol, cast, runtime_checkable
+from typing import Any, Callable, Final, Protocol, cast, runtime_checkable
 
-from avui.commands import CommandRegistry
+from avui.commands import (
+    CommandContext,
+    CommandExposureKind,
+    CommandRegistry,
+    CommandResult,
+    CommandStatus,
+)
 from avui.core import canonicalize_address, encode_segment, parse_address
 from avui.core.persistence import JsonValue
 from avui.data import Binding, BindingEngine, ModelRegistry, ProviderManager
@@ -393,9 +399,7 @@ class SelectionResult:
         if not isinstance(self.ranges, tuple) or len(self.ranges) > 4096:
             raise ControlObjectResolverError("selection result ranges are invalid")
         if type(self.member_count) is not int or not 0 <= self.member_count < 2**32:
-            raise ControlObjectResolverError(
-                "selection result member count is invalid"
-            )
+            raise ControlObjectResolverError("selection result member count is invalid")
         try:
             isolated = json.loads(
                 json.dumps(
@@ -419,6 +423,131 @@ class SelectionResult:
 
 
 @dataclass(frozen=True, slots=True)
+class CommandInvocationAdmission:
+    """Policy grant and schema-redacted arguments resolved before queueing."""
+
+    capability: str
+    resource: str
+    redacted_arguments: dict[str, JsonValue]
+
+    def __post_init__(self) -> None:
+        if self.capability not in {"command.invoke", "provider.exec"}:
+            raise ControlObjectResolverError("command admission capability is invalid")
+        if (
+            not isinstance(self.resource, str)
+            or not self.resource
+            or "\x00" in self.resource
+            or len(self.resource) > 4096
+        ):
+            raise ControlObjectResolverError(
+                "command admission resource must be bounded text"
+            )
+        if not isinstance(self.redacted_arguments, dict):
+            raise TypeError("command admission arguments must be an object")
+        try:
+            isolated = json.loads(
+                json.dumps(
+                    self.redacted_arguments,
+                    allow_nan=False,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            )
+        except (TypeError, ValueError, UnicodeError) as error:
+            raise ControlObjectResolverError(
+                "command admission arguments must be exact JSON"
+            ) from error
+        object.__setattr__(self, "redacted_arguments", isolated)
+
+
+@dataclass(frozen=True, slots=True)
+class CommandInvocationResult:
+    """Terminal public result for one semantic command invocation."""
+
+    status: str
+    correlation_id: str
+    value: JsonValue = None
+    diagnostic: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.status not in {"completed", "failed", "cancelled", "disabled"}:
+            raise ControlObjectResolverError("command result status is invalid")
+        if (
+            not isinstance(self.correlation_id, str)
+            or not self.correlation_id
+            or "\x00" in self.correlation_id
+            or len(self.correlation_id) > 256
+        ):
+            raise ControlObjectResolverError(
+                "command result correlation id must be bounded text"
+            )
+        try:
+            encoded = json.dumps(
+                self.value,
+                allow_nan=False,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            isolated = json.loads(encoded)
+        except (TypeError, ValueError, UnicodeError) as error:
+            raise ControlObjectResolverError(
+                "command result value must be exact JSON"
+            ) from error
+        if len(encoded.encode("utf-8")) > 262_144:
+            raise ControlObjectResolverError("command result value exceeds its bound")
+        if self.status == "completed":
+            if self.diagnostic is not None:
+                raise ControlObjectResolverError(
+                    "completed command result cannot carry a diagnostic"
+                )
+        elif (
+            isolated is not None
+            or not isinstance(self.diagnostic, str)
+            or not self.diagnostic
+            or "\x00" in self.diagnostic
+            or len(self.diagnostic) > 1024
+        ):
+            raise ControlObjectResolverError(
+                "non-completed command result requires only a bounded diagnostic"
+            )
+        object.__setattr__(self, "value", isolated)
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "status": self.status,
+            "correlationId": self.correlation_id,
+            "value": deepcopy(self.value),
+            "diagnostic": self.diagnostic,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class CommandInvocationStart:
+    """Immediate invocation state; terminal is absent only while pending."""
+
+    correlation_id: str
+    terminal: CommandInvocationResult | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.correlation_id, str)
+            or not self.correlation_id
+            or "\x00" in self.correlation_id
+            or len(self.correlation_id) > 256
+        ):
+            raise ControlObjectResolverError(
+                "command invocation correlation id must be bounded text"
+            )
+        if self.terminal is not None and (
+            not isinstance(self.terminal, CommandInvocationResult)
+            or self.terminal.correlation_id != self.correlation_id
+        ):
+            raise ControlObjectResolverError(
+                "command invocation terminal result does not match"
+            )
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeSnapshotRecord:
     """Value-free metadata for one retained immutable snapshot object."""
 
@@ -436,10 +565,7 @@ class RuntimeSnapshotRecord:
             raise ControlObjectResolverError("snapshot id must be bounded text")
         if type(self.created_ms) is not int or not 0 <= self.created_ms < 2**63:
             raise ControlObjectResolverError("snapshot timestamp is outside int64")
-        if (
-            type(self.section_count) is not int
-            or not 0 <= self.section_count <= 1024
-        ):
+        if type(self.section_count) is not int or not 0 <= self.section_count <= 1024:
             raise ControlObjectResolverError("snapshot section count is invalid")
 
 
@@ -476,6 +602,21 @@ class ControlObjectResolver(Protocol):
     def selection_apply(
         self, canonical_target: str, ranges: tuple[JsonValue, ...]
     ) -> SelectionResult | None: ...
+
+    def command_invocation_admission(
+        self, canonical_target: str, arguments: dict[str, JsonValue]
+    ) -> CommandInvocationAdmission | None: ...
+
+    def command_invoke(
+        self,
+        canonical_target: str,
+        arguments: dict[str, JsonValue],
+        trace_id: str,
+        admission: CommandInvocationAdmission,
+        completion: Callable[[CommandInvocationResult], None],
+    ) -> CommandInvocationStart | None: ...
+
+    def command_cancel(self, correlation_id: str, reason: str) -> bool: ...
 
 
 class RuntimeControlObjectResolver:
@@ -603,9 +744,7 @@ class RuntimeControlObjectResolver:
             raise ControlObjectResolverError("focus request was rejected")
         focused = manager.focused
         if focused is not target:
-            raise ControlObjectResolverError(
-                "focus request did not select its target"
-            )
+            raise ControlObjectResolverError("focus request did not select its target")
         return FocusSetResult(
             focused.address,
             None if prior is None else prior.address,
@@ -656,9 +795,7 @@ class RuntimeControlObjectResolver:
                 return None
         else:
             if report.identifier != self._selected_view_id:
-                raise ControlObjectResolverError(
-                    "scroll target view is not selected"
-                )
+                raise ControlObjectResolverError("scroll target view is not selected")
             target = None
             for root in self._tree.base_roots:
                 target = first_scrollable(root)
@@ -860,9 +997,7 @@ class RuntimeControlObjectResolver:
                     TableSelectionMode.MULTI_ROW,
                 }:
                     rows = [
-                        exact_object(value, {"row"}, "table row selection range")[
-                            "row"
-                        ]
+                        exact_object(value, {"row"}, "table row selection range")["row"]
                         for value in selected_ranges
                     ]
                     widget.replace_row_selection(rows)
@@ -959,7 +1094,7 @@ class RuntimeControlObjectResolver:
                 ):
                     raise ControlObjectResolverError(
                         "text selection range is invalid or unavailable"
-                )
+                    )
                 if isinstance(widget, TextArea):
                     widget.set_cursor(text_start)
                     widget.set_cursor(text_end, True)
@@ -1020,13 +1155,152 @@ class RuntimeControlObjectResolver:
             )
         return SelectionResult(applied, member_count)
 
+    def command_invocation_admission(
+        self, canonical_target: str, arguments: dict[str, JsonValue]
+    ) -> CommandInvocationAdmission | None:
+        if self._commands is None:
+            return None
+        try:
+            address = parse_address(canonical_target)
+            if canonicalize_address(canonical_target) != canonical_target:
+                return None
+        except (TypeError, ValueError):
+            return None
+        if (
+            address.app != self._application.app_id
+            or address.object_class != "command"
+            or not address.chain
+        ):
+            return None
+        identifier = address.chain[-1][1]
+        plan = self._commands.prepare_agent_invocation(identifier, arguments)
+        if plan.exposure.kind is CommandExposureKind.LOCAL:
+            raise ControlObjectResolverError(
+                "command is not exposed to external agents"
+            )
+        if plan.exposure.kind is CommandExposureKind.SAFE:
+            capability = "command.invoke"
+            resource = identifier
+        else:
+            capability = "provider.exec"
+            resource = self._address_for("provider", plan.exposure.provider_id)
+        return CommandInvocationAdmission(
+            capability,
+            resource,
+            cast(dict[str, JsonValue], plan.redacted_args),
+        )
+
+    @staticmethod
+    def _terminal_command_result(result: CommandResult) -> CommandInvocationResult:
+        diagnostic = result.error or {
+            CommandStatus.FAILED: "command failed",
+            CommandStatus.CANCELLED: "command cancelled",
+            CommandStatus.DISABLED: "command is disabled",
+        }.get(result.status, "")
+        if result.status is CommandStatus.COMPLETED:
+            return CommandInvocationResult(
+                "completed",
+                result.correlation_id,
+                cast(JsonValue, result.value),
+            )
+        if result.status in {
+            CommandStatus.FAILED,
+            CommandStatus.CANCELLED,
+            CommandStatus.DISABLED,
+        }:
+            return CommandInvocationResult(
+                result.status.value,
+                result.correlation_id,
+                diagnostic=diagnostic,
+            )
+        raise ControlObjectResolverError("command result is not terminal")
+
+    def command_invoke(
+        self,
+        canonical_target: str,
+        arguments: dict[str, JsonValue],
+        trace_id: str,
+        admission: CommandInvocationAdmission,
+        completion: Callable[[CommandInvocationResult], None],
+    ) -> CommandInvocationStart | None:
+        if not callable(completion):
+            raise TypeError("command completion callback must be callable")
+        current = self.command_invocation_admission(canonical_target, arguments)
+        if current is None:
+            return None
+        if current != admission:
+            raise ControlObjectResolverError(
+                "command exposure or typed arguments changed after admission"
+            )
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class != "command":
+            return None
+        if admission.capability == "provider.exec":
+            if self._providers is None:
+                raise ControlObjectResolverError(
+                    "provider-backed command has no provider registry"
+                )
+            try:
+                provider_address = parse_address(admission.resource)
+            except (TypeError, ValueError) as error:
+                raise ControlObjectResolverError(
+                    "provider-backed command has an invalid provider resource"
+                ) from error
+            if (
+                provider_address.app != self._application.app_id
+                or provider_address.object_class != "provider"
+                or not provider_address.chain
+                or self._providers.lookup(provider_address.chain[-1][1]) is None
+            ):
+                raise ControlObjectResolverError(
+                    "provider-backed command references an unavailable provider"
+                )
+
+        manager = self._tree.focus_manager
+        context = CommandContext(
+            target=None if manager is None else manager.focused,
+            view_id=self._selected_view_id,
+            scope_id=(
+                ""
+                if manager is None or manager.active_scope is None
+                else manager.active_scope.id
+            ),
+            trace_id=trace_id,
+        )
+        assert self._commands is not None
+        result = self._commands.invoke(report.identifier, arguments, context)
+        if result.status is not CommandStatus.PENDING:
+            terminal = self._terminal_command_result(result)
+            return CommandInvocationStart(result.correlation_id, terminal)
+
+        def observed(terminal: CommandResult) -> None:
+            try:
+                converted = self._terminal_command_result(terminal)
+            except Exception:
+                converted = CommandInvocationResult(
+                    "failed",
+                    terminal.correlation_id,
+                    diagnostic="invalid terminal command result",
+                )
+            completion(converted)
+
+        if not self._commands.observe_pending(result.correlation_id, observed):
+            self._commands.cancel(
+                result.correlation_id, "command completion observer unavailable"
+            )
+            raise ControlObjectResolverError("pending command could not be observed")
+        return CommandInvocationStart(result.correlation_id)
+
+    def command_cancel(self, correlation_id: str, reason: str) -> bool:
+        return self._commands is not None and self._commands.cancel(
+            correlation_id, reason
+        )
+
     def _view_address_for(self, identifier: str) -> str:
         return f"{self._app_address}/view/{encode_segment(identifier)}"
 
     def _address_for(self, object_class: str, identifier: str) -> str:
-        return (
-            f"{self._app_address}/{object_class}/{encode_segment(identifier)}"
-        )
+        return f"{self._app_address}/{object_class}/{encode_segment(identifier)}"
 
     def _overlay_address_for(self, identifier: str) -> str:
         return self._address_for("overlay", identifier)
@@ -1117,14 +1391,14 @@ class RuntimeControlObjectResolver:
         normalized = tuple(dict.fromkeys(addresses))
         return normalized[:10_000] if bounded else normalized
 
-    def _selection_children(
-        self, identifier: str, *, bounded: bool
-    ) -> tuple[str, ...]:
+    def _selection_children(self, identifier: str, *, bounded: bool) -> tuple[str, ...]:
         assert self._selections is not None
         selection = self._selections.find_by_id(identifier)
         if selection is None:
             return ()
-        normalized = tuple(dict.fromkeys(member.address for member in selection.members))
+        normalized = tuple(
+            dict.fromkeys(member.address for member in selection.members)
+        )
         return normalized[:10_000] if bounded else normalized
 
     @staticmethod
@@ -1143,11 +1417,7 @@ class RuntimeControlObjectResolver:
 
     @classmethod
     def _widget_forest(cls, roots: tuple[Widget, ...]) -> tuple[str, ...]:
-        return tuple(
-            address
-            for root in roots
-            for address in cls._widget_subtree(root)
-        )
+        return tuple(address for root in roots for address in cls._widget_subtree(root))
 
     def inspect(self, canonical_target: str) -> InspectionReport | None:
         if canonicalize_address(canonical_target) != canonical_target:
@@ -1184,8 +1454,7 @@ class RuntimeControlObjectResolver:
         if len(address.chain) == 2 and address.chain[1][0] == "widget":
             scope_class, scope_identifier = address.chain[0]
             valid_scope = (
-                scope_class == "view"
-                and scope_identifier == self._selected_view_id
+                scope_class == "view" and scope_identifier == self._selected_view_id
             ) or (
                 scope_class == "overlay"
                 and any(
@@ -1262,8 +1531,7 @@ class RuntimeControlObjectResolver:
                 "model",
                 identifier,
                 self._bounded_summary(
-                    f"{model.kind.value} model {identifier} "
-                    f"[revision {model.version}]"
+                    f"{model.kind.value} model {identifier} [revision {model.version}]"
                 ),
             )
         if object_class == "binding" and self._bindings is not None:
@@ -1274,9 +1542,7 @@ class RuntimeControlObjectResolver:
             return InspectionReport(
                 "binding",
                 identifier,
-                self._bounded_summary(
-                    f"binding {identifier} [{binding_state}]"
-                ),
+                self._bounded_summary(f"binding {identifier} [{binding_state}]"),
             )
         if object_class == "command" and self._commands is not None:
             alias = self._commands.alias_metadata(identifier)
@@ -1284,11 +1550,7 @@ class RuntimeControlObjectResolver:
             if alias is None and metadata is None:
                 return None
             if alias is not None:
-                title = (
-                    alias.title
-                    or alias.description
-                    or f"alias of {alias.target}"
-                )
+                title = alias.title or alias.description or f"alias of {alias.target}"
             else:
                 assert metadata is not None
                 title = metadata.title
@@ -1379,6 +1641,7 @@ class RuntimeControlObjectResolver:
                 ),
             )
         return None
+
     @staticmethod
     def _binding_counters(binding: Binding) -> dict[str, int]:
         counters = binding.counters
@@ -1560,9 +1823,7 @@ class RuntimeControlObjectResolver:
             assert self._tags is not None
             state = {
                 "indexGeneration": self._tags.generation,
-                "memberAddresses": list(
-                    self._tag_children(identifier, bounded=False)
-                ),
+                "memberAddresses": list(self._tag_children(identifier, bounded=False)),
             }
         else:
             readable = self.get(canonical_target)

@@ -263,6 +263,10 @@ void AuditEntry::validate() const {
   correlation.validate();
   std::size_t nodes = 0;
   validate_json(payload, 0, nodes);
+  if (redacted_payload) {
+    nodes = 0;
+    validate_json(*redacted_payload, 0, nodes);
+  }
 }
 
 void AuditRecord::validate() const {
@@ -273,10 +277,10 @@ void AuditRecord::validate() const {
   if (sequence == 0) {
     fail("sequence must be positive");
   }
-  AuditEntry probe{session_id, adapter,          client_identity, trace_id,
-                   event,      status,           nullptr,         operation,
-                   target,     capability_check, approval_ref,    error_code,
-                   correlation};
+  AuditEntry probe{session_id,  adapter,          client_identity, trace_id,
+                   event,       status,           nullptr,         operation,
+                   target,      capability_check, approval_ref,    error_code,
+                   correlation, std::nullopt};
   probe.validate();
   const std::set<std::string> unique_fields(redaction_fields.begin(),
                                             redaction_fields.end());
@@ -464,7 +468,8 @@ AuditLog::StoredRecord AuditLog::build(AuditEntry entry) {
     fail("timestamp factory returned a non-RFC3339 value");
   }
   const nlohmann::json raw_payload = entry.payload;
-  nlohmann::json redacted_payload = raw_payload;
+  nlohmann::json redacted_payload =
+      entry.redacted_payload.value_or(raw_payload);
   redactor_.redact(redacted_payload);
   std::vector<std::string> fields;
   diff_paths(raw_payload, redacted_payload, "", fields);

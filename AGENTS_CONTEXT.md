@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R32; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R33; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14171,3 +14171,43 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `binding.update`, `model.export`, `snapshot.capture`, `snapshot.restore`, and
   `lifecycle.control`; remembered policy persistence/revalidation remains
   separate work.
+
+### R33 — guarded typed `command.invoke` (AVUI-CTL-011/015/017/018/021/022)
+
+- Reconciled the restored files 07, 10, 13, and 16 around one explicit command-
+  exposure contract. Commands and outer public aliases default to `local` and
+  cannot be invoked externally; `safe` exposure requires `command.invoke`
+  scoped to the public command ID, while `provider` exposure requires a named
+  live provider and `provider.exec` scoped to its canonical address. Alias
+  exposure is never inherited. Declarative aliases now accept the exact
+  `agent` block, and the shared generated schema publishes and validates it.
+- Both command registries expose value-owned, synchronized admission snapshots
+  that resolve aliases/fixed arguments, validate the final typed schema, and
+  redact sensitive fields before audit or approval display. Execution repeats
+  exposure, schema, and provider-liveness checks on the runtime writer and then
+  invokes the existing command router with the envelope trace, selected View,
+  focus scope, and focused widget. Registry terminal observers finish pending
+  control envelopes exactly once without creating a parallel command system.
+- Both dispatchers now implement the complete terminal command lifecycle:
+  immediate and pending results, exact bounded `CommandResult`, cooperative
+  cancellation, deadlines, close cancellation, and per-session bounded
+  idempotency joining plus terminal-result caching/conflict rejection. S3
+  consent routing is fail-closed; provider arguments shown in approval and
+  audit records use the command schema's sensitive-field projection, while the
+  pre-redaction payload digest remains authoritative. Admission and execution
+  both recheck scoped authority. Capability profiles now advertise the row.
+- Mirrored tests cover typed success, local-exposure rejection, declarative
+  safe/provider exposure, alias/schema redaction, pending completion,
+  duplicate in-flight joining, cached retries, conflicting retry keys,
+  explicit cancellation, timeout, dispatcher-close terminal audit, provider
+  consent, allow-once execution, and exposure withdrawal before continuation.
+  The full local gate passes **1531/1531 CTest registrations** and **1712
+  Python tests with 18 expected platform skips**. The warning-clean native
+  build, repository Ruff check, strict mypy over **200 package files**, shared
+  generated-schema drift/copy checks, formatting, and diff hygiene are green.
+  No CI/workflow file was touched.
+- Next: implement `input.inject`, then `binding.update`; the six remaining
+  Table 11.5 handlers are `input.inject`, `binding.update`, `model.export`,
+  `snapshot.capture`, `snapshot.restore`, and `lifecycle.control`. Remembered-
+  policy persistence/revalidation and its public inspection/revocation route
+  remain separate work before MCP/AHP adapters.

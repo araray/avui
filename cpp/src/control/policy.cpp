@@ -164,9 +164,15 @@ CapabilityPolicyEngine::evaluate(const CapabilityPolicyRequest &request) const {
   }
   CapabilityPolicyDecision decision =
       resolver_ ? resolver_(request)
-      : request.authorization == AuthorizationResult::Granted
-          ? CapabilityPolicyDecision::granted()
-          : CapabilityPolicyDecision::denied(to_string(request.authorization));
+      : request.side_effect == SideEffectLevel::Critical
+          ? CapabilityPolicyDecision::consent(
+                ApprovalRisk::High,
+                "The requested operation may execute code, alter lifecycle, "
+                "or move application data.",
+                "critical operations require operator consent")
+      : request.authorization != AuthorizationResult::Granted
+          ? CapabilityPolicyDecision::denied(to_string(request.authorization))
+          : CapabilityPolicyDecision::granted();
   decision.validate();
   if (decision.verdict == CapabilityPolicyVerdict::Granted &&
       request.authorization != AuthorizationResult::Granted) {

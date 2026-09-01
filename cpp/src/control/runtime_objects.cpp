@@ -48,40 +48,39 @@ bool known_class(std::string_view value) {
 
 bool readable_class(std::string_view value) {
   static const std::set<std::string> classes = {
-      "widget",    "provider",   "model",      "binding", "command",
-      "selection", "approval",   "diagnostic", "semantree"};
+      "widget",    "provider", "model",      "binding",  "command",
+      "selection", "approval", "diagnostic", "semantree"};
   return classes.count(std::string(value)) != 0;
 }
 
 bool watchable_class(std::string_view value) {
   static const std::set<std::string> classes = {
-      "view", "widget", "provider", "model", "selection", "tag",
-      "semantree"};
+      "view", "widget", "provider", "model", "selection", "tag", "semantree"};
   return classes.count(std::string(value)) != 0;
 }
 
 void require_text(std::string_view value, std::size_t maximum,
                   std::string_view field);
 
-bool is_scrollable_widget(const Widget& widget) {
-  return dynamic_cast<const widgets::ScrollView*>(&widget) != nullptr ||
-         dynamic_cast<const widgets::ListView*>(&widget) != nullptr ||
-         dynamic_cast<const widgets::Table*>(&widget) != nullptr ||
-         dynamic_cast<const widgets::TreeView*>(&widget) != nullptr ||
-         dynamic_cast<const widgets::TextView*>(&widget) != nullptr;
+bool is_scrollable_widget(const Widget &widget) {
+  return dynamic_cast<const widgets::ScrollView *>(&widget) != nullptr ||
+         dynamic_cast<const widgets::ListView *>(&widget) != nullptr ||
+         dynamic_cast<const widgets::Table *>(&widget) != nullptr ||
+         dynamic_cast<const widgets::TreeView *>(&widget) != nullptr ||
+         dynamic_cast<const widgets::TextView *>(&widget) != nullptr;
 }
 
-Widget* first_scrollable_widget(Widget& root) {
+Widget *first_scrollable_widget(Widget &root) {
   if (is_scrollable_widget(root)) {
     return &root;
   }
   for (std::size_t index = 0; index < root.child_count(); ++index) {
-    const auto* child = dynamic_cast<const Widget*>(root.child_node(index));
+    const auto *child = dynamic_cast<const Widget *>(root.child_node(index));
     if (child == nullptr) {
       continue;
     }
-    if (Widget* selected =
-            first_scrollable_widget(*const_cast<Widget*>(child))) {
+    if (Widget *selected =
+            first_scrollable_widget(*const_cast<Widget *>(child))) {
       return selected;
     }
   }
@@ -420,6 +419,38 @@ void require_text(std::string_view value, std::size_t maximum,
   }
 }
 
+CommandInvocationResult
+terminal_command_result(const commands::CommandResult &result) {
+  CommandInvocationResult converted;
+  converted.correlation_id = result.correlation_id;
+  switch (result.status) {
+  case commands::CommandStatus::Completed:
+    converted.status = "completed";
+    converted.value = result.value;
+    break;
+  case commands::CommandStatus::Failed:
+    converted.status = "failed";
+    converted.diagnostic =
+        result.error.empty() ? "command failed" : result.error;
+    break;
+  case commands::CommandStatus::Cancelled:
+    converted.status = "cancelled";
+    converted.diagnostic =
+        result.error.empty() ? "command cancelled" : result.error;
+    break;
+  case commands::CommandStatus::Disabled:
+    converted.status = "disabled";
+    converted.diagnostic =
+        result.error.empty() ? "command is disabled" : result.error;
+    break;
+  case commands::CommandStatus::Pending:
+  case commands::CommandStatus::Unknown:
+    fail("command result is not terminal");
+  }
+  converted.validate();
+  return converted;
+}
+
 std::string bounded_summary(std::string value) {
   const std::u32string decoded = text::decode_to_utf32(value);
   if (decoded.size() <= 1024) {
@@ -601,7 +632,7 @@ nlohmann::json FocusSetResult::to_json() const {
   validate();
   return {{"focusedAddress", focused_address},
           {"priorFocus", prior_focus ? nlohmann::json(*prior_focus)
-                                      : nlohmann::json(nullptr)}};
+                                     : nlohmann::json(nullptr)}};
 }
 
 void ProviderResult::validate() const {
@@ -619,13 +650,12 @@ void ProviderResult::validate() const {
 
 nlohmann::json ProviderResult::to_json() const {
   validate();
-  return {{"runId", run_id},
-          {"status", status},
-          {"diagnostics", diagnostics}};
+  return {{"runId", run_id}, {"status", status}, {"diagnostics", diagnostics}};
 }
 
 void ScrollResult::validate() const {
-  if (row > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+  if (row >
+      static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
     fail("scroll result row is outside int64");
   }
   if (column > 1'000'000) {
@@ -636,8 +666,7 @@ void ScrollResult::validate() const {
 
 nlohmann::json ScrollResult::to_json() const {
   validate();
-  return {{"offset", {{"row", row}, {"column", column}}},
-          {"anchor", anchor}};
+  return {{"offset", {{"row", row}, {"column", column}}}, {"anchor", anchor}};
 }
 
 void SelectionResult::validate() const {
@@ -652,11 +681,62 @@ nlohmann::json SelectionResult::to_json() const {
   return {{"ranges", ranges}, {"memberCount", member_count}};
 }
 
+void CommandInvocationAdmission::validate() const {
+  if (capability != "command.invoke" && capability != "provider.exec") {
+    fail("command admission capability is invalid");
+  }
+  require_text(resource, 4096, "command admission resource");
+  if (!redacted_arguments.is_object()) {
+    fail("command admission arguments must be an object");
+  }
+  require_exact_json(redacted_arguments);
+}
+
+void CommandInvocationResult::validate() const {
+  if (status != "completed" && status != "failed" && status != "cancelled" &&
+      status != "disabled") {
+    fail("command result status is invalid");
+  }
+  require_text(correlation_id, 256, "command result correlation id");
+  require_exact_json(value);
+  if (value.dump().size() > 262'144) {
+    fail("command result value exceeds its bound");
+  }
+  if (status == "completed") {
+    if (diagnostic.has_value()) {
+      fail("completed command result cannot carry a diagnostic");
+    }
+  } else {
+    if (!value.is_null() || !diagnostic.has_value()) {
+      fail("non-completed command result requires only a diagnostic");
+    }
+    require_text(*diagnostic, 1024, "command result diagnostic");
+  }
+}
+
+nlohmann::json CommandInvocationResult::to_json() const {
+  validate();
+  return {{"status", status},
+          {"correlationId", correlation_id},
+          {"value", value},
+          {"diagnostic",
+           diagnostic ? nlohmann::json(*diagnostic) : nlohmann::json(nullptr)}};
+}
+
+void CommandInvocationStart::validate() const {
+  require_text(correlation_id, 256, "command invocation correlation id");
+  if (terminal.has_value()) {
+    terminal->validate();
+    if (terminal->correlation_id != correlation_id) {
+      fail("command invocation correlation ids do not match");
+    }
+  }
+}
+
 RuntimeControlObjectResolver::RuntimeControlObjectResolver(
     Application &application, WidgetTree &tree, std::string selected_view_id,
     RuntimeControlObjectSources sources)
-    : application_(&application), tree_(&tree),
-      sources_(sources),
+    : application_(&application), tree_(&tree), sources_(sources),
       selected_view_id_(std::move(selected_view_id)),
       app_address_("avui://app/" + encode_segment(application.app_id())) {
   require_text(application.app_id(), 256, "application id");
@@ -709,8 +789,8 @@ RuntimeControlObjectResolver::property_set(std::string_view canonical_target,
 std::optional<FocusSetResult>
 RuntimeControlObjectResolver::focus_set(std::string_view canonical_target) {
   const auto report = inspect(canonical_target);
-  if (!report || (report->object_class != "view" &&
-                  report->object_class != "widget")) {
+  if (!report ||
+      (report->object_class != "view" && report->object_class != "widget")) {
     return std::nullopt;
   }
   focus::FocusManager *manager = tree_->focus_manager();
@@ -751,8 +831,7 @@ RuntimeControlObjectResolver::focus_set(std::string_view canonical_target) {
   return result;
 }
 
-std::optional<ProviderResult>
-RuntimeControlObjectResolver::provider_refresh(
+std::optional<ProviderResult> RuntimeControlObjectResolver::provider_refresh(
     std::string_view canonical_target, std::string_view run_id) {
   const auto report = inspect(canonical_target);
   if (!report || report->object_class != "provider" ||
@@ -774,8 +853,8 @@ RuntimeControlObjectResolver::provider_refresh(
     status = "failed";
     break;
   }
-  ProviderResult result{std::string(run_id), std::move(status),
-                        {refresh.message}};
+  ProviderResult result{
+      std::string(run_id), std::move(status), {refresh.message}};
   result.validate();
   return result;
 }
@@ -791,7 +870,7 @@ std::optional<ScrollResult> RuntimeControlObjectResolver::scroll_to(
       (report->object_class != "view" && report->object_class != "widget")) {
     return std::nullopt;
   }
-  Widget* target = nullptr;
+  Widget *target = nullptr;
   if (report->object_class == "widget") {
     target = tree_->find(report->identifier);
     if (target == nullptr || target->address() != canonical_target) {
@@ -801,7 +880,7 @@ std::optional<ScrollResult> RuntimeControlObjectResolver::scroll_to(
     if (report->identifier != selected_view_id_) {
       fail("scroll target view is not selected");
     }
-    for (Widget* root : tree_->base_roots()) {
+    for (Widget *root : tree_->base_roots()) {
       target = first_scrollable_widget(*root);
       if (target != nullptr) {
         break;
@@ -813,18 +892,22 @@ std::optional<ScrollResult> RuntimeControlObjectResolver::scroll_to(
   }
 
   ScrollResult result;
-  if (auto* scroll = dynamic_cast<widgets::ScrollView*>(target)) {
+  if (auto *scroll = dynamic_cast<widgets::ScrollView *>(target)) {
     if (anchor.has_value()) {
       fail("scroll-view does not expose a stable record anchor");
     }
-    const auto requested_row = static_cast<std::int32_t>(std::min<std::uint64_t>(
-        *row, static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max())));
-    const auto requested_column = static_cast<std::int32_t>(std::min<std::uint32_t>(
-        column, static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max())));
+    const auto requested_row =
+        static_cast<std::int32_t>(std::min<std::uint64_t>(
+            *row, static_cast<std::uint64_t>(
+                      std::numeric_limits<std::int32_t>::max())));
+    const auto requested_column =
+        static_cast<std::int32_t>(std::min<std::uint32_t>(
+            column, static_cast<std::uint32_t>(
+                        std::numeric_limits<std::int32_t>::max())));
     scroll->scroll_to(requested_column, requested_row);
     result.row = static_cast<std::uint64_t>(scroll->offset_y());
     result.column = static_cast<std::uint32_t>(scroll->offset_x());
-  } else if (auto* list = dynamic_cast<widgets::ListView*>(target)) {
+  } else if (auto *list = dynamic_cast<widgets::ListView *>(target)) {
     if (anchor.has_value()) {
       if (!list->scroll_to_anchor(*anchor)) {
         fail("list-view scroll anchor is not visible");
@@ -834,9 +917,10 @@ std::optional<ScrollResult> RuntimeControlObjectResolver::scroll_to(
     }
     result.row = list->scroll_row();
     result.anchor = list->scroll_anchor().value_or(nlohmann::json(nullptr));
-  } else if (auto* table = dynamic_cast<widgets::Table*>(target)) {
+  } else if (auto *table = dynamic_cast<widgets::Table *>(target)) {
     if (anchor.has_value()) {
-      if (!table->scroll_to_anchor(*anchor, static_cast<std::int32_t>(column))) {
+      if (!table->scroll_to_anchor(*anchor,
+                                   static_cast<std::int32_t>(column))) {
         fail("table scroll anchor is not visible");
       }
     } else {
@@ -845,7 +929,7 @@ std::optional<ScrollResult> RuntimeControlObjectResolver::scroll_to(
     result.row = table->scroll_row();
     result.column = static_cast<std::uint32_t>(table->horizontal_scroll());
     result.anchor = table->scroll_anchor().value_or(nlohmann::json(nullptr));
-  } else if (auto* tree = dynamic_cast<widgets::TreeView*>(target)) {
+  } else if (auto *tree = dynamic_cast<widgets::TreeView *>(target)) {
     if (anchor.has_value()) {
       if (!tree->scroll_to_anchor(*anchor)) {
         fail("tree-view scroll anchor is not visible");
@@ -855,7 +939,7 @@ std::optional<ScrollResult> RuntimeControlObjectResolver::scroll_to(
     }
     result.row = tree->scroll_row();
     result.anchor = tree->scroll_anchor().value_or(nlohmann::json(nullptr));
-  } else if (auto* text_view = dynamic_cast<widgets::TextView*>(target)) {
+  } else if (auto *text_view = dynamic_cast<widgets::TextView *>(target)) {
     if (anchor.has_value()) {
       if (!text_view->scroll_to_anchor(*anchor, column)) {
         fail("text-view scroll anchor is invalid or unavailable");
@@ -954,6 +1038,138 @@ RuntimeControlObjectResolver::selection_apply(std::string_view canonical_target,
   return result;
 }
 
+std::optional<CommandInvocationAdmission>
+RuntimeControlObjectResolver::command_invocation_admission(
+    std::string_view canonical_target, const nlohmann::json &arguments) const {
+  if (sources_.commands == nullptr) {
+    return std::nullopt;
+  }
+  Address address;
+  try {
+    address = parse(canonical_target);
+    if (canonicalize(canonical_target) != canonical_target) {
+      return std::nullopt;
+    }
+  } catch (const AddressError &) {
+    return std::nullopt;
+  }
+  if (address.app != application_->app_id() ||
+      address.object_class() != "command" || address.chain.empty()) {
+    return std::nullopt;
+  }
+  const std::string &identifier = address.chain.back().second;
+  const commands::AgentInvocationPlan plan =
+      sources_.commands->prepare_agent_invocation(identifier, arguments);
+  CommandInvocationAdmission admission;
+  switch (plan.exposure.kind) {
+  case commands::CommandExposureKind::Local:
+    fail("command is not exposed to external agents");
+  case commands::CommandExposureKind::Safe:
+    admission.capability = "command.invoke";
+    admission.resource = identifier;
+    break;
+  case commands::CommandExposureKind::Provider:
+    admission.capability = "provider.exec";
+    admission.resource = object_address("provider", plan.exposure.provider_id);
+    break;
+  }
+  admission.redacted_arguments = plan.redacted_args;
+  admission.validate();
+  return admission;
+}
+
+std::optional<CommandInvocationStart>
+RuntimeControlObjectResolver::command_invoke(
+    std::string_view canonical_target, const nlohmann::json &arguments,
+    std::string_view trace_id, const CommandInvocationAdmission &admission,
+    CommandCompletion completion) {
+  if (!completion) {
+    fail("command completion callback must be callable");
+  }
+  const auto current =
+      command_invocation_admission(canonical_target, arguments);
+  if (!current.has_value()) {
+    return std::nullopt;
+  }
+  if (current->capability != admission.capability ||
+      current->resource != admission.resource ||
+      current->redacted_arguments != admission.redacted_arguments) {
+    fail("command exposure or typed arguments changed after admission");
+  }
+
+  const auto report = inspect(canonical_target);
+  if (!report.has_value() || report->object_class != "command") {
+    return std::nullopt;
+  }
+  if (admission.capability == "provider.exec") {
+    if (sources_.providers == nullptr) {
+      fail("provider-backed command has no provider registry");
+    }
+    Address provider_address;
+    try {
+      provider_address = parse(admission.resource);
+    } catch (const AddressError &) {
+      fail("provider-backed command has an invalid provider resource");
+    }
+    if (provider_address.app != application_->app_id() ||
+        provider_address.object_class() != "provider" ||
+        provider_address.chain.empty() ||
+        sources_.providers->lookup(provider_address.chain.back().second) ==
+            nullptr) {
+      fail("provider-backed command references an unavailable provider");
+    }
+  }
+
+  commands::CommandContext context;
+  context.view_id = selected_view_id_;
+  context.trace_id = std::string(trace_id);
+  if (const focus::FocusManager *focus = tree_->focus_manager();
+      focus != nullptr) {
+    context.target = focus->focused();
+    if (focus->active_scope() != nullptr) {
+      context.scope_id = focus->active_scope()->id;
+    }
+  }
+  const std::string identifier = report->identifier;
+  commands::CommandResult result =
+      sources_.commands->invoke(identifier, arguments, std::move(context));
+  CommandInvocationStart start;
+  start.correlation_id = result.correlation_id;
+  if (result.status != commands::CommandStatus::Pending) {
+    start.terminal = terminal_command_result(result);
+    start.validate();
+    return start;
+  }
+  if (!sources_.commands->observe_pending(
+          result.correlation_id,
+          [completion = std::move(completion)](
+              const commands::CommandResult &terminal) mutable {
+            CommandInvocationResult converted;
+            try {
+              converted = terminal_command_result(terminal);
+            } catch (...) {
+              converted.status = "failed";
+              converted.correlation_id = terminal.correlation_id;
+              converted.diagnostic = "invalid terminal command result";
+              converted.validate();
+            }
+            completion(std::move(converted));
+          })) {
+    sources_.commands->cancel(result.correlation_id,
+                              "command completion observer unavailable");
+    fail("pending command could not be observed");
+  }
+  start.validate();
+  return start;
+}
+
+bool RuntimeControlObjectResolver::command_cancel(
+    std::string_view correlation_id, std::string reason) {
+  return sources_.commands != nullptr &&
+         sources_.commands->cancel(std::string(correlation_id),
+                                   std::move(reason));
+}
+
 std::string
 RuntimeControlObjectResolver::view_address(std::string_view identifier) const {
   return app_address_ + "/view/" + encode_segment(identifier);
@@ -1047,8 +1263,9 @@ RuntimeControlObjectResolver::application_children(bool bounded) const {
   return addresses;
 }
 
-std::vector<std::string> RuntimeControlObjectResolver::tag_children(
-    std::string_view identifier, bool bounded) const {
+std::vector<std::string>
+RuntimeControlObjectResolver::tag_children(std::string_view identifier,
+                                           bool bounded) const {
   std::vector<std::string> children;
   if (sources_.tags == nullptr) {
     return children;
@@ -1064,8 +1281,9 @@ std::vector<std::string> RuntimeControlObjectResolver::tag_children(
   return children;
 }
 
-std::vector<std::string> RuntimeControlObjectResolver::selection_children(
-    std::string_view identifier, bool bounded) const {
+std::vector<std::string>
+RuntimeControlObjectResolver::selection_children(std::string_view identifier,
+                                                 bool bounded) const {
   std::vector<std::string> children;
   if (sources_.selections == nullptr) {
     return children;
@@ -1166,7 +1384,8 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
     for (Widget *root : tree_->overlay_roots()) {
       if (root->id() == identifier) {
         return InspectionReport{
-            "overlay", identifier,
+            "overlay",
+            identifier,
             bounded_summary("overlay " + identifier + " [mounted]"),
             {root->address()}};
       }
@@ -1189,10 +1408,10 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
     }
     return InspectionReport{
         "semantree", identifier,
-        bounded_summary("semantic tree " + identifier + " [" +
-                        std::to_string(
-                            snapshot.at("nodeCount").get<std::size_t>()) +
-                        " nodes]"),
+        bounded_summary(
+            "semantic tree " + identifier + " [" +
+            std::to_string(snapshot.at("nodeCount").get<std::size_t>()) +
+            " nodes]"),
         std::move(children)};
   }
   if (object_class == "provider" && sources_.providers != nullptr) {
@@ -1201,7 +1420,8 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
       return std::nullopt;
     }
     return InspectionReport{
-        "provider", identifier,
+        "provider",
+        identifier,
         bounded_summary("provider " + identifier + " [" +
                         std::string(data::to_string(provider->state())) + "]"),
         {}};
@@ -1212,9 +1432,10 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
       return std::nullopt;
     }
     return InspectionReport{
-        "model", identifier,
-        bounded_summary(std::string(data::to_string(model->kind())) + " model " +
-                        identifier + " [revision " +
+        "model",
+        identifier,
+        bounded_summary(std::string(data::to_string(model->kind())) +
+                        " model " + identifier + " [revision " +
                         std::to_string(model->version()) + "]"),
         {}};
   }
@@ -1224,7 +1445,8 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
       return std::nullopt;
     }
     return InspectionReport{
-        "binding", identifier,
+        "binding",
+        identifier,
         bounded_summary("binding " + identifier + " [" +
                         (binding->enabled() ? "enabled" : "disabled") + "]"),
         {}};
@@ -1250,8 +1472,10 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
       title = metadata->title;
     }
     return InspectionReport{
-        "command", identifier,
-        bounded_summary("command " + identifier + " [" + title + "]"), {}};
+        "command",
+        identifier,
+        bounded_summary("command " + identifier + " [" + title + "]"),
+        {}};
   }
   if (object_class == "tag" && sources_.tags != nullptr) {
     const std::vector<std::string> names = sources_.tags->tag_names();
@@ -1261,26 +1485,24 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
     std::vector<std::string> children = tag_children(identifier, true);
     return InspectionReport{
         "tag", identifier,
-        bounded_summary("tag " + identifier + " [" +
-                        std::to_string(
-                            sources_.tags->tag_cardinality(identifier)) +
-                        " members]"),
+        bounded_summary(
+            "tag " + identifier + " [" +
+            std::to_string(sources_.tags->tag_cardinality(identifier)) +
+            " members]"),
         std::move(children)};
   }
   if (object_class == "selection" && sources_.selections != nullptr) {
-    tags::SelectionSet *selection =
-        sources_.selections->find_by_id(identifier);
+    tags::SelectionSet *selection = sources_.selections->find_by_id(identifier);
     if (selection == nullptr || selection->address() != canonical_target) {
       return std::nullopt;
     }
     std::vector<std::string> children = selection_children(identifier, true);
     return InspectionReport{
         "selection", identifier,
-        bounded_summary(std::string(tags::to_string(selection->mode())) +
-                        " selection " + identifier + " [revision " +
-                        std::to_string(selection->revision()) + "; " +
-                        std::to_string(selection->members().size()) +
-                        " members]"),
+        bounded_summary(
+            std::string(tags::to_string(selection->mode())) + " selection " +
+            identifier + " [revision " + std::to_string(selection->revision()) +
+            "; " + std::to_string(selection->members().size()) + " members]"),
         std::move(children)};
   }
   if (object_class == "approval" && sources_.approvals != nullptr) {
@@ -1289,7 +1511,8 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
       return std::nullopt;
     }
     return InspectionReport{
-        "approval", identifier,
+        "approval",
+        identifier,
         bounded_summary("approval " + identifier + " [" +
                         to_string(approval->state) + "; risk " +
                         to_string(approval->request.risk) + "]"),
@@ -1301,10 +1524,10 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
       return std::nullopt;
     }
     return InspectionReport{
-        "session", identifier,
-        bounded_summary(std::string(to_string(session->adapter)) +
-                        " session " + identifier + " [" +
-                        to_string(session->state) + "; " +
+        "session",
+        identifier,
+        bounded_summary(std::string(to_string(session->adapter)) + " session " +
+                        identifier + " [" + to_string(session->state) + "; " +
                         std::to_string(session->grants.size()) +
                         " grants; client " + session->identity.name + "]"),
         {}};
@@ -1322,20 +1545,23 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
         ordinal > sources_.diagnostics->size()) {
       return std::nullopt;
     }
-    return InspectionReport{"diagnostic", identifier,
-                            "diagnostic " + identifier + " [recorded]", {}};
+    return InspectionReport{"diagnostic",
+                            identifier,
+                            "diagnostic " + identifier + " [recorded]",
+                            {}};
   }
   if (object_class == "snapshot" && sources_.snapshots != nullptr) {
-    const auto record = std::find_if(
-        sources_.snapshots->begin(), sources_.snapshots->end(),
-        [&identifier](const RuntimeSnapshotRecord &candidate) {
-          return candidate.identifier == identifier;
-        });
+    const auto record =
+        std::find_if(sources_.snapshots->begin(), sources_.snapshots->end(),
+                     [&identifier](const RuntimeSnapshotRecord &candidate) {
+                       return candidate.identifier == identifier;
+                     });
     if (record == sources_.snapshots->end()) {
       return std::nullopt;
     }
     return InspectionReport{
-        "snapshot", identifier,
+        "snapshot",
+        identifier,
         bounded_summary("snapshot " + identifier + " [created " +
                         std::to_string(record->created_ms) + "; " +
                         std::to_string(record->section_count) + " sections]"),
@@ -1381,8 +1607,7 @@ RuntimeControlObjectResolver::get(std::string_view canonical_target) const {
     }
     state = {{"kind", data::to_string(model->kind())},
              {"revision", model->version()},
-             {"notificationCounters",
-              model->notification_counters().to_json()},
+             {"notificationCounters", model->notification_counters().to_json()},
              {"value", model->to_json()}};
   } else if (object_class == "binding") {
     data::Binding *binding = sources_.bindings->lookup(identifier);
@@ -1393,12 +1618,12 @@ RuntimeControlObjectResolver::get(std::string_view canonical_target) const {
     for (const data::BindingErrorRecord &error : binding->errors()) {
       errors.push_back(error.to_json());
     }
-    state = {{"enabled", binding->enabled()},
-             {"declaration", binding->declaration().to_json()},
-             {"counters", binding_counters(binding->counters())},
-             {"queueCounters",
-              binding_queue_counters(binding->queue_counters())},
-             {"errors", std::move(errors)}};
+    state = {
+        {"enabled", binding->enabled()},
+        {"declaration", binding->declaration().to_json()},
+        {"counters", binding_counters(binding->counters())},
+        {"queueCounters", binding_queue_counters(binding->queue_counters())},
+        {"errors", std::move(errors)}};
   } else if (object_class == "command") {
     const commands::CommandRegistry::AliasMetadata *alias =
         sources_.commands->alias_metadata(identifier);
@@ -1424,8 +1649,7 @@ RuntimeControlObjectResolver::get(std::string_view canonical_target) const {
       return std::nullopt;
     }
   } else if (object_class == "selection") {
-    tags::SelectionSet *selection =
-        sources_.selections->find_by_id(identifier);
+    tags::SelectionSet *selection = sources_.selections->find_by_id(identifier);
     if (selection == nullptr || selection->address() != canonical_target) {
       return std::nullopt;
     }
@@ -1436,32 +1660,31 @@ RuntimeControlObjectResolver::get(std::string_view canonical_target) const {
       return std::nullopt;
     }
     const ApprovalRequest &request = approval->request;
-    state = {
-        {"status", to_string(approval->state)},
-        {"createdMs", approval->created_ms},
-        {"updatedMs", approval->updated_ms},
-        {"verdict", approval->verdict
-                        ? nlohmann::json(to_string(*approval->verdict))
-                        : nlohmann::json(nullptr)},
-        {"scope", approval->scope
-                      ? nlohmann::json(to_string(*approval->scope))
-                      : nlohmann::json(nullptr)},
-        {"via", approval->via ? nlohmann::json(to_string(*approval->via))
-                               : nlohmann::json(nullptr)},
-        {"request",
-         {{"capability", request.capability},
-          {"operation", request.operation},
-          {"target", request.target},
-          {"arguments", request.arguments},
-          {"origin", request.origin.to_json()},
-          {"risk", to_string(request.risk)},
-          {"traceId", request.trace_id},
-          {"consequences", request.consequences},
-          {"previewRef", request.preview_ref},
-          {"dataLeaving", request.data_leaving},
-          {"timeoutMs", request.timeout_ms},
-          {"timeoutDefault", to_string(request.timeout_default)},
-          {"sessionId", request.session_id}}}};
+    state = {{"status", to_string(approval->state)},
+             {"createdMs", approval->created_ms},
+             {"updatedMs", approval->updated_ms},
+             {"verdict", approval->verdict
+                             ? nlohmann::json(to_string(*approval->verdict))
+                             : nlohmann::json(nullptr)},
+             {"scope", approval->scope
+                           ? nlohmann::json(to_string(*approval->scope))
+                           : nlohmann::json(nullptr)},
+             {"via", approval->via ? nlohmann::json(to_string(*approval->via))
+                                   : nlohmann::json(nullptr)},
+             {"request",
+              {{"capability", request.capability},
+               {"operation", request.operation},
+               {"target", request.target},
+               {"arguments", request.arguments},
+               {"origin", request.origin.to_json()},
+               {"risk", to_string(request.risk)},
+               {"traceId", request.trace_id},
+               {"consequences", request.consequences},
+               {"previewRef", request.preview_ref},
+               {"dataLeaving", request.data_leaving},
+               {"timeoutMs", request.timeout_ms},
+               {"timeoutDefault", to_string(request.timeout_default)},
+               {"sessionId", request.session_id}}}};
   } else if (object_class == "diagnostic") {
     std::size_t ordinal = 0;
     const char *begin = identifier.data() + 1;
@@ -1495,11 +1718,12 @@ std::optional<WatchSnapshot> RuntimeControlObjectResolver::watch_snapshot(
         roots.push_back(root->address());
       }
     }
-    state = {{"state", to_string(application_->views().state(report->identifier))},
-             {"availability",
-              to_string(application_->views().availability(report->identifier))},
-             {"selected", report->identifier == selected_view_id_},
-             {"rootAddresses", std::move(roots)}};
+    state = {
+        {"state", to_string(application_->views().state(report->identifier))},
+        {"availability",
+         to_string(application_->views().availability(report->identifier))},
+        {"selected", report->identifier == selected_view_id_},
+        {"rootAddresses", std::move(roots)}};
   } else if (report->object_class == "tag") {
     state = {{"indexGeneration", sources_.tags->generation()},
              {"memberAddresses", tag_children(report->identifier, false)}};

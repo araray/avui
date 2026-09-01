@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from typing import Any, NoReturn
 
 from avui.commands import (
+    CommandError,
+    CommandExposure,
     CommandRegistry,
     ContextPredicate,
     KeyBinding,
@@ -93,9 +95,7 @@ class RuntimeCommandGraph:
     def services(self) -> RuntimeCommandServices:
         services = self._services
         if services is None:
-            raise CommandConstructionError(
-                "", "", "access services after graph close"
-            )
+            raise CommandConstructionError("", "", "access services after graph close")
         return services
 
     def close(self) -> None:
@@ -131,12 +131,66 @@ def _fail(command_id: str, object_path: str, detail: str) -> NoReturn:
     raise CommandConstructionError(command_id, object_path, detail)
 
 
-def _command_reference(
-    value: object, command_id: str, object_path: str
-) -> str:
-    if not isinstance(value, str) or not value.startswith("command:") or len(value) == 8:
+def _command_reference(value: object, command_id: str, object_path: str) -> str:
+    if (
+        not isinstance(value, str)
+        or not value.startswith("command:")
+        or len(value) == 8
+    ):
         _fail(command_id, object_path, "expected a whole command: reference")
     return value[8:]
+
+
+def _command_exposure(
+    declaration: dict[str, Any], identifier: str, object_path: str
+) -> CommandExposure:
+    agent = declaration.get("agent")
+    if agent is None:
+        return CommandExposure.local_only()
+    agent_path = f"{object_path}/agent"
+    if not isinstance(agent, dict) or not isinstance(agent.get("exposure"), str):
+        _fail(
+            identifier,
+            agent_path,
+            "command agent exposure must be local, safe, or provider",
+        )
+    unknown = set(agent).difference({"exposure", "provider"})
+    if unknown:
+        member = min(unknown)
+        _fail(
+            identifier,
+            f"{agent_path}/{member}",
+            "command agent declaration contains an unknown field",
+        )
+    exposure = agent["exposure"]
+    if exposure in {"local", "safe"}:
+        if "provider" in agent:
+            _fail(
+                identifier,
+                f"{agent_path}/provider",
+                "local or safe command exposure cannot name a provider",
+            )
+        return (
+            CommandExposure.safe()
+            if exposure == "safe"
+            else CommandExposure.local_only()
+        )
+    provider = agent.get("provider")
+    if (
+        exposure != "provider"
+        or not isinstance(provider, str)
+        or not provider.startswith("provider:")
+        or len(provider) == len("provider:")
+    ):
+        _fail(
+            identifier,
+            agent_path,
+            "provider command exposure requires provider:<name>",
+        )
+    try:
+        return CommandExposure.provider(provider.removeprefix("provider:"))
+    except CommandError as error:
+        _fail(identifier, agent_path, str(error))
 
 
 def _state_predicate(
@@ -144,9 +198,7 @@ def _state_predicate(
 ) -> tuple[ContextPredicate | None, str, str]:
     if expression == "state:focused":
         return lambda context: context.focused is not None, "", ""
-    state_values: dict[
-        str, tuple[str, Availability | Enablement | Visibility]
-    ] = {
+    state_values: dict[str, tuple[str, Availability | Enablement | Visibility]] = {
         "state:available": ("availability", Availability.AVAILABLE),
         "state:unavailable": ("availability", Availability.UNAVAILABLE),
         "state:loading": ("availability", Availability.LOADING),
@@ -163,9 +215,10 @@ def _state_predicate(
     dimension, state_value = selected
 
     def matches(context: KeyContext) -> bool:
-        return context.focused is not None and getattr(
-            context.focused, dimension, None
-        ) is state_value
+        return (
+            context.focused is not None
+            and getattr(context.focused, dimension, None) is state_value
+        )
 
     return matches, dimension, state_value.value.lower()
 
@@ -192,9 +245,11 @@ def _compile_when(
 
     def selector_matches(context: KeyContext) -> bool:
         focused = context.focused
-        return focused is not None and isinstance(
-            focused, TaggableNode
-        ) and matcher.matches(focused)
+        return (
+            focused is not None
+            and isinstance(focused, TaggableNode)
+            and matcher.matches(focused)
+        )
 
     return selector_matches, "", ""
 
@@ -239,7 +294,13 @@ def instantiate_command_graph(
             if not isinstance(declaration, dict) or "command" not in declaration:
                 _fail(identifier, object_path, "command declaration requires command")
             for member in declaration:
-                if member not in {"args", "command", "description", "title"} and not member.startswith("x-"):
+                if member not in {
+                    "agent",
+                    "args",
+                    "command",
+                    "description",
+                    "title",
+                } and not member.startswith("x-"):
                     _fail(
                         identifier,
                         f"{object_path}/{member}",
@@ -250,7 +311,11 @@ def instantiate_command_graph(
             )
             args = deepcopy(declaration.get("args", {}))
             if not isinstance(args, dict):
-                _fail(identifier, f"{object_path}/args", "fixed arguments must be an object")
+                _fail(
+                    identifier,
+                    f"{object_path}/args",
+                    "fixed arguments must be an object",
+                )
             target_resolver: Callable[[], Any] | None = None
             widget_target = args.pop("widget", None)
             if widget_target is not None:
@@ -267,6 +332,7 @@ def instantiate_command_graph(
                         f"{object_path}/args/widget",
                         "widget command target does not name a live widget",
                     )
+
                 def resolve_widget_target(selected: str = widget_id) -> Any:
                     return (
                         services.widgets.find(selected)
@@ -279,6 +345,7 @@ def instantiate_command_graph(
             description = declaration.get("description", "")
             if not isinstance(title, str) or not isinstance(description, str):
                 _fail(identifier, object_path, "command metadata must be strings")
+            exposure = _command_exposure(declaration, identifier, object_path)
             if not services.commands.register_alias(
                 identifier,
                 target,
@@ -286,6 +353,7 @@ def instantiate_command_graph(
                 target_resolver,
                 title,
                 description,
+                exposure,
             ):
                 _fail(
                     identifier,
@@ -317,12 +385,16 @@ def instantiate_command_graph(
             _fail("", "/declarations/keymaps", "a live Keymap is required")
         for index, declaration in enumerate(keymaps):
             path = f"/declarations/keymaps/{index}"
-            if not isinstance(declaration, dict) or not isinstance(
-                declaration.get("key"), str
-            ) or "command" not in declaration:
+            if (
+                not isinstance(declaration, dict)
+                or not isinstance(declaration.get("key"), str)
+                or "command" not in declaration
+            ):
                 _fail("", path, "keymap declaration requires key and command")
             for member in declaration:
-                if member not in {"command", "key", "when"} and not member.startswith("x-"):
+                if member not in {"command", "key", "when"} and not member.startswith(
+                    "x-"
+                ):
                     _fail(
                         "",
                         f"{path}/{member}",
@@ -332,10 +404,10 @@ def instantiate_command_graph(
                 chord = parse_key_chord(declaration["key"])
             except (TypeError, ValueError) as error:
                 _fail("", f"{path}/key", str(error))
-            command = _command_reference(
-                declaration["command"], "", f"{path}/command"
-            )
-            if not services.commands.is_alias(command) and not services.commands.is_registered(command):
+            command = _command_reference(declaration["command"], "", f"{path}/command")
+            if not services.commands.is_alias(
+                command
+            ) and not services.commands.is_registered(command):
                 _fail(
                     command,
                     f"{path}/command",
@@ -344,9 +416,7 @@ def instantiate_command_graph(
             when = declaration.get("when", "")
             if not isinstance(when, str):
                 _fail("", f"{path}/when", "keymap selector must be a string")
-            predicate, dimension, value = _compile_when(
-                when, f"{path}/when", services
-            )
+            predicate, dimension, value = _compile_when(when, f"{path}/when", services)
             assert services.keymap is not None
             registration = services.keymap.add_binding_tracked(
                 KeyBinding(
@@ -361,7 +431,9 @@ def instantiate_command_graph(
             )
             if registration is None:
                 if Keymap.is_emergency(chord):
-                    _fail("", f"{path}/key", "reserved emergency chord cannot be rebound")
+                    _fail(
+                        "", f"{path}/key", "reserved emergency chord cannot be rebound"
+                    )
                 conflict = services.keymap.conflicts
                 _fail(
                     "",

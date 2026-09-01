@@ -10,10 +10,13 @@ from .keymap import (
     KeymapLayer,
 )
 from .registry import (
+    AgentInvocationPlan,
     ArgField,
     ArgKind,
     CommandContext,
     CommandError,
+    CommandExposure,
+    CommandExposureKind,
     CommandHandler,
     CommandMetadata,
     CommandRegistry,
@@ -31,11 +34,14 @@ from .registry import (
 )
 
 __all__ = [
+    "AgentInvocationPlan",
     "AliasMetadata",
     "ArgField",
     "ArgKind",
     "CommandContext",
     "CommandError",
+    "CommandExposure",
+    "CommandExposureKind",
     "CommandHandler",
     "CommandMetadata",
     "CommandRegistry",

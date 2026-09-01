@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <deque>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -28,6 +29,7 @@ constexpr std::size_t kMaximumPageSize = 1000;
 constexpr std::size_t kMaximumSubscriptionsPerSession = 64;
 constexpr std::size_t kMaximumParkedEnvelopes = kMaximumPendingApprovals;
 constexpr std::int64_t kWatchPollIntervalMs = 50;
+constexpr std::size_t kMaximumCommandIdempotencyEntries = 1024;
 
 [[noreturn]] void envelope_fail(const std::string &message) {
   throw ControlEnvelopeError(ControlErrorCode::ValidationFailed, message);
@@ -70,6 +72,8 @@ struct DispatchArguments {
   std::optional<std::uint64_t> scroll_row;
   std::uint32_t scroll_column = 0;
   std::optional<nlohmann::json> scroll_anchor;
+  std::optional<nlohmann::json> command_arguments;
+  std::optional<CommandInvocationAdmission> command_admission;
 };
 
 struct CapabilityOverride {
@@ -105,6 +109,11 @@ std::size_t parse_cursor(const std::string &cursor) {
 }
 
 DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
+  if (envelope.method == "command.invoke") {
+    DispatchArguments result;
+    result.command_arguments = envelope.arguments;
+    return result;
+  }
   if (envelope.method == "inspect" || envelope.method == "get" ||
       envelope.method == "watch" || envelope.method == "focus.set" ||
       envelope.method == "provider.refresh") {
@@ -396,7 +405,8 @@ void audit_append(AuditLog *audit, SessionRegistry *sessions,
                   std::string status, nlohmann::json payload,
                   std::optional<AuditCapabilityCheck> capability_check = {},
                   std::optional<std::string> approval_ref = {},
-                  std::optional<std::string> error_code = {}) {
+                  std::optional<std::string> error_code = {},
+                  std::optional<nlohmann::json> redacted_payload = {}) {
   if (audit == nullptr) {
     return;
   }
@@ -414,13 +424,15 @@ void audit_append(AuditLog *audit, SessionRegistry *sessions,
   entry.capability_check = std::move(capability_check);
   entry.approval_ref = std::move(approval_ref);
   entry.error_code = std::move(error_code);
+  entry.redacted_payload = std::move(redacted_payload);
   audit->append(std::move(entry));
 }
 
 void audit_capability(AuditLog *audit, SessionRegistry *sessions,
                       const ControlEnvelope &envelope, GrantId grant,
                       AuthorizationResult authorization,
-                      std::optional<std::string> approval_ref = {}) {
+                      std::optional<std::string> approval_ref = {},
+                      std::optional<nlohmann::json> redacted_payload = {}) {
   const std::string result =
       authorization == AuthorizationResult::Granted ? "granted" : "denied";
   audit_append(
@@ -428,26 +440,29 @@ void audit_capability(AuditLog *audit, SessionRegistry *sessions,
       AuditCapabilityCheck{to_string(grant), result}, std::move(approval_ref),
       authorization == AuthorizationResult::Granted
           ? std::optional<std::string>{}
-          : std::optional<std::string>{to_string(authorization)});
+          : std::optional<std::string>{to_string(authorization)},
+      std::move(redacted_payload));
 }
 
 void audit_policy(AuditLog *audit, SessionRegistry *sessions,
                   const ControlEnvelope &envelope, GrantId grant,
                   AuthorizationResult authorization,
                   CapabilityPolicyVerdict verdict,
-                  std::optional<std::string> approval_ref = {}) {
+                  std::optional<std::string> approval_ref = {},
+                  std::optional<nlohmann::json> redacted_payload = {}) {
   const std::string result = to_string(verdict);
   audit_append(
       audit, sessions, envelope, "capability.check", result, envelope.to_json(),
       AuditCapabilityCheck{to_string(grant), result}, std::move(approval_ref),
       verdict == CapabilityPolicyVerdict::Granted
           ? std::optional<std::string>{}
-          : std::optional<std::string>{
-                verdict == CapabilityPolicyVerdict::ConsentRequired
-                    ? to_string(ControlErrorCode::ConsentRequired)
-                : authorization == AuthorizationResult::Granted
-                    ? to_string(ControlErrorCode::CapabilityDenied)
-                    : to_string(authorization)});
+          : std::optional<
+                std::string>{verdict == CapabilityPolicyVerdict::ConsentRequired
+                                 ? to_string(ControlErrorCode::ConsentRequired)
+                             : authorization == AuthorizationResult::Granted
+                                 ? to_string(ControlErrorCode::CapabilityDenied)
+                                 : to_string(authorization)},
+      std::move(redacted_payload));
 }
 
 void audit_result(AuditLog *audit, SessionRegistry *sessions,
@@ -1110,6 +1125,26 @@ struct ControlDispatcher::State
     std::string resource;
   };
 
+  struct CommandOperation {
+    ControlEnvelope envelope;
+    Completion completion;
+    std::string correlation_id;
+    std::optional<std::string> cancellation_token;
+    Scheduler::TimerId timer_id = 0;
+    std::optional<std::string> idempotency_cache_key;
+  };
+
+  struct CommandWaiter {
+    ControlEnvelope envelope;
+    Completion completion;
+  };
+
+  struct CommandIdempotencyEntry {
+    std::string fingerprint;
+    std::vector<CommandWaiter> waiters;
+    std::optional<ControlOutcome> terminal;
+  };
+
   State(Queue &selected_queue, Scheduler &selected_scheduler,
         std::shared_ptr<ControlObjectResolver> selected_resolver,
         SessionRegistry *selected_sessions,
@@ -1138,6 +1173,16 @@ struct ControlDispatcher::State
   void execute_watch(const ControlEnvelope &envelope, std::int64_t submitted_ms,
                      Completion completion,
                      const std::optional<CapabilityOverride> &one_shot = {});
+  void execute_command(const ControlEnvelope &envelope,
+                       std::int64_t submitted_ms,
+                       const DispatchArguments &arguments,
+                       Completion completion,
+                       const std::optional<CapabilityOverride> &one_shot = {});
+  void command_terminal(std::string correlation_id,
+                        CommandInvocationResult terminal);
+  void command_timeout(std::string correlation_id);
+  void deliver_command_outcome(CommandOperation operation,
+                               ControlOutcome outcome);
 
   mutable std::mutex mutex;
   Queue *queue = nullptr;
@@ -1156,6 +1201,10 @@ struct ControlDispatcher::State
   std::map<std::string, Parked> parked;
   std::map<std::string, Watch> watches;
   std::map<std::string, std::string> watches_by_cancellation;
+  std::map<std::string, CommandOperation> command_operations;
+  std::map<std::string, std::string> commands_by_cancellation;
+  std::map<std::string, CommandIdempotencyEntry> command_idempotency;
+  std::deque<std::string> completed_command_idempotency;
   ControlDispatcherCounters counters;
 };
 
@@ -1353,6 +1402,11 @@ void ControlDispatcher::State::approval_terminal(const ApprovalRecord &record) {
     if (envelope.method == "watch") {
       selected->execute_watch(envelope, resumed_ms,
                               std::move(parked_request.completion), one_shot);
+      return;
+    }
+    if (envelope.method == "command.invoke") {
+      selected->execute_command(envelope, resumed_ms, parked_request.arguments,
+                                std::move(parked_request.completion), one_shot);
       return;
     }
     ControlOutcome outcome =
@@ -1804,6 +1858,303 @@ void ControlDispatcher::State::execute_watch(
   schedule_watch_tick();
 }
 
+void ControlDispatcher::State::deliver_command_outcome(
+    CommandOperation operation, ControlOutcome outcome) {
+  if (!operation.idempotency_cache_key) {
+    deliver(operation.envelope, operation.completion, std::move(outcome));
+    return;
+  }
+  std::vector<CommandWaiter> waiters;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found =
+        command_idempotency.find(*operation.idempotency_cache_key);
+    if (found == command_idempotency.end() || found->second.terminal) {
+      return;
+    }
+    found->second.terminal = outcome;
+    waiters = std::move(found->second.waiters);
+    found->second.waiters.clear();
+    completed_command_idempotency.push_back(*operation.idempotency_cache_key);
+    while (completed_command_idempotency.size() >
+           kMaximumCommandIdempotencyEntries) {
+      command_idempotency.erase(completed_command_idempotency.front());
+      completed_command_idempotency.pop_front();
+    }
+  }
+  for (CommandWaiter &waiter : waiters) {
+    ControlOutcome selected =
+        outcome.result
+            ? ControlOutcome::success(waiter.envelope, *outcome.result)
+            : ControlOutcome::failure(waiter.envelope, *outcome.error);
+    deliver(waiter.envelope, waiter.completion, std::move(selected));
+  }
+}
+
+void ControlDispatcher::State::command_terminal(
+    std::string correlation_id, CommandInvocationResult terminal) {
+  std::optional<CommandOperation> operation;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = command_operations.find(correlation_id);
+    if (found == command_operations.end()) {
+      return;
+    }
+    operation = std::move(found->second);
+    if (operation->cancellation_token) {
+      commands_by_cancellation.erase(*operation->cancellation_token);
+    }
+    command_operations.erase(found);
+  }
+  if (operation->timer_id != 0) {
+    scheduler->cancel(operation->timer_id);
+  }
+  if (terminal.correlation_id != correlation_id) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        operation->envelope,
+        error(ControlErrorCode::ValidationFailed, "application", false,
+              "command completion correlation did not match its invocation",
+              nlohmann::json{{"target", operation->envelope.target}}));
+    deliver_command_outcome(std::move(*operation), std::move(outcome));
+    return;
+  }
+  ControlOutcome outcome =
+      ControlOutcome::success(operation->envelope, terminal.to_json());
+  deliver_command_outcome(std::move(*operation), std::move(outcome));
+}
+
+void ControlDispatcher::State::command_timeout(std::string correlation_id) {
+  std::optional<CommandOperation> operation;
+  std::shared_ptr<ControlObjectResolver> selected_resolver;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = command_operations.find(correlation_id);
+    if (found == command_operations.end()) {
+      return;
+    }
+    operation = std::move(found->second);
+    if (operation->cancellation_token) {
+      commands_by_cancellation.erase(*operation->cancellation_token);
+    }
+    command_operations.erase(found);
+    selected_resolver = resolver;
+    ++counters.command_timed_out;
+  }
+  if (selected_resolver != nullptr) {
+    selected_resolver->command_cancel(correlation_id,
+                                      "control operation timed out");
+  }
+  ControlOutcome outcome = ControlOutcome::failure(
+      operation->envelope,
+      error(ControlErrorCode::OperationTimeout, "protocol", true,
+            "command invocation exceeded its timeout",
+            nlohmann::json{{"target", operation->envelope.target},
+                           {"correlationId", correlation_id}}));
+  deliver_command_outcome(std::move(*operation), std::move(outcome));
+}
+
+void ControlDispatcher::State::execute_command(
+    const ControlEnvelope &envelope, std::int64_t submitted_ms,
+    const DispatchArguments &arguments, Completion completion,
+    const std::optional<CapabilityOverride> &one_shot) {
+  if (!arguments.command_arguments || !arguments.command_admission) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope, error(ControlErrorCode::ValidationFailed, "protocol", false,
+                        "command invocation was not admitted"));
+    deliver(envelope, completion, std::move(outcome));
+    return;
+  }
+  const std::int64_t now = scheduler->now_ms();
+  const std::uint64_t elapsed =
+      now >= submitted_ms ? static_cast<std::uint64_t>(now - submitted_ms) : 0;
+  if (elapsed >= envelope.effective_timeout_ms()) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope, error(ControlErrorCode::OperationTimeout, "protocol", true,
+                        "control operation exceeded its timeout",
+                        nlohmann::json{{"target", envelope.target},
+                                       {"method", envelope.method}}));
+    deliver(envelope, completion, std::move(outcome));
+    return;
+  }
+  const CommandInvocationAdmission &admission = *arguments.command_admission;
+  const auto required = grant_id_for_capability(admission.capability);
+  if (!required) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope, error(ControlErrorCode::ValidationFailed, "capability", false,
+                        "command admission selected an unknown capability"));
+    deliver(envelope, completion, std::move(outcome));
+    return;
+  }
+  if (envelope.session_id && *envelope.session_id != "internal") {
+    const AuthorizationResult authorization =
+        sessions == nullptr
+            ? AuthorizationResult::SessionNotActive
+            : sessions->authorize(*envelope.session_id,
+                                  envelope.capability_token
+                                      ? std::optional<std::string_view>(
+                                            *envelope.capability_token)
+                                      : std::nullopt,
+                                  *required, admission.resource);
+    const bool allowed =
+        authorization == AuthorizationResult::Granted ||
+        (one_shot && one_shot->matches(*required, admission.resource) &&
+         (authorization == AuthorizationResult::Denied ||
+          authorization == AuthorizationResult::OutOfScope));
+    if (!allowed) {
+      ControlEnvelope redacted_envelope = envelope;
+      redacted_envelope.arguments = admission.redacted_arguments;
+      audit_capability(audit, sessions, envelope, *required, authorization, {},
+                       redacted_envelope.to_json());
+      ControlOutcome outcome = ControlOutcome::failure(
+          envelope,
+          error(authorization == AuthorizationResult::SessionNotActive
+                    ? ControlErrorCode::SessionNotActive
+                    : ControlErrorCode::CapabilityDenied,
+                "capability",
+                authorization == AuthorizationResult::TokenExpired,
+                "control session cannot invoke this command",
+                nlohmann::json{{"target", envelope.target},
+                               {"resource", admission.resource},
+                               {"authorization", to_string(authorization)}}));
+      deliver(envelope, completion, std::move(outcome));
+      return;
+    }
+  }
+  std::optional<std::string> idempotency_cache_key;
+  if (envelope.idempotency_key) {
+    idempotency_cache_key = envelope.session_id.value_or("internal") + "\x1f" +
+                            *envelope.idempotency_key;
+    const std::string fingerprint = envelope.method + "\n" + envelope.target +
+                                    "\n" + arguments.command_arguments->dump();
+    std::optional<ControlOutcome> cached;
+    bool conflict = false;
+    bool joined = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      const auto found = command_idempotency.find(*idempotency_cache_key);
+      if (found == command_idempotency.end()) {
+        CommandIdempotencyEntry entry;
+        entry.fingerprint = fingerprint;
+        entry.waiters.push_back(CommandWaiter{envelope, completion});
+        command_idempotency.emplace(*idempotency_cache_key, std::move(entry));
+      } else if (found->second.fingerprint != fingerprint) {
+        conflict = true;
+      } else if (found->second.terminal) {
+        cached = found->second.terminal;
+      } else {
+        found->second.waiters.push_back(CommandWaiter{envelope, completion});
+        joined = true;
+      }
+    }
+    if (conflict) {
+      ControlOutcome outcome = ControlOutcome::failure(
+          envelope,
+          error(ControlErrorCode::ValidationFailed, "protocol", false,
+                "idempotencyKey was reused for a different command request"));
+      deliver(envelope, completion, std::move(outcome));
+      return;
+    }
+    if (cached) {
+      ControlOutcome selected =
+          cached->result ? ControlOutcome::success(envelope, *cached->result)
+                         : ControlOutcome::failure(envelope, *cached->error);
+      deliver(envelope, completion, std::move(selected));
+      return;
+    }
+    if (joined) {
+      return;
+    }
+  }
+  auto finish_immediate = [&](ControlOutcome outcome) mutable {
+    CommandOperation operation;
+    operation.envelope = envelope;
+    operation.completion = std::move(completion);
+    operation.correlation_id = envelope.trace_id;
+    operation.cancellation_token = envelope.cancellation_token;
+    operation.idempotency_cache_key = idempotency_cache_key;
+    deliver_command_outcome(std::move(operation), std::move(outcome));
+  };
+  bool active_identity_conflict = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    active_identity_conflict =
+        command_operations.count(envelope.trace_id) != 0 ||
+        (envelope.cancellation_token &&
+         (commands_by_cancellation.count(*envelope.cancellation_token) != 0 ||
+          watches_by_cancellation.count(*envelope.cancellation_token) != 0));
+  }
+  if (active_identity_conflict) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope,
+        error(ControlErrorCode::ValidationFailed, "protocol", false,
+              "command trace or cancellation token is already active"));
+    finish_immediate(std::move(outcome));
+    return;
+  }
+
+  const std::weak_ptr<State> owner = weak_from_this();
+  std::optional<CommandInvocationStart> start;
+  try {
+    start = resolver->command_invoke(
+        envelope.target, *arguments.command_arguments, envelope.trace_id,
+        admission, [owner](CommandInvocationResult terminal) mutable {
+          const std::shared_ptr<State> selected = owner.lock();
+          if (selected == nullptr) {
+            return;
+          }
+          const std::string correlation = terminal.correlation_id;
+          selected->command_terminal(correlation, std::move(terminal));
+        });
+  } catch (const std::exception &) {
+    start.reset();
+  }
+  if (!start) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope, error(ControlErrorCode::ValidationFailed, "application",
+                        false, "command target rejected the invocation",
+                        nlohmann::json{{"target", envelope.target}}));
+    finish_immediate(std::move(outcome));
+    return;
+  }
+  if (start->terminal) {
+    finish_immediate(
+        ControlOutcome::success(envelope, start->terminal->to_json()));
+    return;
+  }
+
+  CommandOperation operation;
+  operation.envelope = envelope;
+  operation.completion = std::move(completion);
+  operation.correlation_id = start->correlation_id;
+  operation.cancellation_token = envelope.cancellation_token;
+  operation.idempotency_cache_key = idempotency_cache_key;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    command_operations.emplace(start->correlation_id, std::move(operation));
+    if (envelope.cancellation_token) {
+      commands_by_cancellation.emplace(*envelope.cancellation_token,
+                                       start->correlation_id);
+    }
+  }
+  const std::uint64_t remaining = envelope.effective_timeout_ms() - elapsed;
+  const Scheduler::TimerId timer_id = scheduler->call_later(
+      static_cast<std::int64_t>(remaining),
+      [owner, id = start->correlation_id] {
+        if (const std::shared_ptr<State> state = owner.lock()) {
+          state->command_timeout(id);
+        }
+      });
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = command_operations.find(start->correlation_id);
+    if (found == command_operations.end()) {
+      scheduler->cancel(timer_id);
+    } else {
+      found->second.timer_id = timer_id;
+    }
+  }
+}
+
 ControlDispatcher::ControlDispatcher(
     Queue &queue, Scheduler &scheduler,
     std::shared_ptr<ControlObjectResolver> resolver, SessionRegistry *sessions,
@@ -1826,8 +2177,9 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
   if (!completion) {
     throw std::invalid_argument("control completion must not be empty");
   }
-  const DispatchArguments arguments = validate_arguments(envelope);
+  DispatchArguments arguments = validate_arguments(envelope);
   const std::shared_ptr<State> state = state_;
+  std::shared_ptr<ControlObjectResolver> selected_resolver;
   SessionRegistry *sessions = nullptr;
   ApprovalRegistry *approvals = nullptr;
   AuditLog *audit = nullptr;
@@ -1841,9 +2193,30 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
     approvals = state->approvals;
     audit = state->audit;
     policy = state->policy;
+    selected_resolver = state->resolver;
+  }
+  if (envelope.method == "command.invoke") {
+    try {
+      arguments.command_admission =
+          selected_resolver->command_invocation_admission(envelope.target,
+                                                          envelope.arguments);
+    } catch (const std::exception &failure) {
+      envelope_fail(std::string("command.invoke admission rejected: ") +
+                    failure.what());
+    }
+    if (!arguments.command_admission) {
+      envelope_fail("command.invoke target is not an exposed live command");
+    }
+  }
+  ControlEnvelope audit_envelope = envelope;
+  if (arguments.command_admission) {
+    audit_envelope.arguments = arguments.command_admission->redacted_arguments;
   }
   audit_append(audit, sessions, envelope, "operation.invoke", "pending",
-               envelope.to_json(), {}, approval_reference(envelope));
+               envelope.to_json(), {}, approval_reference(envelope), {},
+               arguments.command_admission
+                   ? std::optional<nlohmann::json>{audit_envelope.to_json()}
+                   : std::optional<nlohmann::json>{});
 
   auto complete_before_queue = [&](ControlOutcome outcome) {
     audit_result(audit, sessions, envelope, outcome);
@@ -1880,8 +2253,14 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
       return true;
     }
 
-    std::optional<GrantId> required = catalog_grant_for_operation(envelope);
+    std::optional<GrantId> required =
+        arguments.command_admission
+            ? grant_id_for_capability(arguments.command_admission->capability)
+            : catalog_grant_for_operation(envelope);
     std::string resource = envelope.target;
+    if (arguments.command_admission) {
+      resource = arguments.command_admission->resource;
+    }
     std::optional<std::string> approval_ref;
     if (envelope.method == "approval.decide") {
       const Address parsed = parse(envelope.target);
@@ -1931,14 +2310,20 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
             operation_catalog().descriptor(envelope.method);
         decision = policy->evaluate(CapabilityPolicyRequest{
             *required, authorization, resource, envelope.method,
-            descriptor.side_effect, envelope.target, envelope.arguments,
+            descriptor.side_effect, envelope.target,
+            arguments.command_admission
+                ? arguments.command_admission->redacted_arguments
+                : envelope.arguments,
             *external_session, session->adapter, session->identity});
       } catch (const std::exception &) {
         decision =
             CapabilityPolicyDecision::denied("capability policy failed closed");
       }
       audit_policy(audit, sessions, envelope, *required, authorization,
-                   decision.verdict, approval_ref);
+                   decision.verdict, approval_ref,
+                   arguments.command_admission
+                       ? std::optional<nlohmann::json>{audit_envelope.to_json()}
+                       : std::optional<nlohmann::json>{});
       if (decision.verdict == CapabilityPolicyVerdict::ConsentRequired) {
         consent = ConsentAdmission{*required, std::move(resource),
                                    std::move(decision)};
@@ -2069,7 +2454,9 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
              approval.operation = envelope.method;
              approval.target = envelope.target;
              approval.arguments =
-                 selected->policy->redact_arguments(envelope.arguments);
+                 arguments.command_admission
+                     ? arguments.command_admission->redacted_arguments
+                     : selected->policy->redact_arguments(envelope.arguments);
              approval.origin =
                  ApprovalOrigin{ApprovalOriginKind::External,
                                 identity.name,
@@ -2142,6 +2529,11 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                                    std::move(completion));
            return;
          }
+         if (envelope.method == "command.invoke") {
+           selected->execute_command(envelope, submitted_ms, arguments,
+                                     std::move(completion));
+           return;
+         }
          ControlOutcome outcome =
              execute(resolver, sessions, approvals, audit, *selected->scheduler,
                      envelope, submitted_ms, arguments);
@@ -2177,6 +2569,7 @@ bool ControlDispatcher::cancel(std::string cancellation_token) {
   }
   const std::shared_ptr<State> state = state_;
   std::string identifier;
+  std::string command_correlation;
   ControlEnvelope envelope;
   {
     std::lock_guard<std::mutex> lock(state->mutex);
@@ -2185,16 +2578,72 @@ bool ControlDispatcher::cancel(std::string cancellation_token) {
     }
     const auto found = state->watches_by_cancellation.find(cancellation_token);
     if (found == state->watches_by_cancellation.end()) {
-      return false;
+      const auto command =
+          state->commands_by_cancellation.find(cancellation_token);
+      if (command == state->commands_by_cancellation.end()) {
+        return false;
+      }
+      command_correlation = command->second;
+      const auto operation =
+          state->command_operations.find(command_correlation);
+      if (operation == state->command_operations.end()) {
+        return false;
+      }
+      envelope = operation->second.envelope;
+    } else {
+      identifier = found->second;
+      const auto watch = state->watches.find(identifier);
+      if (watch == state->watches.end()) {
+        return false;
+      }
+      envelope = watch->second.envelope;
     }
-    identifier = found->second;
-    const auto watch = state->watches.find(identifier);
-    if (watch == state->watches.end()) {
-      return false;
-    }
-    envelope = watch->second.envelope;
   }
   const std::weak_ptr<State> owner = state;
+  if (!command_correlation.empty()) {
+    Message message;
+    message.lane = Lane::Internal;
+    message.fn = [owner, cancellation_token = std::move(cancellation_token),
+                  correlation = std::move(command_correlation)] {
+      const std::shared_ptr<State> selected = owner.lock();
+      if (selected == nullptr) {
+        return;
+      }
+      std::optional<State::CommandOperation> operation;
+      std::shared_ptr<ControlObjectResolver> resolver;
+      {
+        std::lock_guard<std::mutex> lock(selected->mutex);
+        const auto token =
+            selected->commands_by_cancellation.find(cancellation_token);
+        const auto found = selected->command_operations.find(correlation);
+        if (token == selected->commands_by_cancellation.end() ||
+            token->second != correlation ||
+            found == selected->command_operations.end()) {
+          return;
+        }
+        operation = std::move(found->second);
+        selected->command_operations.erase(found);
+        selected->commands_by_cancellation.erase(token);
+        resolver = selected->resolver;
+        ++selected->counters.command_cancelled;
+      }
+      if (operation->timer_id != 0) {
+        selected->scheduler->cancel(operation->timer_id);
+      }
+      if (resolver != nullptr) {
+        resolver->command_cancel(correlation, "control operation cancelled");
+      }
+      ControlOutcome outcome = ControlOutcome::failure(
+          operation->envelope,
+          error(ControlErrorCode::OperationCancelled, "protocol", false,
+                "command invocation cancelled",
+                nlohmann::json{{"correlationId", correlation},
+                               {"target", operation->envelope.target}}));
+      selected->deliver_command_outcome(std::move(*operation),
+                                        std::move(outcome));
+    };
+    return queue_->post(std::move(message)) != PostResult::Rejected;
+  }
   Message message;
   message.lane = Lane::Internal;
   message.fn = [owner, cancellation_token = std::move(cancellation_token),
@@ -2232,10 +2681,12 @@ void ControlDispatcher::close() noexcept {
   std::vector<State::Pending> pending;
   std::vector<std::pair<std::string, State::Parked>> parked;
   std::vector<State::Watch> watches;
+  std::vector<State::CommandOperation> command_operations;
   Scheduler::TimerId watch_timer_id = 0;
   SessionRegistry *sessions = nullptr;
   ApprovalRegistry *approvals = nullptr;
   AuditLog *audit = nullptr;
+  std::shared_ptr<ControlObjectResolver> resolver;
   {
     std::lock_guard<std::mutex> lock(state->mutex);
     if (state->closed) {
@@ -2260,17 +2711,23 @@ void ControlDispatcher::close() noexcept {
     }
     state->watches.clear();
     state->watches_by_cancellation.clear();
+    command_operations.reserve(state->command_operations.size());
+    for (auto &[correlation, operation] : state->command_operations) {
+      (void)correlation;
+      command_operations.push_back(std::move(operation));
+    }
+    state->command_operations.clear();
+    state->commands_by_cancellation.clear();
     watch_timer_id = state->watch_timer_id;
     state->watch_timer_id = 0;
+    resolver = state->resolver;
     state->resolver.reset();
     sessions = state->sessions;
     approvals = state->approvals;
     audit = state->audit;
-    state->sessions = nullptr;
-    state->approvals = nullptr;
-    state->audit = nullptr;
-    state->counters.cancelled_on_close +=
-        pending.size() + parked.size() + watches.size();
+    state->counters.cancelled_on_close += pending.size() + parked.size() +
+                                          watches.size() +
+                                          command_operations.size();
   }
   if (watch_timer_id != 0) {
     state->scheduler->cancel(watch_timer_id);
@@ -2339,11 +2796,34 @@ void ControlDispatcher::close() noexcept {
               "control dispatcher closed watch subscription",
               nlohmann::json{{"subscriptionId", watch.identifier},
                              {"target", watch.envelope.target}}));
-    try {
-      audit_result(audit, sessions, watch.envelope, outcome);
-    } catch (...) {
-    }
     state->deliver(watch.envelope, watch.completion, std::move(outcome));
+  }
+  for (State::CommandOperation &operation : command_operations) {
+    if (operation.timer_id != 0) {
+      state->scheduler->cancel(operation.timer_id);
+    }
+    if (resolver != nullptr) {
+      try {
+        resolver->command_cancel(operation.correlation_id,
+                                 "control dispatcher closed");
+      } catch (...) {
+      }
+    }
+    ControlOutcome outcome = ControlOutcome::failure(
+        operation.envelope,
+        error(ControlErrorCode::OperationCancelled, "protocol", false,
+              "control dispatcher closed command invocation",
+              nlohmann::json{{"correlationId", operation.correlation_id},
+                             {"target", operation.envelope.target}}));
+    state->deliver_command_outcome(std::move(operation), std::move(outcome));
+  }
+  {
+    std::lock_guard<std::mutex> lock(state->mutex);
+    state->command_idempotency.clear();
+    state->completed_command_idempotency.clear();
+    state->sessions = nullptr;
+    state->approvals = nullptr;
+    state->audit = nullptr;
   }
 }
 
@@ -2353,6 +2833,7 @@ ControlDispatcherCounters ControlDispatcher::counters() const {
   ControlDispatcherCounters result = state->counters;
   result.active_subscriptions = state->watches.size();
   result.active_parked = state->parked.size();
+  result.active_command_invocations = state->command_operations.size();
   return result;
 }
 

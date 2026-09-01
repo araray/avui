@@ -11,6 +11,7 @@ import pytest
 
 from avui.commands import (
     CommandContext,
+    CommandExposureKind,
     CommandRegistry,
     CommandResult,
     HandlerTier,
@@ -76,10 +77,15 @@ def test_widget_target_alias_resolves_the_live_widget() -> None:
     plan.value["declarations"]["commands"]["quit"] = {
         "command": "command:app.quit",
         "args": {"widget": "widget:quit"},
+        "agent": {"exposure": "provider", "provider": "provider:jobs"},
     }
     application = Application("com.example.commands", VirtualClock())
     commands, _keymap, services = command_services(application, plan)
     graph = instantiate_command_graph(plan, services)
+    metadata = commands.alias_metadata("quit")
+    assert metadata is not None
+    assert metadata.exposure.kind is CommandExposureKind.PROVIDER
+    assert metadata.exposure.provider_id == "jobs"
 
     observed: list[object] = []
     commands.add_handler(
@@ -87,9 +93,7 @@ def test_widget_target_alias_resolves_the_live_widget() -> None:
         HandlerTier.APPLICATION,
         "",
         None,
-        lambda context: (
-            observed.append(context.target) or CommandResult.completed()
-        ),
+        lambda context: observed.append(context.target) or CommandResult.completed(),
     )
     commands.invoke("quit", None, CommandContext())
     assert observed == [services.widgets.find("quit")]
@@ -116,9 +120,7 @@ def test_close_removes_every_keymap_and_alias_after_hostile_cleanup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     plan = ConstructionPlan(deepcopy(plan_at(EXAMPLES / "hello.yaml").value))
-    plan.value["declarations"]["commands"]["inspect"] = {
-        "command": "command:app.quit"
-    }
+    plan.value["declarations"]["commands"]["inspect"] = {"command": "command:app.quit"}
     plan.value["command_order"].append("inspect")
     plan.value["declarations"]["keymaps"].append(
         {"key": "Ctrl+Y", "command": "command:inspect"}

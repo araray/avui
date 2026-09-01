@@ -224,11 +224,16 @@ class CapabilityPolicyEngine:
                 "approval authority cannot be obtained through self-approval"
             )
         if self._resolver is None:
-            return (
-                CapabilityPolicyDecision.granted()
-                if request.authorization is AuthorizationResult.GRANTED
-                else CapabilityPolicyDecision.denied(request.authorization.value)
-            )
+            if request.side_effect is SideEffectLevel.CRITICAL:
+                return CapabilityPolicyDecision.consent(
+                    ApprovalRisk.HIGH,
+                    "The requested operation may execute code, alter lifecycle, "
+                    "or move application data.",
+                    reason="critical operations require operator consent",
+                )
+            if request.authorization is not AuthorizationResult.GRANTED:
+                return CapabilityPolicyDecision.denied(request.authorization.value)
+            return CapabilityPolicyDecision.granted()
         decision = self._resolver(request)
         if not isinstance(decision, CapabilityPolicyDecision):
             raise TypeError(

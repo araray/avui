@@ -74,7 +74,7 @@ providers:  { <name>: { type: <provider-kind>, ... } }     # kinds per [file 06,
 models:     { <name>: { type: <model-kind>, ... } }        # kinds per [file 06, Table 7.18]; optional key, columns, buffer: {capacity, eviction}
 transforms: { <name>: { ... restricted grammar ... } }     # file 06, §7.6.3
 bindings:   [ { id: string, source: ref, target: ref, ... } ]   # optional direction, transform, on_null, on_error, merge, stale_after, update, queue: {depth, overflow}, validate per [file 06, Schema 7.2 / Table 7.19]
-commands:   { <name>: { command: command:<name>, args: {...} } }   # resolution order: §8.2.2
+commands:   { <name>: { command: command:<name>, args: {...}, agent?: { exposure: local|safe|provider, provider?: provider:<name> } } }   # resolution order: §8.2.2; external exposure is explicit and defaults local
 keymaps:    [ { key: chord, command: command:<name>, when: selector } ]
 themes:     [ { name|path, styles: {...} } ]               # semantics: file 04
 views:      { <view-name>: { children|slots: [ { type: <widget-kind>, id: string, ... } ] } }   # widget kinds per [file 05, Table 6.2]; named views mapping as in [file 06, §7.6.6]
@@ -95,6 +95,8 @@ dotted configuration spelling or a structural path (AVUI-SER-003).
 The widget tree is composed by `children` (ordered sequences under a container) or by named `slots` (a mapping from a container's declared slot names to subtrees), never by positional convention [retained item 113]. A container that declares slots rejects undeclared slot names at validation; a container without slots rejects the `slots` key. Cross-references between sections use namespaced reference strings with a closed prefix set (AVUI-CFG-009): `provider:`, `model:`, `widget:`, `command:`, `theme:`, and `transform:` [retained item 114]. The prefix selects the registry the remainder resolves against — for example `provider:host-metrics` names an entry of the `providers` section, and `command:refresh` names a command. References resolve after includes are expanded (§8.3.1), so a reference may point into an imported document through its namespace alias; dangling references are accumulated validation errors with source locations, not load-time crashes.
 
 The `command:` prefix spans two candidate registries — the document's own `commands:` section and the registered framework/application command IDs of [file 04, §5.6] (for example `app.quit`, `table.sort`) — so one fixed resolution order applies (AVUI-CFG-009): a `command:` reference resolves first against the document's `commands:` section, including names imported under aliases, and only then against the registered framework/application command IDs. A document declaration whose name shadows a registered framework command ID produces a lint warning (§8.5.3), and a reference that resolves in neither registry is a dangling-reference error. The order is total, so `command:name` is never ambiguous.
+
+A command alias is local-only unless it contains an explicit `agent` block. `agent: { exposure: safe }` admits `command.invoke` under a grant scoped to the public alias ID. `agent: { exposure: provider, provider: provider:<name> }` admits it under `provider.exec` scoped to that provider. `agent: { exposure: local }` is the explicit spelling of the default. Exposure belongs to the outer alias and is never inherited through a command-alias chain; the runtime rechecks it and provider liveness at execution as specified by [file 10, §11.3.2].
 
 #### 8.2.3 Stable type names and the prohibition on serialized callables
 
@@ -423,7 +425,7 @@ views:
       - { type: label, id: clock-label }
       - { type: table, id: metrics-table, model: model:metrics }
 commands:
-  sort-newest: { command: command:table.sort, args: { widget: metrics-table, key: ts, direction: descending } }   # registered framework command ID per file 04, §5.6
+  sort-newest: { command: command:table.sort, args: { widget: metrics-table, key: ts, direction: descending }, agent: { exposure: safe } }   # registered framework command ID per file 04, §5.6
 keymaps:
   - { key: "s", command: command:sort-newest }   # resolves to the document-declared command first (§8.2.2)
 persistence:
@@ -449,7 +451,7 @@ persistence:
       {"type": "table", "id": "metrics-table", "model": "model:metrics"}
     ]}
   },
-  "commands": {"sort-newest": {"command": "command:table.sort", "args": {"widget": "metrics-table", "key": "ts", "direction": "descending"}}},
+  "commands": {"sort-newest": {"command": "command:table.sort", "args": {"widget": "metrics-table", "key": "ts", "direction": "descending"}, "agent": {"exposure": "safe"}}},
   "keymaps": [{"key": "s", "command": "command:sort-newest"}],
   "persistence": {"fields": [{"key": "metrics-table.columns", "type": "column-widths", "default": "auto", "sensitivity": "public"}]}
 }
