@@ -347,7 +347,8 @@ TEST(ConfigRuntimeHost, RestoresBuilderAndMountedStateBeforeFirstFrame) {
         persistence::SnapshotSection{
             "avui.widgets/v1",
             1,
-            {{"rows-table",
+            {{"old-table", {{"columns", {{"name", 99}}}}},
+             {"rows-table",
               {{"columns", {{"name", 17}}}, {"selection_keys", {"b"}}}}}});
     state.write(snapshot);
 
@@ -376,6 +377,12 @@ TEST(ConfigRuntimeHost, RestoresBuilderAndMountedStateBeforeFirstFrame) {
     EXPECT_EQ(host.pipeline().frames_committed(), 1u);
     EXPECT_EQ(table->capture_persistence_field("selection_keys"),
               nlohmann::json::array({"b"}));
+    const nlohmann::json inspection = host.persistence_inspection();
+    EXPECT_EQ(inspection.at("restore").at("stale_count"), 1);
+    EXPECT_EQ(inspection.at("restore").at("stale_ids"),
+              nlohmann::json::array({"old-table"}));
+    EXPECT_EQ(inspection.at("write_interval_ms"), 5'000);
+    EXPECT_EQ(inspection.at("primary_path"), state.path().u8string());
 
     ASSERT_TRUE(table->resize_column("name", 23));
     clock.advance_ms(4'999);

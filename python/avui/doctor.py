@@ -12,6 +12,13 @@ from typing import Any, Mapping, Sequence, TextIO
 
 from avui.backend import ActiveProbeResults, TerminfoHints, discover_profile
 from avui.core import Size
+from avui.persistence import (
+    DEFAULT_MAX_SNAPSHOT_BYTES,
+    DEFAULT_WRITE_INTERVAL_MS,
+    MINIMUM_MAX_SNAPSHOT_BYTES,
+    MINIMUM_WRITE_INTERVAL_MS,
+    SNAPSHOT_SCHEMA,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,6 +301,38 @@ def _paths_check() -> dict[str, Any]:
     )
 
 
+def _persistence_check() -> dict[str, Any]:
+    private_modes = os.name == "posix"
+    return _check(
+        "persistence.policy",
+        "ok" if private_modes else "warning",
+        "snapshot bounds and private POSIX storage policy are available"
+        if private_modes
+        else "snapshot bounds are available but private POSIX modes have no equivalent",
+        {
+            "schema": SNAPSHOT_SCHEMA,
+            "default_max_size_bytes": DEFAULT_MAX_SNAPSHOT_BYTES,
+            "minimum_max_size_bytes": MINIMUM_MAX_SNAPSHOT_BYTES,
+            "default_write_interval_ms": DEFAULT_WRITE_INTERVAL_MS,
+            "minimum_write_interval_ms": MINIMUM_WRITE_INTERVAL_MS,
+            "atomic_replace": True,
+            "last_known_good_backup": True,
+            "advisory_lock": True,
+            "state_override_flag": "--state",
+            "disable_flag": "--no-persist",
+            "private_file_mode": "0600" if private_modes else None,
+            "private_directory_mode": "0700" if private_modes else None,
+            "permission_equivalent_supported": private_modes,
+            "permission_gap_recorded": not private_modes,
+        },
+        ()
+        if private_modes
+        else (
+            "treat snapshot permissions as a documented platform capability gap",
+        ),
+    )
+
+
 def _plugin_observation(spelling: Path) -> dict[str, Any]:
     path = spelling.absolute()
     exists = path.exists()
@@ -369,6 +408,7 @@ def build_doctor_report(plugin_paths: Sequence[Path] = ()) -> dict[str, Any]:
         terminal,
         _backend_check(interactive),
         _paths_check(),
+        _persistence_check(),
         _plugins_check(plugin_paths),
         _secrets_check(),
     ]

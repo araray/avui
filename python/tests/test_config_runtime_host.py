@@ -688,7 +688,8 @@ views:
                             "rows-table": {
                                 "columns": {"name": 17},
                                 "selection_keys": ["b"],
-                            }
+                            },
+                            "old-table": {"columns": {"name": 99}},
                         },
                     )
                 },
@@ -721,6 +722,22 @@ views:
 
     assert host.pipeline.frames_committed == 1
     assert table.capture_persistence_field("selection_keys") == ["b"]
+    inspection = host.persistence_inspection()
+    restore = inspection["restore"]
+    assert isinstance(restore, dict)
+    assert restore["stale_count"] == 1
+    assert restore["stale_ids"] == ["old-table"]
+    assert restore["diagnostics"] == [
+        {
+            "code": "stale-id",
+            "section": "widgets",
+            "stable_id": "old-table",
+            "field": "",
+            "message": "stale snapshot id 'old-table' in section 'widgets'",
+        }
+    ]
+    assert inspection["write_interval_ms"] == 5_000
+    assert inspection["primary_path"] == str(state_path)
     assert table.resize_column("name", 23)
     assert host.persistence_coalescer is not None
     assert host.persistence_coalescer.pending

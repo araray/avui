@@ -695,6 +695,70 @@ class DeclarativeRuntimeHost::Impl {
         }
     }
 
+    nlohmann::json persistence_inspection() const {
+        const auto declared = plan_.value.find("persistence");
+        const nlohmann::json empty = nlohmann::json::object();
+        const nlohmann::json& policy =
+            declared != plan_.value.end() && declared->is_object() ? *declared
+                                                                   : empty;
+        nlohmann::json storage_diagnostics = nlohmann::json::array();
+        if (persistence_store_ != nullptr) {
+            for (const auto& diagnostic : persistence_store_->diagnostics()) {
+                storage_diagnostics.push_back(
+                    {{"code", persistence::to_string(diagnostic.code)},
+                     {"message", diagnostic.message},
+                     {"path", diagnostic.path.has_value()
+                                  ? nlohmann::json(
+                                        diagnostic.path->lexically_normal()
+                                            .u8string())
+                                  : nlohmann::json(nullptr)}});
+            }
+        }
+        nlohmann::json migration_diagnostics = nlohmann::json::array();
+        for (const auto& diagnostic :
+             persistence_state_.migration_diagnostics) {
+            migration_diagnostics.push_back(
+                {{"code", persistence::to_string(diagnostic.code)},
+                 {"section", diagnostic.section},
+                 {"schema", diagnostic.schema},
+                 {"version", diagnostic.version},
+                 {"minimum_supported", diagnostic.minimum_supported},
+                 {"current_supported", diagnostic.current_supported},
+                 {"message", diagnostic.message}});
+        }
+        return {
+            {"enabled", !persistence_state_.declarations.empty() &&
+                            persistence_enabled(plan_, config_)},
+            {"active", persistence_store_ != nullptr &&
+                           persistence_store_->active()},
+            {"shared", persistence_store_ != nullptr &&
+                           persistence_store_->shared()},
+            {"primary_path",
+             persistence_store_ != nullptr
+                 ? nlohmann::json(persistence_store_->paths()
+                                      .primary.lexically_normal()
+                                      .u8string())
+                 : nlohmann::json(nullptr)},
+            {"declaration_count",
+             persistence_state_.declarations.fields().size()},
+            {"max_size_bytes",
+             policy.value("max_size_bytes",
+                          persistence::kDefaultMaxSnapshotBytes)},
+            {"write_interval_ms", persistence_write_interval_ms(plan_)},
+            {"multi_instance",
+             policy.value("multi_instance", std::string("disable"))},
+            {"pending", persistence_coalescer_ != nullptr &&
+                            persistence_coalescer_->pending()},
+            {"write_attempts",
+             persistence_coalescer_ != nullptr
+                 ? persistence_coalescer_->attempts()
+                 : 0},
+            {"restore", persistence_state_.plan.inspect()},
+            {"migration_diagnostics", std::move(migration_diagnostics)},
+            {"storage_diagnostics", std::move(storage_diagnostics)},
+        };
+    }
+
     void schedule_persistence_poll() {
         if (persistence_timer_ != 0 || persistence_coalescer_ == nullptr ||
             !persistence_coalescer_->due_ms().has_value()) {
@@ -1280,7 +1344,8 @@ class DeclarativeRuntimeHost::Impl {
                      {"queue_depth", app_.queue().total_depth()},
                      {"frames_committed",
                       pipeline_ != nullptr ? pipeline_->frames_committed() : 0},
-                     {"diagnostic_count", diagnostics_.size()}});
+                     {"diagnostic_count", diagnostics_.size()},
+                     {"persistence", persistence_inspection()}});
             });
     }
 
@@ -1371,6 +1436,10 @@ const std::string& DeclarativeRuntimeHost::selected_view_id() const noexcept {
 const std::vector<std::string>&
 DeclarativeRuntimeHost::diagnostics() const noexcept {
     return impl_->diagnostics_;
+}
+
+nlohmann::json DeclarativeRuntimeHost::persistence_inspection() const {
+    return impl_->persistence_inspection();
 }
 
 Application& DeclarativeRuntimeHost::application() noexcept {

@@ -105,9 +105,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   resulting work before the first interactive frame. They also recapture only
   configured fields after live widget changes, apply injected sensitive-value
   redaction (defaulting safely to exclusion), coalesce writes on the runtime's
-  monotonic scheduler, and flush the latest state at clean exit. The next slice
-  is CLI overrides, native source-relative path resolution, and inspection/
-  doctor policy projection. CI remains out of scope at the owner's request.
+  monotonic scheduler, and flush the latest state at clean exit. Native and
+  Python runners now expose `--state`/`--no-persist`, declarative relative paths
+  resolve from the source that supplied them, live inspection exposes the
+  value-free restore/storage report, and `doctor` exposes persistence policy,
+  bounds, storage guarantees, and platform permission equivalence. Only the
+  remaining non-POSIX permission deviation's projection into the formal
+  file-10 `avui.capability/v1` profile remains in this persistence slice. CI
+  remains out of scope at the owner's request.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -13230,3 +13235,36 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: add CLI `--state` and `--no-persist`, fix native source-relative
   `persistence.path` resolution, then expose resolved persistence policy and
   restore/storage diagnostics through inspection and `doctor`.
+
+### R11 — persistence CLI, source paths, doctor, and live inspection (AVUI-SER-007…009/013, AVUI-CLI-007…009)
+
+- Native and Python `run` now accept `--state PATH` and `--no-persist`.
+  Explicit CLI state paths override declarative policy, while `--no-persist`
+  disables loading and saving even when a state path is also supplied.
+- Relative declarative `persistence.path` values resolve against the source
+  document that supplied `/persistence/path`, including composed
+  configurations, with the root configuration directory as the safe fallback.
+  Native acceptance runs prove the source-relative path, explicit override,
+  and disabled-persistence cases against real snapshot files.
+- Both declarative hosts expose a value-free persistence inspection report:
+  resolved enablement/path/policy, declaration and write accounting, the
+  two-phase restore report including stale-ID count/list, and structured
+  migration/storage diagnostics. `app.diagnostics_dump` carries the same
+  report without exposing persisted field values.
+- Both `doctor` implementations expose the snapshot schema, 16 MiB/1024-byte
+  size policy, 5 s/1 s write policy, atomic replace/backup/advisory-lock
+  guarantees, required POSIX `0700`/`0600` modes, and whether the current
+  platform has an equivalent permission mechanism. The command remains
+  read-only.
+- Reconciliation against recovered file 13 closes AVUI-SER-007…009 in both
+  runtimes. AVUI-SER-013 remains honestly partial only because its non-POSIX
+  permission deviation must additionally appear in file 10's formal
+  `avui.capability/v1` implementation profile; `doctor` itself now reports it.
+- Verification is green: the complete native build, **45 native** focused
+  configuration-host/persistence tests, and **96 Python** CLI, host, capture,
+  migration, restore, snapshot, and storage tests. Ruff, strict mypy, and diff
+  checks are clean. No CI/workflow file was touched.
+- Next: implement the shared file-10 capability-profile producer as part of the
+  protocol-neutral control-plane foundation, publish the remaining permission
+  deviation there, and then proceed through the neutral operation/grant/
+  consent/audit registry before any MCP or AHP adapter.

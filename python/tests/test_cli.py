@@ -452,6 +452,9 @@ def test_run_constructs_python_runtime_host_with_stable_flags(
                 "45",
                 "--theme",
                 "night",
+                "--state",
+                str(tmp_path / "runtime-state.json"),
+                "--no-persist",
                 "--ascii",
                 "--colors",
                 "256",
@@ -463,6 +466,8 @@ def test_run_constructs_python_runtime_host_with_stable_flags(
     options = calls[0][3]
     assert options.target_fps == 45
     assert options.theme == "night"
+    assert options.state_path == tmp_path / "runtime-state.json"
+    assert options.persistence_enabled is False
     assert options.force_ascii is True
     assert options.colors == "256"
 
@@ -706,6 +711,11 @@ def test_doctor_runs_in_process_with_stable_diagnostic_flags(
     report = json.loads(captured.out)
     assert report["schema"] == "avui.doctor/v1"
     checks = {item["id"]: item for item in report["checks"]}
+    persistence = checks["persistence.policy"]
+    assert persistence["details"]["default_max_size_bytes"] == 16 * 1024 * 1024
+    assert persistence["details"]["default_write_interval_ms"] == 5_000
+    assert persistence["details"]["state_override_flag"] == "--state"
+    assert persistence["details"]["disable_flag"] == "--no-persist"
     assert [item["path"] for item in checks["plugins.hygiene"]["details"]["paths"]] == [
         str(first),
         str(second),
@@ -772,6 +782,7 @@ def test_python_doctor_is_read_only_and_reports_degraded_environment(
         "terminal.capabilities",
         "backend.availability",
         "paths.permissions",
+        "persistence.policy",
         "plugins.hygiene",
         "secrets.reachability",
     }
@@ -1233,6 +1244,76 @@ def test_native_runner_selects_named_and_file_themes_with_stable_exit_codes(
     assert "AVC-IO-READ" in missing.stderr
 
 
+def test_native_runner_resolves_config_state_path_and_honors_cli_overrides(
+    tmp_path: Path,
+) -> None:
+    runner = ROOT / "build" / "cpp" / "avui-run"
+    if not runner.is_file():
+        pytest.skip("native declarative runner was not built")
+
+    config = tmp_path / "persistence-app.yaml"
+    write_config(
+        config,
+        "schema: avui.app/v1\n"
+        "application: {name: Persistence CLI, id: com.example.persistence-cli, profile: dashboard}\n"
+        "models:\n"
+        "  rows:\n"
+        "    type: table\n"
+        "    key: id\n"
+        "    values: [{id: a, name: Alpha}]\n"
+        "    columns: [{key: id, name: ID, type: string}, {key: name, name: Name, type: string}]\n"
+        "persistence:\n"
+        "  path: relative-state.json\n"
+        "  fields:\n"
+        "    - {key: rows-table.columns, type: column-widths, default: auto, sensitivity: public}\n"
+        "views:\n"
+        "  main:\n"
+        "    children: [{type: table, id: rows-table, model: model:rows, row_key: id}]\n",
+    )
+    common = [
+        runner,
+        config,
+        "--profile",
+        "dashboard",
+        "--trust",
+        "trusted",
+        "--render-once",
+    ]
+    environment = {**os.environ, "TERM": "xterm-256color"}
+
+    declared = subprocess.run(
+        common,
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert declared.returncode == 0, declared.stderr
+    assert (tmp_path / "relative-state.json").is_file()
+
+    override = tmp_path / "override-state.json"
+    overridden = subprocess.run(
+        [*common, "--state", override],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert overridden.returncode == 0, overridden.stderr
+    assert override.is_file()
+
+    disabled = tmp_path / "disabled-state.json"
+    no_persist = subprocess.run(
+        [*common, "--state", disabled, "--no-persist"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert no_persist.returncode == 0, no_persist.stderr
+    assert not disabled.exists()
+
+
 def test_native_explain_layout_is_structured_filtered_and_non_executing(
     tmp_path: Path,
 ) -> None:
@@ -1436,6 +1517,7 @@ def test_native_doctor_reports_degradation_without_mutating_environment(
         "terminal.capabilities",
         "backend.availability",
         "paths.permissions",
+        "persistence.policy",
         "plugins.hygiene",
         "secrets.reachability",
     }
@@ -1460,6 +1542,12 @@ def test_native_doctor_reports_degradation_without_mutating_environment(
         "config",
         "state",
     }
+
+    persistence = checks["persistence.policy"]
+    assert persistence["status"] == "ok"
+    assert persistence["details"]["private_file_mode"] == "0600"
+    assert persistence["details"]["private_directory_mode"] == "0700"
+    assert persistence["details"]["permission_gap_recorded"] is False
 
     plugins = checks["plugins.hygiene"]
     assert plugins["status"] == "warning"

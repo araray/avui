@@ -184,6 +184,8 @@ class DeclarativeRuntimeHost {
 
     const std::string& selected_view_id() const noexcept;
     const std::vector<std::string>& diagnostics() const noexcept;
+    // Read-only policy/restore report. It contains no persisted field values.
+    nlohmann::json persistence_inspection() const;
 
     Application& application() noexcept;
     const Application& application() const noexcept;

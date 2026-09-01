@@ -17,6 +17,7 @@
 #endif
 
 #include <avui/backend/capabilities.hpp>
+#include <avui/persistence/storage.hpp>
 #include <avui/text/utf8.hpp>
 
 #ifndef AVUI_RUN_HAS_ANSI_VT
@@ -339,6 +340,39 @@ nlohmann::json paths_check() {
                {{"paths", std::move(paths)}}, std::move(remediations));
 }
 
+nlohmann::json persistence_check() {
+#ifdef _WIN32
+  constexpr bool private_modes = false;
+#else
+  constexpr bool private_modes = true;
+#endif
+  return check(
+      "persistence.policy", private_modes ? "ok" : "warning",
+      private_modes
+          ? "snapshot bounds and private POSIX storage policy are available"
+          : "snapshot bounds are available but private POSIX modes have no equivalent",
+      {{"schema", persistence::kSnapshotSchema},
+       {"default_max_size_bytes", persistence::kDefaultMaxSnapshotBytes},
+       {"minimum_max_size_bytes", persistence::kMinimumMaxSnapshotBytes},
+       {"default_write_interval_ms", persistence::kDefaultWriteIntervalMs},
+       {"minimum_write_interval_ms", persistence::kMinimumWriteIntervalMs},
+       {"atomic_replace", true},
+       {"last_known_good_backup", true},
+       {"advisory_lock", true},
+       {"state_override_flag", "--state"},
+       {"disable_flag", "--no-persist"},
+       {"private_file_mode", private_modes ? nlohmann::json("0600")
+                                            : nlohmann::json(nullptr)},
+       {"private_directory_mode", private_modes ? nlohmann::json("0700")
+                                                 : nlohmann::json(nullptr)},
+       {"permission_equivalent_supported", private_modes},
+       {"permission_gap_recorded", !private_modes}},
+      private_modes
+          ? std::vector<std::string>{}
+          : std::vector<std::string>{
+                "treat snapshot permissions as a documented platform capability gap"});
+}
+
 nlohmann::json plugin_path(const std::filesystem::path &spelling) {
   const std::filesystem::path path = absolute_normalized(spelling);
   std::error_code error;
@@ -520,6 +554,7 @@ build_doctor_report(const std::vector<std::filesystem::path> &plugin_paths,
   checks.push_back(terminal_check(inspection));
   checks.push_back(backend_check(inspection));
   checks.push_back(paths_check());
+  checks.push_back(persistence_check());
   checks.push_back(plugins_check(plugin_paths));
   checks.push_back(secrets_check(secret_provider));
   const std::string status = overall_status(checks);

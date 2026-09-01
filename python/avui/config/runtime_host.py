@@ -407,6 +407,7 @@ def _persistence_enabled(
 def _persistence_storage_config(
     plan: ConstructionPlan,
     config: RuntimeHostConfig,
+    document: SourceDocument,
     config_path: Path,
 ) -> SnapshotStorageConfig:
     declared = plan.value.get("persistence", {})
@@ -419,10 +420,16 @@ def _persistence_storage_config(
             if not isinstance(spelling, str):
                 _fail("/persistence/path", "expected a string")
             selected = Path(spelling)
+            source = document.location_for("/persistence/path").file
+            base = (
+                Path(source).parent
+                if source and not source.startswith("<")
+                else config_path.resolve(strict=False).parent
+            )
             state_path = (
                 selected
                 if selected.is_absolute()
-                else config_path.resolve(strict=False).parent / selected
+                else base / selected
             )
     maximum = declared.get("max_size_bytes", 16 * 1024 * 1024)
     if type(maximum) is not int:
@@ -1088,7 +1095,7 @@ class DeclarativeRuntimeHost:
         try:
             store = SnapshotStore(
                 _persistence_storage_config(
-                    self.plan, self.config, self.config_path
+                    self.plan, self.config, self.document, self.config_path
                 )
             )
         except (OSError, TypeError, ValueError) as error:
@@ -1167,6 +1174,54 @@ class DeclarativeRuntimeHost:
                 f"persistence write [{diagnostic.code.value}]: "
                 f"{diagnostic.message}"
             )
+
+    def persistence_inspection(self) -> dict[str, object]:
+        """Return policy and restore diagnostics without persisted values."""
+
+        declared = self.plan.value.get("persistence", {})
+        policy = declared if isinstance(declared, dict) else {}
+        store = self.persistence_store
+        coalescer = self.persistence_coalescer
+        return {
+            "enabled": (
+                not self.persistence_state.declarations.empty
+                and _persistence_enabled(self.plan, self.config.persistence_enabled)
+            ),
+            "active": store is not None and store.active,
+            "shared": store is not None and store.shared,
+            "primary_path": str(store.paths.primary) if store is not None else None,
+            "declaration_count": len(self.persistence_state.declarations.fields),
+            "max_size_bytes": policy.get("max_size_bytes", 16 * 1024 * 1024),
+            "write_interval_ms": _persistence_write_interval_ms(self.plan),
+            "multi_instance": policy.get("multi_instance", "disable"),
+            "pending": coalescer is not None and coalescer.pending,
+            "write_attempts": coalescer.attempts if coalescer is not None else 0,
+            "restore": self.persistence_state.plan.inspect(),
+            "migration_diagnostics": [
+                {
+                    "code": diagnostic.code.value,
+                    "section": diagnostic.section,
+                    "schema": diagnostic.schema,
+                    "version": diagnostic.version,
+                    "minimum_supported": diagnostic.minimum_supported,
+                    "current_supported": diagnostic.current_supported,
+                    "message": diagnostic.message,
+                }
+                for diagnostic in self.persistence_state.migration_diagnostics
+            ],
+            "storage_diagnostics": [
+                {
+                    "code": diagnostic.code.value,
+                    "message": diagnostic.message,
+                    "path": str(diagnostic.path)
+                    if diagnostic.path is not None
+                    else None,
+                }
+                for diagnostic in store.diagnostics
+            ]
+            if store is not None
+            else [],
+        }
 
     def _schedule_persistence_poll(self) -> None:
         coalescer = self.persistence_coalescer
@@ -1433,7 +1488,12 @@ class DeclarativeRuntimeHost:
             )
 
         def dump_diagnostics(_context: CommandContext) -> CommandResult:
-            return CommandResult.completed({"diagnostics": list(self.diagnostics)})
+            return CommandResult.completed(
+                {
+                    "diagnostics": list(self.diagnostics),
+                    "persistence": self.persistence_inspection(),
+                }
+            )
 
         def suspend(_context: CommandContext) -> CommandResult:
             self.session.suspend_for(

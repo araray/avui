@@ -545,6 +545,8 @@ def _run(args: argparse.Namespace) -> int:
                 theme=args.theme,
                 force_ascii=args.ascii,
                 colors=args.colors,
+                persistence_enabled=False if args.no_persist else None,
+                state_path=args.state,
             ),
         ) as host:
             host.run()
@@ -675,6 +677,8 @@ def _add_run_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--fps", type=int)
     parser.add_argument("--theme")
+    parser.add_argument("--state", type=Path)
+    parser.add_argument("--no-persist", action="store_true")
     parser.add_argument("--ascii", action="store_true")
     execution = parser.add_mutually_exclusive_group()
     execution.add_argument("--render-once", action="store_true")

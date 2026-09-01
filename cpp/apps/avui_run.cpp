@@ -62,6 +62,7 @@ struct Options {
   std::optional<TrustStance> trust;
   std::optional<std::uint32_t> fps;
   std::optional<std::string> theme;
+  std::optional<std::filesystem::path> state;
   std::optional<ColorLevel> colors;
   std::optional<OutputFormat> format;
   std::optional<std::string> widget_selector;
@@ -72,6 +73,7 @@ struct Options {
   bool ascii = false;
   bool render_once = false;
   bool safe_mode = false;
+  bool no_persist = false;
   bool help = false;
 };
 
@@ -83,6 +85,7 @@ void print_usage(std::ostream &stream) {
             "                [--fps N] [--ascii] "
             "[--theme NAME|PATH] "
             "[--colors {auto,truecolor,256,16,8,mono}]\n"
+            "                [--state PATH] [--no-persist]\n"
             "                [--render-once | --safe-mode]\n"
             "       avui-run CONFIG --explain-layout "
             "[--widget SELECTOR] [--format {text,json}]\n"
@@ -221,6 +224,12 @@ Options parse_options(int argc, char **argv) {
         options.fps = parse_fps(take_value(index, argc, argv, name, attached));
       } else if (name == "--theme") {
         options.theme = take_value(index, argc, argv, name, attached);
+      } else if (name == "--state") {
+        options.state =
+            std::filesystem::path(take_value(index, argc, argv, name, attached));
+      } else if (name == "--no-persist") {
+        require_boolean_option(name, attached);
+        options.no_persist = true;
       } else if (name == "--ascii") {
         require_boolean_option(name, attached);
         options.ascii = true;
@@ -282,16 +291,18 @@ Options parse_options(int argc, char **argv) {
   if (options.safe_mode &&
       (options.mode != RunnerMode::Run || options.render_once ||
        options.fps.has_value() || options.theme.has_value() || options.ascii ||
-       options.colors.has_value() || options.trust.has_value())) {
+       options.colors.has_value() || options.trust.has_value() ||
+       options.state.has_value() || options.no_persist)) {
     throw UsageError("--safe-mode cannot be combined with a runtime mode, "
-                     "--render-once, --fps, --theme, --ascii, --colors, or "
-                     "--trust");
+                     "--render-once, --fps, --theme, --state, --no-persist, "
+                     "--ascii, --colors, or --trust");
   }
   if (options.mode == RunnerMode::ExplainLayout &&
       (options.render_once || options.safe_mode || options.fps.has_value() ||
        options.ascii || options.colors.has_value() ||
        options.theme.has_value() || options.profile.has_value() ||
        options.trust.has_value() || options.no_shell || options.strict ||
+       options.state.has_value() || options.no_persist ||
        !options.arguments.empty() || !options.plugin_paths.empty())) {
     throw UsageError("--explain-layout accepts only --widget and --format");
   }
@@ -300,6 +311,7 @@ Options parse_options(int argc, char **argv) {
        options.ascii || options.colors.has_value() ||
        options.theme.has_value() || options.profile.has_value() ||
        options.trust.has_value() || options.no_shell || options.strict ||
+       options.state.has_value() || options.no_persist ||
        !options.arguments.empty() || options.widget_selector.has_value())) {
     throw UsageError("--doctor accepts only --plugin-path and --format");
   }
@@ -397,6 +409,37 @@ void configure_theme_override(const Options &options,
     throw ContentError("inline theme '" + *options.theme +
                        "' is invalid: " + error.what());
   }
+}
+
+void configure_persistence(const Options &options,
+                           const avui::config::SourceDocument &document,
+                           avui::config::RuntimeHostConfig &host_config) {
+  if (options.no_persist) {
+    host_config.persistence_enabled = false;
+  }
+  if (options.state.has_value()) {
+    host_config.state_path = options.state;
+    return;
+  }
+
+  const auto persistence = document.value.find("persistence");
+  if (persistence == document.value.end() || !persistence->is_object()) {
+    return;
+  }
+  const auto path = persistence->find("path");
+  if (path == persistence->end() || !path->is_string()) {
+    return;
+  }
+  std::filesystem::path resolved(path->get<std::string>());
+  if (resolved.is_relative()) {
+    const std::string source = document.location_for("/persistence/path").file;
+    const std::filesystem::path base =
+        !source.empty() && source.front() != '<'
+            ? std::filesystem::path(source).parent_path()
+            : options.config.parent_path();
+    resolved = base / resolved;
+  }
+  host_config.state_path = resolved.lexically_normal();
 }
 
 void write_diagnostics(const avui::config::ConstructionResult &result,
@@ -796,6 +839,7 @@ int run(const Options &options) {
   std::unique_ptr<avui::config::DeclarativeRuntimeHost> host;
   try {
     configure_theme_override(options, *result.source.document, host_config);
+    configure_persistence(options, *result.source.document, host_config);
     host = std::make_unique<avui::config::DeclarativeRuntimeHost>(
         std::move(*result.plan), *backend, clock, std::move(host_config));
   } catch (const ContentError &error) {
