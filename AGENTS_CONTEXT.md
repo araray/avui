@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R39; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R40; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -136,9 +136,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   ListView, Table, TreeView, TextInput, TextArea, and TextView, plus selected
   views and heterogeneous named sets. All 17 Table 11.5 operations are now
   implemented in both runtimes, including model export, snapshot control, and
-  the reconciled application/View/session lifecycle dispatcher. The next
-  control slice is remembered-policy persistence/revalidation and revocation.
-  CI remains out of scope at the owner's request.
+  the reconciled application/View/session lifecycle dispatcher. Trusted
+  declarative approval policy now compiles bounded per-request-class timeout
+  defaults and owns persisted, trust/feature/expiry-revalidated remembered
+  decisions. Public inspection and revocation plus an exact policy-ID recheck
+  immediately before mutation make revocation effective even after consent
+  continuation has been queued. CI remains out of scope at the owner's request.
 - AVUI-WID-021 is complete in both runtimes. Table, ListView, TextArea, and
   TextView now share one exact widget-local `model.export` schema and route
   explicit destination/format/scope/force requests through the same bounded
@@ -163,10 +166,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   initial grant decisions are now recorded before queue submission, queue
   rejection is terminally audited, and execution/delivery still rechecks live
   authority. Consent-required parking/continuation and its operator-facing
-  `agent-approval` surface and the complete mutation catalog are now complete;
-  the next control gap is remembered-policy persistence/revalidation and its
-  inspection/revocation route, not audit admission, durable storage, or prompt
-  presentation.
+  `agent-approval` surface and the complete mutation catalog are now complete.
+  Remembered decisions persist in the same version-3
+  `avui.session/v1` section, preserve unrelated session fields, and are ignored
+  with diagnostics when trust, feature enablement, shape, or expiry is stale.
+  Their public inspection/revocation route is value-safe, and the dispatcher
+  checks the exact decision ID again immediately before mutation. The next
+  control work is native CLI inspect routing and protocol record/replay before
+  MCP/AHP adapters, not audit admission, durable storage, prompt presentation,
+  or remembered-policy lifecycle.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -14480,3 +14488,47 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   policy decisions, including trusted declarative per-request-class approval
   timeout defaults. Then reconcile native target/package and Python public
   package topology before implementing the stable C ABI and bindings.
+
+### R40 — persisted, revalidated, revocable remembered approvals (COMPLETE AVUI-AGT-012; AVUI-AGT-018…020 / AVUI-SER-019…020 PARTIAL)
+
+- Reconciled restored files 09, 10, 13, 14, and 16 around one bounded policy
+  model. `settings.approvals` is a closed declarative block with an explicit
+  trusted-only `remembered` switch, a 24-hour default TTL bounded from one
+  minute to 365 days, and closed timeout rules for `default` plus every one of
+  the 17 Table 11.5 request classes. Every timeout is bounded from 1 to 300
+  seconds; omission preserves the 60-second deny default. `on_timeout: allow`
+  and remembered decisions are rejected outside trusted posture, and remembered
+  policy additionally requires persistence.
+- Added matching bounded, thread-safe remembered-policy registries. A decision
+  retains only its stable ID, exact capability, scoped authority, operation,
+  canonical target pattern, exact or explicitly prefixed redacted argument
+  pattern, creation/expiry, and required trusted posture. Active retention is
+  capped at 256. Secret reveal and approval-management authority are prohibited
+  from persistence. Inspection contains no unredacted request data; revoke and
+  clear are public, deterministic operations.
+- Remembered approval no longer masquerades as an ordinary session grant.
+  Consent creates the durable policy record, the policy engine returns its
+  exact ID, and the dispatcher verifies that same record immediately before
+  queued execution. Revocation, expiry, disabled remembered policy, lost trust,
+  or a changed request therefore denies the parked operation without mutation.
+  Session and scoped approval choices retain the existing live-grant behavior;
+  once remains one-shot.
+- Both declarative hosts carry effective CLI/config trust into the approval
+  runtime, compile timeout rules, and merge remembered decisions into version 3
+  of the `avui.session/v1` snapshot section without discarding other fields.
+  Restore accepts only valid, unexpired, enabled, trusted records and emits a
+  diagnostic for stale/invalid input. A persisted record is reloadable and
+  immediately revocable through the host's public approval registry. The rest
+  of agent-session exact resume remains correctly Partial.
+- Mirrored unit and integration tests cover exact/prefix matching, bounds,
+  expiry, trust and feature disablement, malformed restore, prohibited
+  capabilities, schema closure/bounds, security validation, per-operation
+  timeout selection, persistence/reload/revocation, preservation of unrelated
+  agent-session fields, policy inspection, and revocation between consent and
+  writer execution. The complete local gate passes **1554/1554 CTest
+  registrations** and **1740 Python tests with 18 expected platform skips**.
+  The warning-clean native build, repository Ruff check, strict mypy over
+  **204 package files**, generated config-schema drift, focused native
+  formatting, and diff hygiene are green. No CI/workflow file was touched.
+- Next: reconcile native target/installed-package topology and Python public
+  package topology, then implement the stable C ABI and language bindings.

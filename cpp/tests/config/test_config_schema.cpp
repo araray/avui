@@ -332,6 +332,39 @@ settings:
     EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-UNKNOWN"), 1u);
 }
 
+TEST(ConfigSchema, ApprovalPolicyIsClosedTypedAndBoundedByRequestClass) {
+    const SourceResult valid = structurally_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+settings:
+  approvals:
+    remembered: true
+    remembered_ttl_ms: 86400000
+    timeouts:
+      default: {timeout_ms: 60000, on_timeout: deny}
+      model.export: {timeout_ms: 12000, on_timeout: allow}
+)");
+    EXPECT_TRUE(valid.ok());
+
+    const SourceResult invalid = structurally_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+settings:
+  approvals:
+    remembered: "yes"
+    remembered_ttl_ms: 3
+    timeouts:
+      default: {timeout_ms: 60000, on_timeout: ask}
+      unknown.operation: {timeout_ms: 0, on_timeout: ask}
+      model.export: {timeout_ms: 999, extra: true}
+)");
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-TYPE"), 1u);
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-RANGE"), 2u);
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-ENUM"), 1u);
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-REQUIRED"), 1u);
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-UNKNOWN"), 2u);
+}
+
 TEST(ConfigSchema, UnknownKeysSuggestKnownSpellingsAndExtensionsRemainOpen) {
     const SourceResult result = structurally_validate(R"(
 schema: avui.app/v1

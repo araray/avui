@@ -399,6 +399,56 @@ def generated_schema() -> Json:
             "listen": string(minimum=1),
         }
     )
+    approval_timeout_rule = strict_object(
+        {
+            "timeout_ms": {
+                "type": "integer",
+                "minimum": 1_000,
+                "maximum": 300_000,
+            },
+            "on_timeout": {"enum": ["deny", "allow"]},
+        },
+        required=("timeout_ms", "on_timeout"),
+    )
+    approval_request_classes = (
+        "inspect",
+        "list",
+        "get",
+        "watch",
+        "command.invoke",
+        "property.set",
+        "focus.set",
+        "selection.apply",
+        "scroll.to",
+        "input.inject",
+        "provider.refresh",
+        "binding.update",
+        "model.export",
+        "snapshot.capture",
+        "snapshot.restore",
+        "approval.decide",
+        "lifecycle.control",
+    )
+    approval_settings = strict_object(
+        {
+            "remembered": {"type": "boolean", "default": False},
+            "remembered_ttl_ms": {
+                "type": "integer",
+                "minimum": 60_000,
+                "maximum": 31_536_000_000,
+                "default": 86_400_000,
+            },
+            "timeouts": strict_object(
+                {
+                    "default": approval_timeout_rule,
+                    **{
+                        request_class: approval_timeout_rule
+                        for request_class in approval_request_classes
+                    },
+                }
+            ),
+        }
+    )
 
     definitions: dict[str, Json] = {
         "application": strict_object(
@@ -450,6 +500,7 @@ def generated_schema() -> Json:
                     }
                 ),
                 "persist": {"type": "boolean"},
+                "approvals": approval_settings,
                 "log": string(minimum=1),
                 "colors": {"enum": ["auto", "mono", "8", "16", "256", "truecolor"]},
                 "unknown_keys": {"enum": ["error", "warn"]},

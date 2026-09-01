@@ -835,6 +835,7 @@ int run(const Options &options) {
   host_config.target_fps = options.fps;
   host_config.activate_providers = !explain_layout && !render_once;
   host_config.force_ascii = options.ascii;
+  host_config.approval_trusted = trust == TrustStance::Trusted;
 
   std::unique_ptr<avui::config::DeclarativeRuntimeHost> host;
   try {

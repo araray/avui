@@ -2319,7 +2319,11 @@ RuntimeControlObjectResolver::get(std::string_view canonical_target) const {
                            ? nlohmann::json(to_string(*approval->scope))
                            : nlohmann::json(nullptr)},
              {"via", approval->via ? nlohmann::json(to_string(*approval->via))
-                                   : nlohmann::json(nullptr)},
+                                    : nlohmann::json(nullptr)},
+             {"rememberedPolicyId",
+              approval->remembered_policy_id
+                  ? nlohmann::json(*approval->remembered_policy_id)
+                  : nlohmann::json(nullptr)},
              {"request",
               {{"capability", request.capability},
                {"operation", request.operation},

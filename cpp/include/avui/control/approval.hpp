@@ -22,6 +22,7 @@
 namespace avui::control {
 
 class AuditLog;
+class RememberedPolicyRegistry;
 
 inline constexpr std::int64_t kDefaultApprovalTimeoutMs = 60'000;
 inline constexpr std::int64_t kMinimumApprovalTimeoutMs = 1'000;
@@ -87,6 +88,9 @@ struct ApprovalRequest {
   std::int64_t timeout_ms = kDefaultApprovalTimeoutMs;
   ApprovalVerdict timeout_default = ApprovalVerdict::Deny;
   std::string session_id;
+  // Capability scoping can differ from the presentation target (for example
+  // provider-exposed commands). Empty means target.
+  std::string capability_resource;
 
   void validate() const;
 };
@@ -100,6 +104,7 @@ struct ApprovalRecord {
   std::optional<ApprovalVerdict> verdict;
   std::optional<ApprovalScope> scope;
   std::optional<ApprovalVia> via;
+  std::optional<std::string> remembered_policy_id;
 
   bool terminal() const noexcept;
 };
@@ -120,7 +125,8 @@ public:
   ApprovalRegistry(std::string app_address, Scheduler &scheduler,
                    const EventEmitter &emitter, EventSink event_sink = {},
                    ApprovalRegistryOptions options = {},
-                   AuditLog *audit = nullptr);
+                   AuditLog *audit = nullptr,
+                   RememberedPolicyRegistry *remembered_policy = nullptr);
   ~ApprovalRegistry();
 
   ApprovalRegistry(const ApprovalRegistry &) = delete;
@@ -168,6 +174,14 @@ public:
   bool remembered_allowed() const noexcept {
     return options_.remembered_allowed;
   }
+  RememberedPolicyRegistry *remembered_policy() noexcept {
+    return remembered_policy_;
+  }
+  const RememberedPolicyRegistry *remembered_policy() const noexcept {
+    return remembered_policy_;
+  }
+  nlohmann::json remembered_policy_inspection() const;
+  bool revoke_remembered_policy(std::string_view identifier);
 
 private:
   struct Entry {
@@ -199,6 +213,7 @@ private:
   EventSink event_sink_;
   ApprovalRegistryOptions options_;
   AuditLog *audit_ = nullptr;
+  RememberedPolicyRegistry *remembered_policy_ = nullptr;
   std::unordered_map<std::string, Entry> entries_;
   std::vector<std::string> order_;
   bool closed_ = false;

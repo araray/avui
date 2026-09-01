@@ -248,6 +248,34 @@ providers: {job: {type: command, cmd: "printf ok", shell: true}}
     assert security_validate(trusted_source, trusted).ok
 
 
+def test_approval_persistence_and_timeout_defaults_respect_trust() -> None:
+    source = """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+settings:
+  persist: false
+  approvals:
+    remembered: true
+    timeouts:
+      model.export: {timeout_ms: 12000, on_timeout: allow}
+"""
+    denied = security_validate(
+        source, SecurityValidationOptions(trust=TrustStance.RESTRICTED)
+    )
+    assert diagnostic_count(denied, "AVC-SECURITY-TRUST") == 3
+
+    missing_persistence = security_validate(
+        source, SecurityValidationOptions(trust=TrustStance.TRUSTED)
+    )
+    assert diagnostic_count(missing_persistence, "AVC-SECURITY-TRUST") == 1
+
+    trusted = security_validate(
+        source.replace("persist: false", "persist: true"),
+        SecurityValidationOptions(trust=TrustStance.TRUSTED),
+    )
+    assert trusted.ok
+
+
 def test_declared_paths_stay_within_injected_roots(tmp_path: Path) -> None:
     config = tmp_path / "app.yaml"
     config.write_text(

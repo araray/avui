@@ -551,6 +551,9 @@ def _run(args: argparse.Namespace) -> int:
                 colors=args.colors,
                 persistence_enabled=False if args.no_persist else None,
                 state_path=args.state,
+                approval_trusted=(
+                    values["trust"] == TrustStance.TRUSTED.value
+                ),
             ),
         ) as host:
             host.run()

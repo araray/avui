@@ -2494,6 +2494,7 @@ class RuntimeControlObjectResolver:
                 "verdict": None if approval.verdict is None else approval.verdict.value,
                 "scope": None if approval.scope is None else approval.scope.value,
                 "via": None if approval.via is None else approval.via.value,
+                "rememberedPolicyId": approval.remembered_policy_id,
                 "request": {
                     "capability": request.capability,
                     "operation": request.operation,

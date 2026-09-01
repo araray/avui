@@ -614,6 +614,54 @@ def _validate_shell_policy(
             )
 
 
+def _validate_approval_policy(
+    sink: _SecuritySink,
+    document: SourceDocument,
+    options: SecurityValidationOptions,
+) -> None:
+    root = _mapping(document.value)
+    settings = _mapping(root.get("settings")) if root is not None else None
+    approvals = _mapping(settings.get("approvals")) if settings is not None else None
+    if approvals is None:
+        return
+    if _bool_value(approvals, "remembered"):
+        if options.trust is not TrustStance.TRUSTED:
+            sink.add(
+                _TRUST,
+                "remembered approvals require a trusted document stance",
+                "/settings/approvals/remembered",
+                "disable remembered approvals or grant trusted posture",
+            )
+        if settings is not None and settings.get("persist") is False:
+            sink.add(
+                _TRUST,
+                "remembered approvals require persistence",
+                "/settings/persist",
+                "enable persistence or disable remembered approvals",
+            )
+    timeouts = _mapping(approvals.get("timeouts"))
+    if timeouts is None:
+        return
+    for request_class, value in sorted(timeouts.items()):
+        if request_class.startswith("x-"):
+            continue
+        rule = _mapping(value)
+        if (
+            rule is not None
+            and rule.get("on_timeout") == "allow"
+            and options.trust is not TrustStance.TRUSTED
+        ):
+            sink.add(
+                _TRUST,
+                "allow-on-timeout requires a trusted document stance",
+                child_path(
+                    child_path("/settings/approvals/timeouts", request_class),
+                    "on_timeout",
+                ),
+                "use deny or grant trusted posture",
+            )
+
+
 def classify_app_security(document: SourceDocument) -> SecurityClassification:
     """Classify executable content and capabilities without granting them."""
 
@@ -654,6 +702,7 @@ def validate_app_security(
     )
     _validate_shell_policy(sink, document, settings, source_safety)
     _validate_declared_paths(sink, document, settings)
+    _validate_approval_policy(sink, document, settings)
     return SourceResult(document, sink.diagnostics)
 
 

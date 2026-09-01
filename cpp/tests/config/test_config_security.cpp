@@ -265,6 +265,40 @@ providers: {job: {type: command, cmd: "printf ok", shell: true}}
     EXPECT_TRUE(security_validate(trusted_source, options).ok());
 }
 
+TEST(ConfigSecurity, ApprovalPersistenceAndTimeoutDefaultsRespectTrust) {
+    constexpr std::string_view source = R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+settings:
+  persist: false
+  approvals:
+    remembered: true
+    timeouts:
+      model.export: {timeout_ms: 12000, on_timeout: allow}
+)";
+    SecurityValidationOptions restricted;
+    restricted.trust = TrustStance::Restricted;
+    const SourceResult denied = security_validate(source, restricted);
+    EXPECT_EQ(diagnostic_count(denied, "AVC-SECURITY-TRUST"), 3u);
+
+    SecurityValidationOptions trusted;
+    trusted.trust = TrustStance::Trusted;
+    const SourceResult missing_persistence = security_validate(source, trusted);
+    EXPECT_EQ(diagnostic_count(missing_persistence, "AVC-SECURITY-TRUST"),
+              1u);
+
+    EXPECT_TRUE(security_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+settings:
+  persist: true
+  approvals:
+    remembered: true
+    timeouts:
+      model.export: {timeout_ms: 12000, on_timeout: allow}
+)", trusted).ok());
+}
+
 TEST(ConfigSecurity, DeclaredPathsStayWithinInjectedRoots) {
     TempConfig config(R"(
 schema: avui.app/v1

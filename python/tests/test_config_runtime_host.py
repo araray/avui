@@ -37,6 +37,8 @@ from avui.config import (
     RuntimeHostConfig,
     RuntimeHostError,
     RuntimeProviderServices,
+    SecurityValidationOptions,
+    TrustStance,
     core_provider_registry,
     core_widget_registry,
     load_fully_validated_app,
@@ -1079,6 +1081,182 @@ views:
     assert saved.sections["widgets"].fields["rows-table"]["selection_keys"] == [
         "redacted"
     ]
+
+
+def test_remembered_approvals_persist_reload_and_stay_revocable(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "approval.yaml"
+    config_path.write_text(
+        """
+schema: avui.app/v1
+application: {name: Approval Host, id: com.example.approval-host, profile: trusted, version: 1.0.0}
+settings:
+  target_fps: 60
+  persist: true
+  approvals:
+    remembered: true
+    remembered_ttl_ms: 60000
+    timeouts:
+      model.export: {timeout_ms: 12000, on_timeout: allow}
+models:
+  items:
+    type: table
+    key: id
+    values: [{id: 1, name: one}]
+    columns:
+      - {key: id, name: ID, type: int}
+      - {key: name, name: Name, type: string}
+views:
+  main:
+    children:
+      - {type: label, id: root, text: Approval policy}
+""",
+        encoding="utf-8",
+    )
+    state_path = tmp_path / "approval-state.json"
+    state_path.write_bytes(
+        encode_snapshot(
+            SnapshotEnvelope(
+                "approval-initial",
+                "com.example.approval-host",
+                1,
+                "1.0.0",
+                {
+                    "widgets": SnapshotSection("avui.widgets/v1", 1, {}),
+                    "agent-session": SnapshotSection(
+                        "avui.session/v1",
+                        3,
+                        {
+                            "transcript": {"cursor": 4},
+                            "approvals": {"remembered": []},
+                        },
+                    ),
+                },
+            )
+        )
+    )
+    loaded = load_fully_validated_app(
+        config_path,
+        security_options=SecurityValidationOptions(trust=TrustStance.TRUSTED),
+    )
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+
+    def make_host() -> DeclarativeRuntimeHost:
+        return DeclarativeRuntimeHost(
+            loaded.plan,
+            loaded.source.document,
+            config_path,
+            RuntimeHostConfig(
+                activate_providers=False,
+                state_path=state_path,
+                persistence_instance_id="remembered-approval-test",
+                approval_trusted=True,
+            ),
+            HeadlessBackend(HeadlessConfig(Size(60, 12))),
+        )
+
+    host = make_host()
+    host.start()
+    host.control_sessions.connect(
+        "timeout-client",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect-timeout-client",
+    )
+    host.control_sessions.authenticate(
+        "timeout-client", "trace-auth-timeout-client"
+    )
+    timeout_token = host.control_sessions.activate(
+        "timeout-client",
+        ("2026-07-28",),
+        (),
+        "trace-active-timeout-client",
+    ).token.value
+    timeout_outcomes: list[ControlOutcome] = []
+    assert host.control.submit(
+        ControlEnvelope.from_json(
+            {
+                "envelope": "avui.control/v1",
+                "id": "configured-timeout",
+                "method": "model.export",
+                "target": "avui://app/com.example.approval-host/model/items",
+                "arguments": {
+                    "format": "json",
+                    "destination": str(tmp_path / "blocked.json"),
+                    "scope": "export-all",
+                    "force": False,
+                },
+                "sessionId": "timeout-client",
+                "capabilityToken": timeout_token,
+                "traceId": "trace-configured-timeout",
+            }
+        ),
+        timeout_outcomes.append,
+    )
+    host.application.queue.drain(4096)
+    assert len(timeout_outcomes) == 1
+    assert timeout_outcomes[0].error is not None
+    assert timeout_outcomes[0].error.code is ControlErrorCode.CONSENT_REQUIRED
+    configured = host.approvals.find("control-1")
+    assert configured is not None
+    assert configured.request.timeout_ms == 12_000
+    assert configured.request.timeout_default is ApprovalVerdict.ALLOW
+    host.approvals.present("control-1")
+    host.approvals.decide_operator("control-1", ApprovalVerdict.DENY)
+    host.application.queue.drain(4096)
+    host.approvals.create(
+        ApprovalRequest(
+            "remember-export",
+            "data.export",
+            "model.export",
+            "avui://app/com.example.approval-host/model/items",
+            {"format": "json"},
+            ApprovalOrigin(
+                ApprovalOriginKind.LOCAL,
+                "host-test",
+                transport="internal",
+            ),
+            ApprovalRisk.HIGH,
+            "trace-remember-export",
+            "Exports application data.",
+            capability_resource=(
+                "avui://app/com.example.approval-host/model/items"
+            ),
+        )
+    )
+    host.approvals.present("remember-export")
+    decided = host.approvals.decide_operator(
+        "remember-export",
+        ApprovalVerdict.ALLOW,
+        ApprovalScope.REMEMBERED,
+    )
+    assert decided.remembered_policy_id is not None
+    policy_id = decided.remembered_policy_id
+    assert host.approvals.remembered_policy_inspection()["count"] == 1
+    host.close()
+
+    saved = decode_snapshot(
+        state_path.read_bytes(), expected_app="com.example.approval-host"
+    )
+    session = saved.sections["agent-session"].fields
+    assert session["transcript"] == {"cursor": 4}
+    remembered = session["approvals"]["remembered"]
+    assert isinstance(remembered, list)
+    assert len(remembered) == 1
+    assert remembered[0]["id"] == policy_id
+
+    reloaded = make_host()
+    assert reloaded.approvals.remembered_policy_inspection()["count"] == 1
+    reloaded.start()
+    assert reloaded.approvals.revoke_remembered_policy(policy_id)
+    assert reloaded.approvals.remembered_policy_inspection()["count"] == 0
+    reloaded.close()
+
+    after_revoke = make_host()
+    assert after_revoke.approvals.remembered_policy_inspection()["count"] == 0
+    after_revoke.close()
 
 
 def test_control_snapshot_capture_and_restore_use_live_persistence(

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <avui/control/approval.hpp>
+#include <avui/control/remembered_policy.hpp>
 #include <avui/runtime/event.hpp>
 #include <avui/runtime/queue.hpp>
 #include <avui/runtime/scheduler.hpp>
@@ -17,9 +18,11 @@ namespace {
 struct Harness {
     explicit Harness(ApprovalRegistryOptions options = {})
         : emitter([this] { return ++sequence; }, clock, "approval-test"),
+          remembered({options.trusted, kDefaultRememberedPolicyTtlMs,
+                      kMaximumRememberedPolicyDecisions, {}, {}, {}}),
           registry("avui://app/demo", scheduler, emitter,
                    [this](const Event& event) { events.push_back(event); },
-                   options) {}
+                   options, nullptr, &remembered) {}
 
     static ApprovalRequest request(
         std::string identifier, std::int64_t timeout_ms = 60'000,
@@ -48,6 +51,7 @@ struct Harness {
     std::uint64_t sequence = 0;
     EventEmitter emitter;
     std::vector<Event> events;
+    RememberedPolicyRegistry remembered;
     ApprovalRegistry registry;
 };
 
@@ -68,6 +72,10 @@ TEST(ApprovalRegistry, OperatorDecisionUsesExactPresentedPath) {
     EXPECT_EQ(decided.state, ApprovalState::Decided);
     EXPECT_EQ(decided.verdict, ApprovalVerdict::Allow);
     EXPECT_EQ(decided.scope, ApprovalScope::Remembered);
+    ASSERT_TRUE(decided.remembered_policy_id.has_value());
+    EXPECT_EQ(harness.registry.remembered_policy_inspection().at("count"), 1);
+    EXPECT_TRUE(harness.registry.revoke_remembered_policy(
+        *decided.remembered_policy_id));
     EXPECT_EQ(decided.via, ApprovalVia::Operator);
     EXPECT_TRUE(decided.terminal());
     ASSERT_EQ(harness.events.size(), 3u);

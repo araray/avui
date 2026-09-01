@@ -26,6 +26,8 @@
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/approval.hpp>
 #include <avui/control/audit.hpp>
+#include <avui/control/policy.hpp>
+#include <avui/control/remembered_policy.hpp>
 #include <avui/control/session.hpp>
 #include <avui/control/runtime_objects.hpp>
 #include <avui/core/address.hpp>
@@ -244,6 +246,115 @@ std::uint64_t persistence_write_interval_ms(const ConstructionPlan& plan) {
         fail("/persistence/write_interval", "is outside the supported range");
     }
     return static_cast<std::uint64_t>(milliseconds);
+}
+
+const nlohmann::json* approval_settings(const ConstructionPlan& plan) {
+    const auto settings = plan.value.find("effective_settings");
+    if (settings == plan.value.end() || !settings->is_object()) {
+        return nullptr;
+    }
+    const auto approvals = settings->find("approvals");
+    if (approvals == settings->end()) {
+        return nullptr;
+    }
+    if (!approvals->is_object()) {
+        fail("/effective_settings/approvals", "must be an object");
+    }
+    return &*approvals;
+}
+
+bool approval_policy_configured(const ConstructionPlan& plan,
+                                const RuntimeHostConfig& config) {
+    return config.approval_remembered_allowed ||
+           approval_settings(plan) != nullptr;
+}
+
+bool remembered_approvals_enabled(const ConstructionPlan& plan,
+                                  const RuntimeHostConfig& config) {
+    bool declared = false;
+    if (const nlohmann::json* approvals = approval_settings(plan)) {
+        const auto remembered = approvals->find("remembered");
+        if (remembered != approvals->end()) {
+            if (!remembered->is_boolean()) {
+                fail("/effective_settings/approvals/remembered",
+                     "must be a boolean");
+            }
+            declared = remembered->get<bool>();
+        }
+    }
+    return config.approval_trusted &&
+           (config.approval_remembered_allowed || declared);
+}
+
+std::int64_t remembered_approval_ttl_ms(const ConstructionPlan& plan) {
+    const nlohmann::json* approvals = approval_settings(plan);
+    if (approvals == nullptr || !approvals->contains("remembered_ttl_ms")) {
+        return control::kDefaultRememberedPolicyTtlMs;
+    }
+    const auto& value = approvals->at("remembered_ttl_ms");
+    if (!value.is_number_integer() && !value.is_number_unsigned()) {
+        fail("/effective_settings/approvals/remembered_ttl_ms",
+             "must be an integer");
+    }
+    const std::int64_t selected = value.get<std::int64_t>();
+    if (selected < control::kMinimumRememberedPolicyTtlMs ||
+        selected > control::kMaximumRememberedPolicyTtlMs) {
+        fail("/effective_settings/approvals/remembered_ttl_ms",
+             "is outside the supported range");
+    }
+    return selected;
+}
+
+control::ApprovalTimeoutRules approval_timeout_rules(
+    const ConstructionPlan& plan, const RuntimeHostConfig& config) {
+    control::ApprovalTimeoutRules result;
+    const nlohmann::json* approvals = approval_settings(plan);
+    if (approvals == nullptr || !approvals->contains("timeouts")) {
+        return result;
+    }
+    const auto& timeouts = approvals->at("timeouts");
+    if (!timeouts.is_object()) {
+        fail("/effective_settings/approvals/timeouts", "must be an object");
+    }
+    for (const auto& [request_class, value] : timeouts.items()) {
+        if (request_class.rfind("x-", 0) == 0) {
+            continue;
+        }
+        if (!value.is_object() || !value.contains("timeout_ms") ||
+            !value.contains("on_timeout") ||
+            (!value.at("timeout_ms").is_number_integer() &&
+             !value.at("timeout_ms").is_number_unsigned()) ||
+            !value.at("on_timeout").is_string()) {
+            fail("/effective_settings/approvals/timeouts/" + request_class,
+                 "must contain integer timeout_ms and string on_timeout");
+        }
+        control::ApprovalTimeoutRule rule;
+        rule.timeout_ms = value.at("timeout_ms").get<std::int64_t>();
+        const std::string verdict =
+            value.at("on_timeout").get<std::string>();
+        if (verdict == "deny") {
+            rule.timeout_default = control::ApprovalVerdict::Deny;
+        } else if (verdict == "allow") {
+            if (!config.approval_trusted) {
+                fail("/effective_settings/approvals/timeouts/" + request_class +
+                         "/on_timeout",
+                     "allow requires trusted posture");
+            }
+            rule.timeout_default = control::ApprovalVerdict::Allow;
+        } else {
+            fail("/effective_settings/approvals/timeouts/" + request_class +
+                     "/on_timeout",
+                 "must be 'deny' or 'allow'");
+        }
+        try {
+            rule.validate();
+        } catch (const std::exception& error) {
+            fail("/effective_settings/approvals/timeouts/" + request_class,
+                 error.what());
+        }
+        result.emplace(request_class, rule);
+    }
+    return result;
 }
 
 std::string application_string(const ConstructionPlan& plan,
@@ -579,6 +690,7 @@ class DeclarativeRuntimeHost::Impl {
         approval_previews_ = nullptr;
         control_sessions_.reset();
         approvals_.reset();
+        remembered_policy_.reset();
         selections_.reset();
         tree_.reset();
         exports_.close();
@@ -662,8 +774,15 @@ class DeclarativeRuntimeHost::Impl {
 
     void initialize_persistence() {
         persistence_state_ = prepare_runtime_restore(plan_, std::nullopt);
-        if (persistence_state_.declarations.empty() ||
-            !persistence_enabled(plan_, config_)) {
+        const bool approval_policy = approval_policy_configured(plan_, config_);
+        if (persistence_state_.declarations.empty() && !approval_policy) {
+            return;
+        }
+        if (!persistence_enabled(plan_, config_)) {
+            if (remembered_approvals_enabled(plan_, config_)) {
+                fail("/effective_settings/approvals/remembered",
+                     "remembered approvals require persistence");
+            }
             return;
         }
         try {
@@ -685,7 +804,15 @@ class DeclarativeRuntimeHost::Impl {
                      "]: " + diagnostic.message);
         }
         if (loaded.snapshot.has_value()) {
+            loaded_persistence_snapshot_ = loaded.snapshot;
             remember_snapshot(*loaded.snapshot);
+            const auto session = loaded.snapshot->sections.find("agent-session");
+            if (session != loaded.snapshot->sections.end() &&
+                session->second.schema == "avui.session/v1" &&
+                session->second.version == 3 &&
+                session->second.fields.is_object()) {
+                retained_agent_session_fields_ = session->second.fields;
+            }
         }
         persistence_state_ = prepare_runtime_restore(plan_, loaded.snapshot);
         for (const auto& diagnostic :
@@ -991,6 +1118,12 @@ class DeclarativeRuntimeHost::Impl {
         snapshot.created_ms = wall_time_ms();
         snapshot.app_version = application_version(plan_);
         snapshot.sections.emplace("widgets", std::move(section));
+        if (remembered_policy_ != nullptr) {
+            snapshot.sections.emplace(
+                "agent-session",
+                remembered_policy_->snapshot_section(
+                    retained_agent_session_fields_));
+        }
         return snapshot;
     }
 
@@ -1039,8 +1172,10 @@ class DeclarativeRuntimeHost::Impl {
                  {"message", diagnostic.message}});
         }
         return {
-            {"enabled", !persistence_state_.declarations.empty() &&
-                            persistence_enabled(plan_, config_)},
+            {"enabled",
+             (!persistence_state_.declarations.empty() ||
+              approval_policy_configured(plan_, config_)) &&
+                 persistence_enabled(plan_, config_)},
             {"active", persistence_store_ != nullptr &&
                            persistence_store_->active()},
             {"shared", persistence_store_ != nullptr &&
@@ -1065,6 +1200,14 @@ class DeclarativeRuntimeHost::Impl {
              persistence_coalescer_ != nullptr
                  ? persistence_coalescer_->attempts()
                  : 0},
+            {"approvals",
+             {{"remembered_enabled",
+               remembered_approvals_enabled(plan_, config_)},
+              {"remembered_count",
+               remembered_policy_ != nullptr
+                   ? remembered_policy_->active().size()
+                   : 0},
+              {"trusted", config_.approval_trusted}}},
             {"restore", persistence_state_.plan.inspect()},
             {"migration_diagnostics", std::move(migration_diagnostics)},
             {"storage_diagnostics", std::move(storage_diagnostics)},
@@ -1121,6 +1264,21 @@ class DeclarativeRuntimeHost::Impl {
             schedule_persistence_poll();
         } catch (const std::exception& error) {
             diagnose(std::string("persistence capture failed: ") +
+                     error.what());
+        }
+    }
+
+    void note_approval_policy_change() {
+        if (persistence_coalescer_ == nullptr || forest_ == nullptr) {
+            return;
+        }
+        try {
+            persistence_coalescer_->notify(
+                make_persistence_snapshot(capture_persistence_section()),
+                persistence_now_ms());
+            schedule_persistence_poll();
+        } catch (const std::exception& error) {
+            diagnose(std::string("remembered approval persistence failed: ") +
                      error.what());
         }
     }
@@ -1380,6 +1538,28 @@ class DeclarativeRuntimeHost::Impl {
             app_, tag_index_, [](const tags::TaggableNode& node) {
                 return static_cast<const Widget&>(node).address();
             });
+        control::RememberedPolicyOptions remembered_options;
+        remembered_options.trusted = config_.approval_trusted;
+        remembered_options.enabled =
+            remembered_approvals_enabled(plan_, config_);
+        remembered_options.default_ttl_ms =
+            remembered_approval_ttl_ms(plan_);
+        remembered_options.wall_time_ms = wall_time_ms;
+        remembered_options.change_sink =
+            [this] { note_approval_policy_change(); };
+        remembered_options.diagnostic_sink = [this](std::string message) {
+            diagnose(std::move(message));
+        };
+        remembered_policy_ =
+            std::make_unique<control::RememberedPolicyRegistry>(
+                std::move(remembered_options));
+        if (loaded_persistence_snapshot_.has_value()) {
+            const auto session =
+                loaded_persistence_snapshot_->sections.find("agent-session");
+            if (session != loaded_persistence_snapshot_->sections.end()) {
+                remembered_policy_->restore(session->second);
+            }
+        }
         approvals_ = std::make_unique<control::ApprovalRegistry>(
             "avui://app/" + encode_segment(app_.app_id()), app_.scheduler(),
             emitter_, [this](const Event& event) {
@@ -1387,8 +1567,8 @@ class DeclarativeRuntimeHost::Impl {
             },
             control::ApprovalRegistryOptions{
                 config_.approval_trusted,
-                config_.approval_remembered_allowed},
-            control_audit_.get());
+                remembered_approvals_enabled(plan_, config_)},
+            control_audit_.get(), remembered_policy_.get());
         control_sessions_ = std::make_unique<control::SessionRegistry>(
             "avui://app/" + encode_segment(app_.app_id()), app_.scheduler(),
             emitter_, [this](const Event& event) {
@@ -1440,9 +1620,15 @@ class DeclarativeRuntimeHost::Impl {
             approval_previews_ = owned_approval_previews_.get();
         }
         tree_->attach_approval_services(approvals_.get(), approval_previews_);
+        auto capability_policy =
+            std::make_shared<control::CapabilityPolicyEngine>(
+                control::CapabilityPolicyEngine::Resolver{},
+                data::RedactionPolicy{}, remembered_policy_.get(),
+                approval_timeout_rules(plan_, config_));
         control_ = std::make_unique<control::ControlDispatcher>(
             app_.queue(), app_.scheduler(), control_resolver_,
-            control_sessions_.get(), approvals_.get(), control_audit_.get());
+            control_sessions_.get(), approvals_.get(), control_audit_.get(),
+            std::move(capability_policy));
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->attach(*tree_);
         }
@@ -1761,6 +1947,9 @@ class DeclarativeRuntimeHost::Impl {
 
     std::unique_ptr<RuntimeTransformGraph> transform_graph_;
     RuntimeRestoreState persistence_state_;
+    std::optional<persistence::SnapshotEnvelope>
+        loaded_persistence_snapshot_;
+    nlohmann::json retained_agent_session_fields_ = nlohmann::json::object();
     std::unique_ptr<persistence::SnapshotStore> persistence_store_;
     std::unique_ptr<persistence::SnapshotSaveCoalescer> persistence_coalescer_;
     Scheduler::TimerId persistence_timer_ = 0;
@@ -1784,6 +1973,7 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<tags::SelectionManager> selections_;
     std::unique_ptr<persistence::AuditSegmentStore> audit_store_;
     std::unique_ptr<control::AuditLog> control_audit_;
+    std::unique_ptr<control::RememberedPolicyRegistry> remembered_policy_;
     std::unique_ptr<control::ApprovalRegistry> approvals_;
     std::unique_ptr<control::SessionRegistry> control_sessions_;
     std::unique_ptr<control::ControlDispatcher> control_;

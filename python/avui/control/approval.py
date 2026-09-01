@@ -9,13 +9,16 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from enum import Enum
 from threading import Lock
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from avui.core import canonicalize_address, encode_segment
 from avui.core.persistence import JsonValue, exact_json_value
 from avui.runtime import Event, EventEmitter, Scheduler, Scope
 
 from .audit import AuditClientIdentity, AuditEntry, AuditLog
+
+if TYPE_CHECKING:
+    from .remembered_policy import RememberedPolicyRegistry
 
 DEFAULT_APPROVAL_TIMEOUT_MS: Final = 60_000
 MIN_APPROVAL_TIMEOUT_MS: Final = 1_000
@@ -128,6 +131,7 @@ class ApprovalRequest:
     timeout_ms: int = DEFAULT_APPROVAL_TIMEOUT_MS
     timeout_default: ApprovalVerdict = ApprovalVerdict.DENY
     session_id: str = ""
+    capability_resource: str = ""
 
     def __post_init__(self) -> None:
         _bounded_text(self.identifier, "id", 256)
@@ -150,6 +154,9 @@ class ApprovalRequest:
                     "approval preview reference must be a canonical address"
                 )
         _bounded_text(self.session_id, "session id", 256, empty=True)
+        _bounded_text(
+            self.capability_resource, "capability resource", 4_096, empty=True
+        )
         if canonicalize_address(self.target) != self.target:
             raise ApprovalError("approval target must be a canonical address")
         if not isinstance(self.origin, ApprovalOrigin):
@@ -194,6 +201,7 @@ class ApprovalRecord:
     verdict: ApprovalVerdict | None = None
     scope: ApprovalScope | None = None
     via: ApprovalVia | None = None
+    remembered_policy_id: str | None = None
 
     @property
     def terminal(self) -> bool:
@@ -234,7 +242,10 @@ class ApprovalRegistry:
         remembered_allowed: bool = False,
         max_pending: int = MAX_PENDING_APPROVALS,
         max_retained: int = MAX_RETAINED_APPROVALS,
+        remembered_policy: RememberedPolicyRegistry | None = None,
     ) -> None:
+        from .remembered_policy import RememberedPolicyRegistry
+
         if canonicalize_address(
             app_address
         ) != app_address or "/" in app_address.removeprefix("avui://app/"):
@@ -251,6 +262,28 @@ class ApprovalRegistry:
             raise TypeError("approval trust settings must be booleans")
         if remembered_allowed and not trusted:
             raise ApprovalError("remembered approvals require a trusted posture")
+        if remembered_allowed and remembered_policy is None:
+            raise ApprovalError(
+                "remembered approvals require a persisted policy registry"
+            )
+        if remembered_policy is not None and not isinstance(
+            remembered_policy, RememberedPolicyRegistry
+        ):
+            raise TypeError(
+                "remembered approval policy must be a RememberedPolicyRegistry"
+            )
+        if (
+            remembered_allowed
+            and remembered_policy is not None
+            and not remembered_policy.enabled
+        ):
+            raise ApprovalError(
+                "remembered approvals require an enabled policy registry"
+            )
+        if remembered_policy is not None and remembered_policy.trusted != trusted:
+            raise ApprovalError(
+                "remembered policy trust posture does not match the approval registry"
+            )
         if type(max_pending) is not int or not 1 <= max_pending <= 1_024:
             raise ApprovalError("approval pending bound is invalid")
         if type(max_retained) is not int or not max_pending <= max_retained <= 10_000:
@@ -262,6 +295,7 @@ class ApprovalRegistry:
         self._audit = audit
         self._trusted = trusted
         self._remembered_allowed = remembered_allowed
+        self._remembered_policy = remembered_policy
         self._max_pending = max_pending
         self._max_retained = max_retained
         self._entries: OrderedDict[str, _ApprovalEntry] = OrderedDict()
@@ -288,6 +322,28 @@ class ApprovalRegistry:
     @property
     def remembered_allowed(self) -> bool:
         return self._remembered_allowed
+
+    @property
+    def remembered_policy(self) -> RememberedPolicyRegistry | None:
+        return self._remembered_policy
+
+    def remembered_policy_inspection(self) -> dict[str, JsonValue]:
+        if self._remembered_policy is None:
+            return {
+                "schema": "avui.approvals.policy/v1",
+                "enabled": False,
+                "trusted": self._trusted,
+                "count": 0,
+                "entries": [],
+            }
+        return self._remembered_policy.inspection()
+
+    def revoke_remembered_policy(self, identifier: str) -> bool:
+        _bounded_text(identifier, "remembered policy id", 256)
+        return (
+            self._remembered_policy is not None
+            and self._remembered_policy.revoke(identifier)
+        )
 
     @property
     def transition_observer_failures(self) -> int:
@@ -371,6 +427,7 @@ class ApprovalRegistry:
                 "verdict": None if record.verdict is None else record.verdict.value,
                 "scope": None if record.scope is None else record.scope.value,
                 "via": None if record.via is None else record.via.value,
+                "rememberedPolicyId": record.remembered_policy_id,
             },
             record.address,
             trace_id=record.request.trace_id,
@@ -399,6 +456,7 @@ class ApprovalRegistry:
                         ),
                         "scope": None if record.scope is None else record.scope.value,
                         "via": None if record.via is None else record.via.value,
+                        "rememberedPolicyId": record.remembered_policy_id,
                     },
                     operation=record.request.operation,
                     target=record.request.target,
@@ -606,6 +664,36 @@ class ApprovalRegistry:
             scope = None
         if scope is ApprovalScope.REMEMBERED and not self._remembered_allowed:
             raise ApprovalError("remembered approval scope is not permitted")
+        if scope is ApprovalScope.REMEMBERED:
+            from .session import GrantId
+
+            aliases = {
+                "filesystem.read": GrantId.FS_READ,
+                "filesystem.write": GrantId.FS_WRITE,
+                "network.access": GrantId.NET_ACCESS,
+                "secrets.reveal": GrantId.SECRET_REVEAL,
+            }
+            try:
+                capability = (
+                    aliases[entry.record.request.capability]
+                    if entry.record.request.capability in aliases
+                    else GrantId(entry.record.request.capability)
+                )
+            except ValueError as error:
+                raise ApprovalError(
+                    "remembered approval capability is unknown"
+                ) from error
+            assert self._remembered_policy is not None
+            request = entry.record.request
+            policy = self._remembered_policy.remember(
+                capability,
+                request.operation,
+                request.capability_resource or request.target,
+                request.arguments,
+            )
+            entry.record = replace(
+                entry.record, remembered_policy_id=policy.identifier
+            )
         return self._finish(
             entry,
             ApprovalState.DECIDED,
@@ -659,6 +747,7 @@ class ApprovalRegistry:
             self._admission_records.clear()
         self._event_sink = None
         self._audit = None
+        self._remembered_policy = None
         self._transition_observers.clear()
         self._presenter_owner = ""
         if errors:

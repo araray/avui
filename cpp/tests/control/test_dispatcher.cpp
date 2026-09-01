@@ -3,6 +3,7 @@
 #include <avui/control/audit.hpp>
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/policy.hpp>
+#include <avui/control/remembered_policy.hpp>
 #include <avui/control/runtime_objects.hpp>
 #include <avui/control/session.hpp>
 
@@ -206,9 +207,10 @@ TEST_F(ControlDispatcherFixture, ResolvesApprovalLifecycleWithoutArguments) {
                             {"createdMs", 0},
                             {"updatedMs", 0},
                             {"verdict", nullptr},
-                            {"scope", nullptr},
-                            {"via", nullptr},
-                            {"request",
+                              {"scope", nullptr},
+                              {"via", nullptr},
+                              {"rememberedPolicyId", nullptr},
+                              {"request",
                              {{"capability", "filesystem.write"},
                               {"operation", "command.invoke"},
                               {"target", "avui://app/demo/command/files.write"},
@@ -2936,6 +2938,75 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_EQ(counters.consent_required, 2u);
   EXPECT_EQ(counters.consent_resumed, 1u);
   EXPECT_EQ(counters.consent_denied, 1u);
+}
+
+TEST_F(ControlDispatcherFixture,
+       RevokedRememberedConsentCannotExecuteParkedMutation) {
+  using namespace avui::control;
+  RememberedPolicyRegistry remembered(
+      {true, 60'000, 8, [] { return 0; }, {}, {}});
+  ApprovalRegistry local_approvals(
+      "avui://app/demo", application.scheduler(), emitter, {}, {true, true},
+      &audit, &remembered);
+  SessionRegistry local_sessions(
+      "avui://app/demo", application.scheduler(), emitter, {},
+      &local_approvals, {}, kMaximumControlSessions, &audit);
+  local_sessions.connect("remembered-writer", SessionAdapter::Mcp,
+                         {"agent", "1", "stdio", "same-user"},
+                         "trace-connect-remembered-writer");
+  local_sessions.authenticate("remembered-writer",
+                              "trace-auth-remembered-writer");
+  const std::string token =
+      local_sessions
+          .activate("remembered-writer", {"2026-07-28"}, {},
+                    "trace-active-remembered-writer")
+          .token.value;
+  auto local_resolver = std::make_shared<RuntimeControlObjectResolver>(
+      application, *tree, "main",
+      RuntimeControlObjectSources{
+          &providers, &models, &bindings, &commands, nullptr, nullptr,
+          &local_approvals, &local_sessions, &diagnostics, &snapshots,
+          nullptr});
+  auto policy = std::make_shared<CapabilityPolicyEngine>(
+      [](const CapabilityPolicyRequest &request) {
+        return request.grant == GrantId::PropertyWrite
+                   ? CapabilityPolicyDecision::consent(
+                         ApprovalRisk::Moderate,
+                         "Changes one validated widget property.")
+                   : CapabilityPolicyDecision::denied();
+      },
+      avui::data::RedactionPolicy{}, &remembered);
+  ControlDispatcher local_dispatcher(
+      application.queue(), application.scheduler(), local_resolver,
+      &local_sessions, &local_approvals, &audit, std::move(policy));
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(local_dispatcher.submit(
+      envelope("property.set", "avui://app/demo/view/main/widget/child",
+               {{"property", "text"}, {"value", "blocked"}},
+               "remembered-set", std::nullopt, "remembered-writer", token),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes.front().error.has_value());
+  EXPECT_EQ(outcomes.front().error->code, ControlErrorCode::ConsentRequired);
+  local_approvals.present("control-1");
+  const ApprovalRecord decided = local_approvals.decide_operator(
+      "control-1", ApprovalVerdict::Allow, ApprovalScope::Remembered);
+  ASSERT_TRUE(decided.remembered_policy_id.has_value());
+  ASSERT_TRUE(local_approvals.revoke_remembered_policy(
+      *decided.remembered_policy_id));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 2u);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(child_text->get(), "ready");
+
+  local_dispatcher.close();
+  local_sessions.close();
+  local_approvals.close();
 }
 
 TEST_F(ControlDispatcherFixture,

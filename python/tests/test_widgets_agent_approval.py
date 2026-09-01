@@ -16,6 +16,7 @@ from avui.control import (
     ApprovalScope,
     ApprovalState,
     ApprovalVerdict,
+    RememberedPolicyRegistry,
 )
 from avui.core import Point, Rect, Size, Visibility
 from avui.events import EventRouter
@@ -147,12 +148,17 @@ def make_harness(*, remembered: bool = True) -> Harness:
             router=router,
         )
     )
+    remembered_policy = RememberedPolicyRegistry(
+        trusted=remembered,
+        wall_time_ms=lambda: clock.now_ms,
+    )
     approvals = ApprovalRegistry(
         "avui://app/test",
         scheduler,
         emitter,
         trusted=remembered,
         remembered_allowed=remembered,
+        remembered_policy=remembered_policy,
     )
     previews = PreviewStore()
     previews.previews["avui://app/test/view/main/widget/proposal"] = ApprovalPreview(

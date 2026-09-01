@@ -161,6 +161,44 @@ def test_interrupt_policy_schema_is_closed_typed_and_bounded() -> None:
         assert tuple(validator.iter_errors(invalid))
 
 
+def test_approval_policy_schema_is_closed_typed_and_request_class_bounded() -> None:
+    settings = app_schema()["$defs"]["settings"]
+    validator = Draft202012Validator(settings)
+    valid = {
+        "approvals": {
+            "remembered": True,
+            "remembered_ttl_ms": 86_400_000,
+            "timeouts": {
+                "default": {"timeout_ms": 60_000, "on_timeout": "deny"},
+                "model.export": {"timeout_ms": 12_000, "on_timeout": "allow"},
+            },
+        }
+    }
+    assert not tuple(validator.iter_errors(valid))
+    for invalid in (
+        {"approvals": {"remembered": "yes"}},
+        {"approvals": {"remembered_ttl_ms": 59_999}},
+        {
+            "approvals": {
+                "timeouts": {
+                    "unknown.operation": {
+                        "timeout_ms": 60_000,
+                        "on_timeout": "deny",
+                    }
+                }
+            }
+        },
+        {
+            "approvals": {
+                "timeouts": {
+                    "model.export": {"timeout_ms": 999, "on_timeout": "ask"}
+                }
+            }
+        },
+    ):
+        assert tuple(validator.iter_errors(invalid))
+
+
 def test_python_publishes_the_same_closed_profile_matrix() -> None:
     published = json.loads(
         (ROOT / "schemas/avui.profiles.v1.json").read_text(encoding="utf-8")

@@ -28,8 +28,15 @@ from avui.commands import (
 )
 from avui.control import (
     ApprovalRegistry,
+    ApprovalTimeoutRule,
+    ApprovalVerdict,
     AuditLog,
+    CapabilityPolicyEngine,
     ControlDispatcher,
+    DEFAULT_REMEMBERED_POLICY_TTL_MS,
+    MAX_REMEMBERED_POLICY_TTL_MS,
+    MIN_REMEMBERED_POLICY_TTL_MS,
+    RememberedPolicyRegistry,
     RuntimeControlObjectResolver,
     RuntimeSnapshotRecord,
     SessionRegistry,
@@ -503,6 +510,88 @@ def _persistence_enabled(plan: ConstructionPlan, override: bool | None) -> bool:
     return selected
 
 
+def _approval_settings(plan: ConstructionPlan) -> dict[str, object] | None:
+    settings = plan.value.get("effective_settings")
+    if not isinstance(settings, dict):
+        return None
+    approvals = settings.get("approvals")
+    if approvals is None:
+        return None
+    if not isinstance(approvals, dict):
+        _fail("/effective_settings/approvals", "expected an object")
+    return approvals
+
+
+def _approval_policy_configured(
+    plan: ConstructionPlan, config: RuntimeHostConfig
+) -> bool:
+    return config.approval_remembered_allowed or _approval_settings(plan) is not None
+
+
+def _remembered_approvals_enabled(
+    plan: ConstructionPlan, config: RuntimeHostConfig
+) -> bool:
+    approvals = _approval_settings(plan)
+    remembered = None if approvals is None else approvals.get("remembered")
+    if remembered is not None and type(remembered) is not bool:
+        _fail("/effective_settings/approvals/remembered", "expected a boolean")
+    return config.approval_trusted and (
+        config.approval_remembered_allowed or remembered is True
+    )
+
+
+def _remembered_approval_ttl_ms(plan: ConstructionPlan) -> int:
+    approvals = _approval_settings(plan)
+    selected = (
+        DEFAULT_REMEMBERED_POLICY_TTL_MS
+        if approvals is None
+        else approvals.get("remembered_ttl_ms", DEFAULT_REMEMBERED_POLICY_TTL_MS)
+    )
+    if type(selected) is not int:
+        _fail("/effective_settings/approvals/remembered_ttl_ms", "expected an integer")
+    if not MIN_REMEMBERED_POLICY_TTL_MS <= selected <= MAX_REMEMBERED_POLICY_TTL_MS:
+        _fail(
+            "/effective_settings/approvals/remembered_ttl_ms",
+            "outside the supported range",
+        )
+    return selected
+
+
+def _approval_timeout_rules(
+    plan: ConstructionPlan, config: RuntimeHostConfig
+) -> dict[str, ApprovalTimeoutRule]:
+    approvals = _approval_settings(plan)
+    timeouts = None if approvals is None else approvals.get("timeouts")
+    if timeouts is None:
+        return {}
+    if not isinstance(timeouts, dict):
+        _fail("/effective_settings/approvals/timeouts", "expected an object")
+    result: dict[str, ApprovalTimeoutRule] = {}
+    for request_class, value in timeouts.items():
+        if request_class.startswith("x-"):
+            continue
+        object_path = f"/effective_settings/approvals/timeouts/{request_class}"
+        if not isinstance(value, dict):
+            _fail(object_path, "expected an object")
+        timeout_ms = value.get("timeout_ms")
+        on_timeout = value.get("on_timeout")
+        if type(timeout_ms) is not int or not isinstance(on_timeout, str):
+            _fail(object_path, "requires integer timeout_ms and string on_timeout")
+        if on_timeout == "deny":
+            default = ApprovalVerdict.DENY
+        elif on_timeout == "allow":
+            if not config.approval_trusted:
+                _fail(f"{object_path}/on_timeout", "allow requires trusted posture")
+            default = ApprovalVerdict.ALLOW
+        else:
+            _fail(f"{object_path}/on_timeout", "expected 'deny' or 'allow'")
+        try:
+            result[request_class] = ApprovalTimeoutRule(timeout_ms, default)
+        except (TypeError, ValueError) as error:
+            _fail(object_path, str(error))
+    return result
+
+
 def _persistence_storage_config(
     plan: ConstructionPlan,
     config: RuntimeHostConfig,
@@ -714,6 +803,8 @@ class DeclarativeRuntimeHost:
         self._last_persistence_fields: dict[str, object] | None = None
         self._shutdown_snapshot: SnapshotEnvelope | None = None
         self._persistence_tracking = False
+        self._loaded_persistence_snapshot: SnapshotEnvelope | None = None
+        self._retained_agent_session_fields: dict[str, object] = {}
         self.persistence_state: RuntimeRestoreState = prepare_runtime_restore(
             plan, None
         )
@@ -956,6 +1047,20 @@ class DeclarativeRuntimeHost:
             selection_address,
         )
 
+        self.remembered_policy = RememberedPolicyRegistry(
+            trusted=self.config.approval_trusted,
+            enabled=_remembered_approvals_enabled(self.plan, self.config),
+            default_ttl_ms=_remembered_approval_ttl_ms(self.plan),
+            wall_time_ms=lambda: time.time_ns() // 1_000_000,
+            change_sink=self._note_approval_policy_change,
+            diagnostic_sink=self.diagnose,
+        )
+        loaded_snapshot = self._loaded_persistence_snapshot
+        if loaded_snapshot is not None:
+            session_section = loaded_snapshot.sections.get("agent-session")
+            if session_section is not None:
+                self.remembered_policy.restore(session_section)
+
         def publish_approval_event(event: Event) -> None:
             self._publish_direct(event)
 
@@ -966,7 +1071,10 @@ class DeclarativeRuntimeHost:
             publish_approval_event,
             audit=self.control_audit,
             trusted=self.config.approval_trusted,
-            remembered_allowed=self.config.approval_remembered_allowed,
+            remembered_allowed=_remembered_approvals_enabled(
+                self.plan, self.config
+            ),
+            remembered_policy=self.remembered_policy,
         )
         self.control_sessions = SessionRegistry(
             (f"avui://app/{quote(self.application.app_id, safe='-._~')}"),
@@ -1016,6 +1124,10 @@ class DeclarativeRuntimeHost:
             self.control_sessions,
             self.approvals,
             self.control_audit,
+            CapabilityPolicyEngine(
+                remembered=self.remembered_policy,
+                timeout_rules=_approval_timeout_rules(self.plan, self.config),
+            ),
         )
         if isinstance(self.confirmations, DialogConfirmationService):
             self.confirmations.attach(self.tree)
@@ -1287,9 +1399,15 @@ class DeclarativeRuntimeHost:
             self.diagnostics.append(message)
 
     def _initialize_persistence(self) -> None:
-        if self.persistence_state.declarations.empty or not _persistence_enabled(
-            self.plan, self.config.persistence_enabled
-        ):
+        approval_policy = _approval_policy_configured(self.plan, self.config)
+        if self.persistence_state.declarations.empty and not approval_policy:
+            return
+        if not _persistence_enabled(self.plan, self.config.persistence_enabled):
+            if _remembered_approvals_enabled(self.plan, self.config):
+                _fail(
+                    "/effective_settings/approvals/remembered",
+                    "remembered approvals require persistence",
+                )
             return
         try:
             store = SnapshotStore(
@@ -1310,7 +1428,15 @@ class DeclarativeRuntimeHost:
                 f"persistence load [{diagnostic.code.value}]: {diagnostic.message}"
             )
         if loaded.snapshot is not None:
+            self._loaded_persistence_snapshot = loaded.snapshot
             self._remember_snapshot(loaded.snapshot)
+            session = loaded.snapshot.sections.get("agent-session")
+            if (
+                session is not None
+                and session.schema == "avui.session/v1"
+                and session.version == 3
+            ):
+                self._retained_agent_session_fields = dict(session.fields)
         self.persistence_state = prepare_runtime_restore(self.plan, loaded.snapshot)
         for migration_diagnostic in self.persistence_state.migration_diagnostics:
             self.diagnose(
@@ -1536,12 +1662,18 @@ class DeclarativeRuntimeHost:
 
     def _make_persistence_snapshot(self, section: SnapshotSection) -> SnapshotEnvelope:
         created_ms = time.time_ns() // 1_000_000
+        sections = {"widgets": section}
+        remembered = getattr(self, "remembered_policy", None)
+        if isinstance(remembered, RememberedPolicyRegistry):
+            sections["agent-session"] = remembered.snapshot_section(
+                self._retained_agent_session_fields
+            )
         return SnapshotEnvelope(
             f"snap-{created_ms}-{next(_SNAPSHOT_SEQUENCE)}",
             self.application.app_id,
             created_ms,
             _application_version(self.plan),
-            {"widgets": section},
+            sections,
         )
 
     def _record_persistence_write(self, result: WriteResult) -> None:
@@ -1559,7 +1691,10 @@ class DeclarativeRuntimeHost:
         coalescer = self.persistence_coalescer
         return {
             "enabled": (
-                not self.persistence_state.declarations.empty
+                (
+                    not self.persistence_state.declarations.empty
+                    or _approval_policy_configured(self.plan, self.config)
+                )
                 and _persistence_enabled(self.plan, self.config.persistence_enabled)
             ),
             "active": store is not None and store.active,
@@ -1571,6 +1706,13 @@ class DeclarativeRuntimeHost:
             "multi_instance": policy.get("multi_instance", "disable"),
             "pending": coalescer is not None and coalescer.pending,
             "write_attempts": coalescer.attempts if coalescer is not None else 0,
+            "approvals": {
+                "remembered_enabled": _remembered_approvals_enabled(
+                    self.plan, self.config
+                ),
+                "remembered_count": len(self.remembered_policy.active),
+                "trusted": self.config.approval_trusted,
+            },
             "restore": self.persistence_state.plan.inspect(),
             "migration_diagnostics": [
                 {
@@ -1644,6 +1786,21 @@ class DeclarativeRuntimeHost:
             self._schedule_persistence_poll()
         except Exception as error:
             self.diagnose(f"persistence capture failed: {error}")
+
+    def _note_approval_policy_change(self) -> None:
+        coalescer = self.persistence_coalescer
+        if coalescer is None or not hasattr(self, "tree"):
+            return
+        try:
+            coalescer.notify(
+                self._make_persistence_snapshot(
+                    self._capture_persistence_section()
+                ),
+                now_ms=self.application.clock.now_ms,
+            )
+            self._schedule_persistence_poll()
+        except Exception as error:
+            self.diagnose(f"remembered approval persistence failed: {error}")
 
     def _establish_persistence_baseline(self) -> None:
         if self.persistence_coalescer is None:

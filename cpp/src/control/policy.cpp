@@ -109,14 +109,34 @@ void CapabilityPolicyDecision::validate() const {
                   {ApprovalVerdict::Allow, ApprovalVerdict::Deny})) {
     throw std::invalid_argument("capability policy timeout default is invalid");
   }
+  if (remembered_policy_id.has_value()) {
+    require_text(*remembered_policy_id, "remembered policy id", 256);
+    if (verdict != CapabilityPolicyVerdict::Granted) {
+      throw std::invalid_argument(
+          "only a granted decision may reference remembered policy");
+    }
+  }
 }
 
-CapabilityPolicyDecision CapabilityPolicyDecision::granted(std::string reason) {
+CapabilityPolicyDecision CapabilityPolicyDecision::granted(
+    std::string reason, std::optional<std::string> remembered_policy_id) {
   CapabilityPolicyDecision result;
   result.verdict = CapabilityPolicyVerdict::Granted;
   result.reason = std::move(reason);
+  result.remembered_policy_id = std::move(remembered_policy_id);
   result.validate();
   return result;
+}
+
+void ApprovalTimeoutRule::validate() const {
+  if (timeout_ms < kMinimumApprovalTimeoutMs ||
+      timeout_ms > kMaximumApprovalTimeoutMs) {
+    throw std::invalid_argument("approval timeout rule is outside bounds");
+  }
+  if (!enum_valid(timeout_default,
+                  {ApprovalVerdict::Allow, ApprovalVerdict::Deny})) {
+    throw std::invalid_argument("approval timeout rule default is invalid");
+  }
 }
 
 CapabilityPolicyDecision CapabilityPolicyDecision::denied(std::string reason) {
@@ -146,8 +166,16 @@ CapabilityPolicyDecision::consent(ApprovalRisk risk, std::string consequences,
 }
 
 CapabilityPolicyEngine::CapabilityPolicyEngine(Resolver resolver,
-                                               data::RedactionPolicy redaction)
-    : resolver_(std::move(resolver)), redactor_(std::move(redaction)) {}
+                                               data::RedactionPolicy redaction,
+                                               RememberedPolicyRegistry *remembered,
+                                               ApprovalTimeoutRules timeout_rules)
+    : resolver_(std::move(resolver)), redactor_(std::move(redaction)),
+      remembered_(remembered), timeout_rules_(std::move(timeout_rules)) {
+  for (const auto &[request_class, rule] : timeout_rules_) {
+    require_text(request_class, "timeout request class", 128);
+    rule.validate();
+  }
+}
 
 CapabilityPolicyDecision
 CapabilityPolicyEngine::evaluate(const CapabilityPolicyRequest &request) const {
@@ -181,10 +209,37 @@ CapabilityPolicyEngine::evaluate(const CapabilityPolicyRequest &request) const {
           ? CapabilityPolicyDecision::denied(to_string(request.authorization))
           : CapabilityPolicyDecision::granted();
   decision.validate();
+  const bool remembered_eligible =
+      request.side_effect == SideEffectLevel::Mutating ||
+      request.side_effect == SideEffectLevel::Critical;
+  if (remembered_ != nullptr && remembered_eligible &&
+      request.grant != GrantId::SecretReveal &&
+      request.grant != GrantId::ApprovalManage &&
+      (!resolver_ ||
+       decision.verdict == CapabilityPolicyVerdict::ConsentRequired)) {
+    const auto remembered = remembered_->match(
+        request.grant, request.operation, request.resource, request.arguments);
+    if (remembered.has_value()) {
+      return CapabilityPolicyDecision::granted(
+          "matching remembered policy decision is active",
+          remembered->identifier);
+    }
+  }
   if (decision.verdict == CapabilityPolicyVerdict::Granted &&
       request.authorization != AuthorizationResult::Granted) {
     return CapabilityPolicyDecision::denied(
         "policy cannot grant without live scoped authority");
+  }
+  if (decision.verdict == CapabilityPolicyVerdict::ConsentRequired) {
+    auto selected = timeout_rules_.find(request.operation);
+    if (selected == timeout_rules_.end()) {
+      selected = timeout_rules_.find("default");
+    }
+    if (selected != timeout_rules_.end()) {
+      decision.timeout_ms = selected->second.timeout_ms;
+      decision.timeout_default = selected->second.timeout_default;
+      decision.validate();
+    }
   }
   return decision;
 }

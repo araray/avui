@@ -42,6 +42,7 @@ from avui.control import (
     RuntimeSnapshotRecord,
     ClientIdentity,
     GrantId,
+    RememberedPolicyRegistry,
     SessionAdapter,
     SessionRegistry,
     SessionState,
@@ -1044,6 +1045,7 @@ def test_resolver_exposes_approval_lifecycle_without_arguments(
         "verdict": None,
         "scope": None,
         "via": None,
+        "rememberedPolicyId": None,
         "request": {
             "capability": "filesystem.write",
             "operation": "command.invoke",
@@ -2850,6 +2852,107 @@ def test_property_set_consent_allow_once_mutates_only_the_parked_request(
     assert repeated[-1].error is not None
     assert repeated[-1].error.code is ControlErrorCode.CONSENT_DENIED
     assert runtime.child_text.get() == "[allowed]"
+
+
+def test_revoked_remembered_consent_cannot_execute_parked_mutation(
+    runtime: RuntimeFixture,
+) -> None:
+    remembered = RememberedPolicyRegistry(
+        trusted=True,
+        default_ttl_ms=60_000,
+        wall_time_ms=lambda: 0,
+    )
+    approvals = ApprovalRegistry(
+        "avui://app/demo",
+        runtime.application.scheduler,
+        runtime.emitter,
+        audit=runtime.audit,
+        trusted=True,
+        remembered_allowed=True,
+        remembered_policy=remembered,
+    )
+    sessions = SessionRegistry(
+        "avui://app/demo",
+        runtime.application.scheduler,
+        runtime.emitter,
+        approvals=approvals,
+        audit=runtime.audit,
+    )
+    sessions.connect(
+        "remembered-writer",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect-remembered-writer",
+    )
+    sessions.authenticate("remembered-writer", "trace-auth-remembered-writer")
+    token = sessions.activate(
+        "remembered-writer",
+        ("2026-07-28",),
+        (),
+        "trace-active-remembered-writer",
+    ).token.value
+    resolver = RuntimeControlObjectResolver(
+        runtime.application,
+        runtime.tree,
+        "main",
+        providers=runtime.providers,
+        models=runtime.models,
+        bindings=runtime.bindings,
+        commands=runtime.commands,
+        approvals=approvals,
+        sessions=sessions,
+        diagnostics=runtime.diagnostics,
+        snapshots=runtime.snapshots,
+    )
+
+    def resolve(request: CapabilityPolicyRequest) -> CapabilityPolicyDecision:
+        if request.grant is GrantId.PROPERTY_WRITE:
+            return CapabilityPolicyDecision.consent(
+                ApprovalRisk.MODERATE,
+                "Changes one validated widget property.",
+            )
+        return CapabilityPolicyDecision.denied()
+
+    dispatcher = ControlDispatcher(
+        runtime.application.queue,
+        runtime.application.scheduler,
+        resolver,
+        sessions,
+        approvals,
+        runtime.audit,
+        CapabilityPolicyEngine(resolve, remembered=remembered),
+    )
+    outcomes: list[ControlOutcome] = []
+    assert dispatcher.submit(
+        _envelope(
+            "property.set",
+            "avui://app/demo/view/main/widget/child",
+            {"property": "text", "value": "blocked"},
+            identifier="remembered-set",
+            session_id="remembered-writer",
+            capability_token=token,
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert len(outcomes) == 1
+    assert outcomes[0].error is not None
+    assert outcomes[0].error.code is ControlErrorCode.CONSENT_REQUIRED
+    approvals.present("control-1")
+    decided = approvals.decide_operator(
+        "control-1", ApprovalVerdict.ALLOW, ApprovalScope.REMEMBERED
+    )
+    assert decided.remembered_policy_id is not None
+    assert approvals.revoke_remembered_policy(decided.remembered_policy_id)
+    runtime.application.queue.drain(4096)
+    assert len(outcomes) == 2
+    assert outcomes[-1].error is not None
+    assert outcomes[-1].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert runtime.child_text.get() == "ready"
+
+    dispatcher.close()
+    sessions.close()
+    approvals.close()
 
 
 def test_external_producer_admission_uses_published_authority_snapshot(

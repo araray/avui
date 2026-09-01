@@ -7,6 +7,7 @@ add_executable(avui_tests
     control/test_capability_profile.cpp
   control/test_approval.cpp
   control/test_session.cpp
+    control/test_remembered_policy.cpp
     control/test_operation_catalog.cpp
     control/test_envelope.cpp
     control/test_dispatcher.cpp

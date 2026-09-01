@@ -7,6 +7,7 @@
 #include <utility>
 
 #include <avui/control/approval.hpp>
+#include <avui/control/remembered_policy.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/runtime/scheduler.hpp>
 #include <avui/widget/widget_tree.hpp>
@@ -52,6 +53,7 @@ struct AgentApprovalFixture : ::testing::Test {
   events::Router router{emitter, commands};
   PreviewStore previews;
   std::unique_ptr<WidgetTree> tree;
+  std::unique_ptr<control::RememberedPolicyRegistry> remembered_policy;
   std::unique_ptr<control::ApprovalRegistry> approvals;
   Stack *base = nullptr;
   Button *invoker = nullptr;
@@ -72,9 +74,15 @@ struct AgentApprovalFixture : ::testing::Test {
     control::ApprovalRegistryOptions options;
     options.trusted = remembered;
     options.remembered_allowed = remembered;
+    remembered_policy =
+        std::make_unique<control::RememberedPolicyRegistry>(
+            control::RememberedPolicyOptions{
+                remembered, control::kDefaultRememberedPolicyTtlMs,
+                control::kMaximumRememberedPolicyDecisions, {}, {}, {}});
     approvals = std::make_unique<control::ApprovalRegistry>(
         "avui://app/test", scheduler, emitter,
-        control::ApprovalRegistry::EventSink{}, options);
+        control::ApprovalRegistry::EventSink{}, options, nullptr,
+        remembered_policy.get());
     previews.previews.emplace(
         "avui://app/test/view/main/widget/proposal",
         ApprovalPreview{

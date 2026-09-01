@@ -61,6 +61,7 @@ from .policy import (
     CapabilityPolicyRequest,
     CapabilityPolicyVerdict,
 )
+from .remembered_policy import RememberedPolicyRegistry
 from .session import (
     AuthorizationResult,
     CapabilityGrant,
@@ -308,6 +309,27 @@ class _ConsentAdmission:
     grant: GrantId
     resource: str
     decision: CapabilityPolicyDecision
+
+
+@dataclass(frozen=True, slots=True)
+class _CapabilityOverride:
+    grant: GrantId
+    resource: str
+    remembered_policy: RememberedPolicyRegistry | None = None
+    remembered_policy_id: str = ""
+    operation: str = ""
+    arguments: Mapping[str, JsonValue] = MappingProxyType({})
+
+    def matches(self, grant: GrantId, resource: str) -> bool:
+        if self.grant is not grant or self.resource != resource:
+            return False
+        return self.remembered_policy is None or self.remembered_policy.matches(
+            self.remembered_policy_id,
+            grant,
+            self.operation,
+            resource,
+            self.arguments,
+        )
 
 
 @dataclass(slots=True)
@@ -897,7 +919,7 @@ def _execute(
     envelope: ControlEnvelope,
     submitted_ms: int,
     arguments: _DispatchArguments,
-    one_shot: tuple[GrantId, str] | None = None,
+    one_shot: _CapabilityOverride | None = None,
 ) -> ControlOutcome:
     if scheduler.now_ms >= submitted_ms + envelope.effective_timeout_ms:
         return _error(
@@ -978,7 +1000,8 @@ def _execute(
                     envelope.target,
                 )
                 allowed = authorization is AuthorizationResult.GRANTED or (
-                    one_shot == (required, envelope.target)
+                    one_shot is not None
+                    and one_shot.matches(required, envelope.target)
                     and authorization
                     in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
                 )
@@ -1032,7 +1055,8 @@ def _execute(
                     envelope.target,
                 )
                 allowed = authorization is AuthorizationResult.GRANTED or (
-                    one_shot == (required, envelope.target)
+                    one_shot is not None
+                    and one_shot.matches(required, envelope.target)
                     and authorization
                     in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
                 )
@@ -1099,7 +1123,8 @@ def _execute(
                     envelope.target,
                 )
                 allowed = authorization is AuthorizationResult.GRANTED or (
-                    one_shot == (required, envelope.target)
+                    one_shot is not None
+                    and one_shot.matches(required, envelope.target)
                     and authorization
                     in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
                 )
@@ -1171,7 +1196,8 @@ def _execute(
                     envelope.target,
                 )
                 allowed = authorization is AuthorizationResult.GRANTED or (
-                    one_shot == (required, envelope.target)
+                    one_shot is not None
+                    and one_shot.matches(required, envelope.target)
                     and authorization
                     in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
                 )
@@ -1243,7 +1269,8 @@ def _execute(
                     envelope.target,
                 )
                 allowed = authorization is AuthorizationResult.GRANTED or (
-                    one_shot == (required, envelope.target)
+                    one_shot is not None
+                    and one_shot.matches(required, envelope.target)
                     and authorization
                     in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
                 )
@@ -1318,7 +1345,8 @@ def _execute(
                     envelope.target,
                 )
                 allowed = authorization is AuthorizationResult.GRANTED or (
-                    one_shot == (required, envelope.target)
+                    one_shot is not None
+                    and one_shot.matches(required, envelope.target)
                     and authorization
                     in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
                 )
@@ -1384,7 +1412,8 @@ def _execute(
                     envelope.target,
                 )
                 allowed = authorization is AuthorizationResult.GRANTED or (
-                    one_shot == (required, envelope.target)
+                    one_shot is not None
+                    and one_shot.matches(required, envelope.target)
                     and authorization
                     in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
                 )
@@ -1448,7 +1477,8 @@ def _execute(
                     envelope.target,
                 )
                 allowed = authorization is AuthorizationResult.GRANTED or (
-                    one_shot == (required, envelope.target)
+                    one_shot is not None
+                    and one_shot.matches(required, envelope.target)
                     and authorization
                     in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
                 )
@@ -1535,7 +1565,8 @@ def _execute(
                     envelope.target,
                 )
                 allowed = authorization is AuthorizationResult.GRANTED or (
-                    one_shot == (required, envelope.target)
+                    one_shot is not None
+                    and one_shot.matches(required, envelope.target)
                     and authorization
                     in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
                 )
@@ -1732,7 +1763,7 @@ def _execute(
                         "approval requester session is no longer active",
                         {"sessionId": recipient},
                     )
-                if scope is not ApprovalScope.ONCE:
+                if scope in {ApprovalScope.SESSION, ApprovalScope.SCOPED}:
                     grant_id = _CAPABILITY_GRANTS.get(record.request.capability)
                     if grant_id is None:
                         return _error(
@@ -1747,7 +1778,10 @@ def _execute(
                         grant_id,
                         "*"
                         if scope is ApprovalScope.SESSION
-                        else record.request.target,
+                        else (
+                            record.request.capability_resource
+                            or record.request.target
+                        ),
                     )
             decided = approvals.decide_operator(
                 record.request.identifier,
@@ -2103,9 +2137,41 @@ def _approval_terminal(state: _DispatcherState, record: ApprovalRecord) -> None:
             )
             return
 
-        one_shot: tuple[GrantId, str] | None = None
+        one_shot: _CapabilityOverride | None = None
         if record.scope is ApprovalScope.ONCE:
-            one_shot = (parked.grant, parked.resource)
+            one_shot = _CapabilityOverride(parked.grant, parked.resource)
+        elif record.scope is ApprovalScope.REMEMBERED:
+            with selected.lock:
+                approvals = selected.approvals
+            remembered = (
+                None if approvals is None else approvals.remembered_policy
+            )
+            if remembered is None or record.remembered_policy_id is None:
+                with selected.lock:
+                    selected.consent_denied += 1
+                _deliver_outcome(
+                    selected,
+                    envelope,
+                    parked.completion,
+                    _error(
+                        envelope,
+                        ControlErrorCode.CONSENT_DENIED,
+                        "capability",
+                        True,
+                        "remembered capability could not be revalidated",
+                        {"approval": record.address, "target": envelope.target},
+                    ),
+                    approval_ref=record.address,
+                )
+                return
+            one_shot = _CapabilityOverride(
+                parked.grant,
+                parked.resource,
+                remembered,
+                record.remembered_policy_id,
+                record.request.operation,
+                MappingProxyType(deepcopy(record.request.arguments)),
+            )
         else:
             with selected.lock:
                 sessions = selected.sessions
@@ -2490,7 +2556,7 @@ def _execute_watch(
     envelope: ControlEnvelope,
     submitted_ms: int,
     completion: ControlCompletion,
-    one_shot: tuple[GrantId, str] | None = None,
+    one_shot: _CapabilityOverride | None = None,
 ) -> None:
     if state.scheduler.now_ms >= submitted_ms + envelope.effective_timeout_ms:
         _deliver_outcome(
@@ -2514,7 +2580,8 @@ def _execute_watch(
         else GrantId.STATE_READ
     )
     allowed = authorization is AuthorizationResult.GRANTED or (
-        one_shot == (required, envelope.target)
+        one_shot is not None
+        and one_shot.matches(required, envelope.target)
         and authorization
         in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
     )
@@ -2740,7 +2807,7 @@ def _execute_command(
     submitted_ms: int,
     arguments: _DispatchArguments,
     completion: ControlCompletion,
-    one_shot: tuple[GrantId, str] | None = None,
+    one_shot: _CapabilityOverride | None = None,
 ) -> None:
     admission = arguments.command_admission
     command_arguments = arguments.command_arguments
@@ -2802,7 +2869,8 @@ def _execute_command(
             )
         )
         allowed = authorization is AuthorizationResult.GRANTED or (
-            one_shot == (required, admission.resource)
+            one_shot is not None
+            and one_shot.matches(required, admission.resource)
             and authorization
             in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
         )
@@ -3120,7 +3188,7 @@ def _execute_export(
     submitted_ms: int,
     arguments: _DispatchArguments,
     completion: ControlCompletion,
-    one_shot: tuple[GrantId, str] | None = None,
+    one_shot: _CapabilityOverride | None = None,
 ) -> None:
     request = arguments.export_request
     if request is None:
@@ -3167,7 +3235,8 @@ def _execute_export(
             )
         )
         allowed = authorization is AuthorizationResult.GRANTED or (
-            one_shot == (required, envelope.target)
+            one_shot is not None
+            and one_shot.matches(required, envelope.target)
             and authorization
             in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
         )
@@ -3447,7 +3516,7 @@ def _execute_snapshot(
     submitted_ms: int,
     arguments: _DispatchArguments,
     completion: ControlCompletion,
-    one_shot: tuple[GrantId, str] | None = None,
+    one_shot: _CapabilityOverride | None = None,
 ) -> None:
     restoring = envelope.method == "snapshot.restore"
     if restoring and arguments.snapshot_address is None:
@@ -3494,7 +3563,8 @@ def _execute_snapshot(
             )
         )
         allowed = authorization is AuthorizationResult.GRANTED or (
-            one_shot == (required, envelope.target)
+            one_shot is not None
+            and one_shot.matches(required, envelope.target)
             and authorization
             in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
         )
@@ -3696,7 +3766,12 @@ class ControlDispatcher:
             sessions,
             approvals,
             audit,
-            policy or CapabilityPolicyEngine(),
+            policy
+            or CapabilityPolicyEngine(
+                remembered=(
+                    None if approvals is None else approvals.remembered_policy
+                )
+            ),
         )
 
     def submit(
@@ -3784,6 +3859,7 @@ class ControlDispatcher:
             else None
         )
         consent: _ConsentAdmission | None = None
+        policy_override: _CapabilityOverride | None = None
         if external_session is not None:
             session = (
                 None
@@ -3968,6 +4044,39 @@ class ControlDispatcher:
                         )
                     )
                     return True
+                elif decision.remembered_policy_id is not None:
+                    remembered = (
+                        None if approvals is None else approvals.remembered_policy
+                    )
+                    if remembered is None:
+                        complete_before_queue(
+                            _error(
+                                envelope,
+                                ControlErrorCode.CAPABILITY_DENIED,
+                                "capability",
+                                False,
+                                "remembered policy registry is unavailable",
+                                {"target": envelope.target},
+                            )
+                        )
+                        return True
+                    override_arguments = (
+                        arguments.command_admission.redacted_arguments
+                        if arguments.command_admission is not None
+                        else (
+                            arguments.input_redacted_arguments
+                            if arguments.input_redacted_arguments is not None
+                            else cast(Mapping[str, JsonValue], envelope.arguments)
+                        )
+                    )
+                    policy_override = _CapabilityOverride(
+                        required,
+                        resource,
+                        remembered,
+                        decision.remembered_policy_id,
+                        envelope.method,
+                        MappingProxyType(deepcopy(dict(override_arguments))),
+                    )
 
         closed_during_admission = False
         request = 0
@@ -4112,6 +4221,7 @@ class ControlDispatcher:
                             timeout_ms=consent.decision.timeout_ms,
                             timeout_default=consent.decision.timeout_default,
                             session_id=envelope.session_id,
+                            capability_resource=consent.resource,
                         )
                     )
                     parked_owner = weakref.ref(selected)
@@ -4165,7 +4275,9 @@ class ControlDispatcher:
                         )
                 return
             if envelope.method == "watch":
-                _execute_watch(selected, envelope, submitted_ms, callback)
+                _execute_watch(
+                    selected, envelope, submitted_ms, callback, policy_override
+                )
             elif envelope.method == "command.invoke":
                 _execute_command(
                     selected,
@@ -4173,6 +4285,7 @@ class ControlDispatcher:
                     submitted_ms,
                     arguments,
                     callback,
+                    policy_override,
                 )
             elif envelope.method == "model.export":
                 _execute_export(
@@ -4181,6 +4294,7 @@ class ControlDispatcher:
                     submitted_ms,
                     arguments,
                     callback,
+                    policy_override,
                 )
             elif envelope.method in {"snapshot.capture", "snapshot.restore"}:
                 _execute_snapshot(
@@ -4189,6 +4303,7 @@ class ControlDispatcher:
                     submitted_ms,
                     arguments,
                     callback,
+                    policy_override,
                 )
             else:
                 outcome = _execute(
@@ -4200,6 +4315,7 @@ class ControlDispatcher:
                     envelope,
                     submitted_ms,
                     arguments,
+                    policy_override,
                 )
                 _audit_result(audit, sessions, envelope, outcome)
                 selected.deliver(callback, outcome)

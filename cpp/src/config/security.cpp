@@ -650,6 +650,55 @@ void validate_shell_policy(
     }
 }
 
+void validate_approval_policy(DiagnosticSink& sink,
+                              const SourceDocument& document,
+                              const SecurityValidationOptions& options) {
+    const auto settings = document.value.find("settings");
+    if (settings == document.value.end() || !settings->is_object()) {
+        return;
+    }
+    const auto approvals = settings->find("approvals");
+    if (approvals == settings->end() || !approvals->is_object()) {
+        return;
+    }
+    if (bool_value(*approvals, "remembered")) {
+        if (options.trust != TrustStance::Trusted) {
+            sink.add(kTrustCode,
+                     "remembered approvals require a trusted document stance",
+                     "/settings/approvals/remembered",
+                     "disable remembered approvals or grant trusted posture");
+        }
+        if (settings->contains("persist") &&
+            settings->at("persist").is_boolean() &&
+            !settings->at("persist").get<bool>()) {
+            sink.add(kTrustCode,
+                     "remembered approvals require persistence",
+                     "/settings/persist",
+                     "enable persistence or disable remembered approvals");
+        }
+    }
+    const auto timeouts = approvals->find("timeouts");
+    if (timeouts == approvals->end() || !timeouts->is_object()) {
+        return;
+    }
+    for (const auto& [request_class, rule] : timeouts->items()) {
+        if (request_class.rfind("x-", 0) == 0 || !rule.is_object()) {
+            continue;
+        }
+        const auto on_timeout = rule.find("on_timeout");
+        if (on_timeout != rule.end() && on_timeout->is_string() &&
+            on_timeout->get<std::string>() == "allow" &&
+            options.trust != TrustStance::Trusted) {
+            sink.add(kTrustCode,
+                     "allow-on-timeout requires a trusted document stance",
+                     child_path(child_path("/settings/approvals/timeouts",
+                                           request_class),
+                                "on_timeout"),
+                     "use deny or grant trusted posture");
+        }
+    }
+}
+
 } // namespace
 
 std::string_view to_string(TrustStance stance) noexcept {
@@ -716,6 +765,7 @@ SourceResult validate_app_security(SourceDocument document,
     }
     validate_shell_policy(sink, document, options, source_safety);
     validate_declared_paths(sink, document, options);
+    validate_approval_policy(sink, document, options);
 
     SourceResult result;
     result.document = std::move(document);

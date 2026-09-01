@@ -16,6 +16,7 @@ from avui.control import (
     ApprovalState,
     ApprovalVerdict,
     ApprovalVia,
+    RememberedPolicyRegistry,
 )
 from avui.runtime import (
     Event,
@@ -48,6 +49,10 @@ class Harness:
             return self.sequence
 
         self.emitter = EventEmitter(next_sequence, self.clock, "approval-test")
+        self.remembered_policy = RememberedPolicyRegistry(
+            trusted=trusted,
+            wall_time_ms=lambda: self.clock.now_ms,
+        )
         self.registry = ApprovalRegistry(
             "avui://app/demo",
             self.scheduler,
@@ -57,6 +62,7 @@ class Harness:
             remembered_allowed=remembered_allowed,
             max_pending=max_pending,
             max_retained=max_retained,
+            remembered_policy=self.remembered_policy,
         )
 
     @staticmethod
@@ -106,6 +112,11 @@ def test_operator_decision_follows_exact_presented_path_and_is_immutable() -> No
     assert decided.verdict is ApprovalVerdict.ALLOW
     assert decided.scope is ApprovalScope.REMEMBERED
     assert decided.via is ApprovalVia.OPERATOR
+    assert decided.remembered_policy_id is not None
+    assert harness.registry.remembered_policy_inspection()["count"] == 1
+    assert harness.registry.revoke_remembered_policy(
+        decided.remembered_policy_id
+    )
     assert decided.terminal
     assert [event.type for event in harness.events] == [
         "approval.requested",

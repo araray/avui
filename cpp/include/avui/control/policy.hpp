@@ -3,6 +3,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <optional>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -10,6 +12,7 @@
 #include <avui/control/approval.hpp>
 #include <avui/control/operation_catalog.hpp>
 #include <avui/control/session.hpp>
+#include <avui/control/remembered_policy.hpp>
 #include <avui/data/redaction.hpp>
 
 namespace avui::control {
@@ -46,11 +49,13 @@ struct CapabilityPolicyDecision {
   bool data_leaving = false;
   std::int64_t timeout_ms = kDefaultApprovalTimeoutMs;
   ApprovalVerdict timeout_default = ApprovalVerdict::Deny;
+  std::optional<std::string> remembered_policy_id;
 
   void validate() const;
 
   static CapabilityPolicyDecision
-  granted(std::string reason = "matching grant is active");
+  granted(std::string reason = "matching grant is active",
+          std::optional<std::string> remembered_policy_id = std::nullopt);
   static CapabilityPolicyDecision
   denied(std::string reason = "capability is not granted");
   static CapabilityPolicyDecision
@@ -61,13 +66,24 @@ struct CapabilityPolicyDecision {
           ApprovalVerdict timeout_default = ApprovalVerdict::Deny);
 };
 
+struct ApprovalTimeoutRule {
+  std::int64_t timeout_ms = kDefaultApprovalTimeoutMs;
+  ApprovalVerdict timeout_default = ApprovalVerdict::Deny;
+
+  void validate() const;
+};
+
+using ApprovalTimeoutRules = std::map<std::string, ApprovalTimeoutRule>;
+
 class CapabilityPolicyEngine {
 public:
   using Resolver =
       std::function<CapabilityPolicyDecision(const CapabilityPolicyRequest &)>;
 
   explicit CapabilityPolicyEngine(Resolver resolver = {},
-                                  data::RedactionPolicy redaction = {});
+                                  data::RedactionPolicy redaction = {},
+                                  RememberedPolicyRegistry *remembered = nullptr,
+                                  ApprovalTimeoutRules timeout_rules = {});
 
   // Safe default: an active matching grant is granted and every other
   // authorization result is denied. A resolver may apply declared policy and
@@ -81,6 +97,8 @@ public:
 private:
   Resolver resolver_;
   data::Redactor redactor_;
+  RememberedPolicyRegistry *remembered_ = nullptr;
+  ApprovalTimeoutRules timeout_rules_;
 };
 
 } // namespace avui::control

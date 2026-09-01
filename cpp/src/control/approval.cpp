@@ -6,6 +6,7 @@
 #include <utility>
 
 #include <avui/control/audit.hpp>
+#include <avui/control/remembered_policy.hpp>
 #include <avui/core/address.hpp>
 #include <avui/text/utf8.hpp>
 
@@ -184,6 +185,7 @@ void ApprovalRequest::validate() const {
     }
   }
   bounded_text(session_id, "session id", 256, true);
+  bounded_text(capability_resource, "capability resource", 4'096, true);
   try {
     if (canonicalize(target) != target) {
       fail("target must be a canonical address");
@@ -221,10 +223,11 @@ bool ApprovalRecord::terminal() const noexcept {
 
 ApprovalRegistry::ApprovalRegistry(
     std::string app_address, Scheduler &scheduler, const EventEmitter &emitter,
-    EventSink event_sink, ApprovalRegistryOptions options, AuditLog *audit)
+    EventSink event_sink, ApprovalRegistryOptions options, AuditLog *audit,
+    RememberedPolicyRegistry *remembered_policy)
     : app_address_(std::move(app_address)), scheduler_(&scheduler),
       emitter_(&emitter), event_sink_(std::move(event_sink)), options_(options),
-      audit_(audit) {
+      audit_(audit), remembered_policy_(remembered_policy) {
   try {
     const Address parsed = parse(app_address_);
     if (canonicalize(app_address_) != app_address_ || !parsed.chain.empty()) {
@@ -235,6 +238,16 @@ ApprovalRegistry::ApprovalRegistry(
   }
   if (options_.remembered_allowed && !options_.trusted) {
     fail("remembered approvals require a trusted posture");
+  }
+  if (options_.remembered_allowed && remembered_policy_ == nullptr) {
+    fail("remembered approvals require a persisted policy registry");
+  }
+  if (options_.remembered_allowed && !remembered_policy_->enabled()) {
+    fail("remembered approvals require an enabled policy registry");
+  }
+  if (remembered_policy_ != nullptr &&
+      remembered_policy_->trusted() != options_.trusted) {
+    fail("remembered policy trust posture does not match the approval registry");
   }
   if (options_.max_pending == 0 || options_.max_pending > 1'024) {
     fail("pending bound is invalid");
@@ -337,6 +350,10 @@ void ApprovalRegistry::emit(const ApprovalRecord &record,
   const auto nullable_via = record.via.has_value()
                                 ? nlohmann::json(to_string(*record.via))
                                 : nlohmann::json(nullptr);
+  const auto nullable_policy = record.remembered_policy_id.has_value()
+                                   ? nlohmann::json(
+                                         *record.remembered_policy_id)
+                                   : nlohmann::json(nullptr);
   const Event event = emitter_->emit(event_type,
                                      {{"approval", record.address},
                                       {"state", to_string(record.state)},
@@ -344,7 +361,8 @@ void ApprovalRegistry::emit(const ApprovalRecord &record,
                                       {"risk", to_string(record.request.risk)},
                                       {"verdict", nullable_verdict},
                                       {"scope", nullable_scope},
-                                      {"via", nullable_via}},
+                                      {"via", nullable_via},
+                                      {"rememberedPolicyId", nullable_policy}},
                                      record.address, EventPhase::Target, {},
                                      record.request.trace_id);
   if (audit_ != nullptr) {
@@ -367,7 +385,8 @@ void ApprovalRegistry::emit(const ApprovalRecord &record,
                      {"risk", to_string(record.request.risk)},
                      {"verdict", nullable_verdict},
                      {"scope", nullable_scope},
-                     {"via", nullable_via}};
+                     {"via", nullable_via},
+                     {"rememberedPolicyId", nullable_policy}};
     entry.operation = record.request.operation;
     entry.target = record.request.target;
     entry.approval_ref = record.address;
@@ -473,6 +492,7 @@ ApprovalRecord ApprovalRegistry::create(ApprovalRequest request,
                                    ApprovalState::Requested,
                                    now,
                                    now,
+                                   std::nullopt,
                                    std::nullopt,
                                    std::nullopt,
                                    std::nullopt};
@@ -605,8 +625,37 @@ ApprovalRecord ApprovalRegistry::decide(Entry &selected,
   if (scope == ApprovalScope::Remembered && !options_.remembered_allowed) {
     fail("remembered approval scope is not permitted");
   }
+  if (scope == ApprovalScope::Remembered) {
+    const auto capability =
+        remembered_policy_grant_from_string(selected.record.request.capability);
+    if (!capability) {
+      fail("remembered approval capability is unknown");
+    }
+    const RememberedPolicyDecision policy = remembered_policy_->remember(
+        *capability, selected.record.request.operation,
+        selected.record.request.capability_resource.empty()
+            ? selected.record.request.target
+            : selected.record.request.capability_resource,
+        selected.record.request.arguments);
+    selected.record.remembered_policy_id = policy.identifier;
+  }
   return finish(selected, ApprovalState::Decided, verdict, scope, via,
                 "approval.decided");
+}
+
+nlohmann::json ApprovalRegistry::remembered_policy_inspection() const {
+  return remembered_policy_ != nullptr
+             ? remembered_policy_->inspection()
+             : nlohmann::json{{"schema", "avui.approvals.policy/v1"},
+                              {"enabled", false},
+                              {"trusted", options_.trusted},
+                              {"count", 0},
+                              {"entries", nlohmann::json::array()}};
+}
+
+bool ApprovalRegistry::revoke_remembered_policy(std::string_view identifier) {
+  bounded_text(identifier, "remembered policy id", 256);
+  return remembered_policy_ != nullptr && remembered_policy_->revoke(identifier);
 }
 
 ApprovalRecord
@@ -680,6 +729,7 @@ void ApprovalRegistry::close() {
   }
   event_sink_ = {};
   audit_ = nullptr;
+  remembered_policy_ = nullptr;
   transition_observers_.clear();
   presenter_owner_.clear();
   lifetime_.reset();

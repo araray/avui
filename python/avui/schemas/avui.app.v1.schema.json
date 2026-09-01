@@ -966,6 +966,466 @@
         "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
       },
       "properties": {
+        "approvals": {
+          "additionalProperties": false,
+          "patternProperties": {
+            "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+          },
+          "properties": {
+            "remembered": {
+              "default": false,
+              "type": "boolean"
+            },
+            "remembered_ttl_ms": {
+              "default": 86400000,
+              "maximum": 31536000000,
+              "minimum": 60000,
+              "type": "integer"
+            },
+            "timeouts": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+              },
+              "properties": {
+                "approval.decide": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "binding.update": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "command.invoke": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "default": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "focus.set": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "get": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "input.inject": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "inspect": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "lifecycle.control": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "list": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "model.export": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "property.set": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "provider.refresh": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "scroll.to": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "selection.apply": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "snapshot.capture": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "snapshot.restore": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                },
+                "watch": {
+                  "additionalProperties": false,
+                  "patternProperties": {
+                    "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+                  },
+                  "properties": {
+                    "on_timeout": {
+                      "enum": [
+                        "deny",
+                        "allow"
+                      ]
+                    },
+                    "timeout_ms": {
+                      "maximum": 300000,
+                      "minimum": 1000,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeout_ms",
+                    "on_timeout"
+                  ],
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
         "capabilities": {
           "items": {
             "minLength": 1,

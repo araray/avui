@@ -202,6 +202,33 @@ views:
 )yaml");
 }
 
+ConstructionPlan remembered_approval_plan() {
+    return plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Approval Host, id: com.example.approval-host, profile: trusted, version: 1.0.0}
+settings:
+  target_fps: 60
+  persist: true
+  approvals:
+    remembered: true
+    remembered_ttl_ms: 60000
+    timeouts:
+      model.export: {timeout_ms: 12000, on_timeout: allow}
+models:
+  items:
+    type: table
+    key: id
+    values: [{id: 1, name: one}]
+    columns:
+      - {key: id, name: ID, type: int}
+      - {key: name, name: Name, type: string}
+views:
+  main:
+    children:
+      - {type: label, id: root, text: Approval policy}
+)yaml");
+}
+
 ConstructionPlan agent_plan() {
     return plan_from(R"yaml(
 schema: avui.app/v1
@@ -686,6 +713,163 @@ TEST(ConfigRuntimeHost, RestoresBuilderAndMountedStateBeforeFirstFrame) {
                   .at("columns")
                   .at("name"),
               29);
+}
+
+TEST(ConfigRuntimeHost, RememberedApprovalsPersistReloadAndStayRevocable) {
+    RuntimeStateDirectory state;
+    persistence::SnapshotEnvelope initial;
+    initial.snapshot_id = "approval-initial";
+    initial.app = "com.example.approval-host";
+    initial.created_ms = 1;
+    initial.app_version = "1.0.0";
+    initial.sections.emplace(
+        "widgets",
+        persistence::SnapshotSection{"avui.widgets/v1", 1,
+                                     nlohmann::json::object()});
+    initial.sections.emplace(
+        "agent-session",
+        persistence::SnapshotSection{
+            "avui.session/v1", 3,
+            {{"transcript", {{"cursor", 4}}},
+             {"approvals", {{"remembered", nlohmann::json::array()}}}}});
+    state.write(initial);
+
+    std::string policy_id;
+    {
+        RuntimeHostConfig config;
+        config.activate_providers = false;
+        config.state_path = state.path();
+        config.persistence_instance_id = "remembered-approval-test";
+        config.approval_trusted = true;
+        VirtualClock clock;
+        backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+        DeclarativeRuntimeHost host(remembered_approval_plan(), backend, clock,
+                                    std::move(config));
+        host.start();
+        host.control_sessions().connect(
+            "timeout-client", control::SessionAdapter::Mcp,
+            {"agent", "1", "stdio", "same-user"},
+            "trace-connect-timeout-client");
+        host.control_sessions().authenticate(
+            "timeout-client", "trace-auth-timeout-client");
+        const std::string timeout_token =
+            host.control_sessions()
+                .activate("timeout-client", {"2026-07-28"}, {},
+                          "trace-active-timeout-client")
+                .token.value;
+        std::vector<control::ControlOutcome> timeout_outcomes;
+        ASSERT_TRUE(host.control().submit(
+            control::ControlEnvelope::from_json(
+                {{"envelope", "avui.control/v1"},
+                 {"id", "configured-timeout"},
+                 {"method", "model.export"},
+                 {"target",
+                  "avui://app/com.example.approval-host/model/items"},
+                 {"arguments",
+                  {{"format", "json"},
+                   {"destination",
+                    (state.path().parent_path() / "blocked.json").string()},
+                   {"scope", "export-all"},
+                   {"force", false}}},
+                 {"sessionId", "timeout-client"},
+                 {"capabilityToken", timeout_token},
+                 {"traceId", "trace-configured-timeout"}}),
+            [&timeout_outcomes](control::ControlOutcome outcome) {
+                timeout_outcomes.push_back(std::move(outcome));
+            }));
+        host.application().queue().drain(4096);
+        ASSERT_EQ(timeout_outcomes.size(), 1u);
+        ASSERT_TRUE(timeout_outcomes.front().error.has_value());
+        EXPECT_EQ(timeout_outcomes.front().error->code,
+                  control::ControlErrorCode::ConsentRequired);
+        const auto configured = host.approvals().find("control-1");
+        ASSERT_TRUE(configured.has_value());
+        EXPECT_EQ(configured->request.timeout_ms, 12'000);
+        EXPECT_EQ(configured->request.timeout_default,
+                  control::ApprovalVerdict::Allow);
+        host.approvals().present("control-1");
+        host.approvals().decide_operator("control-1",
+                                         control::ApprovalVerdict::Deny);
+        host.application().queue().drain(4096);
+        control::ApprovalRequest request;
+        request.identifier = "remember-export";
+        request.capability = "data.export";
+        request.operation = "model.export";
+        request.target = "avui://app/com.example.approval-host/model/items";
+        request.arguments = {{"format", "json"}};
+        request.origin = {control::ApprovalOriginKind::Local, "host-test", "",
+                          "internal"};
+        request.risk = control::ApprovalRisk::High;
+        request.trace_id = "trace-remember-export";
+        request.consequences = "Exports application data.";
+        request.capability_resource = request.target;
+        host.approvals().create(std::move(request));
+        host.approvals().present("remember-export");
+        const auto decided = host.approvals().decide_operator(
+            "remember-export", control::ApprovalVerdict::Allow,
+            control::ApprovalScope::Remembered);
+        ASSERT_TRUE(decided.remembered_policy_id.has_value());
+        policy_id = *decided.remembered_policy_id;
+        EXPECT_EQ(host.approvals()
+                      .remembered_policy_inspection()
+                      .at("count"),
+                  1);
+        ASSERT_NE(host.request_shutdown("remembered approval saved"),
+                  PostResult::Rejected);
+        while (host.application().state() == AppState::RUNNING) {
+            (void)host.run_cycle();
+        }
+    }
+
+    const auto saved = state.read("com.example.approval-host");
+    const auto saved_session = saved.sections.find("agent-session");
+    ASSERT_NE(saved_session, saved.sections.end());
+    const auto& fields = saved_session->second.fields;
+    EXPECT_EQ(fields.at("transcript").at("cursor"), 4);
+    ASSERT_EQ(fields.at("approvals").at("remembered").size(), 1u);
+    EXPECT_EQ(fields.at("approvals").at("remembered").at(0).at("id"),
+              policy_id);
+
+    {
+        RuntimeHostConfig config;
+        config.activate_providers = false;
+        config.state_path = state.path();
+        config.persistence_instance_id = "remembered-approval-test";
+        config.approval_trusted = true;
+        VirtualClock clock;
+        backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+        DeclarativeRuntimeHost host(remembered_approval_plan(), backend, clock,
+                                    std::move(config));
+        EXPECT_EQ(host.approvals()
+                      .remembered_policy_inspection()
+                      .at("count"),
+                  1);
+        host.start();
+        EXPECT_TRUE(host.approvals().revoke_remembered_policy(policy_id));
+        EXPECT_EQ(host.approvals()
+                      .remembered_policy_inspection()
+                      .at("count"),
+                  0);
+        ASSERT_NE(host.request_shutdown("remembered approval revoked"),
+                  PostResult::Rejected);
+        while (host.application().state() == AppState::RUNNING) {
+            (void)host.run_cycle();
+        }
+    }
+
+    RuntimeHostConfig config;
+    config.activate_providers = false;
+    config.state_path = state.path();
+    config.persistence_instance_id = "remembered-approval-test";
+    config.approval_trusted = true;
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost reloaded(remembered_approval_plan(), backend, clock,
+                                    std::move(config));
+    EXPECT_EQ(reloaded.approvals()
+                  .remembered_policy_inspection()
+                  .at("count"),
+              0);
 }
 
 TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {

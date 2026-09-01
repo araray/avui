@@ -77,11 +77,21 @@ from .operation_catalog import (
     operation_catalog,
 )
 from .policy import (
+    ApprovalTimeoutRule,
     CapabilityPolicyDecision,
     CapabilityPolicyEngine,
     CapabilityPolicyRequest,
     CapabilityPolicyResolver,
     CapabilityPolicyVerdict,
+)
+from .remembered_policy import (
+    DEFAULT_REMEMBERED_POLICY_TTL_MS,
+    MAX_REMEMBERED_POLICY_DECISIONS,
+    MAX_REMEMBERED_POLICY_TTL_MS,
+    MIN_REMEMBERED_POLICY_TTL_MS,
+    RememberedPolicyDecision,
+    RememberedPolicyError,
+    RememberedPolicyRegistry,
 )
 from .envelope import (
     ControlEnvelope,
@@ -141,6 +151,7 @@ __all__ = [
     "ApprovalTransitionObserver",
     "ApprovalVerdict",
     "ApprovalVia",
+    "ApprovalTimeoutRule",
     "AuditCapabilityCheck",
     "AuditClientIdentity",
     "AuditCorrelation",
@@ -200,6 +211,13 @@ __all__ = [
     "CapabilityPolicyRequest",
     "CapabilityPolicyResolver",
     "CapabilityPolicyVerdict",
+    "DEFAULT_REMEMBERED_POLICY_TTL_MS",
+    "MAX_REMEMBERED_POLICY_DECISIONS",
+    "MAX_REMEMBERED_POLICY_TTL_MS",
+    "MIN_REMEMBERED_POLICY_TTL_MS",
+    "RememberedPolicyDecision",
+    "RememberedPolicyError",
+    "RememberedPolicyRegistry",
     "OperationCatalog",
     "OperationCatalogError",
     "OperationDescriptor",

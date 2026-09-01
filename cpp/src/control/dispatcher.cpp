@@ -85,9 +85,18 @@ struct DispatchArguments {
 struct CapabilityOverride {
   GrantId grant = GrantId::TreeRead;
   std::string resource;
+  RememberedPolicyRegistry *remembered_policy = nullptr;
+  std::string remembered_policy_id;
+  std::string operation;
+  nlohmann::json arguments = nlohmann::json::object();
 
   bool matches(GrantId candidate, std::string_view candidate_resource) const {
-    return grant == candidate && resource == candidate_resource;
+    if (grant != candidate || resource != candidate_resource) {
+      return false;
+    }
+    return remembered_policy == nullptr ||
+           remembered_policy->matches(remembered_policy_id, candidate,
+                                      operation, candidate_resource, arguments);
   }
 };
 
@@ -1273,7 +1282,8 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                     "approval requester session is no longer active",
                     nlohmann::json{{"sessionId", recipient}}));
         }
-        if (scope && *scope != ApprovalScope::Once) {
+        if (scope && (*scope == ApprovalScope::Session ||
+                      *scope == ApprovalScope::Scoped)) {
           if (!requested_grant) {
             return ControlOutcome::failure(
                 envelope,
@@ -1284,7 +1294,11 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
           }
           grant = CapabilityGrant{
               *requested_grant,
-              *scope == ApprovalScope::Session ? "*" : record.request.target};
+              *scope == ApprovalScope::Session
+                  ? "*"
+                  : (record.request.capability_resource.empty()
+                         ? record.request.target
+                         : record.request.capability_resource)};
           grant->validate();
         }
       }
@@ -1710,8 +1724,41 @@ void ControlDispatcher::State::approval_terminal(const ApprovalRecord &record) {
 
     std::optional<CapabilityOverride> one_shot;
     if (*record.scope == ApprovalScope::Once) {
-      one_shot =
-          CapabilityOverride{parked_request.grant, parked_request.resource};
+      CapabilityOverride override;
+      override.grant = parked_request.grant;
+      override.resource = parked_request.resource;
+      one_shot = std::move(override);
+    } else if (*record.scope == ApprovalScope::Remembered) {
+      ApprovalRegistry *approvals = nullptr;
+      {
+        std::lock_guard<std::mutex> lock(selected->mutex);
+        approvals = selected->approvals;
+      }
+      RememberedPolicyRegistry *remembered =
+          approvals != nullptr ? approvals->remembered_policy() : nullptr;
+      if (remembered == nullptr || !record.remembered_policy_id.has_value()) {
+        {
+          std::lock_guard<std::mutex> lock(selected->mutex);
+          ++selected->counters.consent_denied;
+        }
+        ControlOutcome outcome = ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::ConsentDenied, "capability", true,
+                  "remembered capability could not be revalidated",
+                  nlohmann::json{{"approval", record.address},
+                                 {"target", envelope.target}}));
+        selected->deliver(envelope, parked_request.completion,
+                          std::move(outcome), record.address);
+        return;
+      }
+      CapabilityOverride override;
+      override.grant = parked_request.grant;
+      override.resource = parked_request.resource;
+      override.remembered_policy = remembered;
+      override.remembered_policy_id = *record.remembered_policy_id;
+      override.operation = record.request.operation;
+      override.arguments = record.request.arguments;
+      one_shot = std::move(override);
     } else {
       SessionRegistry *sessions = nullptr;
       {
@@ -3099,7 +3146,11 @@ ControlDispatcher::ControlDispatcher(
       state_(std::make_shared<State>(
           queue, scheduler, std::move(resolver), sessions, approvals, audit,
           policy ? std::move(policy)
-                 : std::make_shared<CapabilityPolicyEngine>())) {
+                 : std::make_shared<CapabilityPolicyEngine>(
+                       CapabilityPolicyEngine::Resolver{},
+                       data::RedactionPolicy{},
+                       approvals != nullptr ? approvals->remembered_policy()
+                                            : nullptr))) {
   if (state_->resolver == nullptr) {
     throw std::invalid_argument("control dispatcher resolver must not be null");
   }
@@ -3178,6 +3229,7 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
           ? envelope.session_id
           : std::nullopt;
   std::optional<ConsentAdmission> consent;
+  std::optional<CapabilityOverride> policy_override;
   if (external_session) {
     const auto session = sessions == nullptr
                              ? std::optional<SessionRecord>{}
@@ -3294,6 +3346,30 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                 nlohmann::json{{"target", envelope.target},
                                {"authorization", to_string(authorization)}})));
         return true;
+      } else if (decision.remembered_policy_id.has_value()) {
+        RememberedPolicyRegistry *remembered =
+            approvals != nullptr ? approvals->remembered_policy() : nullptr;
+        if (remembered == nullptr) {
+          complete_before_queue(ControlOutcome::failure(
+              envelope,
+              error(ControlErrorCode::CapabilityDenied, "capability", false,
+                    "remembered policy registry is unavailable",
+                    nlohmann::json{{"target", envelope.target}})));
+          return true;
+        }
+        CapabilityOverride override;
+        override.grant = *required;
+        override.resource = resource;
+        override.remembered_policy = remembered;
+        override.remembered_policy_id = *decision.remembered_policy_id;
+        override.operation = envelope.method;
+        override.arguments =
+            arguments.command_admission
+                ? arguments.command_admission->redacted_arguments
+            : arguments.input_redacted_arguments
+                ? *arguments.input_redacted_arguments
+                : envelope.arguments;
+        policy_override = std::move(override);
       }
     }
   }
@@ -3320,7 +3396,8 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
   }
   const std::weak_ptr<State> owner = state;
   const PostResult posted = queue_->post(
-      {[owner, request, envelope, submitted_ms, arguments, consent] {
+      {[owner, request, envelope, submitted_ms, arguments, consent,
+        policy_override] {
          const std::shared_ptr<State> selected = owner.lock();
          if (selected == nullptr) {
            return;
@@ -3428,6 +3505,7 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
              approval.timeout_ms = consent->decision.timeout_ms;
              approval.timeout_default = consent->decision.timeout_default;
              approval.session_id = *envelope.session_id;
+             approval.capability_resource = consent->resource;
              const ApprovalRecord record =
                  approvals->create(std::move(approval));
              const std::weak_ptr<State> parked_owner = selected;
@@ -3482,28 +3560,28 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
          }
          if (envelope.method == "watch") {
            selected->execute_watch(envelope, submitted_ms,
-                                   std::move(completion));
+                                   std::move(completion), policy_override);
            return;
          }
          if (envelope.method == "command.invoke") {
            selected->execute_command(envelope, submitted_ms, arguments,
-                                     std::move(completion));
+                                     std::move(completion), policy_override);
            return;
          }
          if (envelope.method == "model.export") {
            selected->execute_export(envelope, submitted_ms, arguments,
-                                    std::move(completion));
+                                    std::move(completion), policy_override);
            return;
          }
          if (envelope.method == "snapshot.capture" ||
              envelope.method == "snapshot.restore") {
            selected->execute_snapshot(envelope, submitted_ms, arguments,
-                                      std::move(completion));
+                                      std::move(completion), policy_override);
            return;
          }
          ControlOutcome outcome =
              execute(resolver, sessions, approvals, audit, *selected->scheduler,
-                     envelope, submitted_ms, arguments);
+                     envelope, submitted_ms, arguments, policy_override);
          selected->deliver(envelope, completion, std::move(outcome));
        },
        Lane::Internal, "", false, 0, false});
