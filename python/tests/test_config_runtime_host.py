@@ -59,10 +59,14 @@ from avui.runtime import (
     AppState,
     Event,
     InterruptPolicyConfig,
+    Lane,
+    Message,
+    PostResult,
     RuntimeSessionConfig,
     ScopeKind,
     SuspendFramePolicy,
     ThreadExecutor,
+    lane_capacity,
 )
 from avui.widget import ConfirmationRequest, ItemRendererRegistry, TextValidatorRegistry
 from avui.widgets import (
@@ -817,6 +821,57 @@ def test_layout_diagnostics_use_the_direct_event_route() -> None:
         "widget_id": "root",
         "geometry_epoch": 7,
     }
+    host.close()
+
+
+def test_lifecycle_overflow_publishes_normalized_queue_diagnostic() -> None:
+    channels = ChannelHub()
+    host = host_at(
+        EXAMPLES / "hello.yaml",
+        activate_providers=False,
+        provider_services=RuntimeProviderServices(
+            factories=ProviderFactoryServices(channel_hub=channels)
+        ),
+    )
+    host.start()
+    delivered: list[Event] = []
+    subscribed = channels.subscribe(
+        host.application.root_scope,
+        "runtime.queue.overflow",
+        host.tags.types,
+        lambda event, _origin: delivered.append(event),
+    )
+    assert subscribed.ok, subscribed.diagnostics
+
+    queue = host.application.queue
+    for _index in range(lane_capacity(Lane.LIFECYCLE)):
+        assert (
+            queue.post(Message(Lane.LIFECYCLE, lambda: None))
+            is PostResult.ACCEPTED
+        )
+    assert (
+        queue.post(
+            Message(
+                Lane.LIFECYCLE,
+                lambda: None,
+                coalesce_key="suspend",
+            )
+        )
+        is PostResult.OVERFLOW_COLLAPSED
+    )
+    assert not delivered
+
+    queue.drain()
+    assert len(delivered) == 1
+    event = delivered[0]
+    assert event.phase.value == "direct"
+    assert event.target is None
+    assert event.payload == {
+        "lane": 0,
+        "collapsed_intent": "suspend",
+        "collapsed_count": 1,
+    }
+    assert any("runtime.queue.overflow" in item for item in host.diagnostics)
     host.close()
 
 

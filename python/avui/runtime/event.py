@@ -112,6 +112,7 @@ _TAXONOMY: Final = frozenset(
         "layout.oscillation",
         "widget.collapsed",
         "widget.error",
+        "runtime.queue.overflow",
     }
 )
 

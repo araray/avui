@@ -88,6 +88,13 @@ class QueueCounters:
     overflow_collapsed: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class QueueOverflowDiagnostic:
+    lane: Lane
+    collapsed_intent: str
+    collapsed_count: int
+
+
 class PostResult(IntEnum):
     ACCEPTED = 0
     COALESCED = 1
@@ -108,6 +115,11 @@ class RuntimeQueue:
         self._shutdown_admission = False
         self._runtime_suspended = False
         self._waker: Callable[[], None] | None = None
+        self._pending_overflow_diagnostics: dict[str, int] = {}
+        self._overflow_observers: dict[
+            int, Callable[[QueueOverflowDiagnostic], None]
+        ] = {}
+        self._next_overflow_observer_id = 0
         self._lock = Lock()
 
     def _next_sequence(self) -> int:
@@ -168,6 +180,7 @@ class RuntimeQueue:
                         counters,
                         overflow_collapsed=counters.overflow_collapsed + 1,
                     )
+                    self._note_lifecycle_overflow_locked(message.coalesce_key)
                     return PostResult.OVERFLOW_COLLAPSED
             elif message.lane in {Lane.INPUT, Lane.PROVIDER}:
                 if not message.coalesce_key:
@@ -188,6 +201,52 @@ class RuntimeQueue:
         )
         return PostResult.ACCEPTED
 
+    def _note_lifecycle_overflow_locked(self, intent: str) -> None:
+        selected = intent or "unspecified"
+        if selected in self._pending_overflow_diagnostics:
+            self._pending_overflow_diagnostics[selected] += 1
+            return
+        if len(self._pending_overflow_diagnostics) < 64:
+            self._pending_overflow_diagnostics[selected] = 1
+            return
+        aggregate = "additional-lifecycle-intents"
+        if aggregate not in self._pending_overflow_diagnostics:
+            last = next(reversed(self._pending_overflow_diagnostics))
+            count = self._pending_overflow_diagnostics.pop(last)
+            self._pending_overflow_diagnostics[aggregate] = count
+        self._pending_overflow_diagnostics[aggregate] += 1
+
+    def add_overflow_observer(
+        self, observer: Callable[[QueueOverflowDiagnostic], None]
+    ) -> int:
+        if not callable(observer):
+            raise TypeError("overflow observer must be callable")
+        with self._lock:
+            self._next_overflow_observer_id += 1
+            identifier = self._next_overflow_observer_id
+            self._overflow_observers[identifier] = observer
+            return identifier
+
+    def remove_overflow_observer(self, identifier: int) -> bool:
+        if type(identifier) is not int or identifier <= 0:
+            return False
+        with self._lock:
+            return self._overflow_observers.pop(identifier, None) is not None
+
+    def _deliver_overflow_diagnostics(self) -> None:
+        with self._lock:
+            if not self._pending_overflow_diagnostics or not self._overflow_observers:
+                return
+            diagnostics = tuple(
+                QueueOverflowDiagnostic(Lane.LIFECYCLE, intent, count)
+                for intent, count in self._pending_overflow_diagnostics.items()
+            )
+            self._pending_overflow_diagnostics.clear()
+            observers = tuple(self._overflow_observers.values())
+        for diagnostic in diagnostics:
+            for observer in observers:
+                observer(diagnostic)
+
     def _pop(self, lane: Lane) -> Message | None:
         with self._lock:
             queue = self._lanes[int(lane)]
@@ -197,6 +256,9 @@ class RuntimeQueue:
         if type(budget) is not int or budget < 0:
             raise ValueError("drain budget must be non-negative")
         executed = 0
+
+        if budget:
+            self._deliver_overflow_diagnostics()
 
         while executed < budget:
             message = self._pop(Lane.LIFECYCLE)

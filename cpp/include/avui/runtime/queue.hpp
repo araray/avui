@@ -12,6 +12,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace avui {
 
@@ -81,6 +82,15 @@ struct QueueCounters {
     std::uint64_t overflow_collapsed = 0;  // lane 0 only
 };
 
+// Writer-side diagnostic delivered after lifecycle overflow was recorded.
+// Repeated collapses of the same intent before a drain are aggregated into
+// one bounded record; `collapsed_count` preserves the exact counter delta.
+struct QueueOverflowDiagnostic {
+    Lane lane = Lane::Lifecycle;
+    std::string collapsed_intent;
+    std::uint64_t collapsed_count = 0;
+};
+
 enum class PostResult {
     Accepted,          // message queued with a fresh sequence number
     Coalesced,         // merged into a pending message sharing the key
@@ -93,6 +103,9 @@ public:
     // Sequencer supplies sequence numbers; the Application injects its own
     // sequence domain, standalone uses get an internal counter.
     using Sequencer = std::function<std::uint64_t()>;
+    using OverflowObserver =
+        std::function<void(const QueueOverflowDiagnostic&)>;
+    using OverflowObserverId = std::uint64_t;
 
     Queue();
     explicit Queue(Sequencer sequencer);
@@ -131,15 +144,30 @@ public:
     // `missed` counter of Table 4.7); called by the scheduler.
     void note_missed_ticks(std::uint64_t count);
 
+    // Overflow diagnostics are retained in a bounded side buffer and
+    // delivered from drain(), never from the posting worker and never while
+    // the queue mutex is held (AVUI-RUN-011/033).
+    OverflowObserverId add_overflow_observer(OverflowObserver observer);
+    bool remove_overflow_observer(OverflowObserverId id);
+
 private:
     PostResult post_locked(Message msg);
+    void note_lifecycle_overflow_locked(std::string intent);
+    void deliver_overflow_diagnostics();
     static std::size_t lane_index(Lane lane) {
         return static_cast<std::size_t>(lane);
     }
 
     std::array<std::deque<Message>, kLaneCount> lanes_;
     std::array<QueueCounters, kLaneCount> counters_;
+    std::vector<QueueOverflowDiagnostic> pending_overflow_diagnostics_;
+    struct OverflowObserverEntry {
+        OverflowObserverId id = 0;
+        OverflowObserver observer;
+    };
+    std::vector<OverflowObserverEntry> overflow_observers_;
     Sequencer sequencer_;
+    OverflowObserverId next_overflow_observer_id_ = 0;
     std::uint64_t internal_sequence_ = 0;
     bool shutdown_admission_ = false;
     bool runtime_suspended_ = false;

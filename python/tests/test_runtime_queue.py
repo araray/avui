@@ -9,6 +9,7 @@ from avui.runtime import (
     Lane,
     Message,
     PostResult,
+    QueueOverflowDiagnostic,
     RuntimeQueue,
     lane_capacity,
 )
@@ -99,21 +100,37 @@ def test_input_backpressure_and_provider_drop_oldest() -> None:
 def test_lifecycle_overflow_collapses_and_emergency_slot_is_reserved() -> None:
     queue = RuntimeQueue()
     log: list[str] = []
+    diagnostics: list[QueueOverflowDiagnostic] = []
+
+    def observe(diagnostic: QueueOverflowDiagnostic) -> None:
+        assert queue.counters(Lane.LIFECYCLE).overflow_collapsed == 2
+        diagnostics.append(diagnostic)
+
+    observer = queue.add_overflow_observer(observe)
     capacity = lane_capacity(Lane.LIFECYCLE)
     for index in range(capacity):
         assert (
             queue.post(message(Lane.LIFECYCLE, str(index), log)) is PostResult.ACCEPTED
         )
     assert (
-        queue.post(message(Lane.LIFECYCLE, "collapsed", log))
+        queue.post(message(Lane.LIFECYCLE, "collapsed", log, "suspend"))
         is PostResult.OVERFLOW_COLLAPSED
     )
+    assert (
+        queue.post(message(Lane.LIFECYCLE, "collapsed-again", log, "suspend"))
+        is PostResult.OVERFLOW_COLLAPSED
+    )
+    assert not diagnostics
     emergency = message(Lane.LIFECYCLE, "restore", log)
     emergency.emergency = True
     assert queue.post(emergency) is PostResult.ACCEPTED
     assert queue.drain() == capacity + 1
     assert log[-1] == "restore"
-    assert queue.counters(Lane.LIFECYCLE).overflow_collapsed == 1
+    assert queue.counters(Lane.LIFECYCLE).overflow_collapsed == 2
+    assert diagnostics == [
+        QueueOverflowDiagnostic(Lane.LIFECYCLE, "suspend", 2)
+    ]
+    assert queue.remove_overflow_observer(observer)
 
 
 def test_fairness_caps_and_total_cycle_budget() -> None:

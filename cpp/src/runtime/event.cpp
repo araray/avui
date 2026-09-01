@@ -249,7 +249,7 @@ bool valid_event_type(std::string_view type) {
         }
     }
     if (type == "layout.oscillation" || type == "widget.collapsed" ||
-        type == "widget.error") {
+        type == "widget.error" || type == "runtime.queue.overflow") {
         return true;
     }
     // Prefix-governed namespaces (Table 5.9): focus.scope.* and the reserved

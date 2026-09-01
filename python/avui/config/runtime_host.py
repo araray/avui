@@ -73,11 +73,13 @@ from avui.runtime import (
     Application,
     Event,
     EventEmitter,
+    EventPhase,
     InterruptController,
     InterruptHooks,
     InterruptPolicyConfig,
     LifecycleNotification,
     PostResult,
+    QueueOverflowDiagnostic,
     RuntimeSession,
     RuntimeSessionConfig,
     RuntimeSuspensionHooks,
@@ -815,6 +817,7 @@ class DeclarativeRuntimeHost:
         self._application_command_handlers: list[int] = []
         self._lifecycle_observer = 0
         self._view_event_observer = 0
+        self._queue_overflow_observer = 0
         self._router_view_id_provider: Callable[[], str] | None = None
         self._layout_oscillation_sink: (
             Callable[[OscillationDiagnostic], None] | None
@@ -843,6 +846,11 @@ class DeclarativeRuntimeHost:
         self.commands = CommandRegistry(self.emitter)
         self.focus = FocusManager(self.emitter)
         self.router = EventRouter(self.emitter, self.commands)
+        self._queue_overflow_observer = (
+            self.application.queue.add_overflow_observer(
+                self._publish_queue_overflow
+            )
+        )
 
         def observe_lifecycle(note: LifecycleNotification) -> None:
             self._publish_direct(
@@ -1196,6 +1204,15 @@ class DeclarativeRuntimeHost:
         if isinstance(application, Application) and lifecycle_observer:
             try:
                 application.remove_lifecycle_observer(lifecycle_observer)
+            except BaseException as error:
+                errors.append(error)
+        queue_overflow_observer = getattr(self, "_queue_overflow_observer", 0)
+        self._queue_overflow_observer = 0
+        if isinstance(application, Application) and queue_overflow_observer:
+            try:
+                application.queue.remove_overflow_observer(
+                    queue_overflow_observer
+                )
             except BaseException as error:
                 errors.append(error)
         view_event_observer = getattr(self, "_view_event_observer", 0)
@@ -1896,6 +1913,32 @@ class DeclarativeRuntimeHost:
 
     def _publish_command_event(self, event: Event) -> None:
         self._publish_direct(event)
+
+    def _publish_queue_overflow(
+        self, diagnostic: QueueOverflowDiagnostic
+    ) -> None:
+        self.diagnose(
+            "runtime.queue.overflow: "
+            f"lane {int(diagnostic.lane)} collapsed lifecycle intent "
+            f"{diagnostic.collapsed_intent!r} "
+            f"(count {diagnostic.collapsed_count})"
+        )
+        try:
+            self._publish_direct(
+                self.emitter.emit(
+                    "runtime.queue.overflow",
+                    {
+                        "lane": int(diagnostic.lane),
+                        "collapsed_intent": diagnostic.collapsed_intent,
+                        "collapsed_count": diagnostic.collapsed_count,
+                    },
+                    phase=EventPhase.DIRECT,
+                )
+            )
+        except BaseException as error:
+            self.diagnose(
+                f"runtime.queue.overflow event delivery failed: {error}"
+            )
 
     def _interrupt_status_hint(self, hint: str) -> None:
         callback = self.config.interrupt_status_hint

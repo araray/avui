@@ -1514,6 +1514,61 @@ views:
               collapsed[0].payload.at("geometry_epoch"));
 }
 
+TEST(ConfigRuntimeHost, LifecycleOverflowPublishesNormalizedQueueDiagnostic) {
+    VirtualClock clock;
+    backend::HeadlessBackend backend;
+    events::ChannelHub channels;
+    RuntimeHostConfig config;
+    config.providers.channels = &channels;
+    DeclarativeRuntimeHost host(complete_plan(), backend, clock,
+                                std::move(config));
+    host.start();
+
+    std::vector<Event> overflow_events;
+    auto subscription = channels.subscribe(
+        host.application().root_scope(), "runtime.queue.overflow", nullptr,
+        [&overflow_events](const Event& event, const tags::TaggableNode*) {
+            overflow_events.push_back(event);
+        });
+    ASSERT_TRUE(subscription.ok());
+
+    Queue& queue = host.application().queue();
+    for (std::size_t index = 0; index < lane_capacity(Lane::Lifecycle);
+         ++index) {
+        Message pending;
+        pending.lane = Lane::Lifecycle;
+        pending.fn = [] {};
+        ASSERT_EQ(queue.post(std::move(pending)), PostResult::Accepted);
+    }
+    Message collapsed;
+    collapsed.lane = Lane::Lifecycle;
+    collapsed.coalesce_key = "suspend";
+    collapsed.fn = [] {};
+    ASSERT_EQ(queue.post(std::move(collapsed)),
+              PostResult::OverflowCollapsed);
+    EXPECT_TRUE(overflow_events.empty());
+
+    (void)queue.drain();
+    ASSERT_EQ(overflow_events.size(), 1u);
+    const Event& event = overflow_events.front();
+    EXPECT_EQ(event.phase, EventPhase::Direct);
+    EXPECT_FALSE(event.target.has_value());
+    EXPECT_EQ(event.payload.at("lane"), 0);
+    EXPECT_EQ(event.payload.at("collapsed_intent"), "suspend");
+    EXPECT_EQ(event.payload.at("collapsed_count"), 1);
+    EXPECT_NE(std::find_if(host.diagnostics().begin(),
+                           host.diagnostics().end(),
+                           [](const std::string& message) {
+                               return message.find("runtime.queue.overflow") !=
+                                      std::string::npos;
+                           }),
+              host.diagnostics().end());
+
+    EXPECT_NE(host.request_shutdown("overflow test complete"),
+              PostResult::Rejected);
+    (void)host.run_cycle();
+}
+
 TEST(ConfigRuntimeHost, RejectsMissingOrAmbiguousViewBeforeBackendAcquisition) {
     const ConstructionPlan multiple = plan_from(R"(
 schema: avui.app/v1

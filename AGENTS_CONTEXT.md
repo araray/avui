@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R42; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R43; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14609,3 +14609,36 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   implement the canonical command IDs with real handlers, followed by Python
   package topology and the remaining native visibility/package-manager/C ABI
   work.
+
+### R43 — lifecycle overflow diagnostics and exact shared event catalog (COMPLETE AVUI-RUN-033…040 / AVUI-EVT-001…013)
+
+- Closed the Table 4.7 lifecycle-overflow observability gap in both queues.
+  Any posting thread records the collapsed lifecycle intent and increments the
+  existing counter without blocking. Repeated collapses are aggregated by
+  intent in a fixed 64-record side buffer; a hostile stream of distinct intent
+  strings folds into one bounded aggregate while preserving the total count.
+  The queue wakes its owner, but invokes no observer from the posting worker.
+- Overflow observers run only from `drain()`, after the queue mutex is released.
+  Mirrored tests reenter `counters()` from the observer to prove the no-lock-
+  across-callback invariant. Observer delivery uses a stable snapshot, and
+  explicit registration IDs let hosts detach only their own callback.
+- Both declarative hosts translate each writer-side record into a retained
+  human diagnostic and a normalized direct `runtime.queue.overflow` event.
+  The payload is `{lane: 0, collapsed_intent, collapsed_count}`, shares the
+  Application sequence/monotonic clock domain, and travels through the same
+  Router journal and ChannelHub as other runtime diagnostics. Host teardown
+  removes the queue observer before releasing the event graph.
+- Reconciled Appendix 17.13 and `tests/events/event_conformance.json` exactly:
+  all **78 framework event types** now match, plus the corpus's permitted
+  `user.application.refresh` example. Added approval/session events,
+  `focus.scope.pushed`, `focus.scope.restored`, and queue overflow; removed the
+  obsolete `focus.scope.entered`. Both runtime taxonomies accept the resulting
+  shared corpus.
+- Verification: **49 focused Python runtime/event/host tests** pass; focused
+  Ruff and strict mypy checks pass. The warning-clean native build succeeds,
+  and the two shared event-corpus tests plus mirrored queue and declarative-host
+  overflow tests pass. Diff hygiene is clean. No CI/workflow file was touched.
+- Next: implement the nine published command IDs with real handlers rather than
+  registry-only aliases: list navigation first, then overlay dismissal,
+  scroll-to, view switching, and the session-new persistence boundary. After
+  that, complete Python public package topology.

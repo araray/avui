@@ -143,6 +143,14 @@ TEST(Queue, CoalescibleOverflowDropsOldest) {
 TEST(Queue, LifecycleLaneNeverDropsAndCollapsesOverflow) {
     avui::Queue q;
     std::vector<std::string> log;
+    std::vector<avui::QueueOverflowDiagnostic> diagnostics;
+    const auto observer = q.add_overflow_observer(
+        [&q, &diagnostics](const avui::QueueOverflowDiagnostic& diagnostic) {
+            // Observer delivery is writer-side and outside the queue mutex.
+            EXPECT_EQ(q.counters(avui::Lane::Lifecycle).overflow_collapsed,
+                      2u);
+            diagnostics.push_back(diagnostic);
+        });
     // Fill lane 0 with distinct lifecycle intents (no coalescing key).
     const std::size_t cap = avui::lane_capacity(avui::Lane::Lifecycle);
     for (std::size_t i = 0; i < cap; ++i) {
@@ -154,9 +162,14 @@ TEST(Queue, LifecycleLaneNeverDropsAndCollapsesOverflow) {
     }
     // A distinct lifecycle intent on a full lane collapses into the
     // in-flight action (Table 4.7 lane 0) — never dropped, never blocked.
-    EXPECT_EQ(q.post(make_msg(avui::Lane::Lifecycle, "suspend", &log)),
+    EXPECT_EQ(q.post(make_msg(avui::Lane::Lifecycle, "suspend", &log,
+                              "suspend")),
               avui::PostResult::OverflowCollapsed);
-    EXPECT_EQ(q.counters(avui::Lane::Lifecycle).overflow_collapsed, 1u);
+    EXPECT_EQ(q.post(make_msg(avui::Lane::Lifecycle, "suspend-again", &log,
+                              "suspend")),
+              avui::PostResult::OverflowCollapsed);
+    EXPECT_EQ(q.counters(avui::Lane::Lifecycle).overflow_collapsed, 2u);
+    EXPECT_TRUE(diagnostics.empty());
     // The reserved emergency slot still admits terminal restoration.
     avui::Message emergency = make_msg(avui::Lane::Lifecycle, "restore", &log);
     emergency.emergency = true;
@@ -165,6 +178,11 @@ TEST(Queue, LifecycleLaneNeverDropsAndCollapsesOverflow) {
     ASSERT_EQ(log.size(), cap + 1);
     EXPECT_EQ(log.front(), "l0");
     EXPECT_EQ(log.back(), "restore");
+    ASSERT_EQ(diagnostics.size(), 1u);
+    EXPECT_EQ(diagnostics[0].lane, avui::Lane::Lifecycle);
+    EXPECT_EQ(diagnostics[0].collapsed_intent, "suspend");
+    EXPECT_EQ(diagnostics[0].collapsed_count, 2u);
+    EXPECT_TRUE(q.remove_overflow_observer(observer));
 }
 
 TEST(Queue, FairnessCapsPerDrainCycle) {

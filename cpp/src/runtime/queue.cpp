@@ -1,8 +1,24 @@
 #include <avui/runtime/queue.hpp>
 
+#include <limits>
+#include <stdexcept>
 #include <utility>
 
 namespace avui {
+namespace {
+
+constexpr std::size_t kMaxPendingOverflowDiagnostics = 64;
+constexpr const char* kUnspecifiedLifecycleIntent = "unspecified";
+constexpr const char* kAdditionalLifecycleIntents =
+    "additional-lifecycle-intents";
+
+void increment_saturating(std::uint64_t& value) {
+    if (value != std::numeric_limits<std::uint64_t>::max()) {
+        ++value;
+    }
+}
+
+} // namespace
 
 Queue::Queue()
     : sequencer_([this] { return ++internal_sequence_; }) {}
@@ -52,6 +68,7 @@ PostResult Queue::post_locked(Message msg) {
                 break; // use the reserved emergency slot
             }
             ++ctr.overflow_collapsed;
+            note_lifecycle_overflow_locked(std::move(msg.coalesce_key));
             return PostResult::OverflowCollapsed;
         case Lane::Input:
         case Lane::Provider:
@@ -81,8 +98,60 @@ PostResult Queue::post_locked(Message msg) {
     return PostResult::Accepted;
 }
 
+void Queue::note_lifecycle_overflow_locked(std::string intent) {
+    if (intent.empty()) {
+        intent = kUnspecifiedLifecycleIntent;
+    }
+    for (auto& diagnostic : pending_overflow_diagnostics_) {
+        if (diagnostic.collapsed_intent == intent) {
+            increment_saturating(diagnostic.collapsed_count);
+            return;
+        }
+    }
+    if (pending_overflow_diagnostics_.size() <
+        kMaxPendingOverflowDiagnostics) {
+        pending_overflow_diagnostics_.push_back(
+            QueueOverflowDiagnostic{Lane::Lifecycle, std::move(intent), 1});
+        return;
+    }
+    for (auto& diagnostic : pending_overflow_diagnostics_) {
+        if (diagnostic.collapsed_intent == kAdditionalLifecycleIntents) {
+            increment_saturating(diagnostic.collapsed_count);
+            return;
+        }
+    }
+    // The final slot becomes a bounded aggregate if all 64 slots were
+    // consumed by distinct hostile intent strings before the writer drained.
+    auto& diagnostic = pending_overflow_diagnostics_.back();
+    diagnostic.collapsed_intent = kAdditionalLifecycleIntents;
+    increment_saturating(diagnostic.collapsed_count);
+}
+
+void Queue::deliver_overflow_diagnostics() {
+    std::vector<QueueOverflowDiagnostic> diagnostics;
+    std::vector<OverflowObserverEntry> observers;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (pending_overflow_diagnostics_.empty() ||
+            overflow_observers_.empty()) {
+            return;
+        }
+        diagnostics.swap(pending_overflow_diagnostics_);
+        observers = overflow_observers_;
+    }
+    for (const auto& diagnostic : diagnostics) {
+        for (const auto& entry : observers) {
+            entry.observer(diagnostic);
+        }
+    }
+}
+
 std::size_t Queue::drain(std::size_t budget) {
     std::size_t executed = 0;
+
+    if (budget > 0) {
+        deliver_overflow_diagnostics();
+    }
 
     // Lane 0 drains completely and preempts all other lanes (Table 4.7).
     while (executed < budget) {
@@ -185,6 +254,30 @@ std::size_t Queue::discard_non_lifecycle() {
 void Queue::note_missed_ticks(std::uint64_t count) {
     std::lock_guard<std::mutex> lock(mutex_);
     counters_[lane_index(Lane::Timer)].missed += count;
+}
+
+Queue::OverflowObserverId
+Queue::add_overflow_observer(OverflowObserver observer) {
+    if (!observer) {
+        throw std::invalid_argument("overflow observer must be callable");
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    const OverflowObserverId id = ++next_overflow_observer_id_;
+    overflow_observers_.push_back(
+        OverflowObserverEntry{id, std::move(observer)});
+    return id;
+}
+
+bool Queue::remove_overflow_observer(OverflowObserverId id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto it = overflow_observers_.begin();
+         it != overflow_observers_.end(); ++it) {
+        if (it->id == id) {
+            overflow_observers_.erase(it);
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace avui

@@ -669,6 +669,11 @@ class DeclarativeRuntimeHost::Impl {
         // If the UI writer was started, RuntimeSession owns the finally-safe
         // shutdown. Keep every captured service alive until it has run.
         session_.reset();
+        if (queue_overflow_observer_ != 0) {
+            (void)app_.queue().remove_overflow_observer(
+                queue_overflow_observer_);
+            queue_overflow_observer_ = 0;
+        }
         if (theme_watcher_ != nullptr) {
             theme_watcher_->stop();
         }
@@ -727,6 +732,30 @@ class DeclarativeRuntimeHost::Impl {
                         const tags::TaggableNode* origin = nullptr) {
         router_.dispatch_direct_in_place(event);
         (void)channels_->publish(event, origin);
+    }
+
+    void publish_queue_overflow(const QueueOverflowDiagnostic& diagnostic) {
+        std::ostringstream message;
+        message << "runtime.queue.overflow: lane "
+                << static_cast<unsigned>(diagnostic.lane)
+                << " collapsed lifecycle intent '"
+                << diagnostic.collapsed_intent << "'"
+                << " (count " << diagnostic.collapsed_count << ')';
+        diagnose(message.str());
+        try {
+            publish_direct(emitter_.emit(
+                "runtime.queue.overflow",
+                {{"lane", static_cast<unsigned>(diagnostic.lane)},
+                 {"collapsed_intent", diagnostic.collapsed_intent},
+                 {"collapsed_count", diagnostic.collapsed_count}},
+                std::nullopt, EventPhase::Direct));
+        } catch (const std::exception& error) {
+            diagnose(std::string("runtime.queue.overflow event delivery ") +
+                     "failed: " + error.what());
+        } catch (...) {
+            diagnose("runtime.queue.overflow event delivery failed: "
+                     "non-standard exception");
+        }
     }
 
     Event publish_routed(Event event, const events::Node* target) {
@@ -1358,6 +1387,10 @@ class DeclarativeRuntimeHost::Impl {
         channels_ = config_.providers.channels != nullptr
                         ? config_.providers.channels
                         : &owned_channels_;
+        queue_overflow_observer_ = app_.queue().add_overflow_observer(
+            [this](const QueueOverflowDiagnostic& diagnostic) {
+                publish_queue_overflow(diagnostic);
+            });
         transform_graph_ = instantiate_transform_graph(plan_);
 
         RuntimeProviderServices provider_services = config_.providers;
@@ -1988,6 +2021,7 @@ class DeclarativeRuntimeHost::Impl {
     bool widgets_suspended_ = false;
     std::string mounted_root_id_;
     std::array<Application::StepHookId, 9> hooks_{};
+    Queue::OverflowObserverId queue_overflow_observer_ = 0;
     std::vector<std::string> diagnostics_;
     std::vector<control::RuntimeSnapshotRecord> control_snapshots_;
     std::vector<RetainedSnapshot> retained_snapshots_;
