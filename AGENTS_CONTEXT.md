@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R24; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R25; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -117,12 +117,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   control operations/adapters and add `PLATFORM-SER-013` wherever POSIX private
   modes have no equivalent. Core snapshot persistence is therefore complete.
   The protocol-neutral operation metadata registry, strict
-  `avui.control/v1` envelope codec, inspect/list schemas, and central-queue
-  dispatcher are now complete in both runtimes. Declarative hosts expose live
-  app/view/widget inspection and deterministic listing without adapter-side
-  mutation. The active slice is resolver coverage for the remaining catalog
-  target classes, followed by the shared session/grant/consent/audit core. CI
-  remains out of scope at the owner's request.
+  `avui.control/v1` envelope codec, live 15-class resolver, typed
+  inspect/list/get/watch/approval-decision schemas, session/grant registries,
+  approval lifecycle, and central-queue dispatcher now match in both runtimes.
+  Initial grant checks and audit records occur safely before queue admission,
+  while execution and watch delivery retain live authority rechecks. The next
+  control slice is the unified `consent-required` verdict and bounded parked-
+  envelope continuation. CI remains out of scope at the owner's request.
 - Durable protocol/operator audit storage now matches in C++ and Python.
   Persistence-enabled declarative hosts attach their live Schema 11.2 tail to
   a private, single-writer `audit/` segment store; hosts without persistent
@@ -131,8 +132,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   digest links, segment digest links, and every retained audit record before
   seeding the live log's record IDs and per-session sequences. Headless host
   inspection exposes only live/durable metadata; verified records remain
-  available through the existing audit-log API. The next control gap is safe
-  pre-admission/backpressure audit coverage, not durable storage.
+  available through the existing audit-log API. Valid requests and their
+  initial grant decisions are now recorded before queue submission, queue
+  rejection is terminally audited, and execution/delivery still rechecks live
+  authority. The next control gap is consent-required parking/continuation,
+  not audit admission or durable storage.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -13835,3 +13839,44 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   backpressure, while retaining the authoritative execution/delivery-time
   recheck. Then implement parked-envelope allow-once continuation and the
   registered `agent-approval` widget before remaining mutations or adapters.
+
+### R25 — concurrent pre-admission authorization and backpressure audit (AVUI-CTL-021/023)
+
+- Reconciled file 10's explicit ordering rule: dispatch arguments are fully
+  validated first; every otherwise valid request then emits
+  `operation.invoke`, and grant-bearing `get`, `watch`, and
+  `approval.decide` requests emit their initial `capability.check` before any
+  runtime-queue post. Invalid arguments still throw without consuming queue
+  capacity or creating an audit record.
+- Session and approval registries now publish immutable, mutex-protected
+  admission snapshots whenever writer-owned state changes. External producer
+  threads can therefore check active session identity, bearer expiry, current
+  independently scoped grants, and retained approval capability class without
+  reading the mutable writer-owned registries. Audit append/tail/count/close
+  operations are serialized too, including durable sink calls, so concurrent
+  producers retain one record-ID chain and one monotonic per-session sequence.
+- A denied pre-admission decision completes synchronously without entering the
+  queue and records invoke/check/result in order. An accepted request still
+  performs the authoritative writer-time check; if authority expires or is
+  revoked between admission and execution, a second denied capability record
+  precedes the terminal result. Successful duplicate checks are suppressed,
+  while watch delivery continues to audit any later loss of authority.
+- A saturated internal lane still returns `false` and does not call the
+  completion callback, preserving the public backpressure contract, but now
+  records `operation.invoke` followed by an `operation.result` with
+  `operation.cancelled`. Dispatcher-close races during admission also receive
+  exactly one terminal result without locking recursively.
+- Mirrored tests cover immediate denial with unchanged queue depth, admitted
+  then expired authority, actual external-thread submission, concurrent audit
+  producers, and queue rejection with no completion callback. Focused control
+  verification passes **40/40 CTest registrations** and **40 Python tests**;
+  the full suites pass **1503/1503 CTest registrations** and **1682 Python
+  tests plus 18 platform skips**. Ruff is clean over owned Python/examples,
+  strict mypy is green over **198 source files**, the native build is
+  warning-clean, and no CI/workflow file was touched. The Python suite must run
+  with a non-dumb test `TERM` because one CLI test intentionally exercises the
+  interactive-host selection path; its first run under the shell's
+  `TERM=dumb` selected the correctly degraded plain-text path instead.
+- Next: implement the unified `consent-required` verdict with bounded parked-
+  envelope continuation (especially allow-once), then register the
+  `agent-approval` widget before remaining mutations or MCP/AHP adapters.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -209,3 +210,19 @@ def test_failed_sink_does_not_evict_retained_records() -> None:
     with pytest.raises(RuntimeError, match="durable sink"):
         log.append(_entry(4))
     assert log.records == retained
+
+
+def test_concurrent_producers_receive_one_ordered_sequence() -> None:
+    log = AuditLog(timestamp_factory=_timestamp)
+    entries = tuple(
+        _entry(index, session_id="parallel")
+        for index in range(8 * 32)
+    )
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        tuple(executor.map(log.append, entries))
+
+    records = log.records
+    assert len(records) == len(entries)
+    assert sorted(record.sequence for record in records) == list(
+        range(1, len(entries) + 1)
+    )

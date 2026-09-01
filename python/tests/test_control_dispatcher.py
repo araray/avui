@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 from collections.abc import Generator
@@ -550,6 +551,7 @@ def test_get_requires_live_scoped_token_and_returns_typed_object_state(
     assert widget["class"] == "widget"
     assert widget["state"]["id"] == "root"
 
+    depth_before_denial = runtime.application.queue.depth(Lane.INTERNAL)
     assert runtime.dispatcher.submit(
         _envelope(
             "get",
@@ -560,12 +562,24 @@ def test_get_requires_live_scoped_token_and_returns_typed_object_state(
         ),
         outcomes.append,
     )
-    runtime.application.queue.drain(4096)
     denied = outcomes.pop()
+    assert runtime.application.queue.depth(Lane.INTERNAL) == depth_before_denial
     assert denied.error is not None
     assert denied.error.code is ControlErrorCode.CAPABILITY_DENIED
     assert denied.error.context is not None
     assert denied.error.context["authorization"] == "token-invalid"
+    denied_audit = [
+        record
+        for record in runtime.audit.records
+        if record.trace_id == "trace-bad-token"
+    ]
+    assert [record.event for record in denied_audit] == [
+        "operation.invoke",
+        "capability.check",
+        "operation.result",
+    ]
+    assert denied_audit[1].status == "denied"
+    assert denied_audit[2].error_code == "capability.denied"
 
     internal: list[ControlOutcome] = []
     assert runtime.dispatcher.submit(
@@ -599,6 +613,21 @@ def test_get_requires_live_scoped_token_and_returns_typed_object_state(
     assert expired[0].error.retryable
     assert expired[0].error.context is not None
     assert expired[0].error.context["authorization"] == "token-expired"
+    expired_audit = [
+        record
+        for record in runtime.audit.records
+        if record.trace_id == "trace-expired-before-execute"
+    ]
+    assert [record.event for record in expired_audit] == [
+        "operation.invoke",
+        "capability.check",
+        "capability.check",
+        "operation.result",
+    ]
+    assert [record.status for record in expired_audit[1:3]] == [
+        "granted",
+        "denied",
+    ]
 
     schema = json.loads(
         (ROOT / "schemas/avui.control.introspection.v1.schema.json").read_text(
@@ -606,6 +635,59 @@ def test_get_requires_live_scoped_token_and_returns_typed_object_state(
         )
     )
     Draft202012Validator(schema["$defs"]["ObjectState"]).validate(result)
+
+
+def test_external_producer_admission_uses_published_authority_snapshot(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.sessions.connect(
+        "producer",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect-producer",
+    )
+    runtime.sessions.authenticate("producer", "trace-auth-producer")
+    activation = runtime.sessions.activate(
+        "producer",
+        ("2026-07-28",),
+        (
+            CapabilityGrant(
+                GrantId.STATE_READ,
+                "avui://app/demo/view/main/widget/*",
+            ),
+        ),
+        "trace-active-producer",
+    )
+    outcomes: list[ControlOutcome] = []
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        submitted = executor.submit(
+            runtime.dispatcher.submit,
+            _envelope(
+                "get",
+                "avui://app/demo/view/main/widget/root",
+                identifier="producer-get",
+                session_id="producer",
+                capability_token=activation.token.value,
+            ),
+            outcomes.append,
+        ).result()
+
+    assert submitted
+    assert outcomes == []
+    admitted_audit = [
+        record
+        for record in runtime.audit.records
+        if record.trace_id == "trace-producer-get"
+    ]
+    assert [record.event for record in admitted_audit] == [
+        "operation.invoke",
+        "capability.check",
+    ]
+    assert admitted_audit[1].status == "granted"
+
+    runtime.application.queue.drain(4096)
+    assert len(outcomes) == 1
+    assert outcomes[0].ok
 
 
 def test_watch_stream_renews_suspends_resumes_and_rechecks_grants(
@@ -1138,6 +1220,7 @@ def test_close_cancels_pending_and_leaves_queued_callback_inert(
 def test_queue_backpressure_and_completion_failure_are_contained(
     runtime: RuntimeFixture,
 ) -> None:
+    rejected: list[ControlOutcome] = []
     for _ in range(lane_capacity(Lane.INTERNAL)):
         assert (
             runtime.application.queue.post(Message(Lane.INTERNAL))
@@ -1145,9 +1228,20 @@ def test_queue_backpressure_and_completion_failure_are_contained(
         )
     assert not runtime.dispatcher.submit(
         _envelope("inspect", "avui://app/demo", identifier="rejected"),
-        lambda _outcome: None,
+        rejected.append,
     )
     assert runtime.dispatcher.counters.rejected == 1
+    assert rejected == []
+    rejected_audit = [
+        record
+        for record in runtime.audit.records
+        if record.trace_id == "trace-rejected"
+    ]
+    assert [record.event for record in rejected_audit] == [
+        "operation.invoke",
+        "operation.result",
+    ]
+    assert rejected_audit[1].error_code == "operation.cancelled"
     while runtime.application.queue.depth(Lane.INTERNAL):
         runtime.application.queue.drain(4096)
 

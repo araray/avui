@@ -41,13 +41,14 @@ void optional_text(const std::optional<std::string> &value,
 
 const std::set<std::string> &events() {
   static const std::set<std::string> values = {
-      "session.connecting", "session.authenticated", "session.active",
-      "session.paused", "session.resumed", "session.quarantined",
-      "session.disconnected", "session.rejected", "capability.check",
-      "approval.requested", "approval.presented", "approval.decided",
-      "approval.timed_out", "approval.withdrawn", "operation.invoke",
-      "operation.result", "data.export", "input.inject", "snapshot.capture",
-      "snapshot.restore", "lifecycle.control", "replay.marker"};
+      "session.connecting",   "session.authenticated", "session.active",
+      "session.paused",       "session.resumed",       "session.quarantined",
+      "session.disconnected", "session.rejected",      "capability.check",
+      "approval.requested",   "approval.presented",    "approval.decided",
+      "approval.timed_out",   "approval.withdrawn",    "operation.invoke",
+      "operation.result",     "data.export",           "input.inject",
+      "snapshot.capture",     "snapshot.restore",      "lifecycle.control",
+      "replay.marker"};
   return values;
 }
 
@@ -156,7 +157,8 @@ void diff_paths(const nlohmann::json &raw, const nlohmann::json &redacted,
   if (raw == redacted) {
     return;
   }
-  if (raw.is_object() && redacted.is_object() && raw.size() == redacted.size()) {
+  if (raw.is_object() && redacted.is_object() &&
+      raw.size() == redacted.size()) {
     bool keys_match = true;
     for (const auto &[key, value] : raw.items()) {
       (void)value;
@@ -173,12 +175,11 @@ void diff_paths(const nlohmann::json &raw, const nlohmann::json &redacted,
       return;
     }
   }
-  if (raw.is_array() && redacted.is_array() &&
-      raw.size() == redacted.size()) {
+  if (raw.is_array() && redacted.is_array() && raw.size() == redacted.size()) {
     for (std::size_t index = 0; index < raw.size(); ++index) {
-      const std::string child =
-          path.empty() ? "[" + std::to_string(index) + "]"
-                       : path + "[" + std::to_string(index) + "]";
+      const std::string child = path.empty()
+                                    ? "[" + std::to_string(index) + "]"
+                                    : path + "[" + std::to_string(index) + "]";
       diff_paths(raw[index], redacted[index], child, output);
     }
     return;
@@ -214,9 +215,9 @@ void AuditCorrelation::validate() const {
 
 nlohmann::json AuditCorrelation::to_json() const {
   validate();
-  return {{"transcriptBlockId",
-           transcript_block_id ? nlohmann::json(*transcript_block_id)
-                               : nlohmann::json(nullptr)},
+  return {{"transcriptBlockId", transcript_block_id
+                                    ? nlohmann::json(*transcript_block_id)
+                                    : nlohmann::json(nullptr)},
           {"toolCallId", tool_call_id ? nlohmann::json(*tool_call_id)
                                       : nlohmann::json(nullptr)}};
 }
@@ -252,9 +253,8 @@ void AuditEntry::validate() const {
                  canonicalize(*target) != *target)) {
     fail("target must be a canonical address");
   }
-  if (approval_ref &&
-      (approval_ref->rfind("avui://app/", 0) != 0 ||
-       canonicalize(*approval_ref) != *approval_ref)) {
+  if (approval_ref && (approval_ref->rfind("avui://app/", 0) != 0 ||
+                       canonicalize(*approval_ref) != *approval_ref)) {
     fail("approval reference must be a canonical address");
   }
   if (capability_check) {
@@ -273,18 +273,9 @@ void AuditRecord::validate() const {
   if (sequence == 0) {
     fail("sequence must be positive");
   }
-  AuditEntry probe{session_id,
-                   adapter,
-                   client_identity,
-                   trace_id,
-                   event,
-                   status,
-                   nullptr,
-                   operation,
-                   target,
-                   capability_check,
-                   approval_ref,
-                   error_code,
+  AuditEntry probe{session_id, adapter,          client_identity, trace_id,
+                   event,      status,           nullptr,         operation,
+                   target,     capability_check, approval_ref,    error_code,
                    correlation};
   probe.validate();
   const std::set<std::string> unique_fields(redaction_fields.begin(),
@@ -309,43 +300,42 @@ void AuditRecord::validate() const {
 
 nlohmann::json AuditRecord::to_json() const {
   validate();
-  return {{"$schema", kAuditSchema},
-          {"recordId", record_id},
-          {"timestamp", timestamp},
-          {"sequence", sequence},
-          {"sessionId", session_id},
-          {"adapter", adapter},
-          {"clientIdentity", client_identity.to_json()},
-          {"traceId", trace_id},
-          {"correlation", correlation.to_json()},
-          {"event", event},
-          {"operation", operation ? nlohmann::json(*operation)
-                                  : nlohmann::json(nullptr)},
-          {"target", target ? nlohmann::json(*target) : nlohmann::json(nullptr)},
-          {"capabilityCheck",
-           capability_check ? capability_check->to_json()
-                            : nlohmann::json(nullptr)},
-          {"approvalRef", approval_ref ? nlohmann::json(*approval_ref)
-                                       : nlohmann::json(nullptr)},
-          {"outcome",
-           {{"status", status},
-            {"errorCode", error_code ? nlohmann::json(*error_code)
-                                     : nlohmann::json(nullptr)}}},
-          {"redaction",
-           {{"applied", !redaction_fields.empty()},
-            {"fields", redaction_fields},
-            {"policy", redaction_policy}}},
-          {"payloadDigest", payload_digest}};
+  return {
+      {"$schema", kAuditSchema},
+      {"recordId", record_id},
+      {"timestamp", timestamp},
+      {"sequence", sequence},
+      {"sessionId", session_id},
+      {"adapter", adapter},
+      {"clientIdentity", client_identity.to_json()},
+      {"traceId", trace_id},
+      {"correlation", correlation.to_json()},
+      {"event", event},
+      {"operation",
+       operation ? nlohmann::json(*operation) : nlohmann::json(nullptr)},
+      {"target", target ? nlohmann::json(*target) : nlohmann::json(nullptr)},
+      {"capabilityCheck", capability_check ? capability_check->to_json()
+                                           : nlohmann::json(nullptr)},
+      {"approvalRef",
+       approval_ref ? nlohmann::json(*approval_ref) : nlohmann::json(nullptr)},
+      {"outcome",
+       {{"status", status},
+        {"errorCode",
+         error_code ? nlohmann::json(*error_code) : nlohmann::json(nullptr)}}},
+      {"redaction",
+       {{"applied", !redaction_fields.empty()},
+        {"fields", redaction_fields},
+        {"policy", redaction_policy}}},
+      {"payloadDigest", payload_digest}};
 }
 
 AuditRecord audit_record_from_json(const nlohmann::json &document) {
   try {
     exact_keys(document,
-               {"$schema", "recordId", "timestamp", "sequence",
-                "sessionId", "adapter", "clientIdentity", "traceId",
-                "correlation", "event", "operation", "target",
-                "capabilityCheck", "approvalRef", "outcome", "redaction",
-                "payloadDigest"},
+               {"$schema", "recordId", "timestamp", "sequence", "sessionId",
+                "adapter", "clientIdentity", "traceId", "correlation", "event",
+                "operation", "target", "capabilityCheck", "approvalRef",
+                "outcome", "redaction", "payloadDigest"},
                "audit record");
     if (!document.at("$schema").is_string() ||
         document.at("$schema").get<std::string>() != kAuditSchema) {
@@ -360,8 +350,7 @@ AuditRecord audit_record_from_json(const nlohmann::json &document) {
     const nlohmann::json &outcome = document.at("outcome");
     exact_keys(outcome, {"status", "errorCode"}, "audit outcome");
     const nlohmann::json &redaction = document.at("redaction");
-    exact_keys(redaction, {"applied", "fields", "policy"},
-               "audit redaction");
+    exact_keys(redaction, {"applied", "fields", "policy"}, "audit redaction");
     if (!redaction.at("applied").is_boolean() ||
         !redaction.at("fields").is_array()) {
       fail("audit redaction has invalid field types");
@@ -369,11 +358,10 @@ AuditRecord audit_record_from_json(const nlohmann::json &document) {
     std::optional<AuditCapabilityCheck> capability_check;
     const nlohmann::json &capability = document.at("capabilityCheck");
     if (!capability.is_null()) {
-      exact_keys(capability, {"grant", "result"},
-                 "audit capability check");
-      capability_check = AuditCapabilityCheck{
-          capability.at("grant").get<std::string>(),
-          capability.at("result").get<std::string>()};
+      exact_keys(capability, {"grant", "result"}, "audit capability check");
+      capability_check =
+          AuditCapabilityCheck{capability.at("grant").get<std::string>(),
+                               capability.at("result").get<std::string>()};
     }
     AuditRecord record{
         document.at("recordId").get<std::string>(),
@@ -435,16 +423,15 @@ AuditLog::AuditLog(AuditLogOptions options)
       fail("initial per-session sequences must increase");
     }
     sequences_[record.session_id] = record.sequence;
-    if (record.record_id.rfind("aud_", 0) == 0 &&
-        record.record_id.size() > 4 &&
+    if (record.record_id.rfind("aud_", 0) == 0 && record.record_id.size() > 4 &&
         std::all_of(record.record_id.begin() + 4, record.record_id.end(),
                     [](unsigned char character) {
                       return character >= '0' && character <= '9';
                     })) {
       try {
-        next_record_ =
-            std::max(next_record_, static_cast<std::uint64_t>(
-                                       std::stoull(record.record_id.substr(4))));
+        next_record_ = std::max(next_record_,
+                                static_cast<std::uint64_t>(
+                                    std::stoull(record.record_id.substr(4))));
       } catch (const std::exception &) {
         fail("initial numeric record id is out of range");
       }
@@ -457,8 +444,8 @@ AuditLog::AuditLog(AuditLogOptions options)
     retained_bytes_ += bytes;
     records_.push_back({std::move(record), bytes});
   }
-  next_record_ = std::max(next_record_,
-                          static_cast<std::uint64_t>(records_.size()));
+  next_record_ =
+      std::max(next_record_, static_cast<std::uint64_t>(records_.size()));
 }
 
 std::string AuditLog::safe_text(std::string value, std::string path,
@@ -491,12 +478,13 @@ AuditLog::StoredRecord AuditLog::build(AuditEntry entry) {
                 "clientIdentity.transport", fields),
       safe_text(std::move(entry.client_identity.origin),
                 "clientIdentity.origin", fields)};
-  entry.session_id = safe_text(std::move(entry.session_id), "sessionId", fields);
+  entry.session_id =
+      safe_text(std::move(entry.session_id), "sessionId", fields);
   entry.trace_id = safe_text(std::move(entry.trace_id), "traceId", fields);
   if (entry.correlation.transcript_block_id) {
-    entry.correlation.transcript_block_id = safe_text(
-        std::move(*entry.correlation.transcript_block_id),
-        "correlation.transcriptBlockId", fields);
+    entry.correlation.transcript_block_id =
+        safe_text(std::move(*entry.correlation.transcript_block_id),
+                  "correlation.transcriptBlockId", fields);
   }
   if (entry.correlation.tool_call_id) {
     entry.correlation.tool_call_id =
@@ -514,8 +502,7 @@ AuditLog::StoredRecord AuditLog::build(AuditEntry entry) {
     entry.approval_ref =
         safe_text(std::move(*entry.approval_ref), "approvalRef", fields);
   }
-  entry.status =
-      safe_text(std::move(entry.status), "outcome.status", fields);
+  entry.status = safe_text(std::move(entry.status), "outcome.status", fields);
   if (entry.error_code) {
     entry.error_code =
         safe_text(std::move(*entry.error_code), "outcome.errorCode", fields);
@@ -527,25 +514,24 @@ AuditLog::StoredRecord AuditLog::build(AuditEntry entry) {
   }
 
   const std::uint64_t sequence = ++sequences_[entry.session_id];
-  AuditRecord record{
-      "aud_" + std::to_string(++next_record_),
-      timestamp,
-      sequence,
-      std::move(entry.session_id),
-      std::move(entry.adapter),
-      std::move(identity),
-      std::move(entry.trace_id),
-      std::move(entry.correlation),
-      std::move(entry.event),
-      std::move(entry.operation),
-      std::move(entry.target),
-      std::move(entry.capability_check),
-      std::move(entry.approval_ref),
-      std::move(entry.status),
-      std::move(entry.error_code),
-      std::move(fields),
-      "default-redact",
-      persistence::sha256_digest(raw_payload.dump())};
+  AuditRecord record{"aud_" + std::to_string(++next_record_),
+                     timestamp,
+                     sequence,
+                     std::move(entry.session_id),
+                     std::move(entry.adapter),
+                     std::move(identity),
+                     std::move(entry.trace_id),
+                     std::move(entry.correlation),
+                     std::move(entry.event),
+                     std::move(entry.operation),
+                     std::move(entry.target),
+                     std::move(entry.capability_check),
+                     std::move(entry.approval_ref),
+                     std::move(entry.status),
+                     std::move(entry.error_code),
+                     std::move(fields),
+                     "default-redact",
+                     persistence::sha256_digest(raw_payload.dump())};
   const std::string encoded = record.to_json().dump();
   if (encoded.size() > max_bytes_) {
     fail("record exceeds the byte bound");
@@ -554,6 +540,7 @@ AuditLog::StoredRecord AuditLog::build(AuditEntry entry) {
 }
 
 AuditRecord AuditLog::append(AuditEntry entry) {
+  std::lock_guard<std::mutex> lock(mutex_);
   if (closed_) {
     fail("log is closed");
   }
@@ -574,10 +561,10 @@ AuditRecord AuditLog::append(AuditEntry entry) {
     marker_entry.payload = {{"retention", "evicted"}};
     marker_entry.operation = "audit.retention";
     marker = build(std::move(marker_entry));
-    while (eviction_count < records_.size() &&
-           (records_.size() - eviction_count + 2 > max_records_ ||
-            retained_after_eviction + record.bytes + marker->bytes >
-                max_bytes_)) {
+    while (
+        eviction_count < records_.size() &&
+        (records_.size() - eviction_count + 2 > max_records_ ||
+         retained_after_eviction + record.bytes + marker->bytes > max_bytes_)) {
       retained_after_eviction -= records_[eviction_count].bytes;
       ++eviction_count;
     }
@@ -610,6 +597,7 @@ AuditRecord AuditLog::append(AuditEntry entry) {
 }
 
 std::vector<AuditRecord> AuditLog::records() const {
+  std::lock_guard<std::mutex> lock(mutex_);
   std::vector<AuditRecord> output;
   output.reserve(records_.size());
   for (const StoredRecord &stored : records_) {
@@ -619,6 +607,7 @@ std::vector<AuditRecord> AuditLog::records() const {
 }
 
 std::vector<AuditRecord> AuditLog::tail(std::size_t count) const {
+  std::lock_guard<std::mutex> lock(mutex_);
   if (count > max_records_) {
     fail("tail count is invalid");
   }
@@ -630,6 +619,26 @@ std::vector<AuditRecord> AuditLog::tail(std::size_t count) const {
     output.push_back(iterator->record);
   }
   return output;
+}
+
+std::size_t AuditLog::count() const noexcept {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return records_.size();
+}
+
+std::size_t AuditLog::retained_bytes() const noexcept {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return retained_bytes_;
+}
+
+void AuditLog::close() noexcept {
+  std::lock_guard<std::mutex> lock(mutex_);
+  closed_ = true;
+}
+
+bool AuditLog::closed() const noexcept {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return closed_;
 }
 
 } // namespace avui::control

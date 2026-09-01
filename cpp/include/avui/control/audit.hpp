@@ -6,6 +6,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -120,10 +121,10 @@ public:
   std::vector<AuditRecord> records() const;
   std::vector<AuditRecord> tail(std::size_t count = 100) const;
 
-  std::size_t count() const noexcept { return records_.size(); }
-  std::size_t retained_bytes() const noexcept { return retained_bytes_; }
-  void close() noexcept { closed_ = true; }
-  bool closed() const noexcept { return closed_; }
+  std::size_t count() const noexcept;
+  std::size_t retained_bytes() const noexcept;
+  void close() noexcept;
+  bool closed() const noexcept;
 
 private:
   struct StoredRecord {
@@ -145,6 +146,7 @@ private:
   std::uint64_t next_record_ = 0;
   std::map<std::string, std::uint64_t> sequences_;
   bool closed_ = false;
+  mutable std::mutex mutex_;
 };
 
 } // namespace avui::control

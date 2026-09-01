@@ -334,7 +334,7 @@ class AuditSegmentStore:
                 raise AuditStorageError("audit previous record digest is invalid")
             if not self._records:
                 self._next_offset = offset
-                self._previous_record_digest = cast(str | None, previous)
+                self._previous_record_digest = previous
             if offset != self._next_offset or previous != self._previous_record_digest:
                 raise AuditStorageError("audit record chain is discontinuous")
             material = {
@@ -370,7 +370,7 @@ class AuditSegmentStore:
                 os.fchmod(descriptor, 0o600)
             self._active_stream = os.fdopen(descriptor, "ab", closefd=True)
             self._active_path = path
-            self._active_id = cast(str, segment_id)
+            self._active_id = segment_id
             self._active_payload = segment_payload
             self._active_records = segment_records
             self._active_record_bytes = segment_record_bytes

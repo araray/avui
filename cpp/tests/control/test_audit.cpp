@@ -2,7 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <avui/persistence/snapshot.hpp>
@@ -39,8 +41,7 @@ TEST(ControlAudit, RecordRedactionDigestAndPerSessionSequenceAreExact) {
 
   const nlohmann::json payload = {
       {"arguments",
-       {{"password", "do-not-store"},
-        {"text", "prefix exact-secret suffix"}}}};
+       {{"password", "do-not-store"}, {"text", "prefix exact-secret suffix"}}}};
   AuditEntry first_entry;
   first_entry.session_id = "ses-1";
   first_entry.adapter = "mcp";
@@ -61,8 +62,7 @@ TEST(ControlAudit, RecordRedactionDigestAndPerSessionSequenceAreExact) {
   EXPECT_EQ(second.sequence, 2u);
   EXPECT_EQ(other.sequence, 1u);
   EXPECT_EQ(first.redaction_fields,
-            (std::vector<std::string>{"arguments.password",
-                                      "arguments.text"}));
+            (std::vector<std::string>{"arguments.password", "arguments.text"}));
   const nlohmann::json document = first.to_json();
   const std::string encoded = document.dump();
   EXPECT_EQ(encoded.find("do-not-store"), std::string::npos);
@@ -186,6 +186,38 @@ TEST(ControlAudit, FailedSinkDoesNotEvictRetainedRecords) {
   ASSERT_EQ(log.records().size(), retained.size());
   for (std::size_t index = 0; index < retained.size(); ++index) {
     EXPECT_EQ(log.records()[index].to_json(), retained[index].to_json());
+  }
+}
+
+TEST(ControlAudit, ConcurrentProducersReceiveOneOrderedSequence) {
+  AuditLogOptions options;
+  options.timestamp_factory = timestamp;
+  AuditLog log(std::move(options));
+  constexpr std::size_t thread_count = 8;
+  constexpr std::size_t records_per_thread = 32;
+  std::vector<std::thread> threads;
+  threads.reserve(thread_count);
+  for (std::size_t thread = 0; thread < thread_count; ++thread) {
+    threads.emplace_back([&log, thread] {
+      for (std::size_t record = 0; record < records_per_thread; ++record) {
+        log.append(entry(thread * records_per_thread + record, "parallel"));
+      }
+    });
+  }
+  for (std::thread &thread : threads) {
+    thread.join();
+  }
+
+  const std::vector<AuditRecord> records = log.records();
+  ASSERT_EQ(records.size(), thread_count * records_per_thread);
+  std::vector<std::uint64_t> sequences;
+  sequences.reserve(records.size());
+  for (const AuditRecord &record : records) {
+    sequences.push_back(record.sequence);
+  }
+  std::sort(sequences.begin(), sequences.end());
+  for (std::size_t index = 0; index < sequences.size(); ++index) {
+    EXPECT_EQ(sequences[index], index + 1);
   }
 }
 

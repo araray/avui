@@ -8,6 +8,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from enum import Enum
+from threading import Lock
 from typing import Final
 
 from avui.core import canonicalize_address, encode_segment
@@ -245,6 +246,8 @@ class ApprovalRegistry:
         self._max_retained = max_retained
         self._entries: OrderedDict[str, _ApprovalEntry] = OrderedDict()
         self._closed = False
+        self._admission_lock = Lock()
+        self._admission_records: dict[str, ApprovalRecord] = {}
 
     @property
     def identifiers(self) -> tuple[str, ...]:
@@ -269,6 +272,18 @@ class ApprovalRegistry:
         entry = self._entries.get(identifier)
         return None if entry is None else entry.record
 
+    def find_for_admission(self, identifier: str) -> ApprovalRecord | None:
+        with self._admission_lock:
+            return self._admission_records.get(identifier)
+
+    def _publish_admission_record(self, record: ApprovalRecord) -> None:
+        with self._admission_lock:
+            self._admission_records[record.request.identifier] = record
+
+    def _erase_admission_record(self, identifier: str) -> None:
+        with self._admission_lock:
+            self._admission_records.pop(identifier, None)
+
     def withdraw_session(self, session_id: str) -> int:
         """Withdraw every pending request owned by one ending session."""
         _bounded_text(session_id, "session id", 256)
@@ -283,6 +298,7 @@ class ApprovalRegistry:
         return len(identifiers)
 
     def _emit(self, record: ApprovalRecord, event_type: str) -> None:
+        self._publish_admission_record(record)
         event = self._emitter.emit(
             event_type,
             {
@@ -334,6 +350,7 @@ class ApprovalRegistry:
         for identifier, entry in self._entries.items():
             if entry.record.terminal:
                 del self._entries[identifier]
+                self._erase_admission_record(identifier)
                 return True
         return False
 
@@ -399,6 +416,7 @@ class ApprovalRegistry:
             self._emit(record, "approval.requested")
         except BaseException:
             self._entries.pop(request.identifier, None)
+            self._erase_admission_record(request.identifier)
             self._scheduler.cancel(timer_id)
             if requester_scope is not None and cleanup_id:
                 requester_scope.remove_cleanup(cleanup_id)
@@ -539,6 +557,8 @@ class ApprovalRegistry:
         for entry in self._entries.values():
             self._scheduler.cancel(entry.timer_id)
         self._entries.clear()
+        with self._admission_lock:
+            self._admission_records.clear()
         self._event_sink = None
         self._audit = None
         if errors:

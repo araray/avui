@@ -345,7 +345,7 @@ def _audit_origin(
     session_id = envelope.session_id
     if session_id is None or session_id == "internal":
         return "internal", "host", INTERNAL_AUDIT_IDENTITY
-    record = None if sessions is None else sessions.find(session_id)
+    record = None if sessions is None else sessions.find_for_admission(session_id)
     if record is None:
         return (
             session_id,
@@ -538,7 +538,14 @@ def _execute(
                     required,
                     envelope.target,
                 )
-                _audit_capability(audit, sessions, envelope, required, authorization)
+                if authorization is not AuthorizationResult.GRANTED:
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        required,
+                        authorization,
+                    )
                 if authorization is not AuthorizationResult.GRANTED:
                     return _error(
                         envelope,
@@ -632,14 +639,15 @@ def _execute(
                     GrantId.APPROVAL_MANAGE,
                     record.request.capability,
                 )
-                _audit_capability(
-                    audit,
-                    sessions,
-                    envelope,
-                    GrantId.APPROVAL_MANAGE,
-                    authorization,
-                    approval_ref=record.address,
-                )
+                if authorization is not AuthorizationResult.GRANTED:
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        GrantId.APPROVAL_MANAGE,
+                        authorization,
+                        approval_ref=record.address,
+                    )
                 if authorization is not AuthorizationResult.GRANTED:
                     return _error(
                         envelope,
@@ -1228,13 +1236,14 @@ def _execute_watch(
         if parse_address(envelope.target).object_class == "semantree"
         else GrantId.STATE_READ
     )
-    _audit_capability(
-        state.audit,
-        state.sessions,
-        envelope,
-        required,
-        authorization,
-    )
+    if authorization is not AuthorizationResult.GRANTED:
+        _audit_capability(
+            state.audit,
+            state.sessions,
+            envelope,
+            required,
+            authorization,
+        )
     if authorization is not AuthorizationResult.GRANTED:
         _deliver_outcome(
             state,
@@ -1401,10 +1410,177 @@ class ControlDispatcher:
         with state.lock:
             if state.closed:
                 raise RuntimeError("control dispatcher is closed")
-            state.next_request += 1
-            request = state.next_request
-            state.pending[request] = (envelope, completion)
-            submitted_ms = state.scheduler.now_ms
+            sessions = state.sessions
+            approvals = state.approvals
+            audit = state.audit
+        approval_ref = (
+            envelope.target
+            if parse_address(envelope.target).object_class == "approval"
+            else None
+        )
+        _audit_append(
+            audit,
+            sessions,
+            envelope,
+            "operation.invoke",
+            "pending",
+            payload=cast(JsonValue, envelope.to_json()),
+            approval_ref=approval_ref,
+        )
+
+        def complete_before_queue(outcome: ControlOutcome) -> None:
+            _audit_result(audit, sessions, envelope, outcome)
+            with state.lock:
+                state.accepted += 1
+            state.deliver(completion, outcome)
+
+        external_session = (
+            envelope.session_id
+            if envelope.session_id not in {None, "internal"}
+            else None
+        )
+        if external_session is not None:
+            session = (
+                None
+                if sessions is None
+                else sessions.find_for_admission(external_session)
+            )
+            if session is None or session.state is not SessionState.ACTIVE:
+                complete_before_queue(
+                    _error(
+                        envelope,
+                        ControlErrorCode.SESSION_NOT_ACTIVE,
+                        "capability",
+                        True,
+                        "control session is not active",
+                        {"sessionId": external_session},
+                    )
+                )
+                return True
+
+            required: GrantId | None = None
+            resource = envelope.target
+            capability_approval_ref: str | None = None
+            if envelope.method in {"get", "watch"}:
+                required = (
+                    GrantId.TREE_READ
+                    if parse_address(envelope.target).object_class == "semantree"
+                    else GrantId.STATE_READ
+                )
+            elif envelope.method == "approval.decide":
+                parsed = parse_address(envelope.target)
+                retained = (
+                    None
+                    if approvals is None or not parsed.chain
+                    else approvals.find_for_admission(parsed.chain[-1][1])
+                )
+                if retained is None or retained.address != envelope.target:
+                    complete_before_queue(
+                        _error(
+                            envelope,
+                            ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                            "protocol",
+                            False,
+                            "approval target is no longer retained",
+                            {"target": envelope.target},
+                        )
+                    )
+                    return True
+                capability_approval_ref = retained.address
+                requested_grant = _CAPABILITY_GRANTS.get(
+                    retained.request.capability
+                )
+                if (
+                    retained.request.session_id == external_session
+                    or requested_grant is GrantId.APPROVAL_MANAGE
+                ):
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        GrantId.APPROVAL_MANAGE,
+                        AuthorizationResult.DENIED,
+                        approval_ref=capability_approval_ref,
+                    )
+                    complete_before_queue(
+                        _error(
+                            envelope,
+                            ControlErrorCode.CAPABILITY_DENIED,
+                            "capability",
+                            False,
+                            "approval authority is never self-delegating",
+                            {
+                                "target": envelope.target,
+                                "capability": retained.request.capability,
+                            },
+                        )
+                    )
+                    return True
+                required = GrantId.APPROVAL_MANAGE
+                resource = retained.request.capability
+            if required is not None:
+                authorization = (
+                    AuthorizationResult.SESSION_NOT_ACTIVE
+                    if sessions is None
+                    else sessions.authorize_for_admission(
+                        external_session,
+                        envelope.capability_token,
+                        required,
+                        resource,
+                        state.scheduler.now_ms,
+                    )
+                )
+                _audit_capability(
+                    audit,
+                    sessions,
+                    envelope,
+                    required,
+                    authorization,
+                    approval_ref=capability_approval_ref,
+                )
+                if authorization is not AuthorizationResult.GRANTED:
+                    complete_before_queue(
+                        _error(
+                            envelope,
+                            (
+                                ControlErrorCode.SESSION_NOT_ACTIVE
+                                if authorization
+                                is AuthorizationResult.SESSION_NOT_ACTIVE
+                                else ControlErrorCode.CAPABILITY_DENIED
+                            ),
+                            "capability",
+                            authorization is AuthorizationResult.TOKEN_EXPIRED,
+                            "control request failed pre-admission authorization",
+                            {
+                                "target": envelope.target,
+                                "authorization": authorization.value,
+                            },
+                        )
+                    )
+                    return True
+
+        closed_during_admission = False
+        request = 0
+        submitted_ms = 0
+        with state.lock:
+            if state.closed:
+                closed_during_admission = True
+            else:
+                state.next_request += 1
+                request = state.next_request
+                state.pending[request] = (envelope, completion)
+                submitted_ms = state.scheduler.now_ms
+        if closed_during_admission:
+            complete_before_queue(
+                _error(
+                    envelope,
+                    ControlErrorCode.OPERATION_CANCELLED,
+                    "protocol",
+                    False,
+                    "control dispatcher closed during admission",
+                )
+            )
+            return True
         owner = weakref.ref(state)
 
         def execute() -> None:
@@ -1420,19 +1596,6 @@ class ControlDispatcher:
             if pending is None or resolver is None:
                 return
             _pending_envelope, callback = pending
-            _audit_append(
-                audit,
-                sessions,
-                envelope,
-                "operation.invoke",
-                "pending",
-                payload=cast(JsonValue, envelope.to_json()),
-                approval_ref=(
-                    envelope.target
-                    if parse_address(envelope.target).object_class == "approval"
-                    else None
-                ),
-            )
             if envelope.method == "watch":
                 _execute_watch(selected, envelope, submitted_ms, callback)
             else:
@@ -1454,6 +1617,18 @@ class ControlDispatcher:
             with state.lock:
                 state.pending.pop(request, None)
                 state.rejected += 1
+            _audit_result(
+                audit,
+                sessions,
+                envelope,
+                _error(
+                    envelope,
+                    ControlErrorCode.OPERATION_CANCELLED,
+                    "protocol",
+                    True,
+                    "control queue rejected the admitted request",
+                ),
+            )
             return False
         with state.lock:
             state.accepted += 1
@@ -1553,19 +1728,6 @@ class ControlDispatcher:
                     "protocol",
                     False,
                     "control dispatcher closed before execution",
-                ),
-            )
-            _audit_append(
-                audit,
-                sessions,
-                envelope,
-                "operation.invoke",
-                "pending",
-                payload=cast(JsonValue, envelope.to_json()),
-                approval_ref=(
-                    envelope.target
-                    if parse_address(envelope.target).object_class == "approval"
-                    else None
                 ),
             )
             _audit_result(audit, sessions, envelope, outcome)

@@ -7,6 +7,7 @@ import weakref
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from enum import Enum
+from threading import Lock
 from typing import Final
 
 from avui.core import AddressError, canonicalize_address, encode_segment, parse_address
@@ -264,6 +265,10 @@ class SessionRegistry:
         self._entries: dict[str, _SessionEntry] = {}
         self._order: list[str] = []
         self._closed = False
+        self._admission_lock = Lock()
+        self._admission_authorities: dict[
+            str, tuple[SessionRecord, str | None]
+        ] = {}
 
     @property
     def identifiers(self) -> tuple[str, ...]:
@@ -272,6 +277,22 @@ class SessionRegistry:
     def find(self, identifier: str) -> SessionRecord | None:
         entry = self._entries.get(identifier)
         return None if entry is None else entry.record
+
+    def find_for_admission(self, identifier: str) -> SessionRecord | None:
+        with self._admission_lock:
+            selected = self._admission_authorities.get(identifier)
+            return None if selected is None else selected[0]
+
+    def _publish_admission_authority(self, entry: _SessionEntry) -> None:
+        with self._admission_lock:
+            self._admission_authorities[entry.record.identifier] = (
+                entry.record,
+                entry.token,
+            )
+
+    def _erase_admission_authority(self, identifier: str) -> None:
+        with self._admission_lock:
+            self._admission_authorities.pop(identifier, None)
 
     def _address(self, identifier: str) -> str:
         return f"{self._app_address}/session/{encode_segment(identifier)}"
@@ -292,6 +313,7 @@ class SessionRegistry:
         _bounded_text(trace_id, "trace id", 256)
         _bounded_text(reason, "transition reason", 1_024, empty=True)
         record = entry.record
+        self._publish_admission_authority(entry)
         event = self._emitter.emit(
             event_type,
             {
@@ -399,6 +421,7 @@ class SessionRegistry:
             self._scheduler.cancel(entry.timer_id)
             self._entries.pop(identifier, None)
             self._order.remove(identifier)
+            self._erase_admission_authority(identifier)
             raise
         return entry.record
 
@@ -590,6 +613,7 @@ class SessionRegistry:
         self._scheduler.cancel(entry.timer_id)
         entry.timer_id = 0
         entry.token = None
+        self._erase_admission_authority(identifier)
         return entry
 
     def _finish_disconnected(
@@ -697,6 +721,7 @@ class SessionRegistry:
             ),
             updated_ms=self._scheduler.now_ms,
         )
+        self._publish_admission_authority(entry)
         return entry.record
 
     def revoke(
@@ -727,6 +752,7 @@ class SessionRegistry:
             grants=selected,
             updated_ms=self._scheduler.now_ms,
         )
+        self._publish_admission_authority(entry)
         return True
 
     def authorize(
@@ -747,6 +773,7 @@ class SessionRegistry:
         if expires_ms is None or self._scheduler.now_ms >= expires_ms:
             entry.token = None
             entry.record = replace(entry.record, token_expires_ms=None)
+            self._publish_admission_authority(entry)
             return AuthorizationResult.TOKEN_EXPIRED
         grants = tuple(
             candidate
@@ -760,6 +787,38 @@ class SessionRegistry:
             if any(grant.matches(resource) for grant in grants)
             else AuthorizationResult.OUT_OF_SCOPE
         )
+
+    def authorize_for_admission(
+        self,
+        identifier: str,
+        token: str | None,
+        grant_id: GrantId,
+        resource: str,
+        now_ms: int,
+    ) -> AuthorizationResult:
+        if not isinstance(grant_id, GrantId):
+            raise TypeError("capability grant id must be a GrantId")
+        with self._admission_lock:
+            selected = self._admission_authorities.get(identifier)
+            if selected is None or selected[0].state is not SessionState.ACTIVE:
+                return AuthorizationResult.SESSION_NOT_ACTIVE
+            record, expected_token = selected
+            if token is None or token != expected_token:
+                return AuthorizationResult.TOKEN_INVALID
+            if record.token_expires_ms is None or now_ms >= record.token_expires_ms:
+                return AuthorizationResult.TOKEN_EXPIRED
+            grants = tuple(
+                candidate
+                for candidate in record.grants
+                if candidate.identifier is grant_id
+            )
+            if not grants:
+                return AuthorizationResult.DENIED
+            return (
+                AuthorizationResult.GRANTED
+                if any(grant.matches(resource) for grant in grants)
+                else AuthorizationResult.OUT_OF_SCOPE
+            )
 
     def address_visible(self, identifier: str, address: str) -> bool:
         entry = self._entries.get(identifier)
@@ -837,6 +896,8 @@ class SessionRegistry:
             self._scheduler.cancel(entry.timer_id)
         self._entries.clear()
         self._order.clear()
+        with self._admission_lock:
+            self._admission_authorities.clear()
         self._event_sink = None
         self._approvals = None
         self._audit = None

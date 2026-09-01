@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -29,153 +30,158 @@ inline constexpr std::size_t kMaximumPendingApprovals = 64;
 inline constexpr std::size_t kMaximumRetainedApprovals = 1'024;
 
 class ApprovalError : public std::invalid_argument {
-  public:
-    using std::invalid_argument::invalid_argument;
+public:
+  using std::invalid_argument::invalid_argument;
 };
 
 enum class ApprovalState : std::uint8_t {
-    Requested,
-    Presented,
-    Decided,
-    TimedOut,
-    Withdrawn,
+  Requested,
+  Presented,
+  Decided,
+  TimedOut,
+  Withdrawn,
 };
 
 enum class ApprovalRisk : std::uint8_t { Low, Moderate, High };
 enum class ApprovalVerdict : std::uint8_t { Allow, Deny };
 enum class ApprovalScope : std::uint8_t { Once, Session, Scoped, Remembered };
 enum class ApprovalVia : std::uint8_t {
-    Policy,
-    Operator,
-    TimeoutDefault,
-    Withdrawn,
+  Policy,
+  Operator,
+  TimeoutDefault,
+  Withdrawn,
 };
 enum class ApprovalOriginKind : std::uint8_t { Local, Session, External };
 
-const char* to_string(ApprovalState value) noexcept;
-const char* to_string(ApprovalRisk value) noexcept;
-const char* to_string(ApprovalVerdict value) noexcept;
-const char* to_string(ApprovalScope value) noexcept;
-const char* to_string(ApprovalVia value) noexcept;
-const char* to_string(ApprovalOriginKind value) noexcept;
+const char *to_string(ApprovalState value) noexcept;
+const char *to_string(ApprovalRisk value) noexcept;
+const char *to_string(ApprovalVerdict value) noexcept;
+const char *to_string(ApprovalScope value) noexcept;
+const char *to_string(ApprovalVia value) noexcept;
+const char *to_string(ApprovalOriginKind value) noexcept;
 
 struct ApprovalOrigin {
-    ApprovalOriginKind kind = ApprovalOriginKind::Local;
-    std::string name;
-    std::string version;
-    std::string transport;
-    std::string adapter = "host";
-    std::string transport_origin = "local";
+  ApprovalOriginKind kind = ApprovalOriginKind::Local;
+  std::string name;
+  std::string version;
+  std::string transport;
+  std::string adapter = "host";
+  std::string transport_origin = "local";
 
-    void validate() const;
-    nlohmann::json to_json() const;
+  void validate() const;
+  nlohmann::json to_json() const;
 };
 
 struct ApprovalRequest {
-    std::string identifier;
-    std::string capability;
-    std::string operation;
-    std::string target;
-    nlohmann::json arguments = nlohmann::json::object();
-    ApprovalOrigin origin;
-    ApprovalRisk risk = ApprovalRisk::Low;
-    std::string trace_id;
-    std::string consequences;
-    std::string preview_ref;
-    bool data_leaving = false;
-    std::int64_t timeout_ms = kDefaultApprovalTimeoutMs;
-    ApprovalVerdict timeout_default = ApprovalVerdict::Deny;
-    std::string session_id;
+  std::string identifier;
+  std::string capability;
+  std::string operation;
+  std::string target;
+  nlohmann::json arguments = nlohmann::json::object();
+  ApprovalOrigin origin;
+  ApprovalRisk risk = ApprovalRisk::Low;
+  std::string trace_id;
+  std::string consequences;
+  std::string preview_ref;
+  bool data_leaving = false;
+  std::int64_t timeout_ms = kDefaultApprovalTimeoutMs;
+  ApprovalVerdict timeout_default = ApprovalVerdict::Deny;
+  std::string session_id;
 
-    void validate() const;
+  void validate() const;
 };
 
 struct ApprovalRecord {
-    ApprovalRequest request;
-    std::string address;
-    ApprovalState state = ApprovalState::Requested;
-    std::int64_t created_ms = 0;
-    std::int64_t updated_ms = 0;
-    std::optional<ApprovalVerdict> verdict;
-    std::optional<ApprovalScope> scope;
-    std::optional<ApprovalVia> via;
+  ApprovalRequest request;
+  std::string address;
+  ApprovalState state = ApprovalState::Requested;
+  std::int64_t created_ms = 0;
+  std::int64_t updated_ms = 0;
+  std::optional<ApprovalVerdict> verdict;
+  std::optional<ApprovalScope> scope;
+  std::optional<ApprovalVia> via;
 
-    bool terminal() const noexcept;
+  bool terminal() const noexcept;
 };
 
 struct ApprovalRegistryOptions {
-    bool trusted = false;
-    bool remembered_allowed = false;
-    std::size_t max_pending = kMaximumPendingApprovals;
-    std::size_t max_retained = kMaximumRetainedApprovals;
+  bool trusted = false;
+  bool remembered_allowed = false;
+  std::size_t max_pending = kMaximumPendingApprovals;
+  std::size_t max_retained = kMaximumRetainedApprovals;
 };
 
 class ApprovalRegistry {
-  public:
-    using EventSink = std::function<void(const Event&)>;
+public:
+  using EventSink = std::function<void(const Event &)>;
 
-    ApprovalRegistry(std::string app_address, Scheduler& scheduler,
-                     const EventEmitter& emitter, EventSink event_sink = {},
-                     ApprovalRegistryOptions options = {},
-                     AuditLog* audit = nullptr);
-    ~ApprovalRegistry();
+  ApprovalRegistry(std::string app_address, Scheduler &scheduler,
+                   const EventEmitter &emitter, EventSink event_sink = {},
+                   ApprovalRegistryOptions options = {},
+                   AuditLog *audit = nullptr);
+  ~ApprovalRegistry();
 
-    ApprovalRegistry(const ApprovalRegistry&) = delete;
-    ApprovalRegistry& operator=(const ApprovalRegistry&) = delete;
+  ApprovalRegistry(const ApprovalRegistry &) = delete;
+  ApprovalRegistry &operator=(const ApprovalRegistry &) = delete;
 
-    ApprovalRecord create(ApprovalRequest request,
-                          Scope* requester_scope = nullptr);
-    ApprovalRecord present(std::string_view identifier);
-    ApprovalRecord decide_policy(
-        std::string_view identifier, ApprovalVerdict verdict,
-        std::optional<ApprovalScope> scope = std::nullopt);
-    ApprovalRecord decide_operator(
-        std::string_view identifier, ApprovalVerdict verdict,
-        std::optional<ApprovalScope> scope = std::nullopt);
-    ApprovalRecord withdraw(std::string_view identifier);
+  ApprovalRecord create(ApprovalRequest request,
+                        Scope *requester_scope = nullptr);
+  ApprovalRecord present(std::string_view identifier);
+  ApprovalRecord
+  decide_policy(std::string_view identifier, ApprovalVerdict verdict,
+                std::optional<ApprovalScope> scope = std::nullopt);
+  ApprovalRecord
+  decide_operator(std::string_view identifier, ApprovalVerdict verdict,
+                  std::optional<ApprovalScope> scope = std::nullopt);
+  ApprovalRecord withdraw(std::string_view identifier);
 
-    std::optional<ApprovalRecord> find(std::string_view identifier) const;
-    std::size_t withdraw_session(std::string_view session_id);
-    std::vector<std::string> identifiers() const;
-    std::vector<std::string> pending_identifiers() const;
+  std::optional<ApprovalRecord> find(std::string_view identifier) const;
+  std::optional<ApprovalRecord>
+  find_for_admission(std::string_view identifier) const;
+  std::size_t withdraw_session(std::string_view session_id);
+  std::vector<std::string> identifiers() const;
+  std::vector<std::string> pending_identifiers() const;
 
-    void close();
-    bool closed() const noexcept { return closed_; }
-    bool remembered_allowed() const noexcept {
-        return options_.remembered_allowed;
-    }
+  void close();
+  bool closed() const noexcept { return closed_; }
+  bool remembered_allowed() const noexcept {
+    return options_.remembered_allowed;
+  }
 
-  private:
-    struct Entry {
-        ApprovalRecord record;
-        Scheduler::TimerId timer_id = 0;
-        Scope* requester_scope = nullptr;
-        Scope::CleanupId cleanup_id = 0;
-    };
+private:
+  struct Entry {
+    ApprovalRecord record;
+    Scheduler::TimerId timer_id = 0;
+    Scope *requester_scope = nullptr;
+    Scope::CleanupId cleanup_id = 0;
+  };
 
-    std::string approval_address(std::string_view identifier) const;
-    Entry& entry(std::string_view identifier);
-    void emit(const ApprovalRecord& record, std::string event_type) const;
-    bool evict_one_terminal();
-    ApprovalRecord decide(Entry& selected, ApprovalVerdict verdict,
-                          std::optional<ApprovalScope> scope,
-                          ApprovalVia via);
-    ApprovalRecord finish(Entry& selected, ApprovalState state,
-                          std::optional<ApprovalVerdict> verdict,
-                          std::optional<ApprovalScope> scope, ApprovalVia via,
-                          std::string event_type);
-    void timeout(std::string identifier);
+  std::string approval_address(std::string_view identifier) const;
+  Entry &entry(std::string_view identifier);
+  void emit(const ApprovalRecord &record, std::string event_type) const;
+  bool evict_one_terminal();
+  ApprovalRecord decide(Entry &selected, ApprovalVerdict verdict,
+                        std::optional<ApprovalScope> scope, ApprovalVia via);
+  ApprovalRecord finish(Entry &selected, ApprovalState state,
+                        std::optional<ApprovalVerdict> verdict,
+                        std::optional<ApprovalScope> scope, ApprovalVia via,
+                        std::string event_type);
+  void timeout(std::string identifier);
+  void publish_admission_record(const ApprovalRecord &record) const;
+  void erase_admission_record(std::string_view identifier) const;
 
-    std::string app_address_;
-    Scheduler* scheduler_ = nullptr;
-    const EventEmitter* emitter_ = nullptr;
-    EventSink event_sink_;
-    ApprovalRegistryOptions options_;
-    AuditLog* audit_ = nullptr;
-    std::unordered_map<std::string, Entry> entries_;
-    std::vector<std::string> order_;
-    bool closed_ = false;
-    std::shared_ptr<const void> lifetime_ = std::make_shared<const int>(0);
+  std::string app_address_;
+  Scheduler *scheduler_ = nullptr;
+  const EventEmitter *emitter_ = nullptr;
+  EventSink event_sink_;
+  ApprovalRegistryOptions options_;
+  AuditLog *audit_ = nullptr;
+  std::unordered_map<std::string, Entry> entries_;
+  std::vector<std::string> order_;
+  bool closed_ = false;
+  mutable std::mutex admission_mutex_;
+  mutable std::unordered_map<std::string, ApprovalRecord> admission_records_;
+  std::shared_ptr<const void> lifetime_ = std::make_shared<const int>(0);
 };
 
 } // namespace avui::control

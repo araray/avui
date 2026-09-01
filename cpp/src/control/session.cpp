@@ -201,8 +201,7 @@ SessionRegistry::SessionRegistry(std::string app_address, Scheduler &scheduler,
                                  EventSink event_sink,
                                  ApprovalRegistry *approvals,
                                  TokenFactory token_factory,
-                                 std::size_t max_sessions,
-                                 AuditLog *audit)
+                                 std::size_t max_sessions, AuditLog *audit)
     : app_address_(std::move(app_address)), scheduler_(&scheduler),
       emitter_(&emitter), event_sink_(std::move(event_sink)),
       approvals_(approvals), audit_(audit),
@@ -272,17 +271,17 @@ void SessionRegistry::emit(const Entry &selected, std::string event_type,
       {"sessionSequence", selected.record.sequence},
       {"negotiatedVersions", versions},
       {"grants", grants}};
-  const Event event = emitter_->emit(
-      event_type, payload,
-      selected.record.address, EventPhase::Target, {}, std::string(trace_id));
+  publish_admission_authority(selected);
+  const Event event =
+      emitter_->emit(event_type, payload, selected.record.address,
+                     EventPhase::Target, {}, std::string(trace_id));
   if (audit_ != nullptr) {
     AuditEntry entry;
     entry.session_id = selected.record.identifier;
     entry.adapter = to_string(selected.record.adapter);
-    entry.client_identity = {selected.record.identity.name,
-                             selected.record.identity.version,
-                             selected.record.identity.transport,
-                             selected.record.identity.origin};
+    entry.client_identity = {
+        selected.record.identity.name, selected.record.identity.version,
+        selected.record.identity.transport, selected.record.identity.origin};
     entry.trace_id = std::string(trace_id);
     entry.event = std::move(event_type);
     entry.status = to_string(selected.record.state);
@@ -362,6 +361,7 @@ SessionRecord SessionRegistry::connect(std::string identifier,
     scheduler_->cancel(entries_.at(identifier).timer_id);
     entries_.erase(identifier);
     order_.pop_back();
+    erase_admission_authority(identifier);
     throw;
   }
   return entries_.at(identifier).record;
@@ -417,7 +417,8 @@ SessionRegistry::normalize_grants(std::vector<CapabilityGrant> grants) const {
   std::sort(grants.begin(), grants.end(),
             [](const CapabilityGrant &left, const CapabilityGrant &right) {
               const auto left_id = std::string_view(to_string(left.identifier));
-              const auto right_id = std::string_view(to_string(right.identifier));
+              const auto right_id =
+                  std::string_view(to_string(right.identifier));
               return left_id == right_id ? left.qualifier < right.qualifier
                                          : left_id < right_id;
             });
@@ -530,6 +531,7 @@ SessionRegistry::Entry SessionRegistry::remove(std::string_view identifier) {
   scheduler_->cancel(selected.timer_id);
   selected.timer_id = 0;
   selected.token.reset();
+  erase_admission_authority(identifier);
   return selected;
 }
 
@@ -627,29 +629,30 @@ SessionRecord SessionRegistry::grant(std::string_view identifier,
   }
   selected.record.grants = normalize_grants(std::move(selected.record.grants));
   selected.record.updated_ms = scheduler_->now_ms();
+  publish_admission_authority(selected);
   return selected.record;
 }
 
-bool SessionRegistry::revoke(
-    std::string_view identifier, GrantId grant_id,
-    std::optional<std::string_view> qualifier) {
+bool SessionRegistry::revoke(std::string_view identifier, GrantId grant_id,
+                             std::optional<std::string_view> qualifier) {
   if (qualifier) {
     bounded_text(*qualifier, "grant qualifier", kMaximumQualifierCharacters);
   }
   Entry &selected = entry(identifier);
   const std::size_t before = selected.record.grants.size();
   selected.record.grants.erase(
-      std::remove_if(
-          selected.record.grants.begin(), selected.record.grants.end(),
-          [grant_id, qualifier](const CapabilityGrant &grant) {
-            return grant.identifier == grant_id &&
-                   (!qualifier || grant.qualifier == *qualifier);
-          }),
+      std::remove_if(selected.record.grants.begin(),
+                     selected.record.grants.end(),
+                     [grant_id, qualifier](const CapabilityGrant &grant) {
+                       return grant.identifier == grant_id &&
+                              (!qualifier || grant.qualifier == *qualifier);
+                     }),
       selected.record.grants.end());
   if (selected.record.grants.size() == before) {
     return false;
   }
   selected.record.updated_ms = scheduler_->now_ms();
+  publish_admission_authority(selected);
   return true;
 }
 
@@ -672,18 +675,74 @@ SessionRegistry::authorize(std::string_view identifier,
       scheduler_->now_ms() >= *selected->record.token_expires_ms) {
     selected->token.reset();
     selected->record.token_expires_ms.reset();
+    publish_admission_authority(*selected);
     return AuthorizationResult::TokenExpired;
   }
-  const bool present = std::any_of(
-      selected->record.grants.begin(), selected->record.grants.end(),
-      [grant_id](const CapabilityGrant &grant) {
-        return grant.identifier == grant_id;
-      });
+  const bool present = std::any_of(selected->record.grants.begin(),
+                                   selected->record.grants.end(),
+                                   [grant_id](const CapabilityGrant &grant) {
+                                     return grant.identifier == grant_id;
+                                   });
   if (!present) {
     return AuthorizationResult::Denied;
   }
   return std::any_of(
              selected->record.grants.begin(), selected->record.grants.end(),
+             [grant_id, resource](const CapabilityGrant &grant) {
+               return grant.identifier == grant_id && grant.matches(resource);
+             })
+             ? AuthorizationResult::Granted
+             : AuthorizationResult::OutOfScope;
+}
+
+void SessionRegistry::publish_admission_authority(const Entry &selected) const {
+  std::lock_guard<std::mutex> lock(admission_mutex_);
+  admission_authorities_[selected.record.identifier] =
+      AdmissionAuthority{selected.record, selected.token};
+}
+
+void SessionRegistry::erase_admission_authority(
+    std::string_view identifier) const {
+  std::lock_guard<std::mutex> lock(admission_mutex_);
+  admission_authorities_.erase(std::string(identifier));
+}
+
+std::optional<SessionRecord>
+SessionRegistry::find_for_admission(std::string_view identifier) const {
+  std::lock_guard<std::mutex> lock(admission_mutex_);
+  const auto found = admission_authorities_.find(std::string(identifier));
+  return found == admission_authorities_.end()
+             ? std::optional<SessionRecord>{}
+             : std::optional<SessionRecord>{found->second.record};
+}
+
+AuthorizationResult SessionRegistry::authorize_for_admission(
+    std::string_view identifier, std::optional<std::string_view> token,
+    GrantId grant_id, std::string_view resource, std::int64_t now_ms) const {
+  std::lock_guard<std::mutex> lock(admission_mutex_);
+  const auto found = admission_authorities_.find(std::string(identifier));
+  if (found == admission_authorities_.end() ||
+      found->second.record.state != SessionState::Active) {
+    return AuthorizationResult::SessionNotActive;
+  }
+  const AdmissionAuthority &selected = found->second;
+  if (!token || !selected.token || *token != *selected.token) {
+    return AuthorizationResult::TokenInvalid;
+  }
+  if (!selected.record.token_expires_ms ||
+      now_ms >= *selected.record.token_expires_ms) {
+    return AuthorizationResult::TokenExpired;
+  }
+  const bool present =
+      std::any_of(selected.record.grants.begin(), selected.record.grants.end(),
+                  [grant_id](const CapabilityGrant &grant) {
+                    return grant.identifier == grant_id;
+                  });
+  if (!present) {
+    return AuthorizationResult::Denied;
+  }
+  return std::any_of(
+             selected.record.grants.begin(), selected.record.grants.end(),
              [grant_id, resource](const CapabilityGrant &grant) {
                return grant.identifier == grant_id && grant.matches(resource);
              })
@@ -782,6 +841,10 @@ void SessionRegistry::close() {
   }
   entries_.clear();
   order_.clear();
+  {
+    std::lock_guard<std::mutex> lock(admission_mutex_);
+    admission_authorities_.clear();
+  }
   event_sink_ = {};
   approvals_ = nullptr;
   audit_ = nullptr;

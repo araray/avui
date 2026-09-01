@@ -5,10 +5,12 @@
 #include <avui/control/session.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -134,8 +136,7 @@ TEST_F(ControlDispatcherFixture, ResolvesApprovalLifecycleWithoutArguments) {
   request.consequences = "Writes a file.";
   approvals.create(std::move(request));
 
-  const auto report =
-      resolver->inspect("avui://app/demo/approval/apr-1");
+  const auto report = resolver->inspect("avui://app/demo/approval/apr-1");
   ASSERT_TRUE(report.has_value());
   EXPECT_EQ(report->summary, "approval apr-1 [REQUESTED; risk high]");
   EXPECT_EQ(report->summary.find("content"), std::string::npos);
@@ -146,42 +147,39 @@ TEST_F(ControlDispatcherFixture, ResolvesApprovalLifecycleWithoutArguments) {
             app->child_addresses.end());
   const auto state = resolver->get("avui://app/demo/approval/apr-1");
   ASSERT_TRUE(state.has_value());
-  EXPECT_EQ(
-      state->state,
-      (nlohmann::json{
-          {"status", "REQUESTED"},
-          {"createdMs", 0},
-          {"updatedMs", 0},
-          {"verdict", nullptr},
-          {"scope", nullptr},
-          {"via", nullptr},
-          {"request",
-           {{"capability", "filesystem.write"},
-            {"operation", "command.invoke"},
-            {"target", "avui://app/demo/command/files.write"},
-            {"arguments", {{"content", "[redacted]"}}},
-            {"origin",
-             {{"kind", "external"},
-              {"name", "agent"},
-              {"version", ""},
-              {"transport", ""},
-              {"adapter", "host"},
-              {"origin", "local"}}},
-            {"risk", "high"},
-            {"traceId", "trace-apr-1"},
-            {"consequences", "Writes a file."},
-            {"previewRef", ""},
-            {"dataLeaving", false},
-            {"timeoutMs", 60'000},
-            {"timeoutDefault", "deny"},
-            {"sessionId", ""}}}}));
+  EXPECT_EQ(state->state,
+            (nlohmann::json{{"status", "REQUESTED"},
+                            {"createdMs", 0},
+                            {"updatedMs", 0},
+                            {"verdict", nullptr},
+                            {"scope", nullptr},
+                            {"via", nullptr},
+                            {"request",
+                             {{"capability", "filesystem.write"},
+                              {"operation", "command.invoke"},
+                              {"target", "avui://app/demo/command/files.write"},
+                              {"arguments", {{"content", "[redacted]"}}},
+                              {"origin",
+                               {{"kind", "external"},
+                                {"name", "agent"},
+                                {"version", ""},
+                                {"transport", ""},
+                                {"adapter", "host"},
+                                {"origin", "local"}}},
+                              {"risk", "high"},
+                              {"traceId", "trace-apr-1"},
+                              {"consequences", "Writes a file."},
+                              {"previewRef", ""},
+                              {"dataLeaving", false},
+                              {"timeoutMs", 60'000},
+                              {"timeoutDefault", "deny"},
+                              {"sessionId", ""}}}}));
 }
 
 TEST_F(ControlDispatcherFixture, ResolvesLiveSessionWithoutBearerToken) {
-  sessions.connect(
-      "ses-1", avui::control::SessionAdapter::Mcp,
-      {"orchestrator", "0.4", "stdio", "same-user"},
-      "trace-session-connect");
+  sessions.connect("ses-1", avui::control::SessionAdapter::Mcp,
+                   {"orchestrator", "0.4", "stdio", "same-user"},
+                   "trace-session-connect");
   const auto report = resolver->inspect("avui://app/demo/session/ses-1");
   ASSERT_TRUE(report.has_value());
   EXPECT_EQ(report->summary,
@@ -198,13 +196,13 @@ TEST_F(ControlDispatcherFixture, ResolvesLiveHierarchy) {
   const auto app = resolver->inspect("avui://app/demo");
   ASSERT_TRUE(app.has_value());
   EXPECT_EQ(app->to_json(),
-            (nlohmann::json{{"class", "app"},
-                            {"id", "demo"},
-                            {"summary", "application demo [CREATED]"},
-                            {"childAddresses",
-                             {"avui://app/demo/semantree/main",
-                              "avui://app/demo/view/main",
-                              "avui://app/demo/view/metrics"}}}));
+            (nlohmann::json{
+                {"class", "app"},
+                {"id", "demo"},
+                {"summary", "application demo [CREATED]"},
+                {"childAddresses",
+                 {"avui://app/demo/semantree/main", "avui://app/demo/view/main",
+                  "avui://app/demo/view/metrics"}}}));
 
   const auto view = resolver->inspect("avui://app/demo/view/main");
   ASSERT_TRUE(view.has_value());
@@ -217,13 +215,12 @@ TEST_F(ControlDispatcherFixture, ResolvesLiveHierarchy) {
       root->child_addresses,
       (std::vector<std::string>{"avui://app/demo/view/main/widget/child"}));
   EXPECT_FALSE(resolver->inspect("avui://app/other").has_value());
-  const auto semantic =
-      resolver->inspect("avui://app/demo/semantree/main");
+  const auto semantic = resolver->inspect("avui://app/demo/semantree/main");
   ASSERT_TRUE(semantic.has_value());
   EXPECT_EQ(semantic->summary, "semantic tree main [2 nodes]");
-  EXPECT_EQ(semantic->child_addresses,
-            (std::vector<std::string>{
-                "avui://app/demo/view/main/widget/root"}));
+  EXPECT_EQ(
+      semantic->child_addresses,
+      (std::vector<std::string>{"avui://app/demo/view/main/widget/root"}));
   EXPECT_FALSE(
       resolver->inspect("avui://app/demo/semantree/metrics").has_value());
 }
@@ -252,23 +249,23 @@ TEST_F(ControlDispatcherFixture, ResolvesOverlayAndDiagnosticLiveness) {
 
   const auto view = resolver->inspect("avui://app/demo/view/main");
   ASSERT_TRUE(view.has_value());
-  EXPECT_EQ(view->child_addresses,
-            (std::vector<std::string>{
-                "avui://app/demo/view/main/widget/root"}));
-  EXPECT_EQ(resolver->list("avui://app/demo/view/main"),
-            (std::vector<std::string>{
-                "avui://app/demo/view/main/widget/root",
-                "avui://app/demo/view/main/widget/child"}));
+  EXPECT_EQ(
+      view->child_addresses,
+      (std::vector<std::string>{"avui://app/demo/view/main/widget/root"}));
+  EXPECT_EQ(
+      resolver->list("avui://app/demo/view/main"),
+      (std::vector<std::string>{"avui://app/demo/view/main/widget/root",
+                                "avui://app/demo/view/main/widget/child"}));
 
   const auto report = resolver->inspect("avui://app/demo/overlay/palette");
   ASSERT_TRUE(report.has_value());
-  EXPECT_EQ(report->to_json(),
-            (nlohmann::json{
-                {"class", "overlay"},
-                {"id", "palette"},
-                {"summary", "overlay palette [mounted]"},
-                {"childAddresses",
-                 {"avui://app/demo/overlay/palette/widget/palette"}}}));
+  EXPECT_EQ(
+      report->to_json(),
+      (nlohmann::json{{"class", "overlay"},
+                      {"id", "palette"},
+                      {"summary", "overlay palette [mounted]"},
+                      {"childAddresses",
+                       {"avui://app/demo/overlay/palette/widget/palette"}}}));
   EXPECT_EQ(resolver->list("avui://app/demo/overlay/palette"),
             (std::vector<std::string>{
                 "avui://app/demo/overlay/palette/widget/palette",
@@ -277,23 +274,18 @@ TEST_F(ControlDispatcherFixture, ResolvesOverlayAndDiagnosticLiveness) {
       resolver->inspect("avui://app/demo/overlay/palette/widget/choice");
   ASSERT_TRUE(choice.has_value());
   EXPECT_EQ(choice->object_class, "widget");
-  const auto diagnostic =
-      resolver->inspect("avui://app/demo/diagnostic/d1");
+  const auto diagnostic = resolver->inspect("avui://app/demo/diagnostic/d1");
   ASSERT_TRUE(diagnostic.has_value());
   EXPECT_EQ(diagnostic->summary, "diagnostic d1 [recorded]");
   EXPECT_EQ(diagnostic->summary.find("payload"), std::string::npos);
-  EXPECT_FALSE(
-      resolver->inspect("avui://app/demo/diagnostic/d01").has_value());
-  const auto diagnostic_state =
-      resolver->get("avui://app/demo/diagnostic/d1");
+  EXPECT_FALSE(resolver->inspect("avui://app/demo/diagnostic/d01").has_value());
+  const auto diagnostic_state = resolver->get("avui://app/demo/diagnostic/d1");
   ASSERT_TRUE(diagnostic_state.has_value());
   EXPECT_EQ(diagnostic_state->state,
             (nlohmann::json{{"message", "provider payload was excluded"}}));
-  const auto snapshot =
-      resolver->inspect("avui://app/demo/snapshot/snap-1");
+  const auto snapshot = resolver->inspect("avui://app/demo/snapshot/snap-1");
   ASSERT_TRUE(snapshot.has_value());
-  EXPECT_EQ(snapshot->summary,
-            "snapshot snap-1 [created 42; 1 sections]");
+  EXPECT_EQ(snapshot->summary, "snapshot snap-1 [created 42; 1 sections]");
   EXPECT_EQ(resolver->list("avui://app/demo/snapshot/snap-1"),
             (std::vector<std::string>{}));
 }
@@ -342,27 +334,25 @@ TEST_F(ControlDispatcherFixture, ListIsDeterministicAndPaginated) {
 TEST_F(ControlDispatcherFixture,
        ExternalSessionRechecksStateAndFiltersReadMembership) {
   sessions.connect("external", avui::control::SessionAdapter::Mcp,
-                   {"agent", "1", "stdio", "same-user"},
-                   "trace-connect");
+                   {"agent", "1", "stdio", "same-user"}, "trace-connect");
   sessions.authenticate("external", "trace-auth");
   sessions.activate("external", {"2026-07-28"}, {}, "trace-active");
 
   std::vector<avui::control::ControlOutcome> outcomes;
   ASSERT_TRUE(dispatcher->submit(
-      envelope("list", "avui://app/demo", {{"pageSize", 100}},
-               "external-list", std::nullopt, "external"),
+      envelope("list", "avui://app/demo", {{"pageSize", 100}}, "external-list",
+               std::nullopt, "external"),
       [&outcomes](avui::control::ControlOutcome outcome) {
         outcomes.push_back(std::move(outcome));
       }));
   application.queue().drain(4096);
   ASSERT_EQ(outcomes.size(), 1u);
-  EXPECT_EQ(
-      *outcomes[0].result,
-      (nlohmann::json{
-          {"addresses", {"avui://app/demo/session/external",
-                         "avui://app/demo/view/main",
-                         "avui://app/demo/view/metrics"}},
-          {"cursor", nullptr}}));
+  EXPECT_EQ(*outcomes[0].result,
+            (nlohmann::json{
+                {"addresses",
+                 {"avui://app/demo/session/external",
+                  "avui://app/demo/view/main", "avui://app/demo/view/metrics"}},
+                {"cursor", nullptr}}));
 
   outcomes.clear();
   ASSERT_TRUE(dispatcher->submit(
@@ -377,26 +367,24 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_EQ(outcomes[0].error->code,
             avui::control::ControlErrorCode::CapabilityDenied);
 
-  sessions.grant("external",
-                 {avui::control::GrantId::StateRead,
-                  "avui://app/demo/view/main/widget/*"});
+  sessions.grant("external", {avui::control::GrantId::StateRead,
+                              "avui://app/demo/view/main/widget/*"});
   outcomes.clear();
-  ASSERT_TRUE(dispatcher->submit(
-      envelope("inspect", "avui://app/demo/view/main", {},
-               "external-view", std::nullopt, "external"),
-      [&outcomes](avui::control::ControlOutcome outcome) {
-        outcomes.push_back(std::move(outcome));
-      }));
+  ASSERT_TRUE(
+      dispatcher->submit(envelope("inspect", "avui://app/demo/view/main", {},
+                                  "external-view", std::nullopt, "external"),
+                         [&outcomes](avui::control::ControlOutcome outcome) {
+                           outcomes.push_back(std::move(outcome));
+                         }));
   application.queue().drain(4096);
   ASSERT_EQ(outcomes.size(), 1u);
   EXPECT_EQ(outcomes[0].result->at("childAddresses"),
-            nlohmann::json::array(
-                {"avui://app/demo/view/main/widget/root"}));
+            nlohmann::json::array({"avui://app/demo/view/main/widget/root"}));
 
   outcomes.clear();
   ASSERT_TRUE(dispatcher->submit(
-      envelope("inspect", "avui://app/demo", {},
-               "paused-before-execute", std::nullopt, "external"),
+      envelope("inspect", "avui://app/demo", {}, "paused-before-execute",
+               std::nullopt, "external"),
       [&outcomes](avui::control::ControlOutcome outcome) {
         outcomes.push_back(std::move(outcome));
       }));
@@ -411,13 +399,11 @@ TEST_F(ControlDispatcherFixture,
 TEST_F(ControlDispatcherFixture,
        GetRequiresLiveScopedTokenAndReturnsTypedObjectState) {
   sessions.connect("reader", avui::control::SessionAdapter::Mcp,
-                   {"agent", "1", "stdio", "same-user"},
-                   "trace-connect");
+                   {"agent", "1", "stdio", "same-user"}, "trace-connect");
   sessions.authenticate("reader", "trace-auth");
   const auto activation = sessions.activate(
       "reader", {"2026-07-28"},
-      {{avui::control::GrantId::TreeRead,
-        "avui://app/demo/semantree/main"},
+      {{avui::control::GrantId::TreeRead, "avui://app/demo/semantree/main"},
        {avui::control::GrantId::StateRead,
         "avui://app/demo/view/main/widget/*"}},
       "trace-active", 1'000);
@@ -452,8 +438,7 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_LT(audit_chain[0].sequence, audit_chain[1].sequence);
   EXPECT_LT(audit_chain[1].sequence, audit_chain[2].sequence);
   EXPECT_NE(std::find(audit_chain[0].redaction_fields.begin(),
-                      audit_chain[0].redaction_fields.end(),
-                      "capabilityToken"),
+                      audit_chain[0].redaction_fields.end(), "capabilityToken"),
             audit_chain[0].redaction_fields.end());
   nlohmann::json audit_json = nlohmann::json::array();
   for (const auto &record : audit_chain) {
@@ -463,9 +448,8 @@ TEST_F(ControlDispatcherFixture,
 
   outcomes.clear();
   ASSERT_TRUE(dispatcher->submit(
-      envelope("get", "avui://app/demo/view/main/widget/root", {},
-               "get-widget", std::nullopt, "reader",
-               activation.token.value),
+      envelope("get", "avui://app/demo/view/main/widget/root", {}, "get-widget",
+               std::nullopt, "reader", activation.token.value),
       [&outcomes](avui::control::ControlOutcome outcome) {
         outcomes.push_back(std::move(outcome));
       }));
@@ -476,20 +460,34 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_EQ(outcomes.back().result->at("state").at("id"), "root");
 
   outcomes.clear();
+  const std::size_t depth_before_denial =
+      application.queue().depth(avui::Lane::Internal);
   ASSERT_TRUE(dispatcher->submit(
-      envelope("get", "avui://app/demo/view/main/widget/root", {},
-               "bad-token", std::nullopt, "reader",
-               "capt_invalid_bearer"),
+      envelope("get", "avui://app/demo/view/main/widget/root", {}, "bad-token",
+               std::nullopt, "reader", "capt_invalid_bearer"),
       [&outcomes](avui::control::ControlOutcome outcome) {
         outcomes.push_back(std::move(outcome));
       }));
-  application.queue().drain(4096);
   ASSERT_EQ(outcomes.size(), 1u);
+  EXPECT_EQ(application.queue().depth(avui::Lane::Internal),
+            depth_before_denial);
   ASSERT_TRUE(outcomes.back().error.has_value());
   EXPECT_EQ(outcomes.back().error->code,
             avui::control::ControlErrorCode::CapabilityDenied);
   EXPECT_EQ(outcomes.back().error->context->at("authorization"),
             "token-invalid");
+  std::vector<avui::control::AuditRecord> denied_audit;
+  for (const auto &record : audit.records()) {
+    if (record.trace_id == "trace-bad-token") {
+      denied_audit.push_back(record);
+    }
+  }
+  ASSERT_EQ(denied_audit.size(), 3u);
+  EXPECT_EQ(denied_audit[0].event, "operation.invoke");
+  EXPECT_EQ(denied_audit[1].event, "capability.check");
+  EXPECT_EQ(denied_audit[1].status, "denied");
+  EXPECT_EQ(denied_audit[2].event, "operation.result");
+  EXPECT_EQ(denied_audit[2].error_code, "capability.denied");
 
   outcomes.clear();
   ASSERT_TRUE(dispatcher->submit(
@@ -503,13 +501,13 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_TRUE(outcomes.back().ok());
 
   outcomes.clear();
-  ASSERT_TRUE(dispatcher->submit(
-      envelope("get", "avui://app/demo/semantree/main", {},
-               "expired-before-execute", std::nullopt, "reader",
-               activation.token.value),
-      [&outcomes](avui::control::ControlOutcome outcome) {
-        outcomes.push_back(std::move(outcome));
-      }));
+  ASSERT_TRUE(
+      dispatcher->submit(envelope("get", "avui://app/demo/semantree/main", {},
+                                  "expired-before-execute", std::nullopt,
+                                  "reader", activation.token.value),
+                         [&outcomes](avui::control::ControlOutcome outcome) {
+                           outcomes.push_back(std::move(outcome));
+                         }));
   clock.advance_ms(1'000);
   application.queue().drain(4096);
   ASSERT_EQ(outcomes.size(), 1u);
@@ -519,6 +517,61 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_TRUE(outcomes.back().error->retryable);
   EXPECT_EQ(outcomes.back().error->context->at("authorization"),
             "token-expired");
+  std::vector<avui::control::AuditRecord> expired_audit;
+  for (const auto &record : audit.records()) {
+    if (record.trace_id == "trace-expired-before-execute") {
+      expired_audit.push_back(record);
+    }
+  }
+  ASSERT_EQ(expired_audit.size(), 4u);
+  EXPECT_EQ(expired_audit[0].event, "operation.invoke");
+  EXPECT_EQ(expired_audit[1].event, "capability.check");
+  EXPECT_EQ(expired_audit[1].status, "granted");
+  EXPECT_EQ(expired_audit[2].event, "capability.check");
+  EXPECT_EQ(expired_audit[2].status, "denied");
+  EXPECT_EQ(expired_audit[3].event, "operation.result");
+}
+
+TEST_F(ControlDispatcherFixture,
+       ExternalProducerAdmissionUsesPublishedAuthoritySnapshot) {
+  sessions.connect("producer", avui::control::SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"},
+                   "trace-connect-producer");
+  sessions.authenticate("producer", "trace-auth-producer");
+  const auto activation =
+      sessions.activate("producer", {"2026-07-28"},
+                        {{avui::control::GrantId::StateRead,
+                          "avui://app/demo/view/main/widget/*"}},
+                        "trace-active-producer");
+  std::atomic_bool submitted = false;
+  std::vector<avui::control::ControlOutcome> outcomes;
+  std::thread producer([&] {
+    submitted = dispatcher->submit(
+        envelope("get", "avui://app/demo/view/main/widget/root", {},
+                 "producer-get", std::nullopt, "producer",
+                 activation.token.value),
+        [&outcomes](avui::control::ControlOutcome outcome) {
+          outcomes.push_back(std::move(outcome));
+        });
+  });
+  producer.join();
+
+  EXPECT_TRUE(submitted);
+  EXPECT_TRUE(outcomes.empty());
+  std::vector<avui::control::AuditRecord> admitted_audit;
+  for (const auto &record : audit.records()) {
+    if (record.trace_id == "trace-producer-get") {
+      admitted_audit.push_back(record);
+    }
+  }
+  ASSERT_EQ(admitted_audit.size(), 2u);
+  EXPECT_EQ(admitted_audit[0].event, "operation.invoke");
+  EXPECT_EQ(admitted_audit[1].event, "capability.check");
+  EXPECT_EQ(admitted_audit[1].status, "granted");
+
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  EXPECT_TRUE(outcomes[0].ok());
 }
 
 TEST_F(ControlDispatcherFixture,
@@ -526,11 +579,11 @@ TEST_F(ControlDispatcherFixture,
   sessions.connect("watcher", avui::control::SessionAdapter::Mcp,
                    {"agent", "1", "stdio", "same-user"}, "trace-connect");
   sessions.authenticate("watcher", "trace-auth");
-  const auto activation = sessions.activate(
-      "watcher", {"2026-07-28"},
-      {{avui::control::GrantId::StateRead,
-        "avui://app/demo/view/main/widget/*"}},
-      "trace-active");
+  const auto activation =
+      sessions.activate("watcher", {"2026-07-28"},
+                        {{avui::control::GrantId::StateRead,
+                          "avui://app/demo/view/main/widget/*"}},
+                        "trace-active");
 
   std::vector<avui::control::ControlOutcome> stream;
   ASSERT_TRUE(dispatcher->submit(
@@ -560,11 +613,8 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_EQ(stream.back().result->at("kind"), "changed");
   EXPECT_EQ(stream.back().result->at("sequence"), 2);
   EXPECT_EQ(stream.back().result->at("generation"), 1);
-  EXPECT_EQ(stream.back()
-                .result->at("diff")
-                .at("value")
-                .at("state")
-                .at("availability"),
+  EXPECT_EQ(stream.back().result->at("diff").at("value").at("state").at(
+                "availability"),
             "UNAVAILABLE");
 
   std::vector<avui::control::ControlOutcome> renewals;
@@ -599,19 +649,15 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_EQ(stream.back().result->at("kind"), "resumed");
   EXPECT_EQ(stream.back().result->at("sequence"), 3);
   EXPECT_EQ(stream.back().result->at("generation"), 2);
-  EXPECT_EQ(stream.back()
-                .result->at("diff")
-                .at("value")
-                .at("state")
-                .at("visibility"),
-            "HIDDEN");
+  EXPECT_EQ(
+      stream.back().result->at("diff").at("value").at("state").at("visibility"),
+      "HIDDEN");
 
   root->set_availability(avui::Availability::ERROR);
   clock.advance_ms(50);
   EXPECT_EQ(application.scheduler().run_due(), 1u);
   EXPECT_EQ(application.queue().drain(1), 1u);
-  ASSERT_TRUE(sessions.revoke("watcher",
-                              avui::control::GrantId::StateRead));
+  ASSERT_TRUE(sessions.revoke("watcher", avui::control::GrantId::StateRead));
   application.queue().drain(4096);
   ASSERT_EQ(stream.size(), 4u);
   ASSERT_TRUE(stream.back().error.has_value());
@@ -620,18 +666,18 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_EQ(dispatcher->counters().active_subscriptions, 0u);
 }
 
-TEST_F(ControlDispatcherFixture, WatchRequiresCancelKeyAndEndsOnCancelOrExpiry) {
-  EXPECT_THROW(
-      dispatcher->submit(
-          envelope("watch", "avui://app/demo/view/main", {},
-                   "missing-cancel", std::nullopt, "internal", "internal"),
-          [](avui::control::ControlOutcome) {}),
-      avui::control::ControlEnvelopeError);
+TEST_F(ControlDispatcherFixture,
+       WatchRequiresCancelKeyAndEndsOnCancelOrExpiry) {
+  EXPECT_THROW(dispatcher->submit(envelope("watch", "avui://app/demo/view/main",
+                                           {}, "missing-cancel", std::nullopt,
+                                           "internal", "internal"),
+                                  [](avui::control::ControlOutcome) {}),
+               avui::control::ControlEnvelopeError);
 
   std::vector<avui::control::ControlOutcome> cancelled;
   ASSERT_TRUE(dispatcher->submit(
-      envelope("watch", "avui://app/demo/view/main", {}, "cancelled-watch",
-               500, "internal", "internal", "cancel-view"),
+      envelope("watch", "avui://app/demo/view/main", {}, "cancelled-watch", 500,
+               "internal", "internal", "cancel-view"),
       [&cancelled](avui::control::ControlOutcome outcome) {
         cancelled.push_back(std::move(outcome));
       }));
@@ -647,8 +693,8 @@ TEST_F(ControlDispatcherFixture, WatchRequiresCancelKeyAndEndsOnCancelOrExpiry) 
 
   std::vector<avui::control::ControlOutcome> expired;
   ASSERT_TRUE(dispatcher->submit(
-      envelope("watch", "avui://app/demo/semantree/main", {},
-               "expired-watch", 500, "internal", "internal", "expire-tree"),
+      envelope("watch", "avui://app/demo/semantree/main", {}, "expired-watch",
+               500, "internal", "internal", "expire-tree"),
       [&expired](avui::control::ControlOutcome outcome) {
         expired.push_back(std::move(outcome));
       }));
@@ -680,8 +726,8 @@ TEST_F(ControlDispatcherFixture,
   application.queue().drain(4096);
   avui::Widget *root = tree->find("root");
   ASSERT_NE(root, nullptr);
-  for (std::size_t index = 0;
-       index < avui::lane_capacity(avui::Lane::Internal); ++index) {
+  for (std::size_t index = 0; index < avui::lane_capacity(avui::Lane::Internal);
+       ++index) {
     avui::Message filler;
     filler.fn = [] {};
     filler.lane = avui::Lane::Internal;
@@ -710,19 +756,13 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_EQ(latest.at("sequence"), 3);
   EXPECT_EQ(latest.at("generation"), 2);
   EXPECT_EQ(latest.at("droppedEvents"), 1);
-  EXPECT_EQ(latest.at("diff")
-                .at("value")
-                .at("state")
-                .at("availability"),
+  EXPECT_EQ(latest.at("diff").at("value").at("state").at("availability"),
             "LOADING");
-  EXPECT_EQ(latest.at("diff")
-                .at("value")
-                .at("state")
-                .at("visibility"),
+  EXPECT_EQ(latest.at("diff").at("value").at("state").at("visibility"),
             "COLLAPSED");
 
-  for (std::size_t index = 0;
-       index < avui::lane_capacity(avui::Lane::Internal); ++index) {
+  for (std::size_t index = 0; index < avui::lane_capacity(avui::Lane::Internal);
+       ++index) {
     avui::Message filler;
     filler.fn = [] {};
     filler.lane = avui::Lane::Internal;
@@ -744,10 +784,7 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_EQ(recovered.at("sequence"), 4);
   EXPECT_EQ(recovered.at("generation"), 3);
   EXPECT_EQ(recovered.at("droppedEvents"), 1);
-  EXPECT_EQ(recovered.at("diff")
-                .at("value")
-                .at("state")
-                .at("availability"),
+  EXPECT_EQ(recovered.at("diff").at("value").at("state").at("availability"),
             "AVAILABLE");
   ASSERT_TRUE(dispatcher->cancel("cancel-backpressured-watch"));
   application.queue().drain(4096);
@@ -768,11 +805,11 @@ TEST_F(ControlDispatcherFixture, WatchEnforcesPerSessionSubscriptionBound) {
   while (application.queue().drain(4096) != 0) {
   }
   ASSERT_EQ(outcomes.size(), 65u);
-  EXPECT_EQ(static_cast<std::size_t>(std::count_if(
-                outcomes.begin(), outcomes.end(),
-                [](const avui::control::ControlOutcome &outcome) {
-                  return outcome.ok();
-                })),
+  EXPECT_EQ(static_cast<std::size_t>(
+                std::count_if(outcomes.begin(), outcomes.end(),
+                              [](const avui::control::ControlOutcome &outcome) {
+                                return outcome.ok();
+                              })),
             64u);
   ASSERT_TRUE(outcomes.back().error.has_value());
   EXPECT_EQ(outcomes.back().error->code,
@@ -799,12 +836,11 @@ TEST_F(ControlDispatcherFixture,
                      {entry.first, "1", "stdio", "same-user"},
                      "trace-connect-" + entry.first);
     sessions.authenticate(entry.first, "trace-auth-" + entry.first);
-    tokens.emplace(
-        entry.first,
-        sessions
-            .activate(entry.first, {"2026-07-28"}, entry.second,
-                      "trace-active-" + entry.first)
-            .token.value);
+    tokens.emplace(entry.first,
+                   sessions
+                       .activate(entry.first, {"2026-07-28"}, entry.second,
+                                 "trace-active-" + entry.first)
+                       .token.value);
   }
   ApprovalRequest request;
   request.identifier = "apr-grant";
@@ -823,8 +859,8 @@ TEST_F(ControlDispatcherFixture,
   std::vector<ControlOutcome> decisions;
   ASSERT_TRUE(dispatcher->submit(
       envelope("approval.decide", "avui://app/demo/approval/apr-grant",
-               {{"outcome", "allow"}, {"scope", "scoped"}},
-               "decide-grant", std::nullopt, "manager", tokens.at("manager")),
+               {{"outcome", "allow"}, {"scope", "scoped"}}, "decide-grant",
+               std::nullopt, "manager", tokens.at("manager")),
       [&decisions](ControlOutcome outcome) {
         decisions.push_back(std::move(outcome));
       }));
@@ -840,8 +876,7 @@ TEST_F(ControlDispatcherFixture,
                                "avui://app/demo/model/output"),
             AuthorizationResult::Granted);
   EXPECT_EQ(sessions.authorize("requester", tokens.at("requester"),
-                               GrantId::FsWrite,
-                               "avui://app/demo/model/other"),
+                               GrantId::FsWrite, "avui://app/demo/model/other"),
             AuthorizationResult::OutOfScope);
 
   std::vector<ControlOutcome> duplicate;
@@ -866,26 +901,24 @@ TEST_F(ControlDispatcherFixture,
       decision_audit.push_back(entry);
     }
   }
-  EXPECT_EQ(approval_events,
-            (std::vector<std::string>{"approval.requested",
-                                      "approval.presented",
-                                      "approval.decided"}));
+  EXPECT_EQ(approval_events, (std::vector<std::string>{"approval.requested",
+                                                       "approval.presented",
+                                                       "approval.decided"}));
   ASSERT_EQ(decision_audit.size(), 3u);
   EXPECT_EQ(decision_audit[0].event, "operation.invoke");
   EXPECT_EQ(decision_audit[1].event, "capability.check");
   EXPECT_EQ(decision_audit[2].event, "operation.result");
-  EXPECT_TRUE(std::all_of(
-      decision_audit.begin(), decision_audit.end(), [](const AuditRecord &entry) {
-        return entry.approval_ref ==
-               "avui://app/demo/approval/apr-grant";
-      }));
+  EXPECT_TRUE(std::all_of(decision_audit.begin(), decision_audit.end(),
+                          [](const AuditRecord &entry) {
+                            return entry.approval_ref ==
+                                   "avui://app/demo/approval/apr-grant";
+                          }));
 }
 
 TEST_F(ControlDispatcherFixture, ApprovalDecisionRejectsSelfDelegation) {
   using namespace avui::control;
   sessions.connect("self", SessionAdapter::Mcp,
-                   {"self", "1", "stdio", "same-user"},
-                   "trace-connect-self");
+                   {"self", "1", "stdio", "same-user"}, "trace-connect-self");
   sessions.authenticate("self", "trace-auth-self");
   const std::string token =
       sessions
@@ -959,17 +992,15 @@ TEST_F(ControlDispatcherFixture, InvalidArgumentsFailBeforeAdmission) {
                          [](avui::control::ControlOutcome) {}),
       avui::control::ControlEnvelopeError);
   EXPECT_THROW(
-      dispatcher->submit(
-          envelope("get", "avui://app/demo/semantree/main", {{"depth", 1}},
-                   "bad-get", std::nullopt, std::nullopt, "internal"),
-          [](avui::control::ControlOutcome) {}),
+      dispatcher->submit(envelope("get", "avui://app/demo/semantree/main",
+                                  {{"depth", 1}}, "bad-get", std::nullopt,
+                                  std::nullopt, "internal"),
+                         [](avui::control::ControlOutcome) {}),
       avui::control::ControlEnvelopeError);
-  EXPECT_THROW(
-      dispatcher->submit(
-          envelope("list", "avui://app/demo",
-                   {{"cursor", std::string(257, '1')}}),
-          [](avui::control::ControlOutcome) {}),
-      avui::control::ControlEnvelopeError);
+  EXPECT_THROW(dispatcher->submit(envelope("list", "avui://app/demo",
+                                           {{"cursor", std::string(257, '1')}}),
+                                  [](avui::control::ControlOutcome) {}),
+               avui::control::ControlEnvelopeError);
   EXPECT_EQ(application.queue().depth(avui::Lane::Internal), depth);
 }
 
@@ -993,16 +1024,30 @@ TEST_F(ControlDispatcherFixture, CloseCancelsPendingWithOriginalCorrelation) {
 }
 
 TEST_F(ControlDispatcherFixture, BackpressureAndCompletionFailureAreContained) {
+  std::size_t rejected_completions = 0;
   for (std::size_t index = 0; index < avui::lane_capacity(avui::Lane::Internal);
        ++index) {
     ASSERT_EQ(application.queue().post(
                   {[] {}, avui::Lane::Internal, "", false, 0, false}),
               avui::PostResult::Accepted);
   }
-  EXPECT_FALSE(
-      dispatcher->submit(envelope("inspect", "avui://app/demo", {}, "rejected"),
-                         [](avui::control::ControlOutcome) {}));
+  EXPECT_FALSE(dispatcher->submit(
+      envelope("inspect", "avui://app/demo", {}, "rejected"),
+      [&rejected_completions](avui::control::ControlOutcome) {
+        ++rejected_completions;
+      }));
   EXPECT_EQ(dispatcher->counters().rejected, 1u);
+  EXPECT_EQ(rejected_completions, 0u);
+  std::vector<avui::control::AuditRecord> rejected_audit;
+  for (const auto &record : audit.records()) {
+    if (record.trace_id == "trace-rejected") {
+      rejected_audit.push_back(record);
+    }
+  }
+  ASSERT_EQ(rejected_audit.size(), 2u);
+  EXPECT_EQ(rejected_audit[0].event, "operation.invoke");
+  EXPECT_EQ(rejected_audit[1].event, "operation.result");
+  EXPECT_EQ(rejected_audit[1].error_code, "operation.cancelled");
   while (application.queue().depth(avui::Lane::Internal) != 0) {
     application.queue().drain(4096);
   }

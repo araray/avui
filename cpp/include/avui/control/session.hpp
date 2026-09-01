@@ -6,6 +6,7 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -183,6 +184,11 @@ public:
   AuthorizationResult authorize(std::string_view identifier,
                                 std::optional<std::string_view> token,
                                 GrantId grant_id, std::string_view resource);
+  AuthorizationResult authorize_for_admission(
+      std::string_view identifier, std::optional<std::string_view> token,
+      GrantId grant_id, std::string_view resource, std::int64_t now_ms) const;
+  std::optional<SessionRecord>
+  find_for_admission(std::string_view identifier) const;
   bool address_visible(std::string_view identifier,
                        std::string_view address) const;
 
@@ -197,6 +203,11 @@ private:
     SessionRecord record;
     SessionCleanupHooks hooks;
     Scheduler::TimerId timer_id = 0;
+    std::optional<std::string> token;
+  };
+
+  struct AdmissionAuthority {
+    SessionRecord record;
     std::optional<std::string> token;
   };
 
@@ -216,6 +227,8 @@ private:
   SessionRecord finish_disconnected(std::string_view identifier,
                                     std::string trace_id, std::string reason,
                                     std::string event_type);
+  void publish_admission_authority(const Entry &selected) const;
+  void erase_admission_authority(std::string_view identifier) const;
 
   std::string app_address_;
   Scheduler *scheduler_ = nullptr;
@@ -228,6 +241,9 @@ private:
   std::unordered_map<std::string, Entry> entries_;
   std::vector<std::string> order_;
   bool closed_ = false;
+  mutable std::mutex admission_mutex_;
+  mutable std::unordered_map<std::string, AdmissionAuthority>
+      admission_authorities_;
   std::shared_ptr<const void> lifetime_ = std::make_shared<const int>(0);
 };
 

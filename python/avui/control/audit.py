@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import re
+from threading import RLock
 from typing import Final, cast
 
 from avui.core import canonicalize_address
@@ -499,6 +500,7 @@ class AuditLog:
         self._next_record = 0
         self._sequences: dict[str, int] = {}
         self._closed = False
+        self._lock = RLock()
         record_ids: set[str] = set()
         for record in initial_records:
             if record.record_id in record_ids:
@@ -525,22 +527,26 @@ class AuditLog:
 
     @property
     def count(self) -> int:
-        return len(self._records)
+        with self._lock:
+            return len(self._records)
 
     @property
     def retained_bytes(self) -> int:
-        return self._bytes
+        with self._lock:
+            return self._bytes
 
     @property
     def records(self) -> tuple[AuditRecord, ...]:
-        return tuple(record for record, _size in self._records)
+        with self._lock:
+            return tuple(record for record, _size in self._records)
 
     def tail(self, count: int = 100) -> tuple[AuditRecord, ...]:
-        if type(count) is not int or not 0 <= count <= self._max_records:
-            raise AuditError("audit tail count is invalid")
-        if count == 0:
-            return ()
-        return tuple(record for record, _size in self._records[-count:])
+        with self._lock:
+            if type(count) is not int or not 0 <= count <= self._max_records:
+                raise AuditError("audit tail count is invalid")
+            if count == 0:
+                return ()
+            return tuple(record for record, _size in self._records[-count:])
 
     def _safe_text(self, value: str, path: str, fields: list[str]) -> str:
         output = self._redactor.redact_explicit_text(value)
@@ -646,6 +652,10 @@ class AuditLog:
         return record, size
 
     def append(self, entry: AuditEntry) -> AuditRecord:
+        with self._lock:
+            return self._append(entry)
+
+    def _append(self, entry: AuditEntry) -> AuditRecord:
         if self._closed:
             raise AuditError("audit log is closed")
         if not isinstance(entry, AuditEntry):
@@ -697,7 +707,8 @@ class AuditLog:
         return record
 
     def close(self) -> None:
-        self._closed = True
+        with self._lock:
+            self._closed = True
 
 
 __all__ = [
