@@ -40,7 +40,7 @@ bool require_bool(const nlohmann::json& j, const char* key) {
 
 // Exact Table 5.9 names (AVUI-EVT-003). `focus.scope.*` and `user.*` are
 // prefixes and handled separately.
-constexpr std::array<const char*, 64> kTaxonomy = {
+constexpr std::array<const char*, 72> kTaxonomy = {
     "app.lifecycle.changed",
     "view.state.changed",
     "view.activated",
@@ -105,6 +105,14 @@ constexpr std::array<const char*, 64> kTaxonomy = {
     "approval.decided",
     "approval.timed_out",
     "approval.withdrawn",
+    "session.connecting",
+    "session.authenticated",
+    "session.rejected",
+    "session.active",
+    "session.paused",
+    "session.resumed",
+    "session.quarantined",
+    "session.disconnected",
 };
 
 // Dotted segments must be non-empty lowercase [a-z0-9_]+ (Schema 5.3 type

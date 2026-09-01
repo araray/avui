@@ -22,8 +22,10 @@ from avui.control import (
     ApprovalOriginKind,
     ApprovalRequest,
     ApprovalRisk,
+    ClientIdentity,
     ControlEnvelope,
     ControlOutcome,
+    SessionAdapter,
 )
 from avui.config import (
     DeclarativeRuntimeHost,
@@ -268,6 +270,12 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
                 consequences="Exercises host approval inspection.",
             )
         )
+        host.control_sessions.connect(
+            "host-session",
+            SessionAdapter.HOST,
+            ClientIdentity("host-client", "1", "in-process", "same-user"),
+            "trace-host-session",
+        )
         assert inspect(f"{app}/provider/greeting") == {
             "class": "provider",
             "id": "greeting",
@@ -276,6 +284,9 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
         }
         assert inspect(f"{app}/binding/greeting-text")["class"] == "binding"
         assert inspect(f"{app}/command/quit")["summary"] == "command quit [quit]"
+        assert inspect(f"{app}/session/host-session")["summary"] == (
+            "host session host-session [CONNECTING; 0 grants; client host-client]"
+        )
         assert inspect(f"{app}/tag/label")["childAddresses"] == [
             f"{app}/view/main/widget/title",
             f"{app}/view/main/widget/greeting",

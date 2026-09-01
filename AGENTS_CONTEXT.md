@@ -13542,3 +13542,50 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: implement the control-session/token/grant registry, use it to filter
   list membership and guard semantic `get`/`watch`, then connect approval
   decisions to grant issuance, consent audit, and the `agent-approval` widget.
+
+### R19 — control sessions, scoped grants, and honest read capability (AVUI-CTL-011/013/014/021)
+
+- Added matching public C++ and Python control-session registries. Their exact
+  six-state FSM is `CONNECTING`, `NEGOTIATING`, `ACTIVE`, `PAUSED`,
+  `QUARANTINED`, and terminal `DISCONNECTED`; the eight recovered transition
+  events carry session address/ID, adapter, complete client identity, reason,
+  negotiated versions, current grants, trace ID, and a per-session monotonic
+  sequence.
+- Connect and negotiation each have a 10-second scheduler-owned deadline.
+  Pause cancels cancellable work and suspends subscriptions; quarantine revokes
+  the bearer token, cancels all work, and drops subscriptions; disconnect also
+  releases transport, flushes audit hooks, and withdraws only approvals owned
+  by that session. Cleanup hooks are exhaustive, failures are aggregated after
+  state entry, terminal addresses expire immediately, and close is idempotent.
+- Implemented the complete closed Table 11.11 vocabulary as thirteen separate
+  `GrantId` values. Each session carries at most one independently replaceable
+  and revocable qualifier per grant ID. Address qualifiers are confined to the
+  exposing Application, exact and terminal-wildcard matching are deterministic,
+  and cross-application qualifiers fail construction.
+- Activation issues an opaque, unique, session-bound token with a bounded
+  expiry and grant snapshot; runtime authorization rechecks the current session
+  state, exact token, expiry, current grant presence, and qualifier, so pause,
+  quarantine, expiry, revocation, and disconnect take effect immediately. The
+  default registry bound is the recovered profile's eight sessions.
+- Both declarative hosts own and expose this registry, close it before the
+  approval registry, and publish session events through the ordinary event
+  path. The resolver now covers **15 of 15** addressable classes; session
+  inspection exposes bounded identity/state/grant-count metadata and never the
+  bearer token.
+- `ControlDispatcher` now accepts the session authority and performs the
+  external-session check on the central queue. The inspect/list baseline needs
+  no bearer token, but every target and returned child/list address is filtered
+  against the live session grants. App/View/Overlay identity plus the caller's
+  own session remain baseline-visible; semantic, state, command, snapshot, and
+  approval objects require their corresponding live grants. Internal consumers
+  continue through the identical envelope/dispatcher path without an adapter.
+- The machine-readable profiles now truthfully advertise `avui.control/v1`,
+  exactly the complete `inspect` and `list` catalog rows, all thirteen grants
+  the registry can enforce, and `maxSessions: 8`; MCP and AHP remain absent and
+  no listener is opened. Full verification is green at **1483/1483 CTest** and
+  **1661 Python tests passed with 18 expected platform skips**. Ruff is clean
+  across the repository and strict mypy is green over **196 package files**.
+  No CI/workflow file was touched.
+- Next: implement `tree.read`-guarded semantic `get` and bounded `watch`, then
+  connect approval decisions to grant issuance, consent audit, and the
+  `agent-approval` widget before adding any external protocol adapter.

@@ -81,6 +81,7 @@ struct ApprovalRequest {
     bool data_leaving = false;
     std::int64_t timeout_ms = kDefaultApprovalTimeoutMs;
     ApprovalVerdict timeout_default = ApprovalVerdict::Deny;
+    std::string session_id;
 
     void validate() const;
 };
@@ -129,6 +130,7 @@ class ApprovalRegistry {
     ApprovalRecord withdraw(std::string_view identifier);
 
     std::optional<ApprovalRecord> find(std::string_view identifier) const;
+    std::size_t withdraw_session(std::string_view session_id);
     std::vector<std::string> identifiers() const;
     std::vector<std::string> pending_identifiers() const;
 

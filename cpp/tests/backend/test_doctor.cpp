@@ -8,6 +8,8 @@
 
 #include "avui_doctor.hpp"
 
+#include <avui/control/capability_profile.hpp>
+
 namespace avui::cli::test {
 namespace {
 
@@ -57,8 +59,9 @@ TEST(DoctorCapabilities, PublishesTruthfulImplementationProfile) {
     const nlohmann::json& profile = report.at("capability_profile");
     EXPECT_EQ(profile.at("profile"), "avui.capability/v1");
     EXPECT_EQ(profile.at("implementation").at("name"), "AVUI/C++");
-    EXPECT_TRUE(profile.at("controlPlane").at("operations").empty());
-    EXPECT_TRUE(profile.at("grants").empty());
+    EXPECT_EQ(profile.at("controlPlane").at("operations"),
+              nlohmann::json::array({"inspect", "list"}));
+    EXPECT_EQ(profile.at("grants"), avui::control::control_grants());
     EXPECT_FALSE(profile.at("protocols").at("mcp").at("present").get<bool>());
     EXPECT_FALSE(profile.at("protocols").at("ahp").at("present").get<bool>());
 }

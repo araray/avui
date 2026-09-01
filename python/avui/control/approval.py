@@ -115,6 +115,7 @@ class ApprovalRequest:
     data_leaving: bool = False
     timeout_ms: int = DEFAULT_APPROVAL_TIMEOUT_MS
     timeout_default: ApprovalVerdict = ApprovalVerdict.DENY
+    session_id: str = ""
 
     def __post_init__(self) -> None:
         _bounded_text(self.identifier, "id", 256)
@@ -125,6 +126,7 @@ class ApprovalRequest:
         _bounded_text(self.trace_id, "trace id", 256)
         _bounded_text(self.consequences, "consequences", 4_096)
         _bounded_text(self.preview_ref, "preview reference", 4_096, empty=True)
+        _bounded_text(self.session_id, "session id", 256, empty=True)
         if canonicalize_address(self.target) != self.target:
             raise ApprovalError("approval target must be a canonical address")
         if not isinstance(self.origin, ApprovalOrigin):
@@ -249,6 +251,19 @@ class ApprovalRegistry:
     def find(self, identifier: str) -> ApprovalRecord | None:
         entry = self._entries.get(identifier)
         return None if entry is None else entry.record
+
+    def withdraw_session(self, session_id: str) -> int:
+        """Withdraw every pending request owned by one ending session."""
+        _bounded_text(session_id, "session id", 256)
+        identifiers = tuple(
+            identifier
+            for identifier, entry in self._entries.items()
+            if not entry.record.terminal
+            and entry.record.request.session_id == session_id
+        )
+        for identifier in identifiers:
+            self.withdraw(identifier)
+        return len(identifiers)
 
     def _emit(self, record: ApprovalRecord, event_type: str) -> None:
         event = self._emitter.emit(

@@ -557,12 +557,15 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
             version=__version__,
             runtime=f"{platform.python_implementation()} {platform.python_version()}",
         ),
-        control_plane=ControlPlaneCapabilities(),
+        control_plane=ControlPlaneCapabilities(
+            envelope_versions=(CONTROL_ENVELOPE,),
+            operations=("inspect", "list"),
+        ),
         mcp=McpCapabilities(),
         ahp=AhpCapabilities(),
-        grants=(),
+        grants=CONTROL_GRANTS,
         limits=CapabilityLimits(
-            max_sessions=0,
+            max_sessions=8,
             max_subscriptions_per_session=0,
         ),
         deviations=deviations,

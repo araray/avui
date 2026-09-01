@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <avui/control/runtime_objects.hpp>
+#include <avui/control/session.hpp>
 #include <avui/core/address.hpp>
 #include <avui/runtime/queue.hpp>
 #include <avui/runtime/scheduler.hpp>
@@ -116,6 +117,7 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
 }
 
 ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
+                       SessionRegistry *sessions,
                        Clock &clock, const ControlEnvelope &envelope,
                        std::int64_t submitted_ms,
                        const DispatchArguments &arguments) {
@@ -129,8 +131,24 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                                        {"method", envelope.method}}));
   }
   try {
+    const std::optional<std::string> external_session =
+        envelope.session_id && *envelope.session_id != "internal"
+            ? envelope.session_id
+            : std::nullopt;
+    if (external_session) {
+      const auto record = sessions == nullptr
+                              ? std::optional<SessionRecord>{}
+                              : sessions->find(*external_session);
+      if (!record || record->state != SessionState::Active) {
+        return ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::SessionNotActive, "capability", true,
+                  "control session is not active",
+                  nlohmann::json{{"sessionId", *external_session}}));
+      }
+    }
     if (envelope.method == "inspect") {
-      const auto report = resolver->inspect(envelope.target);
+      auto report = resolver->inspect(envelope.target);
       if (!report) {
         return ControlOutcome::failure(
             envelope,
@@ -139,6 +157,24 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                   nlohmann::json{
                       {"target", envelope.target},
                       {"class", parse(envelope.target).object_class()}}));
+      }
+      if (external_session) {
+        if (!sessions->address_visible(*external_session, envelope.target)) {
+          return ControlOutcome::failure(
+              envelope,
+              error(ControlErrorCode::CapabilityDenied, "capability", false,
+                    "control session cannot inspect this address",
+                    nlohmann::json{{"target", envelope.target}}));
+        }
+        report->child_addresses.erase(
+            std::remove_if(
+                report->child_addresses.begin(),
+                report->child_addresses.end(),
+                [sessions, &external_session](const std::string &address) {
+                  return !sessions->address_visible(*external_session,
+                                                    address);
+                }),
+            report->child_addresses.end());
       }
       return ControlOutcome::success(envelope, report->to_json());
     }
@@ -152,6 +188,16 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
     }
     if (addresses->size() > kMaximumListMembers) {
       throw ControlObjectResolverError("control list exceeds its member bound");
+    }
+    if (external_session) {
+      addresses->erase(
+          std::remove_if(
+              addresses->begin(), addresses->end(),
+              [sessions, &external_session](const std::string &address) {
+                return !sessions->address_visible(*external_session,
+                                                  address);
+              }),
+          addresses->end());
     }
     std::sort(addresses->begin(), addresses->end());
     if (std::adjacent_find(addresses->begin(), addresses->end()) !=
@@ -271,12 +317,15 @@ struct ControlDispatcher::State {
   };
 
   State(Clock &selected_clock,
-        std::shared_ptr<ControlObjectResolver> selected_resolver)
-      : clock(&selected_clock), resolver(std::move(selected_resolver)) {}
+        std::shared_ptr<ControlObjectResolver> selected_resolver,
+        SessionRegistry *selected_sessions)
+      : clock(&selected_clock), resolver(std::move(selected_resolver)),
+        sessions(selected_sessions) {}
 
   mutable std::mutex mutex;
   Clock *clock = nullptr;
   std::shared_ptr<ControlObjectResolver> resolver;
+  SessionRegistry *sessions = nullptr;
   bool closed = false;
   std::uint64_t next_request = 0;
   std::map<std::uint64_t, Pending> pending;
@@ -284,9 +333,10 @@ struct ControlDispatcher::State {
 };
 
 ControlDispatcher::ControlDispatcher(
-    Queue &queue, Clock &clock, std::shared_ptr<ControlObjectResolver> resolver)
+    Queue &queue, Clock &clock, std::shared_ptr<ControlObjectResolver> resolver,
+    SessionRegistry *sessions)
     : queue_(&queue),
-      state_(std::make_shared<State>(clock, std::move(resolver))) {
+      state_(std::make_shared<State>(clock, std::move(resolver), sessions)) {
   if (state_->resolver == nullptr) {
     throw std::invalid_argument("control dispatcher resolver must not be null");
   }
@@ -323,6 +373,7 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                       }
                       Completion completion;
                       std::shared_ptr<ControlObjectResolver> resolver;
+                      SessionRegistry *sessions = nullptr;
                       {
                         std::lock_guard<std::mutex> lock(selected->mutex);
                         const auto found = selected->pending.find(request);
@@ -333,9 +384,10 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                         completion = std::move(found->second.completion);
                         selected->pending.erase(found);
                         resolver = selected->resolver;
+                        sessions = selected->sessions;
                       }
                       ControlOutcome outcome =
-                          execute(resolver, *selected->clock, envelope,
+                          execute(resolver, sessions, *selected->clock, envelope,
                                   submitted_ms, arguments);
                       {
                         std::lock_guard<std::mutex> lock(selected->mutex);
@@ -385,6 +437,7 @@ void ControlDispatcher::close() noexcept {
     }
     state->pending.clear();
     state->resolver.reset();
+    state->sessions = nullptr;
     state->counters.cancelled_on_close += pending.size();
   }
   for (State::Pending &entry : pending) {

@@ -153,6 +153,7 @@ void ApprovalRequest::validate() const {
     bounded_text(trace_id, "trace id", 256);
     bounded_text(consequences, "consequences", 4'096);
     bounded_text(preview_ref, "preview reference", 4'096, true);
+    bounded_text(session_id, "session id", 256, true);
     try {
         if (canonicalize(target) != target) {
             fail("target must be a canonical address");
@@ -252,6 +253,22 @@ ApprovalRegistry::find(std::string_view identifier) const {
     return found == entries_.end()
                ? std::optional<ApprovalRecord>{}
                : std::optional<ApprovalRecord>{found->second.record};
+}
+
+std::size_t ApprovalRegistry::withdraw_session(std::string_view session_id) {
+    bounded_text(session_id, "session id", 256);
+    std::vector<std::string> identifiers;
+    for (const std::string& identifier : order_) {
+        const auto found = entries_.find(identifier);
+        if (found != entries_.end() && !found->second.record.terminal() &&
+            found->second.record.request.session_id == session_id) {
+            identifiers.push_back(identifier);
+        }
+    }
+    for (const std::string& identifier : identifiers) {
+        withdraw(identifier);
+    }
+    return identifiers.size();
 }
 
 ApprovalRegistry::Entry& ApprovalRegistry::entry(std::string_view identifier) {

@@ -52,13 +52,16 @@ TEST(ControlCapabilityProfile, CatalogMatchesCompleteFile10Vocabulary) {
   EXPECT_EQ(document.at("grants"), avui::control::control_grants());
 }
 
-TEST(ControlCapabilityProfile, CurrentBuildDoesNotAdvertisePartialControl) {
+TEST(ControlCapabilityProfile, CurrentBuildAdvertisesOnlyCompleteRows) {
   const nlohmann::json profile =
       avui::control::current_implementation_capability_profile().to_json();
   EXPECT_EQ(profile.at("profile"), "avui.capability/v1");
-  EXPECT_TRUE(profile.at("controlPlane").at("envelopeVersions").empty());
-  EXPECT_TRUE(profile.at("controlPlane").at("operations").empty());
-  EXPECT_TRUE(profile.at("grants").empty());
+  EXPECT_EQ(profile.at("controlPlane").at("envelopeVersions"),
+            nlohmann::json::array({"avui.control/v1"}));
+  EXPECT_EQ(profile.at("controlPlane").at("operations"),
+            nlohmann::json::array({"inspect", "list"}));
+  EXPECT_EQ(profile.at("grants"), avui::control::control_grants());
+  EXPECT_EQ(profile.at("limits").at("maxSessions"), 8);
   EXPECT_FALSE(profile.at("protocols").at("mcp").at("present").get<bool>());
   EXPECT_FALSE(profile.at("protocols").at("ahp").at("present").get<bool>());
 #ifdef _WIN32

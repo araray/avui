@@ -31,6 +31,7 @@ from avui.control import (
     ControlDispatcher,
     RuntimeControlObjectResolver,
     RuntimeSnapshotRecord,
+    SessionRegistry,
 )
 from avui.core import PersistenceField
 from avui.events import ChannelHub, EventRouter
@@ -876,6 +877,16 @@ class DeclarativeRuntimeHost:
             self.emitter,
             publish_approval_event,
         )
+        self.control_sessions = SessionRegistry(
+            (
+                "avui://app/"
+                f"{quote(self.application.app_id, safe='-._~')}"
+            ),
+            self.application.scheduler,
+            self.emitter,
+            publish_approval_event,
+            approvals=self.approvals,
+        )
         self.control = ControlDispatcher(
             self.application.queue,
             self.application.clock,
@@ -890,9 +901,11 @@ class DeclarativeRuntimeHost:
                 tags=self.tags,
                 selections=self.selections,
                 approvals=self.approvals,
+                sessions=self.control_sessions,
                 diagnostics=self.diagnostics,
                 snapshots=self.control_snapshots,
             ),
+            self.control_sessions,
         )
         if isinstance(self.confirmations, DialogConfirmationService):
             self.confirmations.attach(self.tree)
@@ -1093,6 +1106,9 @@ class DeclarativeRuntimeHost:
             attempt(control.close)
 
         approvals = getattr(self, "approvals", None)
+        control_sessions = getattr(self, "control_sessions", None)
+        if isinstance(control_sessions, SessionRegistry):
+            attempt(control_sessions.close)
         if isinstance(approvals, ApprovalRegistry):
             attempt(approvals.close)
 
@@ -1782,6 +1798,8 @@ class DeclarativeRuntimeHost:
             self._confirmation_attached = False
             attempt(self.confirmations.detach)
         attempt(self.control.close)
+        attempt(self.control_sessions.close)
+        attempt(self.approvals.close)
         attempt(self.selections.close)
         attempt(self.bindings.close)
         attempt(self.providers.close)

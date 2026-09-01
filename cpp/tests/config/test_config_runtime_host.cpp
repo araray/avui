@@ -20,6 +20,7 @@
 #include <avui/control/approval.hpp>
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/envelope.hpp>
+#include <avui/control/session.hpp>
 #include <avui/events/channels.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/persistence/snapshot.hpp>
@@ -378,6 +379,10 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     approval.trace_id = "trace-host-apr";
     approval.consequences = "Exercises host approval inspection.";
     host.approvals().create(std::move(approval));
+    host.control_sessions().connect(
+        "host-session", control::SessionAdapter::Host,
+        {"host-client", "1", "in-process", "same-user"},
+        "trace-host-session");
     EXPECT_EQ(inspect(app + "/provider/live-number", "inspect-provider"),
               (nlohmann::json{{"class", "provider"},
                               {"id", "live-number"},
@@ -391,6 +396,10 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     EXPECT_EQ(inspect(app + "/command/quit-now", "inspect-command")
                   .at("summary"),
               "command quit-now [quit-now]");
+    EXPECT_EQ(inspect(app + "/session/host-session", "inspect-session")
+                  .at("summary"),
+              "host session host-session [CONNECTING; 0 grants; client "
+              "host-client]");
     EXPECT_EQ(inspect(app + "/tag/label", "inspect-tag").at("childAddresses"),
               nlohmann::json::array(
                   {app + "/view/main/widget/title"}));

@@ -24,6 +24,7 @@
 #include <avui/config/transform_runtime.hpp>
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/approval.hpp>
+#include <avui/control/session.hpp>
 #include <avui/control/runtime_objects.hpp>
 #include <avui/core/address.hpp>
 #include <avui/events/channels.hpp>
@@ -515,6 +516,7 @@ class DeclarativeRuntimeHost::Impl {
             owned_confirmations_->detach();
         }
         control_.reset();
+        control_sessions_.reset();
         approvals_.reset();
         selections_.reset();
         tree_.reset();
@@ -1100,6 +1102,12 @@ class DeclarativeRuntimeHost::Impl {
             emitter_, [this](const Event& event) {
                 publish_routed(event, nullptr);
             });
+        control_sessions_ = std::make_unique<control::SessionRegistry>(
+            "avui://app/" + encode_segment(app_.app_id()), app_.scheduler(),
+            emitter_, [this](const Event& event) {
+                publish_routed(event, nullptr);
+            },
+            approvals_.get());
         control_ = std::make_unique<control::ControlDispatcher>(
             app_.queue(), app_.clock(),
             std::make_shared<control::RuntimeControlObjectResolver>(
@@ -1107,8 +1115,10 @@ class DeclarativeRuntimeHost::Impl {
                 control::RuntimeControlObjectSources{
                     &provider_graph_->manager(), &model_graph_->registry(),
                     &binding_graph_->engine(), &commands_, &tag_index_,
-                    selections_.get(), approvals_.get(), &diagnostics_,
-                    &control_snapshots_}));
+                    selections_.get(), approvals_.get(),
+                    control_sessions_.get(), &diagnostics_,
+                    &control_snapshots_}),
+            control_sessions_.get());
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->attach(*tree_);
         }
@@ -1448,6 +1458,7 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<WidgetTree> tree_;
     std::unique_ptr<tags::SelectionManager> selections_;
     std::unique_ptr<control::ApprovalRegistry> approvals_;
+    std::unique_ptr<control::SessionRegistry> control_sessions_;
     std::unique_ptr<control::ControlDispatcher> control_;
     std::unique_ptr<InterruptController> interrupts_;
     std::unique_ptr<RuntimeCommandGraph> command_graph_;
@@ -1522,6 +1533,11 @@ control::ControlDispatcher& DeclarativeRuntimeHost::control() noexcept {
 
 control::ApprovalRegistry& DeclarativeRuntimeHost::approvals() noexcept {
     return *impl_->approvals_;
+}
+
+control::SessionRegistry&
+DeclarativeRuntimeHost::control_sessions() noexcept {
+    return *impl_->control_sessions_;
 }
 
 focus::FocusManager& DeclarativeRuntimeHost::focus() noexcept {

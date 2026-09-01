@@ -1,6 +1,7 @@
 #include <avui/control/runtime_objects.hpp>
 
 #include <avui/control/approval.hpp>
+#include <avui/control/session.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -227,6 +228,11 @@ RuntimeControlObjectResolver::application_children(bool bounded) const {
   if (sources_.approvals != nullptr) {
     for (const std::string &identifier : sources_.approvals->identifiers()) {
       addresses.push_back(object_address("approval", identifier));
+    }
+  }
+  if (sources_.sessions != nullptr) {
+    for (const std::string &identifier : sources_.sessions->identifiers()) {
+      addresses.push_back(object_address("session", identifier));
     }
   }
   if (sources_.diagnostics != nullptr) {
@@ -490,6 +496,20 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
         bounded_summary("approval " + identifier + " [" +
                         to_string(approval->state) + "; risk " +
                         to_string(approval->request.risk) + "]"),
+        {}};
+  }
+  if (object_class == "session" && sources_.sessions != nullptr) {
+    const auto session = sources_.sessions->find(identifier);
+    if (!session.has_value() || session->address != canonical_target) {
+      return std::nullopt;
+    }
+    return InspectionReport{
+        "session", identifier,
+        bounded_summary(std::string(to_string(session->adapter)) +
+                        " session " + identifier + " [" +
+                        to_string(session->state) + "; " +
+                        std::to_string(session->grants.size()) +
+                        " grants; client " + session->identity.name + "]"),
         {}};
   }
   if (object_class == "diagnostic" && sources_.diagnostics != nullptr) {

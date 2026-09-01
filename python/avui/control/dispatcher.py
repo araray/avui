@@ -21,7 +21,9 @@ from .envelope import (
 from .runtime_objects import (
     ControlObjectResolver,
     ControlObjectResolverError,
+    InspectionReport,
 )
+from .session import SessionRegistry, SessionState
 
 _ERROR_CATEGORIES: Final = frozenset(
     {
@@ -212,6 +214,7 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> tuple[int, int]:
 
 def _execute(
     resolver: ControlObjectResolver,
+    sessions: SessionRegistry | None,
     clock: Clock,
     envelope: ControlEnvelope,
     submitted_ms: int,
@@ -228,6 +231,22 @@ def _execute(
             {"target": envelope.target, "method": envelope.method},
         )
     try:
+        external_session = (
+            envelope.session_id
+            if envelope.session_id not in {None, "internal"}
+            else None
+        )
+        if external_session is not None:
+            session = sessions.find(external_session) if sessions is not None else None
+            if session is None or session.state is not SessionState.ACTIVE:
+                return _error(
+                    envelope,
+                    ControlErrorCode.SESSION_NOT_ACTIVE,
+                    "capability",
+                    True,
+                    "control session is not active",
+                    {"sessionId": external_session},
+                )
         if envelope.method == "inspect":
             report = resolver.inspect(envelope.target)
             if report is None:
@@ -241,6 +260,27 @@ def _execute(
                         "target": envelope.target,
                         "class": parse_address(envelope.target).object_class,
                     },
+                )
+            if external_session is not None:
+                assert sessions is not None
+                if not sessions.address_visible(external_session, envelope.target):
+                    return _error(
+                        envelope,
+                        ControlErrorCode.CAPABILITY_DENIED,
+                        "capability",
+                        False,
+                        "control session cannot inspect this address",
+                        {"target": envelope.target},
+                    )
+                report = InspectionReport(
+                    report.object_class,
+                    report.identifier,
+                    report.summary,
+                    tuple(
+                        address
+                        for address in report.child_addresses
+                        if sessions.address_visible(external_session, address)
+                    ),
                 )
             return ControlOutcome(envelope.id, envelope.trace_id, report.to_json())
 
@@ -256,6 +296,13 @@ def _execute(
             )
         if len(addresses) > _MAX_LIST_MEMBERS:
             raise ControlObjectResolverError("control list exceeds its member bound")
+        if external_session is not None:
+            assert sessions is not None
+            addresses = tuple(
+                address
+                for address in addresses
+                if sessions.address_visible(external_session, address)
+            )
         canonical = sorted(set(addresses))
         if len(canonical) != len(addresses) or any(
             not isinstance(address, str)
@@ -310,11 +357,18 @@ class _DispatcherState:
         "next_request",
         "pending",
         "resolver",
+        "sessions",
         "closed",
     )
 
-    def __init__(self, resolver: ControlObjectResolver, clock: Clock) -> None:
+    def __init__(
+        self,
+        resolver: ControlObjectResolver,
+        clock: Clock,
+        sessions: SessionRegistry | None,
+    ) -> None:
         self.resolver: ControlObjectResolver | None = resolver
+        self.sessions: SessionRegistry | None = sessions
         self.clock = clock
         self.lock = Lock()
         self.closed = False
@@ -348,6 +402,7 @@ class ControlDispatcher:
         queue: RuntimeQueue,
         clock: Clock,
         resolver: ControlObjectResolver,
+        sessions: SessionRegistry | None = None,
     ) -> None:
         if not isinstance(queue, RuntimeQueue):
             raise TypeError("control dispatcher requires a RuntimeQueue")
@@ -356,7 +411,9 @@ class ControlDispatcher:
         if not isinstance(resolver, ControlObjectResolver):
             raise TypeError("control dispatcher resolver does not satisfy its protocol")
         self._queue = queue
-        self._state = _DispatcherState(resolver, clock)
+        if sessions is not None and not isinstance(sessions, SessionRegistry):
+            raise TypeError("control sessions must be a SessionRegistry")
+        self._state = _DispatcherState(resolver, clock, sessions)
 
     def submit(
         self,
@@ -385,11 +442,13 @@ class ControlDispatcher:
             with selected.lock:
                 pending = selected.pending.pop(request, None)
                 resolver = selected.resolver
+                sessions = selected.sessions
             if pending is None or resolver is None:
                 return
             _pending_envelope, callback = pending
             outcome = _execute(
                 resolver,
+                sessions,
                 selected.clock,
                 envelope,
                 submitted_ms,
@@ -430,6 +489,7 @@ class ControlDispatcher:
             pending = tuple(state.pending.values())
             state.pending.clear()
             state.resolver = None
+            state.sessions = None
             state.cancelled_on_close += len(pending)
         for envelope, completion in pending:
             outcome = ControlOutcome(

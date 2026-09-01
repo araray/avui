@@ -13,6 +13,7 @@ from avui.tags import SelectionManager, TagIndex
 from avui.widget import SemanticTree, Widget, WidgetTree
 
 from .approval import ApprovalRegistry
+from .session import SessionRegistry
 
 _OBJECT_CLASSES: Final = frozenset(
     {
@@ -141,6 +142,7 @@ class RuntimeControlObjectResolver:
         tags: TagIndex | None = None,
         selections: SelectionManager | None = None,
         approvals: ApprovalRegistry | None = None,
+        sessions: SessionRegistry | None = None,
         diagnostics: list[str] | None = None,
         snapshots: list[RuntimeSnapshotRecord] | None = None,
     ) -> None:
@@ -164,6 +166,7 @@ class RuntimeControlObjectResolver:
             (tags, TagIndex, "tag index"),
             (selections, SelectionManager, "selection manager"),
             (approvals, ApprovalRegistry, "approval registry"),
+            (sessions, SessionRegistry, "session registry"),
         ):
             if value is not None and not isinstance(value, expected):
                 raise TypeError(f"runtime control resolver {label} has the wrong type")
@@ -195,6 +198,7 @@ class RuntimeControlObjectResolver:
         self._tags = tags
         self._selections = selections
         self._approvals = approvals
+        self._sessions = sessions
         self._diagnostics = diagnostics
         self._snapshots = snapshots
 
@@ -266,6 +270,11 @@ class RuntimeControlObjectResolver:
             addresses.extend(
                 self._address_for("approval", identifier)
                 for identifier in self._approvals.identifiers
+            )
+        if self._sessions is not None:
+            addresses.extend(
+                self._address_for("session", identifier)
+                for identifier in self._sessions.identifiers
             )
         if self._diagnostics is not None:
             addresses.extend(
@@ -506,6 +515,19 @@ class RuntimeControlObjectResolver:
                 self._bounded_summary(
                     f"approval {identifier} [{approval.state.value}; "
                     f"risk {approval.request.risk.value}]"
+                ),
+            )
+        if object_class == "session" and self._sessions is not None:
+            session = self._sessions.find(identifier)
+            if session is None or session.address != canonical_target:
+                return None
+            return InspectionReport(
+                "session",
+                identifier,
+                self._bounded_summary(
+                    f"{session.adapter.value} session {identifier} "
+                    f"[{session.state.value}; {len(session.grants)} grants; "
+                    f"client {session.identity.name}]"
                 ),
             )
         if object_class == "diagnostic" and self._diagnostics is not None:

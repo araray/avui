@@ -19,6 +19,7 @@ class Queue;
 namespace avui::control {
 
 class ControlObjectResolver;
+class SessionRegistry;
 
 struct StructuredControlError {
   ControlErrorCode code = ControlErrorCode::ValidationFailed;
@@ -61,7 +62,8 @@ public:
   using Completion = std::function<void(ControlOutcome)>;
 
   ControlDispatcher(Queue &queue, Clock &clock,
-                    std::shared_ptr<ControlObjectResolver> resolver);
+                    std::shared_ptr<ControlObjectResolver> resolver,
+                    SessionRegistry *sessions = nullptr);
   ~ControlDispatcher();
 
   ControlDispatcher(const ControlDispatcher &) = delete;

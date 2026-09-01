@@ -1,6 +1,7 @@
 #include <avui/control/approval.hpp>
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/runtime_objects.hpp>
+#include <avui/control/session.hpp>
 
 #include <algorithm>
 #include <memory>
@@ -23,7 +24,8 @@ avui::control::ControlEnvelope
 envelope(std::string method, std::string target,
          nlohmann::json arguments = nlohmann::json::object(),
          std::string id = "request-1",
-         std::optional<std::uint32_t> timeout_ms = std::nullopt) {
+         std::optional<std::uint32_t> timeout_ms = std::nullopt,
+         std::optional<std::string> session_id = std::nullopt) {
   if (arguments.is_null()) {
     arguments = nlohmann::json::object();
   }
@@ -33,6 +35,9 @@ envelope(std::string method, std::string target,
       {"arguments", std::move(arguments)}, {"traceId", "trace-" + id}};
   if (timeout_ms) {
     document["timeoutMs"] = *timeout_ms;
+  }
+  if (session_id) {
+    document["sessionId"] = *session_id;
   }
   return avui::control::ControlEnvelope::from_json(document);
 }
@@ -49,7 +54,9 @@ protected:
   ControlDispatcherFixture()
       : application("demo", clock),
         emitter([this] { return ++event_sequence; }, clock, "control-test"),
-        approvals("avui://app/demo", application.scheduler(), emitter) {
+        approvals("avui://app/demo", application.scheduler(), emitter),
+        sessions("avui://app/demo", application.scheduler(), emitter, {},
+                 &approvals) {
     application.views().add("main");
     application.views().add("metrics");
     avui::WidgetTree::Config config;
@@ -65,13 +72,14 @@ protected:
         application, *tree, "main",
         avui::control::RuntimeControlObjectSources{
             nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &approvals,
-            &diagnostics, &snapshots});
+            &sessions, &diagnostics, &snapshots});
     dispatcher = std::make_unique<avui::control::ControlDispatcher>(
-        application.queue(), clock, resolver);
+        application.queue(), clock, resolver, &sessions);
   }
 
   void TearDown() override {
     dispatcher->close();
+    sessions.close();
     approvals.close();
     tree.reset();
     application.queue().drain(4096);
@@ -82,6 +90,7 @@ protected:
   std::uint64_t event_sequence = 0;
   avui::EventEmitter emitter;
   avui::control::ApprovalRegistry approvals;
+  avui::control::SessionRegistry sessions;
   std::unique_ptr<avui::WidgetTree> tree;
   std::vector<std::string> diagnostics;
   std::vector<avui::control::RuntimeSnapshotRecord> snapshots;
@@ -112,6 +121,23 @@ TEST_F(ControlDispatcherFixture, ResolvesApprovalLifecycleWithoutArguments) {
   ASSERT_TRUE(app.has_value());
   EXPECT_NE(std::find(app->child_addresses.begin(), app->child_addresses.end(),
                       "avui://app/demo/approval/apr-1"),
+            app->child_addresses.end());
+}
+
+TEST_F(ControlDispatcherFixture, ResolvesLiveSessionWithoutBearerToken) {
+  sessions.connect(
+      "ses-1", avui::control::SessionAdapter::Mcp,
+      {"orchestrator", "0.4", "stdio", "same-user"},
+      "trace-session-connect");
+  const auto report = resolver->inspect("avui://app/demo/session/ses-1");
+  ASSERT_TRUE(report.has_value());
+  EXPECT_EQ(report->summary,
+            "mcp session ses-1 [CONNECTING; 0 grants; client orchestrator]");
+  EXPECT_EQ(report->summary.find("capt_"), std::string::npos);
+  const auto app = resolver->inspect("avui://app/demo");
+  ASSERT_TRUE(app.has_value());
+  EXPECT_NE(std::find(app->child_addresses.begin(), app->child_addresses.end(),
+                      "avui://app/demo/session/ses-1"),
             app->child_addresses.end());
 }
 
@@ -253,6 +279,75 @@ TEST_F(ControlDispatcherFixture, ListIsDeterministicAndPaginated) {
   EXPECT_EQ(*outcomes[0].result,
             (nlohmann::json{{"addresses", {"avui://app/demo/view/main"}},
                             {"cursor", "2"}}));
+}
+
+TEST_F(ControlDispatcherFixture,
+       ExternalSessionRechecksStateAndFiltersReadMembership) {
+  sessions.connect("external", avui::control::SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"},
+                   "trace-connect");
+  sessions.authenticate("external", "trace-auth");
+  sessions.activate("external", {"2026-07-28"}, {}, "trace-active");
+
+  std::vector<avui::control::ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("list", "avui://app/demo", {{"pageSize", 100}},
+               "external-list", std::nullopt, "external"),
+      [&outcomes](avui::control::ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  EXPECT_EQ(
+      *outcomes[0].result,
+      (nlohmann::json{
+          {"addresses", {"avui://app/demo/session/external",
+                         "avui://app/demo/view/main",
+                         "avui://app/demo/view/metrics"}},
+          {"cursor", nullptr}}));
+
+  outcomes.clear();
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("inspect", "avui://app/demo/view/main/widget/root", {},
+               "external-denied", std::nullopt, "external"),
+      [&outcomes](avui::control::ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes[0].error.has_value());
+  EXPECT_EQ(outcomes[0].error->code,
+            avui::control::ControlErrorCode::CapabilityDenied);
+
+  sessions.grant("external",
+                 {avui::control::GrantId::StateRead,
+                  "avui://app/demo/view/main/widget/*"});
+  outcomes.clear();
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("inspect", "avui://app/demo/view/main", {},
+               "external-view", std::nullopt, "external"),
+      [&outcomes](avui::control::ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  EXPECT_EQ(outcomes[0].result->at("childAddresses"),
+            nlohmann::json::array(
+                {"avui://app/demo/view/main/widget/root"}));
+
+  outcomes.clear();
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("inspect", "avui://app/demo", {},
+               "paused-before-execute", std::nullopt, "external"),
+      [&outcomes](avui::control::ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  sessions.pause("external", "trace-pause", "operator");
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes[0].error.has_value());
+  EXPECT_EQ(outcomes[0].error->code,
+            avui::control::ControlErrorCode::SessionNotActive);
 }
 
 TEST_F(ControlDispatcherFixture, LivenessAndDeadlineAreCheckedAtExecution) {

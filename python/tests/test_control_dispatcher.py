@@ -13,6 +13,7 @@ from avui.control import (
     ApprovalRegistry,
     ApprovalRequest,
     ApprovalRisk,
+    CapabilityGrant,
     ControlDispatcher,
     ControlEnvelope,
     ControlEnvelopeError,
@@ -20,6 +21,10 @@ from avui.control import (
     ControlOutcome,
     RuntimeControlObjectResolver,
     RuntimeSnapshotRecord,
+    ClientIdentity,
+    GrantId,
+    SessionAdapter,
+    SessionRegistry,
 )
 from avui.runtime import (
     Application,
@@ -42,6 +47,7 @@ def _envelope(
     *,
     identifier: str = "request-1",
     timeout_ms: int | None = None,
+    session_id: str | None = None,
 ) -> ControlEnvelope:
     document: dict[str, object] = {
         "envelope": "avui.control/v1",
@@ -53,6 +59,8 @@ def _envelope(
     }
     if timeout_ms is not None:
         document["timeoutMs"] = timeout_ms
+    if session_id is not None:
+        document["sessionId"] = session_id
     return ControlEnvelope.from_json(document)
 
 
@@ -86,11 +94,18 @@ class RuntimeFixture:
             self.application.scheduler,
             self.emitter,
         )
+        self.sessions = SessionRegistry(
+            "avui://app/demo",
+            self.application.scheduler,
+            self.emitter,
+            approvals=self.approvals,
+        )
         self.resolver = RuntimeControlObjectResolver(
             self.application,
             self.tree,
             "main",
             approvals=self.approvals,
+            sessions=self.sessions,
             diagnostics=self.diagnostics,
             snapshots=self.snapshots,
         )
@@ -98,10 +113,12 @@ class RuntimeFixture:
             self.application.queue,
             self.clock,
             self.resolver,
+            self.sessions,
         )
 
     def close(self) -> None:
         self.dispatcher.close()
+        self.sessions.close()
         self.approvals.close()
         self.tree.close()
         self.application.queue.drain(4096)
@@ -252,6 +269,26 @@ def test_resolver_exposes_approval_lifecycle_without_arguments(
     assert "avui://app/demo/approval/apr-1" in app.child_addresses
 
 
+def test_resolver_exposes_live_session_without_bearer_token(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.sessions.connect(
+        "ses-1",
+        SessionAdapter.MCP,
+        ClientIdentity("orchestrator", "0.4", "stdio", "same-user"),
+        "trace-session-connect",
+    )
+    report = runtime.resolver.inspect("avui://app/demo/session/ses-1")
+    assert report is not None
+    assert report.summary == (
+        "mcp session ses-1 [CONNECTING; 0 grants; client orchestrator]"
+    )
+    assert "capt_" not in report.summary
+    app = runtime.resolver.inspect("avui://app/demo")
+    assert app is not None
+    assert "avui://app/demo/session/ses-1" in app.child_addresses
+
+
 def test_list_is_sorted_paginated_and_schema_valid(runtime: RuntimeFixture) -> None:
     outcomes: list[ControlOutcome] = []
     assert runtime.dispatcher.submit(
@@ -285,6 +322,95 @@ def test_list_is_sorted_paginated_and_schema_valid(runtime: RuntimeFixture) -> N
         )
     )
     Draft202012Validator(schema["$defs"]["AddressPage"]).validate(second)
+
+
+def test_external_session_rechecks_state_and_filters_all_read_membership(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.sessions.connect(
+        "external",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect",
+    )
+    runtime.sessions.authenticate("external", "trace-auth")
+    runtime.sessions.activate(
+        "external", ("2026-07-28",), (), "trace-active"
+    )
+
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "list",
+            "avui://app/demo",
+            {"pageSize": 100},
+            identifier="external-list",
+            session_id="external",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[0].to_json()["result"] == {
+        "addresses": [
+            "avui://app/demo/session/external",
+            "avui://app/demo/view/main",
+            "avui://app/demo/view/metrics",
+        ],
+        "cursor": None,
+    }
+
+    outcomes.clear()
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "inspect",
+            "avui://app/demo/view/main/widget/root",
+            identifier="external-denied",
+            session_id="external",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[0].error is not None
+    assert outcomes[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+
+    runtime.sessions.grant(
+        "external",
+        CapabilityGrant(
+            GrantId.STATE_READ,
+            "avui://app/demo/view/main/widget/*",
+        ),
+    )
+    outcomes.clear()
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "inspect",
+            "avui://app/demo/view/main",
+            identifier="external-view",
+            session_id="external",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    result = outcomes[0].to_json()["result"]
+    assert isinstance(result, dict)
+    assert result["childAddresses"] == [
+        "avui://app/demo/view/main/widget/root"
+    ]
+
+    outcomes.clear()
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "inspect",
+            "avui://app/demo",
+            identifier="paused-before-execute",
+            session_id="external",
+        ),
+        outcomes.append,
+    )
+    runtime.sessions.pause("external", "trace-pause", "operator")
+    runtime.application.queue.drain(4096)
+    assert outcomes[0].error is not None
+    assert outcomes[0].error.code is ControlErrorCode.SESSION_NOT_ACTIVE
 
 
 def test_live_resolution_and_deadline_are_checked_when_queue_executes(

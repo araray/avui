@@ -31,6 +31,7 @@ class WidgetRegistry;
 class WidgetTree;
 namespace control {
 class ApprovalRegistry;
+class SessionRegistry;
 class ControlDispatcher;
 }
 namespace commands {
@@ -202,6 +203,7 @@ class DeclarativeRuntimeHost {
     WidgetTree& tree() noexcept;
     control::ControlDispatcher& control() noexcept;
     control::ApprovalRegistry& approvals() noexcept;
+    control::SessionRegistry& control_sessions() noexcept;
     focus::FocusManager& focus() noexcept;
     commands::CommandRegistry& commands() noexcept;
     tags::SelectionManager& selections() noexcept;

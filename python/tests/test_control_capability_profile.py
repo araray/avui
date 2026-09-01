@@ -9,6 +9,7 @@ import pytest
 import avui.control.capabilities as capability_module
 from avui.control import (
     CAPABILITY_PROFILE,
+    CONTROL_ENVELOPE,
     CONTROL_GRANTS,
     CONTROL_OPERATIONS,
     CapabilityProfileError,
@@ -78,16 +79,17 @@ def test_catalog_is_the_complete_file_10_closed_vocabulary() -> None:
     assert tuple(document["grants"]) == CONTROL_GRANTS
 
 
-def test_current_profile_is_truthful_for_the_partially_served_control_layer() -> None:
+def test_current_profile_advertises_only_the_complete_control_rows() -> None:
     profile = current_implementation_capability_profile().to_json()
     assert profile["profile"] == CAPABILITY_PROFILE
     control_plane = profile["controlPlane"]
     protocols = profile["protocols"]
     assert isinstance(control_plane, dict)
     assert isinstance(protocols, dict)
-    assert control_plane["envelopeVersions"] == []
-    assert control_plane["operations"] == []
-    assert profile["grants"] == []
+    assert control_plane["envelopeVersions"] == [CONTROL_ENVELOPE]
+    assert control_plane["operations"] == ["inspect", "list"]
+    assert profile["grants"] == list(CONTROL_GRANTS)
+    assert profile["limits"]["maxSessions"] == 8
     assert protocols["mcp"]["present"] is False
     assert protocols["ahp"]["present"] is False
 
