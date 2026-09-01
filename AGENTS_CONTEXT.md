@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R28; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R29; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -126,10 +126,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   `consent-required` policy point, redacted approval creation, bounded parked
   continuations, and exact allow-once resume semantics. The real registered
   `agent-approval` overlay is now connected to that registry and dispatcher in
-  both runtimes. The first guarded mutation, `property.set`, now performs real
-  typed widget mutation under `property.write`, live rechecks, and the shared
-  consent continuation path. The next control slice is the remaining eleven
-  operation handlers,
+  both runtimes. The first guarded mutations, `property.set` and `focus.set`,
+  now perform real typed widget/focus changes under `property.write`, live
+  rechecks, and the shared policy path. The next control slice is the remaining
+  ten operation handlers,
   followed by remembered-policy persistence/revocation. CI remains out of
   scope at the owner's request.
 - Durable protocol/operator audit storage now matches in C++ and Python.
@@ -14031,3 +14031,31 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   exist, then handle the more complex command/provider/export/snapshot/
   lifecycle operations. Remembered-policy persistence/revalidation and its
   public inspection/revocation route remain separate explicit work.
+
+### R29 — guarded `focus.set` through the sole focus owner (AVUI-CTL-011/015/017/021)
+
+- Added the complete empty-argument `focus.set` row to both dispatchers and
+  truthful capability profiles. Widget targets resolve by canonical live
+  address and selected-view targets choose the focus manager's deterministic
+  first eligible traversal member; registered but inactive views are rejected
+  explicitly rather than borrowing another View's widget tree.
+- The runtime resolver calls the existing application focus manager—the only
+  legal focus mutation path—so eligibility, modal trapping, cancellable
+  `focus.request`, ordered events, derived focus state, and diagnostics remain
+  authoritative. Success returns canonical `focusedAddress` and nullable
+  `priorFocus`; missing targets return `address.unresolvable`, while absent
+  scope/service, ineligible targets, inactive views, and vetoes return
+  structured validation failure without focus drift.
+- External calls use target-scoped `property.write` admission and repeat the
+  authority check on the writer queue. Mirrored tests cover closed arguments,
+  widget focus, selected-view focus, prior-focus reporting, inactive-view
+  refusal, immediate ungranted denial, revocation between admission/execution,
+  and successful scoped authority. The full repository gate passes: 1520/1520
+  CTest registrations, 1700 Python tests with 18 expected skips, Ruff, strict
+  mypy across 200 source files, config-schema drift, capability-schema parity,
+  focused clang-format, and diff hygiene.
+- Next: implement `scroll.to` after defining its cross-widget offset/anchor
+  adapter from the recovered command vocabulary, then `selection.apply` once
+  its named-set versus widget-range argument contract is made exact. The eight
+  S2/S3 command/provider/export/snapshot/lifecycle rows and remembered-policy
+  persistence remain explicit work.

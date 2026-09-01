@@ -93,6 +93,7 @@ from .envelope import (
 from .runtime_objects import (
     ControlObjectResolver,
     ControlObjectResolverError,
+    FocusSetResult,
     InspectionReport,
     ObjectState,
     PropertySetResult,
@@ -148,6 +149,7 @@ __all__ = [
     "ControlObjectResolver",
     "ControlObjectResolverError",
     "ControlOutcome",
+    "FocusSetResult",
     "ImplementationCapabilityProfile",
     "ImplementationIdentity",
     "McpCapabilities",

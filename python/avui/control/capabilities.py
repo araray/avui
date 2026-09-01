@@ -565,6 +565,7 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
                 "get",
                 "watch",
                 "property.set",
+                "focus.set",
                 "approval.decide",
             ),
         ),

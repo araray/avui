@@ -294,6 +294,30 @@ nlohmann::json PropertySetResult::to_json() const {
           {"validationDiagnostics", validation_diagnostics}};
 }
 
+void FocusSetResult::validate() const {
+  auto require_widget_address = [](std::string_view value) {
+    try {
+      const Address parsed = parse(value);
+      if (canonicalize(value) != value || parsed.object_class() != "widget") {
+        fail("focus-set result address must identify a canonical widget");
+      }
+    } catch (const AddressError &) {
+      fail("focus-set result address must identify a canonical widget");
+    }
+  };
+  require_widget_address(focused_address);
+  if (prior_focus) {
+    require_widget_address(*prior_focus);
+  }
+}
+
+nlohmann::json FocusSetResult::to_json() const {
+  validate();
+  return {{"focusedAddress", focused_address},
+          {"priorFocus", prior_focus ? nlohmann::json(*prior_focus)
+                                      : nlohmann::json(nullptr)}};
+}
+
 RuntimeControlObjectResolver::RuntimeControlObjectResolver(
     Application &application, WidgetTree &tree, std::string selected_view_id,
     RuntimeControlObjectSources sources)
@@ -344,6 +368,51 @@ RuntimeControlObjectResolver::property_set(std::string_view canonical_target,
          "' rejected the assignment");
   }
   PropertySetResult result{property->value_json(), {}};
+  result.validate();
+  return result;
+}
+
+std::optional<FocusSetResult>
+RuntimeControlObjectResolver::focus_set(std::string_view canonical_target) {
+  const auto report = inspect(canonical_target);
+  if (!report || (report->object_class != "view" &&
+                  report->object_class != "widget")) {
+    return std::nullopt;
+  }
+  focus::FocusManager *manager = tree_->focus_manager();
+  if (manager == nullptr || manager->active_scope() == nullptr) {
+    fail("focus manager has no active scope");
+  }
+  const events::Node *prior = manager->focused();
+  const events::Node *target = nullptr;
+  if (report->object_class == "widget") {
+    Widget *widget = tree_->find(report->identifier);
+    if (widget == nullptr || widget->address() != canonical_target) {
+      return std::nullopt;
+    }
+    target = widget;
+  } else {
+    if (report->identifier != selected_view_id_) {
+      fail("focus target view is not selected");
+    }
+    const auto order = manager->traversal_order();
+    if (order.empty()) {
+      fail("focus target view has no eligible widget");
+    }
+    target = order.front();
+  }
+  if (manager->focused() != target &&
+      !manager->request_focus(*target, "control-focus-set")) {
+    fail("focus request was rejected");
+  }
+  const events::Node *focused = manager->focused();
+  if (focused != target) {
+    fail("focus request did not select its target");
+  }
+  FocusSetResult result{std::string(focused->address()),
+                        prior == nullptr
+                            ? std::optional<std::string>{}
+                            : std::optional<std::string>{prior->address()}};
   result.validate();
   return result;
 }

@@ -11,6 +11,7 @@ from avui.commands import CommandRegistry
 from avui.core import canonicalize_address, encode_segment, parse_address
 from avui.core.persistence import JsonValue
 from avui.data import Binding, BindingEngine, ModelRegistry, ProviderManager
+from avui.focus import FocusNode
 from avui.runtime import Application
 from avui.tags import SelectionManager, TagIndex
 from avui.widget import PropertyAssignStatus, SemanticTree, Widget, WidgetTree
@@ -286,6 +287,40 @@ class PropertySetResult:
 
 
 @dataclass(frozen=True, slots=True)
+class FocusSetResult:
+    """The focused widget address and the focus held before the request."""
+
+    focused_address: str
+    prior_focus: str | None
+
+    def __post_init__(self) -> None:
+        for value in (self.focused_address, self.prior_focus):
+            if value is None:
+                continue
+            try:
+                parsed = parse_address(value)
+                if (
+                    canonicalize_address(value) != value
+                    or parsed.object_class != "widget"
+                ):
+                    raise ControlObjectResolverError(
+                        "focus-set result address must identify a canonical widget"
+                    )
+            except (TypeError, ValueError) as error:
+                if isinstance(error, ControlObjectResolverError):
+                    raise
+                raise ControlObjectResolverError(
+                    "focus-set result address must identify a canonical widget"
+                ) from error
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "focusedAddress": self.focused_address,
+            "priorFocus": self.prior_focus,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeSnapshotRecord:
     """Value-free metadata for one retained immutable snapshot object."""
 
@@ -325,6 +360,8 @@ class ControlObjectResolver(Protocol):
     def property_set(
         self, canonical_target: str, property_name: str, value: JsonValue
     ) -> PropertySetResult | None: ...
+
+    def focus_set(self, canonical_target: str) -> FocusSetResult | None: ...
 
 
 class RuntimeControlObjectResolver:
@@ -423,6 +460,42 @@ class RuntimeControlObjectResolver:
                 f"property {property_name!r} rejected the assignment"
             )
         return PropertySetResult(property.value_json())
+
+    def focus_set(self, canonical_target: str) -> FocusSetResult | None:
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class not in {"view", "widget"}:
+            return None
+        manager = self._tree.focus_manager
+        if manager is None or manager.active_scope is None:
+            raise ControlObjectResolverError("focus manager has no active scope")
+        prior = manager.focused
+        if report.object_class == "widget":
+            widget = self._tree.find(report.identifier)
+            if widget is None or widget.address != canonical_target:
+                return None
+            target: FocusNode = widget
+        else:
+            if report.identifier != self._selected_view_id:
+                raise ControlObjectResolverError("focus target view is not selected")
+            order = manager.traversal_order
+            if not order:
+                raise ControlObjectResolverError(
+                    "focus target view has no eligible widget"
+                )
+            target = order[0]
+        if manager.focused is not target and not manager.request_focus(
+            target, "control-focus-set"
+        ):
+            raise ControlObjectResolverError("focus request was rejected")
+        focused = manager.focused
+        if focused is not target:
+            raise ControlObjectResolverError(
+                "focus request did not select its target"
+            )
+        return FocusSetResult(
+            focused.address,
+            None if prior is None else prior.address,
+        )
 
     def _view_address_for(self, identifier: str) -> str:
         return f"{self._app_address}/view/{encode_segment(identifier)}"

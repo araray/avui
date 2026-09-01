@@ -76,6 +76,14 @@ struct PropertySetResult {
   nlohmann::json to_json() const;
 };
 
+struct FocusSetResult {
+  std::string focused_address;
+  std::optional<std::string> prior_focus;
+
+  void validate() const;
+  nlohmann::json to_json() const;
+};
+
 struct RuntimeSnapshotRecord {
   std::string identifier;
   std::uint64_t created_ms = 0;
@@ -98,6 +106,8 @@ public:
   virtual std::optional<PropertySetResult>
   property_set(std::string_view canonical_target, std::string_view property,
                const nlohmann::json &value) = 0;
+  virtual std::optional<FocusSetResult>
+  focus_set(std::string_view canonical_target) = 0;
 };
 
 struct RuntimeControlObjectSources {
@@ -132,6 +142,8 @@ public:
   std::optional<PropertySetResult>
   property_set(std::string_view canonical_target, std::string_view property,
                const nlohmann::json &value) override;
+  std::optional<FocusSetResult>
+  focus_set(std::string_view canonical_target) override;
 
 private:
   std::string view_address(std::string_view identifier) const;

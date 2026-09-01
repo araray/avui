@@ -260,7 +260,7 @@ def _error(
 
 def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArguments:
     arguments = dict(envelope.arguments)
-    if envelope.method in {"inspect", "get", "watch"}:
+    if envelope.method in {"inspect", "get", "watch", "focus.set"}:
         if arguments:
             raise ControlEnvelopeError(
                 ControlErrorCode.VALIDATION_FAILED,
@@ -702,6 +702,73 @@ def _execute(
                 )
             return ControlOutcome(envelope.id, envelope.trace_id, state.to_json())
 
+        if envelope.method == "focus.set":
+            required = GrantId.PROPERTY_WRITE
+            if external_session is not None:
+                assert sessions is not None
+                authorization = sessions.authorize(
+                    external_session,
+                    envelope.capability_token,
+                    required,
+                    envelope.target,
+                )
+                allowed = authorization is AuthorizationResult.GRANTED or (
+                    one_shot == (required, envelope.target)
+                    and authorization
+                    in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+                )
+                if not allowed:
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        required,
+                        authorization,
+                    )
+                    return _error(
+                        envelope,
+                        (
+                            ControlErrorCode.SESSION_NOT_ACTIVE
+                            if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                            else ControlErrorCode.CAPABILITY_DENIED
+                        ),
+                        "capability",
+                        authorization is AuthorizationResult.TOKEN_EXPIRED,
+                        "control session cannot change focus for this target",
+                        {
+                            "target": envelope.target,
+                            "authorization": authorization.value,
+                        },
+                    )
+            try:
+                focus_result = resolver.focus_set(envelope.target)
+                if focus_result is None:
+                    return _error(
+                        envelope,
+                        ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                        "protocol",
+                        False,
+                        "control target is no longer live",
+                        {
+                            "target": envelope.target,
+                            "class": parse_address(envelope.target).object_class,
+                        },
+                    )
+                return ControlOutcome(
+                    envelope.id,
+                    envelope.trace_id,
+                    focus_result.to_json(),
+                )
+            except Exception as failure:
+                return _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "widget",
+                    False,
+                    "focus target rejected the requested focus change",
+                    {"target": envelope.target, "diagnostic": str(failure)},
+                )
+
         if envelope.method == "property.set":
             required = GrantId.PROPERTY_WRITE
             if external_session is not None:
@@ -742,12 +809,12 @@ def _execute(
                     )
             assert arguments.property_name is not None
             try:
-                result = resolver.property_set(
+                property_result = resolver.property_set(
                     envelope.target,
                     arguments.property_name,
                     arguments.property_value,
                 )
-                if result is None:
+                if property_result is None:
                     return _error(
                         envelope,
                         ControlErrorCode.ADDRESS_UNRESOLVABLE,
@@ -759,7 +826,7 @@ def _execute(
                 return ControlOutcome(
                     envelope.id,
                     envelope.trace_id,
-                    result.to_json(),
+                    property_result.to_json(),
                 )
             except Exception as failure:
                 return _error(

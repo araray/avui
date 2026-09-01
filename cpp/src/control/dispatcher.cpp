@@ -102,7 +102,7 @@ std::size_t parse_cursor(const std::string &cursor) {
 
 DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
   if (envelope.method == "inspect" || envelope.method == "get" ||
-      envelope.method == "watch") {
+      envelope.method == "watch" || envelope.method == "focus.set") {
     if (!envelope.arguments.empty()) {
       envelope_fail(envelope.method + " arguments must be empty");
     }
@@ -491,6 +491,56 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                       {"class", parse(envelope.target).object_class()}}));
       }
       return ControlOutcome::success(envelope, state->to_json());
+    }
+
+    if (envelope.method == "focus.set") {
+      const GrantId required = GrantId::PropertyWrite;
+      if (external_session) {
+        const AuthorizationResult authorization = sessions->authorize(
+            *external_session,
+            envelope.capability_token
+                ? std::optional<std::string_view>(*envelope.capability_token)
+                : std::nullopt,
+            required, envelope.target);
+        const bool allowed =
+            authorization == AuthorizationResult::Granted ||
+            (one_shot && one_shot->matches(required, envelope.target) &&
+             (authorization == AuthorizationResult::Denied ||
+              authorization == AuthorizationResult::OutOfScope));
+        if (!allowed) {
+          audit_capability(audit, sessions, envelope, required, authorization);
+          return ControlOutcome::failure(
+              envelope,
+              error(
+                  authorization == AuthorizationResult::SessionNotActive
+                      ? ControlErrorCode::SessionNotActive
+                      : ControlErrorCode::CapabilityDenied,
+                  "capability",
+                  authorization == AuthorizationResult::TokenExpired,
+                  "control session cannot change focus for this target",
+                  nlohmann::json{{"target", envelope.target},
+                                 {"authorization", to_string(authorization)}}));
+        }
+      }
+      try {
+        const auto result = resolver->focus_set(envelope.target);
+        if (!result) {
+          return ControlOutcome::failure(
+              envelope,
+              error(ControlErrorCode::AddressUnresolvable, "protocol", false,
+                    "control target is no longer live",
+                    nlohmann::json{
+                        {"target", envelope.target},
+                        {"class", parse(envelope.target).object_class()}}));
+        }
+        return ControlOutcome::success(envelope, result->to_json());
+      } catch (const std::exception &failure) {
+        return ControlOutcome::failure(
+            envelope, error(ControlErrorCode::ValidationFailed, "widget", false,
+                            "focus target rejected the requested focus change",
+                            nlohmann::json{{"target", envelope.target},
+                                           {"diagnostic", failure.what()}}));
+      }
     }
 
     if (envelope.method == "property.set") {

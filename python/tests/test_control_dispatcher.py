@@ -44,6 +44,7 @@ from avui.runtime import (
     lane_capacity,
 )
 from avui.core import Availability, Visibility
+from avui.focus import FocusManager, ScopeConfig
 from avui.widget import (
     Property,
     PropertyDeclaration,
@@ -92,14 +93,25 @@ class RuntimeFixture:
         self.application = Application("demo", self.clock)
         self.application.views.add("main")
         self.application.views.add("metrics")
+        self.event_sequence = 0
+
+        def next_event_sequence() -> int:
+            self.event_sequence += 1
+            return self.event_sequence
+
+        self.emitter = EventEmitter(next_event_sequence, self.clock, "control-test")
+        self.focus = FocusManager(self.emitter)
         self.tree = WidgetTree(
             WidgetTreeConfig(
                 self.application.queue,
                 address_prefix="avui://app/demo/view/main/widget/",
+                focus_manager=self.focus,
             )
         )
         root = Widget(WidgetConfig("root", type_name="Stack"))
+        root.set_focusable(True)
         child = Widget(WidgetConfig("child", type_name="Label"))
+        child.set_focusable(True)
         self.child_text = Property(
             child.properties,
             "text",
@@ -110,13 +122,6 @@ class RuntimeFixture:
         self.application.queue.drain(4096)
         self.diagnostics: list[str] = []
         self.snapshots: list[RuntimeSnapshotRecord] = []
-        self.event_sequence = 0
-
-        def next_event_sequence() -> int:
-            self.event_sequence += 1
-            return self.event_sequence
-
-        self.emitter = EventEmitter(next_event_sequence, self.clock, "control-test")
         self.audit = AuditLog(timestamp_factory=lambda: "2026-09-01T10:14:03.512Z")
         self.approvals = ApprovalRegistry(
             "avui://app/demo",
@@ -724,6 +729,162 @@ def test_property_set_validates_normalizes_and_keeps_rejections_atomic(
     runtime.application.queue.drain(4096)
     assert outcomes[-1].error is not None
     assert outcomes[-1].error.code is ControlErrorCode.ADDRESS_UNRESOLVABLE
+
+
+def test_focus_set_targets_widget_or_selected_view_and_reports_prior_focus(
+    runtime: RuntimeFixture,
+) -> None:
+    root = runtime.tree.find("root")
+    child = runtime.tree.find("child")
+    assert root is not None
+    assert child is not None
+    runtime.focus.push_scope(ScopeConfig("main", root))
+    assert runtime.focus.focused is root
+
+    with pytest.raises(ControlEnvelopeError, match="arguments must be empty"):
+        runtime.dispatcher.submit(
+            _envelope(
+                "focus.set",
+                child.address,
+                {"unexpected": True},
+                session_id="internal",
+                capability_token="internal",
+            ),
+            lambda _outcome: None,
+        )
+
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "focus.set",
+            child.address,
+            identifier="focus-child",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "focusedAddress": child.address,
+        "priorFocus": root.address,
+    }
+    assert runtime.focus.focused is child
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "focus.set",
+            "avui://app/demo/view/main",
+            identifier="focus-view",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "focusedAddress": root.address,
+        "priorFocus": child.address,
+    }
+    assert runtime.focus.focused is root
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "focus.set",
+            "avui://app/demo/view/metrics",
+            identifier="focus-inactive-view",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].error is not None
+    assert outcomes[-1].error.code is ControlErrorCode.VALIDATION_FAILED
+    assert runtime.focus.focused is root
+
+
+def test_focus_set_requires_scoped_write_grant_and_rechecks_at_execution(
+    runtime: RuntimeFixture,
+) -> None:
+    root = runtime.tree.find("root")
+    child = runtime.tree.find("child")
+    assert root is not None
+    assert child is not None
+    runtime.focus.push_scope(ScopeConfig("main", root))
+    tokens: dict[str, str] = {}
+    for identifier, grants in (
+        ("denied-focus", ()),
+        (
+            "focus-writer",
+            (CapabilityGrant(GrantId.PROPERTY_WRITE, child.address),),
+        ),
+    ):
+        runtime.sessions.connect(
+            identifier,
+            SessionAdapter.MCP,
+            ClientIdentity("agent", "1", "stdio", "same-user"),
+            f"trace-connect-{identifier}",
+        )
+        runtime.sessions.authenticate(identifier, f"trace-auth-{identifier}")
+        tokens[identifier] = runtime.sessions.activate(
+            identifier,
+            ("2026-07-28",),
+            grants,
+            f"trace-active-{identifier}",
+        ).token.value
+
+    denied: list[ControlOutcome] = []
+    depth_before = runtime.application.queue.depth(Lane.INTERNAL)
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "focus.set",
+            child.address,
+            identifier="focus-denied",
+            session_id="denied-focus",
+            capability_token=tokens["denied-focus"],
+        ),
+        denied.append,
+    )
+    assert runtime.application.queue.depth(Lane.INTERNAL) == depth_before
+    assert denied[0].error is not None
+    assert denied[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert runtime.focus.focused is root
+
+    revoked: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "focus.set",
+            child.address,
+            identifier="focus-revoked",
+            session_id="focus-writer",
+            capability_token=tokens["focus-writer"],
+        ),
+        revoked.append,
+    )
+    assert runtime.sessions.revoke("focus-writer", GrantId.PROPERTY_WRITE)
+    runtime.application.queue.drain(4096)
+    assert revoked[0].error is not None
+    assert revoked[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert runtime.focus.focused is root
+
+    runtime.sessions.grant(
+        "focus-writer", CapabilityGrant(GrantId.PROPERTY_WRITE, child.address)
+    )
+    granted: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "focus.set",
+            child.address,
+            identifier="focus-granted",
+            session_id="focus-writer",
+            capability_token=tokens["focus-writer"],
+        ),
+        granted.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert granted[0].ok
+    assert runtime.focus.focused is child
 
 
 def test_property_set_requires_scoped_write_grant_and_rechecks_at_execution(

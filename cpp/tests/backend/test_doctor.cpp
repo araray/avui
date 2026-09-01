@@ -62,7 +62,7 @@ TEST(DoctorCapabilities, PublishesTruthfulImplementationProfile) {
     EXPECT_EQ(profile.at("controlPlane").at("operations"),
               nlohmann::json::array(
                   {"inspect", "list", "get", "watch", "property.set",
-                   "approval.decide"}));
+                   "focus.set", "approval.decide"}));
     EXPECT_EQ(profile.at("grants"), avui::control::control_grants());
     EXPECT_FALSE(profile.at("protocols").at("mcp").at("present").get<bool>());
     EXPECT_FALSE(profile.at("protocols").at("ahp").at("present").get<bool>());

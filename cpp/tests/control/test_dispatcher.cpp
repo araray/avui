@@ -73,7 +73,7 @@ protected:
   ControlDispatcherFixture()
       : application("demo", clock),
         emitter([this] { return ++event_sequence; }, clock, "control-test"),
-        audit(audit_options()),
+        focus(emitter), audit(audit_options()),
         approvals("avui://app/demo", application.scheduler(), emitter, {}, {},
                   &audit),
         sessions("avui://app/demo", application.scheduler(), emitter, {},
@@ -83,11 +83,14 @@ protected:
     application.views().add("metrics");
     avui::WidgetTree::Config config;
     config.queue = &application.queue();
+    config.focus = &focus;
     config.address_prefix = "avui://app/demo/view/main/widget/";
     tree = std::make_unique<avui::WidgetTree>(config);
     auto root = std::make_unique<avui::Widget>(widget_config("root", "Stack"));
+    root->set_focusable(true);
     auto child =
         std::make_unique<avui::Widget>(widget_config("child", "Label"));
+    child->set_focusable(true);
     avui::PropertyDeclaration<std::string> text_declaration;
     text_declaration.initial = "ready";
     text_declaration.normalize = [](const std::string &value) {
@@ -122,6 +125,7 @@ protected:
   avui::Application application;
   std::uint64_t event_sequence = 0;
   avui::EventEmitter emitter;
+  avui::focus::FocusManager focus;
   avui::control::AuditLog audit;
   avui::control::ApprovalRegistry approvals;
   avui::control::SessionRegistry sessions;
@@ -541,6 +545,134 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_EQ(expired_audit[2].event, "capability.check");
   EXPECT_EQ(expired_audit[2].status, "denied");
   EXPECT_EQ(expired_audit[3].event, "operation.result");
+}
+
+TEST_F(ControlDispatcherFixture,
+       FocusSetTargetsWidgetOrSelectedViewAndReportsPriorFocus) {
+  using namespace avui::control;
+  avui::Widget *root = tree->find("root");
+  avui::Widget *child = tree->find("child");
+  ASSERT_NE(root, nullptr);
+  ASSERT_NE(child, nullptr);
+  focus.push_scope({"main", root}, "test-focus-scope");
+  EXPECT_EQ(focus.focused(), root);
+
+  EXPECT_THROW(dispatcher->submit(
+                   envelope("focus.set", child->address(),
+                            {{"unexpected", true}}, "focus-unknown-argument",
+                            std::nullopt, "internal", "internal"),
+                   [](ControlOutcome) {}),
+               ControlEnvelopeError);
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(envelope("focus.set", child->address(), {},
+                                          "focus-child", std::nullopt,
+                                          "internal", "internal"),
+                                 [&outcomes](ControlOutcome outcome) {
+                                   outcomes.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(*outcomes.back().result,
+            (nlohmann::json{{"focusedAddress", child->address()},
+                            {"priorFocus", root->address()}}));
+  EXPECT_EQ(focus.focused(), child);
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("focus.set", "avui://app/demo/view/main", {}, "focus-view",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(*outcomes.back().result,
+            (nlohmann::json{{"focusedAddress", root->address()},
+                            {"priorFocus", child->address()}}));
+  EXPECT_EQ(focus.focused(), root);
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("focus.set", "avui://app/demo/view/metrics", {},
+               "focus-inactive-view", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code, ControlErrorCode::ValidationFailed);
+  EXPECT_EQ(focus.focused(), root);
+}
+
+TEST_F(ControlDispatcherFixture,
+       FocusSetRequiresScopedWriteGrantAndRechecksAtExecution) {
+  using namespace avui::control;
+  avui::Widget *root = tree->find("root");
+  avui::Widget *child = tree->find("child");
+  ASSERT_NE(root, nullptr);
+  ASSERT_NE(child, nullptr);
+  focus.push_scope({"main", root}, "test-focus-scope");
+  sessions.connect("denied-focus", SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"},
+                   "trace-connect-denied-focus");
+  sessions.authenticate("denied-focus", "trace-auth-denied-focus");
+  const std::string denied_token =
+      sessions
+          .activate("denied-focus", {"2026-07-28"}, {},
+                    "trace-active-denied-focus")
+          .token.value;
+  sessions.connect("focus-writer", SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"},
+                   "trace-connect-focus-writer");
+  sessions.authenticate("focus-writer", "trace-auth-focus-writer");
+  const std::string writer_token =
+      sessions
+          .activate("focus-writer", {"2026-07-28"},
+                    {{GrantId::PropertyWrite, child->address()}},
+                    "trace-active-focus-writer")
+          .token.value;
+
+  std::vector<ControlOutcome> denied;
+  const std::size_t depth_before =
+      application.queue().depth(avui::Lane::Internal);
+  ASSERT_TRUE(dispatcher->submit(envelope("focus.set", child->address(), {},
+                                          "focus-denied", std::nullopt,
+                                          "denied-focus", denied_token),
+                                 [&denied](ControlOutcome outcome) {
+                                   denied.push_back(std::move(outcome));
+                                 }));
+  EXPECT_EQ(application.queue().depth(avui::Lane::Internal), depth_before);
+  ASSERT_EQ(denied.size(), 1u);
+  ASSERT_TRUE(denied[0].error.has_value());
+  EXPECT_EQ(denied[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(focus.focused(), root);
+
+  std::vector<ControlOutcome> revoked;
+  ASSERT_TRUE(dispatcher->submit(envelope("focus.set", child->address(), {},
+                                          "focus-revoked", std::nullopt,
+                                          "focus-writer", writer_token),
+                                 [&revoked](ControlOutcome outcome) {
+                                   revoked.push_back(std::move(outcome));
+                                 }));
+  ASSERT_TRUE(sessions.revoke("focus-writer", GrantId::PropertyWrite));
+  application.queue().drain(4096);
+  ASSERT_EQ(revoked.size(), 1u);
+  ASSERT_TRUE(revoked[0].error.has_value());
+  EXPECT_EQ(revoked[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(focus.focused(), root);
+
+  sessions.grant("focus-writer", {GrantId::PropertyWrite, child->address()});
+  std::vector<ControlOutcome> granted;
+  ASSERT_TRUE(dispatcher->submit(envelope("focus.set", child->address(), {},
+                                          "focus-granted", std::nullopt,
+                                          "focus-writer", writer_token),
+                                 [&granted](ControlOutcome outcome) {
+                                   granted.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  ASSERT_EQ(granted.size(), 1u);
+  EXPECT_TRUE(granted[0].ok());
+  EXPECT_EQ(focus.focused(), child);
 }
 
 TEST_F(ControlDispatcherFixture,
