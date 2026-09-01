@@ -185,6 +185,36 @@ std::string new_agent_session_id(
     return identifier;
 }
 
+bool agent_parameter_matches(const nlohmann::json& value,
+                             const nlohmann::json& fallback) {
+    if (fallback.is_null()) {
+        return true;
+    }
+    if (fallback.is_boolean()) {
+        return value.is_boolean();
+    }
+    if (fallback.is_number()) {
+        return value.is_number();
+    }
+    if (fallback.is_string()) {
+        return value.is_string();
+    }
+    if (fallback.is_array()) {
+        return value.is_array();
+    }
+    if (!fallback.is_object() || !value.is_object()) {
+        return false;
+    }
+    for (const auto& [key, member] : value.items()) {
+        const auto expected = fallback.find(key);
+        if (expected == fallback.end() ||
+            !agent_parameter_matches(member, *expected)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool persistence_enabled(const ConstructionPlan& plan,
                          const RuntimeHostConfig& config) {
     if (config.persistence_enabled.has_value()) {
@@ -692,6 +722,8 @@ class DeclarativeRuntimeHost::Impl {
         if (config_.max_recorded_diagnostics == 0) {
             fail("/runtime/max_recorded_diagnostics", "must be positive");
         }
+        agent_model_default_ = declared_agent_model_settings();
+        agent_model_settings_ = agent_model_default_;
         initialize_persistence();
         initialize_agent_session();
         initialize_registry();
@@ -953,6 +985,110 @@ class DeclarativeRuntimeHost::Impl {
             {"last_active_ms", now}};
     }
 
+    nlohmann::json declared_agent_model_settings() const {
+        const auto settings = plan_.value.find("effective_settings");
+        if (settings == plan_.value.end() || !settings->is_object()) {
+            fail("/effective_settings", "must be an object");
+        }
+        const auto declared = settings->find("agent_model");
+        if (declared == settings->end()) {
+            return {{"provider", nullptr},
+                    {"parameters", nlohmann::json::object()}};
+        }
+        if (!declared->is_object()) {
+            fail("/effective_settings/agent_model", "must be an object");
+        }
+        for (const auto& [key, value] : declared->items()) {
+            (void)value;
+            if (key != "provider" && key != "parameters" &&
+                key.rfind("x-", 0) != 0) {
+                fail("/effective_settings/agent_model/" + key,
+                     "is not a recognized field");
+            }
+        }
+        const auto provider = declared->find("provider");
+        if (provider == declared->end() || !provider->is_string()) {
+            fail("/effective_settings/agent_model/provider",
+                 "must be a provider reference");
+        }
+        const auto parameters = declared->find("parameters");
+        const nlohmann::json empty = nlohmann::json::object();
+        const nlohmann::json& selected_parameters =
+            parameters == declared->end() ? empty : *parameters;
+        if (!selected_parameters.is_object() ||
+            selected_parameters.size() > 128) {
+            fail("/effective_settings/agent_model/parameters",
+                 "must be an object with at most 128 fields");
+        }
+        const std::string reference = provider->get<std::string>();
+        constexpr std::string_view prefix = "provider:";
+        const auto declarations = plan_.value.find("declarations");
+        if (declarations == plan_.value.end() || !declarations->is_object()) {
+            fail("/declarations", "must be an object");
+        }
+        const auto providers = declarations->find("providers");
+        if (reference.rfind(prefix, 0) != 0 ||
+            providers == declarations->end() || !providers->is_object() ||
+            !providers->contains(reference.substr(prefix.size()))) {
+            fail("/effective_settings/agent_model/provider",
+                 "references an unknown configured provider");
+        }
+        return {{"provider", reference},
+                {"parameters", selected_parameters}};
+    }
+
+    nlohmann::json
+    normalize_agent_model_settings(const nlohmann::json& value) const {
+        if (!value.is_object() || value.size() != 2 ||
+            !value.contains("provider") || !value.contains("parameters") ||
+            !value.at("parameters").is_object() ||
+            value.at("parameters").size() > 128) {
+            throw std::invalid_argument(
+                "agent model settings have an invalid shape");
+        }
+        const nlohmann::json& provider = value.at("provider");
+        if (provider.is_null()) {
+            if (!agent_model_default_.at("provider").is_null() ||
+                !value.at("parameters").empty()) {
+                throw std::invalid_argument(
+                    "agent model settings require a configured provider");
+            }
+            return {{"provider", nullptr},
+                    {"parameters", nlohmann::json::object()}};
+        }
+        constexpr std::string_view prefix = "provider:";
+        const auto declarations = plan_.value.find("declarations");
+        if (!provider.is_string() || declarations == plan_.value.end() ||
+            !declarations->is_object()) {
+            throw std::invalid_argument(
+                "agent model settings reference an unknown provider");
+        }
+        const auto providers = declarations->find("providers");
+        if (providers == declarations->end() || !providers->is_object()) {
+            throw std::invalid_argument(
+                "agent model settings reference an unknown provider");
+        }
+        const std::string reference = provider.get<std::string>();
+        if (reference.rfind(prefix, 0) != 0 ||
+            !providers->contains(reference.substr(prefix.size()))) {
+            throw std::invalid_argument(
+                "agent model settings reference unknown provider '" +
+                reference + "'");
+        }
+        const nlohmann::json& defaults =
+            agent_model_default_.at("parameters");
+        const nlohmann::json& parameters = value.at("parameters");
+        if (!agent_parameter_matches(parameters, defaults)) {
+            throw std::invalid_argument(
+                "agent model parameters do not match current configuration");
+        }
+        nlohmann::json merged = defaults;
+        for (const auto& [key, member] : parameters.items()) {
+            merged[key] = member;
+        }
+        return {{"provider", reference}, {"parameters", std::move(merged)}};
+    }
+
     void initialize_control_audit() {
         control::AuditLogOptions options;
         if (persistence_store_ != nullptr && persistence_store_->active()) {
@@ -1165,6 +1301,10 @@ class DeclarativeRuntimeHost::Impl {
             Sensitivity::Internal, {}});
         profile.values["layout"] = {
             {"active_view", selected_view_id_}, {"splits", std::move(splits)}};
+        profile.declarations.push_back(PersistenceField{
+            "model", "object", nlohmann::json::object(),
+            Sensitivity::Internal, {}});
+        profile.values["model"] = agent_model_settings_;
         if (widgets::AgentTranscript* transcript = agent_transcript()) {
             profile.declarations.push_back(PersistenceField{
                 "viewport", "object", nlohmann::json::object(),
@@ -1449,10 +1589,26 @@ class DeclarativeRuntimeHost::Impl {
         }
     }
 
+    void apply_agent_model_persistence() {
+        const auto selected = retained_agent_session_fields_.find("model");
+        if (selected == retained_agent_session_fields_.end()) {
+            return;
+        }
+        try {
+            agent_model_settings_ = normalize_agent_model_settings(*selected);
+        } catch (const std::exception& error) {
+            agent_model_settings_ = agent_model_default_;
+            diagnose(std::string("agent-session model settings fell back to "
+                                 "current defaults: ") +
+                     error.what());
+        }
+    }
+
     void apply_agent_session_persistence() {
         apply_agent_content_persistence();
         apply_agent_layout_persistence();
         apply_agent_viewport_persistence();
+        apply_agent_model_persistence();
     }
 
     persistence::SnapshotSection capture_persistence_section(
@@ -1649,6 +1805,23 @@ class DeclarativeRuntimeHost::Impl {
                  std::max(last_active_ms, agent_session_created_ms_)}};
         }
         return fields;
+    }
+
+    bool set_agent_model_settings(std::optional<std::string> provider,
+                                  nlohmann::json parameters) {
+        if (!agent_repl_profile(plan_)) {
+            throw std::runtime_error("agent/REPL profile is not active");
+        }
+        nlohmann::json selected = normalize_agent_model_settings(
+            {{"provider", provider.has_value() ? nlohmann::json(*provider)
+                                                : nlohmann::json(nullptr)},
+             {"parameters", std::move(parameters)}});
+        if (selected == agent_model_settings_) {
+            return false;
+        }
+        agent_model_settings_ = std::move(selected);
+        note_persistence_change();
+        return true;
     }
 
     commands::CommandResult start_new_agent_session() {
@@ -2725,6 +2898,8 @@ class DeclarativeRuntimeHost::Impl {
     nlohmann::json retained_agent_session_fields_ = nlohmann::json::object();
     std::string agent_session_id_;
     std::uint64_t agent_session_created_ms_ = 0;
+    nlohmann::json agent_model_default_ = nlohmann::json::object();
+    nlohmann::json agent_model_settings_ = nlohmann::json::object();
     std::unique_ptr<persistence::SnapshotStore> persistence_store_;
     std::unique_ptr<persistence::SnapshotSaveCoalescer> persistence_coalescer_;
     Scheduler::TimerId persistence_timer_ = 0;
@@ -2800,6 +2975,17 @@ const std::string& DeclarativeRuntimeHost::selected_view_id() const noexcept {
 
 const std::string& DeclarativeRuntimeHost::agent_session_id() const noexcept {
     return impl_->agent_session_id_;
+}
+
+const nlohmann::json&
+DeclarativeRuntimeHost::agent_model_settings() const noexcept {
+    return impl_->agent_model_settings_;
+}
+
+bool DeclarativeRuntimeHost::set_agent_model_settings(
+    std::optional<std::string> provider, nlohmann::json parameters) {
+    return impl_->set_agent_model_settings(std::move(provider),
+                                           std::move(parameters));
 }
 
 const std::vector<std::string>&

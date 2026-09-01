@@ -69,3 +69,7 @@ def test_agent_session_profile_example_is_a_valid_snapshot() -> None:
         "splits": [{"id": "main-split", "weights": [7, 3]}],
     }
     assert fields["viewport"] == {"anchor_block": 187, "following": True}
+    assert fields["model"] == {
+        "provider": "provider:agent_primary",
+        "parameters": {"temperature": 0.2},
+    }

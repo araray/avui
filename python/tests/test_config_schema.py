@@ -161,6 +161,33 @@ def test_interrupt_policy_schema_is_closed_typed_and_bounded() -> None:
         assert tuple(validator.iter_errors(invalid))
 
 
+def test_agent_model_settings_are_closed_typed_and_bounded() -> None:
+    settings = app_schema()["$defs"]["settings"]
+    validator = Draft202012Validator(settings)
+    assert not tuple(
+        validator.iter_errors(
+            {
+                "agent_model": {
+                    "provider": "provider:agent-primary",
+                    "parameters": {"temperature": 0.2, "max_tokens": 1024},
+                }
+            }
+        )
+    )
+    for invalid in (
+        {"agent_model": {"provider": "model:agent-primary"}},
+        {"agent_model": {"parameters": {}}},
+        {"agent_model": {"provider": "provider:agent", "extra": True}},
+        {
+            "agent_model": {
+                "provider": "provider:agent",
+                "parameters": {str(index): index for index in range(129)},
+            }
+        },
+    ):
+        assert tuple(validator.iter_errors(invalid))
+
+
 def test_control_schema_owns_protocol_specific_transport_and_channel_keys() -> None:
     control = app_schema()["$defs"]["control"]
     validator = Draft202012Validator(control)

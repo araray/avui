@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R52; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R53; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14896,3 +14896,30 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   Diff hygiene is clean. No CI/workflow file was touched.
 - Next: implement and validate `model.settings`, then add concrete
   agent-session migration/indexing and retention-facing session discovery.
+
+### R53 — model settings session field (AVUI-AGT-018…020 / AVUI-SER-019…020 PARTIAL)
+
+- Added the generated, closed `settings.agent_model` declaration: one required
+  resolved `provider:<name>` reference and an optional JSON parameter-default
+  map capped at 128 top-level members. Both inert reference validators reject
+  dangling providers before construction.
+- Both declarative hosts now expose the active agent model selection, validate
+  runtime changes against current provider declarations and the configured
+  parameter names/types, fill omitted top-level parameters from current
+  defaults, and schedule persistence only when the normalized selection
+  changes.
+- The internal `model` field now round-trips in the version-3
+  `avui.session/v1` section. Startup applies it before frame one; a removed
+  provider, unknown parameter, or incompatible value rejects the field as a
+  unit, restores current configured defaults, and emits a bounded diagnostic.
+- Reconciled restored files 07, 09, and 13 with the concrete configuration
+  spelling, fallback semantics, and profile-owned persistence fields (which
+  are not duplicated under generic `persistence.fields`). Schema 10.1's model
+  shape is asserted by the executable spec test, and the progress matrix no
+  longer lists model settings as missing.
+- Verification: all **74 Python schema/reference/runtime-host/spec-example
+  tests** pass with generated-artifact freshness, Ruff, and strict mypy clean.
+  The warning-clean native build succeeds and all **75 native
+  schema/reference/runtime-host tests** pass. No CI/workflow file was touched.
+- Next: implement concrete agent-session migration/index fixtures and the
+  retention-facing session discovery surface.

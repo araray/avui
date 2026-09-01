@@ -205,6 +205,12 @@ class DeclarativeRuntimeHost {
     const std::string& selected_view_id() const noexcept;
     // Empty outside the agent-repl profile.
     const std::string& agent_session_id() const noexcept;
+    // Null provider represents an agent profile with no configured model
+    // provider. Parameters are validated against settings.agent_model.
+    const nlohmann::json& agent_model_settings() const noexcept;
+    bool set_agent_model_settings(
+        std::optional<std::string> provider,
+        nlohmann::json parameters = nlohmann::json::object());
     const std::vector<std::string>& diagnostics() const noexcept;
     // Read-only policy/restore report. It contains no persisted field values.
     nlohmann::json persistence_inspection() const;

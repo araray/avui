@@ -997,6 +997,21 @@ SourceResult validate_app_references(SourceDocument document,
     symbols["widget"] = widget_names(document.value, sink);
     symbols["theme"] = theme_names(document.value, sink);
 
+    const auto declared_settings = document.value.find("settings");
+    if (declared_settings != document.value.end() &&
+        declared_settings->is_object()) {
+        const auto agent_model = declared_settings->find("agent_model");
+        if (agent_model != declared_settings->end() &&
+            agent_model->is_object()) {
+            const auto provider = agent_model->find("provider");
+            if (provider != agent_model->end()) {
+                validate_reference(*provider,
+                                   "/settings/agent_model/provider",
+                                   {"provider"}, symbols, sink);
+            }
+        }
+    }
+
     const auto providers = document.value.find("providers");
     if (providers != document.value.end() && providers->is_object()) {
         for (auto provider = providers->begin(); provider != providers->end();

@@ -1634,6 +1634,13 @@ def test_agent_layout_and_transcript_viewport_restore_before_first_frame(
         """\
 schema: avui.app/v1
 application: {name: Agent layout, id: com.example.agent-layout, profile: agent-repl}
+settings:
+  agent_model:
+    provider: provider:agent-primary
+    parameters: {temperature: 0.2, max_tokens: 1024}
+providers:
+  agent-primary: {type: static, value: primary}
+  agent-backup: {type: static, value: backup}
 views:
   main:
     focus: transcript
@@ -1675,6 +1682,26 @@ views:
 
     first = make_host()
     first.start()
+    assert first.agent_model_settings == {
+        "provider": "provider:agent-primary",
+        "parameters": {"temperature": 0.2, "max_tokens": 1024},
+    }
+    with pytest.raises(ValueError, match="unknown provider"):
+        first.set_agent_model_settings("provider:missing", {})
+    with pytest.raises(ValueError, match="do not match"):
+        first.set_agent_model_settings(
+            "provider:agent-backup", {"temperature": "hot"}
+        )
+    assert first.set_agent_model_settings(
+        "provider:agent-backup", {"temperature": 0.7}
+    )
+    assert not first.set_agent_model_settings(
+        "provider:agent-backup", {"temperature": 0.7}
+    )
+    assert first.agent_model_settings == {
+        "provider": "provider:agent-backup",
+        "parameters": {"temperature": 0.7, "max_tokens": 1024},
+    }
     transcript = first.tree.find("transcript")
     split = first.tree.find("session-split")
     assert isinstance(transcript, AgentTranscript)
@@ -1700,6 +1727,10 @@ views:
         "splits": [{"id": "session-split", "weights": [3, 1]}],
     }
     assert fields["viewport"] == {"anchor_block": 2, "following": False}
+    assert fields["model"] == {
+        "provider": "provider:agent-backup",
+        "parameters": {"temperature": 0.7, "max_tokens": 1024},
+    }
 
     retained_fields = dict(fields)
     retained_layout = dict(retained_fields["layout"])
@@ -1732,6 +1763,10 @@ views:
     assert resumed.pipeline.frames_committed == 1
     assert resumed.view.id == "secondary"
     assert resumed.application.views.active_view == "secondary"
+    assert resumed.agent_model_settings == {
+        "provider": "provider:agent-backup",
+        "parameters": {"temperature": 0.7, "max_tokens": 1024},
+    }
     assert isinstance(restored_split, SplitPane)
     assert restored_split.weights == (3, 1)
     assert isinstance(restored_transcript, AgentTranscript)
@@ -1755,6 +1790,42 @@ views:
         }
     ]
     resumed.close()
+
+    fallback_saved = decode_snapshot(
+        state_path.read_bytes(), expected_app="com.example.agent-layout"
+    )
+    fallback_fields = dict(fallback_saved.sections["agent-session"].fields)
+    fallback_fields["model"] = {
+        "provider": "provider:removed",
+        "parameters": {},
+    }
+    state_path.write_bytes(
+        encode_snapshot(
+            SnapshotEnvelope(
+                "agent-layout-with-removed-provider",
+                fallback_saved.app,
+                fallback_saved.created_ms,
+                fallback_saved.app_version,
+                {
+                    **fallback_saved.sections,
+                    "agent-session": SnapshotSection(
+                        "avui.session/v1", 3, fallback_fields
+                    ),
+                },
+            )
+        )
+    )
+    fallback = make_host()
+    fallback.start()
+    assert fallback.agent_model_settings == {
+        "provider": "provider:agent-primary",
+        "parameters": {"temperature": 0.2, "max_tokens": 1024},
+    }
+    assert any(
+        "model settings fell back to current defaults" in item
+        for item in fallback.diagnostics
+    )
+    fallback.close()
 
 
 def test_session_new_is_queryably_disabled_outside_agent_profile() -> None:

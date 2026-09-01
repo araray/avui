@@ -282,7 +282,14 @@ ConstructionPlan agent_layout_plan() {
     return plan_from(R"yaml(
 schema: avui.app/v1
 application: {name: Agent Layout Host, id: com.example.agent-layout-host, profile: agent-repl}
-settings: {target_fps: 60}
+settings:
+  target_fps: 60
+  agent_model:
+    provider: provider:agent-primary
+    parameters: {temperature: 0.2, max_tokens: 1024}
+providers:
+  agent-primary: {type: static, value: primary}
+  agent-backup: {type: static, value: backup}
 views:
   main:
     focus: transcript
@@ -1372,6 +1379,25 @@ TEST(ConfigRuntimeHost,
         DeclarativeRuntimeHost host(agent_layout_plan(), backend, clock,
                                     config());
         host.start();
+        EXPECT_EQ(host.agent_model_settings(),
+                  (nlohmann::json{
+                      {"provider", "provider:agent-primary"},
+                      {"parameters",
+                       {{"temperature", 0.2}, {"max_tokens", 1024}}}}));
+        EXPECT_THROW(host.set_agent_model_settings("provider:missing", {}),
+                     std::invalid_argument);
+        EXPECT_THROW(host.set_agent_model_settings(
+                         "provider:agent-backup", {{"temperature", "hot"}}),
+                     std::invalid_argument);
+        EXPECT_TRUE(host.set_agent_model_settings(
+            "provider:agent-backup", {{"temperature", 0.7}}));
+        EXPECT_FALSE(host.set_agent_model_settings(
+            "provider:agent-backup", {{"temperature", 0.7}}));
+        EXPECT_EQ(host.agent_model_settings(),
+                  (nlohmann::json{
+                      {"provider", "provider:agent-backup"},
+                      {"parameters",
+                       {{"temperature", 0.7}, {"max_tokens", 1024}}}}));
         auto* transcript = dynamic_cast<widgets::AgentTranscript*>(
             host.widgets().find("transcript"));
         auto* split = dynamic_cast<widgets::SplitPane*>(
@@ -1411,6 +1437,11 @@ TEST(ConfigRuntimeHost,
     EXPECT_EQ(fields.at("viewport"),
               (nlohmann::json{{"anchor_block", 2},
                               {"following", false}}));
+    EXPECT_EQ(fields.at("model"),
+              (nlohmann::json{
+                  {"provider", "provider:agent-backup"},
+                  {"parameters",
+                   {{"temperature", 0.7}, {"max_tokens", 1024}}}}));
 
     persistence::SnapshotEnvelope with_stale =
         state.read("com.example.agent-layout-host");
@@ -1420,42 +1451,80 @@ TEST(ConfigRuntimeHost,
         .push_back({{"id", "removed-split"}, {"weights", {1, 1}}});
     state.write(with_stale);
 
+    {
+        VirtualClock clock;
+        backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+        DeclarativeRuntimeHost resumed(agent_layout_plan(), backend, clock,
+                                       config());
+        resumed.start();
+        auto* transcript = dynamic_cast<widgets::AgentTranscript*>(
+            resumed.widgets().find("transcript"));
+        auto* split = dynamic_cast<widgets::SplitPane*>(
+            resumed.widgets().find("session-split"));
+        EXPECT_EQ(resumed.pipeline().frames_committed(), 1u);
+        EXPECT_EQ(resumed.selected_view_id(), "secondary");
+        EXPECT_EQ(resumed.application().views().active_view(), "secondary");
+        EXPECT_EQ(resumed.agent_model_settings(),
+                  (nlohmann::json{
+                      {"provider", "provider:agent-backup"},
+                      {"parameters",
+                       {{"temperature", 0.7}, {"max_tokens", 1024}}}}));
+        ASSERT_NE(split, nullptr);
+        EXPECT_EQ(split->weights(), std::vector<std::int32_t>({3, 1}));
+        ASSERT_NE(transcript, nullptr);
+        EXPECT_EQ(transcript->viewport_state(),
+                  (nlohmann::json{{"anchor_block", 2},
+                                  {"following", false}}));
+        const nlohmann::json restore =
+            resumed.persistence_inspection().at("restore");
+        EXPECT_EQ(restore.at("stale_count"), 1);
+        EXPECT_EQ(restore.at("stale_ids"),
+                  nlohmann::json::array({"removed-split"}));
+        EXPECT_EQ(
+            restore.at("diagnostics"),
+            nlohmann::json::array(
+                {{{"code", "stale-id"},
+                  {"section", "agent-session"},
+                  {"stable_id", "removed-split"},
+                  {"field", ""},
+                  {"message",
+                   "stale snapshot id 'removed-split' in section 'agent-session'"}}}));
+        ASSERT_NE(resumed.request_shutdown("agent layout restored"),
+                  PostResult::Rejected);
+        while (resumed.application().state() != AppState::TERMINATED) {
+            (void)resumed.run_cycle();
+        }
+    }
+
+    persistence::SnapshotEnvelope fallback =
+        state.read("com.example.agent-layout-host");
+    fallback.snapshot_id = "agent-layout-with-removed-provider";
+    fallback.sections.at("agent-session").fields["model"] = {
+        {"provider", "provider:removed"},
+        {"parameters", nlohmann::json::object()}};
+    state.write(fallback);
+
     VirtualClock clock;
     backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
-    DeclarativeRuntimeHost resumed(agent_layout_plan(), backend, clock,
-                                   config());
-    resumed.start();
-    auto* transcript = dynamic_cast<widgets::AgentTranscript*>(
-        resumed.widgets().find("transcript"));
-    auto* split = dynamic_cast<widgets::SplitPane*>(
-        resumed.widgets().find("session-split"));
-    EXPECT_EQ(resumed.pipeline().frames_committed(), 1u);
-    EXPECT_EQ(resumed.selected_view_id(), "secondary");
-    EXPECT_EQ(resumed.application().views().active_view(), "secondary");
-    ASSERT_NE(split, nullptr);
-    EXPECT_EQ(split->weights(), std::vector<std::int32_t>({3, 1}));
-    ASSERT_NE(transcript, nullptr);
-    EXPECT_EQ(transcript->viewport_state(),
-              (nlohmann::json{{"anchor_block", 2},
-                              {"following", false}}));
-    const nlohmann::json restore =
-        resumed.persistence_inspection().at("restore");
-    EXPECT_EQ(restore.at("stale_count"), 1);
-    EXPECT_EQ(restore.at("stale_ids"),
-              nlohmann::json::array({"removed-split"}));
-    EXPECT_EQ(
-        restore.at("diagnostics"),
-        nlohmann::json::array(
-            {{{"code", "stale-id"},
-              {"section", "agent-session"},
-              {"stable_id", "removed-split"},
-              {"field", ""},
-              {"message",
-               "stale snapshot id 'removed-split' in section 'agent-session'"}}}));
-    ASSERT_NE(resumed.request_shutdown("agent layout restored"),
+    DeclarativeRuntimeHost fallback_host(agent_layout_plan(), backend, clock,
+                                         config());
+    fallback_host.start();
+    EXPECT_EQ(fallback_host.agent_model_settings(),
+              (nlohmann::json{
+                  {"provider", "provider:agent-primary"},
+                  {"parameters",
+                   {{"temperature", 0.2}, {"max_tokens", 1024}}}}));
+    EXPECT_TRUE(std::any_of(
+        fallback_host.diagnostics().begin(),
+        fallback_host.diagnostics().end(), [](const std::string& message) {
+            return message.find(
+                       "model settings fell back to current defaults") !=
+                   std::string::npos;
+        }));
+    ASSERT_NE(fallback_host.request_shutdown("agent model fallback checked"),
               PostResult::Rejected);
-    while (resumed.application().state() != AppState::TERMINATED) {
-        (void)resumed.run_cycle();
+    while (fallback_host.application().state() != AppState::TERMINATED) {
+        (void)fallback_host.run_cycle();
     }
 }
 

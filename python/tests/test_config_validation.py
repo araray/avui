@@ -321,6 +321,25 @@ views:
         assert registry_validate(source.replace("PROFILE", profile)).ok
 
 
+def test_agent_model_provider_is_a_resolved_provider_reference() -> None:
+    result = reference_validate(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+settings:
+  agent_model: {provider: provider:missing, parameters: {temperature: 0.2}}
+providers:
+  available: {type: static, value: ready}
+views:
+  main: {children: [{type: agent-composer, id: composer}]}
+"""
+    )
+    assert diagnostic_count(result, "AVC-REFERENCE-DANGLING") == 1
+    item = diagnostic(result, "AVC-REFERENCE-DANGLING")
+    assert item is not None
+    assert item.object_path == "/settings/agent_model/provider"
+
+
 def test_dialog_is_agent_profiled_and_action_commands_are_referenced() -> None:
     dashboard = registry_validate(
         """

@@ -69,7 +69,16 @@ application:                        # required
   version: string                   # optional; application SemVer, informational
 imports:                            # optional; §8.3.1, §8.3.3
   - { from: relative-path|pkg:name@range, as: alias, ... }
-settings: { target_fps: int, persist: bool, log: path, colors: enum, unknown_keys: error|warn, capabilities: [string] }   # target_fps semantics: file 04, §5.2.5
+settings:
+  target_fps: int                 # semantics: file 04, §5.2.5
+  persist: bool
+  log: path
+  colors: enum
+  unknown_keys: error|warn
+  capabilities: [string]
+  agent_model:                    # agent/REPL default and restore schema; file 09, Table 10.10
+    provider: provider:<name>      # required resolved provider reference
+    parameters: { <name>: JSON }  # optional; at most 128 non-secret defaults
 providers:  { <name>: { type: <provider-kind>, ... } }     # kinds per [file 06, Table 7.7]: static, callable, timer, file, command, command-stream, system, channel, combined, test; http and stream-socket only where the capability profile enables them
 models:     { <name>: { type: <model-kind>, ... } }        # kinds per [file 06, Table 7.18]; optional key, columns, buffer: {capacity, eviction}
 transforms: { <name>: { ... restricted grammar ... } }     # file 06, §7.6.3
@@ -489,3 +498,4 @@ Loading either file through `avui validate` produces identical diagnostics (none
 | 1.0.0-draft.0 | 2026-09-01 | Stage 4 integration consistency pass (editorial, file 16 review finding): the §8.6.3 enablement example now lists capability grants that exist in the owning grant matrix of [file 10, Table 11.11] — `state.read` and `command.invoke` replace the unregistered `widgets.read` and `commands.invoke-approved` — preserving the example's least-privilege read-plus-approved-invoke intent and matching the hybrid worked example of [file 16, §17.3.1]. No requirement row changed; AVUI-CLI-013 already requires listed capabilities to resolve against the profile's capability matrix. | AVUI-CLI-013 (example content only; row unchanged) | integration swarm / orchestrator |
 | 1.0.0-draft.0 | 2026-08-31 | Implementation reconciliation clarified the existing Schema 8.1 persistence-key spelling as `<stable-id>.<field-key>`, with longest planned stable-ID prefix resolution so identifiers containing dots remain unambiguous. Snapshot storage remains the resolved stable ID plus object-local key, as already required by AVUI-SER-003; no requirement row changed. | AVUI-CFG-032 (prose context only; row unchanged) | implementation reconciliation / pending review |
 | 1.0.0-draft.0 | 2026-09-01 | Implementation reconciliation made the dashboard worked example satisfy the already-owned timer freshness contract by declaring `stale_after`. The generated control schema now spells the protocol-specific MCP transport values (`stdio`, `streamable-http`, `websocket`) and AHP transport/channel values (`ipc`, `message-port`, `websocket`; bounded unique `channels`) already published by files 07 and 10. No requirement row changed. | AVUI-CFG-006, AVUI-CLI-013 (example/schema realization only; rows unchanged) | implementation reconciliation / pending review |
+| 1.0.0-draft.0 | 2026-09-01 | Implementation reconciliation added the concrete `settings.agent_model` spelling to Schema 8.1 and the generated schema: a required resolved provider reference plus an optional bounded non-secret parameter-default map, as owned by file 09 Table 10.10. No requirement changed. | AVUI-CFG-004, AVUI-AGT-018…020 (schema realization only) | implementation reconciliation / pending review |

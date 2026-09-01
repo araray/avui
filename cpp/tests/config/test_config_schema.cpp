@@ -332,6 +332,29 @@ settings:
     EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-UNKNOWN"), 1u);
 }
 
+TEST(ConfigSchema, AgentModelSettingsAreClosedTypedAndBounded) {
+    const SourceResult valid = structurally_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+settings:
+  agent_model:
+    provider: provider:agent-primary
+    parameters: {temperature: 0.2, max_tokens: 1024}
+)");
+    EXPECT_TRUE(valid.ok());
+
+    const SourceResult invalid = structurally_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+settings:
+  agent_model:
+    provider: model:agent-primary
+    extra: true
+)");
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-PATTERN"), 1u);
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-UNKNOWN"), 1u);
+}
+
 TEST(ConfigSchema, ControlEndpointsOwnProtocolSpecificTransportAndChannelKeys) {
     const SourceResult valid = structurally_validate(R"(
 schema: avui.app/v1

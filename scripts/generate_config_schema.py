@@ -511,6 +511,21 @@ def generated_schema() -> Json:
                     }
                 ),
                 "persist": {"type": "boolean"},
+                "agent_model": strict_object(
+                    {
+                        "provider": string(
+                            pattern=(
+                                r"^provider:"
+                                r"[A-Za-z][A-Za-z0-9._/-]{0,255}$"
+                            )
+                        ),
+                        "parameters": {
+                            "type": "object",
+                            "maxProperties": 128,
+                        },
+                    },
+                    required=("provider",),
+                ),
                 "approvals": approval_settings,
                 "log": string(minimum=1),
                 "colors": {"enum": ["auto", "mono", "8", "16", "256", "truecolor"]},

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, replace
 import itertools
 import os
@@ -47,7 +48,7 @@ from avui.control import (
     SnapshotRestoreResult,
 )
 from avui.core import PersistenceField, Sensitivity
-from avui.core.persistence import JsonValue
+from avui.core.persistence import JsonValue, exact_json_value
 from avui.events import ChannelHub, EventRouter
 from avui.focus import FocusManager, ScopeConfig, SuspendedStack
 from avui.input import make_chord
@@ -631,6 +632,101 @@ def _approval_timeout_rules(
     return result
 
 
+def _agent_model_provider_refs(plan: ConstructionPlan) -> frozenset[str]:
+    declarations = plan.value.get("declarations", {})
+    if not isinstance(declarations, dict):
+        _fail("/declarations", "expected an object")
+    providers = declarations.get("providers", {})
+    if not isinstance(providers, dict):
+        _fail("/declarations/providers", "expected an object")
+    return frozenset(f"provider:{identifier}" for identifier in providers)
+
+
+def _declared_agent_model_settings(plan: ConstructionPlan) -> dict[str, JsonValue]:
+    settings = plan.value.get("effective_settings", {})
+    if not isinstance(settings, dict):
+        _fail("/effective_settings", "expected an object")
+    raw = settings.get("agent_model")
+    if raw is None:
+        return {"provider": None, "parameters": {}}
+    if (
+        not isinstance(raw, dict)
+        or any(
+            key not in {"provider", "parameters"} and not key.startswith("x-")
+            for key in raw
+        )
+        or not isinstance(raw.get("provider"), str)
+    ):
+        _fail("/effective_settings/agent_model", "has an invalid shape")
+    parameters = raw.get("parameters", {})
+    if not isinstance(parameters, dict) or len(parameters) > 128:
+        _fail(
+            "/effective_settings/agent_model/parameters",
+            "must be an object with at most 128 fields",
+        )
+    provider = raw["provider"]
+    if provider not in _agent_model_provider_refs(plan):
+        _fail(
+            "/effective_settings/agent_model/provider",
+            f"unknown configured provider {provider!r}",
+        )
+    selected = exact_json_value(parameters, context="agent model parameter defaults")
+    assert isinstance(selected, dict)
+    return {"provider": provider, "parameters": selected}
+
+
+def _agent_parameter_matches(value: JsonValue, default: JsonValue) -> bool:
+    if default is None:
+        return True
+    if type(default) is bool:
+        return type(value) is bool
+    if type(default) in {int, float}:
+        return type(value) in {int, float}
+    if isinstance(default, str):
+        return isinstance(value, str)
+    if isinstance(default, list):
+        return isinstance(value, list)
+    if isinstance(default, dict):
+        return isinstance(value, dict) and all(
+            key in default and _agent_parameter_matches(member, default[key])
+            for key, member in value.items()
+        )
+    return False
+
+
+def _normalize_agent_model_settings(
+    plan: ConstructionPlan, value: object
+) -> dict[str, JsonValue]:
+    selected = exact_json_value(value, context="agent model settings")
+    if (
+        not isinstance(selected, dict)
+        or set(selected) != {"provider", "parameters"}
+        or not isinstance(selected["parameters"], dict)
+        or len(selected["parameters"]) > 128
+    ):
+        raise ValueError("agent model settings have an invalid shape")
+    default = _declared_agent_model_settings(plan)
+    provider = selected["provider"]
+    if provider is None:
+        if default["provider"] is not None or selected["parameters"]:
+            raise ValueError("agent model settings require a configured provider")
+        return {"provider": None, "parameters": {}}
+    if not isinstance(provider, str) or provider not in _agent_model_provider_refs(plan):
+        raise ValueError(f"agent model settings reference unknown provider {provider!r}")
+    defaults = default["parameters"]
+    parameters = selected["parameters"]
+    assert isinstance(defaults, dict)
+    assert isinstance(parameters, dict)
+    if not all(
+        key in defaults and _agent_parameter_matches(member, defaults[key])
+        for key, member in parameters.items()
+    ):
+        raise ValueError("agent model parameters do not match current configuration")
+    merged = deepcopy(defaults)
+    merged.update(deepcopy(parameters))
+    return {"provider": provider, "parameters": merged}
+
+
 def _persistence_storage_config(
     plan: ConstructionPlan,
     config: RuntimeHostConfig,
@@ -847,6 +943,8 @@ class DeclarativeRuntimeHost:
         self._retained_agent_session_fields: dict[str, object] = {}
         self._agent_session_id = ""
         self._agent_session_created_ms = 0
+        self._agent_model_default = _declared_agent_model_settings(plan)
+        self._agent_model_settings = deepcopy(self._agent_model_default)
         self.persistence_state: RuntimeRestoreState = prepare_runtime_restore(
             plan, None
         )
@@ -1739,10 +1837,12 @@ class DeclarativeRuntimeHost:
             if isinstance((widget := self.forest.find(identifier)), SplitPane)
         ]
         internal_declarations = [
-            PersistenceField("layout", "layout-state", {}, Sensitivity.INTERNAL)
+            PersistenceField("layout", "layout-state", {}, Sensitivity.INTERNAL),
+            PersistenceField("model", "object", {}, Sensitivity.INTERNAL),
         ]
         internal_values: dict[str, object] = {
-            "layout": {"active_view": self.view.id, "splits": splits}
+            "layout": {"active_view": self.view.id, "splits": splits},
+            "model": deepcopy(self._agent_model_settings),
         }
         if transcript is not None:
             internal_declarations.append(
@@ -1961,10 +2061,26 @@ class DeclarativeRuntimeHost:
         except (TypeError, ValueError, RuntimeError) as error:
             self.diagnose(f"agent-session viewport restore ignored: {error}")
 
+    def _apply_agent_model_persistence(self) -> None:
+        raw = self._retained_agent_session_fields.get("model")
+        if raw is None:
+            return
+        try:
+            self._agent_model_settings = _normalize_agent_model_settings(
+                self.plan, raw
+            )
+        except (TypeError, ValueError, RuntimeError) as error:
+            self._agent_model_settings = deepcopy(self._agent_model_default)
+            self.diagnose(
+                "agent-session model settings fell back to current defaults: "
+                f"{error}"
+            )
+
     def _apply_agent_session_persistence(self) -> None:
         self._apply_agent_content_persistence()
         self._apply_agent_layout_persistence()
         self._apply_agent_viewport_persistence()
+        self._apply_agent_model_persistence()
 
     def _capture_persistence_section(
         self, view_scope: str | None = None
@@ -2123,6 +2239,33 @@ class DeclarativeRuntimeHost:
         """Return the active resumable agent-session ID, when applicable."""
 
         return self._agent_session_id or None
+
+    @property
+    def agent_model_settings(self) -> dict[str, JsonValue] | None:
+        """Return the active agent model/provider selection, when applicable."""
+
+        if _application_value(self.plan, "profile") != "agent-repl":
+            return None
+        return deepcopy(self._agent_model_settings)
+
+    def set_agent_model_settings(
+        self, provider: str | None, parameters: Mapping[str, JsonValue]
+    ) -> bool:
+        """Select a configured provider and compatible non-secret parameters."""
+
+        if _application_value(self.plan, "profile") != "agent-repl":
+            raise RuntimeError("agent/REPL profile is not active")
+        if not isinstance(parameters, Mapping):
+            raise TypeError("agent model parameters must be a mapping")
+        selected = _normalize_agent_model_settings(
+            self.plan,
+            {"provider": provider, "parameters": dict(parameters)},
+        )
+        if selected == self._agent_model_settings:
+            return False
+        self._agent_model_settings = selected
+        self._note_persistence_change()
+        return True
 
     def _start_new_agent_session(self) -> CommandResult:
         if _application_value(self.plan, "profile") != "agent-repl":

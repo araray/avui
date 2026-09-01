@@ -619,6 +619,21 @@ def validate_app_references(
     }
     root = _mapping(document.value)
 
+    declared_settings = _mapping(root.get("settings")) if root is not None else None
+    agent_model = (
+        _mapping(declared_settings.get("agent_model"))
+        if declared_settings is not None
+        else None
+    )
+    if agent_model is not None and "provider" in agent_model:
+        _validate_reference(
+            agent_model["provider"],
+            "/settings/agent_model/provider",
+            frozenset({"provider"}),
+            symbols,
+            sink,
+        )
+
     providers = _mapping(root.get("providers")) if root is not None else None
     if providers is not None:
         for name in sorted(providers):

@@ -988,6 +988,26 @@
         "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
       },
       "properties": {
+        "agent_model": {
+          "additionalProperties": false,
+          "patternProperties": {
+            "^x-[A-Za-z0-9][A-Za-z0-9._-]*$": true
+          },
+          "properties": {
+            "parameters": {
+              "maxProperties": 128,
+              "type": "object"
+            },
+            "provider": {
+              "pattern": "^provider:[A-Za-z][A-Za-z0-9._/-]{0,255}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider"
+          ],
+          "type": "object"
+        },
         "approvals": {
           "additionalProperties": false,
           "patternProperties": {

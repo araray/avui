@@ -175,6 +175,20 @@ Session persistence gives operators resumable agent sessions without making the 
 | `scroll.anchor` / follow flag | Transcript viewport anchor | Persisted | internal | Restored by block identity; missing anchor clamps to newest. |
 | `secrets.*` | API keys, tokens, credentials | **Never persisted** | secret | Excluded by construction: secret values exist only as N-38 redacted wrapper references to the configured secret provider ([file 07, §8.3.2]; [file 14]); persistence of a secret value is a defect of the highest severity class. |
 
+The declarative source for `model.settings` is
+`settings.agent_model`. Its required `provider` is a closed
+`provider:<name>` reference resolved against the document's declared
+providers, and its optional `parameters` object (at most 128 top-level
+members) defines the current non-secret parameter defaults and the allowed
+parameter names/types for runtime selection. A session may select any provider
+still declared by the current configuration. Persisted parameter overrides are
+type-checked against that current default map and missing top-level values are
+filled from it. A removed provider, unknown parameter, or incompatible value
+rejects the persisted model field as a unit, restores the current
+`settings.agent_model` default, and emits a diagnostic before the first frame.
+When `settings.agent_model` is absent, the neutral state is
+`{"provider": null, "parameters": {}}`.
+
 **Schema 10.1 — Session snapshot profile (`avui.session/v1`; carried as an application section inside the `avui.snapshot/v1` envelope of [file 13])**
 
 ```json
@@ -294,3 +308,4 @@ Fatal errors in an agent session carry the same terminal obligation as everywher
 | 1.0.0-draft.0 | 2026-08-25 | Initial draft of chapter 10 per outline §10 and ratifications: profile definition on the generic core with the widget-role matrix (Table 10.1); transcript and composer widgets (§10.2) with block status markers (Table 10.3); approval/permission overlay lifecycle FSM (Tables 10.5–10.6) with presentation, keyboard, remember-scope, and timeout policy; tool-call inspector, diff/patch viewer, and agent/task graph (§10.3.2–10.3.4); cancellation chord policy (Table 10.8) with SIGINT rendering-integrity invariants; session persistence field table with sensitivity classification (Table 10.10) and session snapshot profile schema (Schema 10.1); streaming wiring with the backpressure worked example (§10.5.1); optional REPL adapters, safe command palette, and panic/safe-mode UI (§10.5.2–10.5.4). | AVUI-AGT-002…024 | drafting stage / pending Stage 4 integration review |
 | 1.0.0-draft.0 | 2026-09-01 | Stage 4 integration consistency pass (editorial, file 16 review finding): the concrete command IDs `approval.allow`, `approval.deny`, `approval.cycle_scope`, and `approval.toggle_details` adopted into §10.3.1 as the commands satisfying the keyboard-complete approval overlay, with enablement while `PRESENTED`, the trust-stance gate on the `remembered` scope, and `Esc` dispatching `approval.deny` — matching the command reference republished in [file 16, §17.2.2]. No new canonical ID allocated and no requirement row changed — the IDs bind to the existing AVUI-AGT-011 obligation. | AVUI-AGT-011 (prose context only; row unchanged) | integration swarm / orchestrator |
 | 1.0.0-draft.0 | 2026-09-01 | Implementation reconciliation corrected Schema 10.1 to the exact version-3 runtime representation: complete remembered-policy records, stable split widget IDs with integer weights, numeric transcript block anchors, and the required canonical SHA-256 integrity object. No requirement changed. | AVUI-AGT-018…020 (example correction only) | implementation reconciliation / pending review |
+| 1.0.0-draft.0 | 2026-09-01 | Implementation reconciliation bound Table 10.10's `model.settings` field to the implemented `settings.agent_model` declaration: a resolved provider reference plus a bounded non-secret parameter-default/type map, with whole-field fallback and a diagnostic when restored state is no longer valid. No requirement changed. | AVUI-AGT-018…020 (prose clarification only) | implementation reconciliation / pending review |

@@ -304,6 +304,23 @@ views:
     EXPECT_EQ(diagnostic_count(agent, "AVC-REGISTRY-TYPE"), 0u);
 }
 
+TEST(ConfigValidation, AgentModelProviderIsAResolvedProviderReference) {
+    const SourceResult result = reference_validate(R"YAML(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: agent-repl}
+settings:
+  agent_model: {provider: provider:missing, parameters: {temperature: 0.2}}
+providers:
+  available: {type: static, value: ready}
+views:
+  main: {children: [{type: agent-composer, id: composer}]}
+)YAML");
+    EXPECT_EQ(diagnostic_count(result, "AVC-REFERENCE-DANGLING"), 1u);
+    ASSERT_NE(diagnostic(result, "AVC-REFERENCE-DANGLING"), nullptr);
+    EXPECT_EQ(diagnostic(result, "AVC-REFERENCE-DANGLING")->object_path,
+              "/settings/agent_model/provider");
+}
+
 TEST(ConfigValidation, DialogUsesAgentProfileAndValidatesNestedActionCommands) {
     const SourceResult dashboard = registry_validate(R"YAML(
 schema: avui.app/v1
