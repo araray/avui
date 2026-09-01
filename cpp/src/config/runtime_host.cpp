@@ -5,9 +5,12 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdlib>
 #include <exception>
+#include <limits>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <utility>
@@ -24,6 +27,7 @@
 #include <avui/events/router.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/layout/engine.hpp>
+#include <avui/persistence/capture.hpp>
 #include <avui/persistence/storage.hpp>
 #include <avui/render/pipeline.hpp>
 #include <avui/style/engine.hpp>
@@ -74,6 +78,19 @@ std::string runtime_instance_id() {
     const auto tick =
         std::chrono::system_clock::now().time_since_epoch().count();
     return "runtime-" + std::to_string(tick) + "-" + std::to_string(++sequence);
+}
+
+std::uint64_t wall_time_ms() {
+    const auto value = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::system_clock::now().time_since_epoch())
+                           .count();
+    return value < 0 ? 0u : static_cast<std::uint64_t>(value);
+}
+
+std::string snapshot_id() {
+    static std::atomic<std::uint64_t> sequence{0};
+    return "snap-" + std::to_string(wall_time_ms()) + "-" +
+           std::to_string(++sequence);
 }
 
 bool persistence_enabled(const ConstructionPlan& plan,
@@ -148,6 +165,30 @@ persistence_storage_config(const ConstructionPlan& plan,
     return selected;
 }
 
+std::uint64_t persistence_write_interval_ms(const ConstructionPlan& plan) {
+    const auto declared = plan.value.find("persistence");
+    if (declared == plan.value.end() || !declared->is_object()) {
+        return persistence::kDefaultWriteIntervalMs;
+    }
+    const auto interval = declared->find("write_interval");
+    if (interval == declared->end()) {
+        return persistence::kDefaultWriteIntervalMs;
+    }
+    if (!interval->is_number()) {
+        fail("/persistence/write_interval", "must be a number");
+    }
+    const double seconds = interval->get<double>();
+    const double milliseconds = seconds * 1000.0;
+    if (!std::isfinite(milliseconds) ||
+        milliseconds <
+            static_cast<double>(persistence::kMinimumWriteIntervalMs) ||
+        milliseconds >
+            static_cast<double>(std::numeric_limits<std::uint64_t>::max())) {
+        fail("/persistence/write_interval", "is outside the supported range");
+    }
+    return static_cast<std::uint64_t>(milliseconds);
+}
+
 std::string application_string(const ConstructionPlan& plan,
                                std::string_view member) {
     if (!plan.value.is_object()) {
@@ -160,6 +201,19 @@ std::string application_string(const ConstructionPlan& plan,
         found->get_ref<const std::string&>().empty()) {
         fail("/application/" + std::string(member),
              "must be a non-empty string");
+    }
+    return found->get<std::string>();
+}
+
+std::string application_version(const ConstructionPlan& plan) {
+    const nlohmann::json& application =
+        require_object_member(plan.value, "application", "/application");
+    const auto found = application.find("version");
+    if (found == application.end()) {
+        return "0.0.0";
+    }
+    if (!found->is_string() || found->get_ref<const std::string&>().empty()) {
+        fail("/application/version", "must be a non-empty string");
     }
     return found->get<std::string>();
 }
@@ -463,6 +517,7 @@ class DeclarativeRuntimeHost::Impl {
         provider_graph_.reset();
         transform_graph_.reset();
         theme_watcher_.reset();
+        persistence_coalescer_.reset();
         persistence_store_.reset();
     }
 
@@ -567,6 +622,180 @@ class DeclarativeRuntimeHost::Impl {
             diagnose("persistence restore [" +
                      std::string(persistence::to_string(diagnostic.code)) +
                      "] " + diagnostic.message);
+        }
+        if (persistence_store_->active()) {
+            persistence_coalescer_ =
+                std::make_unique<persistence::SnapshotSaveCoalescer>(
+                    [this](const persistence::SnapshotEnvelope& snapshot) {
+                        return persistence_store_->write(snapshot);
+                    },
+                    persistence_write_interval_ms(plan_));
+        }
+    }
+
+    const persistence::Redactor& persistence_redactor() const {
+        if (config_.persistence_redactor) {
+            return config_.persistence_redactor;
+        }
+        static const persistence::Redactor exclude_sensitive =
+            [](const persistence::CaptureContext&, const nlohmann::json&) {
+                return persistence::RedactionResult::exclude();
+            };
+        return exclude_sensitive;
+    }
+
+    persistence::SnapshotSection capture_persistence_section() const {
+        std::map<std::string, persistence::PersistenceObject> grouped;
+        for (const auto& resolved : persistence_state_.declarations.fields()) {
+            Widget* widget = forest_ != nullptr
+                                 ? forest_->find(resolved.stable_id)
+                                 : nullptr;
+            if (widget == nullptr) {
+                continue;
+            }
+            auto [found, inserted] = grouped.try_emplace(resolved.stable_id);
+            if (inserted) {
+                found->second.stable_id = resolved.stable_id;
+            }
+            found->second.declarations.push_back(resolved.declaration);
+            found->second.values[resolved.declaration.key] =
+                widget->capture_persistence_field(resolved.declaration.key);
+        }
+        std::vector<persistence::PersistenceObject> objects;
+        objects.reserve(grouped.size());
+        for (auto& [stable_id, object] : grouped) {
+            (void)stable_id;
+            objects.push_back(std::move(object));
+        }
+        return persistence::capture_snapshot_section(
+            "avui.widgets/v1", 1, objects, persistence_redactor());
+    }
+
+    persistence::SnapshotEnvelope
+    make_persistence_snapshot(persistence::SnapshotSection section) const {
+        persistence::SnapshotEnvelope snapshot;
+        snapshot.snapshot_id = snapshot_id();
+        snapshot.app = std::string(app_.app_id());
+        snapshot.created_ms = wall_time_ms();
+        snapshot.app_version = application_version(plan_);
+        snapshot.sections.emplace("widgets", std::move(section));
+        return snapshot;
+    }
+
+    std::uint64_t persistence_now_ms() {
+        const std::int64_t now = app_.clock().now_ms();
+        return now < 0 ? 0u : static_cast<std::uint64_t>(now);
+    }
+
+    void record_persistence_write(const persistence::WriteResult& result) {
+        for (const auto& diagnostic : result.diagnostics) {
+            diagnose("persistence write [" +
+                     std::string(persistence::to_string(diagnostic.code)) +
+                     "]: " + diagnostic.message);
+        }
+    }
+
+    void schedule_persistence_poll() {
+        if (persistence_timer_ != 0 || persistence_coalescer_ == nullptr ||
+            !persistence_coalescer_->due_ms().has_value()) {
+            return;
+        }
+        const std::uint64_t now = persistence_now_ms();
+        const std::uint64_t due = *persistence_coalescer_->due_ms();
+        const std::uint64_t remaining = due > now ? due - now : 0;
+        if (remaining > static_cast<std::uint64_t>(
+                            std::numeric_limits<std::int64_t>::max())) {
+            diagnose("persistence save deadline exceeds the scheduler range");
+            return;
+        }
+        persistence_timer_ = app_.scheduler().call_later(
+            static_cast<std::int64_t>(remaining),
+            [this] {
+                persistence_timer_ = 0;
+                try {
+                    auto result =
+                        persistence_coalescer_->poll(persistence_now_ms());
+                    if (result.has_value()) {
+                        record_persistence_write(*result);
+                    }
+                    schedule_persistence_poll();
+                } catch (const std::exception& error) {
+                    diagnose(
+                        std::string("persistence scheduled save failed: ") +
+                        error.what());
+                }
+            },
+            &app_.root_scope());
+    }
+
+    void note_persistence_change() {
+        if (!persistence_tracking_ || persistence_coalescer_ == nullptr) {
+            return;
+        }
+        try {
+            auto section = capture_persistence_section();
+            if (last_persistence_fields_.has_value() &&
+                *last_persistence_fields_ == section.fields) {
+                return;
+            }
+            last_persistence_fields_ = section.fields;
+            persistence_coalescer_->notify(
+                make_persistence_snapshot(std::move(section)),
+                persistence_now_ms());
+            schedule_persistence_poll();
+        } catch (const std::exception& error) {
+            diagnose(std::string("persistence capture failed: ") +
+                     error.what());
+        }
+    }
+
+    void establish_persistence_baseline() {
+        if (persistence_coalescer_ == nullptr) {
+            return;
+        }
+        try {
+            last_persistence_fields_ = capture_persistence_section().fields;
+            persistence_tracking_ = true;
+        } catch (const std::exception& error) {
+            diagnose(std::string("persistence baseline capture failed: ") +
+                     error.what());
+        }
+    }
+
+    void prepare_shutdown_persistence() {
+        persistence_tracking_ = false;
+        if (persistence_timer_ != 0) {
+            (void)app_.scheduler().cancel(persistence_timer_);
+            persistence_timer_ = 0;
+        }
+        if (persistence_coalescer_ == nullptr || forest_ == nullptr) {
+            return;
+        }
+        try {
+            shutdown_snapshot_ =
+                make_persistence_snapshot(capture_persistence_section());
+        } catch (const std::exception& error) {
+            shutdown_snapshot_.reset();
+            diagnose(std::string("persistence shutdown capture failed: ") +
+                     error.what());
+        }
+    }
+
+    void flush_shutdown_persistence() {
+        if (persistence_coalescer_ == nullptr ||
+            !shutdown_snapshot_.has_value()) {
+            return;
+        }
+        try {
+            auto result = persistence_coalescer_->flush_clean_exit(
+                persistence_now_ms(), std::move(shutdown_snapshot_));
+            shutdown_snapshot_.reset();
+            if (result.has_value()) {
+                record_persistence_write(*result);
+            }
+        } catch (const std::exception& error) {
+            diagnose(std::string("persistence clean-exit flush failed: ") +
+                     error.what());
         }
     }
 
@@ -762,6 +991,7 @@ class DeclarativeRuntimeHost::Impl {
         tree_config.widget_event_sink = [this](const Event& event) {
             publish_routed(event, event_origin(event));
         };
+        tree_config.state_change_sink = [this] { note_persistence_change(); };
         tree_config.parent_scope = view_scope_;
         tree_config.address_prefix =
             "avui://app/" + encode_segment(app_.app_id()) + "/view/" +
@@ -886,6 +1116,7 @@ class DeclarativeRuntimeHost::Impl {
             drain_initialization("mount lifecycle");
             apply_mounted_persistence();
             drain_initialization("mounted persistence restore");
+            establish_persistence_baseline();
         });
         hooks_[2] =
             app_.set_step_hook("init_providers_bindings", [this](Application&) {
@@ -933,6 +1164,7 @@ class DeclarativeRuntimeHost::Impl {
                                            if (provider_graph_ != nullptr) {
                                                provider_graph_->stop();
                                            }
+                                           prepare_shutdown_persistence();
                                        });
         hooks_[6] = app_.set_step_hook("unmount_tree", [this](Application&) {
             command_graph_.reset();
@@ -949,6 +1181,10 @@ class DeclarativeRuntimeHost::Impl {
                 if (theme_watcher_ != nullptr) {
                     theme_watcher_->start(initial_theme_fingerprint_);
                 }
+            });
+        hooks_[8] =
+            app_.set_step_hook("flush_diagnostics", [this](Application&) {
+                flush_shutdown_persistence();
             });
     }
 
@@ -1078,6 +1314,11 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<RuntimeTransformGraph> transform_graph_;
     RuntimeRestoreState persistence_state_;
     std::unique_ptr<persistence::SnapshotStore> persistence_store_;
+    std::unique_ptr<persistence::SnapshotSaveCoalescer> persistence_coalescer_;
+    Scheduler::TimerId persistence_timer_ = 0;
+    std::optional<nlohmann::json> last_persistence_fields_;
+    std::optional<persistence::SnapshotEnvelope> shutdown_snapshot_;
+    bool persistence_tracking_ = false;
     std::unique_ptr<RuntimeProviderGraph> provider_graph_;
     std::unique_ptr<RuntimeModelGraph> model_graph_;
     std::unique_ptr<RuntimeWidgetForest> forest_;
@@ -1098,7 +1339,7 @@ class DeclarativeRuntimeHost::Impl {
     std::optional<focus::FocusManager::SuspendedStack> suspended_focus_;
     bool widgets_suspended_ = false;
     std::string mounted_root_id_;
-    std::array<Application::StepHookId, 8> hooks_{};
+    std::array<Application::StepHookId, 9> hooks_{};
     std::vector<std::string> diagnostics_;
 };
 

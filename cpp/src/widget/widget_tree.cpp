@@ -137,8 +137,7 @@ void WidgetTree::register_subtree(Widget& root) {
     collect_subtree(root, all);
     for (Widget* w : all) {
         w->lifecycle_ = Lifecycle::MOUNTED;
-        id_index_.emplace(std::string(w->id()),
-                          IdClaim{w, w->id_provenance()});
+        id_index_.emplace(std::string(w->id()), IdClaim{w, w->id_provenance()});
     }
     if (config_.tag_index != nullptr) {
         // Registered type names resolve type atoms (file 05 ↔ file 08).
@@ -155,9 +154,9 @@ void WidgetTree::register_subtree(Widget& root) {
     }
 }
 
-std::shared_ptr<WidgetTree::HookBatch> WidgetTree::unregister_subtree(
-    Widget& root, bool hooks_now,
-    std::vector<std::exception_ptr>* errors) {
+std::shared_ptr<WidgetTree::HookBatch>
+WidgetTree::unregister_subtree(Widget& root, bool hooks_now,
+                               std::vector<std::exception_ptr>* errors) {
     std::vector<Widget*> all;
     collect_subtree(root, all);
     std::vector<std::pair<Widget*, Widget::HookKind>> hooks;
@@ -199,23 +198,21 @@ Widget& WidgetTree::mount_root(std::unique_ptr<Widget> widget) {
     return mount_at(nullptr, std::move(widget), std::nullopt);
 }
 
-Widget& WidgetTree::mount_overlay_root(
-    std::unique_ptr<Widget> widget, render::OverlayOptions options) {
+Widget& WidgetTree::mount_overlay_root(std::unique_ptr<Widget> widget,
+                                       render::OverlayOptions options) {
     return mount_at(nullptr, std::move(widget), std::move(options));
 }
 
-Widget& WidgetTree::mount_owned_overlay_root(
-    const Widget& owner, std::unique_ptr<Widget> widget,
-    render::OverlayOptions options) {
+Widget& WidgetTree::mount_owned_overlay_root(const Widget& owner,
+                                             std::unique_ptr<Widget> widget,
+                                             render::OverlayOptions options) {
     if (owner.tree_ != this || owner.lifecycle_ != Lifecycle::MOUNTED) {
         throw WidgetError("widget.tree.mount-overlay: owner '" +
                           std::string(owner.id()) +
                           "' is not mounted in this tree");
     }
-    Widget& mounted =
-        mount_at(nullptr, std::move(widget), std::move(options));
-    overlay_owners_.emplace(std::string(mounted.id()),
-                            std::string(owner.id()));
+    Widget& mounted = mount_at(nullptr, std::move(widget), std::move(options));
+    overlay_owners_.emplace(std::string(mounted.id()), std::string(owner.id()));
     return mounted;
 }
 
@@ -228,9 +225,8 @@ Widget& WidgetTree::mount(Widget& parent, std::unique_ptr<Widget> widget) {
     return mount_at(&parent, std::move(widget), std::nullopt);
 }
 
-Widget& WidgetTree::mount_at(
-    Widget* parent, std::unique_ptr<Widget> widget,
-    std::optional<render::OverlayOptions> overlay) {
+Widget& WidgetTree::mount_at(Widget* parent, std::unique_ptr<Widget> widget,
+                             std::optional<render::OverlayOptions> overlay) {
     if (widget == nullptr) {
         throw WidgetError("widget.tree.mount: null widget");
     }
@@ -247,8 +243,8 @@ Widget& WidgetTree::mount_at(
         } catch (const std::exception& e) {
             w->lifecycle_ = Lifecycle::DISPOSED;
             throw WidgetError("widget.construction: on_create of type '" +
-                              std::string(w->type_name()) + "' failed: " +
-                              e.what() + " (source: " +
+                              std::string(w->type_name()) +
+                              "' failed: " + e.what() + " (source: " +
                               (w->source_location().empty()
                                    ? std::string("<code>")
                                    : std::string(w->source_location())) +
@@ -257,8 +253,8 @@ Widget& WidgetTree::mount_at(
     }
     // Multi-mount is forbidden; a DISPOSED widget is never remounted
     // (AVUI-WID-003).
-    if (widget->lifecycle_ != Lifecycle::UNMOUNTED || widget->tree_ != nullptr ||
-        widget->parent_widget() != nullptr) {
+    if (widget->lifecycle_ != Lifecycle::UNMOUNTED ||
+        widget->tree_ != nullptr || widget->parent_widget() != nullptr) {
         throw WidgetError("widget.tree.mount: widget '" +
                           std::string(widget->id()) + "' in lifecycle " +
                           to_string(widget->lifecycle_) +
@@ -331,8 +327,8 @@ Widget& WidgetTree::mount_at(
     if (config_.pipeline != nullptr) {
         if (parent == nullptr) {
             if (overlay.has_value()) {
-                config_.pipeline->mount_overlay_ref(
-                    std::string(ref.id()), &ref, std::move(*overlay));
+                config_.pipeline->mount_overlay_ref(std::string(ref.id()), &ref,
+                                                    std::move(*overlay));
             } else {
                 config_.pipeline->mount_ref(std::string(ref.id()), &ref);
             }
@@ -350,9 +346,10 @@ std::unique_ptr<Widget> WidgetTree::unmount(std::string_view id) {
     return unmount_impl(id, false, nullptr, false);
 }
 
-std::unique_ptr<Widget> WidgetTree::unmount_impl(
-    std::string_view id, bool hooks_now,
-    std::vector<std::exception_ptr>* errors, bool dispose_owned) {
+std::unique_ptr<Widget>
+WidgetTree::unmount_impl(std::string_view id, bool hooks_now,
+                         std::vector<std::exception_ptr>* errors,
+                         bool dispose_owned) {
     const auto it = id_index_.find(std::string(id));
     if (it == id_index_.end()) {
         return nullptr;
@@ -377,9 +374,8 @@ std::unique_ptr<Widget> WidgetTree::unmount_impl(
     // Focus relocation (AVUI-FOC-004): remember whether the removed subtree
     // held focus before the indexes drop it.
     const focus::FocusManager* fm = config_.focus;
-    const bool held_focus =
-        fm != nullptr && fm->focused() != nullptr &&
-        events::within_subtree(*fm->focused(), *widget);
+    const bool held_focus = fm != nullptr && fm->focused() != nullptr &&
+                            events::within_subtree(*fm->focused(), *widget);
 
     std::shared_ptr<HookBatch> hook_batch =
         unregister_subtree(*widget, hooks_now, errors);
@@ -425,13 +421,12 @@ std::unique_ptr<Widget> WidgetTree::unmount_impl(
     if (dispose_owned && owned != nullptr) {
         if (hooks_now) {
             std::vector<std::exception_ptr> local_errors;
-            dispose_subtree(*owned,
-                            errors != nullptr ? *errors : local_errors);
+            dispose_subtree(*owned, errors != nullptr ? *errors : local_errors);
             if (!local_errors.empty()) {
                 try {
-                    diagnose("widget.tree: " +
-                             std::to_string(local_errors.size()) +
-                             " dependent-overlay cleanup callback(s) failed");
+                    diagnose(
+                        "widget.tree: " + std::to_string(local_errors.size()) +
+                        " dependent-overlay cleanup callback(s) failed");
                 } catch (...) {
                     // Internal callers without an aggregate sink still must
                     // complete structural cleanup.
@@ -462,8 +457,8 @@ std::unique_ptr<Widget> WidgetTree::unmount_impl(
     return owned;
 }
 
-void WidgetTree::dispose_subtree(
-    Widget& root, std::vector<std::exception_ptr>& errors) {
+void WidgetTree::dispose_subtree(Widget& root,
+                                 std::vector<std::exception_ptr>& errors) {
     std::vector<Widget*> subtree;
     collect_subtree(root, subtree);
     for (auto it = subtree.rbegin(); it != subtree.rend(); ++it) {
@@ -513,8 +508,8 @@ void WidgetTree::shutdown_unmount_all() {
         if (batch->finalized) {
             continue;
         }
-        for (std::size_t index = batch->next;
-             index < batch->deliveries.size(); ++index) {
+        for (std::size_t index = batch->next; index < batch->deliveries.size();
+             ++index) {
             HookDelivery& delivery = batch->deliveries[index];
             if (!delivery.alive.lock()) {
                 continue;
@@ -535,8 +530,7 @@ void WidgetTree::shutdown_unmount_all() {
 
     while (!roots_.empty()) {
         const std::string id(roots_.back()->id());
-        std::unique_ptr<Widget> owned =
-            unmount_impl(id, true, &errors, false);
+        std::unique_ptr<Widget> owned = unmount_impl(id, true, &errors, false);
         if (owned != nullptr) {
             dispose_subtree(*owned, errors);
         }
@@ -580,15 +574,15 @@ void WidgetTree::reparent(Widget& widget, Widget* new_parent) {
     std::unique_ptr<Widget> owned;
     if (widget.parent_ != nullptr) {
         auto& siblings = widget.parent_->children_;
-        const auto pos =
-            std::find_if(siblings.begin(), siblings.end(),
-                         [&widget](const auto& p) { return p.get() == &widget; });
+        const auto pos = std::find_if(
+            siblings.begin(), siblings.end(),
+            [&widget](const auto& p) { return p.get() == &widget; });
         owned = std::move(*pos);
         siblings.erase(pos);
     } else {
-        const auto pos =
-            std::find_if(roots_.begin(), roots_.end(),
-                         [&widget](const auto& p) { return p.get() == &widget; });
+        const auto pos = std::find_if(
+            roots_.begin(), roots_.end(),
+            [&widget](const auto& p) { return p.get() == &widget; });
         owned = std::move(*pos);
         roots_.erase(pos);
     }
@@ -708,8 +702,7 @@ void WidgetTree::post_hooks(
     }
 }
 
-void WidgetTree::track_hook_batch(
-    const std::shared_ptr<HookBatch>& batch) {
+void WidgetTree::track_hook_batch(const std::shared_ptr<HookBatch>& batch) {
     if (batch->tracked || batch->finalized) {
         return;
     }
@@ -717,16 +710,14 @@ void WidgetTree::track_hook_batch(
     active_hook_batches_.push_back(batch);
 }
 
-void WidgetTree::untrack_hook_batch(
-    const std::shared_ptr<HookBatch>& batch) {
+void WidgetTree::untrack_hook_batch(const std::shared_ptr<HookBatch>& batch) {
     if (!batch->tracked) {
         return;
     }
     batch->tracked = false;
-    active_hook_batches_.erase(
-        std::remove(active_hook_batches_.begin(), active_hook_batches_.end(),
-                    batch),
-        active_hook_batches_.end());
+    active_hook_batches_.erase(std::remove(active_hook_batches_.begin(),
+                                           active_hook_batches_.end(), batch),
+                               active_hook_batches_.end());
 }
 
 void WidgetTree::post_hook_batch(const std::shared_ptr<HookBatch>& batch) {
@@ -749,8 +740,7 @@ void WidgetTree::post_hook_batch(const std::shared_ptr<HookBatch>& batch) {
     drop_hook_batch(batch);
 }
 
-bool WidgetTree::try_post_hook_batch(
-    const std::shared_ptr<HookBatch>& batch) {
+bool WidgetTree::try_post_hook_batch(const std::shared_ptr<HookBatch>& batch) {
     // Each queue message remains bounded while the continuation keeps only
     // one lifecycle message resident. Posting the continuation before
     // invoking hooks preserves the old ordering relative to work enqueued by
@@ -764,8 +754,8 @@ bool WidgetTree::try_post_hook_batch(
             return;
         }
         const std::size_t begin = batch->next;
-        const std::size_t end = std::min(
-            begin + kDeliveriesPerMessage, batch->deliveries.size());
+        const std::size_t end =
+            std::min(begin + kDeliveriesPerMessage, batch->deliveries.size());
         batch->next = end;
         batch->delivering = true;
         if (end < batch->deliveries.size()) {
@@ -794,8 +784,7 @@ bool WidgetTree::try_post_hook_batch(
         }
     };
     const PostResult result = config_.queue->post(std::move(message));
-    return result == PostResult::Accepted ||
-           result == PostResult::Coalesced;
+    return result == PostResult::Accepted || result == PostResult::Coalesced;
 }
 
 void WidgetTree::queue_hook_batch_recovery(
@@ -815,11 +804,13 @@ void WidgetTree::arm_hook_recovery() {
     }
     std::weak_ptr<int> guard = alive_;
     hook_recovery_timer_ = config_.scheduler->call_later(
-        kWidgetHookRecoveryMs, [this, guard] {
+        kWidgetHookRecoveryMs,
+        [this, guard] {
             if (!guard.expired()) {
                 recover_hook_batch();
             }
-        }, config_.parent_scope);
+        },
+        config_.parent_scope);
 }
 
 void WidgetTree::recover_hook_batch() {
@@ -842,9 +833,8 @@ void WidgetTree::recover_hook_batch() {
     arm_hook_recovery();
 }
 
-void WidgetTree::finalize_hook_batch(
-    const std::shared_ptr<HookBatch>& batch,
-    std::vector<std::exception_ptr>& errors) {
+void WidgetTree::finalize_hook_batch(const std::shared_ptr<HookBatch>& batch,
+                                     std::vector<std::exception_ptr>& errors) {
     if (batch->finalized) {
         return;
     }
@@ -858,8 +848,8 @@ void WidgetTree::finalize_hook_batch(
 
 void WidgetTree::drop_hook_batch(const std::shared_ptr<HookBatch>& batch,
                                  bool finalize_retired) {
-    for (std::size_t index = batch->next;
-         index < batch->deliveries.size(); ++index) {
+    for (std::size_t index = batch->next; index < batch->deliveries.size();
+         ++index) {
         HookDelivery& delivery = batch->deliveries[index];
         if (delivery.alive.lock()) {
             ++delivery.widget->dropped_hooks_;
@@ -926,16 +916,15 @@ void WidgetTree::run_hooks_now(Widget::HookKind kind) {
     }
 }
 
-void WidgetTree::suspend_all_now() {
-    run_hooks_now(Widget::HookKind::Suspend);
-}
+void WidgetTree::suspend_all_now() { run_hooks_now(Widget::HookKind::Suspend); }
 
-void WidgetTree::resume_all_now() {
-    run_hooks_now(Widget::HookKind::Resume);
-}
+void WidgetTree::resume_all_now() { run_hooks_now(Widget::HookKind::Resume); }
 
 void WidgetTree::mark_invalidated(Widget& widget, InvalidationClass ic) {
     // Marking only — the runtime schedules the affected work (AVUI-STA-003).
+    if (config_.state_change_sink) {
+        config_.state_change_sink();
+    }
     switch (ic) {
     case InvalidationClass::Semantics:
         break; // the inspector pulls; nothing visual

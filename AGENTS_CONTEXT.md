@@ -102,9 +102,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   list/tree, text-anchor, split, and composer compound state. Both declarative
   hosts now load and migrate state before forest construction, apply builder
   values before attachment, and apply mounted values after mount plus drain all
-  resulting work before the first interactive frame. The next slice is
-  scheduled/clean-exit declared capture plus configured redaction and CLI/
-  inspection policy. CI remains out of scope at the owner's request.
+  resulting work before the first interactive frame. They also recapture only
+  configured fields after live widget changes, apply injected sensitive-value
+  redaction (defaulting safely to exclusion), coalesce writes on the runtime's
+  monotonic scheduler, and flush the latest state at clean exit. The next slice
+  is CLI overrides, native source-relative path resolution, and inspection/
+  doctor policy projection. CI remains out of scope at the owner's request.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -113,8 +116,9 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   the capture validators now accept their nullable/domain field types. Dotted
   selector resolution and live widget adapters are now implemented, and both
   construction-plan builders retain the validated persistence policy for the
-  runtime host. Both hosts now consume that policy for storage and restore;
-  capture/save, CLI overrides, and inspection/doctor projection remain.
+  runtime host. Both hosts now consume that policy for storage, restore,
+  redacted capture, timed saving, and clean-exit flush; CLI overrides and
+  inspection/doctor projection remain.
 
 - Python external themes are now live in both execution paths. Generic bounded
   YAML 1.2/JSON loading feeds exact theme compilation and stable source
@@ -13195,3 +13199,34 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `persistence.write_interval`, guarantee the clean-exit flush, and then expose
   `--state`/`--no-persist` plus resolved policy/restore diagnostics through CLI,
   inspection, and doctor.
+
+### R10 — live declarative-host snapshot capture and saving (AVUI-SER-002…004/027, AVUI-WID-006)
+
+- Both declarative hosts now capture the configured persistence declarations
+  from the live widget forest under their resolved stable IDs. A WidgetTree
+  state-change notification is intentionally value-free: the host recaptures
+  only declared fields, compares the redacted field map with its last baseline,
+  and ignores unrelated invalidations that do not alter persisted state.
+- Sensitive fields pass through an injected host redactor. The safe default
+  excludes every sensitive value; `secret` values retain the capture layer's
+  hard failure. End-to-end host tests declare table selection sensitive and
+  verify that an injected redactor's sanitized value, rather than live content,
+  is present in the written snapshot.
+- Active stores own a monotonic trailing-edge save coalescer configured from
+  `persistence.write_interval`. The host schedules its deadline through the
+  ordinary runtime scheduler, reports storage diagnostics without failing the
+  application, cancels the pending timer during ordered shutdown, captures the
+  latest tree before unmount, and flushes that snapshot at the existing
+  diagnostics/persistence shutdown step.
+- Native virtual-time acceptance proves an existing snapshot remains unchanged
+  at 4,999 ms, receives the latest state at 5,000 ms, and receives a newer
+  unscheduled change during clean shutdown. Python acceptance proves a pending
+  change is flushed by host close and decodes the resulting app-bound snapshot.
+- Focused verification is green: **45 native declarative-host/WidgetTree/
+  persistence tests** and **60 matching Python tests**; the modified redaction
+  acceptance cases were rerun after their final assertions. Ruff and strict
+  mypy are clean for the touched Python host/tree surfaces, the native build is
+  green, and diff checks are clean. No CI/workflow file was touched.
+- Next: add CLI `--state` and `--no-persist`, fix native source-relative
+  `persistence.path` resolution, then expose resolved persistence policy and
+  restore/storage diagnostics through inspection and `doctor`.

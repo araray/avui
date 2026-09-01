@@ -59,6 +59,7 @@ FocusedWidgetProvider = Callable[[], Widget | None]
 FocusReevaluator = Callable[[str], None]
 RouterRootsSink = Callable[[tuple[Widget, ...]], None]
 DiagnosticSink = Callable[[str], None]
+StateChangeSink = Callable[[], None]
 WIDGET_HOOK_RECOVERY_MS = 50
 _WIDGET_HOOK_RECOVERY_BACKLOG = 512
 HookDelivery = tuple[weakref.ReferenceType[Widget], str]
@@ -85,6 +86,7 @@ class WidgetTreeConfig:
     address_prefix: str = "avui://app/avui/view/main/widget/"
     event_factory: WidgetEventFactory | None = None
     event_sink: WidgetEventSink | None = None
+    state_change_sink: StateChangeSink | None = None
     focus_state: FocusStateProvider | None = None
     focused_widget: FocusedWidgetProvider | None = None
     focus_reevaluate: FocusReevaluator | None = None
@@ -276,6 +278,7 @@ class WidgetTreeConfig:
         for name in (
             "event_factory",
             "event_sink",
+            "state_change_sink",
             "focus_state",
             "focused_widget",
             "focus_reevaluate",
@@ -1319,6 +1322,8 @@ class WidgetTree:
     def mark_invalidated(self, widget: Widget, invalidation: InvalidationClass) -> None:
         if widget.tree is not self:
             return
+        if self._config.state_change_sink is not None:
+            self._config.state_change_sink()
         if invalidation is InvalidationClass.SEMANTICS:
             return
         if invalidation is InvalidationClass.STYLE:

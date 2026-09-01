@@ -31,7 +31,13 @@ from avui.data import ProviderFactoryServices
 from avui.events import ChannelHub
 from avui.input import make_chord
 from avui.layout import OscillationDiagnostic
-from avui.persistence import SnapshotEnvelope, SnapshotSection, encode_snapshot
+from avui.persistence import (
+    RedactionResult,
+    SnapshotEnvelope,
+    SnapshotSection,
+    decode_snapshot,
+    encode_snapshot,
+)
 from avui.runtime import (
     AppState,
     Event,
@@ -658,7 +664,7 @@ models:
 persistence:
   fields:
     - {key: rows-table.columns, type: column-widths, default: auto, sensitivity: public}
-    - {key: rows-table.selection_keys, type: array, default: [], sensitivity: internal}
+    - {key: rows-table.selection_keys, type: array, default: [], sensitivity: sensitive}
 views:
   main:
     children:
@@ -700,6 +706,9 @@ views:
             activate_providers=False,
             state_path=state_path,
             persistence_instance_id="python-test",
+            persistence_redactor=lambda _context, _value: RedactionResult.keep(
+                ["redacted"]
+            ),
         ),
         HeadlessBackend(HeadlessConfig(Size(60, 12))),
     )
@@ -712,7 +721,21 @@ views:
 
     assert host.pipeline.frames_committed == 1
     assert table.capture_persistence_field("selection_keys") == ["b"]
+    assert table.resize_column("name", 23)
+    assert host.persistence_coalescer is not None
+    assert host.persistence_coalescer.pending
     host.close()
+
+    saved = decode_snapshot(
+        state_path.read_bytes(),
+        expected_app="com.example.persistence-host",
+    )
+    assert saved.sections["widgets"].fields["rows-table"]["columns"] == {
+        "name": 23
+    }
+    assert saved.sections["widgets"].fields["rows-table"]["selection_keys"] == [
+        "redacted"
+    ]
 
 
 def test_late_construction_failure_unwinds_every_acquired_owner(

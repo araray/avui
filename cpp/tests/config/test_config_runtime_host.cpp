@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <string_view>
 #include <thread>
 
@@ -94,6 +95,16 @@ class RuntimeStateDirectory {
         ASSERT_TRUE(stream.good());
     }
 
+    persistence::SnapshotEnvelope read(std::string_view app) const {
+        std::ifstream stream(path_, std::ios::binary);
+        if (!stream.good()) {
+            throw std::runtime_error("test snapshot could not be opened");
+        }
+        const std::string payload((std::istreambuf_iterator<char>(stream)),
+                                  std::istreambuf_iterator<char>());
+        return persistence::decode_snapshot(payload, app);
+    }
+
     const std::filesystem::path& path() const noexcept { return path_; }
 
   private:
@@ -177,7 +188,7 @@ models:
 persistence:
   fields:
     - {key: rows-table.columns, type: column-widths, default: auto, sensitivity: public}
-    - {key: rows-table.selection_keys, type: array, default: [], sensitivity: internal}
+    - {key: rows-table.selection_keys, type: array, default: [], sensitivity: sensitive}
 views:
   main:
     children:
@@ -344,6 +355,11 @@ TEST(ConfigRuntimeHost, RestoresBuilderAndMountedStateBeforeFirstFrame) {
     config.activate_providers = false;
     config.state_path = state.path();
     config.persistence_instance_id = "native-test";
+    config.persistence_redactor = [](const persistence::CaptureContext&,
+                                     const nlohmann::json&) {
+        return persistence::RedactionResult::keep(
+            nlohmann::json::array({"redacted"}));
+    };
     VirtualClock clock;
     backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
     DeclarativeRuntimeHost host(persistence_plan(), backend, clock,
@@ -360,6 +376,42 @@ TEST(ConfigRuntimeHost, RestoresBuilderAndMountedStateBeforeFirstFrame) {
     EXPECT_EQ(host.pipeline().frames_committed(), 1u);
     EXPECT_EQ(table->capture_persistence_field("selection_keys"),
               nlohmann::json::array({"b"}));
+
+    ASSERT_TRUE(table->resize_column("name", 23));
+    clock.advance_ms(4'999);
+    (void)host.run_cycle();
+    EXPECT_EQ(state.read("com.example.persistence-host")
+                  .sections.at("widgets")
+                  .fields.at("rows-table")
+                  .at("columns")
+                  .at("name"),
+              17);
+
+    clock.advance_ms(1);
+    (void)host.run_cycle();
+    EXPECT_EQ(state.read("com.example.persistence-host")
+                  .sections.at("widgets")
+                  .fields.at("rows-table")
+                  .at("columns")
+                  .at("name"),
+              23);
+    EXPECT_EQ(state.read("com.example.persistence-host")
+                  .sections.at("widgets")
+                  .fields.at("rows-table")
+                  .at("selection_keys"),
+              nlohmann::json::array({"redacted"}));
+
+    ASSERT_TRUE(table->resize_column("name", 29));
+    ASSERT_NE(host.request_shutdown("persistence test"), PostResult::Rejected);
+    while (host.application().state() == AppState::RUNNING) {
+        (void)host.run_cycle();
+    }
+    EXPECT_EQ(state.read("com.example.persistence-host")
+                  .sections.at("widgets")
+                  .fields.at("rows-table")
+                  .at("columns")
+                  .at("name"),
+              29);
 }
 
 TEST(ConfigRuntimeHost, DeclarativeKeymapCanRequestOrderlyShutdown) {

@@ -21,6 +21,7 @@
 #include <avui/config/provider_runtime.hpp>
 #include <avui/config/theme_runtime.hpp>
 #include <avui/config/validation.hpp>
+#include <avui/persistence/capture.hpp>
 #include <avui/runtime/interrupt.hpp>
 #include <avui/runtime/session.hpp>
 #include <avui/style/theme.hpp>
@@ -98,6 +99,9 @@ struct RuntimeHostConfig {
     // Empty generates a process-unique identity used by the advisory lock and
     // per-instance fallback filename.
     std::string persistence_instance_id;
+    // Sensitive fields pass through this callback before capture. When empty,
+    // the host uses the safe default of excluding every sensitive value.
+    persistence::Redactor persistence_redactor;
 
     // Tooling such as explain-layout mounts and renders the validated graph
     // but must never execute a declared provider (AVUI-CFG-025/028). Bindings

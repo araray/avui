@@ -29,8 +29,8 @@
 
 #include <nlohmann/json.hpp>
 
-#include <avui/core/state.hpp>
 #include <avui/commands/commands.hpp>
+#include <avui/core/state.hpp>
 #include <avui/events/router.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/render/pipeline.hpp>
@@ -55,7 +55,7 @@ namespace data {
 class BindingEngine;
 class ProviderManager;
 class TransformRegistry;
-}
+} // namespace data
 namespace widgets {
 class ModalConfirmationService;
 class AgentCompletionRegistry;
@@ -68,7 +68,7 @@ class TextValidatorRegistry;
 class ClipboardService;
 class CanvasRendererRegistry;
 class ItemRendererRegistry;
-}
+} // namespace widgets
 
 class WidgetTree {
   public:
@@ -76,9 +76,9 @@ class WidgetTree {
         // Required: lifecycle hooks dispatch here (Table 6.1; hooks run on
         // the runtime queue, AVUI-WID-003). Lane::Internal is used.
         Queue* queue = nullptr;
-        tags::TagIndex* tag_index = nullptr;      // AVUI-TAG-013 updates
+        tags::TagIndex* tag_index = nullptr;        // AVUI-TAG-013 updates
         style::StyleEngine* style_engine = nullptr; // invalidate on mutation
-        focus::FocusManager* focus = nullptr;     // FOC-002/004 integration
+        focus::FocusManager* focus = nullptr;       // FOC-002/004 integration
         // When set, mounted roots are attached to the pipeline non-owningly
         // (mount_ref) and unmounted roots are dropped from it.
         render::FramePipeline* pipeline = nullptr;
@@ -143,6 +143,10 @@ class WidgetTree {
         const EventEmitter* emitter = nullptr;
         // Application-facing delivery for stamped widget semantic events.
         std::function<void(const Event&)> widget_event_sink;
+        // Host-facing notification that mounted widget state changed. The
+        // callback is intentionally value-free: persistence re-captures only
+        // its declared fields and compares them against the previous snapshot.
+        std::function<void()> state_change_sink;
         // Widget scopes (file 03 §4.4.2) hang off this scope; when null the
         // tree's own view scope is the parent.
         Scope* parent_scope = nullptr;
@@ -355,14 +359,14 @@ class WidgetTree {
     unmount_impl(std::string_view id, bool hooks_now,
                  std::vector<std::exception_ptr>* errors,
                  bool dispose_owned = false);
-    static void dispose_subtree(
-        Widget& root, std::vector<std::exception_ptr>& errors);
+    static void dispose_subtree(Widget& root,
+                                std::vector<std::exception_ptr>& errors);
     void sync_router_roots();
     void apply_reduced_motion(bool on);
     std::shared_ptr<HookBatch> prepare_hook_batch(
         const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks);
-    void post_hooks(
-        const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks);
+    void
+    post_hooks(const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks);
     void track_hook_batch(const std::shared_ptr<HookBatch>& batch);
     void untrack_hook_batch(const std::shared_ptr<HookBatch>& batch);
     void post_hook_batch(const std::shared_ptr<HookBatch>& batch);
@@ -375,9 +379,9 @@ class WidgetTree {
     void drop_hook_batch(const std::shared_ptr<HookBatch>& batch,
                          bool finalize_retired = true);
     void run_hooks_now(Widget::HookKind kind);
-    void post_visibility_edges(
-        Widget& subtree_root,
-        const std::vector<std::pair<Widget*, bool>>& before);
+    void
+    post_visibility_edges(Widget& subtree_root,
+                          const std::vector<std::pair<Widget*, bool>>& before);
     std::vector<std::pair<Widget*, bool>> effective_visibility(Widget& root);
 
     Config config_;

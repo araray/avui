@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 import itertools
 import os
 from pathlib import Path
+import time
 from typing import NoReturn
 from urllib.parse import quote
 
@@ -25,14 +26,23 @@ from avui.commands import (
     KeyBinding,
     KeymapLayer,
 )
+from avui.core import PersistenceField
 from avui.events import ChannelHub, EventRouter
 from avui.focus import FocusManager, ScopeConfig, SuspendedStack
 from avui.input import make_chord
 from avui.layout import LayoutEngine, LayoutEngineConfig, OscillationDiagnostic
 from avui.persistence import (
     MultiInstancePolicy,
+    PersistenceObject,
+    RedactionResult,
+    Redactor,
+    SnapshotEnvelope,
+    SnapshotSaveCoalescer,
+    SnapshotSection,
     SnapshotStorageConfig,
     SnapshotStore,
+    WriteResult,
+    capture_snapshot_section,
 )
 from avui.render import FramePipeline, PipelineConfig
 from avui.runtime import (
@@ -149,6 +159,7 @@ class RuntimeHostConfig:
     persistence_enabled: bool | None = None
     state_path: Path | None = None
     persistence_instance_id: str | None = None
+    persistence_redactor: Redactor | None = None
     confirmation_service: ModalConfirmationService | None = None
     interrupt_status_hint: Callable[[str], None] | None = None
     suspension_activity: Callable[[], object] | None = None
@@ -220,6 +231,10 @@ class RuntimeHostConfig:
             raise TypeError(
                 "runtime host persistence instance ID must be non-empty text or None"
             )
+        if self.persistence_redactor is not None and not callable(
+            self.persistence_redactor
+        ):
+            raise TypeError("runtime host persistence redactor must be callable or None")
         if self.confirmation_service is not None and not isinstance(
             self.confirmation_service, ModalConfirmationService
         ):
@@ -372,6 +387,7 @@ def _color_level(spelling: str) -> ColorLevel | None:
 
 
 _PERSISTENCE_INSTANCE_SEQUENCE = itertools.count(1)
+_SNAPSHOT_SEQUENCE = itertools.count(1)
 
 
 def _persistence_enabled(
@@ -435,6 +451,36 @@ def _persistence_storage_config(
         )
     except (TypeError, ValueError) as error:
         _fail("/persistence", str(error), environment_error=True)
+
+
+def _persistence_write_interval_ms(plan: ConstructionPlan) -> int:
+    declared = plan.value.get("persistence", {})
+    if not isinstance(declared, dict):
+        _fail("/persistence", "expected an object")
+    value = declared.get("write_interval", 5.0)
+    if type(value) not in {int, float}:
+        _fail("/persistence/write_interval", "expected a number")
+    milliseconds = float(value) * 1000.0
+    if not 1000.0 <= milliseconds < 2**63:
+        _fail("/persistence/write_interval", "outside the supported range")
+    return int(milliseconds)
+
+
+def _application_version(plan: ConstructionPlan) -> str:
+    application = plan.value.get("application")
+    if not isinstance(application, dict):
+        _fail("/application", "expected an object")
+    version = application.get("version", "0.0.0")
+    if not isinstance(version, str) or not version:
+        _fail("/application/version", "expected non-empty text")
+    return version
+
+
+def _exclude_sensitive(
+    _context: object,
+    _value: object,
+) -> RedactionResult:
+    return RedactionResult.exclude()
 
 
 def make_terminal_backend(
@@ -556,6 +602,11 @@ class DeclarativeRuntimeHost:
             raise TypeError("runtime host backend has the wrong type")
         self.diagnostics: list[str] = []
         self.persistence_store: SnapshotStore | None = None
+        self.persistence_coalescer: SnapshotSaveCoalescer | None = None
+        self._persistence_timer = 0
+        self._last_persistence_fields: dict[str, object] | None = None
+        self._shutdown_snapshot: SnapshotEnvelope | None = None
+        self._persistence_tracking = False
         self.persistence_state: RuntimeRestoreState = prepare_runtime_restore(
             plan, None
         )
@@ -760,6 +811,7 @@ class DeclarativeRuntimeHost:
                 parent_scope=view_scope,
                 address_prefix=address_prefix,
                 event_sink=self._publish_widget_event,
+                state_change_sink=self._note_persistence_change,
                 scheduler=self.application.scheduler,
                 transform_registry=self.transforms.registry,
                 command_registry=self.commands,
@@ -988,6 +1040,11 @@ class DeclarativeRuntimeHost:
         if isinstance(providers, RuntimeProviderGraph):
             attempt(providers.close)
 
+        persistence_timer = getattr(self, "_persistence_timer", 0)
+        self._persistence_timer = 0
+        if persistence_timer and isinstance(application, Application):
+            attempt(lambda: application.scheduler.cancel(persistence_timer))
+        self.persistence_coalescer = None
         persistence_store = getattr(self, "persistence_store", None)
         self.persistence_store = None
         if isinstance(persistence_store, SnapshotStore):
@@ -1059,6 +1116,145 @@ class DeclarativeRuntimeHost:
                 f"persistence restore [{restore_diagnostic.code.value}]: "
                 f"{restore_diagnostic.message}"
             )
+        if store.active:
+            self.persistence_coalescer = SnapshotSaveCoalescer(
+                store.write,
+                interval_ms=_persistence_write_interval_ms(self.plan),
+            )
+
+    def _capture_persistence_section(self) -> SnapshotSection:
+        grouped: dict[
+            str, tuple[list[PersistenceField], dict[str, object]]
+        ] = {}
+        for resolved in self.persistence_state.declarations.fields:
+            widget = self.forest.find(resolved.stable_id)
+            if widget is None:
+                continue
+            declarations, values = grouped.setdefault(
+                resolved.stable_id, ([], {})
+            )
+            declarations.append(resolved.declaration)
+            values[resolved.declaration.key] = widget.capture_persistence_field(
+                resolved.declaration.key
+            )
+        objects = tuple(
+            PersistenceObject(stable_id, tuple(declarations), values)
+            for stable_id, (declarations, values) in sorted(grouped.items())
+        )
+        redactor = self.config.persistence_redactor or _exclude_sensitive
+        return capture_snapshot_section(
+            "avui.widgets/v1",
+            1,
+            objects,
+            redactor=redactor,
+        )
+
+    def _make_persistence_snapshot(
+        self, section: SnapshotSection
+    ) -> SnapshotEnvelope:
+        created_ms = time.time_ns() // 1_000_000
+        return SnapshotEnvelope(
+            f"snap-{created_ms}-{next(_SNAPSHOT_SEQUENCE)}",
+            self.application.app_id,
+            created_ms,
+            _application_version(self.plan),
+            {"widgets": section},
+        )
+
+    def _record_persistence_write(self, result: WriteResult) -> None:
+        for diagnostic in result.diagnostics:
+            self.diagnose(
+                f"persistence write [{diagnostic.code.value}]: "
+                f"{diagnostic.message}"
+            )
+
+    def _schedule_persistence_poll(self) -> None:
+        coalescer = self.persistence_coalescer
+        if self._persistence_timer or coalescer is None or coalescer.due_ms is None:
+            return
+        now_ms = self.application.clock.now_ms
+        delay = max(coalescer.due_ms - now_ms, 0)
+
+        def poll() -> None:
+            self._persistence_timer = 0
+            selected = self.persistence_coalescer
+            if selected is None:
+                return
+            try:
+                result = selected.poll(now_ms=self.application.clock.now_ms)
+                if result is not None:
+                    self._record_persistence_write(result)
+                self._schedule_persistence_poll()
+            except Exception as error:
+                self.diagnose(f"persistence scheduled save failed: {error}")
+
+        try:
+            self._persistence_timer = self.application.scheduler.call_later(
+                delay,
+                poll,
+                self.application.root_scope,
+            )
+        except (RuntimeError, ValueError) as error:
+            self.diagnose(f"persistence save scheduling failed: {error}")
+
+    def _note_persistence_change(self) -> None:
+        coalescer = self.persistence_coalescer
+        if not self._persistence_tracking or coalescer is None:
+            return
+        try:
+            section = self._capture_persistence_section()
+            fields = dict(section.fields)
+            if self._last_persistence_fields == fields:
+                return
+            self._last_persistence_fields = fields
+            coalescer.notify(
+                self._make_persistence_snapshot(section),
+                now_ms=self.application.clock.now_ms,
+            )
+            self._schedule_persistence_poll()
+        except Exception as error:
+            self.diagnose(f"persistence capture failed: {error}")
+
+    def _establish_persistence_baseline(self) -> None:
+        if self.persistence_coalescer is None:
+            return
+        try:
+            self._last_persistence_fields = dict(
+                self._capture_persistence_section().fields
+            )
+            self._persistence_tracking = True
+        except Exception as error:
+            self.diagnose(f"persistence baseline capture failed: {error}")
+
+    def _prepare_shutdown_persistence(self) -> None:
+        self._persistence_tracking = False
+        if self._persistence_timer:
+            self.application.scheduler.cancel(self._persistence_timer)
+            self._persistence_timer = 0
+        if self.persistence_coalescer is None:
+            return
+        try:
+            self._shutdown_snapshot = self._make_persistence_snapshot(
+                self._capture_persistence_section()
+            )
+        except Exception as error:
+            self._shutdown_snapshot = None
+            self.diagnose(f"persistence shutdown capture failed: {error}")
+
+    def _flush_shutdown_persistence(self) -> None:
+        coalescer = self.persistence_coalescer
+        snapshot, self._shutdown_snapshot = self._shutdown_snapshot, None
+        if coalescer is None or snapshot is None:
+            return
+        try:
+            result = coalescer.flush_clean_exit(
+                snapshot,
+                now_ms=self.application.clock.now_ms,
+            )
+            if result is not None:
+                self._record_persistence_write(result)
+        except Exception as error:
+            self.diagnose(f"persistence clean-exit flush failed: {error}")
 
     def _apply_mounted_persistence(self) -> None:
         for stable_id, fields in self.persistence_state.plan.mounted_values.items():
@@ -1296,6 +1492,7 @@ class DeclarativeRuntimeHost:
             self.application.drain(4096)
             self._apply_mounted_persistence()
             self.application.drain(4096)
+            self._establish_persistence_baseline()
 
         def initialize_services(_application: Application) -> None:
             self.command_graph = instantiate_command_graph(
@@ -1333,6 +1530,10 @@ class DeclarativeRuntimeHost:
             if self.theme_watcher is not None:
                 self.theme_watcher.stop()
             self.providers.stop()
+            self._prepare_shutdown_persistence()
+
+        def flush_persistence(_application: Application) -> None:
+            self._flush_shutdown_persistence()
 
         def enter_event_loop(_application: Application) -> None:
             if self.theme_watcher is not None:
@@ -1386,6 +1587,7 @@ class DeclarativeRuntimeHost:
             ("commit_first_frame", first_frame_committed),
             ("cancel_providers_workers", cancel_services),
             ("unmount_tree", unmount_tree),
+            ("flush_diagnostics", flush_persistence),
             ("enter_event_loop", enter_event_loop),
         ):
             self._hooks.append(self.application.set_step_hook(name, callback))
@@ -1437,6 +1639,11 @@ class DeclarativeRuntimeHost:
             attempt(self.confirmations.detach)
         attempt(self.bindings.close)
         attempt(self.providers.close)
+        persistence_timer = self._persistence_timer
+        self._persistence_timer = 0
+        if persistence_timer:
+            attempt(lambda: self.application.scheduler.cancel(persistence_timer))
+        self.persistence_coalescer = None
         persistence_store = self.persistence_store
         self.persistence_store = None
         if persistence_store is not None:
