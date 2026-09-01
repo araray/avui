@@ -13558,10 +13558,11 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   by that session. Cleanup hooks are exhaustive, failures are aggregated after
   state entry, terminal addresses expire immediately, and close is idempotent.
 - Implemented the complete closed Table 11.11 vocabulary as thirteen separate
-  `GrantId` values. Each session carries at most one independently replaceable
-  and revocable qualifier per grant ID. Address qualifiers are confined to the
-  exposing Application, exact and terminal-wildcard matching are deterministic,
-  and cross-application qualifiers fail construction.
+  `GrantId` values. R22 later reconciled the restored capability-class wording:
+  each session can retain multiple independently revocable qualifiers per grant
+  ID instead of replacing an earlier scope. Address qualifiers remain confined
+  to the exposing Application, exact and terminal-wildcard matching are
+  deterministic, and cross-application qualifiers fail construction.
 - Activation issues an opaque, unique, session-bound token with a bounded
   expiry and grant snapshot; runtime authorization rechecks the current session
   state, exact token, expiry, current grant presence, and qualifier, so pause,
@@ -13673,3 +13674,48 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: connect the completed approval FSM to grant issuance, implement the
   registered `agent-approval` widget and consent audit, then add the remaining
   mutation handlers through the same dispatcher before any MCP/AHP adapter.
+
+### R22 — reconciled `approval.decide` and multi-scope grants (AVUI-CTL-017/021/022, AVUI-AGT-009…012)
+
+- Reconciled recovered files 09 and 10 against the existing approval/session
+  implementation. The five-state approval registry already matched Tables
+  10.5–10.6, but Table 11.5's `approval.decide` row, capability-class
+  delegation, decision-to-grant connection, and multiple scopes per grant ID
+  were absent.
+- Implemented matching central-queue `approval.decide` handlers in C++ and
+  Python. Arguments are closed to `outcome` (`allow`/`deny`) plus the exact
+  optional scope set (`once`/`session`/`scoped`/`remembered`); deny cannot carry
+  a scope and allow defaults to once. Only a live retained approval in
+  `PRESENTED` can receive a new operator decision. Terminal retries return the
+  immutable first result (`outcome`, nullable scope, original approval trace
+  ID) even when a retry proposes a conflicting verdict.
+- External decisions recheck ACTIVE session state, the exact opaque bearer,
+  expiry, current `approval.manage` grant, and its qualifier against the
+  request's capability class on the writer queue. An external session cannot
+  decide its own request and cannot approve delegation of `approval.manage`;
+  this closes the recovered "never self-delegating" invariant. Approval
+  visibility now uses the same capability-class qualifier rather than
+  incorrectly comparing that qualifier with the approval address.
+- Allowed `session` decisions issue a wildcard grant until disconnect;
+  `scoped` decisions issue the request target as an exact qualifier; remembered
+  decisions remain profile-gated and currently issue the live scoped grant;
+  once decisions deliberately issue no reusable grant. Existing bearer tokens
+  need no rotation because every authorization rechecks the session's current
+  grant set. Parked-envelope continuation for once and durable remembered-grant
+  persistence/reload remain explicit next work.
+- Reconciled the grant store so one of the thirteen grant IDs can retain
+  multiple exact or trailing-prefix qualifiers at once. Exact ID+qualifier
+  duplicates remain rejected at activation, later grants are idempotent, live
+  authorization succeeds when any current qualifier matches, and revocation
+  can remove one qualifier or every qualifier for the ID. This prevents a new
+  consent scope from silently erasing an earlier independent grant.
+- Added and packaged the shared `avui.control.approval/v1` argument/result
+  schema, passed approval ownership into both declarative hosts' dispatchers,
+  and advertised exactly `inspect`, `list`, `get`, `watch`, and
+  `approval.decide` as complete neutral operations. MCP/AHP remain absent and
+  no CI/workflow file was touched.
+- Verification: **1491/1491 CTest passed** and **1670 Python tests passed with
+  18 expected platform skips**. Repository Ruff is clean and strict mypy is
+  green over **196 source files**. Next: implement bounded Schema 11.2 audit
+  and allow-once parked-envelope continuation, then the registered
+  `agent-approval` widget before remaining mutations or adapters.

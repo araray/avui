@@ -245,6 +245,10 @@ class ApprovalRegistry:
             if not entry.record.terminal
         )
 
+    @property
+    def remembered_allowed(self) -> bool:
+        return self._remembered_allowed
+
     def _address(self, identifier: str) -> str:
         return f"{self._app_address}/approval/{encode_segment(identifier)}"
 

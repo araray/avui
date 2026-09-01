@@ -133,6 +133,33 @@ TEST(SessionRegistry, ScopedGrantsAreIndependentRevocableAndTokensExpire) {
             AuthorizationResult::TokenExpired);
 }
 
+TEST(SessionRegistry, SameCapabilitySupportsIndependentQualifiedGrants) {
+  Harness harness;
+  harness.connect();
+  const std::string token = harness.activate(
+      "ses-1", {{GrantId::StateRead, "resource.alpha"},
+                {GrantId::StateRead, "resource.beta"}});
+  EXPECT_EQ(harness.sessions.authorize("ses-1", token, GrantId::StateRead,
+                                       "resource.alpha"),
+            AuthorizationResult::Granted);
+  EXPECT_EQ(harness.sessions.authorize("ses-1", token, GrantId::StateRead,
+                                       "resource.beta"),
+            AuthorizationResult::Granted);
+  harness.sessions.grant("ses-1",
+                         {GrantId::StateRead, "resource.gamma*"});
+  EXPECT_EQ(harness.sessions.authorize("ses-1", token, GrantId::StateRead,
+                                       "resource.gamma.child"),
+            AuthorizationResult::Granted);
+  EXPECT_TRUE(harness.sessions.revoke("ses-1", GrantId::StateRead,
+                                      "resource.alpha"));
+  EXPECT_EQ(harness.sessions.authorize("ses-1", token, GrantId::StateRead,
+                                       "resource.alpha"),
+            AuthorizationResult::OutOfScope);
+  EXPECT_EQ(harness.sessions.authorize("ses-1", token, GrantId::StateRead,
+                                       "resource.beta"),
+            AuthorizationResult::Granted);
+}
+
 TEST(SessionRegistry, PauseQuarantineAndDisconnectRunCleanup) {
   Harness harness;
   std::vector<std::string> calls;

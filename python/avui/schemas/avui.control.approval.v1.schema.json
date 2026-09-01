@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "avui.control.approval/v1",
+  "title": "AVUI approval.decide argument and result schemas",
+  "$defs": {
+    "ApprovalDecideArguments": {
+      "type": "object",
+      "required": ["outcome"],
+      "properties": {
+        "outcome": {"enum": ["allow", "deny"]},
+        "scope": {
+          "enum": ["once", "session", "scoped", "remembered", null]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ApprovalResult": {
+      "type": "object",
+      "required": ["outcome", "scope", "traceId"],
+      "properties": {
+        "outcome": {"enum": ["allow", "deny", "withdrawn"]},
+        "scope": {
+          "enum": ["once", "session", "scoped", "remembered", null]
+        },
+        "traceId": {"type": "string", "minLength": 1, "maxLength": 256}
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -62,15 +62,6 @@ void run_hooks(std::initializer_list<const std::function<void()> *> hooks) {
   }
 }
 
-const CapabilityGrant *grant_for(const SessionRecord &record,
-                                 GrantId identifier) {
-  const auto found = std::find_if(record.grants.begin(), record.grants.end(),
-                                  [identifier](const CapabilityGrant &grant) {
-                                    return grant.identifier == identifier;
-                                  });
-  return found == record.grants.end() ? nullptr : &*found;
-}
-
 } // namespace
 
 SessionCleanupError::SessionCleanupError(std::vector<std::exception_ptr> errors)
@@ -192,8 +183,7 @@ bool CapabilityGrant::matches(std::string_view resource) const {
   if (qualifier == "*") {
     return true;
   }
-  if (qualifier.size() >= 2 &&
-      qualifier.compare(qualifier.size() - 2, 2, "/*") == 0) {
+  if (!qualifier.empty() && qualifier.back() == '*') {
     const std::string_view prefix(qualifier.data(), qualifier.size() - 1);
     return resource.substr(0, prefix.size()) == prefix;
   }
@@ -383,8 +373,7 @@ void SessionRegistry::validate_grant(const CapabilityGrant &grant) const {
     return;
   }
   const std::string probe =
-      grant.qualifier.size() >= 2 &&
-              grant.qualifier.compare(grant.qualifier.size() - 2, 2, "/*") == 0
+      !grant.qualifier.empty() && grant.qualifier.back() == '*'
           ? grant.qualifier.substr(0, grant.qualifier.size() - 1) + "probe"
           : grant.qualifier;
   try {
@@ -400,17 +389,19 @@ void SessionRegistry::validate_grant(const CapabilityGrant &grant) const {
 
 std::vector<CapabilityGrant>
 SessionRegistry::normalize_grants(std::vector<CapabilityGrant> grants) const {
-  std::set<GrantId> identifiers;
+  std::set<std::pair<GrantId, std::string>> identifiers;
   for (const CapabilityGrant &grant : grants) {
     validate_grant(grant);
-    if (!identifiers.insert(grant.identifier).second) {
-      fail("session grant id is duplicated");
+    if (!identifiers.emplace(grant.identifier, grant.qualifier).second) {
+      fail("session grant id and qualifier are duplicated");
     }
   }
   std::sort(grants.begin(), grants.end(),
             [](const CapabilityGrant &left, const CapabilityGrant &right) {
-              return std::string_view(to_string(left.identifier)) <
-                     std::string_view(to_string(right.identifier));
+              const auto left_id = std::string_view(to_string(left.identifier));
+              const auto right_id = std::string_view(to_string(right.identifier));
+              return left_id == right_id ? left.qualifier < right.qualifier
+                                         : left_id < right_id;
             });
   return grants;
 }
@@ -608,7 +599,8 @@ SessionRecord SessionRegistry::grant(std::string_view identifier,
   auto found =
       std::find_if(selected.record.grants.begin(), selected.record.grants.end(),
                    [&grant](const CapabilityGrant &current) {
-                     return current.identifier == grant.identifier;
+                     return current.identifier == grant.identifier &&
+                            current.qualifier == grant.qualifier;
                    });
   if (found == selected.record.grants.end()) {
     selected.record.grants.push_back(std::move(grant));
@@ -620,17 +612,25 @@ SessionRecord SessionRegistry::grant(std::string_view identifier,
   return selected.record;
 }
 
-bool SessionRegistry::revoke(std::string_view identifier, GrantId grant_id) {
+bool SessionRegistry::revoke(
+    std::string_view identifier, GrantId grant_id,
+    std::optional<std::string_view> qualifier) {
+  if (qualifier) {
+    bounded_text(*qualifier, "grant qualifier", kMaximumQualifierCharacters);
+  }
   Entry &selected = entry(identifier);
-  const auto found =
-      std::find_if(selected.record.grants.begin(), selected.record.grants.end(),
-                   [grant_id](const CapabilityGrant &grant) {
-                     return grant.identifier == grant_id;
-                   });
-  if (found == selected.record.grants.end()) {
+  const std::size_t before = selected.record.grants.size();
+  selected.record.grants.erase(
+      std::remove_if(
+          selected.record.grants.begin(), selected.record.grants.end(),
+          [grant_id, qualifier](const CapabilityGrant &grant) {
+            return grant.identifier == grant_id &&
+                   (!qualifier || grant.qualifier == *qualifier);
+          }),
+      selected.record.grants.end());
+  if (selected.record.grants.size() == before) {
     return false;
   }
-  selected.record.grants.erase(found);
   selected.record.updated_ms = scheduler_->now_ms();
   return true;
 }
@@ -656,12 +656,21 @@ SessionRegistry::authorize(std::string_view identifier,
     selected->record.token_expires_ms.reset();
     return AuthorizationResult::TokenExpired;
   }
-  const CapabilityGrant *grant = grant_for(selected->record, grant_id);
-  if (grant == nullptr) {
+  const bool present = std::any_of(
+      selected->record.grants.begin(), selected->record.grants.end(),
+      [grant_id](const CapabilityGrant &grant) {
+        return grant.identifier == grant_id;
+      });
+  if (!present) {
     return AuthorizationResult::Denied;
   }
-  return grant->matches(resource) ? AuthorizationResult::Granted
-                                  : AuthorizationResult::OutOfScope;
+  return std::any_of(
+             selected->record.grants.begin(), selected->record.grants.end(),
+             [grant_id, resource](const CapabilityGrant &grant) {
+               return grant.identifier == grant_id && grant.matches(resource);
+             })
+             ? AuthorizationResult::Granted
+             : AuthorizationResult::OutOfScope;
 }
 
 bool SessionRegistry::address_visible(std::string_view identifier,
@@ -707,8 +716,22 @@ bool SessionRegistry::address_visible(std::string_view identifier,
   if (!required) {
     return false;
   }
-  const CapabilityGrant *grant = grant_for(found->second.record, *required);
-  return grant != nullptr && grant->matches(address);
+  std::string resource(address);
+  if (object_class == "approval") {
+    if (approvals_ == nullptr || parsed.chain.empty()) {
+      return false;
+    }
+    const auto approval = approvals_->find(parsed.chain.back().second);
+    if (!approval) {
+      return false;
+    }
+    resource = approval->request.capability;
+  }
+  return std::any_of(
+      found->second.record.grants.begin(), found->second.record.grants.end(),
+      [required, &resource](const CapabilityGrant &grant) {
+        return grant.identifier == *required && grant.matches(resource);
+      });
 }
 
 void SessionRegistry::close() {

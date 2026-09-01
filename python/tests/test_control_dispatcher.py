@@ -13,6 +13,7 @@ from avui.control import (
     ApprovalRegistry,
     ApprovalRequest,
     ApprovalRisk,
+    AuthorizationResult,
     CapabilityGrant,
     ControlDispatcher,
     ControlEnvelope,
@@ -121,6 +122,7 @@ class RuntimeFixture:
             self.application.scheduler,
             self.resolver,
             self.sessions,
+            self.approvals,
         )
 
     def close(self) -> None:
@@ -842,6 +844,161 @@ def test_watch_enforces_the_per_session_subscription_bound(
     assert outcomes[-1].error.code is ControlErrorCode.VALIDATION_FAILED
     assert outcomes[-1].error.retryable
     assert runtime.dispatcher.counters.active_subscriptions == 64
+
+
+def test_approval_decide_is_scoped_idempotent_and_issues_live_grant(
+    runtime: RuntimeFixture,
+) -> None:
+    published = (ROOT / "schemas/avui.control.approval.v1.schema.json").read_text(
+        encoding="utf-8"
+    )
+    packaged = (
+        ROOT / "python/avui/schemas/avui.control.approval.v1.schema.json"
+    ).read_text(encoding="utf-8")
+    assert packaged == published
+    approval_schema = json.loads(published)
+    Draft202012Validator.check_schema(approval_schema)
+    tokens: dict[str, str] = {}
+    for identifier, grants in (
+        (
+            "manager",
+            (CapabilityGrant(GrantId.APPROVAL_MANAGE, "filesystem.*"),),
+        ),
+        ("requester", ()),
+    ):
+        runtime.sessions.connect(
+            identifier,
+            SessionAdapter.MCP,
+            ClientIdentity(identifier, "1", "stdio", "same-user"),
+            f"trace-connect-{identifier}",
+        )
+        runtime.sessions.authenticate(identifier, f"trace-auth-{identifier}")
+        activation = runtime.sessions.activate(
+            identifier,
+            ("2026-07-28",),
+            grants,
+            f"trace-active-{identifier}",
+        )
+        tokens[identifier] = activation.token.value
+
+    runtime.approvals.create(
+        ApprovalRequest(
+            "apr-grant",
+            "filesystem.write",
+            "command.invoke",
+            "avui://app/demo/model/output",
+            {"path": "[redacted]"},
+            ApprovalOrigin(ApprovalOriginKind.EXTERNAL, "requester"),
+            ApprovalRisk.HIGH,
+            "trace-request",
+            "Writes the selected output.",
+            session_id="requester",
+        )
+    )
+    runtime.approvals.present("apr-grant")
+    decisions: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "approval.decide",
+            "avui://app/demo/approval/apr-grant",
+            {"outcome": "allow", "scope": "scoped"},
+            identifier="decide-grant",
+            session_id="manager",
+            capability_token=tokens["manager"],
+        ),
+        decisions.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert decisions[0].to_json()["result"] == {
+        "outcome": "allow",
+        "scope": "scoped",
+        "traceId": "trace-request",
+    }
+    Draft202012Validator(
+        approval_schema["$defs"]["ApprovalResult"]
+    ).validate(decisions[0].to_json()["result"])
+    assert (
+        runtime.sessions.authorize(
+            "requester",
+            tokens["requester"],
+            GrantId.FS_WRITE,
+            "avui://app/demo/model/output",
+        )
+        is AuthorizationResult.GRANTED
+    )
+    assert (
+        runtime.sessions.authorize(
+            "requester",
+            tokens["requester"],
+            GrantId.FS_WRITE,
+            "avui://app/demo/model/other",
+        )
+        is AuthorizationResult.OUT_OF_SCOPE
+    )
+
+    duplicate: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "approval.decide",
+            "avui://app/demo/approval/apr-grant",
+            {"outcome": "deny"},
+            identifier="decide-duplicate",
+            session_id="manager",
+            capability_token=tokens["manager"],
+        ),
+        duplicate.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert duplicate[0].to_json()["result"] == decisions[0].to_json()["result"]
+
+
+def test_approval_decide_rejects_self_approval_and_wrong_capability_scope(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.sessions.connect(
+        "self",
+        SessionAdapter.MCP,
+        ClientIdentity("self", "1", "stdio", "same-user"),
+        "trace-connect-self",
+    )
+    runtime.sessions.authenticate("self", "trace-auth-self")
+    activation = runtime.sessions.activate(
+        "self",
+        ("2026-07-28",),
+        (CapabilityGrant(GrantId.APPROVAL_MANAGE, "network.*"),),
+        "trace-active-self",
+    )
+    for identifier, session_id in (("self-request", "self"), ("wrong-scope", "")):
+        runtime.approvals.create(
+            ApprovalRequest(
+                identifier,
+                "filesystem.write",
+                "command.invoke",
+                "avui://app/demo/model/output",
+                {},
+                ApprovalOrigin(ApprovalOriginKind.EXTERNAL, "agent"),
+                ApprovalRisk.HIGH,
+                f"trace-{identifier}",
+                "Writes output.",
+                session_id=session_id,
+            )
+        )
+        runtime.approvals.present(identifier)
+        outcomes: list[ControlOutcome] = []
+        assert runtime.dispatcher.submit(
+            _envelope(
+                "approval.decide",
+                f"avui://app/demo/approval/{identifier}",
+                {"outcome": "allow", "scope": "once"},
+                identifier=f"decide-{identifier}",
+                session_id="self",
+                capability_token=activation.token.value,
+            ),
+            outcomes.append,
+        )
+        runtime.application.queue.drain(4096)
+        assert outcomes[0].error is not None
+        assert outcomes[0].error.code is ControlErrorCode.CAPABILITY_DENIED
 
 
 def test_live_resolution_and_deadline_are_checked_when_queue_executes(

@@ -1118,7 +1118,7 @@ class DeclarativeRuntimeHost::Impl {
                     selections_.get(), approvals_.get(),
                     control_sessions_.get(), &diagnostics_,
                     &control_snapshots_}),
-            control_sessions_.get());
+            control_sessions_.get(), approvals_.get());
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->attach(*tree_);
         }

@@ -20,6 +20,7 @@ namespace avui::control {
 
 class ControlObjectResolver;
 class SessionRegistry;
+class ApprovalRegistry;
 
 struct StructuredControlError {
   ControlErrorCode code = ControlErrorCode::ValidationFailed;
@@ -68,7 +69,8 @@ public:
 
   ControlDispatcher(Queue &queue, Scheduler &scheduler,
                     std::shared_ptr<ControlObjectResolver> resolver,
-                    SessionRegistry *sessions = nullptr);
+                    SessionRegistry *sessions = nullptr,
+                    ApprovalRegistry *approvals = nullptr);
   ~ControlDispatcher();
 
   ControlDispatcher(const ControlDispatcher &) = delete;

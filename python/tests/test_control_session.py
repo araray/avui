@@ -194,6 +194,48 @@ def test_scoped_grants_are_independent_revocable_and_tokens_expire() -> None:
     )
 
 
+def test_same_capability_can_hold_multiple_independently_revocable_scopes() -> None:
+    harness = Harness()
+    harness.connect()
+    token = harness.activate(
+        grants=(
+            CapabilityGrant(GrantId.STATE_READ, "resource.alpha"),
+            CapabilityGrant(GrantId.STATE_READ, "resource.beta"),
+        )
+    )
+    for resource in ("resource.alpha", "resource.beta"):
+        assert (
+            harness.registry.authorize(
+                "ses-1", token, GrantId.STATE_READ, resource
+            )
+            is AuthorizationResult.GRANTED
+        )
+    harness.registry.grant(
+        "ses-1", CapabilityGrant(GrantId.STATE_READ, "resource.gamma*")
+    )
+    assert (
+        harness.registry.authorize(
+            "ses-1", token, GrantId.STATE_READ, "resource.gamma.child"
+        )
+        is AuthorizationResult.GRANTED
+    )
+    assert harness.registry.revoke(
+        "ses-1", GrantId.STATE_READ, "resource.alpha"
+    )
+    assert (
+        harness.registry.authorize(
+            "ses-1", token, GrantId.STATE_READ, "resource.alpha"
+        )
+        is AuthorizationResult.OUT_OF_SCOPE
+    )
+    assert (
+        harness.registry.authorize(
+            "ses-1", token, GrantId.STATE_READ, "resource.beta"
+        )
+        is AuthorizationResult.GRANTED
+    )
+
+
 def test_pause_quarantine_and_disconnect_run_state_cleanup_once() -> None:
     harness = Harness()
     calls: list[str] = []

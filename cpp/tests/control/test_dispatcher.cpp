@@ -4,6 +4,7 @@
 #include <avui/control/session.hpp>
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -82,7 +83,8 @@ protected:
             nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &approvals,
             &sessions, &diagnostics, &snapshots});
     dispatcher = std::make_unique<avui::control::ControlDispatcher>(
-        application.queue(), application.scheduler(), resolver, &sessions);
+        application.queue(), application.scheduler(), resolver, &sessions,
+        &approvals);
   }
 
   void TearDown() override {
@@ -745,6 +747,115 @@ TEST_F(ControlDispatcherFixture, WatchEnforcesPerSessionSubscriptionBound) {
   }
   while (application.queue().drain(4096) != 0) {
   }
+}
+
+TEST_F(ControlDispatcherFixture,
+       ApprovalDecisionIsScopedIdempotentAndIssuesLiveGrant) {
+  using namespace avui::control;
+  std::map<std::string, std::string> tokens;
+  for (const auto &entry :
+       std::vector<std::pair<std::string, std::vector<CapabilityGrant>>>{
+           {"manager", {{GrantId::ApprovalManage, "filesystem.*"}}},
+           {"requester", {}}}) {
+    sessions.connect(entry.first, SessionAdapter::Mcp,
+                     {entry.first, "1", "stdio", "same-user"},
+                     "trace-connect-" + entry.first);
+    sessions.authenticate(entry.first, "trace-auth-" + entry.first);
+    tokens.emplace(
+        entry.first,
+        sessions
+            .activate(entry.first, {"2026-07-28"}, entry.second,
+                      "trace-active-" + entry.first)
+            .token.value);
+  }
+  ApprovalRequest request;
+  request.identifier = "apr-grant";
+  request.capability = "filesystem.write";
+  request.operation = "command.invoke";
+  request.target = "avui://app/demo/model/output";
+  request.arguments = {{"path", "[redacted]"}};
+  request.origin = {ApprovalOriginKind::External, "requester", "", ""};
+  request.risk = ApprovalRisk::High;
+  request.trace_id = "trace-request";
+  request.consequences = "Writes the selected output.";
+  request.session_id = "requester";
+  approvals.create(std::move(request));
+  approvals.present("apr-grant");
+
+  std::vector<ControlOutcome> decisions;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("approval.decide", "avui://app/demo/approval/apr-grant",
+               {{"outcome", "allow"}, {"scope", "scoped"}},
+               "decide-grant", std::nullopt, "manager", tokens.at("manager")),
+      [&decisions](ControlOutcome outcome) {
+        decisions.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(decisions.size(), 1u);
+  ASSERT_TRUE(decisions[0].result.has_value());
+  EXPECT_EQ(*decisions[0].result,
+            (nlohmann::json{{"outcome", "allow"},
+                            {"scope", "scoped"},
+                            {"traceId", "trace-request"}}));
+  EXPECT_EQ(sessions.authorize("requester", tokens.at("requester"),
+                               GrantId::FsWrite,
+                               "avui://app/demo/model/output"),
+            AuthorizationResult::Granted);
+  EXPECT_EQ(sessions.authorize("requester", tokens.at("requester"),
+                               GrantId::FsWrite,
+                               "avui://app/demo/model/other"),
+            AuthorizationResult::OutOfScope);
+
+  std::vector<ControlOutcome> duplicate;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("approval.decide", "avui://app/demo/approval/apr-grant",
+               {{"outcome", "deny"}}, "decide-duplicate", std::nullopt,
+               "manager", tokens.at("manager")),
+      [&duplicate](ControlOutcome outcome) {
+        duplicate.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(duplicate.size(), 1u);
+  EXPECT_EQ(duplicate[0].result, decisions[0].result);
+}
+
+TEST_F(ControlDispatcherFixture, ApprovalDecisionRejectsSelfDelegation) {
+  using namespace avui::control;
+  sessions.connect("self", SessionAdapter::Mcp,
+                   {"self", "1", "stdio", "same-user"},
+                   "trace-connect-self");
+  sessions.authenticate("self", "trace-auth-self");
+  const std::string token =
+      sessions
+          .activate("self", {"2026-07-28"},
+                    {{GrantId::ApprovalManage, "filesystem.*"}},
+                    "trace-active-self")
+          .token.value;
+  ApprovalRequest request;
+  request.identifier = "apr-self";
+  request.capability = "filesystem.write";
+  request.operation = "command.invoke";
+  request.target = "avui://app/demo/model/output";
+  request.origin = {ApprovalOriginKind::External, "self", "", ""};
+  request.risk = ApprovalRisk::High;
+  request.trace_id = "trace-self";
+  request.consequences = "Writes output.";
+  request.session_id = "self";
+  approvals.create(std::move(request));
+  approvals.present("apr-self");
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("approval.decide", "avui://app/demo/approval/apr-self",
+               {{"outcome", "allow"}, {"scope", "once"}}, "decide-self",
+               std::nullopt, "self", token),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes[0].error.has_value());
+  EXPECT_EQ(outcomes[0].error->code, ControlErrorCode::CapabilityDenied);
 }
 
 TEST_F(ControlDispatcherFixture, LivenessAndDeadlineAreCheckedAtExecution) {

@@ -136,6 +136,9 @@ class ApprovalRegistry {
 
     void close();
     bool closed() const noexcept { return closed_; }
+    bool remembered_allowed() const noexcept {
+        return options_.remembered_allowed;
+    }
 
   private:
     struct Entry {

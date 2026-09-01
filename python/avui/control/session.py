@@ -132,7 +132,7 @@ class CapabilityGrant:
         _bounded_text(resource, "grant resource", MAX_GRANT_QUALIFIER_CHARACTERS)
         if self.qualifier == "*":
             return True
-        if self.qualifier.endswith("/*"):
+        if self.qualifier.endswith("*"):
             return resource.startswith(self.qualifier[:-1])
         return resource == self.qualifier
 
@@ -433,14 +433,20 @@ class SessionRegistry:
     def _normalize_grants(
         grants: Iterable[CapabilityGrant],
     ) -> tuple[CapabilityGrant, ...]:
-        selected: dict[GrantId, CapabilityGrant] = {}
+        selected: dict[tuple[GrantId, str], CapabilityGrant] = {}
         for grant in grants:
             if not isinstance(grant, CapabilityGrant):
                 raise TypeError("session grant must be a CapabilityGrant")
-            if grant.identifier in selected:
-                raise SessionError("session grant id is duplicated")
-            selected[grant.identifier] = grant
-        return tuple(sorted(selected.values(), key=lambda grant: grant.identifier.value))
+            key = (grant.identifier, grant.qualifier)
+            if key in selected:
+                raise SessionError("session grant id and qualifier are duplicated")
+            selected[key] = grant
+        return tuple(
+            sorted(
+                selected.values(),
+                key=lambda grant: (grant.identifier.value, grant.qualifier),
+            )
+        )
 
     def _new_token(self) -> str:
         for _attempt in range(8):
@@ -659,23 +665,42 @@ class SessionRegistry:
         }:
             raise SessionError("session grants cannot change in this state")
         self._validate_grant(grant)
-        selected = {item.identifier: item for item in entry.record.grants}
-        selected[grant.identifier] = grant
+        selected = {
+            (item.identifier, item.qualifier): item for item in entry.record.grants
+        }
+        selected[(grant.identifier, grant.qualifier)] = grant
         entry.record = replace(
             entry.record,
             grants=tuple(
-                sorted(selected.values(), key=lambda item: item.identifier.value)
+                sorted(
+                    selected.values(),
+                    key=lambda item: (item.identifier.value, item.qualifier),
+                )
             ),
             updated_ms=self._scheduler.now_ms,
         )
         return entry.record
 
-    def revoke(self, identifier: str, grant_id: GrantId) -> bool:
+    def revoke(
+        self,
+        identifier: str,
+        grant_id: GrantId,
+        qualifier: str | None = None,
+    ) -> bool:
         if not isinstance(grant_id, GrantId):
             raise TypeError("capability grant id must be a GrantId")
+        if qualifier is not None:
+            _bounded_text(
+                qualifier,
+                "grant qualifier",
+                MAX_GRANT_QUALIFIER_CHARACTERS,
+            )
         entry = self._entry(identifier)
         selected = tuple(
-            grant for grant in entry.record.grants if grant.identifier is not grant_id
+            grant
+            for grant in entry.record.grants
+            if grant.identifier is not grant_id
+            or (qualifier is not None and grant.qualifier != qualifier)
         )
         if len(selected) == len(entry.record.grants):
             return False
@@ -705,19 +730,16 @@ class SessionRegistry:
             entry.token = None
             entry.record = replace(entry.record, token_expires_ms=None)
             return AuthorizationResult.TOKEN_EXPIRED
-        grant = next(
-            (
-                candidate
-                for candidate in entry.record.grants
-                if candidate.identifier is grant_id
-            ),
-            None,
+        grants = tuple(
+            candidate
+            for candidate in entry.record.grants
+            if candidate.identifier is grant_id
         )
-        if grant is None:
+        if not grants:
             return AuthorizationResult.DENIED
         return (
             AuthorizationResult.GRANTED
-            if grant.matches(resource)
+            if any(grant.matches(resource) for grant in grants)
             else AuthorizationResult.OUT_OF_SCOPE
         )
 
@@ -753,15 +775,18 @@ class SessionRegistry:
         }.get(object_class)
         if required is None:
             return False
-        grant = next(
-            (
-                candidate
-                for candidate in entry.record.grants
-                if candidate.identifier is required
-            ),
-            None,
+        resource = address
+        if object_class == "approval":
+            if self._approvals is None or not parsed.chain:
+                return False
+            approval = self._approvals.find(parsed.chain[-1][1])
+            if approval is None:
+                return False
+            resource = approval.request.capability
+        return any(
+            candidate.identifier is required and candidate.matches(resource)
+            for candidate in entry.record.grants
         )
-        return grant is not None and grant.matches(address)
 
     def close(self) -> None:
         if self._closed:

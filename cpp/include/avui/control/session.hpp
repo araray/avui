@@ -176,7 +176,8 @@ public:
                            std::string reason);
 
   SessionRecord grant(std::string_view identifier, CapabilityGrant grant);
-  bool revoke(std::string_view identifier, GrantId grant_id);
+  bool revoke(std::string_view identifier, GrantId grant_id,
+              std::optional<std::string_view> qualifier = std::nullopt);
   AuthorizationResult authorize(std::string_view identifier,
                                 std::optional<std::string_view> token,
                                 GrantId grant_id, std::string_view resource);

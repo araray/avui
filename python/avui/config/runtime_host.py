@@ -906,6 +906,7 @@ class DeclarativeRuntimeHost:
                 snapshots=self.control_snapshots,
             ),
             self.control_sessions,
+            self.approvals,
         )
         if isinstance(self.confirmations, DialogConfirmationService):
             self.confirmations.attach(self.tree)

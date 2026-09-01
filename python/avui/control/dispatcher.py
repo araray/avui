@@ -14,6 +14,13 @@ import weakref
 from avui.core import canonicalize_address, parse_address
 from avui.runtime import Lane, Message, PostResult, RuntimeQueue, Scheduler
 
+from .approval import (
+    ApprovalRecord,
+    ApprovalRegistry,
+    ApprovalScope,
+    ApprovalState,
+    ApprovalVerdict,
+)
 from .envelope import (
     ControlEnvelope,
     ControlEnvelopeError,
@@ -26,6 +33,7 @@ from .runtime_objects import (
 )
 from .session import (
     AuthorizationResult,
+    CapabilityGrant,
     GrantId,
     SessionRegistry,
     SessionState,
@@ -184,6 +192,14 @@ class _WatchSubscription:
     dropped_events: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class _DispatchArguments:
+    offset: int = 0
+    page_size: int = _DEFAULT_PAGE_SIZE
+    approval_verdict: ApprovalVerdict | None = None
+    approval_scope: ApprovalScope | None = None
+
+
 def _error(
     envelope: ControlEnvelope,
     code: ControlErrorCode,
@@ -199,7 +215,7 @@ def _error(
     )
 
 
-def _validate_dispatch_arguments(envelope: ControlEnvelope) -> tuple[int, int]:
+def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArguments:
     arguments = dict(envelope.arguments)
     if envelope.method in {"inspect", "get", "watch"}:
         if arguments:
@@ -212,7 +228,43 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> tuple[int, int]:
                 ControlErrorCode.VALIDATION_FAILED,
                 "watch requires a cancellationToken for subscribe, renew, and cancel",
             )
-        return 0, _DEFAULT_PAGE_SIZE
+        return _DispatchArguments()
+    if envelope.method == "approval.decide":
+        if set(arguments).difference({"outcome", "scope"}):
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "approval.decide arguments contain an unknown field",
+            )
+        outcome = arguments.get("outcome")
+        try:
+            verdict = ApprovalVerdict(outcome)
+        except (TypeError, ValueError) as error:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "approval.decide outcome must be allow or deny",
+            ) from error
+        scope_value = arguments.get("scope")
+        if verdict is ApprovalVerdict.DENY:
+            if scope_value is not None:
+                raise ControlEnvelopeError(
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "approval.decide deny must not carry a scope",
+                )
+            scope = None
+        elif scope_value is None:
+            scope = ApprovalScope.ONCE
+        else:
+            try:
+                scope = ApprovalScope(scope_value)
+            except (TypeError, ValueError) as error:
+                raise ControlEnvelopeError(
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "approval.decide scope is unknown",
+                ) from error
+        return _DispatchArguments(
+            approval_verdict=verdict,
+            approval_scope=scope,
+        )
     if envelope.method != "list":
         raise ControlEnvelopeError(
             ControlErrorCode.VALIDATION_FAILED,
@@ -245,17 +297,47 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> tuple[int, int]:
             ControlErrorCode.VALIDATION_FAILED,
             "list pageSize must be an integer in [1, 1000]",
         )
-    return offset, page_size
+    return _DispatchArguments(offset=offset, page_size=page_size)
+
+
+_CAPABILITY_GRANTS: Final[dict[str, GrantId]] = {
+    grant.value: grant for grant in GrantId
+}
+_CAPABILITY_GRANTS.update(
+    {
+        "filesystem.read": GrantId.FS_READ,
+        "filesystem.write": GrantId.FS_WRITE,
+        "network.access": GrantId.NET_ACCESS,
+        "network.http": GrantId.NET_ACCESS,
+        "secrets.read": GrantId.SECRET_REVEAL,
+        "secrets.reveal": GrantId.SECRET_REVEAL,
+        "process.execute": GrantId.PROVIDER_EXEC,
+        "process.spawn": GrantId.PROVIDER_EXEC,
+    }
+)
+
+
+def _approval_result(record: ApprovalRecord) -> dict[str, object]:
+    outcome = (
+        "withdrawn"
+        if record.state is ApprovalState.WITHDRAWN
+        else None if record.verdict is None else record.verdict.value
+    )
+    return {
+        "outcome": outcome,
+        "scope": None if record.scope is None else record.scope.value,
+        "traceId": record.request.trace_id,
+    }
 
 
 def _execute(
     resolver: ControlObjectResolver,
     sessions: SessionRegistry | None,
+    approvals: ApprovalRegistry | None,
     scheduler: Scheduler,
     envelope: ControlEnvelope,
     submitted_ms: int,
-    offset: int,
-    page_size: int,
+    arguments: _DispatchArguments,
 ) -> ControlOutcome:
     if scheduler.now_ms >= submitted_ms + envelope.effective_timeout_ms:
         return _error(
@@ -366,6 +448,148 @@ def _execute(
                 )
             return ControlOutcome(envelope.id, envelope.trace_id, state.to_json())
 
+        if envelope.method == "approval.decide":
+            if approvals is None:
+                return _error(
+                    envelope,
+                    ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                    "protocol",
+                    False,
+                    "approval registry is unavailable",
+                    {"target": envelope.target},
+                )
+            parsed = parse_address(envelope.target)
+            if parsed.object_class != "approval" or not parsed.chain:
+                return _error(
+                    envelope,
+                    ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                    "protocol",
+                    False,
+                    "control target is not an approval",
+                    {"target": envelope.target},
+                )
+            record = approvals.find(parsed.chain[-1][1])
+            if record is None or record.address != envelope.target:
+                return _error(
+                    envelope,
+                    ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                    "protocol",
+                    False,
+                    "approval target is no longer retained",
+                    {"target": envelope.target},
+                )
+            if external_session is not None:
+                assert sessions is not None
+                if (
+                    record.request.session_id == external_session
+                    or _CAPABILITY_GRANTS.get(record.request.capability)
+                    is GrantId.APPROVAL_MANAGE
+                ):
+                    return _error(
+                        envelope,
+                        ControlErrorCode.CAPABILITY_DENIED,
+                        "capability",
+                        False,
+                        "approval authority is never self-delegating",
+                        {
+                            "target": envelope.target,
+                            "capability": record.request.capability,
+                        },
+                    )
+                authorization = sessions.authorize(
+                    external_session,
+                    envelope.capability_token,
+                    GrantId.APPROVAL_MANAGE,
+                    record.request.capability,
+                )
+                if authorization is not AuthorizationResult.GRANTED:
+                    return _error(
+                        envelope,
+                        (
+                            ControlErrorCode.SESSION_NOT_ACTIVE
+                            if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                            else ControlErrorCode.CAPABILITY_DENIED
+                        ),
+                        "capability",
+                        authorization is AuthorizationResult.TOKEN_EXPIRED,
+                        "control session cannot decide this capability class",
+                        {
+                            "target": envelope.target,
+                            "authorization": authorization.value,
+                        },
+                    )
+            if record.terminal:
+                return ControlOutcome(
+                    envelope.id,
+                    envelope.trace_id,
+                    _approval_result(record),
+                )
+            if record.state is not ApprovalState.PRESENTED:
+                return _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "application",
+                    True,
+                    "approval must be presented before an operator decision",
+                    {"target": envelope.target, "state": record.state.value},
+                )
+            verdict = arguments.approval_verdict
+            scope = arguments.approval_scope
+            assert verdict is not None
+            if scope is ApprovalScope.REMEMBERED and not approvals.remembered_allowed:
+                return _error(
+                    envelope,
+                    ControlErrorCode.CONSENT_DENIED,
+                    "capability",
+                    False,
+                    "remembered approval scope is not permitted by this profile",
+                    {"target": envelope.target},
+                )
+            grant: CapabilityGrant | None = None
+            recipient = record.request.session_id
+            if verdict is ApprovalVerdict.ALLOW and recipient:
+                recipient_record = sessions.find(recipient) if sessions is not None else None
+                if recipient_record is None or recipient_record.state not in {
+                    SessionState.ACTIVE,
+                    SessionState.PAUSED,
+                }:
+                    return _error(
+                        envelope,
+                        ControlErrorCode.SESSION_NOT_ACTIVE,
+                        "capability",
+                        True,
+                        "approval requester session is no longer active",
+                        {"sessionId": recipient},
+                    )
+                if scope is not ApprovalScope.ONCE:
+                    grant_id = _CAPABILITY_GRANTS.get(record.request.capability)
+                    if grant_id is None:
+                        return _error(
+                            envelope,
+                            ControlErrorCode.VALIDATION_FAILED,
+                            "capability",
+                            False,
+                            "approval capability cannot issue a control grant",
+                            {"capability": record.request.capability},
+                        )
+                    grant = CapabilityGrant(
+                        grant_id,
+                        "*" if scope is ApprovalScope.SESSION else record.request.target,
+                    )
+            decided = approvals.decide_operator(
+                record.request.identifier,
+                verdict,
+                scope,
+            )
+            if grant is not None:
+                assert sessions is not None
+                sessions.grant(recipient, grant)
+            return ControlOutcome(
+                envelope.id,
+                envelope.trace_id,
+                _approval_result(decided),
+            )
+
         addresses = resolver.list(envelope.target)
         if addresses is None:
             return _error(
@@ -395,17 +619,19 @@ def _execute(
             raise ControlObjectResolverError(
                 "control list contains duplicate or non-canonical addresses"
             )
-        if offset > len(canonical):
+        if arguments.offset > len(canonical):
             return _error(
                 envelope,
                 ControlErrorCode.VALIDATION_FAILED,
                 "property",
                 True,
                 "list cursor is outside the current address page",
-                {"cursor": str(offset)},
+                {"cursor": str(arguments.offset)},
             )
-        selected = canonical[offset : offset + page_size]
-        next_offset = offset + len(selected)
+        selected = canonical[
+            arguments.offset : arguments.offset + arguments.page_size
+        ]
+        next_offset = arguments.offset + len(selected)
         return ControlOutcome(
             envelope.id,
             envelope.trace_id,
@@ -441,6 +667,7 @@ class _DispatcherState:
         "pending",
         "resolver",
         "sessions",
+        "approvals",
         "watches",
         "watches_by_cancellation",
         "next_subscription",
@@ -458,10 +685,12 @@ class _DispatcherState:
         resolver: ControlObjectResolver,
         scheduler: Scheduler,
         sessions: SessionRegistry | None,
+        approvals: ApprovalRegistry | None,
     ) -> None:
         self.queue = queue
         self.resolver: ControlObjectResolver | None = resolver
         self.sessions: SessionRegistry | None = sessions
+        self.approvals: ApprovalRegistry | None = approvals
         self.scheduler = scheduler
         self.lock = Lock()
         self.closed = False
@@ -932,6 +1161,7 @@ class ControlDispatcher:
         scheduler: Scheduler,
         resolver: ControlObjectResolver,
         sessions: SessionRegistry | None = None,
+        approvals: ApprovalRegistry | None = None,
     ) -> None:
         if not isinstance(queue, RuntimeQueue):
             raise TypeError("control dispatcher requires a RuntimeQueue")
@@ -942,7 +1172,15 @@ class ControlDispatcher:
         self._queue = queue
         if sessions is not None and not isinstance(sessions, SessionRegistry):
             raise TypeError("control sessions must be a SessionRegistry")
-        self._state = _DispatcherState(queue, resolver, scheduler, sessions)
+        if approvals is not None and not isinstance(approvals, ApprovalRegistry):
+            raise TypeError("control approvals must be an ApprovalRegistry")
+        self._state = _DispatcherState(
+            queue,
+            resolver,
+            scheduler,
+            sessions,
+            approvals,
+        )
 
     def submit(
         self,
@@ -953,7 +1191,7 @@ class ControlDispatcher:
             raise TypeError("control submit requires a ControlEnvelope")
         if not callable(completion):
             raise TypeError("control completion must be callable")
-        offset, page_size = _validate_dispatch_arguments(envelope)
+        arguments = _validate_dispatch_arguments(envelope)
         state = self._state
         with state.lock:
             if state.closed:
@@ -972,6 +1210,7 @@ class ControlDispatcher:
                 pending = selected.pending.pop(request, None)
                 resolver = selected.resolver
                 sessions = selected.sessions
+                approvals = selected.approvals
             if pending is None or resolver is None:
                 return
             _pending_envelope, callback = pending
@@ -981,11 +1220,11 @@ class ControlDispatcher:
                 outcome = _execute(
                     resolver,
                     sessions,
+                    approvals,
                     selected.scheduler,
                     envelope,
                     submitted_ms,
-                    offset,
-                    page_size,
+                    arguments,
                 )
                 selected.deliver(callback, outcome)
 
@@ -1077,6 +1316,7 @@ class ControlDispatcher:
             state.watch_timer_id = 0
             state.resolver = None
             state.sessions = None
+            state.approvals = None
             state.cancelled_on_close += len(pending) + len(watches)
         if watch_timer_id:
             state.scheduler.cancel(watch_timer_id)

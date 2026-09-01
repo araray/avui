@@ -164,6 +164,7 @@ def test_inspect_reports_resolved_document_references_graphs_and_provenance(
         "list",
         "get",
         "watch",
+        "approval.decide",
     ]
     assert report["capability_profile"]["protocols"]["mcp"]["present"] is False
     assert report["construction_plan"]["provider_order"] == [
@@ -724,6 +725,7 @@ def test_doctor_runs_in_process_with_stable_diagnostic_flags(
         "list",
         "get",
         "watch",
+        "approval.decide",
     ]
     checks = {item["id"]: item for item in report["checks"]}
     persistence = checks["persistence.policy"]

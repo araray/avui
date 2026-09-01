@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include <avui/control/approval.hpp>
 #include <avui/control/runtime_objects.hpp>
 #include <avui/control/session.hpp>
 #include <avui/core/address.hpp>
@@ -58,6 +59,8 @@ error(ControlErrorCode code, std::string category, bool retryable,
 struct DispatchArguments {
   std::size_t offset = 0;
   std::size_t page_size = kDefaultPageSize;
+  std::optional<ApprovalVerdict> approval_verdict;
+  std::optional<ApprovalScope> approval_scope;
 };
 
 std::size_t parse_cursor(const std::string &cursor) {
@@ -88,6 +91,55 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
           "watch requires a cancellationToken for subscribe, renew, and cancel");
     }
     return {};
+  }
+  if (envelope.method == "approval.decide") {
+    for (const auto &[key, value] : envelope.arguments.items()) {
+      (void)value;
+      if (key != "outcome" && key != "scope") {
+        envelope_fail(
+            "approval.decide arguments contain an unknown field");
+      }
+    }
+    const auto outcome = envelope.arguments.find("outcome");
+    if (outcome == envelope.arguments.end() || !outcome->is_string()) {
+      envelope_fail("approval.decide outcome must be allow or deny");
+    }
+    DispatchArguments result;
+    const std::string outcome_value = outcome->get<std::string>();
+    if (outcome_value == "allow") {
+      result.approval_verdict = ApprovalVerdict::Allow;
+    } else if (outcome_value == "deny") {
+      result.approval_verdict = ApprovalVerdict::Deny;
+    } else {
+      envelope_fail("approval.decide outcome must be allow or deny");
+    }
+    const auto scope = envelope.arguments.find("scope");
+    if (*result.approval_verdict == ApprovalVerdict::Deny) {
+      if (scope != envelope.arguments.end() && !scope->is_null()) {
+        envelope_fail("approval.decide deny must not carry a scope");
+      }
+      return result;
+    }
+    if (scope == envelope.arguments.end() || scope->is_null()) {
+      result.approval_scope = ApprovalScope::Once;
+      return result;
+    }
+    if (!scope->is_string()) {
+      envelope_fail("approval.decide scope is unknown");
+    }
+    const std::string scope_value = scope->get<std::string>();
+    if (scope_value == "once") {
+      result.approval_scope = ApprovalScope::Once;
+    } else if (scope_value == "session") {
+      result.approval_scope = ApprovalScope::Session;
+    } else if (scope_value == "scoped") {
+      result.approval_scope = ApprovalScope::Scoped;
+    } else if (scope_value == "remembered") {
+      result.approval_scope = ApprovalScope::Remembered;
+    } else {
+      envelope_fail("approval.decide scope is unknown");
+    }
+    return result;
   }
   if (envelope.method != "list") {
     envelope_fail("control operation '" + envelope.method +
@@ -123,8 +175,51 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
   return result;
 }
 
+std::optional<GrantId> grant_id_for_capability(std::string_view capability) {
+  static const std::map<std::string_view, GrantId> values = {
+      {"tree.read", GrantId::TreeRead},
+      {"state.read", GrantId::StateRead},
+      {"command.invoke", GrantId::CommandInvoke},
+      {"property.write", GrantId::PropertyWrite},
+      {"input.inject", GrantId::InputInject},
+      {"provider.exec", GrantId::ProviderExec},
+      {"fs.read", GrantId::FsRead},
+      {"filesystem.read", GrantId::FsRead},
+      {"fs.write", GrantId::FsWrite},
+      {"filesystem.write", GrantId::FsWrite},
+      {"net.access", GrantId::NetAccess},
+      {"network.access", GrantId::NetAccess},
+      {"network.http", GrantId::NetAccess},
+      {"secret.reveal", GrantId::SecretReveal},
+      {"secrets.read", GrantId::SecretReveal},
+      {"secrets.reveal", GrantId::SecretReveal},
+      {"data.export", GrantId::DataExport},
+      {"lifecycle.control", GrantId::LifecycleControl},
+      {"approval.manage", GrantId::ApprovalManage},
+      {"process.execute", GrantId::ProviderExec},
+      {"process.spawn", GrantId::ProviderExec},
+  };
+  const auto found = values.find(capability);
+  return found == values.end() ? std::optional<GrantId>{}
+                               : std::optional<GrantId>{found->second};
+}
+
+nlohmann::json approval_result(const ApprovalRecord &record) {
+  nlohmann::json outcome = nullptr;
+  if (record.state == ApprovalState::Withdrawn) {
+    outcome = "withdrawn";
+  } else if (record.verdict) {
+    outcome = to_string(*record.verdict);
+  }
+  return {{"outcome", std::move(outcome)},
+          {"scope", record.scope ? nlohmann::json(to_string(*record.scope))
+                                 : nlohmann::json(nullptr)},
+          {"traceId", record.request.trace_id}};
+}
+
 ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                        SessionRegistry *sessions,
+                       ApprovalRegistry *approvals,
                        Scheduler &scheduler, const ControlEnvelope &envelope,
                        std::int64_t submitted_ms,
                        const DispatchArguments &arguments) {
@@ -223,6 +318,123 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                       {"class", parse(envelope.target).object_class()}}));
       }
       return ControlOutcome::success(envelope, state->to_json());
+    }
+
+    if (envelope.method == "approval.decide") {
+      if (approvals == nullptr) {
+        return ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::AddressUnresolvable, "protocol", false,
+                  "approval registry is unavailable",
+                  nlohmann::json{{"target", envelope.target}}));
+      }
+      const Address parsed = parse(envelope.target);
+      if (parsed.object_class() != "approval" || parsed.chain.empty()) {
+        return ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::AddressUnresolvable, "protocol", false,
+                  "control target is not an approval",
+                  nlohmann::json{{"target", envelope.target}}));
+      }
+      const auto retained = approvals->find(parsed.chain.back().second);
+      if (!retained || retained->address != envelope.target) {
+        return ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::AddressUnresolvable, "protocol", false,
+                  "approval target is no longer retained",
+                  nlohmann::json{{"target", envelope.target}}));
+      }
+      ApprovalRecord record = *retained;
+      const auto requested_grant =
+          grant_id_for_capability(record.request.capability);
+      if (external_session) {
+        if (record.request.session_id == *external_session ||
+            (requested_grant && *requested_grant == GrantId::ApprovalManage)) {
+          return ControlOutcome::failure(
+              envelope,
+              error(ControlErrorCode::CapabilityDenied, "capability", false,
+                    "approval authority is never self-delegating",
+                    nlohmann::json{
+                        {"target", envelope.target},
+                        {"capability", record.request.capability}}));
+        }
+        const AuthorizationResult authorization = sessions->authorize(
+            *external_session,
+            envelope.capability_token
+                ? std::optional<std::string_view>(*envelope.capability_token)
+                : std::nullopt,
+            GrantId::ApprovalManage, record.request.capability);
+        if (authorization != AuthorizationResult::Granted) {
+          return ControlOutcome::failure(
+              envelope,
+              error(authorization == AuthorizationResult::SessionNotActive
+                        ? ControlErrorCode::SessionNotActive
+                        : ControlErrorCode::CapabilityDenied,
+                    "capability",
+                    authorization == AuthorizationResult::TokenExpired,
+                    "control session cannot decide this capability class",
+                    nlohmann::json{
+                        {"target", envelope.target},
+                        {"authorization", to_string(authorization)}}));
+        }
+      }
+      if (record.terminal()) {
+        return ControlOutcome::success(envelope, approval_result(record));
+      }
+      if (record.state != ApprovalState::Presented) {
+        return ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::ValidationFailed, "application", true,
+                  "approval must be presented before an operator decision",
+                  nlohmann::json{{"target", envelope.target},
+                                 {"state", to_string(record.state)}}));
+      }
+      const ApprovalVerdict verdict = *arguments.approval_verdict;
+      const std::optional<ApprovalScope> scope = arguments.approval_scope;
+      if (scope && *scope == ApprovalScope::Remembered &&
+          !approvals->remembered_allowed()) {
+        return ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::ConsentDenied, "capability", false,
+                  "remembered approval scope is not permitted by this profile",
+                  nlohmann::json{{"target", envelope.target}}));
+      }
+      std::optional<CapabilityGrant> grant;
+      const std::string &recipient = record.request.session_id;
+      if (verdict == ApprovalVerdict::Allow && !recipient.empty()) {
+        const auto recipient_record =
+            sessions == nullptr ? std::optional<SessionRecord>{}
+                                : sessions->find(recipient);
+        if (!recipient_record ||
+            (recipient_record->state != SessionState::Active &&
+             recipient_record->state != SessionState::Paused)) {
+          return ControlOutcome::failure(
+              envelope,
+              error(ControlErrorCode::SessionNotActive, "capability", true,
+                    "approval requester session is no longer active",
+                    nlohmann::json{{"sessionId", recipient}}));
+        }
+        if (scope && *scope != ApprovalScope::Once) {
+          if (!requested_grant) {
+            return ControlOutcome::failure(
+                envelope,
+                error(ControlErrorCode::ValidationFailed, "capability", false,
+                      "approval capability cannot issue a control grant",
+                      nlohmann::json{
+                          {"capability", record.request.capability}}));
+          }
+          grant = CapabilityGrant{
+              *requested_grant,
+              *scope == ApprovalScope::Session ? "*" : record.request.target};
+          grant->validate();
+        }
+      }
+      record = approvals->decide_operator(record.request.identifier, verdict,
+                                          scope);
+      if (grant) {
+        sessions->grant(recipient, std::move(*grant));
+      }
+      return ControlOutcome::success(envelope, approval_result(record));
     }
 
     auto addresses = resolver->list(envelope.target);
@@ -382,10 +594,10 @@ struct ControlDispatcher::State
 
   State(Queue &selected_queue, Scheduler &selected_scheduler,
         std::shared_ptr<ControlObjectResolver> selected_resolver,
-        SessionRegistry *selected_sessions)
+        SessionRegistry *selected_sessions, ApprovalRegistry *selected_approvals)
       : queue(&selected_queue), scheduler(&selected_scheduler),
         resolver(std::move(selected_resolver)),
-        sessions(selected_sessions) {}
+        sessions(selected_sessions), approvals(selected_approvals) {}
 
   ControlOutcome watch_event(const Watch &watch, std::string_view kind) const;
   AuthorizationResult watch_authorization(const ControlEnvelope &envelope);
@@ -406,6 +618,7 @@ struct ControlDispatcher::State
   Scheduler *scheduler = nullptr;
   std::shared_ptr<ControlObjectResolver> resolver;
   SessionRegistry *sessions = nullptr;
+  ApprovalRegistry *approvals = nullptr;
   bool closed = false;
   std::uint64_t next_request = 0;
   std::uint64_t next_subscription = 0;
@@ -889,10 +1102,10 @@ void ControlDispatcher::State::execute_watch(const ControlEnvelope &envelope,
 ControlDispatcher::ControlDispatcher(
     Queue &queue, Scheduler &scheduler,
     std::shared_ptr<ControlObjectResolver> resolver,
-    SessionRegistry *sessions)
+    SessionRegistry *sessions, ApprovalRegistry *approvals)
     : queue_(&queue),
       state_(std::make_shared<State>(queue, scheduler, std::move(resolver),
-                                     sessions)) {
+                                     sessions, approvals)) {
   if (state_->resolver == nullptr) {
     throw std::invalid_argument("control dispatcher resolver must not be null");
   }
@@ -930,6 +1143,7 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                       Completion completion;
                       std::shared_ptr<ControlObjectResolver> resolver;
                       SessionRegistry *sessions = nullptr;
+                      ApprovalRegistry *approvals = nullptr;
                       {
                         std::lock_guard<std::mutex> lock(selected->mutex);
                         const auto found = selected->pending.find(request);
@@ -941,6 +1155,7 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                         selected->pending.erase(found);
                         resolver = selected->resolver;
                         sessions = selected->sessions;
+                        approvals = selected->approvals;
                       }
                       if (envelope.method == "watch") {
                         selected->execute_watch(envelope, submitted_ms,
@@ -948,8 +1163,8 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                         return;
                       }
                       ControlOutcome outcome = execute(
-                          resolver, sessions, *selected->scheduler, envelope,
-                          submitted_ms, arguments);
+                          resolver, sessions, approvals, *selected->scheduler,
+                          envelope, submitted_ms, arguments);
                       {
                         std::lock_guard<std::mutex> lock(selected->mutex);
                         if (outcome.ok()) {
@@ -1069,6 +1284,7 @@ void ControlDispatcher::close() noexcept {
     state->watch_timer_id = 0;
     state->resolver.reset();
     state->sessions = nullptr;
+    state->approvals = nullptr;
     state->counters.cancelled_on_close += pending.size() + watches.size();
   }
   if (watch_timer_id != 0) {
