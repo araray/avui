@@ -564,7 +564,11 @@ class _DialogPanel(Widget):
             handled = True
             if key == "Escape":
                 if not repeat:
-                    context.dispatch_command(dialog._default_cancel_command())
+                    context.dispatch_command(
+                        "overlay.dismiss"
+                        if dialog.dismiss_policy == "dismiss"
+                        else dialog._default_cancel_command()
+                    )
             elif key == "Enter":
                 if not repeat:
                     context.dispatch_command(dialog._default_accept_command())
@@ -1366,7 +1370,9 @@ class Dialog(Widget):
     def _handle_control(self, command: str, context: CommandContext) -> CommandResult:
         if not self._open:
             return CommandResult.failed("dialog is closed")
-        if command == "dialog.dismiss":
+        if command == "overlay.dismiss" and self.dismiss_policy != "dismiss":
+            return CommandResult.failed("dialog dismissal is rejected by policy")
+        if command in {"dialog.dismiss", "overlay.dismiss"}:
             return (
                 CommandResult.completed()
                 if self._close_with_role("dismiss", None, "", "", "command")
@@ -1423,6 +1429,7 @@ class Dialog(Widget):
             ("dialog.cancel", "Cancel dialog"),
             ("dialog.dismiss", "Dismiss dialog"),
             ("dialog.action", "Invoke dialog action"),
+            ("overlay.dismiss", "Dismiss topmost overlay"),
         ):
             if not self._commands.is_registered(command):
                 self._commands.register_command(command, title)
@@ -1457,6 +1464,33 @@ class Dialog(Widget):
                     ),
                 )
             )
+
+        def overlay_enabled(_context: CommandContext) -> bool:
+            dialog = selected()
+            return (
+                dialog is not None
+                and dialog.is_open
+                and dialog.dismiss_policy == "dismiss"
+            )
+
+        def overlay_handler(context: CommandContext) -> CommandResult:
+            dialog = selected()
+            return (
+                CommandResult.failed("dialog was destroyed")
+                if dialog is None
+                else dialog._handle_control("overlay.dismiss", context)
+            )
+
+        self._command_handlers.append(
+            self._commands.add_handler(
+                "overlay.dismiss",
+                HandlerTier.VIEW_SCOPE,
+                self.overlay_root_id,
+                overlay_enabled,
+                overlay_handler,
+                lambda _context: "topmost dialog is not dismissible by policy",
+            )
+        )
 
     def on_mount(self) -> None:
         owner = self.tree

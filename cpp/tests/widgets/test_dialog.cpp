@@ -323,6 +323,35 @@ TEST_F(DialogFixture, OutsideRejectCountsViolationAndDismissPolicyCloses) {
     EXPECT_EQ(focus.focused(), invoker);
 }
 
+TEST_F(DialogFixture, OverlayDismissCommandHonorsLiveDialogPolicy) {
+    auto owner = std::make_unique<Dialog>(config("overlay-command"));
+    owner->set_actions(nlohmann::json::array(
+        {{{"label", "OK"}, {"role", "default"}}}));
+    Dialog& mounted = mount_dialog(std::move(owner));
+    commands::CommandContext context;
+    context.target = &mounted;
+    context.view_id = "main";
+    context.scope_id = mounted.overlay_root_id();
+
+    const commands::EnablementResult rejected =
+        commands.query_enablement("overlay.dismiss", context);
+    EXPECT_FALSE(rejected.enabled);
+    EXPECT_NE(rejected.reason.find("not dismissible"), std::string::npos);
+    EXPECT_TRUE(mounted.is_open());
+
+    mounted.set_dismiss_policy("dismiss");
+    drain();
+    ASSERT_TRUE(mounted.is_open());
+    ASSERT_TRUE(commands.is_enabled("overlay.dismiss", context));
+    EXPECT_EQ(commands.invoke("overlay.dismiss", nlohmann::json::object(),
+                              context)
+                  .status,
+              commands::CommandStatus::Completed);
+    drain();
+    EXPECT_FALSE(mounted.is_open());
+    EXPECT_EQ(widget_events.back().payload["role"], "dismiss");
+}
+
 TEST_F(DialogFixture, ModelessScopeAndLiveModalPolicyRebuildRemainCoherent) {
     auto owner = std::make_unique<Dialog>(config("modeless"));
     owner->set_modal(false);

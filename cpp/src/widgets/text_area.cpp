@@ -20,6 +20,84 @@ constexpr std::size_t kMaxMatches = 100000;
 constexpr std::size_t kMaxHighlightRules = 64;
 constexpr std::uint64_t kMaxNavigationSteps = 1000000;
 constexpr std::int64_t kWheelRows = 3;
+constexpr std::uint32_t kMaxScrollColumn = 1000000;
+
+struct ScrollToRequest {
+    std::optional<std::uint64_t> row;
+    nlohmann::json anchor;
+    std::uint32_t column = 0;
+};
+
+std::optional<std::uint64_t> bounded_unsigned(const nlohmann::json& value,
+                                              std::uint64_t maximum) {
+    if (value.is_number_unsigned()) {
+        const std::uint64_t selected = value.get<std::uint64_t>();
+        return selected <= maximum ? std::optional(selected) : std::nullopt;
+    }
+    if (value.is_number_integer()) {
+        const std::int64_t selected = value.get<std::int64_t>();
+        if (selected >= 0 && static_cast<std::uint64_t>(selected) <= maximum) {
+            return static_cast<std::uint64_t>(selected);
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<ScrollToRequest>
+parse_scroll_to(const nlohmann::json& args, std::string& error) {
+    const bool has_offset = args.contains("offset");
+    const bool has_anchor = args.contains("anchor");
+    if (has_offset == has_anchor) {
+        error = "exactly one offset or anchor is required";
+        return std::nullopt;
+    }
+    ScrollToRequest request;
+    if (has_offset) {
+        if (args.contains("column")) {
+            error = "column belongs inside offset when offset is used";
+            return std::nullopt;
+        }
+        const nlohmann::json& offset = args.at("offset");
+        if (!offset.is_object() || !offset.contains("row") ||
+            offset.size() > 2 ||
+            (offset.size() == 2 && !offset.contains("column"))) {
+            error = "offset must be {row, column?} with no other fields";
+            return std::nullopt;
+        }
+        request.row = bounded_unsigned(
+            offset.at("row"),
+            static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()));
+        if (!request.row.has_value()) {
+            error = "offset.row must be an integer in range 0..2^63-1";
+            return std::nullopt;
+        }
+        if (offset.contains("column")) {
+            const auto column =
+                bounded_unsigned(offset.at("column"), kMaxScrollColumn);
+            if (!column.has_value()) {
+                error = "offset.column must be an integer in range 0..1000000";
+                return std::nullopt;
+            }
+            request.column = static_cast<std::uint32_t>(*column);
+        }
+        return request;
+    }
+    if (args.at("anchor").is_null()) {
+        error = "anchor must be a non-null exact JSON value";
+        return std::nullopt;
+    }
+    request.anchor = args.at("anchor");
+    if (args.contains("column")) {
+        const auto column =
+            bounded_unsigned(args.at("column"), kMaxScrollColumn);
+        if (!column.has_value()) {
+            error = "column must be an integer in range 0..1000000";
+            return std::nullopt;
+        }
+        request.column = static_cast<std::uint32_t>(*column);
+    }
+    return request;
+}
 
 std::string ascii_fold(std::string_view value) {
     std::string out(value);
@@ -328,6 +406,24 @@ bool TextArea::step_anchor(Anchor& anchor, int direction) const {
                                         buffer_->plain_line(index - 1));
     anchor.wrap_row = rows.empty() ? 0 : rows.size() - 1;
     return true;
+}
+
+bool TextArea::scrollable_content() const {
+    const std::size_t viewport = static_cast<std::size_t>(
+        std::max<std::int32_t>(0, content_rect().size.height));
+    prepare_wrap_cache();
+    std::size_t rows = 0;
+    const std::size_t width = text_width();
+    for (std::size_t index = 0; index < buffer_->size(); ++index) {
+        const std::string plain = buffer_->plain_line(index);
+        const auto& wrapped = wrap_cache_.rows(buffer_->line(index), plain);
+        rows += wrapped.size();
+        if (rows > viewport ||
+            (wrap_value_ == TextWrap::None && text::text_width(plain) > width)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool TextArea::anchor_less(Anchor left, Anchor right) const {
@@ -966,6 +1062,55 @@ bool TextArea::scroll_horizontal(std::int64_t cells) {
     return true;
 }
 
+void TextArea::scroll_to_line(std::uint64_t line, std::uint32_t column) {
+    const std::size_t selected = static_cast<std::size_t>(
+        std::min<std::uint64_t>(
+            line, static_cast<std::uint64_t>(buffer_->size() - 1)));
+    top_line_id_ = buffer_->line(selected).id;
+    top_wrap_row_ = 0;
+    scroll_horizontal(static_cast<std::int64_t>(column) - horizontal_scroll_);
+    if (wrap_value_ != TextWrap::None) {
+        horizontal_scroll_ = 0;
+    }
+    mark_invalidated(InvalidationClass::Paint);
+}
+
+bool TextArea::scroll_to_anchor(const nlohmann::json& anchor,
+                                std::uint32_t column) {
+    if (!anchor.is_object() || anchor.size() != 2 ||
+        !anchor.contains("lineId") || !anchor.contains("wrapRow")) {
+        return false;
+    }
+    const auto line_id = bounded_unsigned(
+        anchor.at("lineId"), std::numeric_limits<std::uint64_t>::max());
+    const auto wrap_row = bounded_unsigned(
+        anchor.at("wrapRow"), std::numeric_limits<std::uint64_t>::max());
+    if (!line_id.has_value() || !wrap_row.has_value() ||
+        !buffer_->find_line(*line_id).has_value() ||
+        *wrap_row > std::numeric_limits<std::size_t>::max()) {
+        return false;
+    }
+    const Anchor normalized = normalized_anchor(
+        {*line_id, static_cast<std::size_t>(*wrap_row)});
+    top_line_id_ = normalized.line_id;
+    top_wrap_row_ = normalized.wrap_row;
+    scroll_horizontal(static_cast<std::int64_t>(column) - horizontal_scroll_);
+    if (wrap_value_ != TextWrap::None) {
+        horizontal_scroll_ = 0;
+    }
+    mark_invalidated(InvalidationClass::Paint);
+    return true;
+}
+
+std::uint64_t TextArea::scroll_line() const {
+    return static_cast<std::uint64_t>(
+        buffer_->find_line(top_line_id_).value_or(0));
+}
+
+nlohmann::json TextArea::scroll_anchor() const {
+    return {{"lineId", top_line_id_}, {"wrapRow", top_wrap_row_}};
+}
+
 void TextArea::announce_changed() {
     if (mounted()) {
         emit_event(
@@ -1328,6 +1473,10 @@ void TextArea::register_commands() {
             {"size", commands::ArgKind::Integer, false}});
     ensure("view.scroll_line", "Scroll text by rows",
            {{"delta", commands::ArgKind::Integer, true}});
+    ensure("view.scroll_to", "Scroll text to a position",
+           {{"offset", commands::ArgKind::Object, false},
+            {"anchor", commands::ArgKind::Any, false},
+            {"column", commands::ArgKind::Integer, false}});
     ensure("view.scroll_page", "Scroll text by pages",
            {{"delta", commands::ArgKind::Integer, true}});
     ensure("view.scroll_document", "Scroll to document edge",
@@ -1494,6 +1643,30 @@ void TextArea::register_commands() {
         scroll_rows(context.args.value<std::int64_t>("delta", 0));
         return commands::CommandResult::completed();
     });
+    add(
+        "view.scroll_to",
+        [this](const commands::CommandContext& context) {
+            std::string error;
+            const auto request = parse_scroll_to(context.args, error);
+            if (!request.has_value()) {
+                return commands::CommandResult::failed(
+                    command_error("scroll_to", error));
+            }
+            if (request->row.has_value()) {
+                scroll_to_line(*request->row, request->column);
+            } else if (!scroll_to_anchor(request->anchor, request->column)) {
+                return commands::CommandResult::failed(command_error(
+                    "scroll_to", "anchor is unavailable for this text area"));
+            }
+            return commands::CommandResult::completed(
+                {{"offset",
+                  {{"row", scroll_line()},
+                   {"column", horizontal_scroll_}}},
+                 {"anchor", scroll_anchor()}});
+        },
+        [this](const commands::CommandContext&) {
+            return scrollable_content();
+        });
     add("view.scroll_page", [this](const commands::CommandContext& context) {
         scroll_pages(context.args.value<std::int64_t>("delta", 0));
         return commands::CommandResult::completed();

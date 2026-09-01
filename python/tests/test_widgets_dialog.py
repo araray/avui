@@ -11,6 +11,7 @@ from avui.commands import (
     CommandContext,
     CommandRegistry,
     CommandResult,
+    CommandStatus,
     HandlerTier,
 )
 from avui.core import Lifecycle, Point, Rect, Size, Visibility
@@ -472,6 +473,32 @@ def test_modal_reject_modeless_and_live_policy_rebuild(harness: Harness) -> None
     harness.drain()
     assert modeless.is_open and harness.focus.trap_state is TrapState.UNTRAPPED
     assert sum(event.type == "dialog.opened" for event in harness.widget_events) == 2
+
+
+def test_overlay_dismiss_command_honors_live_dialog_policy(harness: Harness) -> None:
+    dialog = Dialog(WidgetConfig("overlay-command"))
+    dialog.set_actions([{"label": "OK", "role": "default"}])
+    harness.mount_dialog(dialog)
+    context = CommandContext(
+        target=dialog,
+        view_id="main",
+        scope_id=dialog.overlay_root_id,
+    )
+
+    rejected = harness.commands.query_enablement("overlay.dismiss", context)
+    assert not rejected.enabled
+    assert "not dismissible" in rejected.reason
+    assert dialog.is_open
+
+    dialog.set_dismiss_policy("dismiss")
+    harness.drain()
+    assert dialog.is_open
+    assert harness.commands.is_enabled("overlay.dismiss", context)
+    result = harness.commands.invoke("overlay.dismiss", None, context)
+    assert result.status is CommandStatus.COMPLETED
+    harness.drain()
+    assert not dialog.is_open
+    assert harness.widget_events[-1].payload["role"] == "dismiss"
 
 
 def test_resize_scroll_widget_body_reparent_and_accessibility(

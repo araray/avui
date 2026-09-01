@@ -548,6 +548,45 @@ def test_boundary_scroll_wrap_and_selection_commands_are_complete() -> None:
     assert area.scroll_line_id == area.buffer.line(0).id
 
 
+def test_scroll_to_command_enforces_position_contract() -> None:
+    runtime = harness()
+    area = TextArea(WidgetConfig("scroll-to"))
+    area.set_wrap(TextWrap.NONE)
+    area.set_text("first-long\nsecond-long\nthird-long")
+    runtime.mount(area, 5, 1)
+    context = CommandContext(target=area)
+    assert runtime.commands.is_enabled("view.scroll_to", context)
+
+    result = runtime.commands.invoke(
+        "view.scroll_to", {"offset": {"row": 2, "column": 4}}, context
+    )
+    assert result.status is CommandStatus.COMPLETED
+    assert area.scroll_line == 2 and area.horizontal_scroll == 4
+
+    second_anchor = {"lineId": area.buffer.line(1).id, "wrapRow": 0}
+    result = runtime.commands.invoke(
+        "view.scroll_to", {"anchor": second_anchor, "column": 1}, context
+    )
+    assert result.status is CommandStatus.COMPLETED
+    assert result.value["anchor"] == second_anchor
+    assert area.scroll_line == 1 and area.horizontal_scroll == 1
+
+    assert (
+        runtime.commands.invoke(
+            "view.scroll_to", {"offset": {"row": -1}}, context
+        ).status
+        is CommandStatus.FAILED
+    )
+    assert (
+        runtime.commands.invoke(
+            "view.scroll_to", {"anchor": None}, context
+        ).status
+        is CommandStatus.FAILED
+    )
+    area.set_text("")
+    assert not runtime.commands.is_enabled("view.scroll_to", context)
+
+
 def test_external_eviction_clamps_cursor_selection_and_cache_to_retained_ids() -> None:
     buffer = TextBuffer(TextBufferConfig(max_lines=2))
     buffer.set_text("first\nsecond")

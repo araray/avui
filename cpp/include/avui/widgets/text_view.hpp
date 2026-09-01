@@ -178,6 +178,7 @@ class TextView : public DataWidget {
     void prepare_wrap_cache() const;
     Anchor normalized_anchor(Anchor anchor) const;
     bool step_anchor(Anchor& anchor, int direction) const;
+    bool scrollable_content() const;
     bool at_bottom() const;
     void scroll_to_bottom();
     std::vector<VisibleRow> visible_rows() const;

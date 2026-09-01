@@ -20,7 +20,13 @@ from avui.core.persistence import JsonValue
 from avui.events import EventContext, EventRouter
 from avui.layout import LayoutContext
 from avui.render import Attr, Cursor, CursorShape, Painter, Style
-from avui.text import grapheme_clusters, grapheme_count, grapheme_width, graphemes
+from avui.text import (
+    grapheme_clusters,
+    grapheme_count,
+    grapheme_width,
+    graphemes,
+    text_width as display_width,
+)
 from avui.widget import (
     ClipboardService,
     InvalidationClass,
@@ -54,6 +60,7 @@ from .text_view import (
     _find_occurrences,
     _grapheme_at_byte,
     _one_line,
+    _parse_scroll_to,
 )
 
 _MAX_NAVIGATION_STEPS = 1_000_000
@@ -1085,6 +1092,68 @@ class TextArea(Widget):
         self.mark_invalidated(InvalidationClass.PAINT)
         return True
 
+    def scroll_to_line(self, line: int, column: int = 0) -> None:
+        if type(line) is not int or line < 0 or type(column) is not int or column < 0:
+            raise TypeError(
+                "text-area scroll position must contain non-negative integers"
+            )
+        selected = min(line, self._buffer.size - 1)
+        self._top_line_id = self._buffer.line(selected).id
+        self._top_wrap_row = 0
+        self.scroll_horizontal(column - self._horizontal_scroll)
+        if self._wrap_value is not TextWrap.NONE:
+            self._horizontal_scroll = 0
+        self.mark_invalidated(InvalidationClass.PAINT)
+
+    def scroll_to_anchor(self, anchor: object, column: int = 0) -> bool:
+        if (
+            not isinstance(anchor, dict)
+            or set(anchor) != {"lineId", "wrapRow"}
+            or type(anchor["lineId"]) is not int
+            or not 0 <= anchor["lineId"] < 2**64
+            or type(anchor["wrapRow"]) is not int
+            or anchor["wrapRow"] < 0
+            or type(column) is not int
+            or column < 0
+        ):
+            return False
+        if self._line_index(anchor["lineId"]) is None:
+            return False
+        normalized = self._normalized_anchor(
+            _Anchor(anchor["lineId"], anchor["wrapRow"])
+        )
+        self._top_line_id = normalized.line_id
+        self._top_wrap_row = normalized.wrap_row
+        self.scroll_horizontal(column - self._horizontal_scroll)
+        if self._wrap_value is not TextWrap.NONE:
+            self._horizontal_scroll = 0
+        self.mark_invalidated(InvalidationClass.PAINT)
+        return True
+
+    @property
+    def scroll_line(self) -> int:
+        return self._line_index(self._top_line_id) or 0
+
+    @property
+    def scroll_anchor(self) -> dict[str, int]:
+        return {"lineId": self._top_line_id, "wrapRow": self._top_wrap_row}
+
+    def _scrollable_content(self) -> bool:
+        viewport = max(0, self.content_rect.size.height)
+        self._prepare_wrap_cache()
+        rows = 0
+        width = self._text_width()
+        for index in range(self._buffer.size):
+            plain = self._buffer.plain_line(index)
+            rows += len(
+                self._wrap_cache.rows(self._buffer.line(index), plain)
+            )
+            if rows > viewport or (
+                self._wrap_value is TextWrap.NONE and display_width(plain) > width
+            ):
+                return True
+        return False
+
     def _announce_changed(self) -> None:
         if not self.mounted:
             return
@@ -1472,6 +1541,15 @@ class TextArea(Widget):
                 (ArgField("delta", ArgKind.INTEGER, required=True),),
             ),
             (
+                "view.scroll_to",
+                "Scroll text to a position",
+                (
+                    ArgField("offset", ArgKind.OBJECT),
+                    ArgField("anchor", ArgKind.ANY),
+                    ArgField("column", ArgKind.INTEGER),
+                ),
+            ),
+            (
                 "view.scroll_page",
                 "Scroll text by pages",
                 (ArgField("delta", ArgKind.INTEGER, required=True),),
@@ -1679,6 +1757,39 @@ class TextArea(Widget):
             lambda selected, context: selected._scroll_result(
                 "rows", int(context.args.get("delta", 0))
             ),
+        )
+
+        def scroll_to_handler(
+            selected: TextArea, context: CommandContext
+        ) -> CommandResult:
+            try:
+                row, anchor, column = _parse_scroll_to(context.args)
+            except ValueError as error:
+                return CommandResult.failed(
+                    selected._command_error("scroll_to", str(error))
+                )
+            if row is not None:
+                selected.scroll_to_line(row, column)
+            elif not selected.scroll_to_anchor(anchor, column):
+                return CommandResult.failed(
+                    selected._command_error(
+                        "scroll_to", "anchor is unavailable for this text area"
+                    )
+                )
+            return CommandResult.completed(
+                {
+                    "offset": {
+                        "row": selected.scroll_line,
+                        "column": selected.horizontal_scroll,
+                    },
+                    "anchor": selected.scroll_anchor,
+                }
+            )
+
+        add(
+            "view.scroll_to",
+            scroll_to_handler,
+            lambda selected, _context: selected._scrollable_content(),
         )
         add(
             "view.scroll_page",

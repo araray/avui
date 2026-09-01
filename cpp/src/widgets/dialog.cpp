@@ -452,7 +452,9 @@ class DialogPanel final : public Widget {
                 if (key == "Escape") {
                     if (!repeat) {
                         context.dispatch_command(
-                            owner_.default_cancel_command());
+                            owner_.dismiss_policy() == "dismiss"
+                                ? "overlay.dismiss"
+                                : owner_.default_cancel_command());
                     }
                 } else if (key == "Enter") {
                     if (!repeat) {
@@ -1187,7 +1189,11 @@ commands::CommandResult Dialog::handle_control(
     if (!open_) {
         return commands::CommandResult::failed("dialog is closed");
     }
-    if (command == "dialog.dismiss") {
+    if (command == "overlay.dismiss" && dismiss_policy() != "dismiss") {
+        return commands::CommandResult::failed(
+            "dialog dismissal is rejected by policy");
+    }
+    if (command == "dialog.dismiss" || command == "overlay.dismiss") {
         return close_with_role("dismiss", std::nullopt, {}, {}, "command")
                    ? commands::CommandResult::completed()
                    : commands::CommandResult::failed("dialog could not dismiss");
@@ -1250,6 +1256,7 @@ void Dialog::register_commands() {
         {"dialog.cancel", "Cancel dialog"},
         {"dialog.dismiss", "Dismiss dialog"},
         {"dialog.action", "Invoke dialog action"},
+        {"overlay.dismiss", "Dismiss topmost overlay"},
     };
     for (const auto& [name, title] : metadata) {
         if (!commands_->is_registered(name)) {
@@ -1274,6 +1281,23 @@ void Dialog::register_commands() {
             command, commands::HandlerTier::ViewScope, overlay_root_id(),
             nullptr, handler));
     }
+    const auto overlay_handler = [this, guard](
+                                     const commands::CommandContext& context) {
+        if (guard.expired()) {
+            return commands::CommandResult::failed("dialog was destroyed");
+        }
+        return handle_control("overlay.dismiss", context);
+    };
+    command_handlers_.push_back(commands_->add_handler(
+        "overlay.dismiss", commands::HandlerTier::ViewScope,
+        overlay_root_id(),
+        [this, guard](const commands::CommandContext&) {
+            return !guard.expired() && open_ && dismiss_policy() == "dismiss";
+        },
+        overlay_handler,
+        [](const commands::CommandContext&) {
+            return "topmost dialog is not dismissible by policy";
+        }));
 }
 
 void Dialog::on_mount() {

@@ -344,6 +344,47 @@ TEST_F(TextViewFixture, CommandsExportCycleWrapAndDetachCleanly) {
     detached.reset();
 }
 
+TEST_F(TextViewFixture, ScrollToCommandEnforcesPositionContract) {
+    TextView& mounted = mount(
+        [](TextView& value) {
+            value.set_wrap(TextWrap::None);
+            value.set_text("first-long\nsecond-long\nthird-long");
+        },
+        5, 1);
+    commands::CommandContext context;
+    context.target = &mounted;
+    ASSERT_TRUE(commands.is_enabled("view.scroll_to", context));
+
+    commands::CommandResult result = commands.invoke(
+        "view.scroll_to", {{"offset", {{"row", 1}, {"column", 3}}}},
+        context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Completed);
+    EXPECT_EQ(mounted.scroll_line(), 1u);
+    EXPECT_EQ(mounted.horizontal_scroll(), 3u);
+    EXPECT_EQ(result.value["offset"]["row"], 1);
+
+    const nlohmann::json first_anchor = {
+        {"lineId", mounted.buffer().line(0).id}, {"wrapRow", 0}};
+    result = commands.invoke(
+        "view.scroll_to", {{"anchor", first_anchor}, {"column", 2}},
+        context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Completed);
+    EXPECT_EQ(mounted.scroll_line(), 0u);
+    EXPECT_EQ(mounted.horizontal_scroll(), 2u);
+
+    result = commands.invoke(
+        "view.scroll_to",
+        {{"offset", {{"row", 0}, {"column", 1000001}}}}, context);
+    EXPECT_EQ(result.status, commands::CommandStatus::Failed);
+    result = commands.invoke(
+        "view.scroll_to", {{"offset", {{"row", 0}}}, {"anchor", first_anchor}},
+        context);
+    EXPECT_EQ(result.status, commands::CommandStatus::Failed);
+
+    mounted.set_text("");
+    EXPECT_FALSE(commands.is_enabled("view.scroll_to", context));
+}
+
 TEST(TextViewGolden, PresentationStatesRemainDistinct) {
     TextView view(config("loading"));
     view.set_text("last good");

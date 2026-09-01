@@ -334,7 +334,7 @@ class _ChoicePopupPanel(Widget):
                     surface.kind is not ChoiceSurfaceKind.MENU
                     or not surface.close_submenu()
                 ):
-                    surface.dismiss_popup()
+                    context.dispatch_command("overlay.dismiss")
             elif key == "Backspace" and surface.kind is not ChoiceSurfaceKind.MENU:
                 surface._erase_filter_cluster()
             else:
@@ -1854,6 +1854,10 @@ class ChoiceSurface(DataWidget):
         command_id = _OPEN_COMMANDS[self._kind]
         if not self._commands.is_registered(command_id):
             self._commands.register_command(command_id, f"Open {self._kind.value}")
+        if not self._commands.is_registered("overlay.dismiss"):
+            self._commands.register_command(
+                "overlay.dismiss", "Dismiss topmost overlay"
+            )
         selected = weakref.ref(self)
 
         def enabled(_context: CommandContext) -> bool:
@@ -1879,6 +1883,31 @@ class ChoiceSurface(DataWidget):
                 self.identifier,
                 enabled,
                 open_handler,
+            )
+        )
+
+        def dismiss_enabled(_context: CommandContext) -> bool:
+            surface = selected()
+            return surface is not None and surface.popup_open
+
+        def dismiss_handler(_context: CommandContext) -> CommandResult:
+            surface = selected()
+            if surface is None:
+                return CommandResult.failed("choice surface was destroyed")
+            return (
+                CommandResult.completed()
+                if surface.dismiss_popup()
+                else CommandResult.failed("choice surface popup is closed")
+            )
+
+        self._command_handlers.append(
+            self._commands.add_handler(
+                "overlay.dismiss",
+                HandlerTier.VIEW_SCOPE,
+                self.popup_root_id,
+                dismiss_enabled,
+                dismiss_handler,
+                lambda _context: "topmost choice surface is not open",
             )
         )
 

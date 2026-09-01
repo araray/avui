@@ -271,7 +271,7 @@ class ChoicePopupPanel final : public Widget {
                 } else if (key == "Escape") {
                     if (owner_.kind() != ChoiceSurfaceKind::Menu ||
                         !owner_.close_submenu()) {
-                        owner_.dismiss_popup();
+                        context.dispatch_command("overlay.dismiss");
                     }
                 } else if (key == "Backspace" &&
                            owner_.kind() != ChoiceSurfaceKind::Menu) {
@@ -2054,6 +2054,10 @@ void ChoiceSurface::register_commands() {
         commands_->register_command(command,
                                     std::string("Open ") + kind_name(kind_));
     }
+    if (!commands_->is_registered("overlay.dismiss")) {
+        commands_->register_command("overlay.dismiss",
+                                    "Dismiss topmost overlay");
+    }
     std::weak_ptr<int> guard = alive_;
     command_handlers_.push_back(commands_->add_handler(
         command, commands::HandlerTier::WidgetLocal, std::string(id()), nullptr,
@@ -2068,6 +2072,24 @@ void ChoiceSurface::register_commands() {
             open_popup();
             return commands::CommandResult::completed(
                 {{"open", popup_open_ || opening_pending_}});
+        }));
+    command_handlers_.push_back(commands_->add_handler(
+        "overlay.dismiss", commands::HandlerTier::ViewScope, popup_root_id(),
+        [this, guard](const commands::CommandContext&) {
+            return !guard.expired() && popup_open_;
+        },
+        [this, guard](const commands::CommandContext&) {
+            if (guard.expired()) {
+                return commands::CommandResult::failed(
+                    "choice surface was destroyed");
+            }
+            return dismiss_popup()
+                       ? commands::CommandResult::completed()
+                       : commands::CommandResult::failed(
+                             "choice surface popup is closed");
+        },
+        [](const commands::CommandContext&) {
+            return "topmost choice surface is not open";
         }));
 }
 

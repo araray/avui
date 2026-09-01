@@ -413,6 +413,49 @@ def test_commands_export_toggle_wrap_navigation_and_detach_cleanly(
     assert not runtime.router.dispatch_input(runtime.key("Ctrl+W")).handled
 
 
+def test_scroll_to_command_enforces_position_contract() -> None:
+    runtime = harness()
+    view = TextView(WidgetConfig("scroll-to"))
+    view.set_wrap(TextWrap.NONE)
+    view.set_text("first-long\nsecond-long\nthird-long")
+    runtime.mount(view, 5, 1)
+    context = CommandContext(target=view)
+    assert runtime.commands.is_enabled("view.scroll_to", context)
+
+    result = runtime.commands.invoke(
+        "view.scroll_to", {"offset": {"row": 1, "column": 3}}, context
+    )
+    assert result.status is CommandStatus.COMPLETED
+    assert result.value["offset"] == {"row": 1, "column": 3}
+    assert view.scroll_line == 1 and view.horizontal_scroll == 3
+
+    first_anchor = {"lineId": view.buffer.line(0).id, "wrapRow": 0}
+    result = runtime.commands.invoke(
+        "view.scroll_to", {"anchor": first_anchor, "column": 2}, context
+    )
+    assert result.status is CommandStatus.COMPLETED
+    assert view.scroll_line == 0 and view.horizontal_scroll == 2
+
+    assert (
+        runtime.commands.invoke(
+            "view.scroll_to",
+            {"offset": {"row": 0, "column": 1_000_001}},
+            context,
+        ).status
+        is CommandStatus.FAILED
+    )
+    assert (
+        runtime.commands.invoke(
+            "view.scroll_to",
+            {"offset": {"row": 0}, "anchor": first_anchor},
+            context,
+        ).status
+        is CommandStatus.FAILED
+    )
+    view.set_text("")
+    assert not runtime.commands.is_enabled("view.scroll_to", context)
+
+
 def test_presentation_states_are_distinct_and_empty_clears_selection() -> None:
     view = TextView(WidgetConfig("presentation"))
     view.set_text("last good")

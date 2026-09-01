@@ -372,6 +372,44 @@ TEST_F(TextAreaFixture, DisabledEditsFailAndHandlersDetach) {
     detached.reset();
 }
 
+TEST_F(TextAreaFixture, ScrollToCommandEnforcesPositionContract) {
+    TextArea& mounted = mount(
+        [](TextArea& value) {
+            value.set_wrap(TextWrap::None);
+            value.set_text("first-long\nsecond-long\nthird-long");
+        },
+        5, 1);
+    commands::CommandContext context;
+    context.target = &mounted;
+    ASSERT_TRUE(commands.is_enabled("view.scroll_to", context));
+
+    commands::CommandResult result = commands.invoke(
+        "view.scroll_to", {{"offset", {{"row", 2}, {"column", 4}}}},
+        context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Completed);
+    EXPECT_EQ(mounted.scroll_line(), 2u);
+    EXPECT_EQ(mounted.horizontal_scroll(), 4u);
+
+    const nlohmann::json second_anchor = {
+        {"lineId", mounted.buffer().line(1).id}, {"wrapRow", 0}};
+    result = commands.invoke(
+        "view.scroll_to", {{"anchor", second_anchor}, {"column", 1}},
+        context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Completed);
+    EXPECT_EQ(mounted.scroll_line(), 1u);
+    EXPECT_EQ(mounted.horizontal_scroll(), 1u);
+    EXPECT_EQ(result.value["anchor"], second_anchor);
+
+    result = commands.invoke(
+        "view.scroll_to", {{"offset", {{"row", -1}}}}, context);
+    EXPECT_EQ(result.status, commands::CommandStatus::Failed);
+    result = commands.invoke("view.scroll_to", {{"anchor", nullptr}}, context);
+    EXPECT_EQ(result.status, commands::CommandStatus::Failed);
+
+    mounted.set_text("");
+    EXPECT_FALSE(commands.is_enabled("view.scroll_to", context));
+}
+
 TEST(TextArea, HostileAndOverlongPasteUsesBoundedBufferPolicy) {
     TextBuffer::Config buffer_config;
     buffer_config.max_line_bytes = 32;

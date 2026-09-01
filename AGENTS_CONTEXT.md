@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R44; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R45; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -82,14 +82,14 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
 
 - **Specification recovery and structural reconciliation are complete.** Files 10–16 have been
   restored into `docs/specs/`, completing the 17-chapter master set. A
-  structural inventory finds **669 unique canonical requirement IDs in 38
+  structural inventory finds **658 unique canonical requirement IDs in 38
   areas**, zero duplicate definitions, and complete file-15 traceability for
   every requirement defined in files 00–14. This supersedes every older note
   below that says those chapters are missing or that work is spec-gated.
 - The restored files were compared with the prior 00–09 set. Their integration
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
-  denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
+  denominator is obsolete; `docs/progress_matrix.md` now accounts for all 658.
 - The persistence foundation is now cross-runtime through durable storage:
   both runtimes provide the `avui.snapshot/v1` envelope, strict JSON/app/shape/
   bounds validation, canonical SHA-256 integrity, declared-only stable-ID
@@ -14664,3 +14664,33 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `view.next`, `view.previous`, and `view.scroll_to`. Next: implement overlay
   dismissal and canonical scroll-to against the existing widget services,
   then address real view switching and the persistent session-new boundary.
+
+### R45 — policy-aware overlay dismissal and canonical scroll-to (AVUI-WID-007…020 COMPLETE; AVUI-CMD-001…004 / AVUI-FOC-003 PARTIAL)
+
+- Implemented `overlay.dismiss` as a real view-scope command in Dialog,
+  Select, Menu, and CommandPalette in both runtimes. Choice surfaces close the
+  active popup and restore the lower focus scope. Dialog enablement follows
+  the live `dismiss_policy`; reject-policy dialogs expose a stable disabled
+  reason and remain open. Escape on a dismissible dialog or a choice popup now
+  converges through the semantic command rather than directly mutating the
+  surface.
+- Implemented canonical `view.scroll_to` for TextView and TextArea with the
+  restored exact union: either `{offset: {row, column?}}` or
+  `{anchor, column?}`. Rows are non-negative signed-64 logical rows, columns
+  are bounded to 1,000,000 cells, text anchors are stable
+  `{lineId, wrapRow}` values, invalid/unavailable anchors leave state intact,
+  and successful results report the clamped offset and anchor. Enablement is
+  queryable without executing and is false unless vertical or horizontal
+  content exceeds the current viewport.
+- Added both IDs to the C++ and Python declarative validation catalogs. The
+  baseline-widget row is now complete; the command/focus rows remain Partial
+  only for `view.next`, `view.previous`, and `session.new`.
+- Verification: **60 focused Python widget tests** and **26 Python catalog
+  tests** pass; Ruff and focused strict mypy are clean. The warning-clean
+  native build succeeds, as do **42 focused native widget tests** and all
+  **24 native configuration-catalog tests**. Diff hygiene is clean. No
+  CI/workflow file was touched.
+- Next: implement real `view.next` / `view.previous` switching over the
+  presentation scope, including focus-scope suspension/restoration and default
+  Ctrl-Tab bindings. Then implement `session.new` at the persistent agent/REPL
+  session boundary.

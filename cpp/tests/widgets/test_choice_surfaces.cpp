@@ -462,6 +462,26 @@ TEST_F(ChoiceFixture, BoundOperationsPaletteRefreshesRecentStateBeforeOpen) {
     EXPECT_TRUE(found_recent);
 }
 
+TEST_F(ChoiceFixture, OverlayDismissCommandClosesActivePopup) {
+    data::KeyedListModel& model = keyed_model(
+        "overlay-command", {item("one", "One"), item("two", "Two")});
+    auto owner = std::make_unique<Select>(config("overlay-select"), model);
+    Select& select = mount(std::move(owner));
+    open_with_keyboard();
+
+    commands::CommandContext context;
+    context.target = &select;
+    context.scope_id = select.popup_root_id();
+    ASSERT_TRUE(commands.is_enabled("overlay.dismiss", context));
+    EXPECT_EQ(commands.invoke("overlay.dismiss", nlohmann::json::object(),
+                              context)
+                  .status,
+              commands::CommandStatus::Completed);
+    EXPECT_FALSE(select.popup_open());
+    EXPECT_EQ(focus.active_scope()->id, "main");
+    EXPECT_FALSE(commands.is_enabled("overlay.dismiss", context));
+}
+
 TEST_F(ChoiceFixture, PaletteModelRefreshMayRemoveItselfDuringDelivery) {
     auto owner = std::make_unique<CommandPalette>(config("self-refresh"));
     CommandPalette& palette = mount(std::move(owner));

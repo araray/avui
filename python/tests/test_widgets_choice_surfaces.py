@@ -660,6 +660,24 @@ def test_palette_model_refresh_may_remove_itself_during_delivery() -> None:
     harness.router.dispatch_input(harness.key("Escape"))
 
 
+def test_overlay_dismiss_command_closes_active_popup() -> None:
+    select = Select(
+        WidgetConfig("overlay-select"),
+        keyed_model("overlay-command", [item("one", "One"), item("two", "Two")]),
+    )
+    harness = mounted(select)
+    harness.open_with_keyboard()
+    context = CommandContext(target=select, scope_id=select.popup_root_id)
+
+    assert harness.commands.is_enabled("overlay.dismiss", context)
+    result = harness.commands.invoke("overlay.dismiss", None, context)
+    assert result.status is CommandStatus.COMPLETED
+    assert not select.popup_open
+    assert harness.focus.active_scope is not None
+    assert harness.focus.active_scope.id == "main"
+    assert not harness.commands.is_enabled("overlay.dismiss", context)
+
+
 def test_palette_terminal_teardown_releases_model_refresh_owner() -> None:
     class Refresh:
         def __call__(self) -> None:

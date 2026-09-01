@@ -65,6 +65,7 @@ _WHEEL_ROWS = 3
 _MAX_SIGNED_64 = 2**63 - 1
 _MAX_UNSIGNED_64 = 2**64 - 1
 _MAX_UNSIGNED_32 = 2**32 - 1
+_MAX_SCROLL_COLUMN = 1_000_000
 
 
 def _bounded_nonnegative(value: int, name: str, maximum: int) -> None:
@@ -76,6 +77,39 @@ def _signed_64(value: int, name: str) -> int:
     if type(value) is not int or not -(2**63) <= value < 2**63:
         raise ValueError(f"{name} must be a signed 64-bit integer")
     return value
+
+
+def _parse_scroll_to(args: Mapping[str, Any]) -> tuple[int | None, Any, int]:
+    has_offset = "offset" in args
+    has_anchor = "anchor" in args
+    if has_offset == has_anchor:
+        raise ValueError("exactly one offset or anchor is required")
+    if has_offset:
+        if "column" in args:
+            raise ValueError("column belongs inside offset when offset is used")
+        offset = args["offset"]
+        if (
+            not isinstance(offset, dict)
+            or "row" not in offset
+            or not set(offset) <= {"row", "column"}
+        ):
+            raise ValueError("offset must be {row, column?} with no other fields")
+        row = offset["row"]
+        column = offset.get("column", 0)
+        if type(row) is not int or not 0 <= row <= _MAX_SIGNED_64:
+            raise ValueError("offset.row must be an integer in range 0..2^63-1")
+        if type(column) is not int or not 0 <= column <= _MAX_SCROLL_COLUMN:
+            raise ValueError(
+                "offset.column must be an integer in range 0..1000000"
+            )
+        return row, None, column
+    anchor = args["anchor"]
+    if anchor is None:
+        raise ValueError("anchor must be a non-null exact JSON value")
+    column = args.get("column", 0)
+    if type(column) is not int or not 0 <= column <= _MAX_SCROLL_COLUMN:
+        raise ValueError("column must be an integer in range 0..1000000")
+    return None, anchor, column
 
 
 def _payload_value(context: EventContext, key: str) -> Any:
@@ -884,6 +918,22 @@ class TextView(DataWidget):
         self.mark_invalidated(InvalidationClass.PAINT)
         return True
 
+    def _scrollable_content(self) -> bool:
+        viewport = max(0, self.content_rect.size.height)
+        self._prepare_wrap_cache()
+        rows = 0
+        width = self._text_width()
+        for index in range(self._buffer.size):
+            plain = self._buffer.plain_line(index)
+            rows += len(
+                self._wrap_cache.rows(self._buffer.line(index), plain)
+            )
+            if rows > viewport or (
+                self._wrap_value is TextWrap.NONE and display_width(plain) > width
+            ):
+                return True
+        return False
+
     def _selection_is_retained(self) -> bool:
         return (
             self._selection_anchor is None
@@ -1378,6 +1428,15 @@ class TextView(DataWidget):
                 (ArgField("delta", ArgKind.INTEGER, required=True),),
             ),
             (
+                "view.scroll_to",
+                "Scroll text to a position",
+                (
+                    ArgField("offset", ArgKind.OBJECT),
+                    ArgField("anchor", ArgKind.ANY),
+                    ArgField("column", ArgKind.INTEGER),
+                ),
+            ),
+            (
                 "view.scroll_page",
                 "Scroll text by pages",
                 (ArgField("delta", ArgKind.INTEGER, required=True),),
@@ -1445,6 +1504,39 @@ class TextView(DataWidget):
             lambda selected, context: selected._scroll_command(
                 "rows", int(context.args.get("delta", 0))
             ),
+        )
+
+        def scroll_to_handler(
+            selected: TextView, context: CommandContext
+        ) -> CommandResult:
+            try:
+                row, anchor, column = _parse_scroll_to(context.args)
+            except ValueError as error:
+                return CommandResult.failed(
+                    selected._command_error("scroll_to", str(error))
+                )
+            if row is not None:
+                selected.scroll_to_line(row, column)
+            elif not selected.scroll_to_anchor(anchor, column):
+                return CommandResult.failed(
+                    selected._command_error(
+                        "scroll_to", "anchor is unavailable for this text view"
+                    )
+                )
+            return CommandResult.completed(
+                {
+                    "offset": {
+                        "row": selected.scroll_line,
+                        "column": selected.horizontal_scroll,
+                    },
+                    "anchor": selected.scroll_anchor,
+                }
+            )
+
+        add(
+            "view.scroll_to",
+            scroll_to_handler,
+            lambda selected, _context: selected._scrollable_content(),
         )
         add(
             "view.scroll_page",
