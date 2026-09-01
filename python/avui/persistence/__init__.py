@@ -10,6 +10,16 @@ from .capture import (
     capture_declared_fields,
     capture_snapshot_section,
 )
+from .migration import (
+    MigrationDiagnostic,
+    MigrationDiagnosticCode,
+    MigrationError,
+    MigrationErrorCode,
+    MigrationResult,
+    SectionMigrationRegistry,
+    SectionMigrator,
+    SectionValidator,
+)
 from .snapshot import (
     DEFAULT_MAX_SNAPSHOT_BYTES,
     SNAPSHOT_SCHEMA,
@@ -27,6 +37,11 @@ __all__ = [
     "CaptureContext",
     "CaptureError",
     "CaptureErrorCode",
+    "MigrationDiagnostic",
+    "MigrationDiagnosticCode",
+    "MigrationError",
+    "MigrationErrorCode",
+    "MigrationResult",
     "PersistenceObject",
     "RedactionResult",
     "Redactor",
@@ -34,6 +49,9 @@ __all__ = [
     "SnapshotError",
     "SnapshotErrorCode",
     "SnapshotSection",
+    "SectionMigrationRegistry",
+    "SectionMigrator",
+    "SectionValidator",
     "capture_declared_fields",
     "capture_snapshot_section",
     "decode_snapshot",

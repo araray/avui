@@ -93,9 +93,9 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   provide the cross-runtime `avui.snapshot/v1` envelope, strict JSON/app/shape/
   bounds validation, canonical SHA-256 integrity, and declared-only stable-ID
   capture with mandatory redaction for sensitive values and fail-closed secret
-  handling (AVUI-SER-001…005; size-ceiling portion of AVUI-SER-027). Next is
-  section migration, two-phase restore, and atomic storage. CI remains out of
-  scope at the owner's request.
+  handling (AVUI-SER-001…006; size-ceiling portion of AVUI-SER-027). Section
+  migration is also complete; next is two-phase restore and atomic storage. CI
+  remains out of scope at the owner's request.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -13009,3 +13009,28 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   persistence slice is AVUI-SER-006…008: migration registry, migrated-section
   revalidation, two-phase restore values, and stale-ID diagnostics; durable
   storage AVUI-SER-009…013/027 follows.
+
+### R4 — versioned snapshot section migrations (AVUI-SER-006)
+
+- Added matching public `SectionMigrationRegistry` APIs in C++ and Python.
+  Section schemas register an explicit minimum/current integer range and a
+  current-schema validator; migrations register only adjacent steps keyed by
+  their source version. Duplicate, unknown, non-adjacent, and out-of-range
+  registrations fail immediately.
+- Loading copies the source fields, applies every `vN → vN+1` step in order,
+  validates the final value against the bounded exact-JSON snapshot domain and
+  the registered current schema, and returns the current-version section only
+  after all work succeeds. The source section and on-disk representation are
+  never mutated.
+- Unknown/too-old/too-new schemas or versions, missing steps, callback failure,
+  invalid JSON, and current-schema rejection all return no section and one
+  stable structured diagnostic. The newer-version diagnostic names the section,
+  encountered version, and supported range as required by the recovered spec;
+  no partially migrated fields are observable.
+- Focused verification is green: **16 native persistence tests** and **26
+  Python persistence tests**; Ruff and strict mypy are clean for the touched
+  package. The immediately preceding capture commit passed the full **1422
+  CTest / 1597 Python + 18 skipped** gate; the next full gate should include
+  this additive migration slice. No CI/workflow file was touched.
+- Next: AVUI-SER-007/008 two-phase restore planning and stale-ID/default
+  handling, then durable storage AVUI-SER-009…013/027.

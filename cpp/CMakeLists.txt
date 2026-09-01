@@ -176,6 +176,7 @@ add_library(avui_core
     src/data/binding.cpp
     src/persistence/snapshot.cpp
     src/persistence/capture.cpp
+    src/persistence/migration.cpp
 )
 add_library(avui::core ALIAS avui_core)
 target_include_directories(avui_core
