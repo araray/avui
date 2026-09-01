@@ -72,6 +72,7 @@ from .runtime_objects import (
     ControlObjectResolver,
     ControlObjectResolverError,
     InspectionReport,
+    ObjectState,
     RuntimeControlObjectResolver,
     RuntimeSnapshotRecord,
 )
@@ -122,6 +123,7 @@ __all__ = [
     "DEFAULT_SESSION_TIMEOUT_MS",
     "GrantId",
     "InspectionReport",
+    "ObjectState",
     "OPERATION_CATALOG_SCHEMA",
     "CancellationMode",
     "CapabilityMode",

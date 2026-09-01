@@ -48,6 +48,16 @@ struct InspectionReport {
   nlohmann::json to_json() const;
 };
 
+struct ObjectState {
+  std::string object_class;
+  std::string identifier;
+  std::string address;
+  nlohmann::json state = nlohmann::json::object();
+
+  void validate() const;
+  nlohmann::json to_json() const;
+};
+
 struct RuntimeSnapshotRecord {
   std::string identifier;
   std::uint64_t created_ms = 0;
@@ -63,6 +73,8 @@ public:
   inspect(std::string_view canonical_target) const = 0;
   virtual std::optional<std::vector<std::string>>
   list(std::string_view canonical_scope) const = 0;
+  virtual std::optional<ObjectState>
+  get(std::string_view canonical_target) const = 0;
 };
 
 struct RuntimeControlObjectSources {
@@ -90,6 +102,8 @@ public:
   inspect(std::string_view canonical_target) const override;
   std::optional<std::vector<std::string>>
   list(std::string_view canonical_scope) const override;
+  std::optional<ObjectState>
+  get(std::string_view canonical_target) const override;
 
 private:
   std::string view_address(std::string_view identifier) const;

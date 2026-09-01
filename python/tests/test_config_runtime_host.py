@@ -256,6 +256,29 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
             assert isinstance(result, dict)
             return result
 
+        def get_state(target: str) -> dict[str, object]:
+            selected: list[ControlOutcome] = []
+            request = ControlEnvelope.from_json(
+                {
+                    "envelope": "avui.control/v1",
+                    "id": f"get-{target.rsplit('/', 1)[-1]}",
+                    "method": "get",
+                    "target": target,
+                    "arguments": {},
+                    "capabilityToken": "internal",
+                    "sessionId": "internal",
+                    "traceId": f"trace-get-{target.rsplit('/', 1)[-1]}",
+                }
+            )
+            assert host.control.submit(request, selected.append)
+            host.application.queue.drain(4096)
+            assert len(selected) == 1 and selected[0].ok
+            result = selected[0].to_json()["result"]
+            assert isinstance(result, dict)
+            state = result["state"]
+            assert isinstance(state, dict)
+            return state
+
         app = "avui://app/com.example.avui-hello"
         host.approvals.create(
             ApprovalRequest(
@@ -298,6 +321,20 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
         assert inspect(f"{app}/approval/host-apr")["summary"] == (
             "approval host-apr [REQUESTED; risk moderate]"
         )
+        assert get_state(f"{app}/view/main/widget/root")["id"] == "root"
+        assert get_state(f"{app}/provider/greeting")["status"] == "CREATED"
+        assert get_state(f"{app}/binding/greeting-text")["declaration"]["id"] == (
+            "greeting-text"
+        )
+        assert get_state(f"{app}/command/quit")["target"] == "app.quit"
+        assert get_state(f"{app}/command/app.quit")["kind"] == "command"
+        assert get_state(f"{app}/selection/labels")["$schema"] == (
+            "avui.selection/v1"
+        )
+        assert get_state(f"{app}/approval/host-apr")["request"]["arguments"] == {
+            "value": "[redacted]"
+        }
+        assert get_state(f"{app}/semantree/main")["nodeCount"] == 4
         listed: list[ControlOutcome] = []
         assert host.control.submit(
             ControlEnvelope.from_json(
@@ -329,6 +366,46 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
         assert f"{app}/tag/label" in root_children
         assert f"{app}/selection/labels" in root_children
         assert f"{app}/approval/host-apr" in root_children
+    finally:
+        host.close()
+
+
+def test_control_get_reads_typed_model_state() -> None:
+    host = host_at(
+        EXAMPLES / "declarative/user_accounts.yaml",
+        activate_providers=False,
+    )
+    try:
+        host.start()
+        outcomes: list[ControlOutcome] = []
+        assert host.control.submit(
+            ControlEnvelope.from_json(
+                {
+                    "envelope": "avui.control/v1",
+                    "id": "get-account-model",
+                    "method": "get",
+                    "target": (
+                        "avui://app/com.example.avui-user-accounts/"
+                        "model/account-rows"
+                    ),
+                    "arguments": {},
+                    "capabilityToken": "internal",
+                    "sessionId": "internal",
+                    "traceId": "trace-get-account-model",
+                }
+            ),
+            outcomes.append,
+        )
+        host.application.queue.drain(4096)
+        assert len(outcomes) == 1 and outcomes[0].ok
+        result = outcomes[0].to_json()["result"]
+        assert isinstance(result, dict)
+        assert result["class"] == "model"
+        state = result["state"]
+        assert isinstance(state, dict)
+        assert state["kind"] == "table"
+        assert isinstance(state["revision"], int) and state["revision"] >= 0
+        assert isinstance(state["value"], dict)
     finally:
         host.close()
 

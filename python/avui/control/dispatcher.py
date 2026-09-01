@@ -23,7 +23,12 @@ from .runtime_objects import (
     ControlObjectResolverError,
     InspectionReport,
 )
-from .session import SessionRegistry, SessionState
+from .session import (
+    AuthorizationResult,
+    GrantId,
+    SessionRegistry,
+    SessionState,
+)
 
 _ERROR_CATEGORIES: Final = frozenset(
     {
@@ -170,11 +175,11 @@ def _error(
 
 def _validate_dispatch_arguments(envelope: ControlEnvelope) -> tuple[int, int]:
     arguments = dict(envelope.arguments)
-    if envelope.method == "inspect":
+    if envelope.method in {"inspect", "get"}:
         if arguments:
             raise ControlEnvelopeError(
                 ControlErrorCode.VALIDATION_FAILED,
-                "inspect arguments must be empty",
+                f"{envelope.method} arguments must be empty",
             )
         return 0, _DEFAULT_PAGE_SIZE
     if envelope.method != "list":
@@ -283,6 +288,52 @@ def _execute(
                     ),
                 )
             return ControlOutcome(envelope.id, envelope.trace_id, report.to_json())
+
+        if envelope.method == "get":
+            if external_session is not None:
+                assert sessions is not None
+                target_class = parse_address(envelope.target).object_class
+                required = (
+                    GrantId.TREE_READ
+                    if target_class == "semantree"
+                    else GrantId.STATE_READ
+                )
+                authorization = sessions.authorize(
+                    external_session,
+                    envelope.capability_token,
+                    required,
+                    envelope.target,
+                )
+                if authorization is not AuthorizationResult.GRANTED:
+                    return _error(
+                        envelope,
+                        (
+                            ControlErrorCode.SESSION_NOT_ACTIVE
+                            if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                            else ControlErrorCode.CAPABILITY_DENIED
+                        ),
+                        "capability",
+                        authorization is AuthorizationResult.TOKEN_EXPIRED,
+                        "control session cannot read this object state",
+                        {
+                            "target": envelope.target,
+                            "authorization": authorization.value,
+                        },
+                    )
+            state = resolver.get(envelope.target)
+            if state is None:
+                return _error(
+                    envelope,
+                    ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                    "protocol",
+                    False,
+                    "control target is no longer live",
+                    {
+                        "target": envelope.target,
+                        "class": parse_address(envelope.target).object_class,
+                    },
+                )
+            return ControlOutcome(envelope.id, envelope.trace_id, state.to_json())
 
         addresses = resolver.list(envelope.target)
         if addresses is None:

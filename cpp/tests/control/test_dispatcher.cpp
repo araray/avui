@@ -25,7 +25,8 @@ envelope(std::string method, std::string target,
          nlohmann::json arguments = nlohmann::json::object(),
          std::string id = "request-1",
          std::optional<std::uint32_t> timeout_ms = std::nullopt,
-         std::optional<std::string> session_id = std::nullopt) {
+         std::optional<std::string> session_id = std::nullopt,
+         std::optional<std::string> capability_token = std::nullopt) {
   if (arguments.is_null()) {
     arguments = nlohmann::json::object();
   }
@@ -38,6 +39,9 @@ envelope(std::string method, std::string target,
   }
   if (session_id) {
     document["sessionId"] = *session_id;
+  }
+  if (capability_token) {
+    document["capabilityToken"] = *capability_token;
   }
   return avui::control::ControlEnvelope::from_json(document);
 }
@@ -122,6 +126,35 @@ TEST_F(ControlDispatcherFixture, ResolvesApprovalLifecycleWithoutArguments) {
   EXPECT_NE(std::find(app->child_addresses.begin(), app->child_addresses.end(),
                       "avui://app/demo/approval/apr-1"),
             app->child_addresses.end());
+  const auto state = resolver->get("avui://app/demo/approval/apr-1");
+  ASSERT_TRUE(state.has_value());
+  EXPECT_EQ(
+      state->state,
+      (nlohmann::json{
+          {"status", "REQUESTED"},
+          {"createdMs", 0},
+          {"updatedMs", 0},
+          {"verdict", nullptr},
+          {"scope", nullptr},
+          {"via", nullptr},
+          {"request",
+           {{"capability", "filesystem.write"},
+            {"operation", "command.invoke"},
+            {"target", "avui://app/demo/command/files.write"},
+            {"arguments", {{"content", "[redacted]"}}},
+            {"origin",
+             {{"kind", "external"},
+              {"name", "agent"},
+              {"version", ""},
+              {"transport", ""}}},
+            {"risk", "high"},
+            {"traceId", "trace-apr-1"},
+            {"consequences", "Writes a file."},
+            {"previewRef", ""},
+            {"dataLeaving", false},
+            {"timeoutMs", 60'000},
+            {"timeoutDefault", "deny"},
+            {"sessionId", ""}}}}));
 }
 
 TEST_F(ControlDispatcherFixture, ResolvesLiveSessionWithoutBearerToken) {
@@ -231,6 +264,11 @@ TEST_F(ControlDispatcherFixture, ResolvesOverlayAndDiagnosticLiveness) {
   EXPECT_EQ(diagnostic->summary.find("payload"), std::string::npos);
   EXPECT_FALSE(
       resolver->inspect("avui://app/demo/diagnostic/d01").has_value());
+  const auto diagnostic_state =
+      resolver->get("avui://app/demo/diagnostic/d1");
+  ASSERT_TRUE(diagnostic_state.has_value());
+  EXPECT_EQ(diagnostic_state->state,
+            (nlohmann::json{{"message", "provider payload was excluded"}}));
   const auto snapshot =
       resolver->inspect("avui://app/demo/snapshot/snap-1");
   ASSERT_TRUE(snapshot.has_value());
@@ -350,6 +388,95 @@ TEST_F(ControlDispatcherFixture,
             avui::control::ControlErrorCode::SessionNotActive);
 }
 
+TEST_F(ControlDispatcherFixture,
+       GetRequiresLiveScopedTokenAndReturnsTypedObjectState) {
+  sessions.connect("reader", avui::control::SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"},
+                   "trace-connect");
+  sessions.authenticate("reader", "trace-auth");
+  const auto activation = sessions.activate(
+      "reader", {"2026-07-28"},
+      {{avui::control::GrantId::TreeRead,
+        "avui://app/demo/semantree/main"},
+       {avui::control::GrantId::StateRead,
+        "avui://app/demo/view/main/widget/*"}},
+      "trace-active", 1'000);
+
+  std::vector<avui::control::ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("get", "avui://app/demo/semantree/main", {}, "get-tree",
+               std::nullopt, "reader", activation.token.value),
+      [&outcomes](avui::control::ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(outcomes.back().result->at("class"), "semantree");
+  EXPECT_EQ(outcomes.back().result->at("state").at("$schema"),
+            "avui.semantic/v1");
+  EXPECT_EQ(outcomes.back().result->at("state").at("nodeCount"), 2);
+
+  outcomes.clear();
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("get", "avui://app/demo/view/main/widget/root", {},
+               "get-widget", std::nullopt, "reader",
+               activation.token.value),
+      [&outcomes](avui::control::ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(outcomes.back().result->at("class"), "widget");
+  EXPECT_EQ(outcomes.back().result->at("state").at("id"), "root");
+
+  outcomes.clear();
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("get", "avui://app/demo/view/main/widget/root", {},
+               "bad-token", std::nullopt, "reader",
+               "capt_invalid_bearer"),
+      [&outcomes](avui::control::ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code,
+            avui::control::ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(outcomes.back().error->context->at("authorization"),
+            "token-invalid");
+
+  outcomes.clear();
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("get", "avui://app/demo/semantree/main", {}, "internal-get",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](avui::control::ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  EXPECT_TRUE(outcomes.back().ok());
+
+  outcomes.clear();
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("get", "avui://app/demo/semantree/main", {},
+               "expired-before-execute", std::nullopt, "reader",
+               activation.token.value),
+      [&outcomes](avui::control::ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  clock.advance_ms(1'000);
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code,
+            avui::control::ControlErrorCode::CapabilityDenied);
+  EXPECT_TRUE(outcomes.back().error->retryable);
+  EXPECT_EQ(outcomes.back().error->context->at("authorization"),
+            "token-expired");
+}
+
 TEST_F(ControlDispatcherFixture, LivenessAndDeadlineAreCheckedAtExecution) {
   std::vector<avui::control::ControlOutcome> outcomes;
   ASSERT_TRUE(dispatcher->submit(
@@ -387,6 +514,12 @@ TEST_F(ControlDispatcherFixture, InvalidArgumentsFailBeforeAdmission) {
   EXPECT_THROW(
       dispatcher->submit(envelope("list", "avui://app/demo", {{"pageSize", 0}}),
                          [](avui::control::ControlOutcome) {}),
+      avui::control::ControlEnvelopeError);
+  EXPECT_THROW(
+      dispatcher->submit(
+          envelope("get", "avui://app/demo/semantree/main", {{"depth", 1}},
+                   "bad-get", std::nullopt, std::nullopt, "internal"),
+          [](avui::control::ControlOutcome) {}),
       avui::control::ControlEnvelopeError);
   EXPECT_THROW(
       dispatcher->submit(

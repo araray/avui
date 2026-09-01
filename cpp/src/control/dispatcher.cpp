@@ -76,9 +76,9 @@ std::size_t parse_cursor(const std::string &cursor) {
 }
 
 DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
-  if (envelope.method == "inspect") {
+  if (envelope.method == "inspect" || envelope.method == "get") {
     if (!envelope.arguments.empty()) {
-      envelope_fail("inspect arguments must be empty");
+      envelope_fail(envelope.method + " arguments must be empty");
     }
     return {};
   }
@@ -177,6 +177,45 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
             report->child_addresses.end());
       }
       return ControlOutcome::success(envelope, report->to_json());
+    }
+
+    if (envelope.method == "get") {
+      if (external_session) {
+        const std::string target_class = parse(envelope.target).object_class();
+        const GrantId required = target_class == "semantree"
+                                     ? GrantId::TreeRead
+                                     : GrantId::StateRead;
+        const AuthorizationResult authorization = sessions->authorize(
+            *external_session,
+            envelope.capability_token
+                ? std::optional<std::string_view>(*envelope.capability_token)
+                : std::nullopt,
+            required, envelope.target);
+        if (authorization != AuthorizationResult::Granted) {
+          return ControlOutcome::failure(
+              envelope,
+              error(authorization == AuthorizationResult::SessionNotActive
+                        ? ControlErrorCode::SessionNotActive
+                        : ControlErrorCode::CapabilityDenied,
+                    "capability",
+                    authorization == AuthorizationResult::TokenExpired,
+                    "control session cannot read this object state",
+                    nlohmann::json{
+                        {"target", envelope.target},
+                        {"authorization", to_string(authorization)}}));
+        }
+      }
+      const auto state = resolver->get(envelope.target);
+      if (!state) {
+        return ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::AddressUnresolvable, "protocol", false,
+                  "control target is no longer live",
+                  nlohmann::json{
+                      {"target", envelope.target},
+                      {"class", parse(envelope.target).object_class()}}));
+      }
+      return ControlOutcome::success(envelope, state->to_json());
     }
 
     auto addresses = resolver->list(envelope.target);

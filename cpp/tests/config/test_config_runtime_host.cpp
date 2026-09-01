@@ -365,6 +365,29 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
         }
         return *outcomes.front().result;
     };
+    const auto get_state = [&host](std::string target, std::string id) {
+        std::vector<control::ControlOutcome> outcomes;
+        const bool admitted = host.control().submit(
+            control::ControlEnvelope::from_json(
+                {{"envelope", "avui.control/v1"},
+                 {"id", std::move(id)},
+                 {"method", "get"},
+                 {"target", std::move(target)},
+                 {"arguments", nlohmann::json::object()},
+                 {"capabilityToken", "internal"},
+                 {"sessionId", "internal"},
+                 {"traceId", "trace-runtime-registry-get"}}),
+            [&outcomes](control::ControlOutcome outcome) {
+                outcomes.push_back(std::move(outcome));
+            });
+        EXPECT_TRUE(admitted);
+        host.application().queue().drain(4096);
+        EXPECT_EQ(outcomes.size(), 1u);
+        if (outcomes.size() != 1 || !outcomes.front().ok()) {
+            return nlohmann::json::object();
+        }
+        return outcomes.front().result->at("state");
+    };
 
     const std::string app = "avui://app/com.example.runtime-host";
     control::ApprovalRequest approval;
@@ -410,6 +433,33 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     EXPECT_EQ(inspect(app + "/approval/host-apr", "inspect-approval")
                   .at("summary"),
               "approval host-apr [REQUESTED; risk moderate]");
+    EXPECT_EQ(get_state(app + "/view/main/widget/root", "get-widget").at("id"),
+              "root");
+    EXPECT_EQ(get_state(app + "/provider/live-number", "get-provider")
+                  .at("status"),
+              "READY");
+    EXPECT_EQ(get_state(app + "/model/status", "get-model").at("value"),
+              "Ready");
+    EXPECT_EQ(get_state(app + "/binding/live-progress", "get-binding")
+                  .at("declaration")
+                  .at("id"),
+              "live-progress");
+    EXPECT_EQ(get_state(app + "/command/quit-now", "get-command")
+                  .at("target"),
+              "app.quit");
+    EXPECT_EQ(get_state(app + "/command/app.quit", "get-semantic-command")
+                  .at("kind"),
+              "command");
+    EXPECT_EQ(get_state(app + "/selection/labels", "get-selection")
+                  .at("$schema"),
+              "avui.selection/v1");
+    EXPECT_EQ(get_state(app + "/approval/host-apr", "get-approval")
+                  .at("request")
+                  .at("arguments"),
+              (nlohmann::json{{"value", "[redacted]"}}));
+    EXPECT_EQ(get_state(app + "/semantree/main", "get-semantree")
+                  .at("nodeCount"),
+              4);
     std::vector<control::ControlOutcome> listed;
     ASSERT_TRUE(host.control().submit(
         control::ControlEnvelope::from_json(

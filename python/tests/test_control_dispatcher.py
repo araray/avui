@@ -48,6 +48,7 @@ def _envelope(
     identifier: str = "request-1",
     timeout_ms: int | None = None,
     session_id: str | None = None,
+    capability_token: str | None = None,
 ) -> ControlEnvelope:
     document: dict[str, object] = {
         "envelope": "avui.control/v1",
@@ -61,6 +62,8 @@ def _envelope(
         document["timeoutMs"] = timeout_ms
     if session_id is not None:
         document["sessionId"] = session_id
+    if capability_token is not None:
+        document["capabilityToken"] = capability_token
     return ControlEnvelope.from_json(document)
 
 
@@ -238,6 +241,11 @@ def test_resolver_exposes_live_overlay_scope_and_bounded_diagnostics(
     assert diagnostic.summary == "diagnostic d1 [recorded]"
     assert "payload" not in diagnostic.summary
     assert runtime.resolver.inspect("avui://app/demo/diagnostic/d01") is None
+    diagnostic_state = runtime.resolver.get("avui://app/demo/diagnostic/d1")
+    assert diagnostic_state is not None
+    assert diagnostic_state.to_json()["state"] == {
+        "message": "provider payload was excluded"
+    }
     snapshot = runtime.resolver.inspect("avui://app/demo/snapshot/snap-1")
     assert snapshot is not None
     assert snapshot.summary == "snapshot snap-1 [created 42; 1 sections]"
@@ -267,6 +275,36 @@ def test_resolver_exposes_approval_lifecycle_without_arguments(
     app = runtime.resolver.inspect("avui://app/demo")
     assert app is not None
     assert "avui://app/demo/approval/apr-1" in app.child_addresses
+    state = runtime.resolver.get("avui://app/demo/approval/apr-1")
+    assert state is not None
+    assert state.to_json()["state"] == {
+        "status": "REQUESTED",
+        "createdMs": 0,
+        "updatedMs": 0,
+        "verdict": None,
+        "scope": None,
+        "via": None,
+        "request": {
+            "capability": "filesystem.write",
+            "operation": "command.invoke",
+            "target": "avui://app/demo/command/files.write",
+            "arguments": {"content": "[redacted]"},
+            "origin": {
+                "kind": "external",
+                "name": "agent",
+                "version": "",
+                "transport": "",
+            },
+            "risk": "high",
+            "traceId": "trace-apr-1",
+            "consequences": "Writes a file.",
+            "previewRef": "",
+            "dataLeaving": False,
+            "timeoutMs": 60_000,
+            "timeoutDefault": "deny",
+            "sessionId": "",
+        },
+    }
 
 
 def test_resolver_exposes_live_session_without_bearer_token(
@@ -413,6 +451,124 @@ def test_external_session_rechecks_state_and_filters_all_read_membership(
     assert outcomes[0].error.code is ControlErrorCode.SESSION_NOT_ACTIVE
 
 
+def test_get_requires_live_scoped_token_and_returns_typed_object_state(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.sessions.connect(
+        "reader",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect",
+    )
+    runtime.sessions.authenticate("reader", "trace-auth")
+    activation = runtime.sessions.activate(
+        "reader",
+        ("2026-07-28",),
+        (
+            CapabilityGrant(
+                GrantId.TREE_READ,
+                "avui://app/demo/semantree/main",
+            ),
+            CapabilityGrant(
+                GrantId.STATE_READ,
+                "avui://app/demo/view/main/widget/*",
+            ),
+        ),
+        "trace-active",
+        token_ttl_ms=1_000,
+    )
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "get",
+            "avui://app/demo/semantree/main",
+            identifier="get-tree",
+            session_id="reader",
+            capability_token=activation.token.value,
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    result = outcomes.pop().to_json()["result"]
+    assert isinstance(result, dict)
+    assert result["class"] == "semantree"
+    assert result["state"]["$schema"] == "avui.semantic/v1"
+    assert result["state"]["nodeCount"] == 2
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "get",
+            "avui://app/demo/view/main/widget/root",
+            identifier="get-widget",
+            session_id="reader",
+            capability_token=activation.token.value,
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    widget = outcomes.pop().to_json()["result"]
+    assert isinstance(widget, dict)
+    assert widget["class"] == "widget"
+    assert widget["state"]["id"] == "root"
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "get",
+            "avui://app/demo/view/main/widget/root",
+            identifier="bad-token",
+            session_id="reader",
+            capability_token="capt_invalid_bearer",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    denied = outcomes.pop()
+    assert denied.error is not None
+    assert denied.error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert denied.error.context is not None
+    assert denied.error.context["authorization"] == "token-invalid"
+
+    internal: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "get",
+            "avui://app/demo/semantree/main",
+            identifier="internal-get",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        internal.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert internal[0].ok
+
+    expired: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "get",
+            "avui://app/demo/semantree/main",
+            identifier="expired-before-execute",
+            session_id="reader",
+            capability_token=activation.token.value,
+        ),
+        expired.append,
+    )
+    runtime.clock.advance_ms(1_000)
+    runtime.application.queue.drain(4096)
+    assert expired[0].error is not None
+    assert expired[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert expired[0].error.retryable
+    assert expired[0].error.context is not None
+    assert expired[0].error.context["authorization"] == "token-expired"
+
+    schema = json.loads(
+        (ROOT / "schemas/avui.control.introspection.v1.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    Draft202012Validator(schema["$defs"]["ObjectState"]).validate(result)
+
+
 def test_live_resolution_and_deadline_are_checked_when_queue_executes(
     runtime: RuntimeFixture,
 ) -> None:
@@ -452,6 +608,16 @@ def test_invalid_arguments_fail_before_queue_admission(runtime: RuntimeFixture) 
     with pytest.raises(ControlEnvelopeError):
         runtime.dispatcher.submit(
             _envelope("list", "avui://app/demo", {"pageSize": 0}),
+            lambda _outcome: None,
+        )
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope(
+                "get",
+                "avui://app/demo/semantree/main",
+                {"depth": 1},
+                capability_token="internal",
+            ),
             lambda _outcome: None,
         )
     with pytest.raises(ControlEnvelopeError):

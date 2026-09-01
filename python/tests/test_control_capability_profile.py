@@ -87,7 +87,7 @@ def test_current_profile_advertises_only_the_complete_control_rows() -> None:
     assert isinstance(control_plane, dict)
     assert isinstance(protocols, dict)
     assert control_plane["envelopeVersions"] == [CONTROL_ENVELOPE]
-    assert control_plane["operations"] == ["inspect", "list"]
+    assert control_plane["operations"] == ["inspect", "list", "get"]
     assert profile["grants"] == list(CONTROL_GRANTS)
     assert profile["limits"]["maxSessions"] == 8
     assert protocols["mcp"]["present"] is False

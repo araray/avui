@@ -13589,3 +13589,42 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: implement `tree.read`-guarded semantic `get` and bounded `watch`, then
   connect approval decisions to grant issuance, consent audit, and the
   `agent-approval` widget before adding any external protocol adapter.
+
+### R20 — complete grant-checked `get` operation (AVUI-CTL-011/015/017/021, AVUI-A11Y-004)
+
+- Implemented the complete Table 11.5 `get` row in matching C++ and Python
+  control resolvers and dispatchers. All nine admitted target classes now
+  return a shared isolated `ObjectState` shape (`class`, `id`, canonical
+  `address`, typed JSON-object `state`): widget, provider, model, binding,
+  command, selection, approval, diagnostic, and semantic tree.
+- The projections use the live writer-owned source for each class. Widget
+  state reuses the existing inspection contract; provider state includes FSM,
+  mode, flow/counters, and optional last-good value; model state includes kind,
+  revision, delivery counters, and its exact value; binding state includes its
+  declaration, delivery/queue counters, and bounded errors; selection and
+  semantic state reuse their versioned serializable artifacts. Command aliases
+  expose metadata but deliberately omit fixed argument values. Approval state
+  includes only the registry's already-redacted owned arguments and lifecycle
+  metadata; diagnostic content is reachable only through `get`, not baseline
+  `inspect`.
+- `get` admits only empty arguments and still runs solely through the central
+  runtime queue. Adapter/session calls recheck ACTIVE state, the exact opaque
+  bearer token, expiry, the current independently revocable grant, and the
+  target qualifier at execution time. Semantic trees require `tree.read`; all
+  other `get` classes require `state.read`. Invalid and expired tokens return
+  bounded `capability.denied` results without echoing the bearer. The reserved
+  trusted internal consumer uses the same envelope/dispatcher/object-state
+  path.
+- Extended the shared packaged `avui.control.introspection/v1` artifact with
+  closed `GetArguments` and `ObjectState` definitions. Both implementation
+  capability profiles now truthfully advertise exactly `inspect`, `list`, and
+  `get`; `watch`, mutations, MCP, and AHP remain absent.
+- Full verification is green at **1484/1484 CTest** and **1663 Python tests
+  passed with 18 expected platform skips**. Ruff is clean across the repository,
+  strict mypy is green over **196 package files**, the published/packaged schema
+  copies match byte-for-byte, and `git diff --check` is clean. No CI/workflow
+  file was touched.
+- Next: implement the bounded `watch` subscription lifecycle across its full
+  target-class row, including renew/cancel, per-session bounds, pause/resume,
+  grant revocation, ordered sequence/diff/generation delivery, and
+  backpressure, before advertising it.

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <set>
 #include <utility>
 
@@ -35,6 +36,86 @@ bool known_class(std::string_view value) {
       "provider", "model",    "binding",  "command",    "selection",
       "tag",      "snapshot", "approval", "diagnostic", "semantree"};
   return classes.count(std::string(value)) != 0;
+}
+
+bool readable_class(std::string_view value) {
+  static const std::set<std::string> classes = {
+      "widget",    "provider",   "model",      "binding", "command",
+      "selection", "approval",   "diagnostic", "semantree"};
+  return classes.count(std::string(value)) != 0;
+}
+
+const char *provider_mode(data::ProviderMode value) noexcept {
+  return value == data::ProviderMode::Pull ? "pull" : "push";
+}
+
+const char *argument_kind(commands::ArgKind value) noexcept {
+  switch (value) {
+  case commands::ArgKind::String:
+    return "string";
+  case commands::ArgKind::Integer:
+    return "integer";
+  case commands::ArgKind::Number:
+    return "number";
+  case commands::ArgKind::Boolean:
+    return "boolean";
+  case commands::ArgKind::Object:
+    return "object";
+  case commands::ArgKind::Array:
+    return "array";
+  case commands::ArgKind::Any:
+    return "any";
+  }
+  return "any";
+}
+
+nlohmann::json binding_counters(const data::Binding::Counters &value) {
+  return {{"updates", value.updates},
+          {"errors", value.errors},
+          {"null_skips", value.null_skips},
+          {"error_samples", value.error_samples},
+          {"consecutive_failures", value.consecutive_failures},
+          {"worker_submitted", value.worker_submitted},
+          {"worker_rejected", value.worker_rejected},
+          {"worker_completed", value.worker_completed},
+          {"pump_queue_rejected", value.pump_queue_rejected},
+          {"pump_recovered", value.pump_recovered},
+          {"worker_queue_rejected", value.worker_queue_rejected},
+          {"worker_timed_out", value.worker_timed_out},
+          {"worker_late_discarded", value.worker_late_discarded}};
+}
+
+nlohmann::json
+binding_queue_counters(const data::BindingQueue::Counters &value) {
+  return {{"pushed", value.pushed},
+          {"coalesced", value.coalesced},
+          {"dropped_oldest", value.dropped_oldest},
+          {"pause_requests", value.pause_requests},
+          {"skipped_samples", value.skipped_samples},
+          {"delivered", value.delivered}};
+}
+
+void require_exact_json(const nlohmann::json &value) {
+  if (value.is_binary() || value.is_discarded() ||
+      (value.is_number_float() && !std::isfinite(value.get<double>()))) {
+    fail("object-state payload must be exact JSON");
+  }
+  if (value.is_string() &&
+      !text::is_valid_utf8(value.get_ref<const std::string &>())) {
+    fail("object-state payload must be exact JSON");
+  }
+  if (value.is_array()) {
+    for (const auto &item : value) {
+      require_exact_json(item);
+    }
+  } else if (value.is_object()) {
+    for (const auto &[key, item] : value.items()) {
+      if (!text::is_valid_utf8(key)) {
+        fail("object-state payload must be exact JSON");
+      }
+      require_exact_json(item);
+    }
+  }
 }
 
 void require_text(std::string_view value, std::size_t maximum,
@@ -128,6 +209,36 @@ nlohmann::json InspectionReport::to_json() const {
           {"id", identifier},
           {"summary", summary},
           {"childAddresses", child_addresses}};
+}
+
+void ObjectState::validate() const {
+  if (!readable_class(object_class)) {
+    fail("object-state class is not readable");
+  }
+  require_text(identifier, 256, "object-state id");
+  require_text(address, 4096, "object-state address");
+  try {
+    const Address parsed = parse(address);
+    if (canonicalize(address) != address ||
+        parsed.object_class() != object_class || parsed.chain.empty() ||
+        parsed.chain.back().second != identifier) {
+      fail("object-state address does not identify its object");
+    }
+  } catch (const AddressError &) {
+    fail("object-state address must be canonical");
+  }
+  if (!state.is_object()) {
+    fail("object-state payload must be an object");
+  }
+  require_exact_json(state);
+}
+
+nlohmann::json ObjectState::to_json() const {
+  validate();
+  return {{"class", object_class},
+          {"id", identifier},
+          {"address", address},
+          {"state", state}};
 }
 
 RuntimeControlObjectResolver::RuntimeControlObjectResolver(
@@ -545,6 +656,143 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
         {}};
   }
   return std::nullopt;
+}
+
+std::optional<ObjectState>
+RuntimeControlObjectResolver::get(std::string_view canonical_target) const {
+  const auto report = inspect(canonical_target);
+  if (!report || !readable_class(report->object_class)) {
+    return std::nullopt;
+  }
+  const std::string &object_class = report->object_class;
+  const std::string &identifier = report->identifier;
+  nlohmann::json state = nlohmann::json::object();
+  if (object_class == "widget") {
+    Widget *widget = tree_->find(identifier);
+    if (widget == nullptr || widget->address() != canonical_target) {
+      return std::nullopt;
+    }
+    state = widget->inspect();
+  } else if (object_class == "provider") {
+    data::Provider *provider = sources_.providers->lookup(identifier);
+    if (provider == nullptr || provider->address() != canonical_target) {
+      return std::nullopt;
+    }
+    nlohmann::json last_good = {{"present", provider->has_good_sample()}};
+    if (provider->has_good_sample()) {
+      last_good["timestampMs"] = provider->last_good_timestamp_ms();
+      last_good["value"] = provider->last_good_value();
+    }
+    state = {{"status", data::to_string(provider->state())},
+             {"mode", provider_mode(provider->mode())},
+             {"flowPaused", provider->flow_paused()},
+             {"counters", provider->counters().to_json()},
+             {"lastGood", std::move(last_good)}};
+  } else if (object_class == "model") {
+    data::Model *model = sources_.models->lookup(identifier);
+    if (model == nullptr || model->address() != canonical_target) {
+      return std::nullopt;
+    }
+    state = {{"kind", data::to_string(model->kind())},
+             {"revision", model->version()},
+             {"notificationCounters",
+              model->notification_counters().to_json()},
+             {"value", model->to_json()}};
+  } else if (object_class == "binding") {
+    data::Binding *binding = sources_.bindings->lookup(identifier);
+    if (binding == nullptr || binding->address() != canonical_target) {
+      return std::nullopt;
+    }
+    nlohmann::json errors = nlohmann::json::array();
+    for (const data::BindingErrorRecord &error : binding->errors()) {
+      errors.push_back(error.to_json());
+    }
+    state = {{"enabled", binding->enabled()},
+             {"declaration", binding->declaration().to_json()},
+             {"counters", binding_counters(binding->counters())},
+             {"queueCounters",
+              binding_queue_counters(binding->queue_counters())},
+             {"errors", std::move(errors)}};
+  } else if (object_class == "command") {
+    const commands::CommandRegistry::AliasMetadata *alias =
+        sources_.commands->alias_metadata(identifier);
+    const commands::CommandRegistry::Metadata *metadata =
+        sources_.commands->lookup(identifier);
+    if (alias != nullptr) {
+      state = {{"kind", "alias"},
+               {"target", alias->target},
+               {"title", alias->title},
+               {"description", alias->description}};
+    } else if (metadata != nullptr) {
+      nlohmann::json arguments = nlohmann::json::array();
+      for (const commands::ArgField &field : metadata->arg_schema) {
+        arguments.push_back({{"name", field.name},
+                             {"kind", argument_kind(field.kind)},
+                             {"required", field.required},
+                             {"sensitive", field.sensitive}});
+      }
+      state = {{"kind", "command"},
+               {"title", metadata->title},
+               {"arguments", std::move(arguments)}};
+    } else {
+      return std::nullopt;
+    }
+  } else if (object_class == "selection") {
+    tags::SelectionSet *selection =
+        sources_.selections->find_by_id(identifier);
+    if (selection == nullptr || selection->address() != canonical_target) {
+      return std::nullopt;
+    }
+    state = selection->to_json();
+  } else if (object_class == "approval") {
+    const auto approval = sources_.approvals->find(identifier);
+    if (!approval || approval->address != canonical_target) {
+      return std::nullopt;
+    }
+    const ApprovalRequest &request = approval->request;
+    state = {
+        {"status", to_string(approval->state)},
+        {"createdMs", approval->created_ms},
+        {"updatedMs", approval->updated_ms},
+        {"verdict", approval->verdict
+                        ? nlohmann::json(to_string(*approval->verdict))
+                        : nlohmann::json(nullptr)},
+        {"scope", approval->scope
+                      ? nlohmann::json(to_string(*approval->scope))
+                      : nlohmann::json(nullptr)},
+        {"via", approval->via ? nlohmann::json(to_string(*approval->via))
+                               : nlohmann::json(nullptr)},
+        {"request",
+         {{"capability", request.capability},
+          {"operation", request.operation},
+          {"target", request.target},
+          {"arguments", request.arguments},
+          {"origin", request.origin.to_json()},
+          {"risk", to_string(request.risk)},
+          {"traceId", request.trace_id},
+          {"consequences", request.consequences},
+          {"previewRef", request.preview_ref},
+          {"dataLeaving", request.data_leaving},
+          {"timeoutMs", request.timeout_ms},
+          {"timeoutDefault", to_string(request.timeout_default)},
+          {"sessionId", request.session_id}}}};
+  } else if (object_class == "diagnostic") {
+    std::size_t ordinal = 0;
+    const char *begin = identifier.data() + 1;
+    const char *end = identifier.data() + identifier.size();
+    const auto parsed = std::from_chars(begin, end, ordinal);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || ordinal == 0 ||
+        ordinal > sources_.diagnostics->size()) {
+      return std::nullopt;
+    }
+    state = {{"message", sources_.diagnostics->at(ordinal - 1)}};
+  } else {
+    state = SemanticTree(*tree_).snapshot();
+  }
+  ObjectState result{object_class, identifier, std::string(canonical_target),
+                     std::move(state)};
+  result.validate();
+  return result;
 }
 
 std::optional<std::vector<std::string>>

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
-from typing import Final, Protocol, runtime_checkable
+import json
+from typing import Final, Protocol, cast, runtime_checkable
 
 from avui.commands import CommandRegistry
 from avui.core import canonicalize_address, encode_segment, parse_address
-from avui.data import BindingEngine, ModelRegistry, ProviderManager
+from avui.data import Binding, BindingEngine, ModelRegistry, ProviderManager
 from avui.runtime import Application
 from avui.tags import SelectionManager, TagIndex
 from avui.widget import SemanticTree, Widget, WidgetTree
@@ -29,6 +31,19 @@ _OBJECT_CLASSES: Final = frozenset(
         "selection",
         "tag",
         "snapshot",
+        "approval",
+        "diagnostic",
+        "semantree",
+    }
+)
+_GET_OBJECT_CLASSES: Final = frozenset(
+    {
+        "widget",
+        "provider",
+        "model",
+        "binding",
+        "command",
+        "selection",
         "approval",
         "diagnostic",
         "semantree",
@@ -93,6 +108,71 @@ class InspectionReport:
 
 
 @dataclass(frozen=True, slots=True)
+class ObjectState:
+    """One isolated exact-JSON state projection for a live control object."""
+
+    object_class: str
+    identifier: str
+    address: str
+    state: dict[str, object]
+
+    def __post_init__(self) -> None:
+        if self.object_class not in _GET_OBJECT_CLASSES:
+            raise ControlObjectResolverError("object-state class is not readable")
+        if (
+            not isinstance(self.identifier, str)
+            or not self.identifier
+            or self.identifier in {".", ".."}
+            or "\x00" in self.identifier
+            or len(self.identifier) > 256
+        ):
+            raise ControlObjectResolverError("object-state id must be bounded text")
+        if not isinstance(self.address, str) or len(self.address) > 4096:
+            raise ControlObjectResolverError("object-state address must be bounded")
+        try:
+            parsed = parse_address(self.address)
+            if (
+                canonicalize_address(self.address) != self.address
+                or parsed.object_class != self.object_class
+                or not parsed.chain
+                or parsed.chain[-1][1] != self.identifier
+            ):
+                raise ControlObjectResolverError(
+                    "object-state address does not identify its object"
+                )
+        except (TypeError, ValueError) as error:
+            if isinstance(error, ControlObjectResolverError):
+                raise
+            raise ControlObjectResolverError(
+                "object-state address must be canonical"
+            ) from error
+        if not isinstance(self.state, dict):
+            raise TypeError("object-state payload must be an object")
+        try:
+            isolated = json.loads(
+                json.dumps(
+                    self.state,
+                    allow_nan=False,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            )
+        except (TypeError, ValueError, UnicodeError) as error:
+            raise ControlObjectResolverError(
+                "object-state payload must be exact JSON"
+            ) from error
+        object.__setattr__(self, "state", isolated)
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "class": self.object_class,
+            "id": self.identifier,
+            "address": self.address,
+            "state": deepcopy(self.state),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeSnapshotRecord:
     """Value-free metadata for one retained immutable snapshot object."""
 
@@ -124,6 +204,8 @@ class ControlObjectResolver(Protocol):
     def inspect(self, canonical_target: str) -> InspectionReport | None: ...
 
     def list(self, canonical_scope: str) -> tuple[str, ...] | None: ...
+
+    def get(self, canonical_target: str) -> ObjectState | None: ...
 
 
 class RuntimeControlObjectResolver:
@@ -561,6 +643,165 @@ class RuntimeControlObjectResolver:
                 ),
             )
         return None
+
+    @staticmethod
+    def _binding_counters(binding: Binding) -> dict[str, int]:
+        counters = binding.counters
+        return {
+            "updates": counters.updates,
+            "errors": counters.errors,
+            "null_skips": counters.null_skips,
+            "error_samples": counters.error_samples,
+            "consecutive_failures": counters.consecutive_failures,
+            "worker_submitted": counters.worker_submitted,
+            "worker_rejected": counters.worker_rejected,
+            "worker_completed": counters.worker_completed,
+            "pump_queue_rejected": counters.pump_queue_rejected,
+            "pump_recovered": counters.pump_recovered,
+            "worker_queue_rejected": counters.worker_queue_rejected,
+            "worker_timed_out": counters.worker_timed_out,
+            "worker_late_discarded": counters.worker_late_discarded,
+        }
+
+    @staticmethod
+    def _binding_queue_counters(binding: Binding) -> dict[str, int]:
+        counters = binding.queue_counters
+        return {
+            "pushed": counters.pushed,
+            "coalesced": counters.coalesced,
+            "dropped_oldest": counters.dropped_oldest,
+            "pause_requests": counters.pause_requests,
+            "skipped_samples": counters.skipped_samples,
+            "delivered": counters.delivered,
+        }
+
+    def get(self, canonical_target: str) -> ObjectState | None:
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class not in _GET_OBJECT_CLASSES:
+            return None
+        object_class = report.object_class
+        identifier = report.identifier
+        state: dict[str, object]
+        if object_class == "widget":
+            widget = self._tree.find(identifier)
+            if widget is None or widget.address != canonical_target:
+                return None
+            state = widget.inspect()
+        elif object_class == "provider":
+            assert self._providers is not None
+            provider = self._providers.lookup(identifier)
+            if provider is None or provider.address != canonical_target:
+                return None
+            last_good: dict[str, object] = {"present": provider.has_good_sample}
+            if provider.has_good_sample:
+                last_good.update(
+                    {
+                        "timestampMs": provider.last_good_timestamp_ms,
+                        "value": provider.last_good_value,
+                    }
+                )
+            state = {
+                "status": provider.state.value,
+                "mode": provider.mode.value,
+                "flowPaused": provider.flow_paused,
+                "counters": provider.counters.to_json(),
+                "lastGood": last_good,
+            }
+        elif object_class == "model":
+            assert self._models is not None
+            model = self._models.lookup(identifier)
+            if model is None or model.address != canonical_target:
+                return None
+            state = {
+                "kind": model.kind.value,
+                "revision": model.version,
+                "notificationCounters": model.notification_counters.to_json(),
+                "value": model.to_json(),
+            }
+        elif object_class == "binding":
+            assert self._bindings is not None
+            binding = self._bindings.lookup(identifier)
+            if binding is None or binding.address != canonical_target:
+                return None
+            state = {
+                "enabled": binding.enabled,
+                "declaration": binding.declaration.to_json(),
+                "counters": self._binding_counters(binding),
+                "queueCounters": self._binding_queue_counters(binding),
+                "errors": [error.to_json() for error in binding.errors],
+            }
+        elif object_class == "command":
+            assert self._commands is not None
+            alias = self._commands.alias_metadata(identifier)
+            metadata = self._commands.lookup(identifier)
+            if alias is not None:
+                state = {
+                    "kind": "alias",
+                    "target": alias.target,
+                    "title": alias.title,
+                    "description": alias.description,
+                }
+            elif metadata is not None:
+                state = {
+                    "kind": "command",
+                    "title": metadata.title,
+                    "arguments": [
+                        {
+                            "name": field.name,
+                            "kind": field.kind.value,
+                            "required": field.required,
+                            "sensitive": field.sensitive,
+                        }
+                        for field in metadata.arg_schema
+                    ],
+                }
+            else:
+                return None
+        elif object_class == "selection":
+            assert self._selections is not None
+            selection = self._selections.find_by_id(identifier)
+            if selection is None or selection.address != canonical_target:
+                return None
+            state = selection.to_json()
+        elif object_class == "approval":
+            assert self._approvals is not None
+            approval = self._approvals.find(identifier)
+            if approval is None or approval.address != canonical_target:
+                return None
+            request = approval.request
+            state = {
+                "status": approval.state.value,
+                "createdMs": approval.created_ms,
+                "updatedMs": approval.updated_ms,
+                "verdict": None if approval.verdict is None else approval.verdict.value,
+                "scope": None if approval.scope is None else approval.scope.value,
+                "via": None if approval.via is None else approval.via.value,
+                "request": {
+                    "capability": request.capability,
+                    "operation": request.operation,
+                    "target": request.target,
+                    "arguments": request.arguments,
+                    "origin": request.origin.to_json(),
+                    "risk": request.risk.value,
+                    "traceId": request.trace_id,
+                    "consequences": request.consequences,
+                    "previewRef": request.preview_ref,
+                    "dataLeaving": request.data_leaving,
+                    "timeoutMs": request.timeout_ms,
+                    "timeoutDefault": request.timeout_default.value,
+                    "sessionId": request.session_id,
+                },
+            }
+        elif object_class == "diagnostic":
+            assert self._diagnostics is not None
+            index = int(identifier[1:]) - 1
+            if index < 0 or index >= len(self._diagnostics):
+                return None
+            state = {"message": self._diagnostics[index]}
+        else:
+            assert object_class == "semantree"
+            state = cast(dict[str, object], self._semantic_tree.snapshot())
+        return ObjectState(object_class, identifier, canonical_target, state)
 
     def list(self, canonical_scope: str) -> tuple[str, ...] | None:
         report = self.inspect(canonical_scope)
