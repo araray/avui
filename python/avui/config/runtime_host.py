@@ -26,6 +26,7 @@ from avui.commands import (
     KeyBinding,
     KeymapLayer,
 )
+from avui.control import ControlDispatcher, RuntimeControlObjectResolver
 from avui.core import PersistenceField
 from avui.events import ChannelHub, EventRouter
 from avui.focus import FocusManager, ScopeConfig, SuspendedStack
@@ -841,6 +842,15 @@ class DeclarativeRuntimeHost:
                 diagnostic_sink=self.diagnose,
             )
         )
+        self.control = ControlDispatcher(
+            self.application.queue,
+            self.application.clock,
+            RuntimeControlObjectResolver(
+                self.application,
+                self.tree,
+                self.view.id,
+            ),
+        )
         if isinstance(self.confirmations, DialogConfirmationService):
             self.confirmations.attach(self.tree)
             self._confirmation_attached = True
@@ -1034,6 +1044,10 @@ class DeclarativeRuntimeHost:
         ):
             self._confirmation_attached = False
             attempt(confirmations.detach)
+
+        control = getattr(self, "control", None)
+        if isinstance(control, ControlDispatcher):
+            attempt(control.close)
 
         tree = getattr(self, "tree", None)
         if isinstance(tree, WidgetTree):
@@ -1697,6 +1711,7 @@ class DeclarativeRuntimeHost:
         ):
             self._confirmation_attached = False
             attempt(self.confirmations.detach)
+        attempt(self.control.close)
         attempt(self.bindings.close)
         attempt(self.providers.close)
         persistence_timer = self._persistence_timer

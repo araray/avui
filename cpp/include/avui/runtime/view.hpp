@@ -114,6 +114,7 @@ public:
              nlohmann::json retained_state = nlohmann::json::object());
     bool contains(std::string_view view_id) const noexcept;
     std::size_t size() const noexcept { return views_.size(); }
+    std::vector<std::string> ids() const;
     std::optional<std::string> active_view() const { return active_view_; }
 
     ViewState state(std::string_view view_id) const;

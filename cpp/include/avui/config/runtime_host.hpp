@@ -29,6 +29,9 @@
 namespace avui {
 class WidgetRegistry;
 class WidgetTree;
+namespace control {
+class ControlDispatcher;
+}
 namespace commands {
 class CommandRegistry;
 }
@@ -193,6 +196,7 @@ class DeclarativeRuntimeHost {
     render::FramePipeline& pipeline() noexcept;
     style::StyleEngine& styles() noexcept;
     WidgetTree& tree() noexcept;
+    control::ControlDispatcher& control() noexcept;
     focus::FocusManager& focus() noexcept;
     commands::CommandRegistry& commands() noexcept;
     InterruptController& interrupts() noexcept;

@@ -73,6 +73,8 @@ add_library(avui_core
     src/control/capability_profile.cpp
     src/control/operation_catalog.cpp
     src/control/envelope.cpp
+    src/control/runtime_objects.cpp
+    src/control/dispatcher.cpp
     src/config/source.cpp
     src/config/composition.cpp
     src/config/schema.cpp

@@ -52,7 +52,7 @@ TEST(ControlCapabilityProfile, CatalogMatchesCompleteFile10Vocabulary) {
   EXPECT_EQ(document.at("grants"), avui::control::control_grants());
 }
 
-TEST(ControlCapabilityProfile, CurrentBuildDoesNotAdvertiseMissingControl) {
+TEST(ControlCapabilityProfile, CurrentBuildDoesNotAdvertisePartialControl) {
   const nlohmann::json profile =
       avui::control::current_implementation_capability_profile().to_json();
   EXPECT_EQ(profile.at("profile"), "avui.capability/v1");

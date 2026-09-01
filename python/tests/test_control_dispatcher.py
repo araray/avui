@@ -1,0 +1,274 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from collections.abc import Generator
+
+from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
+import pytest
+
+from avui.control import (
+    ControlDispatcher,
+    ControlEnvelope,
+    ControlEnvelopeError,
+    ControlErrorCode,
+    ControlOutcome,
+    RuntimeControlObjectResolver,
+)
+from avui.runtime import (
+    Application,
+    Lane,
+    Message,
+    PostResult,
+    VirtualClock,
+    lane_capacity,
+)
+from avui.widget import Widget, WidgetConfig, WidgetTree, WidgetTreeConfig
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _envelope(
+    method: str,
+    target: str,
+    arguments: dict[str, object] | None = None,
+    *,
+    identifier: str = "request-1",
+    timeout_ms: int | None = None,
+) -> ControlEnvelope:
+    document: dict[str, object] = {
+        "envelope": "avui.control/v1",
+        "id": identifier,
+        "method": method,
+        "target": target,
+        "arguments": arguments or {},
+        "traceId": f"trace-{identifier}",
+    }
+    if timeout_ms is not None:
+        document["timeoutMs"] = timeout_ms
+    return ControlEnvelope.from_json(document)
+
+
+class RuntimeFixture:
+    def __init__(self) -> None:
+        self.clock = VirtualClock()
+        self.application = Application("demo", self.clock)
+        self.application.views.add("main")
+        self.application.views.add("metrics")
+        self.tree = WidgetTree(
+            WidgetTreeConfig(
+                self.application.queue,
+                address_prefix="avui://app/demo/view/main/widget/",
+            )
+        )
+        root = Widget(WidgetConfig("root", type_name="Stack"))
+        root.add_child(Widget(WidgetConfig("child", type_name="Label")))
+        self.tree.mount_root(root)
+        self.application.queue.drain(4096)
+        self.resolver = RuntimeControlObjectResolver(
+            self.application,
+            self.tree,
+            "main",
+        )
+        self.dispatcher = ControlDispatcher(
+            self.application.queue,
+            self.clock,
+            self.resolver,
+        )
+
+    def close(self) -> None:
+        self.dispatcher.close()
+        self.tree.close()
+        self.application.queue.drain(4096)
+
+
+@pytest.fixture
+def runtime() -> Generator[RuntimeFixture, None, None]:
+    selected = RuntimeFixture()
+    try:
+        yield selected
+    finally:
+        selected.close()
+
+
+def test_introspection_schema_is_packaged_and_results_validate(
+    runtime: RuntimeFixture,
+) -> None:
+    published = (ROOT / "schemas/avui.control.introspection.v1.schema.json").read_text(
+        encoding="utf-8"
+    )
+    packaged = (
+        ROOT / "python/avui/schemas/avui.control.introspection.v1.schema.json"
+    ).read_text(encoding="utf-8")
+    assert packaged == published
+    schema = json.loads(published)
+    Draft202012Validator.check_schema(schema)
+
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope("inspect", "avui://app/demo"), outcomes.append
+    )
+    assert outcomes == []
+    assert runtime.application.queue.drain(4096) == 1
+    result = outcomes[0].to_json()["result"]
+    Draft202012Validator(schema["$defs"]["InspectionReport"]).validate(result)
+    assert result == {
+        "class": "app",
+        "id": "demo",
+        "summary": "application demo [CREATED]",
+        "childAddresses": [
+            "avui://app/demo/view/main",
+            "avui://app/demo/view/metrics",
+        ],
+    }
+
+
+def test_resolver_exposes_live_view_and_widget_hierarchy(
+    runtime: RuntimeFixture,
+) -> None:
+    view = runtime.resolver.inspect("avui://app/demo/view/main")
+    assert view is not None
+    assert view.to_json()["childAddresses"] == ["avui://app/demo/view/main/widget/root"]
+    root = runtime.resolver.inspect("avui://app/demo/view/main/widget/root")
+    assert root is not None
+    assert root.object_class == "widget"
+    assert root.to_json()["childAddresses"] == [
+        "avui://app/demo/view/main/widget/child"
+    ]
+    assert runtime.resolver.list("avui://app/demo/view/main") == (
+        "avui://app/demo/view/main/widget/root",
+        "avui://app/demo/view/main/widget/child",
+    )
+    assert runtime.resolver.inspect("avui://app/other") is None
+
+
+def test_list_is_sorted_paginated_and_schema_valid(runtime: RuntimeFixture) -> None:
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope("list", "avui://app/demo", {"pageSize": 1}),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    first = outcomes.pop().to_json()["result"]
+    assert first == {
+        "addresses": ["avui://app/demo/view/main"],
+        "cursor": "1",
+    }
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "list",
+            "avui://app/demo",
+            {"pageSize": 1, "cursor": "1"},
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    second = outcomes.pop().to_json()["result"]
+    assert second == {
+        "addresses": ["avui://app/demo/view/metrics"],
+        "cursor": None,
+    }
+    schema = json.loads(
+        (ROOT / "schemas/avui.control.introspection.v1.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    Draft202012Validator(schema["$defs"]["AddressPage"]).validate(second)
+
+
+def test_live_resolution_and_deadline_are_checked_when_queue_executes(
+    runtime: RuntimeFixture,
+) -> None:
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope("inspect", "avui://app/demo/view/main/widget/root"),
+        outcomes.append,
+    )
+    assert runtime.tree.unmount("root") is not None
+    runtime.application.queue.drain(4096)
+    assert outcomes[0].error is not None
+    assert outcomes[0].error.code is ControlErrorCode.ADDRESS_UNRESOLVABLE
+
+    outcomes.clear()
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "inspect",
+            "avui://app/demo",
+            identifier="timeout",
+            timeout_ms=500,
+        ),
+        outcomes.append,
+    )
+    runtime.clock.advance_ms(500)
+    runtime.application.queue.drain(4096)
+    assert outcomes[0].error is not None
+    assert outcomes[0].error.code is ControlErrorCode.OPERATION_TIMEOUT
+
+
+def test_invalid_arguments_fail_before_queue_admission(runtime: RuntimeFixture) -> None:
+    depth = runtime.application.queue.depth(Lane.INTERNAL)
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope("inspect", "avui://app/demo", {"depth": 1}),
+            lambda _outcome: None,
+        )
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope("list", "avui://app/demo", {"pageSize": 0}),
+            lambda _outcome: None,
+        )
+    with pytest.raises(ControlEnvelopeError):
+        runtime.dispatcher.submit(
+            _envelope("list", "avui://app/demo", {"cursor": "1" * 257}),
+            lambda _outcome: None,
+        )
+    assert runtime.application.queue.depth(Lane.INTERNAL) == depth
+
+
+def test_close_cancels_pending_and_leaves_queued_callback_inert(
+    runtime: RuntimeFixture,
+) -> None:
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope("inspect", "avui://app/demo", identifier="closing"),
+        outcomes.append,
+    )
+    runtime.dispatcher.close()
+    assert len(outcomes) == 1
+    assert outcomes[0].id == "closing"
+    assert outcomes[0].trace_id == "trace-closing"
+    assert outcomes[0].error is not None
+    assert outcomes[0].error.code is ControlErrorCode.OPERATION_CANCELLED
+    runtime.application.queue.drain(4096)
+    assert len(outcomes) == 1
+    assert runtime.dispatcher.counters.cancelled_on_close == 1
+
+
+def test_queue_backpressure_and_completion_failure_are_contained(
+    runtime: RuntimeFixture,
+) -> None:
+    for _ in range(lane_capacity(Lane.INTERNAL)):
+        assert (
+            runtime.application.queue.post(Message(Lane.INTERNAL))
+            is PostResult.ACCEPTED
+        )
+    assert not runtime.dispatcher.submit(
+        _envelope("inspect", "avui://app/demo", identifier="rejected"),
+        lambda _outcome: None,
+    )
+    assert runtime.dispatcher.counters.rejected == 1
+    while runtime.application.queue.depth(Lane.INTERNAL):
+        runtime.application.queue.drain(4096)
+
+    def fail_completion(_outcome: object) -> None:
+        raise RuntimeError("consumer failed")
+
+    assert runtime.dispatcher.submit(
+        _envelope("inspect", "avui://app/demo", identifier="callback"),
+        fail_completion,
+    )
+    runtime.application.queue.drain(4096)
+    counters = runtime.dispatcher.counters
+    assert counters.completed == 1
+    assert counters.completion_failures == 1

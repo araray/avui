@@ -228,10 +228,22 @@ const char *to_string(ControlErrorCode value) noexcept {
     return "address.unresolvable";
   case ControlErrorCode::CapabilityDenied:
     return "capability.denied";
+  case ControlErrorCode::ConsentRequired:
+    return "consent.required";
+  case ControlErrorCode::ConsentDenied:
+    return "consent.denied";
+  case ControlErrorCode::SessionNotActive:
+    return "session.not-active";
+  case ControlErrorCode::OperationTimeout:
+    return "operation.timeout";
+  case ControlErrorCode::OperationCancelled:
+    return "operation.cancelled";
   case ControlErrorCode::ValidationFailed:
     return "validation.failed";
   case ControlErrorCode::UnsupportedVersion:
     return "envelope.unsupported-version";
+  case ControlErrorCode::ActionStale:
+    return "action.stale";
   }
   return "validation.failed";
 }

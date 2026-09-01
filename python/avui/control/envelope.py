@@ -26,8 +26,14 @@ _MAX_UINT64: Final = 2**64 - 1
 class ControlErrorCode(str, Enum):
     ADDRESS_UNRESOLVABLE = "address.unresolvable"
     CAPABILITY_DENIED = "capability.denied"
+    CONSENT_REQUIRED = "consent.required"
+    CONSENT_DENIED = "consent.denied"
+    SESSION_NOT_ACTIVE = "session.not-active"
+    OPERATION_TIMEOUT = "operation.timeout"
+    OPERATION_CANCELLED = "operation.cancelled"
     VALIDATION_FAILED = "validation.failed"
     UNSUPPORTED_VERSION = "envelope.unsupported-version"
+    ACTION_STALE = "action.stale"
 
 
 class ControlEnvelopeError(ValueError):

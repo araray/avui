@@ -17,6 +17,8 @@
 #include <avui/config/provider_runtime.hpp>
 #include <avui/config/runtime.hpp>
 #include <avui/config/runtime_host.hpp>
+#include <avui/control/dispatcher.hpp>
+#include <avui/control/envelope.hpp>
 #include <avui/events/channels.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/persistence/snapshot.hpp>
@@ -317,6 +319,26 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     ASSERT_NE(mounted_root, nullptr);
     ASSERT_NE(mounted_root->widget_scope(), nullptr);
     EXPECT_EQ(mounted_root->widget_scope()->parent(), &view_scope);
+
+    std::vector<control::ControlOutcome> control_outcomes;
+    ASSERT_TRUE(host.control().submit(
+        control::ControlEnvelope::from_json(
+            {{"envelope", "avui.control/v1"},
+             {"id", "host-inspect"},
+             {"method", "inspect"},
+             {"target",
+              "avui://app/com.example.runtime-host/view/main/widget/root"},
+             {"arguments", nlohmann::json::object()},
+             {"traceId", "trace-host-inspect"}}),
+        [&control_outcomes](control::ControlOutcome outcome) {
+            control_outcomes.push_back(std::move(outcome));
+        }));
+    EXPECT_TRUE(control_outcomes.empty());
+    host.application().queue().drain(4096);
+    ASSERT_EQ(control_outcomes.size(), 1u);
+    ASSERT_TRUE(control_outcomes.front().ok());
+    EXPECT_EQ(control_outcomes.front().result->at("class"), "widget");
+    EXPECT_EQ(control_outcomes.front().result->at("id"), "root");
 
     commands::CommandContext context;
     const commands::CommandResult snapshot = host.commands().invoke(

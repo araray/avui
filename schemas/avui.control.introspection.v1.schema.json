@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "avui.control.introspection/v1",
+  "title": "AVUI inspect/list argument and result schemas",
+  "$defs": {
+    "InspectArguments": {
+      "type": "object",
+      "maxProperties": 0,
+      "additionalProperties": false
+    },
+    "ListArguments": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[0-9]+$"
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "additionalProperties": false
+    },
+    "InspectionReport": {
+      "type": "object",
+      "required": ["class", "id", "summary", "childAddresses"],
+      "properties": {
+        "class": {
+          "enum": [
+            "app", "session", "view", "overlay", "widget", "provider",
+            "model", "binding", "command", "selection", "tag", "snapshot",
+            "approval", "diagnostic", "semantree"
+          ]
+        },
+        "id": {"type": "string", "minLength": 1, "maxLength": 256},
+        "summary": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "childAddresses": {
+          "type": "array",
+          "maxItems": 10000,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 4096,
+            "pattern": "^avui://app/"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AddressPage": {
+      "type": "object",
+      "required": ["addresses", "cursor"],
+      "properties": {
+        "addresses": {
+          "type": "array",
+          "maxItems": 1000,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 4096,
+            "pattern": "^avui://app/"
+          }
+        },
+        "cursor": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[0-9]+$"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

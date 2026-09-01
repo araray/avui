@@ -17,6 +17,7 @@ from avui.commands import (
     HandlerTier,
     KeyContext,
 )
+from avui.control import ControlEnvelope, ControlOutcome
 from avui.config import (
     DeclarativeRuntimeHost,
     RuntimeHostConfig,
@@ -190,6 +191,42 @@ def test_static_provider_reaches_first_frame_and_quit_terminates() -> None:
 
     host.close()
     assert host.backend.shutdown_called  # type: ignore[attr-defined]
+
+
+def test_host_exposes_live_queue_mediated_control_inspection() -> None:
+    host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    try:
+        host.start()
+        outcomes: list[ControlOutcome] = []
+        envelope = ControlEnvelope.from_json(
+            {
+                "envelope": "avui.control/v1",
+                "id": "host-inspect",
+                "method": "inspect",
+                "target": (
+                    "avui://app/com.example.avui-hello/view/main/widget/root"
+                ),
+                "arguments": {},
+                "traceId": "trace-host-inspect",
+            }
+        )
+        assert host.control.submit(envelope, outcomes.append)
+        assert outcomes == []
+        host.application.queue.drain(4096)
+        assert len(outcomes) == 1
+        assert outcomes[0].ok
+        assert outcomes[0].to_json()["result"] == {
+            "class": "widget",
+            "id": "root",
+            "summary": "Stack widget root [MOUNTED]",
+            "childAddresses": [
+                "avui://app/com.example.avui-hello/view/main/widget/title",
+                "avui://app/com.example.avui-hello/view/main/widget/greeting",
+                "avui://app/com.example.avui-hello/view/main/widget/quit",
+            ],
+        }
+    finally:
+        host.close()
 
 
 def test_lifecycle_transitions_use_the_direct_event_route() -> None:

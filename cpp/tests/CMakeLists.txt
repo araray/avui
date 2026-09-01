@@ -6,6 +6,7 @@ add_executable(avui_tests
     control/test_capability_profile.cpp
     control/test_operation_catalog.cpp
     control/test_envelope.cpp
+    control/test_dispatcher.cpp
     config/test_config_source.cpp
     config/test_config_conformance.cpp
     config/test_config_composition.cpp

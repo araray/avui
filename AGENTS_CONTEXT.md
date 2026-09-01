@@ -115,11 +115,13 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   corpus; current-build producers truthfully advertise no unimplemented
   control operations/adapters and add `PLATFORM-SER-013` wherever POSIX private
   modes have no equivalent. Core snapshot persistence is therefore complete.
-  The protocol-neutral operation metadata registry and strict
-  `avui.control/v1` envelope codec are now complete in both runtimes. The
-  active slice is operation argument/result schemas followed by live-address
-  resolution and queue-mediated dispatch. CI remains out of scope at the
-  owner's request.
+  The protocol-neutral operation metadata registry, strict
+  `avui.control/v1` envelope codec, inspect/list schemas, and central-queue
+  dispatcher are now complete in both runtimes. Declarative hosts expose live
+  app/view/widget inspection and deterministic listing without adapter-side
+  mutation. The active slice is resolver coverage for the remaining catalog
+  target classes, followed by the shared session/grant/consent/audit core. CI
+  remains out of scope at the owner's request.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -13290,9 +13292,11 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   catalog profile in C++ and Python, including false-advertisement and malformed
   policy rejection.
 - Current-build producers report implementation identity and real resource
-  limits while declaring zero served control operations, zero enforceable
-  control grants, and both MCP/AHP adapters absent. This is intentional and
-  verified: planned control functionality is not presented as available.
+  limits while declaring zero fully served catalog operations, zero enforceable
+  control grants, and both MCP/AHP adapters absent. The internal dispatcher now
+  serves app/view/widget introspection, but recovered file 10 requires an
+  advertised operation to cover its complete declared target-class row; the
+  profile therefore stays empty until that coverage is complete.
 - On non-POSIX platforms both producers append the stable
   `PLATFORM-SER-013` deviation naming the missing `0600`/`0700` permission
   equivalent. AVUI-SER-013 is therefore complete rather than merely reported
@@ -13305,10 +13309,9 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   doctor tests, and **41 Python** profile/schema/CLI tests. Ruff and strict
   mypy are clean for the changed Python production surface. No CI/workflow file
   was touched.
-- Next: implement the protocol-neutral operation metadata registry and strict
-  `avui.control/v1` envelope codec in both runtimes, then queue-mediated
-  dispatch and address resolution before session/grant/consent/audit policy or
-  either external adapter.
+- Next: extend the neutral resolver across every `inspect`/`list` target class,
+  then implement session/grant/consent/audit policy before either external
+  adapter.
 
 ### R13 — control operation catalog and envelope codec (AVUI-CTL-015…017)
 
@@ -13334,14 +13337,47 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - `schemas/avui.control.v1.schema.json` and its packaged copy publish the
   envelope skeleton. One shared corpus drives both runtimes through valid,
   normalization, invalid, compatibility, authorization-baseline, and resource-
-  bound cases. Current implementation capability profiles remain deliberately
-  empty because codecs are not a served dispatcher.
+  bound cases. R14 adds a real dispatcher but keeps capability profiles empty
+  until `inspect`/`list` cover their complete declared target-class rows.
 - Verification is green: the complete native build and **1457/1457 CTest**;
   **1634 Python tests passed with 18 expected platform skips**. The focused
   control slice accounts for 13 native and 15 Python catalog/envelope/profile
   tests. Ruff is clean across the package and tests; strict mypy is clean over
   **191 package files**. No CI/workflow file was touched.
-- Next: publish the per-operation argument/result schemas required by file 10,
-  then implement live-address resolution and central-queue dispatch. Session-
-  bound capability tokens, consent, audit/recording, and adapters follow that
-  neutral core.
+- Next: extend live resolution beyond app/view/widget to the remaining catalog
+  target classes. Session-bound capability tokens, consent, audit/recording,
+  mutation handlers, and adapters follow that neutral core.
+
+### R14 — live introspection schemas and central-queue dispatch (AVUI-CTL-011/012/015)
+
+- Published `avui.control.introspection/v1` as byte-identical source and Python
+  package artifacts. It closes inspect arguments, list cursor/page-size
+  arguments, `InspectionReport`, and `AddressPage` with explicit text/item/
+  pagination bounds.
+- Added matching live resolvers over Application, ViewRegistry, and WidgetTree.
+  They accept only canonical in-application addresses, observe current liveness
+  on the runtime writer, expose direct child addresses for app/view/widget
+  inspection, and enumerate registered views or the selected View's mounted
+  widget preorder without retaining runtime objects in results.
+- Added matching neutral dispatchers. Validation happens before queue admission;
+  accepted operations post one non-coalescible Internal-lane callback; deadlines
+  and target liveness are checked at execution. Results are detached and
+  bounded, pages are lexically deterministic, stale targets return
+  `address.unresolvable`, saturation returns `false`, callback faults are
+  contained/counted, and close cancels every pending request with its original
+  request/trace correlation while queued callbacks become inert.
+- Both declarative hosts own and expose the dispatcher and close it before the
+  widget tree. This is an internal/library API only: MCP/AHP remain absent, no
+  listener is opened, and mutation handlers are not installed.
+- Reconciliation decision: the formal capability profile still advertises no
+  operations. File 10 defines `inspect`/`list` over more target classes than the
+  current app/view/widget resolver covers, so advertising either complete row
+  would be premature. Provider/model/binding/command/tag/selection/snapshot/
+  approval/diagnostic/semantic-tree resolution is the next slice.
+- Focused C++ and Python tests cover schema validity, hierarchy, deterministic
+  pagination, queue-only execution, execution-time expiry/timeout, pre-admission
+  validation, saturation, callback containment, close cancellation, and live
+  declarative-host wiring. Full verification is green at **1464/1464 CTest**
+  and **1642 Python tests passed with 18 expected platform skips**; Ruff is
+  clean across package/tests and strict mypy is clean over **193 package
+  files**. No CI/workflow file was touched.

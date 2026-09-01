@@ -207,6 +207,16 @@ bool ViewRegistry::contains(std::string_view view_id) const noexcept {
     return views_.find(std::string(view_id)) != views_.end();
 }
 
+std::vector<std::string> ViewRegistry::ids() const {
+    std::vector<std::string> result;
+    result.reserve(views_.size());
+    for (const auto& [id, entry] : views_) {
+        (void)entry;
+        result.push_back(id);
+    }
+    return result;
+}
+
 ViewRegistry::Entry& ViewRegistry::require(std::string_view view_id) {
     const auto found = views_.find(std::string(view_id));
     if (found == views_.end()) {

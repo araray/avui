@@ -22,6 +22,8 @@
 #include <avui/config/persistence_runtime.hpp>
 #include <avui/config/runtime.hpp>
 #include <avui/config/transform_runtime.hpp>
+#include <avui/control/dispatcher.hpp>
+#include <avui/control/runtime_objects.hpp>
 #include <avui/core/address.hpp>
 #include <avui/events/channels.hpp>
 #include <avui/events/router.hpp>
@@ -510,6 +512,7 @@ class DeclarativeRuntimeHost::Impl {
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->detach();
         }
+        control_.reset();
         tree_.reset();
         owned_confirmations_.reset();
         forest_.reset();
@@ -1061,6 +1064,10 @@ class DeclarativeRuntimeHost::Impl {
             "avui://app/" + encode_segment(app_.app_id()) + "/view/" +
             encode_segment(selected_view_id_) + "/widget/";
         tree_ = std::make_unique<WidgetTree>(std::move(tree_config));
+        control_ = std::make_unique<control::ControlDispatcher>(
+            app_.queue(), app_.clock(),
+            std::make_shared<control::RuntimeControlObjectResolver>(
+                app_, *tree_, selected_view_id_));
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->attach(*tree_);
         }
@@ -1398,6 +1405,7 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<widgets::ComposerExternalEditorService>
         owned_composer_editor_;
     std::unique_ptr<WidgetTree> tree_;
+    std::unique_ptr<control::ControlDispatcher> control_;
     std::unique_ptr<InterruptController> interrupts_;
     std::unique_ptr<RuntimeCommandGraph> command_graph_;
     std::unique_ptr<RuntimeSession> session_;
@@ -1463,6 +1471,10 @@ style::StyleEngine& DeclarativeRuntimeHost::styles() noexcept {
 }
 
 WidgetTree& DeclarativeRuntimeHost::tree() noexcept { return *impl_->tree_; }
+
+control::ControlDispatcher& DeclarativeRuntimeHost::control() noexcept {
+    return *impl_->control_;
+}
 
 focus::FocusManager& DeclarativeRuntimeHost::focus() noexcept {
     return impl_->focus_;

@@ -78,7 +78,7 @@ def test_catalog_is_the_complete_file_10_closed_vocabulary() -> None:
     assert tuple(document["grants"]) == CONTROL_GRANTS
 
 
-def test_current_profile_is_truthful_for_the_unserved_control_layer() -> None:
+def test_current_profile_is_truthful_for_the_partially_served_control_layer() -> None:
     profile = current_implementation_capability_profile().to_json()
     assert profile["profile"] == CAPABILITY_PROFILE
     control_plane = profile["controlPlane"]

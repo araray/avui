@@ -33,6 +33,18 @@ from .envelope import (
     decode_control_envelope,
     encode_control_envelope,
 )
+from .runtime_objects import (
+    ControlObjectResolver,
+    ControlObjectResolverError,
+    InspectionReport,
+    RuntimeControlObjectResolver,
+)
+from .dispatcher import (
+    ControlDispatcher,
+    ControlDispatcherCounters,
+    ControlOutcome,
+    StructuredControlError,
+)
 
 __all__ = [
     "AhpCapabilities",
@@ -47,9 +59,15 @@ __all__ = [
     "ControlEnvelope",
     "ControlEnvelopeError",
     "ControlErrorCode",
+    "ControlDispatcher",
+    "ControlDispatcherCounters",
+    "ControlObjectResolver",
+    "ControlObjectResolverError",
+    "ControlOutcome",
     "ImplementationCapabilityProfile",
     "ImplementationIdentity",
     "McpCapabilities",
+    "InspectionReport",
     "OPERATION_CATALOG_SCHEMA",
     "CancellationMode",
     "CapabilityMode",
@@ -57,9 +75,11 @@ __all__ = [
     "OperationCatalogError",
     "OperationDescriptor",
     "SideEffectLevel",
+    "StructuredControlError",
     "TimeoutPolicy",
     "current_implementation_capability_profile",
     "decode_control_envelope",
     "encode_control_envelope",
     "operation_catalog",
+    "RuntimeControlObjectResolver",
 ]

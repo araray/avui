@@ -284,6 +284,10 @@ class ViewRegistry:
         return view_id in self._views
 
     @property
+    def identifiers(self) -> tuple[str, ...]:
+        return tuple(self._views)
+
+    @property
     def size(self) -> int:
         return len(self._views)
 

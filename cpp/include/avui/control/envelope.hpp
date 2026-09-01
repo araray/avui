@@ -18,8 +18,14 @@ namespace avui::control {
 enum class ControlErrorCode : std::uint8_t {
   AddressUnresolvable,
   CapabilityDenied,
+  ConsentRequired,
+  ConsentDenied,
+  SessionNotActive,
+  OperationTimeout,
+  OperationCancelled,
   ValidationFailed,
   UnsupportedVersion,
+  ActionStale,
 };
 
 const char *to_string(ControlErrorCode value) noexcept;
