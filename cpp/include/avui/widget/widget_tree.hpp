@@ -45,6 +45,9 @@
 #include <avui/widget/widget.hpp>
 
 namespace avui {
+namespace control {
+class ApprovalRegistry;
+}
 
 inline constexpr std::int64_t kWidgetHookRecoveryMs = 50;
 inline constexpr std::size_t kWidgetHookRecoveryBacklog = 512;
@@ -57,6 +60,7 @@ class ProviderManager;
 class TransformRegistry;
 } // namespace data
 namespace widgets {
+class ApprovalPreviewService;
 class ModalConfirmationService;
 class AgentCompletionRegistry;
 class PromptTemplateRegistry;
@@ -215,6 +219,17 @@ class WidgetTree {
     widgets::AgentTaskActionService* agent_task_action_service() const {
         return config_.agent_task_actions;
     }
+    control::ApprovalRegistry* approval_registry() const {
+        return approval_registry_;
+    }
+    widgets::ApprovalPreviewService* approval_preview_service() const {
+        return approval_preview_service_;
+    }
+    // Runtime hosts construct control registries after the inert widget
+    // forest. They attach these non-owning services before mount hooks drain.
+    void attach_approval_services(
+        control::ApprovalRegistry* registry,
+        widgets::ApprovalPreviewService* previews = nullptr);
     std::int64_t command_warning_ms() const {
         return config_.command_warning_ms;
     }
@@ -403,6 +418,8 @@ class WidgetTree {
     Scheduler::TimerId hook_recovery_timer_ = 0;
     std::uint64_t hook_queue_rejected_ = 0;
     std::uint64_t hook_batches_recovered_ = 0;
+    control::ApprovalRegistry* approval_registry_ = nullptr;
+    widgets::ApprovalPreviewService* approval_preview_service_ = nullptr;
 };
 
 } // namespace avui

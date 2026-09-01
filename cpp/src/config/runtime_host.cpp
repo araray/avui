@@ -42,11 +42,60 @@
 #include <avui/widget/registry.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_composer.hpp>
+#include <avui/widgets/agent_approval.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/dialog.hpp>
 
 namespace avui::config {
 namespace {
+
+class ControlObjectApprovalPreviewService final
+    : public widgets::ApprovalPreviewService {
+  public:
+    explicit ControlObjectApprovalPreviewService(
+        std::shared_ptr<control::ControlObjectResolver> resolver)
+        : resolver_(std::move(resolver)) {}
+
+    std::optional<widgets::ApprovalPreview>
+    resolve(std::string_view reference) const override {
+        if (resolver_ == nullptr) {
+            return std::nullopt;
+        }
+        const auto object = resolver_->get(reference);
+        if (!object.has_value()) {
+            return std::nullopt;
+        }
+        const nlohmann::json& state = object->state;
+        const auto string_member = [&state](std::string_view name)
+            -> std::optional<std::string> {
+            const auto found = state.find(std::string(name));
+            return found == state.end() || !found->is_string()
+                       ? std::optional<std::string>{}
+                       : std::optional<std::string>{
+                             found->get<std::string>()};
+        };
+        for (const std::string_view key : {"unified_diff", "diff"}) {
+            if (auto content = string_member(key)) {
+                return widgets::ApprovalPreview{
+                    widgets::ApprovalPreviewKind::UnifiedDiff,
+                    "Proposed mutation", std::move(*content)};
+            }
+        }
+        for (const std::string_view key : {"preview", "text"}) {
+            if (auto content = string_member(key)) {
+                return widgets::ApprovalPreview{
+                    widgets::ApprovalPreviewKind::Text,
+                    "Preview of " + object->address, std::move(*content)};
+            }
+        }
+        return widgets::ApprovalPreview{
+            widgets::ApprovalPreviewKind::Text,
+            "Preview of " + object->address, state.dump(2)};
+    }
+
+  private:
+    std::shared_ptr<control::ControlObjectResolver> resolver_;
+};
 
 std::string error_message(std::string_view path, std::string_view detail) {
     std::string message = "avui declarative runtime host";
@@ -518,6 +567,9 @@ class DeclarativeRuntimeHost::Impl {
             owned_confirmations_->detach();
         }
         control_.reset();
+        control_resolver_.reset();
+        owned_approval_previews_.reset();
+        approval_previews_ = nullptr;
         control_sessions_.reset();
         approvals_.reset();
         control_audit_.reset();
@@ -1147,7 +1199,11 @@ class DeclarativeRuntimeHost::Impl {
             "avui://app/" + encode_segment(app_.app_id()), app_.scheduler(),
             emitter_, [this](const Event& event) {
                 publish_routed(event, nullptr);
-            }, control::ApprovalRegistryOptions{}, control_audit_.get());
+            },
+            control::ApprovalRegistryOptions{
+                config_.approval_trusted,
+                config_.approval_remembered_allowed},
+            control_audit_.get());
         control_sessions_ = std::make_unique<control::SessionRegistry>(
             "avui://app/" + encode_segment(app_.app_id()), app_.scheduler(),
             emitter_, [this](const Event& event) {
@@ -1155,8 +1211,7 @@ class DeclarativeRuntimeHost::Impl {
             },
             approvals_.get(), control::SessionRegistry::TokenFactory{},
             control::kMaximumControlSessions, control_audit_.get());
-        control_ = std::make_unique<control::ControlDispatcher>(
-            app_.queue(), app_.scheduler(),
+        control_resolver_ =
             std::make_shared<control::RuntimeControlObjectResolver>(
                 app_, *tree_, selected_view_id_,
                 control::RuntimeControlObjectSources{
@@ -1164,7 +1219,18 @@ class DeclarativeRuntimeHost::Impl {
                     &binding_graph_->engine(), &commands_, &tag_index_,
                     selections_.get(), approvals_.get(),
                     control_sessions_.get(), &diagnostics_,
-                    &control_snapshots_}),
+                    &control_snapshots_});
+        if (config_.approval_previews != nullptr) {
+            approval_previews_ = config_.approval_previews;
+        } else {
+            owned_approval_previews_ =
+                std::make_unique<ControlObjectApprovalPreviewService>(
+                    control_resolver_);
+            approval_previews_ = owned_approval_previews_.get();
+        }
+        tree_->attach_approval_services(approvals_.get(), approval_previews_);
+        control_ = std::make_unique<control::ControlDispatcher>(
+            app_.queue(), app_.scheduler(), control_resolver_,
             control_sessions_.get(), approvals_.get(), control_audit_.get());
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->attach(*tree_);
@@ -1509,6 +1575,9 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<control::ApprovalRegistry> approvals_;
     std::unique_ptr<control::SessionRegistry> control_sessions_;
     std::unique_ptr<control::ControlDispatcher> control_;
+    std::shared_ptr<control::ControlObjectResolver> control_resolver_;
+    std::unique_ptr<widgets::ApprovalPreviewService> owned_approval_previews_;
+    widgets::ApprovalPreviewService* approval_previews_ = nullptr;
     std::unique_ptr<InterruptController> interrupts_;
     std::unique_ptr<RuntimeCommandGraph> command_graph_;
     std::unique_ptr<RuntimeSession> session_;

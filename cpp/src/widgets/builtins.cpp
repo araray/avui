@@ -4,6 +4,7 @@
 #include <utility>
 
 #include <avui/widgets/agent_transcript.hpp>
+#include <avui/widgets/agent_approval.hpp>
 #include <avui/widgets/agent_composer.hpp>
 #include <avui/widgets/agent_diff_view.hpp>
 #include <avui/widgets/agent_graph.hpp>
@@ -73,7 +74,7 @@ WidgetRegistration registration(std::string name, std::string type_name) {
 
 const std::vector<std::string>& builtin_widget_names() {
     static const std::vector<std::string> names = {
-        "agent-composer", "agent-diff-view", "agent-graph", "agent-tool-inspector", "agent-transcript", "button",       "canvas",       "checkbox",
+        "agent-approval", "agent-composer", "agent-diff-view", "agent-graph", "agent-tool-inspector", "agent-transcript", "button",       "canvas",       "checkbox",
         "command-palette", "dialog",       "dock",            "flex",
         "frame",           "grid",         "label",           "list-view",
         "menu",
@@ -97,6 +98,8 @@ RegistrationResult register_builtin_widgets(WidgetRegistry& registry) {
 
     std::vector<WidgetRegistration> registrations;
     registrations.reserve(builtin_widget_names().size());
+    registrations.push_back(registration<AgentApproval>(
+        "agent-approval", "AgentApproval"));
     registrations.push_back(registration<AgentComposer>(
         "agent-composer", "AgentComposer"));
     registrations.push_back(registration<AgentDiffView>(

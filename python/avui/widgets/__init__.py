@@ -54,6 +54,15 @@ from .agent_transcript import (
     TranscriptStatus,
     TranscriptTimestampMode,
 )
+from .agent_approval import (
+    APPROVAL_PRESENTER_RETRY_MS,
+    MAX_APPROVAL_PREVIEW_BYTES,
+    MAX_APPROVAL_PREVIEW_TITLE_BYTES,
+    AgentApproval,
+    ApprovalPreview,
+    ApprovalPreviewKind,
+    ApprovalPreviewService,
+)
 from .agent_composer import (
     DEFAULT_COMPOSER_COMPLETION_BUDGET_MS,
     DEFAULT_COMPOSER_COMPLETION_CANDIDATES,
@@ -295,6 +304,11 @@ from .virtualization import (
 
 __all__ = [
     "AGENT_PROFILE_WIDGET_NAMES",
+    "APPROVAL_PRESENTER_RETRY_MS",
+    "AgentApproval",
+    "ApprovalPreview",
+    "ApprovalPreviewKind",
+    "ApprovalPreviewService",
     "AgentCompletionCandidate",
     "AgentCompletionRegistration",
     "AgentCompletionRegistry",
@@ -398,6 +412,8 @@ __all__ = [
     "MAX_OPERATIONS_CATALOG_ITEMS",
     "MAX_OPERATIONS_RECENT_CAPACITY",
     "MAX_COMPOSER_PASTE_BYTES",
+    "MAX_APPROVAL_PREVIEW_BYTES",
+    "MAX_APPROVAL_PREVIEW_TITLE_BYTES",
     "ManagedComposerExternalEditor",
     "MAX_CONTAINER_ITEMS",
     "MAX_FRAME_DECORATION_BYTES",

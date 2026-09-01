@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R26; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R27; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -124,9 +124,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   while execution and watch delivery retain live authority rechecks. Both
   runtimes now also own the unified `granted` / `denied` /
   `consent-required` policy point, redacted approval creation, bounded parked
-  continuations, and exact allow-once resume semantics. The next control slice
-  is the registered `agent-approval` widget, followed by guarded mutation
-  handlers. CI remains out of scope at the owner's request.
+  continuations, and exact allow-once resume semantics. The real registered
+  `agent-approval` overlay is now connected to that registry and dispatcher in
+  both runtimes. The next control slice is the guarded mutation handlers,
+  followed by remembered-policy persistence/revocation. CI remains out of
+  scope at the owner's request.
 - Durable protocol/operator audit storage now matches in C++ and Python.
   Persistence-enabled declarative hosts attach their live Schema 11.2 tail to
   a private, single-writer `audit/` segment store; hosts without persistent
@@ -138,9 +140,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   available through the existing audit-log API. Valid requests and their
   initial grant decisions are now recorded before queue submission, queue
   rejection is terminally audited, and execution/delivery still rechecks live
-  authority. Consent-required parking/continuation is now complete; the next
-  control gap is the operator-facing `agent-approval` widget, not audit
-  admission or durable storage.
+  authority. Consent-required parking/continuation and its operator-facing
+  `agent-approval` surface are now complete; the next control gap is the
+  remaining mutation catalog, not audit admission, durable storage, or prompt
+  presentation.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -13690,9 +13693,9 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   strict mypy is green over **196 package files**, and the native build plus
   focused host/profile/doctor/watch suites are green. No CI/workflow file was
   touched.
-- Next: connect the completed approval FSM to grant issuance, implement the
-  registered `agent-approval` widget and consent audit, then add the remaining
-  mutation handlers through the same dispatcher before any MCP/AHP adapter.
+- Next: add the remaining guarded mutation handlers through the same
+  dispatcher, then persist/revalidate/revoke remembered policy decisions before
+  any MCP/AHP adapter.
 
 ### R22 — reconciled `approval.decide` and multi-scope grants (AVUI-CTL-017/021/022, AVUI-AGT-009…012)
 
@@ -13929,3 +13932,63 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: register the `agent-approval` widget and its keyboard flow, then route
   the remaining guarded mutation handlers through this same policy/approval
   continuation path before implementing MCP or AHP adapters.
+
+### R27 — registry-backed agent approval overlay (AVUI-AGT-003/009…012, AVUI-CTL-022)
+
+- Re-read the recovered files 09, 10, 14, and 16 as the authoritative approval
+  contract. The `agent-repl` bundle remains a widget/profile composition and
+  does not imply trust: remembered scope and non-deny timeout policy require a
+  separate explicit trusted runtime stance. Canonical preview references are
+  data locators only and never carry authority.
+- Added the real `agent-approval` widget in C++ and Python and registered it in
+  factories, declarative catalogs, profile generation, public Python exports,
+  and configuration schemas. It derives from Dialog, remains inert until the
+  host injects typed approval/preview services, takes one exclusive presenter
+  lease, and drives the authoritative registry rather than maintaining a
+  parallel decision state.
+- Presentation is truthful and bounded: the modal shows textual risk,
+  capability, operation, canonical target, consequences, complete origin,
+  explicit data-egress state, redacted JSON arguments and exact argv, selected
+  grant scope, visible monotonic countdown/default, and an independently
+  resolved canonical preview. Unified diffs use the existing read-only
+  virtualized `agent-diff-view`; unavailable, missing, malformed, and failing
+  previews remain explicit. Inspection reports state/accessibility without raw
+  request values.
+- The presenter honors the restored queue rule: a request stays `REQUESTED`
+  behind an existing topmost modal, then transitions to `PRESENTED` only when
+  eligible. Queue advancement, Dialog focus trapping/restoration, terminal
+  dismissal, timeout, requester withdrawal, and hostile observer failures are
+  deterministic. Transition observers are isolated, the presenter lease is
+  single-owner, and teardown exhausts timers, command/Router handlers,
+  keybindings, observer ownership, and the lease.
+- Registered semantic commands are enabled exactly while the selected record
+  is `PRESENTED`. Enter allows, Esc denies, Ctrl+S cycles only the trust-admitted
+  scopes, Ctrl+D toggles details, and bracket bindings navigate diff hunks.
+  Dialog action-row buttons, pointer `widget.activate`, key bindings, and direct
+  command invocation converge on the same handlers. Remembered issuance is
+  trust-gated and the existing multi-scope grant registry supports independent
+  revocation.
+- Runtime hosts now retain one shared control-object resolver and attach a
+  typed approval preview adapter to WidgetTree before lifecycle hooks drain.
+  Embedders may inject a custom preview service. Approval trust and remembered
+  admission are explicit host configuration flags and are never inferred from
+  selecting `agent-repl`.
+- Added mirrored approval widget/lifecycle tests, including headless rendered
+  content, keyboard/pointer/action-row convergence, diff navigation, trust
+  gating, exclusive presentation, topmost-modal deferral, virtual-time timeout,
+  focus restoration, canonical preview references, and observer containment.
+  `docs/progress_matrix.md` now marks AVUI-AGT-003 and AVUI-AGT-009…011 done;
+  AVUI-AGT-012 remains partial only for declarative per-request-class timeout
+  configuration and persisted/reloaded/revalidated remembered decisions with a
+  public revocation/introspection route.
+- Verification: warning-clean native build; **1515/1515 CTest registrations**;
+  **1695 Python tests with 18 expected platform skips**; repository Ruff check;
+  strict mypy over **200 package files**; generated profile-schema drift and
+  package-copy checks; new approval-file Python/native formatting; clean
+  diff checks. The repository-wide Ruff formatter still reports 153 pre-existing
+  files outside this slice; they were deliberately not mass-reformatted. No CI
+  or workflow file was touched.
+- Next: implement the remaining guarded mutation handlers through the same
+  three-verdict dispatcher, then complete remembered-policy persistence,
+  trust revalidation, inspection/revocation, and bounded trusted timeout policy
+  configuration before any MCP or AHP adapter.

@@ -228,3 +228,47 @@ def test_request_arguments_are_detached_and_close_withdraws_pending_once() -> No
     harness.registry.close()
     with pytest.raises(ApprovalError, match="closed"):
         harness.registry.create(harness.request("late"))
+
+
+def test_transition_observers_are_isolated_and_presenter_lease_is_exclusive() -> None:
+    harness = Harness()
+    observed: list[ApprovalRecord] = []
+
+    def hostile(_record: ApprovalRecord) -> None:
+        raise RuntimeError("presentation failed")
+
+    hostile_id = harness.registry.add_transition_observer(hostile)
+    observed_id = harness.registry.add_transition_observer(observed.append)
+    assert harness.registry.claim_presenter("primary")
+    assert harness.registry.claim_presenter("primary")
+    assert not harness.registry.claim_presenter("secondary")
+    harness.registry.create(harness.request("observed"))
+    harness.registry.present("observed")
+    assert [record.state for record in observed] == [
+        ApprovalState.REQUESTED,
+        ApprovalState.PRESENTED,
+    ]
+    assert harness.registry.transition_observer_failures == 2
+    assert harness.registry.remove_transition_observer(hostile_id)
+    assert harness.registry.remove_transition_observer(observed_id)
+    assert not harness.registry.remove_transition_observer(observed_id)
+    assert not harness.registry.release_presenter("secondary")
+    assert harness.registry.release_presenter("primary")
+    assert harness.registry.presenter_owner == ""
+
+
+def test_preview_reference_must_be_a_canonical_address() -> None:
+    request = Harness.request("invalid-preview")
+    with pytest.raises(ApprovalError, match="canonical"):
+        ApprovalRequest(
+            request.identifier,
+            request.capability,
+            request.operation,
+            request.target,
+            request.arguments,
+            request.origin,
+            request.risk,
+            request.trace_id,
+            request.consequences,
+            preview_ref="relative-preview",
+        )

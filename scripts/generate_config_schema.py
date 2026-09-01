@@ -567,6 +567,7 @@ def generated_profiles() -> Json:
     staged_selection_widgets = ["command-palette", "menu", "select"]
     staged_dialog_widgets = ["dialog"]
     agent_profile_widgets = [
+        "agent-approval",
         "agent-composer",
         "agent-diff-view",
         "agent-graph",

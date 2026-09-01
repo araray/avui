@@ -12,6 +12,7 @@ from avui.widget import (
 from avui.widget_schemas import builtin_widget_config_schemas
 
 from .agent_transcript import AgentTranscript
+from .agent_approval import AgentApproval
 from .agent_composer import AgentComposer
 from .agent_tool_inspector import AgentToolInspector
 from .agent_diff_view import AgentDiffView
@@ -92,6 +93,7 @@ TABS_WIDGET_NAMES = ("tabs",)
 SPLIT_WIDGET_NAMES = ("split",)
 
 AGENT_PROFILE_WIDGET_NAMES = (
+    "agent-approval",
     "agent-composer",
     "agent-diff-view",
     "agent-graph",
@@ -184,6 +186,7 @@ def split_widget_registrations() -> tuple[WidgetRegistration, ...]:
 
 def agent_profile_widget_registrations() -> tuple[WidgetRegistration, ...]:
     definitions = (
+        ("agent-approval", "AgentApproval", AgentApproval, False, False),
         ("agent-composer", "AgentComposer", AgentComposer, False, True),
         ("agent-diff-view", "AgentDiffView", AgentDiffView, False, True),
         ("agent-graph", "AgentGraph", AgentGraph, False, True),

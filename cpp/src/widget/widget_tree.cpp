@@ -87,6 +87,13 @@ bool WidgetTree::defer_internal(std::function<void()> callback,
     return config_.queue->post(std::move(message)) != PostResult::Rejected;
 }
 
+void WidgetTree::attach_approval_services(
+    control::ApprovalRegistry* registry,
+    widgets::ApprovalPreviewService* previews) {
+    approval_registry_ = registry;
+    approval_preview_service_ = previews;
+}
+
 WidgetTree::~WidgetTree() {
     // Do not invoke user lifecycle hooks from the destructor: callbacks may
     // refer to objects that were declared after the tree and have therefore

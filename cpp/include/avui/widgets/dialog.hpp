@@ -52,7 +52,7 @@ struct DialogCloseResult {
     std::string reason;
 };
 
-class Dialog final : public Widget {
+class Dialog : public Widget {
   public:
     using CloseCallback = std::function<void(const DialogCloseResult&)>;
 
@@ -91,6 +91,11 @@ class Dialog final : public Widget {
     Widget* body_widget() const noexcept { return body_widget_; }
 
     bool is_open() const noexcept { return open_; }
+    bool auto_open() const noexcept { return auto_open_; }
+    // Specialized modal owners (for example agent-approval) drive opening
+    // from an external lifecycle and disable Dialog's ordinary mount-time
+    // auto-open behavior before mounting.
+    void set_auto_open(bool enabled) noexcept { auto_open_ = enabled; }
     bool open(std::string trace_id = {});
     bool accept(std::string trace_id = {});
     bool cancel(std::string trace_id = {});
@@ -119,6 +124,14 @@ class Dialog final : public Widget {
     void on_mount() override;
     void on_ready() override;
     void on_unmount() override;
+
+  protected:
+    virtual std::string_view default_accept_command() const noexcept {
+        return "dialog.accept";
+    }
+    virtual std::string_view default_cancel_command() const noexcept {
+        return "dialog.cancel";
+    }
 
   private:
     friend class DialogLayer;
@@ -180,6 +193,7 @@ class Dialog final : public Widget {
     Rect action_row_rect_{};
 
     bool open_ = false;
+    bool auto_open_ = true;
     bool opening_pending_ = false;
     bool auto_open_pending_ = false;
     bool rebuild_pending_ = false;

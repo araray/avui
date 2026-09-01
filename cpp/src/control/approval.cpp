@@ -174,6 +174,15 @@ void ApprovalRequest::validate() const {
   bounded_text(trace_id, "trace id", 256);
   bounded_text(consequences, "consequences", 4'096);
   bounded_text(preview_ref, "preview reference", 4'096, true);
+  if (!preview_ref.empty()) {
+    try {
+      if (canonicalize(preview_ref) != preview_ref) {
+        fail("preview reference must be a canonical address");
+      }
+    } catch (const AddressError &) {
+      fail("preview reference must be a canonical address");
+    }
+  }
   bounded_text(session_id, "session id", 256, true);
   try {
     if (canonicalize(target) != target) {
@@ -317,7 +326,7 @@ ApprovalRegistry::Entry &ApprovalRegistry::entry(std::string_view identifier) {
 }
 
 void ApprovalRegistry::emit(const ApprovalRecord &record,
-                            std::string event_type) const {
+                            std::string event_type) {
   publish_admission_record(record);
   const auto nullable_verdict = record.verdict.has_value()
                                     ? nlohmann::json(to_string(*record.verdict))
@@ -367,6 +376,53 @@ void ApprovalRegistry::emit(const ApprovalRecord &record,
   if (event_sink_) {
     event_sink_(event);
   }
+  const auto observers = transition_observers_;
+  for (const auto &[registration, observer] : observers) {
+    (void)registration;
+    try {
+      observer(record);
+    } catch (...) {
+      ++transition_observer_failures_;
+    }
+  }
+}
+
+std::uint64_t
+ApprovalRegistry::add_transition_observer(TransitionObserver observer) {
+  if (!observer) {
+    fail("transition observer must not be empty");
+  }
+  const std::uint64_t registration = next_transition_observer_id_++;
+  transition_observers_.emplace_back(registration, std::move(observer));
+  return registration;
+}
+
+bool ApprovalRegistry::remove_transition_observer(std::uint64_t registration) {
+  const auto found = std::find_if(
+      transition_observers_.begin(), transition_observers_.end(),
+      [registration](const auto &entry) { return entry.first == registration; });
+  if (found == transition_observers_.end()) {
+    return false;
+  }
+  transition_observers_.erase(found);
+  return true;
+}
+
+bool ApprovalRegistry::claim_presenter(std::string owner_id) {
+  bounded_text(owner_id, "presenter owner", 256);
+  if (closed_ || (!presenter_owner_.empty() && presenter_owner_ != owner_id)) {
+    return false;
+  }
+  presenter_owner_ = std::move(owner_id);
+  return true;
+}
+
+bool ApprovalRegistry::release_presenter(std::string_view owner_id) {
+  if (presenter_owner_ != owner_id) {
+    return false;
+  }
+  presenter_owner_.clear();
+  return true;
 }
 
 bool ApprovalRegistry::evict_one_terminal() {
@@ -624,6 +680,8 @@ void ApprovalRegistry::close() {
   }
   event_sink_ = {};
   audit_ = nullptr;
+  transition_observers_.clear();
+  presenter_owner_.clear();
   lifetime_.reset();
   if (first_error) {
     std::rethrow_exception(first_error);

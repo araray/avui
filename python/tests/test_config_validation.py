@@ -84,6 +84,10 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "app.interrupt",
         "app.quit",
         "app.suspend",
+        "approval.allow",
+        "approval.cycle_scope",
+        "approval.deny",
+        "approval.toggle_details",
         "dialog.accept",
         "dialog.cancel",
         "dialog.dismiss",
@@ -126,9 +130,11 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
     assert "agent-diff-view" in catalog.focusable_widget_types
     assert "agent-graph" in catalog.widget_types
     assert "agent-graph" in catalog.focusable_widget_types
+    assert "agent-approval" in catalog.widget_types
+    assert "agent-approval" not in catalog.focusable_widget_types
     assert {"diff.apply", "diff.hunk.next"} <= catalog.command_names
     assert {"task.retry", "task.approval.open"} <= catalog.command_names
-    assert len(catalog.widget_config_schemas) == 33
+    assert len(catalog.widget_config_schemas) == 34
     assert (
         catalog.widget_config_schemas["label"]["$id"] == "avui.widget/label.config/v1"
     )

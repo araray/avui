@@ -87,6 +87,9 @@ from avui.widget import (
 from avui.widgets import (
     AgentCompletionRegistry,
     AgentTaskActionService,
+    ApprovalPreview,
+    ApprovalPreviewKind,
+    ApprovalPreviewService,
     CallbackComposerExternalEditor,
     CanvasRendererRegistry,
     ComposerExternalEditorService,
@@ -150,6 +153,39 @@ class RuntimeHostError(RuntimeError):
         self.environment_error = environment_error
 
 
+class _ControlObjectApprovalPreviewService(ApprovalPreviewService):
+    def __init__(self, resolver: RuntimeControlObjectResolver) -> None:
+        self._resolver = resolver
+
+    def resolve(self, canonical_reference: str) -> ApprovalPreview | None:
+        selected = self._resolver.get(canonical_reference)
+        if selected is None:
+            return None
+        for key in ("unified_diff", "diff"):
+            content = selected.state.get(key)
+            if isinstance(content, str):
+                return ApprovalPreview(
+                    ApprovalPreviewKind.UNIFIED_DIFF,
+                    "Proposed mutation",
+                    content,
+                )
+        for key in ("preview", "text"):
+            content = selected.state.get(key)
+            if isinstance(content, str):
+                return ApprovalPreview(
+                    ApprovalPreviewKind.TEXT,
+                    f"Preview of {selected.address}",
+                    content,
+                )
+        import json
+
+        return ApprovalPreview(
+            ApprovalPreviewKind.TEXT,
+            f"Preview of {selected.address}",
+            json.dumps(selected.state, ensure_ascii=False, indent=2),
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class RuntimeHostConfig:
     view_id: str | None = None
@@ -184,6 +220,9 @@ class RuntimeHostConfig:
     tool_action_service: ToolActionService | None = None
     diff_review_action_service: DiffReviewActionService | None = None
     agent_task_action_service: AgentTaskActionService | None = None
+    approval_trusted: bool = False
+    approval_remembered_allowed: bool = False
+    approval_preview_service: ApprovalPreviewService | None = None
 
     def __post_init__(self) -> None:
         if self.view_id is not None and not isinstance(self.view_id, str):
@@ -215,6 +254,21 @@ class RuntimeHostConfig:
             raise TypeError("runtime host provider activation must be a boolean")
         if type(self.strict_paint) is not bool:
             raise TypeError("runtime host strict_paint must be a boolean")
+        if (
+            type(self.approval_trusted) is not bool
+            or type(self.approval_remembered_allowed) is not bool
+        ):
+            raise TypeError("runtime host approval trust settings must be booleans")
+        if self.approval_remembered_allowed and not self.approval_trusted:
+            raise ValueError(
+                "runtime host remembered approvals require trusted posture"
+            )
+        if self.approval_preview_service is not None and not isinstance(
+            self.approval_preview_service, ApprovalPreviewService
+        ):
+            raise TypeError(
+                "runtime host approval preview service must be typed or None"
+            )
         if not isinstance(self.session, RuntimeSessionConfig):
             raise TypeError("runtime host session config has the wrong type")
         if self.widget_registry is not None and not isinstance(
@@ -231,8 +285,13 @@ class RuntimeHostConfig:
             raise TypeError(
                 "runtime host interrupt policy must be an InterruptPolicyConfig"
             )
-        if self.persistence_enabled is not None and type(self.persistence_enabled) is not bool:
-            raise TypeError("runtime host persistence enablement must be boolean or None")
+        if (
+            self.persistence_enabled is not None
+            and type(self.persistence_enabled) is not bool
+        ):
+            raise TypeError(
+                "runtime host persistence enablement must be boolean or None"
+            )
         if self.state_path is not None and not isinstance(self.state_path, Path):
             raise TypeError("runtime host state path must be a Path or None")
         if self.persistence_instance_id is not None and (
@@ -245,7 +304,9 @@ class RuntimeHostConfig:
         if self.persistence_redactor is not None and not callable(
             self.persistence_redactor
         ):
-            raise TypeError("runtime host persistence redactor must be callable or None")
+            raise TypeError(
+                "runtime host persistence redactor must be callable or None"
+            )
         if self.confirmation_service is not None and not isinstance(
             self.confirmation_service, ModalConfirmationService
         ):
@@ -261,15 +322,43 @@ class RuntimeHostConfig:
         ):
             raise TypeError("runtime host suspension activity must be callable")
         services: tuple[tuple[str, object | None, type[object]], ...] = (
-            ("text validator registry", self.text_validator_registry, TextValidatorRegistry),
+            (
+                "text validator registry",
+                self.text_validator_registry,
+                TextValidatorRegistry,
+            ),
             ("clipboard service", self.clipboard_service, ClipboardService),
-            ("item renderer registry", self.item_renderer_registry, ItemRendererRegistry),
-            ("canvas renderer registry", self.canvas_renderer_registry, CanvasRendererRegistry),
-            ("agent completion registry", self.agent_completion_registry, AgentCompletionRegistry),
-            ("prompt template registry", self.prompt_template_registry, PromptTemplateRegistry),
+            (
+                "item renderer registry",
+                self.item_renderer_registry,
+                ItemRendererRegistry,
+            ),
+            (
+                "canvas renderer registry",
+                self.canvas_renderer_registry,
+                CanvasRendererRegistry,
+            ),
+            (
+                "agent completion registry",
+                self.agent_completion_registry,
+                AgentCompletionRegistry,
+            ),
+            (
+                "prompt template registry",
+                self.prompt_template_registry,
+                PromptTemplateRegistry,
+            ),
             ("tool action service", self.tool_action_service, ToolActionService),
-            ("diff review action service", self.diff_review_action_service, DiffReviewActionService),
-            ("agent task action service", self.agent_task_action_service, AgentTaskActionService),
+            (
+                "diff review action service",
+                self.diff_review_action_service,
+                DiffReviewActionService,
+            ),
+            (
+                "agent task action service",
+                self.agent_task_action_service,
+                AgentTaskActionService,
+            ),
         )
         for name, service, expected in services:
             if service is not None and not isinstance(service, expected):
@@ -344,9 +433,7 @@ def _interrupt_policy(
             _fail(f"/effective_settings/interrupt/{name}", "expected a string")
         return value
 
-    window = selected.get(
-        "double_press_window_ms", defaults.double_press_window_ms
-    )
+    window = selected.get("double_press_window_ms", defaults.double_press_window_ms)
     if type(window) is not int:
         _fail(
             "/effective_settings/interrupt/double_press_window_ms",
@@ -369,9 +456,7 @@ def _interrupt_policy(
         _fail("/effective_settings/interrupt", str(error))
 
 
-def _selected_view(
-    forest: RuntimeWidgetForest, selected: str | None
-) -> RuntimeView:
+def _selected_view(forest: RuntimeWidgetForest, selected: str | None) -> RuntimeView:
     if not forest.views:
         _fail("/views", "constructed widget forest has no views")
     identifier = forest.views[0].id if selected is None else selected
@@ -401,9 +486,7 @@ _PERSISTENCE_INSTANCE_SEQUENCE = itertools.count(1)
 _SNAPSHOT_SEQUENCE = itertools.count(1)
 
 
-def _persistence_enabled(
-    plan: ConstructionPlan, override: bool | None
-) -> bool:
+def _persistence_enabled(plan: ConstructionPlan, override: bool | None) -> bool:
     if override is not None:
         return override
     settings = plan.value.get("effective_settings")
@@ -437,11 +520,7 @@ def _persistence_storage_config(
                 if source and not source.startswith("<")
                 else config_path.resolve(strict=False).parent
             )
-            state_path = (
-                selected
-                if selected.is_absolute()
-                else base / selected
-            )
+            state_path = selected if selected.is_absolute() else base / selected
     maximum = declared.get("max_size_bytes", 16 * 1024 * 1024)
     if type(maximum) is not int:
         _fail("/persistence/max_size_bytes", "expected an integer")
@@ -642,9 +721,7 @@ class DeclarativeRuntimeHost:
             Callable[[OscillationDiagnostic], None] | None
         ) = None
         self._layout_collapse_sink: Callable[[str, int], None] | None = None
-        self._host_focus_delivery: (
-            Callable[[Event, object | None], bool] | None
-        ) = None
+        self._host_focus_delivery: Callable[[Event, object | None], bool] | None = None
         self._host_command_event_sink: Callable[[Event], None] | None = None
         self._mounted_root_id = ""
         self._confirmation_attached = False
@@ -678,10 +755,7 @@ class DeclarativeRuntimeHost:
                         "reason": note.reason,
                         "lifecycle_sequence": note.sequence,
                     },
-                    (
-                        "avui://app/"
-                        f"{quote(self.application.app_id, safe='-._~')}"
-                    ),
+                    (f"avui://app/{quote(self.application.app_id, safe='-._~')}"),
                 )
             )
 
@@ -689,9 +763,7 @@ class DeclarativeRuntimeHost:
             observe_lifecycle
         )
 
-        self.models: RuntimeModelGraph = instantiate_model_graph(
-            plan, self.application
-        )
+        self.models: RuntimeModelGraph = instantiate_model_graph(plan, self.application)
         self.widget_registry = (
             core_widget_registry()
             if self.config.widget_registry is None
@@ -734,6 +806,7 @@ class DeclarativeRuntimeHost:
         self.providers: RuntimeProviderGraph = instantiate_provider_graph(
             plan, self.application, self.provider_services
         )
+
         def observe_provider_state(event: Event) -> None:
             self._publish_direct(event)
 
@@ -854,6 +927,7 @@ class DeclarativeRuntimeHost:
                 diagnostic_sink=self.diagnose,
             )
         )
+
         def selection_address(node: object) -> str:
             identifier = getattr(node, "identifier", None)
             widget = self.tree.find(identifier) if isinstance(identifier, str) else None
@@ -875,44 +949,46 @@ class DeclarativeRuntimeHost:
 
         self.control_audit = self._initialize_control_audit()
         self.approvals = ApprovalRegistry(
-            (
-                "avui://app/"
-                f"{quote(self.application.app_id, safe='-._~')}"
-            ),
+            (f"avui://app/{quote(self.application.app_id, safe='-._~')}"),
             self.application.scheduler,
             self.emitter,
             publish_approval_event,
             audit=self.control_audit,
+            trusted=self.config.approval_trusted,
+            remembered_allowed=self.config.approval_remembered_allowed,
         )
         self.control_sessions = SessionRegistry(
-            (
-                "avui://app/"
-                f"{quote(self.application.app_id, safe='-._~')}"
-            ),
+            (f"avui://app/{quote(self.application.app_id, safe='-._~')}"),
             self.application.scheduler,
             self.emitter,
             publish_approval_event,
             approvals=self.approvals,
             audit=self.control_audit,
         )
+        self.control_resolver = RuntimeControlObjectResolver(
+            self.application,
+            self.tree,
+            self.view.id,
+            providers=self.providers.manager,
+            models=self.models.registry,
+            bindings=self.bindings.engine,
+            commands=self.commands,
+            tags=self.tags,
+            selections=self.selections,
+            approvals=self.approvals,
+            sessions=self.control_sessions,
+            diagnostics=self.diagnostics,
+            snapshots=self.control_snapshots,
+        )
+        self.approval_previews = (
+            self.config.approval_preview_service
+            or _ControlObjectApprovalPreviewService(self.control_resolver)
+        )
+        self.tree.attach_approval_services(self.approvals, self.approval_previews)
         self.control = ControlDispatcher(
             self.application.queue,
             self.application.scheduler,
-            RuntimeControlObjectResolver(
-                self.application,
-                self.tree,
-                self.view.id,
-                providers=self.providers.manager,
-                models=self.models.registry,
-                bindings=self.bindings.engine,
-                commands=self.commands,
-                tags=self.tags,
-                selections=self.selections,
-                approvals=self.approvals,
-                sessions=self.control_sessions,
-                diagnostics=self.diagnostics,
-                snapshots=self.control_snapshots,
-            ),
+            self.control_resolver,
             self.control_sessions,
             self.approvals,
             self.control_audit,
@@ -1104,9 +1180,8 @@ class DeclarativeRuntimeHost:
             attempt(interrupts.close)
 
         confirmations = getattr(self, "confirmations", None)
-        if (
-            getattr(self, "_confirmation_attached", False)
-            and isinstance(confirmations, DialogConfirmationService)
+        if getattr(self, "_confirmation_attached", False) and isinstance(
+            confirmations, DialogConfirmationService
         ):
             self._confirmation_attached = False
             attempt(confirmations.detach)
@@ -1197,14 +1272,12 @@ class DeclarativeRuntimeHost:
         self.persistence_store = store
         for diagnostic in store.diagnostics:
             self.diagnose(
-                f"persistence storage [{diagnostic.code.value}]: "
-                f"{diagnostic.message}"
+                f"persistence storage [{diagnostic.code.value}]: {diagnostic.message}"
             )
         loaded = store.load()
         for diagnostic in loaded.diagnostics:
             self.diagnose(
-                f"persistence load [{diagnostic.code.value}]: "
-                f"{diagnostic.message}"
+                f"persistence load [{diagnostic.code.value}]: {diagnostic.message}"
             )
         if loaded.snapshot is not None:
             self._remember_snapshot(loaded.snapshot)
@@ -1220,6 +1293,7 @@ class DeclarativeRuntimeHost:
                 f"{restore_diagnostic.message}"
             )
         if store.active:
+
             def write_snapshot(snapshot: SnapshotEnvelope) -> WriteResult:
                 result = store.write(snapshot)
                 if result.written:
@@ -1281,16 +1355,12 @@ class DeclarativeRuntimeHost:
             del self.control_snapshots[:-2]
 
     def _capture_persistence_section(self) -> SnapshotSection:
-        grouped: dict[
-            str, tuple[list[PersistenceField], dict[str, object]]
-        ] = {}
+        grouped: dict[str, tuple[list[PersistenceField], dict[str, object]]] = {}
         for resolved in self.persistence_state.declarations.fields:
             widget = self.forest.find(resolved.stable_id)
             if widget is None:
                 continue
-            declarations, values = grouped.setdefault(
-                resolved.stable_id, ([], {})
-            )
+            declarations, values = grouped.setdefault(resolved.stable_id, ([], {}))
             declarations.append(resolved.declaration)
             values[resolved.declaration.key] = widget.capture_persistence_field(
                 resolved.declaration.key
@@ -1307,9 +1377,7 @@ class DeclarativeRuntimeHost:
             redactor=redactor,
         )
 
-    def _make_persistence_snapshot(
-        self, section: SnapshotSection
-    ) -> SnapshotEnvelope:
+    def _make_persistence_snapshot(self, section: SnapshotSection) -> SnapshotEnvelope:
         created_ms = time.time_ns() // 1_000_000
         return SnapshotEnvelope(
             f"snap-{created_ms}-{next(_SNAPSHOT_SEQUENCE)}",
@@ -1322,8 +1390,7 @@ class DeclarativeRuntimeHost:
     def _record_persistence_write(self, result: WriteResult) -> None:
         for diagnostic in result.diagnostics:
             self.diagnose(
-                f"persistence write [{diagnostic.code.value}]: "
-                f"{diagnostic.message}"
+                f"persistence write [{diagnostic.code.value}]: {diagnostic.message}"
             )
 
     def persistence_inspection(self) -> dict[str, object]:
@@ -1786,9 +1853,7 @@ class DeclarativeRuntimeHost:
                 self._suspended_focus = None
                 self._widgets_suspended = False
             if errors:
-                raise BaseExceptionGroup(
-                    "declarative runtime unmount failed", errors
-                )
+                raise BaseExceptionGroup("declarative runtime unmount failed", errors)
 
         for name, callback in (
             ("resolve_theme", resolve_theme),

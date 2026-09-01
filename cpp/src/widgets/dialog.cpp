@@ -451,11 +451,13 @@ class DialogPanel final : public Widget {
                 bool handled = true;
                 if (key == "Escape") {
                     if (!repeat) {
-                        context.dispatch_command("dialog.cancel");
+                        context.dispatch_command(
+                            owner_.default_cancel_command());
                     }
                 } else if (key == "Enter") {
                     if (!repeat) {
-                        context.dispatch_command("dialog.accept");
+                        context.dispatch_command(
+                            owner_.default_accept_command());
                     }
                 } else if (key == "Tab") {
                     if (owner_.focus_ != nullptr) {
@@ -1280,8 +1282,9 @@ void Dialog::on_mount() {
     router_ = tree() != nullptr ? tree()->router() : nullptr;
     focus_ = tree() != nullptr ? tree()->focus_manager() : nullptr;
     register_commands();
-    auto_open_pending_ = true;
-    if (focus_ != nullptr && focus_->active_scope() != nullptr) {
+    auto_open_pending_ = auto_open_;
+    if (auto_open_pending_ && focus_ != nullptr &&
+        focus_->active_scope() != nullptr) {
         schedule_open();
     }
 }

@@ -479,6 +479,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
     """Return the schema documents attached to the typed registrations."""
 
     schemas: dict[str, dict[str, Any]] = {
+        "agent-approval": _widget_schema("agent-approval", {}),
         "agent-composer": _widget_schema(
             "agent-composer",
             {

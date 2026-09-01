@@ -65,6 +65,7 @@ class TextValidatorRegistry;
 class ToolActionService;
 class DiffReviewActionService;
 class AgentTaskActionService;
+class ApprovalPreviewService;
 } // namespace widgets
 } // namespace avui
 
@@ -159,6 +160,13 @@ struct RuntimeHostConfig {
     widgets::ToolActionService* tool_actions = nullptr;
     widgets::DiffReviewActionService* diff_review_actions = nullptr;
     widgets::AgentTaskActionService* agent_task_actions = nullptr;
+    // Consent authority is explicit runtime policy, never inferred from the
+    // selected widget profile. Persisted scopes require both flags.
+    bool approval_trusted = false;
+    bool approval_remembered_allowed = false;
+    // Optional trusted resolver for proposal/diff references. When null the
+    // host projects ordinary readable control-object state.
+    widgets::ApprovalPreviewService* approval_previews = nullptr;
     std::function<std::optional<std::string>(std::string)>
         composer_editor_activity;
 

@@ -138,6 +138,17 @@ class ApprovalRequest:
         _bounded_text(self.trace_id, "trace id", 256)
         _bounded_text(self.consequences, "consequences", 4_096)
         _bounded_text(self.preview_ref, "preview reference", 4_096, empty=True)
+        if self.preview_ref:
+            try:
+                canonical = canonicalize_address(self.preview_ref)
+            except ValueError as error:
+                raise ApprovalError(
+                    "approval preview reference must be a canonical address"
+                ) from error
+            if canonical != self.preview_ref:
+                raise ApprovalError(
+                    "approval preview reference must be a canonical address"
+                )
         _bounded_text(self.session_id, "session id", 256, empty=True)
         if canonicalize_address(self.target) != self.target:
             raise ApprovalError("approval target must be a canonical address")
@@ -205,6 +216,7 @@ class _ApprovalEntry:
 
 ApprovalEventSink = Callable[[Event], None]
 ApprovalTerminalSink = Callable[[ApprovalRecord], None]
+ApprovalTransitionObserver = Callable[[ApprovalRecord], None]
 
 
 class ApprovalRegistry:
@@ -256,6 +268,10 @@ class ApprovalRegistry:
         self._closed = False
         self._admission_lock = Lock()
         self._admission_records: dict[str, ApprovalRecord] = {}
+        self._transition_observers: dict[int, ApprovalTransitionObserver] = {}
+        self._next_transition_observer = 1
+        self._transition_observer_failures = 0
+        self._presenter_owner = ""
 
     @property
     def identifiers(self) -> tuple[str, ...]:
@@ -272,6 +288,44 @@ class ApprovalRegistry:
     @property
     def remembered_allowed(self) -> bool:
         return self._remembered_allowed
+
+    @property
+    def transition_observer_failures(self) -> int:
+        return self._transition_observer_failures
+
+    @property
+    def presenter_owner(self) -> str:
+        return self._presenter_owner
+
+    def add_transition_observer(self, observer: ApprovalTransitionObserver) -> int:
+        if not callable(observer):
+            raise TypeError("approval transition observer must be callable")
+        registration = self._next_transition_observer
+        self._next_transition_observer += 1
+        self._transition_observers[registration] = observer
+        return registration
+
+    def remove_transition_observer(self, registration: int) -> bool:
+        if type(registration) is not int:
+            raise TypeError("approval transition observer ID must be an int")
+        return self._transition_observers.pop(registration, None) is not None
+
+    def claim_presenter(self, owner_id: str) -> bool:
+        _bounded_text(owner_id, "presenter owner", 256)
+        if self._closed or (
+            self._presenter_owner and self._presenter_owner != owner_id
+        ):
+            return False
+        self._presenter_owner = owner_id
+        return True
+
+    def release_presenter(self, owner_id: str) -> bool:
+        if not isinstance(owner_id, str):
+            raise TypeError("approval presenter owner must be a string")
+        if self._presenter_owner != owner_id:
+            return False
+        self._presenter_owner = ""
+        return True
 
     def _address(self, identifier: str) -> str:
         return f"{self._app_address}/approval/{encode_segment(identifier)}"
@@ -353,6 +407,11 @@ class ApprovalRegistry:
             )
         if self._event_sink is not None:
             self._event_sink(event)
+        for observer in tuple(self._transition_observers.values()):
+            try:
+                observer(record)
+            except BaseException:
+                self._transition_observer_failures += 1
 
     def _evict_one_terminal(self) -> bool:
         for identifier, entry in self._entries.items():
@@ -600,6 +659,8 @@ class ApprovalRegistry:
             self._admission_records.clear()
         self._event_sink = None
         self._audit = None
+        self._transition_observers.clear()
+        self._presenter_owner = ""
         if errors:
             raise BaseExceptionGroup("approval registry close failed", errors)
 
@@ -617,6 +678,7 @@ __all__ = [
     "ApprovalRisk",
     "ApprovalScope",
     "ApprovalState",
+    "ApprovalTransitionObserver",
     "ApprovalVerdict",
     "ApprovalVia",
 ]

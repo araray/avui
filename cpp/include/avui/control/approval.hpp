@@ -115,6 +115,7 @@ class ApprovalRegistry {
 public:
   using EventSink = std::function<void(const Event &)>;
   using TerminalSink = std::function<void(const ApprovalRecord &)>;
+  using TransitionObserver = std::function<void(const ApprovalRecord &)>;
 
   ApprovalRegistry(std::string app_address, Scheduler &scheduler,
                    const EventEmitter &emitter, EventSink event_sink = {},
@@ -139,6 +140,21 @@ public:
   // is already terminal, the callback is invoked immediately. A terminal
   // transition consumes the callback exactly once after publishing its event.
   void set_terminal_sink(std::string_view identifier, TerminalSink sink);
+
+  // Presentation observers are isolated from the authoritative lifecycle:
+  // exceptions are counted and contained so a UI cannot roll back a policy
+  // transition that has already been audited and published.
+  std::uint64_t add_transition_observer(TransitionObserver observer);
+  bool remove_transition_observer(std::uint64_t registration);
+  std::uint64_t transition_observer_failures() const noexcept {
+    return transition_observer_failures_;
+  }
+
+  // Exactly one mounted approval presenter may drain the modal queue. A
+  // disappearing presenter releases the lease without changing records.
+  bool claim_presenter(std::string owner_id);
+  bool release_presenter(std::string_view owner_id);
+  const std::string &presenter_owner() const noexcept { return presenter_owner_; }
 
   std::optional<ApprovalRecord> find(std::string_view identifier) const;
   std::optional<ApprovalRecord>
@@ -165,7 +181,7 @@ private:
 
   std::string approval_address(std::string_view identifier) const;
   Entry &entry(std::string_view identifier);
-  void emit(const ApprovalRecord &record, std::string event_type) const;
+  void emit(const ApprovalRecord &record, std::string event_type);
   bool evict_one_terminal();
   ApprovalRecord decide(Entry &selected, ApprovalVerdict verdict,
                         std::optional<ApprovalScope> scope, ApprovalVia via);
@@ -188,6 +204,11 @@ private:
   bool closed_ = false;
   mutable std::mutex admission_mutex_;
   mutable std::unordered_map<std::string, ApprovalRecord> admission_records_;
+  std::vector<std::pair<std::uint64_t, TransitionObserver>>
+      transition_observers_;
+  std::uint64_t next_transition_observer_id_ = 1;
+  std::uint64_t transition_observer_failures_ = 0;
+  std::string presenter_owner_;
   std::shared_ptr<const void> lifetime_ = std::make_shared<const int>(0);
 };
 

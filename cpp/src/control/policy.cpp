@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include <avui/core/address.hpp>
 #include <avui/text/utf8.hpp>
 
 namespace avui::control {
@@ -89,6 +90,17 @@ void CapabilityPolicyDecision::validate() const {
   require_text(consequences, "consequences", 4'096,
                verdict != CapabilityPolicyVerdict::ConsentRequired);
   require_text(preview_ref, "preview reference", 4'096, true);
+  if (!preview_ref.empty()) {
+    try {
+      if (canonicalize(preview_ref) != preview_ref) {
+        throw std::invalid_argument(
+            "capability policy preview reference must be canonical");
+      }
+    } catch (const AddressError &) {
+      throw std::invalid_argument(
+          "capability policy preview reference must be canonical");
+    }
+  }
   if (timeout_ms < kMinimumApprovalTimeoutMs ||
       timeout_ms > kMaximumApprovalTimeoutMs) {
     throw std::invalid_argument("capability policy timeout is invalid");

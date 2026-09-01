@@ -37,6 +37,10 @@ class NamedRegistration:
 _SCHEMAS = builtin_widget_config_schemas()
 _WIDGETS = (
     WidgetRegistration(
+        "agent-approval",
+        config_schema=_SCHEMAS["agent-approval"],
+    ),
+    WidgetRegistration(
         "agent-composer",
         focusable=True,
         config_schema=_SCHEMAS["agent-composer"],
@@ -152,6 +156,10 @@ _TRANSFORMS = tuple(
 _COMMANDS = tuple(
     NamedRegistration(name)
     for name in (
+        "approval.allow",
+        "approval.cycle_scope",
+        "approval.deny",
+        "approval.toggle_details",
         "composer.cancel",
         "composer.complete",
         "composer.completion.apply",

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 import json
 
+from avui.core import canonicalize_address
 from avui.core.persistence import JsonValue, exact_json_value
 from avui.data.redaction import RedactionPolicy, Redactor
 
@@ -129,6 +130,17 @@ class CapabilityPolicyDecision:
             or len(self.preview_ref) > 4_096
         ):
             raise ValueError("capability policy preview reference must be bounded text")
+        if self.preview_ref:
+            try:
+                canonical = canonicalize_address(self.preview_ref)
+            except ValueError as error:
+                raise ValueError(
+                    "capability policy preview reference must be canonical"
+                ) from error
+            if canonical != self.preview_ref:
+                raise ValueError(
+                    "capability policy preview reference must be canonical"
+                )
         if type(self.data_leaving) is not bool:
             raise TypeError("capability policy data-leaving flag must be a boolean")
         if (

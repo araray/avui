@@ -27,6 +27,7 @@ from .approval import (
     ApprovalRisk,
     ApprovalScope,
     ApprovalState,
+    ApprovalTransitionObserver,
     ApprovalVerdict,
     ApprovalVia,
 )
@@ -117,6 +118,7 @@ __all__ = [
     "ApprovalRisk",
     "ApprovalScope",
     "ApprovalState",
+    "ApprovalTransitionObserver",
     "ApprovalVerdict",
     "ApprovalVia",
     "AuditCapabilityCheck",

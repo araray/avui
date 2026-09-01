@@ -40,6 +40,7 @@ from .services import (
 from .widget import DuplicateIdError, Widget, WidgetError
 
 if TYPE_CHECKING:
+    from avui.control import ApprovalRegistry
     from avui.data import BindingEngine, ProviderManager
     from avui.style import StyleEngine
     from avui.widgets.agent_composer import (
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
     from avui.widgets.agent_tool_inspector import ToolActionService
     from avui.widgets.agent_diff_view import DiffReviewActionService
     from avui.widgets.agent_graph import AgentTaskActionService
+    from avui.widgets.agent_approval import ApprovalPreviewService
 
 
 WidgetEventFactory = Callable[[str, JsonValue, str], Event]
@@ -203,9 +205,7 @@ class WidgetTreeConfig:
             if self.agent_completion_registry is not None and not isinstance(
                 self.agent_completion_registry, AgentCompletionRegistry
             ):
-                raise TypeError(
-                    "widget tree completion registry must be typed or None"
-                )
+                raise TypeError("widget tree completion registry must be typed or None")
             if self.prompt_template_registry is not None and not isinstance(
                 self.prompt_template_registry, PromptTemplateRegistry
             ):
@@ -332,6 +332,8 @@ class WidgetTree:
         self._hook_recovery_timer = 0
         self._hook_queue_rejected = 0
         self._hook_batches_recovered = 0
+        self._approval_registry: ApprovalRegistry | None = None
+        self._approval_preview_service: ApprovalPreviewService | None = None
         try:
             if config.pipeline is not None and config.style_engine is not None:
                 previous_style_engine = config.pipeline.style_engine
@@ -378,9 +380,7 @@ class WidgetTree:
                         tree._apply_reduced_motion(enabled)
 
                 self._reduced_motion_observer = (
-                    config.scheduler.add_reduced_motion_observer(
-                        reduced_motion_changed
-                    )
+                    config.scheduler.add_reduced_motion_observer(reduced_motion_changed)
                 )
             if command_registry is not None and config.router is not None:
                 router = config.router
@@ -540,6 +540,33 @@ class WidgetTree:
         return self._config.agent_task_action_service
 
     @property
+    def approval_registry(self) -> ApprovalRegistry | None:
+        return self._approval_registry
+
+    @property
+    def approval_preview_service(self) -> ApprovalPreviewService | None:
+        return self._approval_preview_service
+
+    def attach_approval_services(
+        self,
+        registry: ApprovalRegistry | None,
+        previews: ApprovalPreviewService | None = None,
+    ) -> None:
+        from avui.control import ApprovalRegistry
+        from avui.widgets.agent_approval import ApprovalPreviewService
+
+        if self._closed:
+            raise WidgetError(
+                "widget.tree: cannot attach approval services after close"
+            )
+        if registry is not None and not isinstance(registry, ApprovalRegistry):
+            raise TypeError("widget tree approval registry must be typed or None")
+        if previews is not None and not isinstance(previews, ApprovalPreviewService):
+            raise TypeError("widget tree approval previews must be typed or None")
+        self._approval_registry = registry
+        self._approval_preview_service = previews
+
+    @property
     def address_prefix(self) -> str:
         return self._config.address_prefix
 
@@ -557,10 +584,7 @@ class WidgetTree:
 
     def _overlay_widget_prefix(self, identifier: str) -> str:
         app_address = self.address_prefix.split("/view/", 1)[0]
-        return (
-            f"{app_address}/overlay/"
-            f"{quote(identifier, safe='-._~')}/widget/"
-        )
+        return f"{app_address}/overlay/{quote(identifier, safe='-._~')}/widget/"
 
     @property
     def tag_index(self) -> TagIndex | None:
@@ -581,9 +605,7 @@ class WidgetTree:
     @property
     def base_roots(self) -> tuple[Widget, ...]:
         return tuple(
-            root
-            for root in self._roots
-            if root.identifier not in self._overlay_roots
+            root for root in self._roots if root.identifier not in self._overlay_roots
         )
 
     @property
@@ -1184,9 +1206,7 @@ class WidgetTree:
     def resume_all_now(self) -> None:
         self._run_hooks_now("resume")
 
-    def _prepare_hook_batch(
-        self, hooks: Sequence[tuple[Widget, str]]
-    ) -> HookBatch:
+    def _prepare_hook_batch(self, hooks: Sequence[tuple[Widget, str]]) -> HookBatch:
         deliveries: list[tuple[weakref.ReferenceType[Widget], str]] = []
         for widget, kind in hooks:
             disposing = widget.lifecycle in {Lifecycle.DISPOSING, Lifecycle.DISPOSED}
@@ -1441,10 +1461,7 @@ class WidgetTree:
         if not self._pipeline_layout_owned:
             previous_root = pipeline.layout_root
             previous_engine = pipeline.layout_engine
-            if (
-                previous_root is desired_root
-                and previous_engine is desired_engine
-            ):
+            if previous_root is desired_root and previous_engine is desired_engine:
                 self._pipeline_layout_relinquished = True
                 return
             self._pipeline_previous_layout_root = previous_root

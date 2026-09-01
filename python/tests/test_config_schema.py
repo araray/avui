@@ -189,6 +189,7 @@ def test_python_publishes_the_same_closed_profile_matrix() -> None:
     assert "agent-diff-view" not in profiles["dashboard"]["widgets"]["allow"]
     assert "agent-graph" not in profiles["dashboard"]["widgets"]["allow"]
     assert "agent-transcript" in profiles["agent-repl"]["widgets"]["allow"]
+    assert "agent-approval" in profiles["agent-repl"]["widgets"]["allow"]
     assert "agent-composer" in profiles["agent-repl"]["widgets"]["allow"]
     assert "agent-tool-inspector" in profiles["agent-repl"]["widgets"]["allow"]
     assert "agent-diff-view" in profiles["agent-repl"]["widgets"]["allow"]

@@ -299,7 +299,7 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
     ASSERT_TRUE(result.ok) << result.diagnostic;
 
     const std::vector<std::string> expected_names = {
-        "agent-composer", "agent-diff-view", "agent-graph", "agent-tool-inspector", "agent-transcript", "button",       "canvas",       "checkbox",
+        "agent-approval", "agent-composer", "agent-diff-view", "agent-graph", "agent-tool-inspector", "agent-transcript", "button",       "canvas",       "checkbox",
         "command-palette", "dialog",       "dock",            "flex",
         "frame",           "grid",         "label",           "list-view",
         "menu",
@@ -310,6 +310,7 @@ TEST_F(RegistryFixture, RegistersAndConstructsCompleteBuiltinSet) {
         "text-view",       "toggle",       "tree-view",
     };
     const std::map<std::string, std::string> expected_types = {
+        {"agent-approval", "AgentApproval"},
         {"agent-composer", "AgentComposer"},
         {"agent-diff-view", "AgentDiffView"},
         {"agent-graph", "AgentGraph"},

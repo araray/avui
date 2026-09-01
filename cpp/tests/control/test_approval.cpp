@@ -197,5 +197,35 @@ TEST(ApprovalRegistry, RequestIsValueOwnedAndCloseWithdrawsOnce) {
                  ApprovalError);
 }
 
+TEST(ApprovalRegistry, TransitionObserversAreIsolatedAndPresenterIsLeased) {
+    Harness harness;
+    std::vector<ApprovalRecord> observed;
+    const auto hostile = harness.registry.add_transition_observer(
+        [](const ApprovalRecord&) { throw std::runtime_error("boom"); });
+    const auto listener = harness.registry.add_transition_observer(
+        [&observed](const ApprovalRecord& record) { observed.push_back(record); });
+    EXPECT_TRUE(harness.registry.claim_presenter("primary"));
+    EXPECT_TRUE(harness.registry.claim_presenter("primary"));
+    EXPECT_FALSE(harness.registry.claim_presenter("secondary"));
+    harness.registry.create(Harness::request("observed"));
+    harness.registry.present("observed");
+    ASSERT_EQ(observed.size(), 2u);
+    EXPECT_EQ(observed[0].state, ApprovalState::Requested);
+    EXPECT_EQ(observed[1].state, ApprovalState::Presented);
+    EXPECT_EQ(harness.registry.transition_observer_failures(), 2u);
+    EXPECT_TRUE(harness.registry.remove_transition_observer(hostile));
+    EXPECT_TRUE(harness.registry.remove_transition_observer(listener));
+    EXPECT_FALSE(harness.registry.remove_transition_observer(listener));
+    EXPECT_FALSE(harness.registry.release_presenter("secondary"));
+    EXPECT_TRUE(harness.registry.release_presenter("primary"));
+    EXPECT_TRUE(harness.registry.presenter_owner().empty());
+}
+
+TEST(ApprovalRegistry, PreviewReferenceMustBeCanonical) {
+    ApprovalRequest request = Harness::request("invalid-preview");
+    request.preview_ref = "relative-preview";
+    EXPECT_THROW(request.validate(), ApprovalError);
+}
+
 } // namespace
 } // namespace avui::control::test

@@ -564,10 +564,10 @@ class _DialogPanel(Widget):
             handled = True
             if key == "Escape":
                 if not repeat:
-                    context.dispatch_command("dialog.cancel")
+                    context.dispatch_command(dialog._default_cancel_command())
             elif key == "Enter":
                 if not repeat:
-                    context.dispatch_command("dialog.accept")
+                    context.dispatch_command(dialog._default_accept_command())
             elif key == "Tab":
                 if dialog._focus is not None:
                     dialog._focus.focus_next("dialog-tab")
@@ -798,6 +798,7 @@ class Dialog(Widget):
         self._body_rect = Rect()
         self._action_row_rect = Rect()
         self._open = False
+        self._auto_open = True
         self._opening_pending = False
         self._auto_open_pending = False
         self._rebuild_pending = False
@@ -910,6 +911,20 @@ class Dialog(Widget):
         return self._open
 
     @property
+    def auto_open(self) -> bool:
+        return self._auto_open
+
+    def set_auto_open(self, enabled: bool) -> bool:
+        if type(enabled) is not bool:
+            raise TypeError("dialog auto-open flag must be a boolean")
+        if enabled == self._auto_open:
+            return False
+        self._auto_open = enabled
+        if not enabled:
+            self._auto_open_pending = False
+        return True
+
+    @property
     def overlay_root_id(self) -> str:
         return f"{self.identifier}/__dialog_overlay"
 
@@ -954,6 +969,12 @@ class Dialog(Widget):
     def _diagnose(self, message: str) -> None:
         if self._mounted_tree is not None:
             self._mounted_tree.diagnose(message)
+
+    def _default_accept_command(self) -> str:
+        return "dialog.accept"
+
+    def _default_cancel_command(self) -> str:
+        return "dialog.cancel"
 
     def _schedule_open(self) -> None:
         if self._opening_pending or self._open or self._mounted_tree is None:
@@ -1446,8 +1467,12 @@ class Dialog(Widget):
         self._router = owner.router
         self._focus = owner.focus_manager
         self._register_commands()
-        self._auto_open_pending = True
-        if self._focus is not None and self._focus.active_scope is not None:
+        self._auto_open_pending = self._auto_open
+        if (
+            self._auto_open_pending
+            and self._focus is not None
+            and self._focus.active_scope is not None
+        ):
             self._schedule_open()
 
     def on_ready(self) -> None:
