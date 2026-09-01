@@ -43,17 +43,27 @@ set(AVUI_PROFILE_MATRIX_PATH
     "${CMAKE_CURRENT_SOURCE_DIR}/../schemas/avui.profiles.v1.json")
 set(AVUI_LINT_CATALOG_PATH
     "${CMAKE_CURRENT_SOURCE_DIR}/../schemas/avui.lints.v1.json")
+set(AVUI_CONTROL_OPERATION_CATALOG_PATH
+    "${CMAKE_CURRENT_SOURCE_DIR}/../schemas/avui.control.operations.v1.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${AVUI_APP_SCHEMA_PATH}" "${AVUI_PROFILE_MATRIX_PATH}"
-    "${AVUI_LINT_CATALOG_PATH}")
+    "${AVUI_LINT_CATALOG_PATH}" "${AVUI_CONTROL_OPERATION_CATALOG_PATH}")
 file(READ "${AVUI_APP_SCHEMA_PATH}" AVUI_APP_SCHEMA_JSON)
 file(READ "${AVUI_PROFILE_MATRIX_PATH}" AVUI_PROFILE_MATRIX_JSON)
 file(READ "${AVUI_LINT_CATALOG_PATH}" AVUI_LINT_CATALOG_JSON)
+file(READ "${AVUI_CONTROL_OPERATION_CATALOG_PATH}"
+    AVUI_CONTROL_OPERATION_CATALOG_JSON)
 file(MAKE_DIRECTORY
     "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/config")
 configure_file(
     src/config/config_artifacts.generated.hpp.in
     "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/config/config_artifacts.generated.hpp"
+    @ONLY)
+file(MAKE_DIRECTORY
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/control")
+configure_file(
+    src/control/control_artifacts.generated.hpp.in
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/avui/control/control_artifacts.generated.hpp"
     @ONLY)
 
 # --- avui_core: no terminal dependency allowed in this target (Table 2.8) ---
@@ -61,6 +71,8 @@ add_library(avui_core
     src/core/address.cpp
     src/core/persistence.cpp
     src/control/capability_profile.cpp
+    src/control/operation_catalog.cpp
+    src/control/envelope.cpp
     src/config/source.cpp
     src/config/composition.cpp
     src/config/schema.cpp

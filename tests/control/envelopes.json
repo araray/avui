@@ -1,0 +1,217 @@
+{
+  "schema": "avui.control-envelope-corpus/v1",
+  "valid": [
+    {
+      "name": "inspect-bare-app-without-token",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-inspect",
+        "method": "inspect",
+        "target": "avui://app/demo",
+        "arguments": {"depth": 2},
+        "traceId": "trace-inspect"
+      }
+    },
+    {
+      "name": "additive-list-extension-is-ignored",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-list",
+        "method": "list",
+        "target": "avui://app/demo/view/main",
+        "arguments": {"pageSize": 25},
+        "traceId": "trace-list",
+        "futureExtension": {"supported": true}
+      },
+      "normalized": {
+        "envelope": "avui.control/v1",
+        "id": "req-list",
+        "method": "list",
+        "target": "avui://app/demo/view/main",
+        "arguments": {"pageSize": 25},
+        "traceId": "trace-list"
+      }
+    },
+    {
+      "name": "property-set-canonicalizes-address",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-property",
+        "method": "property.set",
+        "target": "avui://app/demo/view/main/widget/log%2ferrors",
+        "arguments": {"property": "visible", "value": false},
+        "capabilityToken": "cap-property",
+        "traceId": "trace-property",
+        "timeoutMs": 500,
+        "idempotencyKey": "idem-property"
+      },
+      "normalized": {
+        "envelope": "avui.control/v1",
+        "id": "req-property",
+        "method": "property.set",
+        "target": "avui://app/demo/view/main/widget/log%2Ferrors",
+        "arguments": {"property": "visible", "value": false},
+        "capabilityToken": "cap-property",
+        "traceId": "trace-property",
+        "timeoutMs": 500,
+        "idempotencyKey": "idem-property"
+      }
+    },
+    {
+      "name": "command-timeout-clamps-to-operation-minimum",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-command",
+        "method": "command.invoke",
+        "target": "avui://app/demo/command/reload",
+        "arguments": {"force": true, "retries": 2},
+        "capabilityToken": "cap-command",
+        "traceId": "trace-command",
+        "sessionId": "session-7",
+        "timeoutMs": 500,
+        "cancellationToken": "cancel-command",
+        "idempotencyKey": "idem-command"
+      },
+      "normalized": {
+        "envelope": "avui.control/v1",
+        "id": "req-command",
+        "method": "command.invoke",
+        "target": "avui://app/demo/command/reload",
+        "arguments": {"force": true, "retries": 2},
+        "capabilityToken": "cap-command",
+        "traceId": "trace-command",
+        "sessionId": "session-7",
+        "timeoutMs": 1000,
+        "cancellationToken": "cancel-command",
+        "idempotencyKey": "idem-command"
+      }
+    },
+    {
+      "name": "lifecycle-timeout-clamps-to-operation-maximum",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-lifecycle",
+        "method": "lifecycle.control",
+        "target": "avui://app/demo/session/primary",
+        "arguments": {"action": "stop"},
+        "capabilityToken": "cap-lifecycle",
+        "traceId": "trace-lifecycle",
+        "timeoutMs": 300000
+      },
+      "normalized": {
+        "envelope": "avui.control/v1",
+        "id": "req-lifecycle",
+        "method": "lifecycle.control",
+        "target": "avui://app/demo/session/primary",
+        "arguments": {"action": "stop"},
+        "capabilityToken": "cap-lifecycle",
+        "traceId": "trace-lifecycle",
+        "timeoutMs": 60000
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unsupported-envelope-version",
+      "document": {
+        "envelope": "avui.control/v2",
+        "id": "req-1",
+        "method": "inspect",
+        "target": "avui://app/demo",
+        "arguments": {},
+        "traceId": "trace-1"
+      },
+      "code": "envelope.unsupported-version"
+    },
+    {
+      "name": "missing-required-method",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-2",
+        "target": "avui://app/demo",
+        "arguments": {},
+        "traceId": "trace-2"
+      },
+      "code": "validation.failed"
+    },
+    {
+      "name": "unknown-operation",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-3",
+        "method": "widget.erase",
+        "target": "avui://app/demo",
+        "arguments": {},
+        "traceId": "trace-3"
+      },
+      "code": "validation.failed"
+    },
+    {
+      "name": "malformed-address",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-4",
+        "method": "inspect",
+        "target": "avui://app/demo/widget/orphan",
+        "arguments": {},
+        "traceId": "trace-4"
+      },
+      "code": "address.unresolvable"
+    },
+    {
+      "name": "operation-rejects-target-class",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-5",
+        "method": "property.set",
+        "target": "avui://app/demo/view/main",
+        "arguments": {},
+        "capabilityToken": "cap-property",
+        "traceId": "trace-5"
+      },
+      "code": "validation.failed"
+    },
+    {
+      "name": "mutating-operation-without-capability-token",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-6",
+        "method": "provider.refresh",
+        "target": "avui://app/demo/provider/metrics",
+        "arguments": {},
+        "traceId": "trace-6"
+      },
+      "code": "capability.denied"
+    },
+    {
+      "name": "arguments-must-be-object",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-7",
+        "method": "inspect",
+        "target": "avui://app/demo",
+        "arguments": [],
+        "traceId": "trace-7"
+      },
+      "code": "validation.failed"
+    },
+    {
+      "name": "timeout-below-global-minimum",
+      "document": {
+        "envelope": "avui.control/v1",
+        "id": "req-8",
+        "method": "inspect",
+        "target": "avui://app/demo",
+        "arguments": {},
+        "traceId": "trace-8",
+        "timeoutMs": 499
+      },
+      "code": "validation.failed"
+    },
+    {
+      "name": "duplicate-top-level-key",
+      "payload": "{\"envelope\":\"avui.control/v1\",\"id\":\"one\",\"id\":\"two\",\"method\":\"inspect\",\"target\":\"avui://app/demo\",\"arguments\":{},\"traceId\":\"trace-9\"}",
+      "code": "validation.failed"
+    }
+  ]
+}

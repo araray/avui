@@ -15,6 +15,24 @@ from .capabilities import (
     McpCapabilities,
     current_implementation_capability_profile,
 )
+from .operation_catalog import (
+    OPERATION_CATALOG_SCHEMA,
+    CancellationMode,
+    CapabilityMode,
+    OperationCatalog,
+    OperationCatalogError,
+    OperationDescriptor,
+    SideEffectLevel,
+    TimeoutPolicy,
+    operation_catalog,
+)
+from .envelope import (
+    ControlEnvelope,
+    ControlEnvelopeError,
+    ControlErrorCode,
+    decode_control_envelope,
+    encode_control_envelope,
+)
 
 __all__ = [
     "AhpCapabilities",
@@ -26,8 +44,22 @@ __all__ = [
     "CapabilityLimits",
     "CapabilityProfileError",
     "ControlPlaneCapabilities",
+    "ControlEnvelope",
+    "ControlEnvelopeError",
+    "ControlErrorCode",
     "ImplementationCapabilityProfile",
     "ImplementationIdentity",
     "McpCapabilities",
+    "OPERATION_CATALOG_SCHEMA",
+    "CancellationMode",
+    "CapabilityMode",
+    "OperationCatalog",
+    "OperationCatalogError",
+    "OperationDescriptor",
+    "SideEffectLevel",
+    "TimeoutPolicy",
     "current_implementation_capability_profile",
+    "decode_control_envelope",
+    "encode_control_envelope",
+    "operation_catalog",
 ]

@@ -176,7 +176,7 @@ is being folded into the main subject tables.
 
 | Requirement IDs | Recovered work item | C++ | Python | Current evidence / remaining work |
 |---|---|---:|---:|---|
-| AVUI-CTL-008…025 | Protocol-neutral control operation registry, envelopes, sessions, grants, consent, audit, introspection, and recording | Partial | Partial | Stable addresses, framed IPC, commands, events, and bounded serialization are reusable foundations. Both runtimes now own the strict `avui.capability/v1` typed codec, a byte-identical published JSON Schema, the complete closed operation/grant vocabulary, shared valid/invalid parity fixtures, and truthful current-build production through `doctor` plus Python `inspect`; neither runtime falsely advertises the still-absent dispatcher or MCP/AHP adapters. The operation metadata/dispatcher, envelope codec, session/grant engine, consent coordinator, audit surface, native inspect route, and external transports remain. |
+| AVUI-CTL-008…025 | Protocol-neutral control operation registry, envelopes, sessions, grants, consent, audit, introspection, and recording | Partial | Partial | Both runtimes now own the strict `avui.capability/v1` profile plus a shared machine-readable Table 11.5 catalog and bounded `avui.control/v1` codec. The catalog closes all 17 operations and makes target classes, S0–S3 level, exact single/alternative/target-selected grant semantics, idempotency, timeout bounds/clamping, cancellation, and result type explicit. The byte-identical envelope schema and cross-runtime corpus cover required fields, additive extensions, canonical addresses, operation/class admission, inspect/list token exceptions, byte/depth/node/Unicode/number bounds, duplicate keys, and canonical error codes. Argument/result schema artifacts, live-address resolution, queue-mediated dispatch, session/token/grant enforcement, consent, audit/recording, native inspect routing, and transports remain; current profiles therefore still advertise no served operations or adapters. |
 | AVUI-MCP-001…015 | MCP adapter and transports | Not started | Not started | No adapter is advertised. Implement only after the neutral control plane so MCP is a translation layer rather than a parallel semantic core. |
 | AVUI-AHP-001…015 | AHP adapter and transports | Not started | Not started | No adapter exists; it shares the neutral operation/grant/audit core with MCP. |
 | AVUI-CPP-002…030 | C++ targets, headers, embedding, runtime/backend realization, feature gates, packaging, and conformance | Partial | N/A | The C++17 semantic core, backend, runner, tests, and embedding pieces are extensive. Target topology, installed-package layout, public-surface audit, host target, and several conformance/package clauses remain. |
@@ -221,8 +221,8 @@ is being folded into the main subject tables.
 
 ## Current implementation queue
 
-1. Build the protocol-neutral operation metadata registry and strict `avui.control/v1` envelope codec, then route dispatch through the runtime queue and address resolver.
-2. Add the shared session/grant/consent/audit core before any MCP or AHP adapter, updating the now-real capability profile only as operations become served.
+1. Publish the operation argument/result schemas, then route validated envelopes through a live-address resolver and the central runtime queue without adapter-side mutation.
+2. Add the shared session/token/grant/consent/audit core before any MCP or AHP adapter, updating the now-real capability profile only as operations become genuinely served.
 3. Reconcile C++ target/package topology, Python public package topology, then add the stable C ABI and bindings.
 4. Continue record/replay, plugin discovery/isolation, observability/export, security, accessibility semantic trees, migration, and acceptance fixtures. Do not work on CI for now.
 

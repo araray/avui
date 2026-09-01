@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "avui.control/v1",
+  "title": "AVUI control-plane operation envelope",
+  "type": "object",
+  "required": ["envelope", "id", "method", "target", "arguments", "traceId"],
+  "properties": {
+    "envelope": {"const": "avui.control/v1"},
+    "id": {"$ref": "#/$defs/text"},
+    "method": {
+      "enum": [
+        "inspect", "list", "get", "watch", "command.invoke", "property.set",
+        "focus.set", "selection.apply", "scroll.to", "input.inject",
+        "provider.refresh", "binding.update", "model.export", "snapshot.capture",
+        "snapshot.restore", "approval.decide", "lifecycle.control"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "minLength": 12,
+      "maxLength": 4096,
+      "pattern": "^avui://app/"
+    },
+    "arguments": {"type": "object"},
+    "capabilityToken": {"$ref": "#/$defs/text"},
+    "traceId": {"$ref": "#/$defs/text"},
+    "sessionId": {"$ref": "#/$defs/text"},
+    "timeoutMs": {"type": "integer", "minimum": 500, "maximum": 300000},
+    "cancellationToken": {"$ref": "#/$defs/text"},
+    "idempotencyKey": {"$ref": "#/$defs/text"}
+  },
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {"method": {"not": {"enum": ["inspect", "list"]}}},
+        "required": ["method"]
+      },
+      "then": {"required": ["capabilityToken"]}
+    }
+  ],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000]+$"
+    }
+  }
+}

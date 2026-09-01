@@ -4,6 +4,8 @@ add_executable(avui_tests
     test_geometry.cpp
     test_address.cpp
     control/test_capability_profile.cpp
+    control/test_operation_catalog.cpp
+    control/test_envelope.cpp
     config/test_config_source.cpp
     config/test_config_conformance.cpp
     config/test_config_composition.cpp

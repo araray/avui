@@ -115,8 +115,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   corpus; current-build producers truthfully advertise no unimplemented
   control operations/adapters and add `PLATFORM-SER-013` wherever POSIX private
   modes have no equivalent. Core snapshot persistence is therefore complete.
-  The active slice is now the protocol-neutral operation metadata registry and
-  strict `avui.control/v1` envelope codec. CI remains out of scope at the
+  The protocol-neutral operation metadata registry and strict
+  `avui.control/v1` envelope codec are now complete in both runtimes. The
+  active slice is operation argument/result schemas followed by live-address
+  resolution and queue-mediated dispatch. CI remains out of scope at the
   owner's request.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
@@ -13307,3 +13309,39 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `avui.control/v1` envelope codec in both runtimes, then queue-mediated
   dispatch and address resolution before session/grant/consent/audit policy or
   either external adapter.
+
+### R13 — control operation catalog and envelope codec (AVUI-CTL-015…017)
+
+- Reconciled recovered file 10 Table 11.5 into one published
+  `avui.control.operations/v1` artifact embedded by C++ and packaged
+  byte-identically by Python. Typed immutable registries validate the complete
+  17-operation order, target classes, S0–S3 effect levels, idempotency,
+  operation-specific timeout defaults/bounds, cancellation modes, and result
+  type names.
+- Capability metadata preserves the table's actual selection rules instead of
+  flattening them ambiguously: `get`/`watch` choose `tree.read` only for a
+  semantic-tree target and `state.read` otherwise; `command.invoke` admits the
+  documented `command.invoke`/`provider.exec` alternatives; ordinary rows
+  require their one exact grant; inspect/list require none at envelope entry.
+- Both public APIs now decode and encode strict bounded `avui.control/v1`
+  envelopes. They reject oversize input before parsing, duplicate keys,
+  malformed UTF-8/JSON, non-finite/out-of-domain JSON, excessive depth/nodes,
+  missing or ill-typed required fields, unknown versions/operations, invalid
+  addresses, operation/target-class mismatches, missing non-baseline tokens,
+  and out-of-global-range timeouts. Valid input is value-owned, canonicalizes
+  addresses, ignores additive unknown v1 fields, and clamps timeouts to each
+  catalog row.
+- `schemas/avui.control.v1.schema.json` and its packaged copy publish the
+  envelope skeleton. One shared corpus drives both runtimes through valid,
+  normalization, invalid, compatibility, authorization-baseline, and resource-
+  bound cases. Current implementation capability profiles remain deliberately
+  empty because codecs are not a served dispatcher.
+- Verification is green: the complete native build and **1457/1457 CTest**;
+  **1634 Python tests passed with 18 expected platform skips**. The focused
+  control slice accounts for 13 native and 15 Python catalog/envelope/profile
+  tests. Ruff is clean across the package and tests; strict mypy is clean over
+  **191 package files**. No CI/workflow file was touched.
+- Next: publish the per-operation argument/result schemas required by file 10,
+  then implement live-address resolution and central-queue dispatch. Session-
+  bound capability tokens, consent, audit/recording, and adapters follow that
+  neutral core.
