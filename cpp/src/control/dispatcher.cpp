@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <avui/control/approval.hpp>
+#include <avui/control/audit.hpp>
 #include <avui/control/runtime_objects.hpp>
 #include <avui/control/session.hpp>
 #include <avui/core/address.hpp>
@@ -217,9 +218,95 @@ nlohmann::json approval_result(const ApprovalRecord &record) {
           {"traceId", record.request.trace_id}};
 }
 
+struct AuditOrigin {
+  std::string session_id;
+  std::string adapter;
+  AuditClientIdentity identity;
+};
+
+AuditOrigin audit_origin(SessionRegistry *sessions,
+                         const ControlEnvelope &envelope) {
+  if (!envelope.session_id || *envelope.session_id == "internal") {
+    return {"internal", "host", internal_audit_identity()};
+  }
+  const auto record = sessions == nullptr
+                          ? std::optional<SessionRecord>{}
+                          : sessions->find(*envelope.session_id);
+  if (!record) {
+    return {*envelope.session_id,
+            "host",
+            {"unknown", "", "unknown", "unknown"}};
+  }
+  return {record->identifier,
+          to_string(record->adapter),
+          {record->identity.name, record->identity.version,
+           record->identity.transport, record->identity.origin}};
+}
+
+std::optional<std::string>
+approval_reference(const ControlEnvelope &envelope) {
+  return parse(envelope.target).object_class() == "approval"
+             ? std::optional<std::string>{envelope.target}
+             : std::optional<std::string>{};
+}
+
+void audit_append(AuditLog *audit, SessionRegistry *sessions,
+                  const ControlEnvelope &envelope, std::string event,
+                  std::string status, nlohmann::json payload,
+                  std::optional<AuditCapabilityCheck> capability_check = {},
+                  std::optional<std::string> approval_ref = {},
+                  std::optional<std::string> error_code = {}) {
+  if (audit == nullptr) {
+    return;
+  }
+  AuditOrigin origin = audit_origin(sessions, envelope);
+  AuditEntry entry;
+  entry.session_id = std::move(origin.session_id);
+  entry.adapter = std::move(origin.adapter);
+  entry.client_identity = std::move(origin.identity);
+  entry.trace_id = envelope.trace_id;
+  entry.event = std::move(event);
+  entry.status = std::move(status);
+  entry.payload = std::move(payload);
+  entry.operation = envelope.method;
+  entry.target = envelope.target;
+  entry.capability_check = std::move(capability_check);
+  entry.approval_ref = std::move(approval_ref);
+  entry.error_code = std::move(error_code);
+  audit->append(std::move(entry));
+}
+
+void audit_capability(AuditLog *audit, SessionRegistry *sessions,
+                      const ControlEnvelope &envelope, GrantId grant,
+                      AuthorizationResult authorization,
+                      std::optional<std::string> approval_ref = {}) {
+  const std::string result = authorization == AuthorizationResult::Granted
+                                 ? "granted"
+                                 : "denied";
+  audit_append(
+      audit, sessions, envelope, "capability.check", result,
+      envelope.to_json(), AuditCapabilityCheck{to_string(grant), result},
+      std::move(approval_ref),
+      authorization == AuthorizationResult::Granted
+          ? std::optional<std::string>{}
+          : std::optional<std::string>{to_string(authorization)});
+}
+
+void audit_result(AuditLog *audit, SessionRegistry *sessions,
+                  const ControlEnvelope &envelope,
+                  const ControlOutcome &outcome) {
+  audit_append(
+      audit, sessions, envelope, "operation.result",
+      outcome.ok() ? "succeeded" : "failed", outcome.to_json(), {},
+      approval_reference(envelope),
+      outcome.error ? std::optional<std::string>{to_string(outcome.error->code)}
+                    : std::optional<std::string>{});
+}
+
 ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                        SessionRegistry *sessions,
                        ApprovalRegistry *approvals,
+                       AuditLog *audit,
                        Scheduler &scheduler, const ControlEnvelope &envelope,
                        std::int64_t submitted_ms,
                        const DispatchArguments &arguments) {
@@ -293,6 +380,7 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                 ? std::optional<std::string_view>(*envelope.capability_token)
                 : std::nullopt,
             required, envelope.target);
+        audit_capability(audit, sessions, envelope, required, authorization);
         if (authorization != AuthorizationResult::Granted) {
           return ControlOutcome::failure(
               envelope,
@@ -350,6 +438,8 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
       if (external_session) {
         if (record.request.session_id == *external_session ||
             (requested_grant && *requested_grant == GrantId::ApprovalManage)) {
+          audit_capability(audit, sessions, envelope, GrantId::ApprovalManage,
+                           AuthorizationResult::Denied, record.address);
           return ControlOutcome::failure(
               envelope,
               error(ControlErrorCode::CapabilityDenied, "capability", false,
@@ -364,6 +454,8 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                 ? std::optional<std::string_view>(*envelope.capability_token)
                 : std::nullopt,
             GrantId::ApprovalManage, record.request.capability);
+        audit_capability(audit, sessions, envelope, GrantId::ApprovalManage,
+                         authorization, record.address);
         if (authorization != AuthorizationResult::Granted) {
           return ControlOutcome::failure(
               envelope,
@@ -594,16 +686,19 @@ struct ControlDispatcher::State
 
   State(Queue &selected_queue, Scheduler &selected_scheduler,
         std::shared_ptr<ControlObjectResolver> selected_resolver,
-        SessionRegistry *selected_sessions, ApprovalRegistry *selected_approvals)
+        SessionRegistry *selected_sessions,
+        ApprovalRegistry *selected_approvals, AuditLog *selected_audit)
       : queue(&selected_queue), scheduler(&selected_scheduler),
         resolver(std::move(selected_resolver)),
-        sessions(selected_sessions), approvals(selected_approvals) {}
+        sessions(selected_sessions), approvals(selected_approvals),
+        audit(selected_audit) {}
 
   ControlOutcome watch_event(const Watch &watch, std::string_view kind) const;
   AuthorizationResult watch_authorization(const ControlEnvelope &envelope);
   ControlOutcome watch_denied(const ControlEnvelope &envelope,
                               AuthorizationResult authorization) const;
-  void deliver(Completion &completion, ControlOutcome outcome);
+  void deliver(const ControlEnvelope &envelope, Completion &completion,
+               ControlOutcome outcome);
   void deliver_stream(Completion &completion, ControlOutcome outcome);
   void end_watch(const std::string &identifier, ControlOutcome outcome);
   void post_watch_delivery(const std::string &identifier);
@@ -619,6 +714,7 @@ struct ControlDispatcher::State
   std::shared_ptr<ControlObjectResolver> resolver;
   SessionRegistry *sessions = nullptr;
   ApprovalRegistry *approvals = nullptr;
+  AuditLog *audit = nullptr;
   bool closed = false;
   std::uint64_t next_request = 0;
   std::uint64_t next_subscription = 0;
@@ -677,8 +773,10 @@ ControlOutcome ControlDispatcher::State::watch_denied(
                            {"authorization", to_string(authorization)}}));
 }
 
-void ControlDispatcher::State::deliver(Completion &completion,
+void ControlDispatcher::State::deliver(const ControlEnvelope &envelope,
+                                       Completion &completion,
                                        ControlOutcome outcome) {
+  audit_result(audit, sessions, envelope, outcome);
   {
     std::lock_guard<std::mutex> lock(mutex);
     if (outcome.ok()) {
@@ -722,7 +820,7 @@ void ControlDispatcher::State::end_watch(const std::string &identifier,
     watches_by_cancellation.erase(selected->cancellation_token);
     watches.erase(found);
   }
-  deliver(selected->completion, std::move(outcome));
+  deliver(selected->envelope, selected->completion, std::move(outcome));
 }
 
 void ControlDispatcher::State::post_watch_delivery(
@@ -783,6 +881,12 @@ void ControlDispatcher::State::post_watch_delivery(
       const AuthorizationResult authorization =
           selected->watch_authorization(envelope);
       if (authorization != AuthorizationResult::Granted) {
+        const GrantId required =
+            parse(envelope.target).object_class() == "semantree"
+                ? GrantId::TreeRead
+                : GrantId::StateRead;
+        audit_capability(selected->audit, selected->sessions, envelope,
+                         required, authorization);
         selected->end_watch(
             identifier, selected->watch_denied(envelope, authorization));
         return;
@@ -916,6 +1020,11 @@ void ControlDispatcher::State::poll_watch(const std::string &identifier) {
     }
     const AuthorizationResult authorization = watch_authorization(envelope);
     if (authorization != AuthorizationResult::Granted) {
+      const GrantId required =
+          parse(envelope.target).object_class() == "semantree"
+              ? GrantId::TreeRead
+              : GrantId::StateRead;
+      audit_capability(audit, sessions, envelope, required, authorization);
       end_watch(identifier, watch_denied(envelope, authorization));
       return;
     }
@@ -985,13 +1094,17 @@ void ControlDispatcher::State::execute_watch(const ControlEnvelope &envelope,
               "control operation exceeded its timeout",
               nlohmann::json{{"target", envelope.target},
                              {"method", envelope.method}}));
-    deliver(completion, std::move(outcome));
+    deliver(envelope, completion, std::move(outcome));
     return;
   }
   const AuthorizationResult authorization = watch_authorization(envelope);
+  const GrantId required = parse(envelope.target).object_class() == "semantree"
+                               ? GrantId::TreeRead
+                               : GrantId::StateRead;
+  audit_capability(audit, sessions, envelope, required, authorization);
   if (authorization != AuthorizationResult::Granted) {
     ControlOutcome outcome = watch_denied(envelope, authorization);
-    deliver(completion, std::move(outcome));
+    deliver(envelope, completion, std::move(outcome));
     return;
   }
   const std::string &cancellation_token = *envelope.cancellation_token;
@@ -1029,10 +1142,10 @@ void ControlDispatcher::State::execute_watch(const ControlEnvelope &envelope,
           error(ControlErrorCode::ValidationFailed, "protocol", false,
                 "cancellationToken already identifies another watch",
                 nlohmann::json{{"cancellationToken", cancellation_token}}));
-      deliver(completion, std::move(denied));
+      deliver(envelope, completion, std::move(denied));
       return;
     }
-    deliver(completion, std::move(*outcome));
+    deliver(envelope, completion, std::move(*outcome));
     schedule_watch_tick();
     return;
   }
@@ -1050,7 +1163,7 @@ void ControlDispatcher::State::execute_watch(const ControlEnvelope &envelope,
               nlohmann::json{
                   {"target", envelope.target},
                   {"class", parse(envelope.target).object_class()}}));
-    deliver(completion, std::move(outcome));
+    deliver(envelope, completion, std::move(outcome));
     return;
   }
   const std::string session_key = envelope.session_id.value_or("internal");
@@ -1088,24 +1201,24 @@ void ControlDispatcher::State::execute_watch(const ControlEnvelope &envelope,
               "session watch-subscription bound is full",
               nlohmann::json{{"maxSubscriptionsPerSession",
                               kMaximumSubscriptionsPerSession}}));
-    deliver(completion, std::move(denied));
+    deliver(envelope, completion, std::move(denied));
     return;
   }
   {
     std::lock_guard<std::mutex> lock(mutex);
     ++counters.watch_events;
   }
-  deliver(completion, std::move(outcome));
+  deliver(envelope, completion, std::move(outcome));
   schedule_watch_tick();
 }
 
 ControlDispatcher::ControlDispatcher(
     Queue &queue, Scheduler &scheduler,
     std::shared_ptr<ControlObjectResolver> resolver,
-    SessionRegistry *sessions, ApprovalRegistry *approvals)
+    SessionRegistry *sessions, ApprovalRegistry *approvals, AuditLog *audit)
     : queue_(&queue),
       state_(std::make_shared<State>(queue, scheduler, std::move(resolver),
-                                     sessions, approvals)) {
+                                     sessions, approvals, audit)) {
   if (state_->resolver == nullptr) {
     throw std::invalid_argument("control dispatcher resolver must not be null");
   }
@@ -1144,6 +1257,7 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                       std::shared_ptr<ControlObjectResolver> resolver;
                       SessionRegistry *sessions = nullptr;
                       ApprovalRegistry *approvals = nullptr;
+                      AuditLog *audit = nullptr;
                       {
                         std::lock_guard<std::mutex> lock(selected->mutex);
                         const auto found = selected->pending.find(request);
@@ -1156,29 +1270,23 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                         resolver = selected->resolver;
                         sessions = selected->sessions;
                         approvals = selected->approvals;
+                        audit = selected->audit;
                       }
+                      audit_append(audit, sessions, envelope,
+                                   "operation.invoke", "pending",
+                                   envelope.to_json(), {},
+                                   approval_reference(envelope));
                       if (envelope.method == "watch") {
                         selected->execute_watch(envelope, submitted_ms,
                                                 std::move(completion));
                         return;
                       }
                       ControlOutcome outcome = execute(
-                          resolver, sessions, approvals, *selected->scheduler,
-                          envelope, submitted_ms, arguments);
-                      {
-                        std::lock_guard<std::mutex> lock(selected->mutex);
-                        if (outcome.ok()) {
-                          ++selected->counters.completed;
-                        } else {
-                          ++selected->counters.failed;
-                        }
-                      }
-                      try {
-                        completion(std::move(outcome));
-                      } catch (...) {
-                        std::lock_guard<std::mutex> lock(selected->mutex);
-                        ++selected->counters.completion_failures;
-                      }
+                          resolver, sessions, approvals, audit,
+                          *selected->scheduler, envelope, submitted_ms,
+                          arguments);
+                      selected->deliver(envelope, completion,
+                                        std::move(outcome));
                     },
                     Lane::Internal, "", false, 0, false});
   if (posted == PostResult::Rejected) {
@@ -1261,6 +1369,8 @@ void ControlDispatcher::close() noexcept {
   std::vector<State::Pending> pending;
   std::vector<State::Watch> watches;
   Scheduler::TimerId watch_timer_id = 0;
+  SessionRegistry *sessions = nullptr;
+  AuditLog *audit = nullptr;
   {
     std::lock_guard<std::mutex> lock(state->mutex);
     if (state->closed) {
@@ -1283,8 +1393,11 @@ void ControlDispatcher::close() noexcept {
     watch_timer_id = state->watch_timer_id;
     state->watch_timer_id = 0;
     state->resolver.reset();
+    sessions = state->sessions;
+    audit = state->audit;
     state->sessions = nullptr;
     state->approvals = nullptr;
+    state->audit = nullptr;
     state->counters.cancelled_on_close += pending.size() + watches.size();
   }
   if (watch_timer_id != 0) {
@@ -1295,6 +1408,13 @@ void ControlDispatcher::close() noexcept {
         entry.envelope,
         error(ControlErrorCode::OperationCancelled, "protocol", false,
               "control dispatcher closed before execution"));
+    try {
+      audit_append(audit, sessions, entry.envelope, "operation.invoke",
+                   "pending", entry.envelope.to_json(), {},
+                   approval_reference(entry.envelope));
+      audit_result(audit, sessions, entry.envelope, outcome);
+    } catch (...) {
+    }
     {
       std::lock_guard<std::mutex> lock(state->mutex);
       ++state->counters.failed;
@@ -1313,7 +1433,11 @@ void ControlDispatcher::close() noexcept {
               "control dispatcher closed watch subscription",
               nlohmann::json{{"subscriptionId", watch.identifier},
                              {"target", watch.envelope.target}}));
-    state->deliver(watch.completion, std::move(outcome));
+    try {
+      audit_result(audit, sessions, watch.envelope, outcome);
+    } catch (...) {
+    }
+    state->deliver(watch.envelope, watch.completion, std::move(outcome));
   }
 }
 

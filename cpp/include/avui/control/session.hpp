@@ -21,6 +21,7 @@
 namespace avui::control {
 
 class ApprovalRegistry;
+class AuditLog;
 
 inline constexpr std::int64_t kDefaultSessionTimeoutMs = 10'000;
 inline constexpr std::int64_t kDefaultCapabilityTokenTtlMs = 900'000;
@@ -148,7 +149,8 @@ public:
                   const EventEmitter &emitter, EventSink event_sink = {},
                   ApprovalRegistry *approvals = nullptr,
                   TokenFactory token_factory = {},
-                  std::size_t max_sessions = kMaximumControlSessions);
+                  std::size_t max_sessions = kMaximumControlSessions,
+                  AuditLog *audit = nullptr);
   ~SessionRegistry();
 
   SessionRegistry(const SessionRegistry &) = delete;
@@ -220,6 +222,7 @@ private:
   const EventEmitter *emitter_ = nullptr;
   EventSink event_sink_;
   ApprovalRegistry *approvals_ = nullptr;
+  AuditLog *audit_ = nullptr;
   TokenFactory token_factory_;
   std::size_t max_sessions_ = kMaximumControlSessions;
   std::unordered_map<std::string, Entry> entries_;

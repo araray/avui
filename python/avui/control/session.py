@@ -13,6 +13,7 @@ from avui.core import AddressError, canonicalize_address, encode_segment, parse_
 from avui.runtime import Event, EventEmitter, Scheduler
 
 from .approval import ApprovalRegistry
+from .audit import AuditClientIdentity, AuditEntry, AuditLog
 
 DEFAULT_SESSION_TIMEOUT_MS: Final = 10_000
 DEFAULT_CAPABILITY_TOKEN_TTL_MS: Final = 900_000
@@ -221,6 +222,7 @@ class SessionRegistry:
         event_sink: SessionEventSink | None = None,
         *,
         approvals: ApprovalRegistry | None = None,
+        audit: AuditLog | None = None,
         token_factory: TokenFactory | None = None,
         max_sessions: int = MAX_CONTROL_SESSIONS,
     ) -> None:
@@ -244,6 +246,8 @@ class SessionRegistry:
             raise TypeError("session event sink must be callable")
         if approvals is not None and not isinstance(approvals, ApprovalRegistry):
             raise TypeError("session approvals must be an ApprovalRegistry")
+        if audit is not None and not isinstance(audit, AuditLog):
+            raise TypeError("session audit must be an AuditLog")
         selected_factory = _default_token if token_factory is None else token_factory
         if not callable(selected_factory):
             raise TypeError("session token factory must be callable")
@@ -254,6 +258,7 @@ class SessionRegistry:
         self._emitter = emitter
         self._event_sink = event_sink
         self._approvals = approvals
+        self._audit = audit
         self._token_factory = selected_factory
         self._max_sessions = max_sessions
         self._entries: dict[str, _SessionEntry] = {}
@@ -303,6 +308,19 @@ class SessionRegistry:
             target=record.address,
             trace_id=trace_id,
         )
+        if self._audit is not None:
+            self._audit.append(
+                AuditEntry(
+                    record.identifier,
+                    record.adapter.value,
+                    AuditClientIdentity(**record.identity.to_json()),
+                    trace_id,
+                    event_type,
+                    record.state.value,
+                    dict(event.payload),
+                    target=record.address,
+                )
+            )
         if self._event_sink is not None:
             self._event_sink(event)
 
@@ -821,6 +839,7 @@ class SessionRegistry:
         self._order.clear()
         self._event_sink = None
         self._approvals = None
+        self._audit = None
         if errors:
             raise SessionCleanupError(tuple(errors))
 

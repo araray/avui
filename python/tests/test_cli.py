@@ -1535,6 +1535,7 @@ def test_native_doctor_reports_degradation_without_mutating_environment(
         "list",
         "get",
         "watch",
+        "approval.decide",
     ]
     assert report["capability_profile"]["protocols"]["mcp"]["present"] is False
     checks = {item["id"]: item for item in report["checks"]}

@@ -33,6 +33,7 @@ namespace control {
 class ApprovalRegistry;
 class SessionRegistry;
 class ControlDispatcher;
+class AuditLog;
 }
 namespace commands {
 class CommandRegistry;
@@ -204,6 +205,7 @@ class DeclarativeRuntimeHost {
     control::ControlDispatcher& control() noexcept;
     control::ApprovalRegistry& approvals() noexcept;
     control::SessionRegistry& control_sessions() noexcept;
+    control::AuditLog& control_audit() noexcept;
     focus::FocusManager& focus() noexcept;
     commands::CommandRegistry& commands() noexcept;
     tags::SelectionManager& selections() noexcept;

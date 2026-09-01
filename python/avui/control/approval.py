@@ -14,6 +14,8 @@ from avui.core import canonicalize_address, encode_segment
 from avui.core.persistence import JsonValue, exact_json_value
 from avui.runtime import Event, EventEmitter, Scheduler, Scope
 
+from .audit import AuditClientIdentity, AuditEntry, AuditLog
+
 DEFAULT_APPROVAL_TIMEOUT_MS: Final = 60_000
 MIN_APPROVAL_TIMEOUT_MS: Final = 1_000
 MAX_APPROVAL_TIMEOUT_MS: Final = 300_000
@@ -83,6 +85,8 @@ class ApprovalOrigin:
     name: str
     version: str = ""
     transport: str = ""
+    adapter: str = "host"
+    transport_origin: str = "local"
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, ApprovalOriginKind):
@@ -90,6 +94,9 @@ class ApprovalOrigin:
         _bounded_text(self.name, "origin name", 256)
         _bounded_text(self.version, "origin version", 128, empty=True)
         _bounded_text(self.transport, "origin transport", 128, empty=True)
+        if self.adapter not in {"mcp", "ahp", "host"}:
+            raise ApprovalError("approval origin adapter is unknown")
+        _bounded_text(self.transport_origin, "origin transport origin", 256)
 
     def to_json(self) -> dict[str, JsonValue]:
         return {
@@ -97,6 +104,8 @@ class ApprovalOrigin:
             "name": self.name,
             "version": self.version,
             "transport": self.transport,
+            "adapter": self.adapter,
+            "origin": self.transport_origin,
         }
 
 
@@ -201,6 +210,7 @@ class ApprovalRegistry:
         emitter: EventEmitter,
         event_sink: ApprovalEventSink | None = None,
         *,
+        audit: AuditLog | None = None,
         trusted: bool = False,
         remembered_allowed: bool = False,
         max_pending: int = MAX_PENDING_APPROVALS,
@@ -214,6 +224,8 @@ class ApprovalRegistry:
             raise TypeError("approval registry requires an EventEmitter")
         if event_sink is not None and not callable(event_sink):
             raise TypeError("approval event sink must be callable")
+        if audit is not None and not isinstance(audit, AuditLog):
+            raise TypeError("approval audit must be an AuditLog")
         if type(trusted) is not bool or type(remembered_allowed) is not bool:
             raise TypeError("approval trust settings must be booleans")
         if remembered_allowed and not trusted:
@@ -226,6 +238,7 @@ class ApprovalRegistry:
         self._scheduler = scheduler
         self._emitter = emitter
         self._event_sink = event_sink
+        self._audit = audit
         self._trusted = trusted
         self._remembered_allowed = remembered_allowed
         self._max_pending = max_pending
@@ -284,6 +297,36 @@ class ApprovalRegistry:
             record.address,
             trace_id=record.request.trace_id,
         )
+        if self._audit is not None:
+            origin = record.request.origin
+            self._audit.append(
+                AuditEntry(
+                    record.request.session_id or "internal",
+                    origin.adapter,
+                    AuditClientIdentity(
+                        origin.name,
+                        origin.version,
+                        origin.transport or "internal",
+                        origin.transport_origin,
+                    ),
+                    record.request.trace_id,
+                    event_type,
+                    record.state.value,
+                    {
+                        "capability": record.request.capability,
+                        "arguments": record.request.arguments,
+                        "risk": record.request.risk.value,
+                        "verdict": (
+                            None if record.verdict is None else record.verdict.value
+                        ),
+                        "scope": None if record.scope is None else record.scope.value,
+                        "via": None if record.via is None else record.via.value,
+                    },
+                    operation=record.request.operation,
+                    target=record.request.target,
+                    approval_ref=record.address,
+                )
+            )
         if self._event_sink is not None:
             self._event_sink(event)
 
@@ -497,6 +540,7 @@ class ApprovalRegistry:
             self._scheduler.cancel(entry.timer_id)
         self._entries.clear()
         self._event_sink = None
+        self._audit = None
         if errors:
             raise BaseExceptionGroup("approval registry close failed", errors)
 

@@ -3,6 +3,7 @@
 add_executable(avui_tests
     test_geometry.cpp
     test_address.cpp
+    control/test_audit.cpp
     control/test_capability_profile.cpp
   control/test_approval.cpp
   control/test_session.cpp

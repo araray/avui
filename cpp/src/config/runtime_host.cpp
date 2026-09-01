@@ -24,6 +24,7 @@
 #include <avui/config/transform_runtime.hpp>
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/approval.hpp>
+#include <avui/control/audit.hpp>
 #include <avui/control/session.hpp>
 #include <avui/control/runtime_objects.hpp>
 #include <avui/core/address.hpp>
@@ -518,6 +519,7 @@ class DeclarativeRuntimeHost::Impl {
         control_.reset();
         control_sessions_.reset();
         approvals_.reset();
+        control_audit_.reset();
         selections_.reset();
         tree_.reset();
         owned_confirmations_.reset();
@@ -1097,17 +1099,19 @@ class DeclarativeRuntimeHost::Impl {
             app_, tag_index_, [](const tags::TaggableNode& node) {
                 return static_cast<const Widget&>(node).address();
             });
+        control_audit_ = std::make_unique<control::AuditLog>();
         approvals_ = std::make_unique<control::ApprovalRegistry>(
             "avui://app/" + encode_segment(app_.app_id()), app_.scheduler(),
             emitter_, [this](const Event& event) {
                 publish_routed(event, nullptr);
-            });
+            }, control::ApprovalRegistryOptions{}, control_audit_.get());
         control_sessions_ = std::make_unique<control::SessionRegistry>(
             "avui://app/" + encode_segment(app_.app_id()), app_.scheduler(),
             emitter_, [this](const Event& event) {
                 publish_routed(event, nullptr);
             },
-            approvals_.get());
+            approvals_.get(), control::SessionRegistry::TokenFactory{},
+            control::kMaximumControlSessions, control_audit_.get());
         control_ = std::make_unique<control::ControlDispatcher>(
             app_.queue(), app_.scheduler(),
             std::make_shared<control::RuntimeControlObjectResolver>(
@@ -1118,7 +1122,7 @@ class DeclarativeRuntimeHost::Impl {
                     selections_.get(), approvals_.get(),
                     control_sessions_.get(), &diagnostics_,
                     &control_snapshots_}),
-            control_sessions_.get(), approvals_.get());
+            control_sessions_.get(), approvals_.get(), control_audit_.get());
         if (owned_confirmations_ != nullptr) {
             owned_confirmations_->attach(*tree_);
         }
@@ -1457,6 +1461,7 @@ class DeclarativeRuntimeHost::Impl {
         owned_composer_editor_;
     std::unique_ptr<WidgetTree> tree_;
     std::unique_ptr<tags::SelectionManager> selections_;
+    std::unique_ptr<control::AuditLog> control_audit_;
     std::unique_ptr<control::ApprovalRegistry> approvals_;
     std::unique_ptr<control::SessionRegistry> control_sessions_;
     std::unique_ptr<control::ControlDispatcher> control_;
@@ -1538,6 +1543,10 @@ control::ApprovalRegistry& DeclarativeRuntimeHost::approvals() noexcept {
 control::SessionRegistry&
 DeclarativeRuntimeHost::control_sessions() noexcept {
     return *impl_->control_sessions_;
+}
+
+control::AuditLog& DeclarativeRuntimeHost::control_audit() noexcept {
+    return *impl_->control_audit_;
 }
 
 focus::FocusManager& DeclarativeRuntimeHost::focus() noexcept {

@@ -448,8 +448,10 @@ const char* to_string(SnapshotErrorCode code) noexcept {
 SnapshotError::SnapshotError(SnapshotErrorCode code, std::string message)
     : std::runtime_error(std::move(message)), code_(code) {}
 
+std::string sha256_digest(std::string_view bytes) { return sha256(bytes); }
+
 std::string snapshot_digest(const SnapshotEnvelope& snapshot) {
-    return sha256(canonical_bytes(unsigned_json(snapshot)));
+    return sha256_digest(canonical_bytes(unsigned_json(snapshot)));
 }
 
 nlohmann::json snapshot_to_json(const SnapshotEnvelope& snapshot) {

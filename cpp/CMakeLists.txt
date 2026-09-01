@@ -70,6 +70,7 @@ configure_file(
 add_library(avui_core
     src/core/address.cpp
     src/core/persistence.cpp
+    src/control/audit.cpp
     src/control/capability_profile.cpp
   src/control/approval.cpp
   src/control/session.cpp

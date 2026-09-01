@@ -13719,3 +13719,58 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   green over **196 source files**. Next: implement bounded Schema 11.2 audit
   and allow-once parked-envelope continuation, then the registered
   `agent-approval` widget before remaining mutations or adapters.
+
+### R23 — bounded Schema 11.2 control and consent audit (AVUI-CTL-023, partial AVUI-OBS-018…020 / AVUI-SEC-016/021)
+
+- Reconciled restored files 10, 13, and 14 against the live control stack.
+  File 10 owns Schema 11.2 record semantics; file 13 separately requires
+  durable Schema 14.2 append-only JSONL segments, record/segment digest chains,
+  rotation, and platform-private storage; file 14 requires the same durable
+  tamper evidence and a headless audit surface. This slice implements the live
+  bounded Schema 11.2 producer/tail only and does **not** claim the durable
+  storage clauses complete.
+- Added byte-identical published and packaged `avui.audit/v1` JSON schemas and
+  matching public C++/Python audit records/logs. Each retained record has a
+  wall-clock RFC 3339 timestamp, per-session monotonic sequence, closed event
+  name, mandatory trace/correlation shape, origin identity/adapter, optional
+  operation/target/capability/approval references, structured outcome,
+  redaction metadata, and a SHA-256 commitment to the exact pre-redaction JSON
+  payload. The raw payload is transient and never retained by the audit record.
+- The writer-owned tail defaults to the recovered 10,000-record / 32 MiB
+  ceilings, supports smaller configured bounds, and writes an explicit
+  `replay.marker` with `retention-evicted` whenever it retires older entries.
+  Exact secret values and policy-classified fields are scrubbed before any
+  record is retained; tests prove a bearer token appears only as the named
+  `capabilityToken` redaction path and is absent from serialized records.
+- Both declarative hosts now own and expose one audit log, close it after the
+  dispatcher/session/approval producers, and preserve the same ordering during
+  failed construction cleanup. Session registries emit all eight lifecycle
+  transitions with negotiated client identity. Approval registries emit every
+  requested/presented/decided/timed-out/withdrawn transition with origin,
+  request trace, approval address, capability, risk, redacted arguments, and
+  terminal decision metadata. Approval origins now carry the adapter and
+  transport origin required by the recovered schema.
+- The neutral dispatcher records accepted invocation and terminal result
+  pairs, `tree.read`/`state.read`/`approval.manage` authorization outcomes, and
+  watch subscription initial/renewal/terminal results. Watch polling does not
+  create a successful capability record every 50 ms; a failed delivery-time
+  recheck is always recorded before stream termination. Pending requests and
+  live watches cancelled by dispatcher close receive terminal audit results.
+- Reconciliation found two still-real audit gaps and the matrix names them
+  explicitly: rejected pre-admission/backpressure requests are not yet in the
+  audit trail, and the recovered rule places the initial capability decision
+  before queue submission while the current writer-owned dispatcher performs
+  its authoritative check at execution/delivery time. The next audit slice
+  must resolve that concurrency boundary together with durable Schema 14.2
+  storage rather than weakening the existing execution-time recheck.
+- Also corrected stale native/Python doctor expectations so the truthful
+  capability profile includes the already-complete `approval.decide` row.
+  Verification is green at **1494/1494 CTest** and **1673 Python tests passed
+  with 18 expected platform skips**. Repository Ruff is clean, strict mypy is
+  green over **197 source files**, the shared schema copies match byte-for-byte,
+  JSON/schema validation and native warning-clean builds pass, and no
+  CI/workflow file was touched.
+- Next: implement durable Schema 14.2 audit segments plus safe pre-admission
+  request/capability recording, then parked-envelope allow-once continuation
+  and the registered `agent-approval` widget before remaining mutations or
+  MCP/AHP adapters.

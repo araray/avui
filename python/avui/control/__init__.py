@@ -1,5 +1,19 @@
 """Protocol-neutral control contracts shared by all adapters."""
 
+from .audit import (
+    AUDIT_SCHEMA,
+    DEFAULT_MAX_AUDIT_BYTES,
+    DEFAULT_MAX_AUDIT_RECORDS,
+    INTERNAL_AUDIT_IDENTITY,
+    AuditCapabilityCheck,
+    AuditClientIdentity,
+    AuditCorrelation,
+    AuditEntry,
+    AuditError,
+    AuditLog,
+    AuditRecord,
+)
+
 from .approval import (
     DEFAULT_APPROVAL_TIMEOUT_MS,
     MAX_PENDING_APPROVALS,
@@ -85,6 +99,7 @@ from .dispatcher import (
 )
 
 __all__ = [
+    "AUDIT_SCHEMA",
     "AhpCapabilities",
     "ApprovalError",
     "ApprovalOrigin",
@@ -97,6 +112,13 @@ __all__ = [
     "ApprovalState",
     "ApprovalVerdict",
     "ApprovalVia",
+    "AuditCapabilityCheck",
+    "AuditClientIdentity",
+    "AuditCorrelation",
+    "AuditEntry",
+    "AuditError",
+    "AuditLog",
+    "AuditRecord",
     "AuthorizationResult",
     "CAPABILITY_PROFILE",
     "CONTROL_ENVELOPE",
@@ -120,9 +142,12 @@ __all__ = [
     "ImplementationIdentity",
     "McpCapabilities",
     "DEFAULT_APPROVAL_TIMEOUT_MS",
+    "DEFAULT_MAX_AUDIT_BYTES",
+    "DEFAULT_MAX_AUDIT_RECORDS",
     "DEFAULT_CAPABILITY_TOKEN_TTL_MS",
     "DEFAULT_SESSION_TIMEOUT_MS",
     "GrantId",
+    "INTERNAL_AUDIT_IDENTITY",
     "InspectionReport",
     "ObjectState",
     "WatchSnapshot",

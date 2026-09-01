@@ -52,6 +52,7 @@ struct SnapshotEnvelope {
 
 // The digest commits to canonical compact JSON for every member except the
 // top-level `integrity` object.
+std::string sha256_digest(std::string_view bytes);
 std::string snapshot_digest(const SnapshotEnvelope& snapshot);
 nlohmann::json snapshot_to_json(const SnapshotEnvelope& snapshot);
 SnapshotEnvelope snapshot_from_json(const nlohmann::json& document,

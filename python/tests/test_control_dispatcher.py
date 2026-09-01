@@ -13,6 +13,7 @@ from avui.control import (
     ApprovalRegistry,
     ApprovalRequest,
     ApprovalRisk,
+    AuditLog,
     AuthorizationResult,
     CapabilityGrant,
     ControlDispatcher,
@@ -97,16 +98,21 @@ class RuntimeFixture:
             return self.event_sequence
 
         self.emitter = EventEmitter(next_event_sequence, self.clock, "control-test")
+        self.audit = AuditLog(
+            timestamp_factory=lambda: "2026-09-01T10:14:03.512Z"
+        )
         self.approvals = ApprovalRegistry(
             "avui://app/demo",
             self.application.scheduler,
             self.emitter,
+            audit=self.audit,
         )
         self.sessions = SessionRegistry(
             "avui://app/demo",
             self.application.scheduler,
             self.emitter,
             approvals=self.approvals,
+            audit=self.audit,
         )
         self.resolver = RuntimeControlObjectResolver(
             self.application,
@@ -123,12 +129,14 @@ class RuntimeFixture:
             self.resolver,
             self.sessions,
             self.approvals,
+            self.audit,
         )
 
     def close(self) -> None:
         self.dispatcher.close()
         self.sessions.close()
         self.approvals.close()
+        self.audit.close()
         self.tree.close()
         self.application.queue.drain(4096)
 
@@ -300,6 +308,8 @@ def test_resolver_exposes_approval_lifecycle_without_arguments(
                 "name": "agent",
                 "version": "",
                 "transport": "",
+                "adapter": "host",
+                "origin": "local",
             },
             "risk": "high",
             "traceId": "trace-apr-1",
@@ -500,6 +510,29 @@ def test_get_requires_live_scoped_token_and_returns_typed_object_state(
     assert result["class"] == "semantree"
     assert result["state"]["$schema"] == "avui.semantic/v1"
     assert result["state"]["nodeCount"] == 2
+    audit_chain = [
+        record
+        for record in runtime.audit.records
+        if record.trace_id == "trace-get-tree"
+    ]
+    assert [record.event for record in audit_chain] == [
+        "operation.invoke",
+        "capability.check",
+        "operation.result",
+    ]
+    assert audit_chain[1].capability_check is not None
+    assert audit_chain[1].capability_check.to_json() == {
+        "grant": "tree.read",
+        "result": "granted",
+    }
+    assert [record.sequence for record in audit_chain] == sorted(
+        record.sequence for record in audit_chain
+    )
+    assert "capabilityToken" in audit_chain[0].redaction_fields
+    assert activation.token.value not in json.dumps(
+        [record.to_json() for record in audit_chain],
+        sort_keys=True,
+    )
 
     assert runtime.dispatcher.submit(
         _envelope(
@@ -950,6 +983,29 @@ def test_approval_decide_is_scoped_idempotent_and_issues_live_grant(
     )
     runtime.application.queue.drain(4096)
     assert duplicate[0].to_json()["result"] == decisions[0].to_json()["result"]
+    assert [
+        record.event
+        for record in runtime.audit.records
+        if record.trace_id == "trace-request"
+    ] == [
+        "approval.requested",
+        "approval.presented",
+        "approval.decided",
+    ]
+    decision_audit = [
+        record
+        for record in runtime.audit.records
+        if record.trace_id == "trace-decide-grant"
+    ]
+    assert [record.event for record in decision_audit] == [
+        "operation.invoke",
+        "capability.check",
+        "operation.result",
+    ]
+    assert all(
+        record.approval_ref == "avui://app/demo/approval/apr-grant"
+        for record in decision_audit
+    )
 
 
 def test_approval_decide_rejects_self_approval_and_wrong_capability_scope(

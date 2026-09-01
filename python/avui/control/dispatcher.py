@@ -12,6 +12,7 @@ from typing import Final, cast
 import weakref
 
 from avui.core import canonicalize_address, parse_address
+from avui.core.persistence import JsonValue
 from avui.runtime import Lane, Message, PostResult, RuntimeQueue, Scheduler
 
 from .approval import (
@@ -20,6 +21,13 @@ from .approval import (
     ApprovalScope,
     ApprovalState,
     ApprovalVerdict,
+)
+from .audit import (
+    INTERNAL_AUDIT_IDENTITY,
+    AuditCapabilityCheck,
+    AuditClientIdentity,
+    AuditEntry,
+    AuditLog,
 )
 from .envelope import (
     ControlEnvelope,
@@ -330,10 +338,123 @@ def _approval_result(record: ApprovalRecord) -> dict[str, object]:
     }
 
 
+def _audit_origin(
+    sessions: SessionRegistry | None,
+    envelope: ControlEnvelope,
+) -> tuple[str, str, AuditClientIdentity]:
+    session_id = envelope.session_id
+    if session_id is None or session_id == "internal":
+        return "internal", "host", INTERNAL_AUDIT_IDENTITY
+    record = None if sessions is None else sessions.find(session_id)
+    if record is None:
+        return (
+            session_id,
+            "host",
+            AuditClientIdentity("unknown", "", "unknown", "unknown"),
+        )
+    return (
+        session_id,
+        record.adapter.value,
+        AuditClientIdentity(
+            record.identity.name,
+            record.identity.version,
+            record.identity.transport,
+            record.identity.origin,
+        ),
+    )
+
+
+def _audit_append(
+    audit: AuditLog | None,
+    sessions: SessionRegistry | None,
+    envelope: ControlEnvelope,
+    event: str,
+    status: str,
+    *,
+    payload: JsonValue,
+    capability_check: AuditCapabilityCheck | None = None,
+    approval_ref: str | None = None,
+    error_code: str | None = None,
+) -> None:
+    if audit is None:
+        return
+    session_id, adapter, identity = _audit_origin(sessions, envelope)
+    audit.append(
+        AuditEntry(
+            session_id,
+            adapter,
+            identity,
+            envelope.trace_id,
+            event,
+            status,
+            payload,
+            operation=envelope.method,
+            target=envelope.target,
+            capability_check=capability_check,
+            approval_ref=approval_ref,
+            error_code=error_code,
+        )
+    )
+
+
+def _audit_capability(
+    audit: AuditLog | None,
+    sessions: SessionRegistry | None,
+    envelope: ControlEnvelope,
+    grant: GrantId,
+    authorization: AuthorizationResult,
+    *,
+    approval_ref: str | None = None,
+) -> None:
+    result = (
+        "granted"
+        if authorization is AuthorizationResult.GRANTED
+        else "denied"
+    )
+    _audit_append(
+        audit,
+        sessions,
+        envelope,
+        "capability.check",
+        result,
+        payload=cast(JsonValue, envelope.to_json()),
+        capability_check=AuditCapabilityCheck(grant.value, result),
+        approval_ref=approval_ref,
+        error_code=(
+            None
+            if authorization is AuthorizationResult.GRANTED
+            else authorization.value
+        ),
+    )
+
+
+def _audit_result(
+    audit: AuditLog | None,
+    sessions: SessionRegistry | None,
+    envelope: ControlEnvelope,
+    outcome: ControlOutcome,
+) -> None:
+    _audit_append(
+        audit,
+        sessions,
+        envelope,
+        "operation.result",
+        "succeeded" if outcome.ok else "failed",
+        payload=cast(JsonValue, outcome.to_json()),
+        approval_ref=(
+            envelope.target
+            if parse_address(envelope.target).object_class == "approval"
+            else None
+        ),
+        error_code=None if outcome.error is None else outcome.error.code.value,
+    )
+
+
 def _execute(
     resolver: ControlObjectResolver,
     sessions: SessionRegistry | None,
     approvals: ApprovalRegistry | None,
+    audit: AuditLog | None,
     scheduler: Scheduler,
     envelope: ControlEnvelope,
     submitted_ms: int,
@@ -417,6 +538,7 @@ def _execute(
                     required,
                     envelope.target,
                 )
+                _audit_capability(audit, sessions, envelope, required, authorization)
                 if authorization is not AuthorizationResult.GRANTED:
                     return _error(
                         envelope,
@@ -485,6 +607,14 @@ def _execute(
                     or _CAPABILITY_GRANTS.get(record.request.capability)
                     is GrantId.APPROVAL_MANAGE
                 ):
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        GrantId.APPROVAL_MANAGE,
+                        AuthorizationResult.DENIED,
+                        approval_ref=record.address,
+                    )
                     return _error(
                         envelope,
                         ControlErrorCode.CAPABILITY_DENIED,
@@ -501,6 +631,14 @@ def _execute(
                     envelope.capability_token,
                     GrantId.APPROVAL_MANAGE,
                     record.request.capability,
+                )
+                _audit_capability(
+                    audit,
+                    sessions,
+                    envelope,
+                    GrantId.APPROVAL_MANAGE,
+                    authorization,
+                    approval_ref=record.address,
                 )
                 if authorization is not AuthorizationResult.GRANTED:
                     return _error(
@@ -668,6 +806,7 @@ class _DispatcherState:
         "resolver",
         "sessions",
         "approvals",
+        "audit",
         "watches",
         "watches_by_cancellation",
         "next_subscription",
@@ -686,11 +825,13 @@ class _DispatcherState:
         scheduler: Scheduler,
         sessions: SessionRegistry | None,
         approvals: ApprovalRegistry | None,
+        audit: AuditLog | None,
     ) -> None:
         self.queue = queue
         self.resolver: ControlObjectResolver | None = resolver
         self.sessions: SessionRegistry | None = sessions
         self.approvals: ApprovalRegistry | None = approvals
+        self.audit: AuditLog | None = audit
         self.scheduler = scheduler
         self.lock = Lock()
         self.closed = False
@@ -810,7 +951,18 @@ def _end_watch(
         if subscription is None:
             return
         state.watches_by_cancellation.pop(subscription.cancellation_token, None)
+    _audit_result(state.audit, state.sessions, subscription.envelope, outcome)
     state.deliver(subscription.completion, outcome)
+
+
+def _deliver_outcome(
+    state: _DispatcherState,
+    envelope: ControlEnvelope,
+    completion: ControlCompletion,
+    outcome: ControlOutcome,
+) -> None:
+    _audit_result(state.audit, state.sessions, envelope, outcome)
+    state.deliver(completion, outcome)
 
 
 def _post_watch_delivery(state: _DispatcherState, identifier: str) -> None:
@@ -861,6 +1013,18 @@ def _post_watch_delivery(state: _DispatcherState, identifier: str) -> None:
                 return
             authorization = _watch_authorization(sessions, envelope)
             if authorization is not AuthorizationResult.GRANTED:
+                required = (
+                    GrantId.TREE_READ
+                    if parse_address(envelope.target).object_class == "semantree"
+                    else GrantId.STATE_READ
+                )
+                _audit_capability(
+                    selected.audit,
+                    sessions,
+                    envelope,
+                    required,
+                    authorization,
+                )
                 _end_watch(
                     selected,
                     identifier,
@@ -974,6 +1138,18 @@ def _poll_watch(state: _DispatcherState, identifier: str) -> None:
             return
         authorization = _watch_authorization(sessions, envelope)
         if authorization is not AuthorizationResult.GRANTED:
+            required = (
+                GrantId.TREE_READ
+                if parse_address(envelope.target).object_class == "semantree"
+                else GrantId.STATE_READ
+            )
+            _audit_capability(
+                state.audit,
+                sessions,
+                envelope,
+                required,
+                authorization,
+            )
             _end_watch(state, identifier, _watch_denied(envelope, authorization))
             return
     try:
@@ -1032,7 +1208,9 @@ def _execute_watch(
     completion: ControlCompletion,
 ) -> None:
     if state.scheduler.now_ms >= submitted_ms + envelope.effective_timeout_ms:
-        state.deliver(
+        _deliver_outcome(
+            state,
+            envelope,
             completion,
             _error(
                 envelope,
@@ -1045,8 +1223,25 @@ def _execute_watch(
         )
         return
     authorization = _watch_authorization(state.sessions, envelope)
+    required = (
+        GrantId.TREE_READ
+        if parse_address(envelope.target).object_class == "semantree"
+        else GrantId.STATE_READ
+    )
+    _audit_capability(
+        state.audit,
+        state.sessions,
+        envelope,
+        required,
+        authorization,
+    )
     if authorization is not AuthorizationResult.GRANTED:
-        state.deliver(completion, _watch_denied(envelope, authorization))
+        _deliver_outcome(
+            state,
+            envelope,
+            completion,
+            _watch_denied(envelope, authorization),
+        )
         return
     assert envelope.cancellation_token is not None
     with state.lock:
@@ -1062,7 +1257,9 @@ def _execute_watch(
             != (envelope.session_id if envelope.session_id is not None else "internal")
             or existing.envelope.target != envelope.target
         ):
-            state.deliver(
+            _deliver_outcome(
+                state,
+                envelope,
                 completion,
                 _error(
                     envelope,
@@ -1083,7 +1280,7 @@ def _execute_watch(
             )
             outcome = _watch_event(selected, "renewed")
             state.watch_events += 1
-        state.deliver(completion, outcome)
+        _deliver_outcome(state, envelope, completion, outcome)
         _schedule_watch_tick(state)
         return
     resolver = state.resolver
@@ -1094,7 +1291,9 @@ def _execute_watch(
     except (ControlObjectResolverError, ValueError, TypeError):
         snapshot = None
     if snapshot is None:
-        state.deliver(
+        _deliver_outcome(
+            state,
+            envelope,
             completion,
             _error(
                 envelope,
@@ -1136,7 +1335,9 @@ def _execute_watch(
             state.watch_events += 1
             outcome = _watch_event(subscription, "snapshot")
     if full:
-        state.deliver(
+        _deliver_outcome(
+            state,
+            envelope,
             completion,
             _error(
                 envelope,
@@ -1148,7 +1349,7 @@ def _execute_watch(
             ),
         )
         return
-    state.deliver(completion, outcome)
+    _deliver_outcome(state, envelope, completion, outcome)
     _schedule_watch_tick(state)
 
 
@@ -1162,6 +1363,7 @@ class ControlDispatcher:
         resolver: ControlObjectResolver,
         sessions: SessionRegistry | None = None,
         approvals: ApprovalRegistry | None = None,
+        audit: AuditLog | None = None,
     ) -> None:
         if not isinstance(queue, RuntimeQueue):
             raise TypeError("control dispatcher requires a RuntimeQueue")
@@ -1174,12 +1376,15 @@ class ControlDispatcher:
             raise TypeError("control sessions must be a SessionRegistry")
         if approvals is not None and not isinstance(approvals, ApprovalRegistry):
             raise TypeError("control approvals must be an ApprovalRegistry")
+        if audit is not None and not isinstance(audit, AuditLog):
+            raise TypeError("control audit must be an AuditLog")
         self._state = _DispatcherState(
             queue,
             resolver,
             scheduler,
             sessions,
             approvals,
+            audit,
         )
 
     def submit(
@@ -1211,9 +1416,23 @@ class ControlDispatcher:
                 resolver = selected.resolver
                 sessions = selected.sessions
                 approvals = selected.approvals
+                audit = selected.audit
             if pending is None or resolver is None:
                 return
             _pending_envelope, callback = pending
+            _audit_append(
+                audit,
+                sessions,
+                envelope,
+                "operation.invoke",
+                "pending",
+                payload=cast(JsonValue, envelope.to_json()),
+                approval_ref=(
+                    envelope.target
+                    if parse_address(envelope.target).object_class == "approval"
+                    else None
+                ),
+            )
             if envelope.method == "watch":
                 _execute_watch(selected, envelope, submitted_ms, callback)
             else:
@@ -1221,11 +1440,13 @@ class ControlDispatcher:
                     resolver,
                     sessions,
                     approvals,
+                    audit,
                     selected.scheduler,
                     envelope,
                     submitted_ms,
                     arguments,
                 )
+                _audit_result(audit, sessions, envelope, outcome)
                 selected.deliver(callback, outcome)
 
         posted = self._queue.post(Message(Lane.INTERNAL, execute))
@@ -1315,8 +1536,11 @@ class ControlDispatcher:
             watch_timer_id = state.watch_timer_id
             state.watch_timer_id = 0
             state.resolver = None
+            sessions = state.sessions
+            audit = state.audit
             state.sessions = None
             state.approvals = None
+            state.audit = None
             state.cancelled_on_close += len(pending) + len(watches)
         if watch_timer_id:
             state.scheduler.cancel(watch_timer_id)
@@ -1331,24 +1555,40 @@ class ControlDispatcher:
                     "control dispatcher closed before execution",
                 ),
             )
+            _audit_append(
+                audit,
+                sessions,
+                envelope,
+                "operation.invoke",
+                "pending",
+                payload=cast(JsonValue, envelope.to_json()),
+                approval_ref=(
+                    envelope.target
+                    if parse_address(envelope.target).object_class == "approval"
+                    else None
+                ),
+            )
+            _audit_result(audit, sessions, envelope, outcome)
             state.deliver(completion, outcome)
         for subscription in watches:
+            outcome = ControlOutcome(
+                subscription.envelope.id,
+                subscription.envelope.trace_id,
+                error=StructuredControlError(
+                    ControlErrorCode.OPERATION_CANCELLED,
+                    "protocol",
+                    False,
+                    "control dispatcher closed watch subscription",
+                    {
+                        "subscriptionId": subscription.identifier,
+                        "target": subscription.envelope.target,
+                    },
+                ),
+            )
+            _audit_result(audit, sessions, subscription.envelope, outcome)
             state.deliver(
                 subscription.completion,
-                ControlOutcome(
-                    subscription.envelope.id,
-                    subscription.envelope.trace_id,
-                    error=StructuredControlError(
-                        ControlErrorCode.OPERATION_CANCELLED,
-                        "protocol",
-                        False,
-                        "control dispatcher closed watch subscription",
-                        {
-                            "subscriptionId": subscription.identifier,
-                            "target": subscription.envelope.target,
-                        },
-                    ),
-                ),
+                outcome,
             )
 
     def __enter__(self) -> ControlDispatcher:

@@ -1,4 +1,5 @@
 #include <avui/control/approval.hpp>
+#include <avui/control/audit.hpp>
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/runtime_objects.hpp>
 #include <avui/control/session.hpp>
@@ -63,9 +64,13 @@ protected:
   ControlDispatcherFixture()
       : application("demo", clock),
         emitter([this] { return ++event_sequence; }, clock, "control-test"),
-        approvals("avui://app/demo", application.scheduler(), emitter),
+        audit(avui::control::AuditLogOptions{
+            {}, [] { return "2026-09-01T10:14:03.512Z"; }}),
+        approvals("avui://app/demo", application.scheduler(), emitter, {}, {},
+                  &audit),
         sessions("avui://app/demo", application.scheduler(), emitter, {},
-                 &approvals) {
+                 &approvals, {}, avui::control::kMaximumControlSessions,
+                 &audit) {
     application.views().add("main");
     application.views().add("metrics");
     avui::WidgetTree::Config config;
@@ -84,13 +89,14 @@ protected:
             &sessions, &diagnostics, &snapshots});
     dispatcher = std::make_unique<avui::control::ControlDispatcher>(
         application.queue(), application.scheduler(), resolver, &sessions,
-        &approvals);
+        &approvals, &audit);
   }
 
   void TearDown() override {
     dispatcher->close();
     sessions.close();
     approvals.close();
+    audit.close();
     tree.reset();
     application.queue().drain(4096);
   }
@@ -99,6 +105,7 @@ protected:
   avui::Application application;
   std::uint64_t event_sequence = 0;
   avui::EventEmitter emitter;
+  avui::control::AuditLog audit;
   avui::control::ApprovalRegistry approvals;
   avui::control::SessionRegistry sessions;
   std::unique_ptr<avui::WidgetTree> tree;
@@ -152,7 +159,9 @@ TEST_F(ControlDispatcherFixture, ResolvesApprovalLifecycleWithoutArguments) {
              {{"kind", "external"},
               {"name", "agent"},
               {"version", ""},
-              {"transport", ""}}},
+              {"transport", ""},
+              {"adapter", "host"},
+              {"origin", "local"}}},
             {"risk", "high"},
             {"traceId", "trace-apr-1"},
             {"consequences", "Writes a file."},
@@ -422,6 +431,30 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_EQ(outcomes.back().result->at("state").at("$schema"),
             "avui.semantic/v1");
   EXPECT_EQ(outcomes.back().result->at("state").at("nodeCount"), 2);
+  std::vector<avui::control::AuditRecord> audit_chain;
+  for (const auto &record : audit.records()) {
+    if (record.trace_id == "trace-get-tree") {
+      audit_chain.push_back(record);
+    }
+  }
+  ASSERT_EQ(audit_chain.size(), 3u);
+  EXPECT_EQ(audit_chain[0].event, "operation.invoke");
+  EXPECT_EQ(audit_chain[1].event, "capability.check");
+  EXPECT_EQ(audit_chain[2].event, "operation.result");
+  ASSERT_TRUE(audit_chain[1].capability_check.has_value());
+  EXPECT_EQ(audit_chain[1].capability_check->grant, "tree.read");
+  EXPECT_EQ(audit_chain[1].capability_check->result, "granted");
+  EXPECT_LT(audit_chain[0].sequence, audit_chain[1].sequence);
+  EXPECT_LT(audit_chain[1].sequence, audit_chain[2].sequence);
+  EXPECT_NE(std::find(audit_chain[0].redaction_fields.begin(),
+                      audit_chain[0].redaction_fields.end(),
+                      "capabilityToken"),
+            audit_chain[0].redaction_fields.end());
+  nlohmann::json audit_json = nlohmann::json::array();
+  for (const auto &record : audit_chain) {
+    audit_json.push_back(record.to_json());
+  }
+  EXPECT_EQ(audit_json.dump().find(activation.token.value), std::string::npos);
 
   outcomes.clear();
   ASSERT_TRUE(dispatcher->submit(
@@ -817,6 +850,30 @@ TEST_F(ControlDispatcherFixture,
   application.queue().drain(4096);
   ASSERT_EQ(duplicate.size(), 1u);
   EXPECT_EQ(duplicate[0].result, decisions[0].result);
+
+  std::vector<std::string> approval_events;
+  std::vector<AuditRecord> decision_audit;
+  for (const AuditRecord &entry : audit.records()) {
+    if (entry.trace_id == "trace-request") {
+      approval_events.push_back(entry.event);
+    }
+    if (entry.trace_id == "trace-decide-grant") {
+      decision_audit.push_back(entry);
+    }
+  }
+  EXPECT_EQ(approval_events,
+            (std::vector<std::string>{"approval.requested",
+                                      "approval.presented",
+                                      "approval.decided"}));
+  ASSERT_EQ(decision_audit.size(), 3u);
+  EXPECT_EQ(decision_audit[0].event, "operation.invoke");
+  EXPECT_EQ(decision_audit[1].event, "capability.check");
+  EXPECT_EQ(decision_audit[2].event, "operation.result");
+  EXPECT_TRUE(std::all_of(
+      decision_audit.begin(), decision_audit.end(), [](const AuditRecord &entry) {
+        return entry.approval_ref ==
+               "avui://app/demo/approval/apr-grant";
+      }));
 }
 
 TEST_F(ControlDispatcherFixture, ApprovalDecisionRejectsSelfDelegation) {

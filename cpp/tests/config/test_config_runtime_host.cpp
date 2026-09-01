@@ -18,6 +18,7 @@
 #include <avui/config/runtime.hpp>
 #include <avui/config/runtime_host.hpp>
 #include <avui/control/approval.hpp>
+#include <avui/control/audit.hpp>
 #include <avui/control/dispatcher.hpp>
 #include <avui/control/envelope.hpp>
 #include <avui/control/session.hpp>
@@ -547,6 +548,13 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     EXPECT_NE(std::find(root_children.begin(), root_children.end(),
                         app + "/approval/host-apr"),
               root_children.end());
+    EXPECT_GT(host.control_audit().count(), 0u);
+    const auto audit_records = host.control_audit().records();
+    EXPECT_TRUE(std::any_of(
+        audit_records.begin(), audit_records.end(),
+        [](const control::AuditRecord& record) {
+            return record.event == "operation.invoke";
+        }));
 
     commands::CommandContext context;
     const commands::CommandResult snapshot = host.commands().invoke(

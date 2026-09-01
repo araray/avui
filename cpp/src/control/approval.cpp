@@ -5,6 +5,7 @@
 #include <exception>
 #include <utility>
 
+#include <avui/control/audit.hpp>
 #include <avui/core/address.hpp>
 #include <avui/text/utf8.hpp>
 
@@ -133,6 +134,10 @@ void ApprovalOrigin::validate() const {
     bounded_text(name, "origin name", 256);
     bounded_text(version, "origin version", 128, true);
     bounded_text(transport, "origin transport", 128, true);
+    if (adapter != "mcp" && adapter != "ahp" && adapter != "host") {
+        fail("origin adapter is invalid");
+    }
+    bounded_text(transport_origin, "origin transport origin", 256);
 }
 
 nlohmann::json ApprovalOrigin::to_json() const {
@@ -140,7 +145,9 @@ nlohmann::json ApprovalOrigin::to_json() const {
     return {{"kind", to_string(kind)},
             {"name", name},
             {"version", version},
-            {"transport", transport}};
+            {"transport", transport},
+            {"adapter", adapter},
+            {"origin", transport_origin}};
 }
 
 void ApprovalRequest::validate() const {
@@ -195,10 +202,11 @@ ApprovalRegistry::ApprovalRegistry(std::string app_address,
                                    Scheduler& scheduler,
                                    const EventEmitter& emitter,
                                    EventSink event_sink,
-                                   ApprovalRegistryOptions options)
+                                   ApprovalRegistryOptions options,
+                                   AuditLog* audit)
     : app_address_(std::move(app_address)), scheduler_(&scheduler),
       emitter_(&emitter), event_sink_(std::move(event_sink)),
-      options_(options) {
+      options_(options), audit_(audit) {
     try {
         const Address parsed = parse(app_address_);
         if (canonicalize(app_address_) != app_address_ ||
@@ -291,7 +299,7 @@ void ApprovalRegistry::emit(const ApprovalRecord& record,
                                   ? nlohmann::json(to_string(*record.via))
                                   : nlohmann::json(nullptr);
     const Event event = emitter_->emit(
-        std::move(event_type),
+        event_type,
         {{"approval", record.address},
          {"state", to_string(record.state)},
          {"capability", record.request.capability},
@@ -300,6 +308,34 @@ void ApprovalRegistry::emit(const ApprovalRecord& record,
          {"scope", nullable_scope},
          {"via", nullable_via}},
         record.address, EventPhase::Target, {}, record.request.trace_id);
+    if (audit_ != nullptr) {
+        AuditEntry entry;
+        entry.session_id = record.request.session_id.empty()
+                               ? "internal"
+                               : record.request.session_id;
+        entry.adapter = record.request.origin.adapter;
+        entry.client_identity = {
+            record.request.origin.name,
+            record.request.origin.version,
+            record.request.origin.transport.empty()
+                ? "internal"
+                : record.request.origin.transport,
+            record.request.origin.transport_origin};
+        entry.trace_id = record.request.trace_id;
+        entry.event = std::move(event_type);
+        entry.status = to_string(record.state);
+        entry.payload = {
+            {"capability", record.request.capability},
+            {"arguments", record.request.arguments},
+            {"risk", to_string(record.request.risk)},
+            {"verdict", nullable_verdict},
+            {"scope", nullable_scope},
+            {"via", nullable_via}};
+        entry.operation = record.request.operation;
+        entry.target = record.request.target;
+        entry.approval_ref = record.address;
+        audit_->append(std::move(entry));
+    }
     if (event_sink_) {
         event_sink_(event);
     }
@@ -517,6 +553,7 @@ void ApprovalRegistry::close() {
     entries_.clear();
     order_.clear();
     event_sink_ = {};
+    audit_ = nullptr;
     lifetime_.reset();
     if (first_error) {
         std::rethrow_exception(first_error);

@@ -407,6 +407,11 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
         assert f"{app}/tag/label" in root_children
         assert f"{app}/selection/labels" in root_children
         assert f"{app}/approval/host-apr" in root_children
+        assert host.control_audit.count > 0
+        assert any(
+            record.event == "operation.invoke"
+            for record in host.control_audit.records
+        )
     finally:
         host.close()
 

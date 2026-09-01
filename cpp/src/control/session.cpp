@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <avui/control/approval.hpp>
+#include <avui/control/audit.hpp>
 #include <avui/core/address.hpp>
 #include <avui/text/utf8.hpp>
 
@@ -200,10 +201,11 @@ SessionRegistry::SessionRegistry(std::string app_address, Scheduler &scheduler,
                                  EventSink event_sink,
                                  ApprovalRegistry *approvals,
                                  TokenFactory token_factory,
-                                 std::size_t max_sessions)
+                                 std::size_t max_sessions,
+                                 AuditLog *audit)
     : app_address_(std::move(app_address)), scheduler_(&scheduler),
       emitter_(&emitter), event_sink_(std::move(event_sink)),
-      approvals_(approvals),
+      approvals_(approvals), audit_(audit),
       token_factory_(token_factory ? std::move(token_factory)
                                    : TokenFactory(random_token)),
       max_sessions_(max_sessions) {
@@ -260,18 +262,34 @@ void SessionRegistry::emit(const Entry &selected, std::string event_type,
   for (const CapabilityGrant &grant : selected.record.grants) {
     grants.push_back(grant.to_json());
   }
+  const nlohmann::json payload = {
+      {"session", selected.record.address},
+      {"sessionId", selected.record.identifier},
+      {"state", to_string(selected.record.state)},
+      {"adapter", to_string(selected.record.adapter)},
+      {"clientIdentity", selected.record.identity.to_json()},
+      {"reason", reason},
+      {"sessionSequence", selected.record.sequence},
+      {"negotiatedVersions", versions},
+      {"grants", grants}};
   const Event event = emitter_->emit(
-      std::move(event_type),
-      {{"session", selected.record.address},
-       {"sessionId", selected.record.identifier},
-       {"state", to_string(selected.record.state)},
-       {"adapter", to_string(selected.record.adapter)},
-       {"clientIdentity", selected.record.identity.to_json()},
-       {"reason", reason},
-       {"sessionSequence", selected.record.sequence},
-       {"negotiatedVersions", std::move(versions)},
-       {"grants", std::move(grants)}},
+      event_type, payload,
       selected.record.address, EventPhase::Target, {}, std::string(trace_id));
+  if (audit_ != nullptr) {
+    AuditEntry entry;
+    entry.session_id = selected.record.identifier;
+    entry.adapter = to_string(selected.record.adapter);
+    entry.client_identity = {selected.record.identity.name,
+                             selected.record.identity.version,
+                             selected.record.identity.transport,
+                             selected.record.identity.origin};
+    entry.trace_id = std::string(trace_id);
+    entry.event = std::move(event_type);
+    entry.status = to_string(selected.record.state);
+    entry.payload = payload;
+    entry.target = selected.record.address;
+    audit_->append(std::move(entry));
+  }
   if (event_sink_) {
     event_sink_(event);
   }
@@ -766,6 +784,7 @@ void SessionRegistry::close() {
   order_.clear();
   event_sink_ = {};
   approvals_ = nullptr;
+  audit_ = nullptr;
   lifetime_.reset();
   if (!errors.empty()) {
     throw SessionCleanupError(std::move(errors));

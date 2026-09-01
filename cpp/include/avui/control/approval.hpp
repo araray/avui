@@ -20,6 +20,8 @@
 
 namespace avui::control {
 
+class AuditLog;
+
 inline constexpr std::int64_t kDefaultApprovalTimeoutMs = 60'000;
 inline constexpr std::int64_t kMinimumApprovalTimeoutMs = 1'000;
 inline constexpr std::int64_t kMaximumApprovalTimeoutMs = 300'000;
@@ -62,6 +64,8 @@ struct ApprovalOrigin {
     std::string name;
     std::string version;
     std::string transport;
+    std::string adapter = "host";
+    std::string transport_origin = "local";
 
     void validate() const;
     nlohmann::json to_json() const;
@@ -112,7 +116,8 @@ class ApprovalRegistry {
 
     ApprovalRegistry(std::string app_address, Scheduler& scheduler,
                      const EventEmitter& emitter, EventSink event_sink = {},
-                     ApprovalRegistryOptions options = {});
+                     ApprovalRegistryOptions options = {},
+                     AuditLog* audit = nullptr);
     ~ApprovalRegistry();
 
     ApprovalRegistry(const ApprovalRegistry&) = delete;
@@ -166,6 +171,7 @@ class ApprovalRegistry {
     const EventEmitter* emitter_ = nullptr;
     EventSink event_sink_;
     ApprovalRegistryOptions options_;
+    AuditLog* audit_ = nullptr;
     std::unordered_map<std::string, Entry> entries_;
     std::vector<std::string> order_;
     bool closed_ = false;

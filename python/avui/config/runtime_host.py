@@ -28,6 +28,7 @@ from avui.commands import (
 )
 from avui.control import (
     ApprovalRegistry,
+    AuditLog,
     ControlDispatcher,
     RuntimeControlObjectResolver,
     RuntimeSnapshotRecord,
@@ -868,6 +869,7 @@ class DeclarativeRuntimeHost:
         def publish_approval_event(event: Event) -> None:
             self._publish_direct(event)
 
+        self.control_audit = AuditLog()
         self.approvals = ApprovalRegistry(
             (
                 "avui://app/"
@@ -876,6 +878,7 @@ class DeclarativeRuntimeHost:
             self.application.scheduler,
             self.emitter,
             publish_approval_event,
+            audit=self.control_audit,
         )
         self.control_sessions = SessionRegistry(
             (
@@ -886,6 +889,7 @@ class DeclarativeRuntimeHost:
             self.emitter,
             publish_approval_event,
             approvals=self.approvals,
+            audit=self.control_audit,
         )
         self.control = ControlDispatcher(
             self.application.queue,
@@ -907,6 +911,7 @@ class DeclarativeRuntimeHost:
             ),
             self.control_sessions,
             self.approvals,
+            self.control_audit,
         )
         if isinstance(self.confirmations, DialogConfirmationService):
             self.confirmations.attach(self.tree)
@@ -1112,6 +1117,9 @@ class DeclarativeRuntimeHost:
             attempt(control_sessions.close)
         if isinstance(approvals, ApprovalRegistry):
             attempt(approvals.close)
+        control_audit = getattr(self, "control_audit", None)
+        if isinstance(control_audit, AuditLog):
+            attempt(control_audit.close)
 
         tree = getattr(self, "tree", None)
         if isinstance(tree, WidgetTree):
@@ -1801,6 +1809,7 @@ class DeclarativeRuntimeHost:
         attempt(self.control.close)
         attempt(self.control_sessions.close)
         attempt(self.approvals.close)
+        attempt(self.control_audit.close)
         attempt(self.selections.close)
         attempt(self.bindings.close)
         attempt(self.providers.close)
