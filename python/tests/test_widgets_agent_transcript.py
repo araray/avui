@@ -101,6 +101,63 @@ def test_stream_coalesces_tokens_and_materializes_ordered_gap_blocks() -> None:
     assert model.sequence_gaps == model.missing_sequences == 1
 
 
+def test_persistence_restores_exact_content_or_honest_metadata_only_state() -> None:
+    source = AgentTranscriptModel()
+    source.append_block(TranscriptRole.USER, "keep me", 1000)
+    source.append_block(
+        TranscriptRole.TOOL,
+        "tool result",
+        1100,
+        TranscriptStatus.COMPLETE,
+        "shell",
+        "call-1",
+        trace_id="trace-1",
+    )
+    source.append_gap(8, 9, 1200)
+    metadata = source.persistence_metadata()
+    content = source.persistence_content()
+    assert metadata["block_count"] == 3
+    assert metadata["roles"] == {
+        "user": 1,
+        "assistant": 0,
+        "system": 1,
+        "tool": 1,
+    }
+
+    exact = AgentTranscriptModel()
+    exact.restore_persistence(metadata, content)
+    assert [block.id for block in exact.blocks] == [1, 2, 3]
+    assert [block.content for block in exact.blocks] == [
+        "keep me",
+        "tool result",
+        "messages lost here (sequence 8..9)",
+    ]
+    assert all(block.content_available for block in exact.blocks)
+    assert exact.sequence_gaps == 1
+    assert exact.missing_sequences == 2
+
+    metadata_only = AgentTranscriptModel()
+    metadata_only.restore_persistence(metadata)
+    assert all(not block.content_available for block in metadata_only.blocks)
+    assert all(block.content == "" for block in metadata_only.blocks)
+    view = AgentTranscript(WidgetConfig("restored"), metadata_only)
+    assert view.export_text.count("[content unavailable]") == 3
+    assert view.inspect()["accessibility"]["blocks"][0] == {
+        "role": "article",
+        "label": "user COMPLETE",
+        "block_id": 1,
+        "content": "[content unavailable]",
+        "content_available": False,
+    }
+
+    before = exact.inspect()
+    broken = dict(metadata)
+    broken["block_count"] = 4
+    with pytest.raises(ValueError, match="block_count"):
+        exact.restore_persistence(broken, content)
+    assert exact.inspect() == before
+
+
 def test_widget_projects_collapse_timestamps_and_accessibility() -> None:
     model = AgentTranscriptModel()
     user = model.append_block(TranscriptRole.USER, "hello", 1000)

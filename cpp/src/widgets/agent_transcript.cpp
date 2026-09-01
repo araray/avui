@@ -5,6 +5,7 @@
 #include <iomanip>
 #include <iterator>
 #include <limits>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -232,10 +233,14 @@ std::vector<std::uint64_t> AgentTranscriptModel::enforce_retention() {
             retained_lines_ > config_.max_total_lines)) {
         const TranscriptBlock& selected = blocks_.front();
         evicted.push_back(selected.id);
-        retained_bytes_ -= selected.content.size();
-        retained_lines_ -= line_count(selected.content);
+        const std::size_t selected_bytes =
+            selected.content_available ? selected.content.size() : 0;
+        const std::size_t selected_lines =
+            selected.content_available ? line_count(selected.content) : 0;
+        retained_bytes_ -= selected_bytes;
+        retained_lines_ -= selected_lines;
         ++dropped_blocks_;
-        dropped_bytes_ += selected.content.size();
+        dropped_bytes_ += selected_bytes;
         blocks_.pop_front();
     }
     return evicted;
@@ -507,6 +512,7 @@ nlohmann::json AgentTranscriptModel::inspect() const {
             {"gap_to", selected.gap_to.has_value()
                            ? nlohmann::json(*selected.gap_to)
                            : nlohmann::json(nullptr)},
+            {"content_available", selected.content_available},
         });
     }
     return {{"capacity", config_.capacity},
@@ -520,6 +526,288 @@ nlohmann::json AgentTranscriptModel::inspect() const {
             {"sequence_gaps", sequence_gaps_},
             {"missing_sequences", missing_sequences_},
             {"blocks", std::move(records)}};
+}
+
+nlohmann::json AgentTranscriptModel::persistence_metadata() const {
+    nlohmann::json roles = {{"user", 0},
+                            {"assistant", 0},
+                            {"system", 0},
+                            {"tool", 0}};
+    nlohmann::json blocks = nlohmann::json::array();
+    for (const TranscriptBlock& block : blocks_) {
+        const std::string role = std::string(to_string(block.role));
+        roles[role] = roles.at(role).get<std::uint64_t>() + 1;
+        blocks.push_back({
+            {"id", block.id},
+            {"role", to_string(block.role)},
+            {"timestamp_ms", block.timestamp_ms},
+            {"status", to_string(block.status)},
+            {"collapsed", block.collapsed},
+            {"truncated", block.truncated},
+            {"tool_name", block.tool_name},
+            {"call_id", block.call_id},
+            {"trace_id", block.trace_id},
+            {"error_digest", block.error_digest},
+            {"gap_from", block.gap_from.has_value()
+                             ? nlohmann::json(*block.gap_from)
+                             : nlohmann::json(nullptr)},
+            {"gap_to", block.gap_to.has_value()
+                           ? nlohmann::json(*block.gap_to)
+                           : nlohmann::json(nullptr)},
+            {"content_available", block.content_available},
+        });
+    }
+    return {{"block_count", blocks_.size()},
+            {"roles", std::move(roles)},
+            {"dropped_blocks", dropped_blocks_},
+            {"dropped_bytes", dropped_bytes_},
+            {"truncated_blocks", truncated_blocks_},
+            {"sequence_gaps", sequence_gaps_},
+            {"missing_sequences", missing_sequences_},
+            {"blocks", std::move(blocks)}};
+}
+
+nlohmann::json AgentTranscriptModel::persistence_content() const {
+    nlohmann::json content = nlohmann::json::array();
+    for (const TranscriptBlock& block : blocks_) {
+        if (block.content_available) {
+            content.push_back({{"id", block.id}, {"text", block.content}});
+        }
+    }
+    return content;
+}
+
+void AgentTranscriptModel::restore_persistence(
+    const nlohmann::json& metadata, const nlohmann::json& content) {
+    const std::set<std::string> metadata_keys = {
+        "block_count",       "roles",          "dropped_blocks",
+        "dropped_bytes",     "truncated_blocks", "sequence_gaps",
+        "missing_sequences", "blocks"};
+    if (!metadata.is_object() || metadata.size() != metadata_keys.size() ||
+        !std::all_of(metadata_keys.begin(), metadata_keys.end(),
+                     [&metadata](const std::string& key) {
+                         return metadata.contains(key);
+                     })) {
+        throw std::invalid_argument(
+            "agent transcript persistence metadata has invalid shape");
+    }
+    const auto unsigned_value = [](const nlohmann::json& value,
+                                   std::string_view name) -> std::uint64_t {
+        if (value.is_number_unsigned()) {
+            return value.get<std::uint64_t>();
+        }
+        if (value.is_number_integer()) {
+            const auto selected = value.get<std::int64_t>();
+            if (selected >= 0) {
+                return static_cast<std::uint64_t>(selected);
+            }
+        }
+        throw std::invalid_argument("agent transcript persistence " +
+                                    std::string(name) + " is invalid");
+    };
+    const nlohmann::json& raw_blocks = metadata.at("blocks");
+    if (!raw_blocks.is_array() || raw_blocks.size() > config_.capacity) {
+        throw std::invalid_argument(
+            "agent transcript persistence blocks exceed the bound");
+    }
+    if (unsigned_value(metadata.at("block_count"), "block_count") !=
+        raw_blocks.size()) {
+        throw std::invalid_argument(
+            "agent transcript persistence block_count does not match");
+    }
+
+    std::map<std::uint64_t, std::string> contents;
+    if (!content.is_null()) {
+        if (!content.is_array() || content.size() > config_.capacity) {
+            throw std::invalid_argument(
+                "agent transcript persistence content has invalid shape");
+        }
+        for (const nlohmann::json& item : content) {
+            if (!item.is_object() || item.size() != 2 ||
+                !item.contains("id") || !item.contains("text") ||
+                !item.at("text").is_string()) {
+                throw std::invalid_argument(
+                    "agent transcript persistence content has invalid shape");
+            }
+            const std::uint64_t id =
+                unsigned_value(item.at("id"), "content id");
+            const std::string value = item.at("text").get<std::string>();
+            const BoundedText bounded = bounded_content(value);
+            if (bounded.truncated || bounded.value != value ||
+                !contents.emplace(id, value).second) {
+                throw std::invalid_argument(
+                    "agent transcript persistence content has invalid entry");
+            }
+        }
+    }
+
+    const std::set<std::string> block_keys = {
+        "id",          "role",       "timestamp_ms", "status",
+        "collapsed",   "truncated",  "tool_name",    "call_id",
+        "trace_id",    "error_digest", "gap_from",   "gap_to",
+        "content_available"};
+    std::deque<TranscriptBlock> restored;
+    std::map<std::string, std::uint64_t> role_counts = {
+        {"user", 0}, {"assistant", 0}, {"system", 0}, {"tool", 0}};
+    std::uint64_t previous_id = 0;
+    std::size_t retained_bytes = 0;
+    std::size_t retained_lines = 0;
+    for (const nlohmann::json& item : raw_blocks) {
+        if (!item.is_object() || item.size() != block_keys.size() ||
+            !std::all_of(block_keys.begin(), block_keys.end(),
+                         [&item](const std::string& key) {
+                             return item.contains(key);
+                         })) {
+            throw std::invalid_argument(
+                "agent transcript persistence block has invalid shape");
+        }
+        const std::uint64_t id = unsigned_value(item.at("id"), "block id");
+        if (id == 0 || id <= previous_id) {
+            throw std::invalid_argument(
+                "agent transcript persistence block IDs must increase");
+        }
+        previous_id = id;
+        if (!item.at("role").is_string() ||
+            !item.at("status").is_string()) {
+            throw std::invalid_argument(
+                "agent transcript persistence role/status is invalid");
+        }
+        const auto role = transcript_role_from_string(
+            item.at("role").get_ref<const std::string&>());
+        const auto status = transcript_status_from_string(
+            item.at("status").get_ref<const std::string&>());
+        if (!role.has_value() || !status.has_value() ||
+            !legal_status(*role, *status)) {
+            throw std::invalid_argument(
+                "agent transcript persistence role/status is invalid");
+        }
+        const std::uint64_t timestamp =
+            unsigned_value(item.at("timestamp_ms"), "timestamp");
+        if (timestamp >
+            static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
+            !item.at("collapsed").is_boolean() ||
+            !item.at("truncated").is_boolean() ||
+            !item.at("content_available").is_boolean()) {
+            throw std::invalid_argument(
+                "agent transcript persistence flags or timestamp are invalid");
+        }
+        const auto clean_string = [](const nlohmann::json& value,
+                                     std::size_t maximum,
+                                     std::string_view name) {
+            if (!value.is_string()) {
+                throw std::invalid_argument(
+                    "agent transcript persistence metadata must be text");
+            }
+            const std::string selected = value.get<std::string>();
+            if (bounded_metadata(selected, maximum, name) != selected) {
+                throw std::invalid_argument(
+                    "agent transcript persistence metadata is not sanitized");
+            }
+            return selected;
+        };
+        std::string tool_name =
+            clean_string(item.at("tool_name"), 256, "tool_name");
+        std::string call_id =
+            clean_string(item.at("call_id"), 256, "call_id");
+        std::string trace_id =
+            clean_string(item.at("trace_id"), 256, "trace_id");
+        std::string error_digest = clean_string(
+            item.at("error_digest"), kMaximumMetadataBytes, "error_digest");
+        if (*role == TranscriptRole::Tool) {
+            if (tool_name.empty() || call_id.empty()) {
+                throw std::invalid_argument(
+                    "agent transcript persistence tool metadata is incomplete");
+            }
+        } else if (!tool_name.empty() || !call_id.empty() ||
+                   !trace_id.empty()) {
+            throw std::invalid_argument(
+                "agent transcript persistence non-tool metadata is invalid");
+        }
+        std::optional<std::uint64_t> gap_from;
+        std::optional<std::uint64_t> gap_to;
+        if (*status == TranscriptStatus::InterruptedGap) {
+            gap_from = unsigned_value(item.at("gap_from"), "gap_from");
+            gap_to = unsigned_value(item.at("gap_to"), "gap_to");
+            if (*gap_to < *gap_from) {
+                throw std::invalid_argument(
+                    "agent transcript persistence gap is unordered");
+            }
+        } else if (!item.at("gap_from").is_null() ||
+                   !item.at("gap_to").is_null()) {
+            throw std::invalid_argument(
+                "agent transcript persistence non-gap block has gap bounds");
+        }
+        const bool available = item.at("content_available").get<bool>() &&
+                               contents.count(id) != 0;
+        std::string value = available ? contents.at(id) : std::string{};
+        retained_bytes += available ? value.size() : 0;
+        retained_lines += available ? line_count(value) : 0;
+        restored.push_back(TranscriptBlock{
+            id,
+            *role,
+            std::move(value),
+            static_cast<std::int64_t>(timestamp),
+            *status,
+            item.at("collapsed").get<bool>(),
+            item.at("truncated").get<bool>(),
+            std::move(tool_name),
+            std::move(call_id),
+            std::move(trace_id),
+            std::move(error_digest),
+            gap_from,
+            gap_to,
+            available});
+        ++role_counts[std::string(to_string(*role))];
+    }
+    for (const auto& [id, value] : contents) {
+        (void)value;
+        if (std::none_of(restored.begin(), restored.end(),
+                         [id](const TranscriptBlock& block) {
+                             return block.id == id;
+                         })) {
+            throw std::invalid_argument(
+                "agent transcript persistence content has unknown IDs");
+        }
+    }
+    if (retained_bytes > config_.max_total_bytes ||
+        retained_lines > config_.max_total_lines) {
+        throw std::invalid_argument(
+            "agent transcript persistence content exceeds total bounds");
+    }
+    nlohmann::json expected_roles = nlohmann::json::object();
+    for (const auto& [role, count] : role_counts) {
+        expected_roles[role] = count;
+    }
+    if (metadata.at("roles") != expected_roles) {
+        throw std::invalid_argument(
+            "agent transcript persistence role histogram does not match");
+    }
+    if (previous_id == std::numeric_limits<std::uint64_t>::max()) {
+        throw std::invalid_argument(
+            "agent transcript persistence block ID space is exhausted");
+    }
+    const std::uint64_t dropped_blocks =
+        unsigned_value(metadata.at("dropped_blocks"), "dropped_blocks");
+    const std::uint64_t dropped_bytes =
+        unsigned_value(metadata.at("dropped_bytes"), "dropped_bytes");
+    const std::uint64_t truncated_blocks = unsigned_value(
+        metadata.at("truncated_blocks"), "truncated_blocks");
+    const std::uint64_t sequence_gaps =
+        unsigned_value(metadata.at("sequence_gaps"), "sequence_gaps");
+    const std::uint64_t missing_sequences = unsigned_value(
+        metadata.at("missing_sequences"), "missing_sequences");
+
+    blocks_ = std::move(restored);
+    retained_bytes_ = retained_bytes;
+    retained_lines_ = retained_lines;
+    next_block_id_ = previous_id + 1;
+    dropped_blocks_ = dropped_blocks;
+    dropped_bytes_ = dropped_bytes;
+    truncated_blocks_ = truncated_blocks;
+    sequence_gaps_ = sequence_gaps;
+    missing_sequences_ = missing_sequences;
+    bump_revision();
+    notify({});
 }
 
 AgentTranscriptStream::AgentTranscriptStream(
@@ -752,6 +1040,9 @@ std::string AgentTranscript::render_header(const TranscriptBlock& block) const {
 }
 
 std::string AgentTranscript::render_body(const TranscriptBlock& block) const {
+    if (!block.content_available) {
+        return "[content unavailable]";
+    }
     if (!block.collapsed) {
         return block.content;
     }
@@ -930,7 +1221,10 @@ nlohmann::json AgentTranscript::inspect() const {
             {"label", std::string(to_string(block.role)) + " " +
                           to_string(block.status)},
             {"block_id", block.id},
-            {"content", block.collapsed ? render_body(block) : block.content},
+            {"content", block.collapsed || !block.content_available
+                            ? render_body(block)
+                            : block.content},
+            {"content_available", block.content_available},
         });
     }
     out["accessibility"] = {{"role", "log"},

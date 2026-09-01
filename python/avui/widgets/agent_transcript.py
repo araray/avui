@@ -120,6 +120,7 @@ class TranscriptBlock:
     error_digest: str = ""
     gap_from: int | None = None
     gap_to: int | None = None
+    content_available: bool = True
 
 
 class TranscriptChangeKind(str, Enum):
@@ -309,10 +310,16 @@ class AgentTranscriptModel:
         ):
             selected = self._blocks.popleft()
             evicted.append(selected.id)
-            self._retained_bytes -= len(selected.content.encode())
-            self._retained_lines -= _line_count(selected.content)
+            selected_bytes = (
+                len(selected.content.encode()) if selected.content_available else 0
+            )
+            selected_lines = (
+                _line_count(selected.content) if selected.content_available else 0
+            )
+            self._retained_bytes -= selected_bytes
+            self._retained_lines -= selected_lines
             self._dropped_blocks += 1
-            self._dropped_bytes += len(selected.content.encode())
+            self._dropped_bytes += selected_bytes
         return tuple(evicted)
 
     def _notify(self, change: TranscriptChange) -> None:
@@ -567,10 +574,254 @@ class AgentTranscriptModel:
                     "error_digest": item.error_digest,
                     "gap_from": item.gap_from,
                     "gap_to": item.gap_to,
+                    "content_available": item.content_available,
                 }
                 for item in self._blocks
             ],
         }
+
+    def persistence_metadata(self) -> dict[str, object]:
+        """Return the bounded, content-free resumable transcript projection."""
+
+        roles = {role.value: 0 for role in TranscriptRole}
+        blocks: list[dict[str, object]] = []
+        for block in self._blocks:
+            roles[block.role.value] += 1
+            blocks.append(
+                {
+                    "id": block.id,
+                    "role": block.role.value,
+                    "timestamp_ms": block.timestamp_ms,
+                    "status": block.status.value,
+                    "collapsed": block.collapsed,
+                    "truncated": block.truncated,
+                    "tool_name": block.tool_name,
+                    "call_id": block.call_id,
+                    "trace_id": block.trace_id,
+                    "error_digest": block.error_digest,
+                    "gap_from": block.gap_from,
+                    "gap_to": block.gap_to,
+                    "content_available": block.content_available,
+                }
+            )
+        return {
+            "block_count": len(blocks),
+            "roles": roles,
+            "dropped_blocks": self._dropped_blocks,
+            "dropped_bytes": self._dropped_bytes,
+            "truncated_blocks": self._truncated_blocks,
+            "sequence_gaps": self._sequence_gaps,
+            "missing_sequences": self._missing_sequences,
+            "blocks": blocks,
+        }
+
+    def persistence_content(self) -> list[dict[str, object]]:
+        """Return only available block text for the sensitive opt-in field."""
+
+        return [
+            {"id": block.id, "text": block.content}
+            for block in self._blocks
+            if block.content_available
+        ]
+
+    def restore_persistence(
+        self,
+        metadata: object,
+        content: object | None = None,
+    ) -> None:
+        """Atomically restore metadata and optional text without inventing gaps."""
+
+        metadata_keys = {
+            "block_count",
+            "roles",
+            "dropped_blocks",
+            "dropped_bytes",
+            "truncated_blocks",
+            "sequence_gaps",
+            "missing_sequences",
+            "blocks",
+        }
+        if not isinstance(metadata, dict) or set(metadata) != metadata_keys:
+            raise ValueError("agent transcript persistence metadata has invalid shape")
+
+        def unsigned(value: object, name: str) -> int:
+            if type(value) is not int or not 0 <= value <= _MAX_UINT64:
+                raise ValueError(f"agent transcript persistence {name} is invalid")
+            return value
+
+        raw_blocks = metadata["blocks"]
+        if not isinstance(raw_blocks, list) or len(raw_blocks) > self._config.capacity:
+            raise ValueError("agent transcript persistence blocks exceed the bound")
+        if unsigned(metadata["block_count"], "block_count") != len(raw_blocks):
+            raise ValueError("agent transcript persistence block_count does not match")
+
+        contents: dict[int, str] = {}
+        if content is not None:
+            if not isinstance(content, list) or len(content) > self._config.capacity:
+                raise ValueError("agent transcript persistence content has invalid shape")
+            for item in content:
+                if not isinstance(item, dict) or set(item) != {"id", "text"}:
+                    raise ValueError(
+                        "agent transcript persistence content has invalid shape"
+                    )
+                block_id = unsigned(item["id"], "content id")
+                text = item["text"]
+                if not isinstance(text, str) or block_id in contents:
+                    raise ValueError(
+                        "agent transcript persistence content has invalid entry"
+                    )
+                bounded, truncated = self._bounded_content(text)
+                if truncated or bounded != text:
+                    raise ValueError(
+                        "agent transcript persistence content exceeds current bounds"
+                    )
+                contents[block_id] = text
+
+        block_keys = {
+            "id",
+            "role",
+            "timestamp_ms",
+            "status",
+            "collapsed",
+            "truncated",
+            "tool_name",
+            "call_id",
+            "trace_id",
+            "error_digest",
+            "gap_from",
+            "gap_to",
+            "content_available",
+        }
+        restored: deque[TranscriptBlock] = deque()
+        role_counts = {role.value: 0 for role in TranscriptRole}
+        previous_id = 0
+        retained_bytes = 0
+        retained_lines = 0
+        for item in raw_blocks:
+            if not isinstance(item, dict) or set(item) != block_keys:
+                raise ValueError("agent transcript persistence block has invalid shape")
+            block_id = unsigned(item["id"], "block id")
+            if block_id == 0 or block_id <= previous_id:
+                raise ValueError(
+                    "agent transcript persistence block IDs must increase"
+                )
+            previous_id = block_id
+            try:
+                role = TranscriptRole(item["role"])
+                status = TranscriptStatus(item["status"])
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    "agent transcript persistence role/status is invalid"
+                ) from error
+            if not self._legal_status(role, status):
+                raise ValueError(
+                    "agent transcript persistence role/status is invalid"
+                )
+            timestamp_ms = unsigned(item["timestamp_ms"], "timestamp")
+            collapsed = item["collapsed"]
+            truncated = item["truncated"]
+            declared_available = item["content_available"]
+            if any(
+                type(value) is not bool
+                for value in (collapsed, truncated, declared_available)
+            ):
+                raise ValueError(
+                    "agent transcript persistence flags must be booleans"
+                )
+            strings: dict[str, str] = {}
+            for key, maximum in (
+                ("tool_name", 256),
+                ("call_id", 256),
+                ("trace_id", 256),
+                ("error_digest", _MAX_METADATA_BYTES),
+            ):
+                value = item[key]
+                if not isinstance(value, str):
+                    raise ValueError(
+                        "agent transcript persistence metadata must be text"
+                    )
+                normalized = _metadata(value, maximum, key)
+                if normalized != value:
+                    raise ValueError(
+                        "agent transcript persistence metadata is not sanitized"
+                    )
+                strings[key] = value
+            if role is TranscriptRole.TOOL:
+                if not strings["tool_name"] or not strings["call_id"]:
+                    raise ValueError(
+                        "agent transcript persistence tool metadata is incomplete"
+                    )
+            elif strings["tool_name"] or strings["call_id"] or strings["trace_id"]:
+                raise ValueError(
+                    "agent transcript persistence non-tool metadata is invalid"
+                )
+            gap_from = item["gap_from"]
+            gap_to = item["gap_to"]
+            if status is TranscriptStatus.INTERRUPTED_GAP:
+                gap_from = unsigned(gap_from, "gap_from")
+                gap_to = unsigned(gap_to, "gap_to")
+                if gap_to < gap_from:
+                    raise ValueError(
+                        "agent transcript persistence gap is unordered"
+                    )
+            elif gap_from is not None or gap_to is not None:
+                raise ValueError(
+                    "agent transcript persistence non-gap block has gap bounds"
+                )
+            available = bool(declared_available and block_id in contents)
+            text = contents.get(block_id, "") if available else ""
+            retained_bytes += len(text.encode())
+            retained_lines += _line_count(text) if available else 0
+            restored.append(
+                TranscriptBlock(
+                    block_id,
+                    role,
+                    text,
+                    timestamp_ms,
+                    status,
+                    collapsed,
+                    truncated,
+                    strings["tool_name"],
+                    strings["call_id"],
+                    strings["trace_id"],
+                    strings["error_digest"],
+                    gap_from,
+                    gap_to,
+                    available,
+                )
+            )
+            role_counts[role.value] += 1
+        if set(contents) - {block.id for block in restored}:
+            raise ValueError("agent transcript persistence content has unknown IDs")
+        if retained_bytes > self._config.max_total_bytes or retained_lines > self._config.max_total_lines:
+            raise ValueError("agent transcript persistence content exceeds total bounds")
+        roles = metadata["roles"]
+        if roles != role_counts:
+            raise ValueError("agent transcript persistence role histogram does not match")
+
+        counters = {
+            name: unsigned(metadata[name], name)
+            for name in (
+                "dropped_blocks",
+                "dropped_bytes",
+                "truncated_blocks",
+                "sequence_gaps",
+                "missing_sequences",
+            )
+        }
+        if previous_id >= _MAX_UINT64:
+            raise ValueError("agent transcript persistence block ID space is exhausted")
+        self._blocks = restored
+        self._retained_bytes = retained_bytes
+        self._retained_lines = retained_lines
+        self._next_block_id = previous_id + 1
+        self._dropped_blocks = counters["dropped_blocks"]
+        self._dropped_bytes = counters["dropped_bytes"]
+        self._truncated_blocks = counters["truncated_blocks"]
+        self._sequence_gaps = counters["sequence_gaps"]
+        self._missing_sequences = counters["missing_sequences"]
+        self._bump_revision()
+        self._notify(TranscriptChange())
 
 
 class AgentTranscriptStream:
@@ -814,6 +1065,8 @@ class AgentTranscript(TextView):
 
     @staticmethod
     def _render_body(block: TranscriptBlock) -> str:
+        if not block.content_available:
+            return "[content unavailable]"
         if not block.collapsed:
             return block.content
         return f"… collapsed ({len(block.content.encode())} bytes, {_line_count(block.content)} lines)"
@@ -1085,8 +1338,9 @@ class AgentTranscript(TextView):
                     "label": f"{block.role.value} {block.status.value}",
                     "block_id": block.id,
                     "content": self._render_body(block)
-                    if block.collapsed
+                    if block.collapsed or not block.content_available
                     else block.content,
+                    "content_available": block.content_available,
                 }
                 for block in self._model.blocks
             ],

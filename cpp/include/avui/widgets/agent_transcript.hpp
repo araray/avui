@@ -71,6 +71,7 @@ struct TranscriptBlock {
     std::string error_digest;
     std::optional<std::uint64_t> gap_from;
     std::optional<std::uint64_t> gap_to;
+    bool content_available = true;
 };
 
 enum class TranscriptChangeKind : std::uint8_t {
@@ -136,6 +137,10 @@ class AgentTranscriptModel {
     std::uint64_t add_observer(Observer observer);
     bool remove_observer(std::uint64_t id);
     nlohmann::json inspect() const;
+    nlohmann::json persistence_metadata() const;
+    nlohmann::json persistence_content() const;
+    void restore_persistence(const nlohmann::json& metadata,
+                             const nlohmann::json& content = nullptr);
 
   private:
     struct BoundedText {

@@ -88,6 +88,60 @@ TEST(AgentTranscriptStream, CoalescesTokensAndMaterializesOrderedGapBlocks) {
     EXPECT_EQ(model.missing_sequences(), 1u);
 }
 
+TEST(AgentTranscriptModel,
+     PersistenceRestoresExactContentOrHonestMetadataOnlyState) {
+    AgentTranscriptModel source;
+    source.append_block(TranscriptRole::User, "keep me", 1000);
+    source.append_block(TranscriptRole::Tool, "tool result", 1100,
+                        TranscriptStatus::Complete, "shell", "call-1", {},
+                        "trace-1");
+    source.append_gap(8, 9, 1200);
+    const nlohmann::json metadata = source.persistence_metadata();
+    const nlohmann::json content = source.persistence_content();
+    EXPECT_EQ(metadata.at("block_count"), 3);
+    EXPECT_EQ(metadata.at("roles"),
+              (nlohmann::json{{"user", 1},
+                              {"assistant", 0},
+                              {"system", 1},
+                              {"tool", 1}}));
+
+    AgentTranscriptModel exact;
+    exact.restore_persistence(metadata, content);
+    ASSERT_EQ(exact.blocks().size(), 3u);
+    EXPECT_EQ(exact.blocks()[0].content, "keep me");
+    EXPECT_EQ(exact.blocks()[1].content, "tool result");
+    EXPECT_EQ(exact.blocks()[2].content,
+              "messages lost here (sequence 8..9)");
+    EXPECT_TRUE(std::all_of(
+        exact.blocks().begin(), exact.blocks().end(),
+        [](const TranscriptBlock& block) { return block.content_available; }));
+    EXPECT_EQ(exact.sequence_gaps(), 1u);
+    EXPECT_EQ(exact.missing_sequences(), 2u);
+
+    AgentTranscriptModel metadata_only;
+    metadata_only.restore_persistence(metadata);
+    EXPECT_TRUE(std::all_of(metadata_only.blocks().begin(),
+                            metadata_only.blocks().end(),
+                            [](const TranscriptBlock& block) {
+                                return !block.content_available &&
+                                       block.content.empty();
+                            }));
+    AgentTranscript view(config("restored"), metadata_only);
+    const std::string marker = "[content unavailable]";
+    const std::string rendered = view.export_text();
+    EXPECT_NE(rendered.find(marker), std::string::npos);
+    EXPECT_EQ(view.inspect()["accessibility"]["blocks"][0]
+                           ["content_available"],
+              false);
+
+    const nlohmann::json before = exact.inspect();
+    nlohmann::json broken = metadata;
+    broken["block_count"] = 4;
+    EXPECT_THROW(exact.restore_persistence(broken, content),
+                 std::invalid_argument);
+    EXPECT_EQ(exact.inspect(), before);
+}
+
 TEST(AgentTranscript, ProjectsStatusesCollapseTimestampsAndAccessibility) {
     AgentTranscriptModel model;
     const std::uint64_t user =

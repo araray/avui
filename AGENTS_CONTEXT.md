@@ -14787,3 +14787,29 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   transcript metadata/content honesty, composer defaults/opt-ins, layout/model/
   viewport projection and restore, session snapshot indexing, and the audited
   transcript-content opt-in edge.
+
+### R49 — bounded transcript snapshot projections (AVUI-AGT-018…020 / AVUI-SER-019…020 PARTIAL)
+
+- Added matching native and Python transcript-model projections that separate
+  content-free resumable metadata from sensitive block text. Metadata carries
+  the exact block count and role histogram, stable IDs, timestamps, statuses,
+  collapse/truncation flags, tool/call/trace/error fields, gap bounds, and all
+  retention/loss counters; content is a separate bounded ID/text list.
+- Restore validates exact shapes, bounds, IDs, enums, status/role invariants,
+  sanitized metadata, gap/tool invariants, role/count totals, content IDs, and
+  total retained limits before changing live state. A rejected restore leaves
+  the prior model untouched.
+- Metadata-only restore does not fabricate transcript text. Restored blocks
+  carry `content_available: false`, render `[content unavailable]`, and expose
+  the same distinction through accessibility and inspection. Exact content
+  restore preserves block identity, text, and loss counters.
+- Reconciled file 09 Schema 10.1's abbreviated transcript example with the
+  actual Table 10.10 per-block metadata contract; the prior `blocks: 214`
+  scalar could not carry the IDs/timestamps/statuses required by that table.
+- Verification: all **8 Python transcript tests** pass with Ruff and strict
+  mypy clean. The warning-clean native build succeeds and all **6 focused
+  native transcript tests** pass. Diff hygiene is clean. No CI/workflow file
+  was touched.
+- Next: connect these projections to the version-3 agent-session section in
+  both hosts, add the default-off declarative `persist_content` switch and its
+  operator audit record, then adapt composer/layout/model/viewport fields.

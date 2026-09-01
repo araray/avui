@@ -196,8 +196,25 @@ Session persistence gives operators resumable agent sessions without making the 
         },
         "transcript": {
           "persist_content": false,
-          "meta": {"blocks": 214, "roles": {"user": 46, "assistant": 44, "system": 3, "tool": 121},
-                   "dropped_blocks": 0, "sequence_gaps": 0}
+          "meta": {
+            "block_count": 2,
+            "roles": {"user": 1, "assistant": 1, "system": 0, "tool": 0},
+            "dropped_blocks": 0, "dropped_bytes": 0,
+            "truncated_blocks": 0, "sequence_gaps": 0,
+            "missing_sequences": 0,
+            "blocks": [
+              {"id": 187, "role": "user", "timestamp_ms": 1787702399000,
+               "status": "COMPLETE", "collapsed": false, "truncated": false,
+               "tool_name": "", "call_id": "", "trace_id": "",
+               "error_digest": "", "gap_from": null, "gap_to": null,
+               "content_available": false},
+              {"id": 188, "role": "assistant", "timestamp_ms": 1787702400000,
+               "status": "COMPLETE", "collapsed": false, "truncated": false,
+               "tool_name": "", "call_id": "", "trace_id": "",
+               "error_digest": "", "gap_from": null, "gap_to": null,
+               "content_available": false}
+            ]
+          }
         },
         "composer": {"history": ["…redaction-filtered entries…"], "draft": null},
         "approvals": {"remembered": [
