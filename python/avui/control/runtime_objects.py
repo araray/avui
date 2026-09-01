@@ -321,6 +321,47 @@ class FocusSetResult:
 
 
 @dataclass(frozen=True, slots=True)
+class ProviderResult:
+    """Immediate outcome of one provider refresh request."""
+
+    run_id: str
+    status: str
+    diagnostics: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.run_id, str)
+            or not self.run_id
+            or "\x00" in self.run_id
+            or len(self.run_id) > 256
+        ):
+            raise ControlObjectResolverError("provider run id must be bounded text")
+        if self.status not in {"accepted", "skipped", "failed"}:
+            raise ControlObjectResolverError("provider result status is invalid")
+        if (
+            not isinstance(self.diagnostics, tuple)
+            or len(self.diagnostics) > 64
+            or any(
+                not isinstance(item, str)
+                or not item
+                or "\x00" in item
+                or len(item) > 1024
+                for item in self.diagnostics
+            )
+        ):
+            raise ControlObjectResolverError(
+                "provider result diagnostics must be bounded text"
+            )
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "runId": self.run_id,
+            "status": self.status,
+            "diagnostics": list(self.diagnostics),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeSnapshotRecord:
     """Value-free metadata for one retained immutable snapshot object."""
 
@@ -362,6 +403,10 @@ class ControlObjectResolver(Protocol):
     ) -> PropertySetResult | None: ...
 
     def focus_set(self, canonical_target: str) -> FocusSetResult | None: ...
+
+    def provider_refresh(
+        self, canonical_target: str, run_id: str
+    ) -> ProviderResult | None: ...
 
 
 class RuntimeControlObjectResolver:
@@ -496,6 +541,17 @@ class RuntimeControlObjectResolver:
             focused.address,
             None if prior is None else prior.address,
         )
+
+    def provider_refresh(
+        self, canonical_target: str, run_id: str
+    ) -> ProviderResult | None:
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class != "provider":
+            return None
+        if self._providers is None or self._providers.lookup(report.identifier) is None:
+            return None
+        result = self._providers.request_refresh(report.identifier)
+        return ProviderResult(run_id, result.status.value, (result.message,))
 
     def _view_address_for(self, identifier: str) -> str:
         return f"{self._app_address}/view/{encode_segment(identifier)}"

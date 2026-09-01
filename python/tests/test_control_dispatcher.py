@@ -44,6 +44,7 @@ from avui.runtime import (
     lane_capacity,
 )
 from avui.core import Availability, Visibility
+from avui.data import ProviderConfig, ProviderManager, StaticProvider
 from avui.focus import FocusManager, ScopeConfig
 from avui.widget import (
     Property,
@@ -93,6 +94,7 @@ class RuntimeFixture:
         self.application = Application("demo", self.clock)
         self.application.views.add("main")
         self.application.views.add("metrics")
+        self.providers = ProviderManager(self.application)
         self.event_sequence = 0
 
         def next_event_sequence() -> int:
@@ -140,6 +142,7 @@ class RuntimeFixture:
             self.application,
             self.tree,
             "main",
+            providers=self.providers,
             approvals=self.approvals,
             sessions=self.sessions,
             diagnostics=self.diagnostics,
@@ -156,6 +159,7 @@ class RuntimeFixture:
 
     def close(self) -> None:
         self.dispatcher.close()
+        self.providers.shutdown()
         self.sessions.close()
         self.approvals.close()
         self.audit.close()
@@ -885,6 +889,142 @@ def test_focus_set_requires_scoped_write_grant_and_rechecks_at_execution(
     runtime.application.queue.drain(4096)
     assert granted[0].ok
     assert runtime.focus.focused is child
+
+
+def test_provider_refresh_returns_typed_run_status_and_rejects_bad_targets(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.providers.add(StaticProvider(ProviderConfig("feed"), {"value": 7}))
+    target = "avui://app/demo/provider/feed"
+
+    with pytest.raises(ControlEnvelopeError, match="arguments must be empty"):
+        runtime.dispatcher.submit(
+            _envelope(
+                "provider.refresh",
+                target,
+                {"unexpected": True},
+                session_id="internal",
+                capability_token="internal",
+            ),
+            lambda _outcome: None,
+        )
+
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "provider.refresh",
+            target,
+            identifier="refresh-feed",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "runId": "refresh-feed",
+        "status": "accepted",
+        "diagnostics": ["provider 'feed' refreshed"],
+    }
+    provider = runtime.providers.lookup("feed")
+    assert provider is not None
+    assert provider.counters.polls == 1
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "provider.refresh",
+            "avui://app/demo/provider/missing",
+            identifier="refresh-missing",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].error is not None
+    assert outcomes[-1].error.code is ControlErrorCode.ADDRESS_UNRESOLVABLE
+
+
+def test_provider_refresh_requires_scoped_exec_grant_and_rechecks_at_execution(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.providers.add(StaticProvider(ProviderConfig("feed"), {"value": 7}))
+    target = "avui://app/demo/provider/feed"
+    tokens: dict[str, str] = {}
+    for identifier, grants in (
+        ("denied-provider", ()),
+        (
+            "provider-runner",
+            (CapabilityGrant(GrantId.PROVIDER_EXEC, target),),
+        ),
+    ):
+        runtime.sessions.connect(
+            identifier,
+            SessionAdapter.MCP,
+            ClientIdentity("agent", "1", "stdio", "same-user"),
+            f"trace-connect-{identifier}",
+        )
+        runtime.sessions.authenticate(identifier, f"trace-auth-{identifier}")
+        tokens[identifier] = runtime.sessions.activate(
+            identifier,
+            ("2026-07-28",),
+            grants,
+            f"trace-active-{identifier}",
+        ).token.value
+
+    denied: list[ControlOutcome] = []
+    depth_before = runtime.application.queue.depth(Lane.INTERNAL)
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "provider.refresh",
+            target,
+            identifier="refresh-denied",
+            session_id="denied-provider",
+            capability_token=tokens["denied-provider"],
+        ),
+        denied.append,
+    )
+    assert runtime.application.queue.depth(Lane.INTERNAL) == depth_before
+    assert denied[0].error is not None
+    assert denied[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    provider = runtime.providers.lookup("feed")
+    assert provider is not None
+    assert provider.counters.polls == 0
+
+    revoked: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "provider.refresh",
+            target,
+            identifier="refresh-revoked",
+            session_id="provider-runner",
+            capability_token=tokens["provider-runner"],
+        ),
+        revoked.append,
+    )
+    assert runtime.sessions.revoke("provider-runner", GrantId.PROVIDER_EXEC)
+    runtime.application.queue.drain(4096)
+    assert revoked[0].error is not None
+    assert revoked[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert provider.counters.polls == 0
+
+    runtime.sessions.grant(
+        "provider-runner", CapabilityGrant(GrantId.PROVIDER_EXEC, target)
+    )
+    granted: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "provider.refresh",
+            target,
+            identifier="refresh-granted",
+            session_id="provider-runner",
+            capability_token=tokens["provider-runner"],
+        ),
+        granted.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert granted[0].ok
+    assert provider.counters.polls == 1
 
 
 def test_property_set_requires_scoped_write_grant_and_rechecks_at_execution(

@@ -91,9 +91,7 @@ def _strings(value: object, field: str, *, maximum: int) -> tuple[str, ...]:
     return selected
 
 
-def _bounded_integer(
-    value: object, field: str, *, minimum: int, maximum: int
-) -> int:
+def _bounded_integer(value: object, field: str, *, minimum: int, maximum: int) -> int:
     if type(value) is not int or not minimum <= value <= maximum:
         _fail(f"{field} must be an integer in [{minimum}, {maximum}]")
     return value
@@ -195,12 +193,8 @@ class McpCapabilities:
             else _text(self.baseline, "protocols.mcp.baseline")
         )
         compat = _strings(self.compat, "protocols.mcp.compat", maximum=1)
-        transports = _strings(
-            self.transports, "protocols.mcp.transports", maximum=3
-        )
-        extensions = _strings(
-            self.extensions, "protocols.mcp.extensions", maximum=64
-        )
+        transports = _strings(self.transports, "protocols.mcp.transports", maximum=3)
+        extensions = _strings(self.extensions, "protocols.mcp.extensions", maximum=64)
         _known(compat, ("2025-11-25",), "protocols.mcp.compat")
         _known(transports, tuple(_MCP_TRANSPORTS), "protocols.mcp.transports")
         if self.present:
@@ -235,9 +229,7 @@ class AhpCapabilities:
         if type(self.present) is not bool:
             _fail("protocols.ahp.present must be a boolean")
         versions = _strings(self.versions, "protocols.ahp.versions", maximum=1)
-        transports = _strings(
-            self.transports, "protocols.ahp.transports", maximum=3
-        )
+        transports = _strings(self.transports, "protocols.ahp.transports", maximum=3)
         _known(versions, ("0.8.0",), "protocols.ahp.versions")
         _known(transports, tuple(_AHP_TRANSPORTS), "protocols.ahp.transports")
         if self.present:
@@ -414,9 +406,7 @@ class ImplementationCapabilityProfile:
             "controlPlane",
             frozenset({"envelopeVersions", "operations", "maxEnvelopeBytes"}),
         )
-        protocols = _object(
-            root["protocols"], "protocols", frozenset({"mcp", "ahp"})
-        )
+        protocols = _object(root["protocols"], "protocols", frozenset({"mcp", "ahp"}))
         mcp = _object(
             protocols["mcp"],
             "protocols.mcp",
@@ -466,9 +456,7 @@ class ImplementationCapabilityProfile:
             ),
             mcp=McpCapabilities(
                 present=_boolean(mcp["present"], "protocols.mcp.present"),
-                baseline=_optional_text(
-                    mcp["baseline"], "protocols.mcp.baseline"
-                ),
+                baseline=_optional_text(mcp["baseline"], "protocols.mcp.baseline"),
                 compat=_strings(mcp["compat"], "protocols.mcp.compat", maximum=1),
                 transports=_strings(
                     mcp["transports"], "protocols.mcp.transports", maximum=3
@@ -479,9 +467,7 @@ class ImplementationCapabilityProfile:
             ),
             ahp=AhpCapabilities(
                 present=_boolean(ahp["present"], "protocols.ahp.present"),
-                versions=_strings(
-                    ahp["versions"], "protocols.ahp.versions", maximum=1
-                ),
+                versions=_strings(ahp["versions"], "protocols.ahp.versions", maximum=1),
                 transports=_strings(
                     ahp["transports"], "protocols.ahp.transports", maximum=3
                 ),
@@ -518,9 +504,7 @@ class ImplementationCapabilityProfile:
 
     @staticmethod
     def _deviation_from_json(value: object) -> CapabilityDeviation:
-        item = _object(
-            value, "deviation", frozenset({"id", "statement", "reason"})
-        )
+        item = _object(value, "deviation", frozenset({"id", "statement", "reason"}))
         return CapabilityDeviation(
             id=_text(item["id"], "deviation.id", maximum=64),
             statement=_text(item["statement"], "deviation.statement"),
@@ -566,6 +550,7 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
                 "watch",
                 "property.set",
                 "focus.set",
+                "provider.refresh",
                 "approval.decide",
             ),
         ),

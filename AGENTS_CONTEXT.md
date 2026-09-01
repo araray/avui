@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R29; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R30; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -126,10 +126,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   `consent-required` policy point, redacted approval creation, bounded parked
   continuations, and exact allow-once resume semantics. The real registered
   `agent-approval` overlay is now connected to that registry and dispatcher in
-  both runtimes. The first guarded mutations, `property.set` and `focus.set`,
-  now perform real typed widget/focus changes under `property.write`, live
-  rechecks, and the shared policy path. The next control slice is the remaining
-  ten operation handlers,
+  both runtimes. The first guarded mutations now perform real typed
+  widget/focus changes through `property.set` and `focus.set`, and real
+  provider acquisition requests through `provider.refresh`, under their exact
+  scoped grants, live rechecks, and the shared policy path. The next control
+  slice is the remaining nine operation handlers,
   followed by remembered-policy persistence/revocation. CI remains out of
   scope at the owner's request.
 - Durable protocol/operator audit storage now matches in C++ and Python.
@@ -14059,3 +14060,31 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   its named-set versus widget-range argument contract is made exact. The eight
   S2/S3 command/provider/export/snapshot/lifecycle rows and remembered-policy
   persistence remain explicit work.
+
+### R30 — guarded `provider.refresh` through provider lifecycle ownership (AVUI-CTL-011/015/017/018/021)
+
+- Reconciled recovered file 10's `provider.refresh` row with the already-live
+  file 06 provider manager rather than creating a parallel acquisition path.
+  Both dispatchers now require an empty argument object, resolve one canonical
+  live provider target, and call `ProviderManager.request_refresh`, preserving
+  its start/restart rules, manual-refresh eligibility, overlap coalescing, and
+  provider-specific scheduling behavior.
+- Added the shared `ProviderResult` shape: `runId` is the unique control
+  envelope request ID, `status` is the closed `accepted|skipped|failed` refresh
+  outcome, and `diagnostics` contains bounded provider-manager detail. This
+  closes the recovered result contract without exposing provider payloads or
+  private worker identifiers.
+- External requests require target-scoped `provider.exec` at admission and
+  repeat that check on the central writer queue. The catalog's existing S2
+  policy routing remains authoritative for sensitive providers and allow-once
+  continuations. Mirrored tests cover closed arguments, typed success, missing
+  targets, immediate ungranted refusal, grant revocation between admission and
+  execution, and successful scoped execution. The full repository gate passes:
+  1522/1522 CTest registrations, 1702 Python tests with 18 expected skips,
+  both 30-test dispatcher suites, the native build, Ruff, strict mypy across
+  200 source files, config-schema drift, capability-schema parity, focused
+  clang-format, and diff hygiene.
+- Next: close `scroll.to` by adding one explicit cross-widget offset/anchor
+  adapter, then `selection.apply`; do not advertise either until its recovered
+  result contract and real mutation owner are both served. Eight S2/S3 rows and
+  remembered-policy persistence remain explicit work.

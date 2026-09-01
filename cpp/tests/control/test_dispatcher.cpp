@@ -17,6 +17,8 @@
 
 #include <gtest/gtest.h>
 
+#include <avui/data/manager.hpp>
+#include <avui/data/providers.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/queue.hpp>
 #include <avui/runtime/scheduler.hpp>
@@ -71,7 +73,7 @@ avui::control::AuditLogOptions audit_options() {
 class ControlDispatcherFixture : public ::testing::Test {
 protected:
   ControlDispatcherFixture()
-      : application("demo", clock),
+      : application("demo", clock), providers(application),
         emitter([this] { return ++event_sequence; }, clock, "control-test"),
         focus(emitter), audit(audit_options()),
         approvals("avui://app/demo", application.scheduler(), emitter, {}, {},
@@ -104,7 +106,7 @@ protected:
     resolver = std::make_shared<avui::control::RuntimeControlObjectResolver>(
         application, *tree, "main",
         avui::control::RuntimeControlObjectSources{
-            nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &approvals,
+            &providers, nullptr, nullptr, nullptr, nullptr, nullptr, &approvals,
             &sessions, &diagnostics, &snapshots});
     dispatcher = std::make_unique<avui::control::ControlDispatcher>(
         application.queue(), application.scheduler(), resolver, &sessions,
@@ -113,6 +115,7 @@ protected:
 
   void TearDown() override {
     dispatcher->close();
+    providers.shutdown();
     sessions.close();
     approvals.close();
     audit.close();
@@ -123,6 +126,7 @@ protected:
 
   avui::VirtualClock clock;
   avui::Application application;
+  avui::data::ProviderManager providers;
   std::uint64_t event_sequence = 0;
   avui::EventEmitter emitter;
   avui::focus::FocusManager focus;
@@ -673,6 +677,114 @@ TEST_F(ControlDispatcherFixture,
   ASSERT_EQ(granted.size(), 1u);
   EXPECT_TRUE(granted[0].ok());
   EXPECT_EQ(focus.focused(), child);
+}
+
+TEST_F(ControlDispatcherFixture,
+       ProviderRefreshReturnsTypedRunStatusAndRejectsBadTargets) {
+  using namespace avui::control;
+  avui::data::ProviderConfig config;
+  config.id = "feed";
+  providers.add(std::make_unique<avui::data::StaticProvider>(
+      std::move(config), nlohmann::json{{"value", 7}}));
+  const std::string target = "avui://app/demo/provider/feed";
+
+  EXPECT_THROW(dispatcher->submit(
+                   envelope("provider.refresh", target, {{"unexpected", true}},
+                            "refresh-bad-arguments", std::nullopt, "internal",
+                            "internal"),
+                   [](ControlOutcome) {}),
+               ControlEnvelopeError);
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(envelope("provider.refresh", target, {},
+                                          "refresh-feed", std::nullopt,
+                                          "internal", "internal"),
+                                 [&outcomes](ControlOutcome outcome) {
+                                   outcomes.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(*outcomes.back().result,
+            (nlohmann::json{{"runId", "refresh-feed"},
+                            {"status", "accepted"},
+                            {"diagnostics", {"provider 'feed' refreshed"}}}));
+  ASSERT_NE(providers.lookup("feed"), nullptr);
+  EXPECT_EQ(providers.lookup("feed")->counters().polls, 1u);
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("provider.refresh", "avui://app/demo/provider/missing", {},
+               "refresh-missing", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code, ControlErrorCode::AddressUnresolvable);
+}
+
+TEST_F(ControlDispatcherFixture,
+       ProviderRefreshRequiresScopedExecGrantAndRechecksAtExecution) {
+  using namespace avui::control;
+  avui::data::ProviderConfig config;
+  config.id = "feed";
+  providers.add(std::make_unique<avui::data::StaticProvider>(
+      std::move(config), nlohmann::json{{"value", 7}}));
+  const std::string target = "avui://app/demo/provider/feed";
+  std::map<std::string, std::string> tokens;
+  for (const auto &entry :
+       std::vector<std::pair<std::string, std::vector<CapabilityGrant>>>{
+           {"denied-provider", {}},
+           {"provider-runner", {{GrantId::ProviderExec, target}}}}) {
+    sessions.connect(entry.first, SessionAdapter::Mcp,
+                     {"agent", "1", "stdio", "same-user"},
+                     "trace-connect-" + entry.first);
+    sessions.authenticate(entry.first, "trace-auth-" + entry.first);
+    tokens.emplace(entry.first,
+                   sessions
+                       .activate(entry.first, {"2026-07-28"}, entry.second,
+                                 "trace-active-" + entry.first)
+                       .token.value);
+  }
+
+  std::vector<ControlOutcome> denied;
+  const std::size_t depth_before =
+      application.queue().depth(avui::Lane::Internal);
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("provider.refresh", target, {}, "refresh-denied", std::nullopt,
+               "denied-provider", tokens.at("denied-provider")),
+      [&denied](ControlOutcome outcome) {
+        denied.push_back(std::move(outcome));
+      }));
+  EXPECT_EQ(application.queue().depth(avui::Lane::Internal), depth_before);
+  ASSERT_TRUE(denied[0].error.has_value());
+  EXPECT_EQ(denied[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(providers.lookup("feed")->counters().polls, 0u);
+
+  std::vector<ControlOutcome> revoked;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("provider.refresh", target, {}, "refresh-revoked", std::nullopt,
+               "provider-runner", tokens.at("provider-runner")),
+      [&revoked](ControlOutcome outcome) {
+        revoked.push_back(std::move(outcome));
+      }));
+  ASSERT_TRUE(sessions.revoke("provider-runner", GrantId::ProviderExec));
+  application.queue().drain(4096);
+  ASSERT_TRUE(revoked[0].error.has_value());
+  EXPECT_EQ(revoked[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(providers.lookup("feed")->counters().polls, 0u);
+
+  sessions.grant("provider-runner", {GrantId::ProviderExec, target});
+  std::vector<ControlOutcome> granted;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("provider.refresh", target, {}, "refresh-granted", std::nullopt,
+               "provider-runner", tokens.at("provider-runner")),
+      [&granted](ControlOutcome outcome) {
+        granted.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(granted[0].ok());
+  EXPECT_EQ(providers.lookup("feed")->counters().polls, 1u);
 }
 
 TEST_F(ControlDispatcherFixture,

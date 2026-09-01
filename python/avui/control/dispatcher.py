@@ -260,7 +260,13 @@ def _error(
 
 def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArguments:
     arguments = dict(envelope.arguments)
-    if envelope.method in {"inspect", "get", "watch", "focus.set"}:
+    if envelope.method in {
+        "inspect",
+        "get",
+        "watch",
+        "focus.set",
+        "provider.refresh",
+    }:
         if arguments:
             raise ControlEnvelopeError(
                 ControlErrorCode.VALIDATION_FAILED,
@@ -766,6 +772,72 @@ def _execute(
                     "widget",
                     False,
                     "focus target rejected the requested focus change",
+                    {"target": envelope.target, "diagnostic": str(failure)},
+                )
+
+        if envelope.method == "provider.refresh":
+            required = GrantId.PROVIDER_EXEC
+            if external_session is not None:
+                assert sessions is not None
+                authorization = sessions.authorize(
+                    external_session,
+                    envelope.capability_token,
+                    required,
+                    envelope.target,
+                )
+                allowed = authorization is AuthorizationResult.GRANTED or (
+                    one_shot == (required, envelope.target)
+                    and authorization
+                    in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+                )
+                if not allowed:
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        required,
+                        authorization,
+                    )
+                    return _error(
+                        envelope,
+                        (
+                            ControlErrorCode.SESSION_NOT_ACTIVE
+                            if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                            else ControlErrorCode.CAPABILITY_DENIED
+                        ),
+                        "capability",
+                        authorization is AuthorizationResult.TOKEN_EXPIRED,
+                        "control session cannot refresh this provider",
+                        {
+                            "target": envelope.target,
+                            "authorization": authorization.value,
+                        },
+                    )
+            try:
+                provider_result = resolver.provider_refresh(
+                    envelope.target, envelope.id
+                )
+                if provider_result is None:
+                    return _error(
+                        envelope,
+                        ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                        "protocol",
+                        False,
+                        "control target is no longer live",
+                        {"target": envelope.target, "class": "provider"},
+                    )
+                return ControlOutcome(
+                    envelope.id,
+                    envelope.trace_id,
+                    provider_result.to_json(),
+                )
+            except Exception as failure:
+                return _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "provider",
+                    False,
+                    "provider rejected the refresh request",
                     {"target": envelope.target, "diagnostic": str(failure)},
                 )
 

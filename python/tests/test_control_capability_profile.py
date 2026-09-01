@@ -29,9 +29,9 @@ def _corpus() -> dict[str, object]:
 
 
 def test_published_schema_is_packaged_identically_and_accepts_valid_corpus() -> None:
-    published_text = (
-        ROOT / "schemas/avui.capability.v1.schema.json"
-    ).read_text(encoding="utf-8")
+    published_text = (ROOT / "schemas/avui.capability.v1.schema.json").read_text(
+        encoding="utf-8"
+    )
     packaged_text = (
         ROOT / "python/avui/schemas/avui.capability.v1.schema.json"
     ).read_text(encoding="utf-8")
@@ -54,7 +54,9 @@ def test_shared_valid_corpus_round_trips_exactly() -> None:
         document = fixture["document"]
         profile = ImplementationCapabilityProfile.from_json(document)
         assert profile.to_json() == document, fixture["name"]
-        assert ImplementationCapabilityProfile.deserialize(profile.serialize()) == profile
+        assert (
+            ImplementationCapabilityProfile.deserialize(profile.serialize()) == profile
+        )
 
 
 def test_shared_invalid_corpus_is_rejected() -> None:
@@ -94,6 +96,7 @@ def test_current_profile_advertises_only_the_complete_control_rows() -> None:
         "watch",
         "property.set",
         "focus.set",
+        "provider.refresh",
         "approval.decide",
     ]
     assert profile["grants"] == list(CONTROL_GRANTS)

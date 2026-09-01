@@ -84,6 +84,15 @@ struct FocusSetResult {
   nlohmann::json to_json() const;
 };
 
+struct ProviderResult {
+  std::string run_id;
+  std::string status;
+  std::vector<std::string> diagnostics;
+
+  void validate() const;
+  nlohmann::json to_json() const;
+};
+
 struct RuntimeSnapshotRecord {
   std::string identifier;
   std::uint64_t created_ms = 0;
@@ -108,6 +117,9 @@ public:
                const nlohmann::json &value) = 0;
   virtual std::optional<FocusSetResult>
   focus_set(std::string_view canonical_target) = 0;
+  virtual std::optional<ProviderResult>
+  provider_refresh(std::string_view canonical_target,
+                   std::string_view run_id) = 0;
 };
 
 struct RuntimeControlObjectSources {
@@ -144,6 +156,9 @@ public:
                const nlohmann::json &value) override;
   std::optional<FocusSetResult>
   focus_set(std::string_view canonical_target) override;
+  std::optional<ProviderResult>
+  provider_refresh(std::string_view canonical_target,
+                   std::string_view run_id) override;
 
 private:
   std::string view_address(std::string_view identifier) const;

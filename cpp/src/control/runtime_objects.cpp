@@ -318,6 +318,26 @@ nlohmann::json FocusSetResult::to_json() const {
                                       : nlohmann::json(nullptr)}};
 }
 
+void ProviderResult::validate() const {
+  require_text(run_id, 256, "provider run id");
+  if (status != "accepted" && status != "skipped" && status != "failed") {
+    fail("provider result status is invalid");
+  }
+  if (diagnostics.size() > 64) {
+    fail("provider result diagnostics exceed the supported bound");
+  }
+  for (const std::string &diagnostic : diagnostics) {
+    require_text(diagnostic, 1024, "provider result diagnostic");
+  }
+}
+
+nlohmann::json ProviderResult::to_json() const {
+  validate();
+  return {{"runId", run_id},
+          {"status", status},
+          {"diagnostics", diagnostics}};
+}
+
 RuntimeControlObjectResolver::RuntimeControlObjectResolver(
     Application &application, WidgetTree &tree, std::string selected_view_id,
     RuntimeControlObjectSources sources)
@@ -413,6 +433,35 @@ RuntimeControlObjectResolver::focus_set(std::string_view canonical_target) {
                         prior == nullptr
                             ? std::optional<std::string>{}
                             : std::optional<std::string>{prior->address()}};
+  result.validate();
+  return result;
+}
+
+std::optional<ProviderResult>
+RuntimeControlObjectResolver::provider_refresh(
+    std::string_view canonical_target, std::string_view run_id) {
+  const auto report = inspect(canonical_target);
+  if (!report || report->object_class != "provider" ||
+      sources_.providers == nullptr ||
+      sources_.providers->lookup(report->identifier) == nullptr) {
+    return std::nullopt;
+  }
+  const data::ProviderRefreshResult refresh =
+      sources_.providers->request_refresh(report->identifier);
+  std::string status;
+  switch (refresh.status) {
+  case data::ProviderRefreshStatus::Accepted:
+    status = "accepted";
+    break;
+  case data::ProviderRefreshStatus::Skipped:
+    status = "skipped";
+    break;
+  case data::ProviderRefreshStatus::Failed:
+    status = "failed";
+    break;
+  }
+  ProviderResult result{std::string(run_id), std::move(status),
+                        {refresh.message}};
   result.validate();
   return result;
 }
