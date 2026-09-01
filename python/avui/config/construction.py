@@ -860,6 +860,8 @@ def build_app_construction_plan(
             "theme_order": theme_order,
         }
     )
+    if root is not None and "persistence" in root:
+        plan.value["persistence"] = deepcopy(root["persistence"])
     return ConstructionResult(SourceResult(document, sink.diagnostics), plan)
 
 

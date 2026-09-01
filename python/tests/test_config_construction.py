@@ -59,6 +59,10 @@ schema: avui.app/v1
 application: {name: Demo, id: com.example.demo, profile: core}
 settings: {target_fps: 60}
 x-plan: {keep: true}
+persistence:
+  fields:
+    - {key: status.text, type: string, default: Ready, sensitivity: public}
+  path: state/demo.snapshot.json
 providers:
   base: {type: static, value: 1}
   other: {type: static, value: 2}
@@ -93,6 +97,8 @@ views:
     assert plan["binding_order"] == ["show"]
     assert plan["effective_settings"]["target_fps"] == 60
     assert plan["effective_settings"]["unknown_keys"] == "error"
+    assert plan["persistence"]["fields"][0]["key"] == "status.text"
+    assert plan["persistence"]["path"] == "state/demo.snapshot.json"
     assert plan["views"][0]["focus_entry"] == "apply"
     assert len(plan["declarations"]["providers"]["combined"]["sources"]) == 2
     assert plan["declarations"]["bindings"][0]["source"] == "model:child.value"

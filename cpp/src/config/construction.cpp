@@ -962,6 +962,10 @@ build_app_construction_plan(SourceDocument document,
         {"command_order", std::move(commands)},
         {"theme_order", std::move(themes)},
     }};
+    const auto declared_persistence = document.value.find("persistence");
+    if (declared_persistence != document.value.end()) {
+        plan.value["persistence"] = *declared_persistence;
+    }
 
     ConstructionResult result;
     result.source.document = std::move(document);

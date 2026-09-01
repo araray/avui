@@ -110,8 +110,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   C++/Python inspection and the generated app schema now agree. The recovered
   examples were also corrected to require explicit defaults/sensitivity and
   the capture validators now accept their nullable/domain field types. Dotted
-  selector resolution and live widget adapters are now implemented; applying
-  them inside each declarative host and wiring configured storage policy remain.
+  selector resolution and live widget adapters are now implemented, and both
+  construction-plan builders retain the validated persistence policy for the
+  runtime host. Applying both restore phases inside each host and wiring
+  configured storage policy remain.
 
 - Python external themes are now live in both execution paths. Generic bounded
   YAML 1.2/JSON loading feeds exact theme compilation and stable source
@@ -13142,3 +13144,16 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   snapshot before forest construction, supply builder values, apply mounted
   values after mount and before first frame, capture only configured fields,
   coalesce/flush writes, and wire config/CLI storage policy plus diagnostics.
+
+### R8 — persistence policy reaches construction plans (AVUI-SER-002/009/027)
+
+- Fixed the first host-integration blocker in both runtimes: stage-10
+  construction plans now retain a detached copy of the fully validated
+  top-level `persistence` section when one is declared. Plans without that
+  section remain unchanged and persistence-inert.
+- Focused verification is green: **20 native construction/resolver tests** and
+  **24 Python construction/resolver tests**; Ruff, strict mypy for the changed
+  package, and diff checks are clean. No CI/workflow file was touched.
+- Next: initialize the store and migration/restore plan from this retained
+  policy, seed builder fields before widget construction, then apply mounted
+  fields before the first committed frame.

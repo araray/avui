@@ -114,6 +114,10 @@ schema: avui.app/v1
 application: {name: Demo, id: com.example.demo, profile: core}
 settings: {target_fps: 60}
 x-plan: {keep: true}
+persistence:
+  fields:
+    - {key: status.text, type: string, default: Ready, sensitivity: public}
+  path: state/demo.snapshot.json
 providers:
   base: {type: static, value: 1}
   other: {type: static, value: 2}
@@ -147,6 +151,10 @@ views:
     EXPECT_EQ(plan.at("binding_order"), nlohmann::json({"show"}));
     EXPECT_EQ(plan.at("effective_settings").at("target_fps"), 60);
     EXPECT_EQ(plan.at("effective_settings").at("unknown_keys"), "error");
+    EXPECT_EQ(plan.at("persistence").at("fields").at(0).at("key"),
+              "status.text");
+    EXPECT_EQ(plan.at("persistence").at("path"),
+              "state/demo.snapshot.json");
     EXPECT_EQ(plan.at("views").at(0).at("focus_entry"), "apply");
     EXPECT_EQ(plan.at("declarations")
                   .at("providers")
