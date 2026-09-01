@@ -370,6 +370,20 @@ ResolvedBinding resolve_binding(const BindingDeclaration& declaration,
 
 class Binding {
   public:
+    enum class ReevaluationOutcome : std::uint8_t {
+      Queued,
+      Applied,
+      NoSourceValue,
+      Backpressured,
+      Disabled,
+      Failed,
+    };
+
+    struct Reevaluation {
+      std::uint64_t revision = 0;
+      ReevaluationOutcome outcome = ReevaluationOutcome::Failed;
+    };
+
     // Resolves and validates the declaration against the context; throws
     // BindingError on any validation failure (source/target unresolvable,
     // type incompatibility, merge rules, direction rules, transform chain
@@ -416,6 +430,16 @@ class Binding {
     // been assembled. Constructors remain subscription-only so embeddings
     // can choose when initial propagation joins the runtime queue.
     void synchronize();
+    // Force one direction-aware re-evaluation through the binding's ordinary
+    // queue/transform/error path. The revision is local to control-triggered
+    // re-evaluations and advances once for every completed attempt.
+    Reevaluation reevaluate();
+    std::uint64_t reevaluation_revision() const {
+      return reevaluation_revision_;
+    }
+    std::optional<ReevaluationOutcome> last_reevaluation_outcome() const {
+      return last_reevaluation_outcome_;
+    }
 
   private:
     friend class BindingEngine;
@@ -496,6 +520,8 @@ class Binding {
     bool worker_in_flight_ = false;
     std::optional<WorkerRun> worker_run_;
     std::uint64_t next_worker_generation_ = 1;
+    std::uint64_t reevaluation_revision_ = 0;
+    std::optional<ReevaluationOutcome> last_reevaluation_outcome_;
     std::shared_ptr<std::atomic<std::uint64_t>> worker_queue_rejected_ =
         std::make_shared<std::atomic<std::uint64_t>>(0);
     bool applying_ = false; // echo guard (two-way / to-source flows)

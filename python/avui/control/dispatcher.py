@@ -332,6 +332,7 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArgument
         "watch",
         "focus.set",
         "provider.refresh",
+        "binding.update",
     }:
         if arguments:
             raise ControlEnvelopeError(
@@ -1200,6 +1201,70 @@ def _execute(
                     "provider",
                     False,
                     "provider rejected the refresh request",
+                    {"target": envelope.target, "diagnostic": str(failure)},
+                )
+
+        if envelope.method == "binding.update":
+            required = GrantId.PROPERTY_WRITE
+            if external_session is not None:
+                assert sessions is not None
+                authorization = sessions.authorize(
+                    external_session,
+                    envelope.capability_token,
+                    required,
+                    envelope.target,
+                )
+                allowed = authorization is AuthorizationResult.GRANTED or (
+                    one_shot == (required, envelope.target)
+                    and authorization
+                    in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+                )
+                if not allowed:
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        required,
+                        authorization,
+                    )
+                    return _error(
+                        envelope,
+                        (
+                            ControlErrorCode.SESSION_NOT_ACTIVE
+                            if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                            else ControlErrorCode.CAPABILITY_DENIED
+                        ),
+                        "capability",
+                        authorization is AuthorizationResult.TOKEN_EXPIRED,
+                        "control session cannot update this binding",
+                        {
+                            "target": envelope.target,
+                            "authorization": authorization.value,
+                        },
+                    )
+            try:
+                binding_result = resolver.binding_update(envelope.target)
+                if binding_result is None:
+                    return _error(
+                        envelope,
+                        ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                        "protocol",
+                        False,
+                        "control target is no longer live",
+                        {"target": envelope.target, "class": "binding"},
+                    )
+                return ControlOutcome(
+                    envelope.id,
+                    envelope.trace_id,
+                    binding_result.to_json(),
+                )
+            except Exception as failure:
+                return _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "binding",
+                    False,
+                    "binding rejected the re-evaluation request",
                     {"target": envelope.target, "diagnostic": str(failure)},
                 )
 

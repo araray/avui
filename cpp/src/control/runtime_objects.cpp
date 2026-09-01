@@ -366,6 +366,25 @@ const char *argument_kind(commands::ArgKind value) noexcept {
   return "any";
 }
 
+std::string
+binding_reevaluation_outcome(data::Binding::ReevaluationOutcome outcome) {
+  switch (outcome) {
+  case data::Binding::ReevaluationOutcome::Queued:
+    return "queued";
+  case data::Binding::ReevaluationOutcome::Applied:
+    return "applied";
+  case data::Binding::ReevaluationOutcome::NoSourceValue:
+    return "no-source-value";
+  case data::Binding::ReevaluationOutcome::Backpressured:
+    return "backpressured";
+  case data::Binding::ReevaluationOutcome::Disabled:
+    return "disabled";
+  case data::Binding::ReevaluationOutcome::Failed:
+    return "failed";
+  }
+  fail("binding re-evaluation outcome is invalid");
+}
+
 nlohmann::json binding_counters(const data::Binding::Counters &value) {
   return {{"updates", value.updates},
           {"errors", value.errors},
@@ -656,6 +675,20 @@ void ProviderResult::validate() const {
 nlohmann::json ProviderResult::to_json() const {
   validate();
   return {{"runId", run_id}, {"status", status}, {"diagnostics", diagnostics}};
+}
+
+void BindingResult::validate() const {
+  static const std::set<std::string> outcomes = {
+      "queued",        "applied",  "no-source-value",
+      "backpressured", "disabled", "failed"};
+  if (revision == 0 || outcomes.find(outcome) == outcomes.end()) {
+    fail("binding result is invalid");
+  }
+}
+
+nlohmann::json BindingResult::to_json() const {
+  validate();
+  return {{"revision", revision}, {"outcome", outcome}};
 }
 
 void ScrollResult::validate() const {
@@ -1020,6 +1053,24 @@ std::optional<ProviderResult> RuntimeControlObjectResolver::provider_refresh(
   }
   ProviderResult result{
       std::string(run_id), std::move(status), {refresh.message}};
+  result.validate();
+  return result;
+}
+
+std::optional<BindingResult> RuntimeControlObjectResolver::binding_update(
+    std::string_view canonical_target) {
+  const auto report = inspect(canonical_target);
+  if (!report || report->object_class != "binding" ||
+      sources_.bindings == nullptr) {
+    return std::nullopt;
+  }
+  data::Binding *binding = sources_.bindings->lookup(report->identifier);
+  if (binding == nullptr || binding->address() != canonical_target) {
+    return std::nullopt;
+  }
+  const data::Binding::Reevaluation reevaluation = binding->reevaluate();
+  BindingResult result{reevaluation.revision,
+                       binding_reevaluation_outcome(reevaluation.outcome)};
   result.validate();
   return result;
 }
@@ -1860,6 +1911,12 @@ RuntimeControlObjectResolver::get(std::string_view canonical_target) const {
     }
     state = {
         {"enabled", binding->enabled()},
+        {"revision", binding->reevaluation_revision()},
+        {"lastReevaluationOutcome",
+         binding->last_reevaluation_outcome()
+             ? nlohmann::json(binding_reevaluation_outcome(
+                   *binding->last_reevaluation_outcome()))
+             : nlohmann::json(nullptr)},
         {"declaration", binding->declaration().to_json()},
         {"counters", binding_counters(binding->counters())},
         {"queueCounters", binding_queue_counters(binding->queue_counters())},

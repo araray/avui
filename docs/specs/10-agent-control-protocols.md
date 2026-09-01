@@ -217,6 +217,31 @@ classify an injected keystroke, every non-null injected `text` field is
 treated as sensitive and replaced in consent/audit projections; the audit
 payload digest still commits to the original projection batch.
 
+`binding.update` accepts exactly an empty arguments object. It does not edit
+the binding declaration or replace binding topology; those changes remain part
+of the validated configuration-reload transaction of [file 07, §8.3.4]. The
+operation forces the exactly addressed live binding to read its current
+direction-authoritative value and feed that value through the ordinary binding
+queue, update mode, transform chain, target validation, backpressure, and
+declared error policy of [file 06, §7.6]. A forward or two-way binding reads
+its current provider last-good value, model path, or widget property. A
+one-way-to-source binding reads its target and applies the existing write-back
+path. Provider bindings with no retained good sample do not manufacture one.
+
+`BindingResult` is exactly `{ "revision": uint64, "outcome": "queued"|
+"applied"|"no-source-value"|"backpressured"|"disabled"|"failed" }`.
+`revision` is the binding-local monotonic control re-evaluation attempt number,
+starting at one; it is independent of provider sample sequence and model
+version. `queued` means the current forward value entered the existing bounded
+binding path, not that a later managed transform has already completed;
+`applied` means reverse write-back completed synchronously; the other outcomes
+report the named non-delivery condition without bypassing or weakening its
+ordinary policy. Repeating the operation is idempotent with respect to bound
+application state because it re-applies the same current authoritative value;
+the attempt revision still advances for observability. External execution
+requires `property.write` scoped to the exact binding address at admission and
+again on the runtime writer.
+
 `selection.apply` replaces the target's current selection and has the exact
 argument shape `{ "ranges": [Range] }`, bounded to 4,096 ranges; an empty
 array clears selection. List/tree ranges are `{ "key": exact-json }`. Table

@@ -55,9 +55,15 @@ from avui.runtime import (
 )
 from avui.core import Availability, Visibility
 from avui.data import (
+    BindingContext,
+    BindingDeclaration,
+    BindingDirection,
+    BindingEngine,
     ColumnMeta,
     KeyedListModel,
     MergePolicy,
+    ModelRegistry,
+    ObjectModel,
     ProviderConfig,
     ProviderManager,
     StaticProvider,
@@ -132,6 +138,11 @@ class RuntimeFixture:
         self.application.views.add("main")
         self.application.views.add("metrics")
         self.providers = ProviderManager(self.application)
+        self.models = ModelRegistry(self.application)
+        self.bindings = BindingEngine(
+            self.application,
+            BindingContext(self.providers, self.models, None),
+        )
         self.event_sequence = 0
 
         def next_event_sequence() -> int:
@@ -184,6 +195,8 @@ class RuntimeFixture:
             self.tree,
             "main",
             providers=self.providers,
+            models=self.models,
+            bindings=self.bindings,
             commands=self.commands,
             approvals=self.approvals,
             sessions=self.sessions,
@@ -201,6 +214,8 @@ class RuntimeFixture:
 
     def close(self) -> None:
         self.dispatcher.close()
+        self.bindings.close()
+        self.models.close()
         self.providers.shutdown()
         self.sessions.close()
         self.approvals.close()
@@ -2310,6 +2325,241 @@ def test_provider_refresh_requires_scoped_exec_grant_and_rechecks_at_execution(
     runtime.application.queue.drain(4096)
     assert granted[0].ok
     assert provider.counters.polls == 1
+
+
+def test_binding_update_reevaluates_live_binding_and_reports_revision(
+    runtime: RuntimeFixture,
+) -> None:
+    source = ObjectModel("binding-source", {"value": 7})
+    target_model = ObjectModel("binding-target", {"value": 0})
+    runtime.models.add(source)
+    runtime.models.add(target_model)
+    binding = runtime.bindings.add(
+        BindingDeclaration(
+            "copy",
+            "model:binding-source.value",
+            "model:binding-target.value",
+            type="int",
+        )
+    )
+
+    with pytest.raises(ControlEnvelopeError, match="arguments must be empty"):
+        runtime.dispatcher.submit(
+            _envelope(
+                "binding.update",
+                binding.address,
+                {"unexpected": True},
+                session_id="internal",
+                capability_token="internal",
+            ),
+            lambda _outcome: None,
+        )
+
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "binding.update",
+            binding.address,
+            identifier="binding-copy",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "revision": 1,
+        "outcome": "queued",
+    }
+    assert target_model.value_at("value") == 0
+    runtime.application.queue.drain(4096)
+    assert target_model.value_at("value") == 7
+    assert source.value_at("value") == 7
+    state = runtime.resolver.get(binding.address)
+    assert state is not None
+    assert state.state["revision"] == 1
+    assert state.state["lastReevaluationOutcome"] == "queued"
+
+    binding.detach()
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "binding.update",
+            binding.address,
+            identifier="binding-disabled",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "revision": 2,
+        "outcome": "disabled",
+    }
+
+    reverse_source = ObjectModel("reverse-source", {"value": 1})
+    reverse_target = ObjectModel("reverse-target", {"value": 13})
+    runtime.models.add(reverse_source)
+    runtime.models.add(reverse_target)
+    reverse = runtime.bindings.add(
+        BindingDeclaration(
+            "reverse-copy",
+            "model:reverse-source.value",
+            "model:reverse-target.value",
+            type="int",
+            direction=BindingDirection.ONE_WAY_TO_SOURCE,
+        )
+    )
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "binding.update",
+            reverse.address,
+            identifier="binding-reverse",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "revision": 1,
+        "outcome": "applied",
+    }
+    assert reverse_source.value_at("value") == 13
+
+    runtime.providers.add(StaticProvider(ProviderConfig("dormant"), {"value": 9}))
+    dormant = runtime.bindings.add(
+        BindingDeclaration(
+            "dormant-copy",
+            "provider:dormant.value",
+            "model:binding-target.value",
+            type="int",
+        )
+    )
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "binding.update",
+            dormant.address,
+            identifier="binding-dormant",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "revision": 1,
+        "outcome": "no-source-value",
+    }
+    assert target_model.value_at("value") == 7
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "binding.update",
+            "avui://app/demo/binding/missing",
+            identifier="binding-missing",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].error is not None
+    assert outcomes[-1].error.code is ControlErrorCode.ADDRESS_UNRESOLVABLE
+
+
+def test_binding_update_requires_scoped_write_grant_and_execution_recheck(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.models.add(ObjectModel("binding-source", {"value": 7}))
+    target_model = ObjectModel("binding-target", {"value": 0})
+    runtime.models.add(target_model)
+    binding = runtime.bindings.add(
+        BindingDeclaration(
+            "copy",
+            "model:binding-source.value",
+            "model:binding-target.value",
+            type="int",
+        )
+    )
+    target = binding.address
+
+    tokens: dict[str, str] = {}
+    for identifier, grants in (
+        ("denied-writer", ()),
+        (
+            "binding-writer",
+            (CapabilityGrant(GrantId.PROPERTY_WRITE, target),),
+        ),
+    ):
+        runtime.sessions.connect(
+            identifier,
+            SessionAdapter.MCP,
+            ClientIdentity("agent", "1", "stdio", "same-user"),
+            f"trace-connect-{identifier}",
+        )
+        runtime.sessions.authenticate(identifier, f"trace-auth-{identifier}")
+        tokens[identifier] = runtime.sessions.activate(
+            identifier,
+            ("2026-07-28",),
+            grants,
+            f"trace-active-{identifier}",
+        ).token.value
+
+    denied: list[ControlOutcome] = []
+    depth_before = runtime.application.queue.depth(Lane.INTERNAL)
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "binding.update",
+            target,
+            identifier="binding-denied",
+            session_id="denied-writer",
+            capability_token=tokens["denied-writer"],
+        ),
+        denied.append,
+    )
+    assert runtime.application.queue.depth(Lane.INTERNAL) == depth_before
+    assert denied[0].error is not None
+    assert denied[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert binding.reevaluation_revision == 0
+
+    revoked: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "binding.update",
+            target,
+            identifier="binding-revoked",
+            session_id="binding-writer",
+            capability_token=tokens["binding-writer"],
+        ),
+        revoked.append,
+    )
+    assert runtime.sessions.revoke("binding-writer", GrantId.PROPERTY_WRITE)
+    runtime.application.queue.drain(4096)
+    assert revoked[0].error is not None
+    assert revoked[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert binding.reevaluation_revision == 0
+    assert target_model.value_at("value") == 0
+
+    runtime.sessions.grant(
+        "binding-writer", CapabilityGrant(GrantId.PROPERTY_WRITE, target)
+    )
+    granted: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "binding.update",
+            target,
+            identifier="binding-granted",
+            session_id="binding-writer",
+            capability_token=tokens["binding-writer"],
+        ),
+        granted.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert granted[0].ok
+    assert binding.reevaluation_revision == 1
+    runtime.application.queue.drain(4096)
+    assert target_model.value_at("value") == 7
 
 
 def test_property_set_requires_scoped_write_grant_and_rechecks_at_execution(

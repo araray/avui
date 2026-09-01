@@ -101,6 +101,7 @@ def test_current_profile_advertises_only_the_complete_control_rows() -> None:
         "scroll.to",
         "input.inject",
         "provider.refresh",
+        "binding.update",
         "approval.decide",
     ]
     assert profile["grants"] == list(CONTROL_GRANTS)

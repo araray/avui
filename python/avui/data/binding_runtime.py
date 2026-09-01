@@ -6,6 +6,7 @@ from collections import deque
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from enum import Enum
 import math
 from threading import RLock
 from typing import TypeAlias, TypeVar, cast
@@ -139,6 +140,21 @@ class BindingCounters:
     worker_late_discarded: int = 0
 
 
+class BindingReevaluationOutcome(str, Enum):
+    QUEUED = "queued"
+    APPLIED = "applied"
+    NO_SOURCE_VALUE = "no-source-value"
+    BACKPRESSURED = "backpressured"
+    DISABLED = "disabled"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class BindingReevaluation:
+    revision: int
+    outcome: BindingReevaluationOutcome
+
+
 @dataclass(frozen=True, slots=True)
 class _TransformOutcome:
     ok: bool
@@ -165,9 +181,7 @@ class _BindingCallbackLease:
     binding: Binding | None
 
 
-def _path_value(
-    value: JsonValue, path: tuple[ModelPathSegment, ...]
-) -> JsonValue:
+def _path_value(value: JsonValue, path: tuple[ModelPathSegment, ...]) -> JsonValue:
     current: JsonValue = value
     for segment in path:
         if isinstance(segment, JsonPointerSegment):
@@ -241,7 +255,10 @@ class Binding:
                     f"binding {declaration.id!r}: pause-upstream requires "
                     "a provider source"
                 )
-            if resolved.provider is None or not resolved.provider.supports_flow_control():
+            if (
+                resolved.provider is None
+                or not resolved.provider.supports_flow_control()
+            ):
                 provider_id = resolved.source.id
                 raise BindingError(
                     f"binding {declaration.id!r}: provider {provider_id!r} does "
@@ -300,6 +317,8 @@ class Binding:
         self._worker_run: _WorkerRun | None = None
         self._next_worker_generation = 1
         self._generation = 0
+        self._reevaluation_revision = 0
+        self._last_reevaluation_outcome: BindingReevaluationOutcome | None = None
         self._sample_subscription = 0
         self._state_subscription = 0
         self._model_subscription = 0
@@ -383,6 +402,14 @@ class Binding:
     def errors(self) -> tuple[BindingErrorRecord, ...]:
         return tuple(self._errors)
 
+    @property
+    def reevaluation_revision(self) -> int:
+        return self._reevaluation_revision
+
+    @property
+    def last_reevaluation_outcome(self) -> BindingReevaluationOutcome | None:
+        return self._last_reevaluation_outcome
+
     def _set_address(self, address: str) -> None:
         if not isinstance(address, str) or not address:
             raise BindingError("binding runtime address must be non-empty")
@@ -454,16 +481,12 @@ class Binding:
                 binding = lease.binding
                 if binding is None:
                     return SampleDisposition.ACCEPTED
-                return binding._guard_delivery(
-                    lambda: binding._on_sample(sample)
-                )
+                return binding._guard_delivery(lambda: binding._on_sample(sample))
 
             def receive_state(event: Event) -> None:
                 binding = lease.binding
                 if binding is not None:
-                    binding._guard_delivery(
-                        lambda: binding._on_state_event(event)
-                    )
+                    binding._guard_delivery(lambda: binding._on_state_event(event))
 
             self._sample_subscription = subscribe(
                 self._resolved.source.id, receive_sample
@@ -486,9 +509,7 @@ class Binding:
                     if binding is not None:
                         binding._guard_delivery(binding._on_model_change)
 
-                self._model_subscription = model.subscribe(
-                    source_model_changed
-                )
+                self._model_subscription = model.subscribe(source_model_changed)
         else:
             adapter = self._resolved.source_adapter
             if forward and adapter is not None and adapter.observe is not None:
@@ -498,9 +519,7 @@ class Binding:
                     if binding is not None:
                         binding._guard_delivery(binding._on_source_widget_change)
 
-                self._source_widget_observer = adapter.observe(
-                    source_widget_changed
-                )
+                self._source_widget_observer = adapter.observe(source_widget_changed)
         if self._declaration.direction is BindingDirection.ONE_WAY:
             return
         if self._resolved.target.kind is BindingRefKind.WIDGET:
@@ -525,9 +544,7 @@ class Binding:
                 if binding is not None:
                     binding._guard_delivery(binding._on_target_change)
 
-            self._target_model_subscription = model.subscribe(
-                target_model_changed
-            )
+            self._target_model_subscription = model.subscribe(target_model_changed)
 
     def synchronize(self) -> None:
         """Queue the current model/widget value after graph construction."""
@@ -547,6 +564,72 @@ class Binding:
             adapter = self._resolved.source_adapter
             if adapter is not None:
                 self._push_value(adapter.current(), 0)
+
+    def reevaluate(self) -> BindingReevaluation:
+        """Force one direction-aware pass through the ordinary binding path."""
+
+        return self._guard_delivery(self._reevaluate)
+
+    def _reevaluate(self) -> BindingReevaluation:
+        if self._reevaluation_revision >= 2**64 - 1:
+            raise BindingError(f"binding {self.id!r}: re-evaluation revision exhausted")
+
+        def complete(outcome: BindingReevaluationOutcome) -> BindingReevaluation:
+            self._reevaluation_revision += 1
+            self._last_reevaluation_outcome = outcome
+            return BindingReevaluation(self._reevaluation_revision, outcome)
+
+        if not self._enabled:
+            return complete(BindingReevaluationOutcome.DISABLED)
+        if self._declaration.direction is BindingDirection.ONE_WAY_TO_SOURCE:
+            errors_before = self.counters.errors
+            self._on_target_change(force=True)
+            return complete(
+                BindingReevaluationOutcome.APPLIED
+                if self.counters.errors == errors_before
+                else BindingReevaluationOutcome.FAILED
+            )
+
+        source = self._resolved.source
+        sequence = 0
+        timestamp_ms = self._services.clock.now_ms
+        source_id = "avui://app/binding/provider/runtime"
+        try:
+            if source.kind is BindingRefKind.PROVIDER:
+                self._refresh_freshness()
+                provider = self._resolved.provider
+                if provider is None or not provider.has_good_sample:
+                    return complete(BindingReevaluationOutcome.NO_SOURCE_VALUE)
+                value = provider.last_good_value
+                timestamp_ms = provider.last_good_timestamp_ms
+                sequence = provider.counters.samples
+                source_id = provider.address
+            elif source.kind is BindingRefKind.MODEL:
+                model = self._resolved.source_model
+                if model is None:
+                    return complete(BindingReevaluationOutcome.FAILED)
+                value = model.value_at(source.path)
+                sequence = model.version
+                self._last_source_model_value = deepcopy(value)
+            else:
+                adapter = self._resolved.source_adapter
+                if adapter is None:
+                    return complete(BindingReevaluationOutcome.FAILED)
+                value = adapter.current()
+        except (BindingError, ModelError, ValueError, TypeError) as error:
+            self._apply_failure(f"source read failed: {error}", "unavailable", sequence)
+            return complete(BindingReevaluationOutcome.FAILED)
+
+        sample = Sample(
+            value,
+            timestamp_ms=timestamp_ms,
+            sequence=sequence,
+            source_id=source_id,
+        )
+        if self._queue.push(sample) is BindingPush.PAUSE_REQUESTED:
+            return complete(BindingReevaluationOutcome.BACKPRESSURED)
+        self._request_pump()
+        return complete(BindingReevaluationOutcome.QUEUED)
 
     def detach(self) -> None:
         """Stop all future delivery and detach source observers, idempotently."""
@@ -825,7 +908,7 @@ class Binding:
                 return
             self._push_value(value, 0)
 
-    def _on_target_change(self) -> None:
+    def _on_target_change(self, *, force: bool = False) -> None:
         if (
             not self._enabled
             or self._applying
@@ -854,8 +937,10 @@ class Binding:
                     f"write-back read failed: {error}", "unavailable", None
                 )
                 return
-            if self._last_target_model_value is not _UNSET and _json_equal(
-                value, self._last_target_model_value
+            if (
+                not force
+                and self._last_target_model_value is not _UNSET
+                and _json_equal(value, self._last_target_model_value)
             ):
                 return
             self._last_target_model_value = deepcopy(value)
@@ -1159,7 +1244,10 @@ class Binding:
                 outcome.transform_index,
             )
         if self._enabled and not continued_async:
-            if self._queue.config.mode is not UpdateMode.WINDOW or not self._window_timer:
+            if (
+                self._queue.config.mode is not UpdateMode.WINDOW
+                or not self._window_timer
+            ):
                 self._pump()
 
     def _on_worker_timeout(self, worker_generation: int) -> None:
@@ -1183,8 +1271,7 @@ class Binding:
             run.transform_index,
         )
         if self._enabled and (
-            self._queue.config.mode is not UpdateMode.WINDOW
-            or not self._window_timer
+            self._queue.config.mode is not UpdateMode.WINDOW or not self._window_timer
         ):
             self._pump()
 
@@ -1395,5 +1482,7 @@ __all__ = [
     "Binding",
     "BindingCounters",
     "BindingErrorSink",
+    "BindingReevaluation",
+    "BindingReevaluationOutcome",
     "BindingServices",
 ]

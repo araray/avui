@@ -94,6 +94,14 @@ struct ProviderResult {
   nlohmann::json to_json() const;
 };
 
+struct BindingResult {
+  std::uint64_t revision = 0;
+  std::string outcome;
+
+  void validate() const;
+  nlohmann::json to_json() const;
+};
+
 struct ScrollResult {
   std::uint64_t row = 0;
   std::uint32_t column = 0;
@@ -177,6 +185,8 @@ public:
   virtual std::optional<ProviderResult>
   provider_refresh(std::string_view canonical_target,
                    std::string_view run_id) = 0;
+  virtual std::optional<BindingResult>
+  binding_update(std::string_view canonical_target) = 0;
   virtual std::optional<ScrollResult>
   scroll_to(std::string_view canonical_target, std::optional<std::uint64_t> row,
             std::uint32_t column, std::optional<nlohmann::json> anchor) = 0;
@@ -239,6 +249,8 @@ public:
   std::optional<ProviderResult>
   provider_refresh(std::string_view canonical_target,
                    std::string_view run_id) override;
+  std::optional<BindingResult>
+  binding_update(std::string_view canonical_target) override;
   std::optional<ScrollResult>
   scroll_to(std::string_view canonical_target, std::optional<std::uint64_t> row,
             std::uint32_t column,

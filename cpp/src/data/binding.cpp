@@ -1183,6 +1183,64 @@ void Binding::synchronize() {
     // Their first good Sample flows through the existing subscription path.
 }
 
+Binding::Reevaluation Binding::reevaluate() {
+  if (reevaluation_revision_ == std::numeric_limits<std::uint64_t>::max()) {
+    throw BindingError("binding '" + id() +
+                       "': re-evaluation revision exhausted");
+  }
+  const auto complete = [this](ReevaluationOutcome outcome) {
+    ++reevaluation_revision_;
+    last_reevaluation_outcome_ = outcome;
+    return Reevaluation{reevaluation_revision_, outcome};
+  };
+  if (!enabled_) {
+    return complete(ReevaluationOutcome::Disabled);
+  }
+
+  if (decl_.direction == BindingDirection::OneWayToSource) {
+    const std::uint64_t errors_before = counters_.errors;
+    on_target_property_change();
+    return complete(counters_.errors == errors_before
+                        ? ReevaluationOutcome::Applied
+                        : ReevaluationOutcome::Failed);
+  }
+
+  Sample sample;
+  sample.timestamp_ms =
+      services_.clock != nullptr ? services_.clock->now_ms() : 0;
+  sample.source_id = "avui://app/binding/provider/runtime";
+  sample.quality = SampleQuality::Good;
+  if (resolved_.source.kind == BindingRef::Kind::Provider) {
+    refresh_freshness();
+    if (resolved_.provider == nullptr ||
+        !resolved_.provider->has_good_sample()) {
+      return complete(ReevaluationOutcome::NoSourceValue);
+    }
+    sample.value = resolved_.provider->last_good_value();
+    sample.timestamp_ms = resolved_.provider->last_good_timestamp_ms();
+    sample.sequence = resolved_.provider->counters().samples;
+    sample.source_id = resolved_.provider->address();
+  } else if (resolved_.source.kind == BindingRef::Kind::Model) {
+    if (resolved_.source_model == nullptr) {
+      return complete(ReevaluationOutcome::Failed);
+    }
+    sample.value = resolved_.source_model->value_at(resolved_.source.path);
+    sample.sequence = resolved_.source_model->version();
+  } else {
+    if (source_adapter_.current == nullptr) {
+      return complete(ReevaluationOutcome::Failed);
+    }
+    sample.value = source_adapter_.current();
+    sample.sequence = 0;
+  }
+
+  if (queue_.push(std::move(sample)) == BindingPush::PauseRequested) {
+    return complete(ReevaluationOutcome::Backpressured);
+  }
+  request_pump();
+  return complete(ReevaluationOutcome::Queued);
+}
+
 // --- source events ---
 
 bool Binding::on_sample(const Sample& sample) {

@@ -14248,3 +14248,41 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `binding.update`, `model.export`, `snapshot.capture`, `snapshot.restore`, and
   `lifecycle.control`; remembered-policy persistence/revalidation and its
   inspection/revocation route remain separate work before MCP/AHP adapters.
+
+### R35 — guarded live `binding.update` (AVUI-CTL-011/015/017/021)
+
+- Reconciled restored Table 11.5's previously incomplete `BindingResult`
+  description with files 06 and 07. `binding.update` accepts exactly `{}` and
+  forces one re-evaluation of the exact live binding; it does not rewrite its
+  declaration or graph topology, which remains the validated configuration-
+  reload path. Forward/two-way bindings read the current provider last-good,
+  model-path, or widget-property value, while one-way-to-source bindings use
+  the existing reverse write-back owner.
+- Added matching binding-local monotonic re-evaluation revisions and the
+  closed `queued|applied|no-source-value|backpressured|disabled|failed`
+  outcome set. Forward values enter the ordinary bounded binding queue and
+  retain its update mode, transforms, validation, backpressure, managed-worker
+  placement, recovery, and declared error policy. `queued` deliberately does
+  not claim that a later binding-lane or worker turn has completed. Provider
+  bindings never manufacture a value when no last-good sample exists.
+- Both resolvers require the exact canonical binding address and return exact
+  `{revision, outcome}` results. Both `get` projections now expose the current
+  control re-evaluation revision and last outcome. Dispatchers reject non-empty
+  arguments synchronously, require exact-target `property.write` for external
+  sessions at admission, route through the shared S2 policy path, and repeat
+  authorization on the central writer before touching the binding. Current
+  capability profiles now truthfully advertise the operation.
+- Mirrored control tests cover forward queued delivery on the subsequent
+  binding-lane turn, reverse synchronous application, disabled bindings,
+  provider-without-sample behavior, revision/state projection, malformed and
+  missing targets, immediate ungranted refusal, authority revocation between
+  admission and execution, and successful exact-scope execution. The full
+  gate passes **1535/1535 CTest registrations** and **1716 Python tests with 18
+  expected platform skips**. The warning-clean native build, repository Ruff,
+  strict mypy over **200 package files**, generated config-schema drift and
+  schema-copy parity, focused formatting, and diff hygiene are green. No
+  CI/workflow file was touched.
+- Next: implement `model.export`. The four remaining Table 11.5 handlers are
+  `model.export`, `snapshot.capture`, `snapshot.restore`, and
+  `lifecycle.control`; remembered-policy persistence/revalidation and its
+  inspection/revocation route remain separate work before MCP/AHP adapters.

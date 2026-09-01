@@ -143,7 +143,8 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
   }
   if (envelope.method == "inspect" || envelope.method == "get" ||
       envelope.method == "watch" || envelope.method == "focus.set" ||
-      envelope.method == "provider.refresh") {
+      envelope.method == "provider.refresh" ||
+      envelope.method == "binding.update") {
     if (!envelope.arguments.empty()) {
       envelope_fail(envelope.method + " arguments must be empty");
     }
@@ -867,6 +868,54 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
         return ControlOutcome::failure(
             envelope, error(ControlErrorCode::ValidationFailed, "provider",
                             false, "provider rejected the refresh request",
+                            nlohmann::json{{"target", envelope.target},
+                                           {"diagnostic", failure.what()}}));
+      }
+    }
+
+    if (envelope.method == "binding.update") {
+      const GrantId required = GrantId::PropertyWrite;
+      if (external_session) {
+        const AuthorizationResult authorization = sessions->authorize(
+            *external_session,
+            envelope.capability_token
+                ? std::optional<std::string_view>(*envelope.capability_token)
+                : std::nullopt,
+            required, envelope.target);
+        const bool allowed =
+            authorization == AuthorizationResult::Granted ||
+            (one_shot && one_shot->matches(required, envelope.target) &&
+             (authorization == AuthorizationResult::Denied ||
+              authorization == AuthorizationResult::OutOfScope));
+        if (!allowed) {
+          audit_capability(audit, sessions, envelope, required, authorization);
+          return ControlOutcome::failure(
+              envelope,
+              error(
+                  authorization == AuthorizationResult::SessionNotActive
+                      ? ControlErrorCode::SessionNotActive
+                      : ControlErrorCode::CapabilityDenied,
+                  "capability",
+                  authorization == AuthorizationResult::TokenExpired,
+                  "control session cannot update this binding",
+                  nlohmann::json{{"target", envelope.target},
+                                 {"authorization", to_string(authorization)}}));
+        }
+      }
+      try {
+        const auto result = resolver->binding_update(envelope.target);
+        if (!result) {
+          return ControlOutcome::failure(
+              envelope, error(ControlErrorCode::AddressUnresolvable, "protocol",
+                              false, "control target is no longer live",
+                              nlohmann::json{{"target", envelope.target},
+                                             {"class", "binding"}}));
+        }
+        return ControlOutcome::success(envelope, result->to_json());
+      } catch (const std::exception &failure) {
+        return ControlOutcome::failure(
+            envelope, error(ControlErrorCode::ValidationFailed, "binding",
+                            false, "binding rejected the re-evaluation request",
                             nlohmann::json{{"target", envelope.target},
                                            {"diagnostic", failure.what()}}));
       }

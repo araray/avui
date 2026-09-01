@@ -18,7 +18,9 @@
 
 #include <gtest/gtest.h>
 
+#include <avui/data/binding.hpp>
 #include <avui/data/manager.hpp>
+#include <avui/data/models.hpp>
 #include <avui/data/providers.hpp>
 #include <avui/events/router.hpp>
 #include <avui/runtime/application.hpp>
@@ -88,7 +90,9 @@ avui::control::AuditLogOptions audit_options() {
 class ControlDispatcherFixture : public ::testing::Test {
 protected:
   ControlDispatcherFixture()
-      : application("demo", clock), providers(application),
+      : application("demo", clock), providers(application), models(application),
+        bindings(application,
+                 avui::data::BindingContext{&providers, &models, nullptr}),
         emitter([this] { return ++event_sequence; }, clock, "control-test"),
         commands(emitter), focus(emitter), router(emitter, commands),
         audit(audit_options()),
@@ -124,7 +128,7 @@ protected:
     resolver = std::make_shared<avui::control::RuntimeControlObjectResolver>(
         application, *tree, "main",
         avui::control::RuntimeControlObjectSources{
-            &providers, nullptr, nullptr, &commands, nullptr, nullptr,
+            &providers, &models, &bindings, &commands, nullptr, nullptr,
             &approvals, &sessions, &diagnostics, &snapshots});
     dispatcher = std::make_unique<avui::control::ControlDispatcher>(
         application.queue(), application.scheduler(), resolver, &sessions,
@@ -133,6 +137,9 @@ protected:
 
   void TearDown() override {
     dispatcher->close();
+    for (const std::string &identifier : bindings.binding_ids()) {
+      bindings.remove(identifier);
+    }
     providers.shutdown();
     sessions.close();
     approvals.close();
@@ -145,6 +152,8 @@ protected:
   avui::VirtualClock clock;
   avui::Application application;
   avui::data::ProviderManager providers;
+  avui::data::ModelRegistry models;
+  avui::data::BindingEngine bindings;
   std::uint64_t event_sequence = 0;
   avui::EventEmitter emitter;
   avui::commands::CommandRegistry commands;
@@ -1883,6 +1892,194 @@ TEST_F(ControlDispatcherFixture,
   application.queue().drain(4096);
   ASSERT_TRUE(granted[0].ok());
   EXPECT_EQ(providers.lookup("feed")->counters().polls, 1u);
+}
+
+TEST_F(ControlDispatcherFixture,
+       BindingUpdateReevaluatesThroughLiveBindingAndReportsRevision) {
+  using namespace avui::control;
+  auto &source = static_cast<avui::data::ObjectModel &>(
+      models.add(std::make_unique<avui::data::ObjectModel>(
+          "binding-source", nlohmann::json{{"value", 7}})));
+  auto &target_model = static_cast<avui::data::ObjectModel &>(
+      models.add(std::make_unique<avui::data::ObjectModel>(
+          "binding-target", nlohmann::json{{"value", 0}})));
+  avui::data::BindingDeclaration declaration;
+  declaration.id = "copy";
+  declaration.source = "model:binding-source.value";
+  declaration.target = "model:binding-target.value";
+  declaration.type = "int";
+  avui::data::Binding &binding = bindings.add(std::move(declaration));
+
+  EXPECT_THROW(dispatcher->submit(
+                   envelope("binding.update", binding.address(),
+                            {{"unexpected", true}}, "binding-bad-arguments",
+                            std::nullopt, "internal", "internal"),
+                   [](ControlOutcome) {}),
+               ControlEnvelopeError);
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(envelope("binding.update", binding.address(),
+                                          {}, "binding-copy", std::nullopt,
+                                          "internal", "internal"),
+                                 [&outcomes](ControlOutcome outcome) {
+                                   outcomes.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes[0].ok());
+  EXPECT_EQ(*outcomes[0].result,
+            (nlohmann::json{{"revision", 1}, {"outcome", "queued"}}));
+  EXPECT_EQ(target_model.value_at("value"), 0);
+  application.queue().drain(4096);
+  EXPECT_EQ(target_model.value_at("value"), 7);
+  EXPECT_EQ(source.value_at("value"), 7);
+  const auto state = resolver->get(binding.address());
+  ASSERT_TRUE(state.has_value());
+  EXPECT_EQ(state->state.at("revision"), 1);
+  EXPECT_EQ(state->state.at("lastReevaluationOutcome"), "queued");
+
+  binding.detach();
+  ASSERT_TRUE(dispatcher->submit(envelope("binding.update", binding.address(),
+                                          {}, "binding-disabled", std::nullopt,
+                                          "internal", "internal"),
+                                 [&outcomes](ControlOutcome outcome) {
+                                   outcomes.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(*outcomes.back().result,
+            (nlohmann::json{{"revision", 2}, {"outcome", "disabled"}}));
+
+  auto &reverse_source = static_cast<avui::data::ObjectModel &>(
+      models.add(std::make_unique<avui::data::ObjectModel>(
+          "reverse-source", nlohmann::json{{"value", 1}})));
+  models.add(std::make_unique<avui::data::ObjectModel>(
+      "reverse-target", nlohmann::json{{"value", 13}}));
+  avui::data::BindingDeclaration reverse_declaration;
+  reverse_declaration.id = "reverse-copy";
+  reverse_declaration.source = "model:reverse-source.value";
+  reverse_declaration.target = "model:reverse-target.value";
+  reverse_declaration.type = "int";
+  reverse_declaration.direction = avui::data::BindingDirection::OneWayToSource;
+  avui::data::Binding &reverse = bindings.add(std::move(reverse_declaration));
+  ASSERT_TRUE(dispatcher->submit(envelope("binding.update", reverse.address(),
+                                          {}, "binding-reverse", std::nullopt,
+                                          "internal", "internal"),
+                                 [&outcomes](ControlOutcome outcome) {
+                                   outcomes.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(*outcomes.back().result,
+            (nlohmann::json{{"revision", 1}, {"outcome", "applied"}}));
+  EXPECT_EQ(reverse_source.value_at("value"), 13);
+
+  avui::data::ProviderConfig provider_config;
+  provider_config.id = "dormant";
+  providers.add(std::make_unique<avui::data::StaticProvider>(
+      std::move(provider_config), nlohmann::json{{"value", 9}}));
+  avui::data::BindingDeclaration dormant_declaration;
+  dormant_declaration.id = "dormant-copy";
+  dormant_declaration.source = "provider:dormant.value";
+  dormant_declaration.target = "model:binding-target.value";
+  dormant_declaration.type = "int";
+  avui::data::Binding &dormant = bindings.add(std::move(dormant_declaration));
+  ASSERT_TRUE(dispatcher->submit(envelope("binding.update", dormant.address(),
+                                          {}, "binding-dormant", std::nullopt,
+                                          "internal", "internal"),
+                                 [&outcomes](ControlOutcome outcome) {
+                                   outcomes.push_back(std::move(outcome));
+                                 }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(*outcomes.back().result,
+            (nlohmann::json{{"revision", 1}, {"outcome", "no-source-value"}}));
+  EXPECT_EQ(target_model.value_at("value"), 7);
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("binding.update", "avui://app/demo/binding/missing", {},
+               "binding-missing", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code, ControlErrorCode::AddressUnresolvable);
+}
+
+TEST_F(ControlDispatcherFixture,
+       BindingUpdateRequiresScopedWriteGrantAndRechecksAtExecution) {
+  using namespace avui::control;
+  models.add(std::make_unique<avui::data::ObjectModel>(
+      "binding-source", nlohmann::json{{"value", 7}}));
+  auto &target_model = static_cast<avui::data::ObjectModel &>(
+      models.add(std::make_unique<avui::data::ObjectModel>(
+          "binding-target", nlohmann::json{{"value", 0}})));
+  avui::data::BindingDeclaration declaration;
+  declaration.id = "copy";
+  declaration.source = "model:binding-source.value";
+  declaration.target = "model:binding-target.value";
+  declaration.type = "int";
+  avui::data::Binding &binding = bindings.add(std::move(declaration));
+  const std::string target = binding.address();
+
+  std::map<std::string, std::string> tokens;
+  for (const auto &entry :
+       std::vector<std::pair<std::string, std::vector<CapabilityGrant>>>{
+           {"denied-writer", {}},
+           {"binding-writer", {{GrantId::PropertyWrite, target}}}}) {
+    sessions.connect(entry.first, SessionAdapter::Mcp,
+                     {"agent", "1", "stdio", "same-user"},
+                     "trace-connect-" + entry.first);
+    sessions.authenticate(entry.first, "trace-auth-" + entry.first);
+    tokens.emplace(entry.first,
+                   sessions
+                       .activate(entry.first, {"2026-07-28"}, entry.second,
+                                 "trace-active-" + entry.first)
+                       .token.value);
+  }
+
+  std::vector<ControlOutcome> denied;
+  const std::size_t depth_before =
+      application.queue().depth(avui::Lane::Internal);
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("binding.update", target, {}, "binding-denied", std::nullopt,
+               "denied-writer", tokens.at("denied-writer")),
+      [&denied](ControlOutcome outcome) {
+        denied.push_back(std::move(outcome));
+      }));
+  EXPECT_EQ(application.queue().depth(avui::Lane::Internal), depth_before);
+  ASSERT_TRUE(denied[0].error.has_value());
+  EXPECT_EQ(denied[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(binding.reevaluation_revision(), 0u);
+
+  std::vector<ControlOutcome> revoked;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("binding.update", target, {}, "binding-revoked", std::nullopt,
+               "binding-writer", tokens.at("binding-writer")),
+      [&revoked](ControlOutcome outcome) {
+        revoked.push_back(std::move(outcome));
+      }));
+  ASSERT_TRUE(sessions.revoke("binding-writer", GrantId::PropertyWrite));
+  application.queue().drain(4096);
+  ASSERT_TRUE(revoked[0].error.has_value());
+  EXPECT_EQ(revoked[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(binding.reevaluation_revision(), 0u);
+  EXPECT_EQ(target_model.value_at("value"), 0);
+
+  sessions.grant("binding-writer", {GrantId::PropertyWrite, target});
+  std::vector<ControlOutcome> granted;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("binding.update", target, {}, "binding-granted", std::nullopt,
+               "binding-writer", tokens.at("binding-writer")),
+      [&granted](ControlOutcome outcome) {
+        granted.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(granted[0].ok());
+  EXPECT_EQ(binding.reevaluation_revision(), 1u);
+  application.queue().drain(4096);
+  EXPECT_EQ(target_model.value_at("value"), 7);
 }
 
 TEST_F(ControlDispatcherFixture,

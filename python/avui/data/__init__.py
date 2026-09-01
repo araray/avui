@@ -302,6 +302,8 @@ from .binding_runtime import (
     Binding,
     BindingCounters,
     BindingErrorSink,
+    BindingReevaluation,
+    BindingReevaluationOutcome,
     BindingServices,
 )
 from .binding_engine import BindingEngine
@@ -320,6 +322,8 @@ __all__ = [
     "BindingErrorRecord",
     "BindingErrorSink",
     "BindingEngine",
+    "BindingReevaluation",
+    "BindingReevaluationOutcome",
     "BindingPush",
     "BindingQueue",
     "BindingQueueConfig",

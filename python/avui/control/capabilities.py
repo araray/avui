@@ -555,6 +555,7 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
                 "scroll.to",
                 "input.inject",
                 "provider.refresh",
+                "binding.update",
                 "approval.decide",
             ),
         ),

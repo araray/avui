@@ -22,7 +22,13 @@ from avui.core import (
     parse_address,
 )
 from avui.core.persistence import JsonValue
-from avui.data import Binding, BindingEngine, ModelRegistry, ProviderManager
+from avui.data import (
+    Binding,
+    BindingEngine,
+    BindingReevaluationOutcome,
+    ModelRegistry,
+    ProviderManager,
+)
 from avui.events import effectively_visible, hit_test
 from avui.focus import FocusNode
 from avui.input import parse_key_chord
@@ -377,6 +383,30 @@ class ProviderResult:
 
 
 @dataclass(frozen=True, slots=True)
+class BindingResult:
+    """Revisioned result of forcing one binding re-evaluation."""
+
+    revision: int
+    outcome: str
+
+    def __post_init__(self) -> None:
+        if type(self.revision) is not int or not 1 <= self.revision < 2**64:
+            raise ControlObjectResolverError("binding result revision is invalid")
+        if self.outcome not in {
+            "queued",
+            "applied",
+            "no-source-value",
+            "backpressured",
+            "disabled",
+            "failed",
+        }:
+            raise ControlObjectResolverError("binding result outcome is invalid")
+
+    def to_json(self) -> dict[str, object]:
+        return {"revision": self.revision, "outcome": self.outcome}
+
+
+@dataclass(frozen=True, slots=True)
 class ScrollResult:
     """Applied logical scroll offset and stable anchor."""
 
@@ -496,7 +526,9 @@ def validate_input_events(events: object) -> tuple[dict[str, JsonValue], ...]:
                 "input projection modifiers must be sorted, unique, and known"
             )
         if not isinstance(payload, dict):
-            raise ControlObjectResolverError("input projection payload must be an object")
+            raise ControlObjectResolverError(
+                "input projection payload must be an object"
+            )
         if event_type == "input.key.pressed":
             if set(payload) != {"key", "text", "repeat"}:
                 raise ControlObjectResolverError("key payload shape is invalid")
@@ -575,9 +607,7 @@ def validate_input_events(events: object) -> tuple[dict[str, JsonValue], ...]:
                 if button != "none" or (delta_x == 0 and delta_y == 0):
                     raise ControlObjectResolverError("mouse wheel payload is invalid")
             elif delta_x != 0 or delta_y != 0:
-                raise ControlObjectResolverError(
-                    "non-wheel mouse deltas must be zero"
-                )
+                raise ControlObjectResolverError("non-wheel mouse deltas must be zero")
         validated.append(projection)
     return tuple(validated)
 
@@ -595,15 +625,16 @@ class InputResult:
             raise ControlObjectResolverError("input result count is invalid")
         try:
             parsed = parse_address(self.target)
-            if (
-                canonicalize_address(self.target) != self.target
-                or parsed.object_class not in {"view", "widget"}
-            ):
+            if canonicalize_address(
+                self.target
+            ) != self.target or parsed.object_class not in {"view", "widget"}:
                 raise ControlObjectResolverError("input result target is invalid")
         except (TypeError, ValueError) as error:
             if isinstance(error, ControlObjectResolverError):
                 raise
-            raise ControlObjectResolverError("input result target is invalid") from error
+            raise ControlObjectResolverError(
+                "input result target is invalid"
+            ) from error
 
     def to_json(self) -> dict[str, object]:
         return {"eventsDelivered": self.events_delivered, "target": self.target}
@@ -777,6 +808,8 @@ class ControlObjectResolver(Protocol):
     def provider_refresh(
         self, canonical_target: str, run_id: str
     ) -> ProviderResult | None: ...
+
+    def binding_update(self, canonical_target: str) -> BindingResult | None: ...
 
     def scroll_to(
         self,
@@ -954,6 +987,22 @@ class RuntimeControlObjectResolver:
             return None
         result = self._providers.request_refresh(report.identifier)
         return ProviderResult(run_id, result.status.value, (result.message,))
+
+    def binding_update(self, canonical_target: str) -> BindingResult | None:
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class != "binding":
+            return None
+        if self._bindings is None:
+            return None
+        binding = self._bindings.lookup(report.identifier)
+        if binding is None or binding.address != canonical_target:
+            return None
+        result = binding.reevaluate()
+        if not isinstance(result.outcome, BindingReevaluationOutcome):
+            raise ControlObjectResolverError(
+                "binding returned an invalid re-evaluation outcome"
+            )
+        return BindingResult(result.revision, result.outcome.value)
 
     def scroll_to(
         self,
@@ -1369,9 +1418,7 @@ class RuntimeControlObjectResolver:
                 report.identifier != self._selected_view_id
                 or canonical_target != self._view_address
             ):
-                raise ControlObjectResolverError(
-                    "input target view is not selected"
-                )
+                raise ControlObjectResolverError("input target view is not selected")
         else:
             exact_widget = self._tree.find(report.identifier)
             if exact_widget is None or exact_widget.address != canonical_target:
@@ -1997,6 +2044,12 @@ class RuntimeControlObjectResolver:
                 return None
             state = {
                 "enabled": binding.enabled,
+                "revision": binding.reevaluation_revision,
+                "lastReevaluationOutcome": (
+                    None
+                    if binding.last_reevaluation_outcome is None
+                    else binding.last_reevaluation_outcome.value
+                ),
                 "declaration": binding.declaration.to_json(),
                 "counters": self._binding_counters(binding),
                 "queueCounters": self._binding_queue_counters(binding),
