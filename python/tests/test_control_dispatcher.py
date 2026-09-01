@@ -44,7 +44,14 @@ from avui.runtime import (
     lane_capacity,
 )
 from avui.core import Availability, Visibility
-from avui.widget import Widget, WidgetConfig, WidgetTree, WidgetTreeConfig
+from avui.widget import (
+    Property,
+    PropertyDeclaration,
+    Widget,
+    WidgetConfig,
+    WidgetTree,
+    WidgetTreeConfig,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -92,7 +99,13 @@ class RuntimeFixture:
             )
         )
         root = Widget(WidgetConfig("root", type_name="Stack"))
-        root.add_child(Widget(WidgetConfig("child", type_name="Label")))
+        child = Widget(WidgetConfig("child", type_name="Label"))
+        self.child_text = Property(
+            child.properties,
+            "text",
+            PropertyDeclaration(str, "ready", normalize=lambda value: f"[{value}]"),
+        )
+        root.add_child(child)
         self.tree.mount_root(root)
         self.application.queue.drain(4096)
         self.diagnostics: list[str] = []
@@ -141,6 +154,7 @@ class RuntimeFixture:
         self.sessions.close()
         self.approvals.close()
         self.audit.close()
+        self.child_text.close()
         self.tree.close()
         self.application.queue.drain(4096)
 
@@ -630,6 +644,259 @@ def test_get_requires_live_scoped_token_and_returns_typed_object_state(
         )
     )
     Draft202012Validator(schema["$defs"]["ObjectState"]).validate(result)
+
+
+def test_property_set_validates_normalizes_and_keeps_rejections_atomic(
+    runtime: RuntimeFixture,
+) -> None:
+    audit_before = runtime.audit.count
+    depth_before = runtime.application.queue.depth(Lane.INTERNAL)
+    for arguments, message in (
+        ({"property": "text"}, "value is required"),
+        ({"property": "", "value": "x"}, "bounded non-empty text"),
+        ({"property": "text", "value": "x", "extra": True}, "unknown field"),
+    ):
+        with pytest.raises(ControlEnvelopeError, match=message):
+            runtime.dispatcher.submit(
+                _envelope(
+                    "property.set",
+                    "avui://app/demo/view/main/widget/child",
+                    arguments,
+                    session_id="internal",
+                    capability_token="internal",
+                ),
+                lambda _outcome: None,
+            )
+    assert runtime.audit.count == audit_before
+    assert runtime.application.queue.depth(Lane.INTERNAL) == depth_before
+
+    outcomes: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "property.set",
+            "avui://app/demo/view/main/widget/child",
+            {"property": "text", "value": "synced"},
+            identifier="set-text",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].to_json()["result"] == {
+        "appliedValue": "[synced]",
+        "validationDiagnostics": [],
+    }
+    assert runtime.child_text.get() == "[synced]"
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "property.set",
+            "avui://app/demo/view/main/widget/child",
+            {"property": "text", "value": 7},
+            identifier="set-invalid",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    rejected = outcomes[-1]
+    assert rejected.error is not None
+    assert rejected.error.code is ControlErrorCode.VALIDATION_FAILED
+    assert rejected.error.category == "property"
+    assert rejected.error.context is not None
+    assert rejected.error.context["property"] == "text"
+    assert rejected.error.context["validationDiagnostics"]
+    assert runtime.child_text.get() == "[synced]"
+
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "property.set",
+            "avui://app/demo/view/main/widget/missing",
+            {"property": "text", "value": "ignored"},
+            identifier="set-missing-widget",
+            session_id="internal",
+            capability_token="internal",
+        ),
+        outcomes.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert outcomes[-1].error is not None
+    assert outcomes[-1].error.code is ControlErrorCode.ADDRESS_UNRESOLVABLE
+
+
+def test_property_set_requires_scoped_write_grant_and_rechecks_at_execution(
+    runtime: RuntimeFixture,
+) -> None:
+    tokens: dict[str, str] = {}
+    for identifier, grants in (
+        ("denied-writer", ()),
+        (
+            "writer",
+            (
+                CapabilityGrant(
+                    GrantId.PROPERTY_WRITE,
+                    "avui://app/demo/view/main/widget/child",
+                ),
+            ),
+        ),
+    ):
+        runtime.sessions.connect(
+            identifier,
+            SessionAdapter.MCP,
+            ClientIdentity("agent", "1", "stdio", "same-user"),
+            f"trace-connect-{identifier}",
+        )
+        runtime.sessions.authenticate(identifier, f"trace-auth-{identifier}")
+        tokens[identifier] = runtime.sessions.activate(
+            identifier,
+            ("2026-07-28",),
+            grants,
+            f"trace-active-{identifier}",
+        ).token.value
+
+    denied: list[ControlOutcome] = []
+    depth_before = runtime.application.queue.depth(Lane.INTERNAL)
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "property.set",
+            "avui://app/demo/view/main/widget/child",
+            {"property": "text", "value": "denied"},
+            identifier="denied-set",
+            session_id="denied-writer",
+            capability_token=tokens["denied-writer"],
+        ),
+        denied.append,
+    )
+    assert runtime.application.queue.depth(Lane.INTERNAL) == depth_before
+    assert denied[0].error is not None
+    assert denied[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert runtime.child_text.get() == "ready"
+
+    applied: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "property.set",
+            "avui://app/demo/view/main/widget/child",
+            {"property": "text", "value": "queued"},
+            identifier="revoked-before-set",
+            session_id="writer",
+            capability_token=tokens["writer"],
+        ),
+        applied.append,
+    )
+    assert runtime.sessions.revoke("writer", GrantId.PROPERTY_WRITE)
+    runtime.application.queue.drain(4096)
+    assert applied[0].error is not None
+    assert applied[0].error.code is ControlErrorCode.CAPABILITY_DENIED
+    assert runtime.child_text.get() == "ready"
+
+    runtime.sessions.grant(
+        "writer",
+        CapabilityGrant(
+            GrantId.PROPERTY_WRITE,
+            "avui://app/demo/view/main/widget/child",
+        ),
+    )
+    applied.clear()
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "property.set",
+            "avui://app/demo/view/main/widget/child",
+            {"property": "text", "value": "granted"},
+            identifier="granted-set",
+            session_id="writer",
+            capability_token=tokens["writer"],
+        ),
+        applied.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert applied[0].ok
+    assert runtime.child_text.get() == "[granted]"
+
+
+def test_property_set_consent_allow_once_mutates_only_the_parked_request(
+    runtime: RuntimeFixture,
+) -> None:
+    runtime.sessions.connect(
+        "consent-writer",
+        SessionAdapter.MCP,
+        ClientIdentity("agent", "1", "stdio", "same-user"),
+        "trace-connect-consent-writer",
+    )
+    runtime.sessions.authenticate("consent-writer", "trace-auth-consent-writer")
+    token = runtime.sessions.activate(
+        "consent-writer", ("2026-07-28",), (), "trace-active-consent-writer"
+    ).token.value
+
+    def resolve(request: CapabilityPolicyRequest) -> CapabilityPolicyDecision:
+        if request.grant is GrantId.PROPERTY_WRITE:
+            return CapabilityPolicyDecision.consent(
+                ApprovalRisk.MODERATE,
+                "Changes one validated widget property.",
+            )
+        return CapabilityPolicyDecision.denied()
+
+    runtime.dispatcher.close()
+    runtime.dispatcher = ControlDispatcher(
+        runtime.application.queue,
+        runtime.application.scheduler,
+        runtime.resolver,
+        runtime.sessions,
+        runtime.approvals,
+        runtime.audit,
+        CapabilityPolicyEngine(resolve),
+    )
+    first: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "property.set",
+            "avui://app/demo/view/main/widget/child",
+            {"property": "text", "value": "allowed"},
+            identifier="consent-set-once",
+            session_id="consent-writer",
+            capability_token=token,
+        ),
+        first.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert first[0].error is not None
+    assert first[0].error.code is ControlErrorCode.CONSENT_REQUIRED
+    assert runtime.child_text.get() == "ready"
+    request = runtime.approvals.find("control-1")
+    assert request is not None
+    assert request.request.capability == "property.write"
+    runtime.approvals.present("control-1")
+    runtime.approvals.decide_operator(
+        "control-1", ApprovalVerdict.ALLOW, ApprovalScope.ONCE
+    )
+    runtime.application.queue.drain(4096)
+    assert first[-1].ok
+    assert runtime.child_text.get() == "[allowed]"
+
+    repeated: list[ControlOutcome] = []
+    assert runtime.dispatcher.submit(
+        _envelope(
+            "property.set",
+            "avui://app/demo/view/main/widget/child",
+            {"property": "text", "value": "denied"},
+            identifier="consent-set-again",
+            session_id="consent-writer",
+            capability_token=token,
+        ),
+        repeated.append,
+    )
+    runtime.application.queue.drain(4096)
+    assert repeated[0].error is not None
+    assert repeated[0].error.code is ControlErrorCode.CONSENT_REQUIRED
+    assert runtime.child_text.get() == "[allowed]"
+    runtime.approvals.present("control-2")
+    runtime.approvals.decide_operator("control-2", ApprovalVerdict.DENY)
+    runtime.application.queue.drain(4096)
+    assert repeated[-1].error is not None
+    assert repeated[-1].error.code is ControlErrorCode.CONSENT_DENIED
+    assert runtime.child_text.get() == "[allowed]"
 
 
 def test_external_producer_admission_uses_published_authority_snapshot(

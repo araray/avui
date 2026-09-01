@@ -559,7 +559,14 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
         ),
         control_plane=ControlPlaneCapabilities(
             envelope_versions=(CONTROL_ENVELOPE,),
-            operations=("inspect", "list", "get", "watch", "approval.decide"),
+            operations=(
+                "inspect",
+                "list",
+                "get",
+                "watch",
+                "property.set",
+                "approval.decide",
+            ),
         ),
         mcp=McpCapabilities(),
         ahp=AhpCapabilities(),

@@ -68,6 +68,14 @@ struct WatchSnapshot {
   nlohmann::json to_json() const;
 };
 
+struct PropertySetResult {
+  nlohmann::json applied_value;
+  std::vector<std::string> validation_diagnostics;
+
+  void validate() const;
+  nlohmann::json to_json() const;
+};
+
 struct RuntimeSnapshotRecord {
   std::string identifier;
   std::uint64_t created_ms = 0;
@@ -87,6 +95,9 @@ public:
   get(std::string_view canonical_target) const = 0;
   virtual std::optional<WatchSnapshot>
   watch_snapshot(std::string_view canonical_target) const = 0;
+  virtual std::optional<PropertySetResult>
+  property_set(std::string_view canonical_target, std::string_view property,
+               const nlohmann::json &value) = 0;
 };
 
 struct RuntimeControlObjectSources {
@@ -118,6 +129,9 @@ public:
   get(std::string_view canonical_target) const override;
   std::optional<WatchSnapshot>
   watch_snapshot(std::string_view canonical_target) const override;
+  std::optional<PropertySetResult>
+  property_set(std::string_view canonical_target, std::string_view property,
+               const nlohmann::json &value) override;
 
 private:
   std::string view_address(std::string_view identifier) const;

@@ -223,6 +223,8 @@ class _DispatchArguments:
     page_size: int = _DEFAULT_PAGE_SIZE
     approval_verdict: ApprovalVerdict | None = None
     approval_scope: ApprovalScope | None = None
+    property_name: str | None = None
+    property_value: JsonValue | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,6 +308,32 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArgument
             approval_verdict=verdict,
             approval_scope=scope,
         )
+    if envelope.method == "property.set":
+        if set(arguments).difference({"property", "value"}):
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "property.set arguments contain an unknown field",
+            )
+        property_name = arguments.get("property")
+        if (
+            not isinstance(property_name, str)
+            or not property_name
+            or "\x00" in property_name
+            or len(property_name) > 256
+        ):
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "property.set property must be bounded non-empty text",
+            )
+        if "value" not in arguments:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "property.set value is required",
+            )
+        return _DispatchArguments(
+            property_name=property_name,
+            property_value=cast(JsonValue, _thaw_json(arguments["value"])),
+        )
     if envelope.method != "list":
         raise ControlEnvelopeError(
             ControlErrorCode.VALIDATION_FAILED,
@@ -356,6 +384,25 @@ _CAPABILITY_GRANTS.update(
         "process.spawn": GrantId.PROVIDER_EXEC,
     }
 )
+
+
+def _catalog_grant_for_operation(envelope: ControlEnvelope) -> GrantId | None:
+    descriptor = operation_catalog().descriptor(envelope.method)
+    capabilities = descriptor.capabilities_for_target(
+        parse_address(envelope.target).object_class
+    )
+    if not capabilities:
+        return None
+    if len(capabilities) != 1:
+        raise RuntimeError(
+            "control operation requires an explicit alternative-grant selector"
+        )
+    try:
+        return _CAPABILITY_GRANTS[capabilities[0]]
+    except KeyError as error:
+        raise RuntimeError(
+            "control operation catalog capability is unmapped"
+        ) from error
 
 
 def _approval_result(record: ApprovalRecord) -> dict[str, object]:
@@ -654,6 +701,79 @@ def _execute(
                     },
                 )
             return ControlOutcome(envelope.id, envelope.trace_id, state.to_json())
+
+        if envelope.method == "property.set":
+            required = GrantId.PROPERTY_WRITE
+            if external_session is not None:
+                assert sessions is not None
+                authorization = sessions.authorize(
+                    external_session,
+                    envelope.capability_token,
+                    required,
+                    envelope.target,
+                )
+                allowed = authorization is AuthorizationResult.GRANTED or (
+                    one_shot == (required, envelope.target)
+                    and authorization
+                    in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+                )
+                if not allowed:
+                    _audit_capability(
+                        audit,
+                        sessions,
+                        envelope,
+                        required,
+                        authorization,
+                    )
+                    return _error(
+                        envelope,
+                        (
+                            ControlErrorCode.SESSION_NOT_ACTIVE
+                            if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                            else ControlErrorCode.CAPABILITY_DENIED
+                        ),
+                        "capability",
+                        authorization is AuthorizationResult.TOKEN_EXPIRED,
+                        "control session cannot mutate this widget property",
+                        {
+                            "target": envelope.target,
+                            "authorization": authorization.value,
+                        },
+                    )
+            assert arguments.property_name is not None
+            try:
+                result = resolver.property_set(
+                    envelope.target,
+                    arguments.property_name,
+                    arguments.property_value,
+                )
+                if result is None:
+                    return _error(
+                        envelope,
+                        ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                        "protocol",
+                        False,
+                        "control target is no longer live",
+                        {"target": envelope.target, "class": "widget"},
+                    )
+                return ControlOutcome(
+                    envelope.id,
+                    envelope.trace_id,
+                    result.to_json(),
+                )
+            except Exception as failure:
+                return _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "property",
+                    False,
+                    "widget property rejected the requested value",
+                    {
+                        "target": envelope.target,
+                        "property": arguments.property_name,
+                        "validationDiagnostics": [str(failure)],
+                    },
+                )
 
         if envelope.method == "approval.decide":
             if approvals is None:
@@ -1735,16 +1855,10 @@ class ControlDispatcher:
                 )
                 return True
 
-            required: GrantId | None = None
+            required = _catalog_grant_for_operation(envelope)
             resource = envelope.target
             capability_approval_ref: str | None = None
-            if envelope.method in {"get", "watch"}:
-                required = (
-                    GrantId.TREE_READ
-                    if parse_address(envelope.target).object_class == "semantree"
-                    else GrantId.STATE_READ
-                )
-            elif envelope.method == "approval.decide":
+            if envelope.method == "approval.decide":
                 parsed = parse_address(envelope.target)
                 retained = (
                     None

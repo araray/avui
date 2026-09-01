@@ -92,6 +92,7 @@ def test_current_profile_advertises_only_the_complete_control_rows() -> None:
         "list",
         "get",
         "watch",
+        "property.set",
         "approval.decide",
     ]
     assert profile["grants"] == list(CONTROL_GRANTS)

@@ -427,8 +427,8 @@ ImplementationCapabilityProfile current_implementation_capability_profile() {
   ImplementationCapabilityProfile profile;
   profile.implementation = {"AVUI/C++", "0.0.0", "C++17"};
   profile.control_plane.envelope_versions = {std::string(kControlEnvelope)};
-  profile.control_plane.operations = {"inspect", "list", "get", "watch",
-                                      "approval.decide"};
+  profile.control_plane.operations = {
+      "inspect", "list", "get", "watch", "property.set", "approval.decide"};
   profile.control_plane.max_envelope_bytes = kDefaultMaxEnvelopeBytes;
   profile.grants = control_grants();
   profile.limits = {8, 64, kDefaultMinimumTimeoutMs, kDefaultMaximumTimeoutMs};

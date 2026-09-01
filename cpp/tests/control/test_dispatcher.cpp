@@ -86,8 +86,16 @@ protected:
     config.address_prefix = "avui://app/demo/view/main/widget/";
     tree = std::make_unique<avui::WidgetTree>(config);
     auto root = std::make_unique<avui::Widget>(widget_config("root", "Stack"));
-    root->add_child(
-        std::make_unique<avui::Widget>(widget_config("child", "Label")));
+    auto child =
+        std::make_unique<avui::Widget>(widget_config("child", "Label"));
+    avui::PropertyDeclaration<std::string> text_declaration;
+    text_declaration.initial = "ready";
+    text_declaration.normalize = [](const std::string &value) {
+      return "[" + value + "]";
+    };
+    child_text = std::make_unique<avui::Property<std::string>>(
+        &child->properties(), "text", std::move(text_declaration));
+    root->add_child(std::move(child));
     tree->mount_root(std::move(root));
     application.queue().drain(4096);
     resolver = std::make_shared<avui::control::RuntimeControlObjectResolver>(
@@ -105,6 +113,7 @@ protected:
     sessions.close();
     approvals.close();
     audit.close();
+    child_text.reset();
     tree.reset();
     application.queue().drain(4096);
   }
@@ -117,6 +126,7 @@ protected:
   avui::control::ApprovalRegistry approvals;
   avui::control::SessionRegistry sessions;
   std::unique_ptr<avui::WidgetTree> tree;
+  std::unique_ptr<avui::Property<std::string>> child_text;
   std::vector<std::string> diagnostics;
   std::vector<avui::control::RuntimeSnapshotRecord> snapshots;
   std::shared_ptr<avui::control::RuntimeControlObjectResolver> resolver;
@@ -531,6 +541,224 @@ TEST_F(ControlDispatcherFixture,
   EXPECT_EQ(expired_audit[2].event, "capability.check");
   EXPECT_EQ(expired_audit[2].status, "denied");
   EXPECT_EQ(expired_audit[3].event, "operation.result");
+}
+
+TEST_F(ControlDispatcherFixture,
+       PropertySetValidatesNormalizesAndKeepsRejectionsAtomic) {
+  using namespace avui::control;
+  const std::size_t audit_before = audit.count();
+  const std::size_t depth_before =
+      application.queue().depth(avui::Lane::Internal);
+  EXPECT_THROW(
+      dispatcher->submit(envelope("property.set",
+                                  "avui://app/demo/view/main/widget/child",
+                                  {{"property", "text"}}, "missing-value",
+                                  std::nullopt, "internal", "internal"),
+                         [](ControlOutcome) {}),
+      ControlEnvelopeError);
+  EXPECT_THROW(
+      dispatcher->submit(
+          envelope("property.set", "avui://app/demo/view/main/widget/child",
+                   {{"property", ""}, {"value", "x"}}, "empty-property",
+                   std::nullopt, "internal", "internal"),
+          [](ControlOutcome) {}),
+      ControlEnvelopeError);
+  EXPECT_THROW(
+      dispatcher->submit(
+          envelope("property.set", "avui://app/demo/view/main/widget/child",
+                   {{"property", "text"}, {"value", "x"}, {"extra", true}},
+                   "unknown-field", std::nullopt, "internal", "internal"),
+          [](ControlOutcome) {}),
+      ControlEnvelopeError);
+  EXPECT_EQ(audit.count(), audit_before);
+  EXPECT_EQ(application.queue().depth(avui::Lane::Internal), depth_before);
+
+  std::vector<ControlOutcome> outcomes;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("property.set", "avui://app/demo/view/main/widget/child",
+               {{"property", "text"}, {"value", "synced"}}, "set-text",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 1u);
+  ASSERT_TRUE(outcomes.back().ok());
+  EXPECT_EQ(
+      *outcomes.back().result,
+      (nlohmann::json{{"appliedValue", "[synced]"},
+                      {"validationDiagnostics", nlohmann::json::array()}}));
+  EXPECT_EQ(child_text->get(), "[synced]");
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("property.set", "avui://app/demo/view/main/widget/child",
+               {{"property", "text"}, {"value", 7}}, "set-invalid",
+               std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(outcomes.size(), 2u);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code, ControlErrorCode::ValidationFailed);
+  EXPECT_EQ(outcomes.back().error->category, "property");
+  ASSERT_TRUE(outcomes.back().error->context.has_value());
+  EXPECT_EQ(outcomes.back().error->context->at("property"), "text");
+  EXPECT_FALSE(
+      outcomes.back().error->context->at("validationDiagnostics").empty());
+  EXPECT_EQ(child_text->get(), "[synced]");
+
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("property.set", "avui://app/demo/view/main/widget/missing",
+               {{"property", "text"}, {"value", "ignored"}},
+               "set-missing-widget", std::nullopt, "internal", "internal"),
+      [&outcomes](ControlOutcome outcome) {
+        outcomes.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_TRUE(outcomes.back().error.has_value());
+  EXPECT_EQ(outcomes.back().error->code, ControlErrorCode::AddressUnresolvable);
+}
+
+TEST_F(ControlDispatcherFixture,
+       PropertySetRequiresScopedWriteGrantAndRechecksAtExecution) {
+  using namespace avui::control;
+  sessions.connect("denied-writer", SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"},
+                   "trace-connect-denied-writer");
+  sessions.authenticate("denied-writer", "trace-auth-denied-writer");
+  const std::string denied_token =
+      sessions
+          .activate("denied-writer", {"2026-07-28"}, {},
+                    "trace-active-denied-writer")
+          .token.value;
+  sessions.connect("writer", SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"},
+                   "trace-connect-writer");
+  sessions.authenticate("writer", "trace-auth-writer");
+  const std::string writer_token =
+      sessions
+          .activate("writer", {"2026-07-28"},
+                    {{GrantId::PropertyWrite,
+                      "avui://app/demo/view/main/widget/child"}},
+                    "trace-active-writer")
+          .token.value;
+
+  std::vector<ControlOutcome> denied;
+  const std::size_t depth_before =
+      application.queue().depth(avui::Lane::Internal);
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("property.set", "avui://app/demo/view/main/widget/child",
+               {{"property", "text"}, {"value", "denied"}}, "denied-set",
+               std::nullopt, "denied-writer", denied_token),
+      [&denied](ControlOutcome outcome) {
+        denied.push_back(std::move(outcome));
+      }));
+  EXPECT_EQ(application.queue().depth(avui::Lane::Internal), depth_before);
+  ASSERT_EQ(denied.size(), 1u);
+  ASSERT_TRUE(denied[0].error.has_value());
+  EXPECT_EQ(denied[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(child_text->get(), "ready");
+
+  std::vector<ControlOutcome> applied;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("property.set", "avui://app/demo/view/main/widget/child",
+               {{"property", "text"}, {"value", "queued"}},
+               "revoked-before-set", std::nullopt, "writer", writer_token),
+      [&applied](ControlOutcome outcome) {
+        applied.push_back(std::move(outcome));
+      }));
+  ASSERT_TRUE(sessions.revoke("writer", GrantId::PropertyWrite));
+  application.queue().drain(4096);
+  ASSERT_EQ(applied.size(), 1u);
+  ASSERT_TRUE(applied[0].error.has_value());
+  EXPECT_EQ(applied[0].error->code, ControlErrorCode::CapabilityDenied);
+  EXPECT_EQ(child_text->get(), "ready");
+
+  sessions.grant("writer", {GrantId::PropertyWrite,
+                            "avui://app/demo/view/main/widget/child"});
+  applied.clear();
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("property.set", "avui://app/demo/view/main/widget/child",
+               {{"property", "text"}, {"value", "granted"}}, "granted-set",
+               std::nullopt, "writer", writer_token),
+      [&applied](ControlOutcome outcome) {
+        applied.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(applied.size(), 1u);
+  EXPECT_TRUE(applied[0].ok());
+  EXPECT_EQ(child_text->get(), "[granted]");
+}
+
+TEST_F(ControlDispatcherFixture,
+       PropertySetConsentAllowOnceMutatesOnlyTheParkedRequest) {
+  using namespace avui::control;
+  sessions.connect("consent-writer", SessionAdapter::Mcp,
+                   {"agent", "1", "stdio", "same-user"},
+                   "trace-connect-consent-writer");
+  sessions.authenticate("consent-writer", "trace-auth-consent-writer");
+  const std::string token = sessions
+                                .activate("consent-writer", {"2026-07-28"}, {},
+                                          "trace-active-consent-writer")
+                                .token.value;
+  auto policy = std::make_shared<CapabilityPolicyEngine>(
+      [](const CapabilityPolicyRequest &request) {
+        return request.grant == GrantId::PropertyWrite
+                   ? CapabilityPolicyDecision::consent(
+                         ApprovalRisk::Moderate,
+                         "Changes one validated widget property.")
+                   : CapabilityPolicyDecision::denied();
+      });
+  dispatcher->close();
+  dispatcher = std::make_unique<ControlDispatcher>(
+      application.queue(), application.scheduler(), resolver, &sessions,
+      &approvals, &audit, std::move(policy));
+
+  std::vector<ControlOutcome> first;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("property.set", "avui://app/demo/view/main/widget/child",
+               {{"property", "text"}, {"value", "allowed"}}, "consent-set-once",
+               std::nullopt, "consent-writer", token),
+      [&first](ControlOutcome outcome) {
+        first.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(first.size(), 1u);
+  ASSERT_TRUE(first[0].error.has_value());
+  EXPECT_EQ(first[0].error->code, ControlErrorCode::ConsentRequired);
+  EXPECT_EQ(child_text->get(), "ready");
+  const auto request = approvals.find("control-1");
+  ASSERT_TRUE(request.has_value());
+  EXPECT_EQ(request->request.capability, "property.write");
+  approvals.present("control-1");
+  approvals.decide_operator("control-1", ApprovalVerdict::Allow,
+                            ApprovalScope::Once);
+  application.queue().drain(4096);
+  ASSERT_EQ(first.size(), 2u);
+  EXPECT_TRUE(first.back().ok());
+  EXPECT_EQ(child_text->get(), "[allowed]");
+
+  std::vector<ControlOutcome> repeated;
+  ASSERT_TRUE(dispatcher->submit(
+      envelope("property.set", "avui://app/demo/view/main/widget/child",
+               {{"property", "text"}, {"value", "denied"}}, "consent-set-again",
+               std::nullopt, "consent-writer", token),
+      [&repeated](ControlOutcome outcome) {
+        repeated.push_back(std::move(outcome));
+      }));
+  application.queue().drain(4096);
+  ASSERT_EQ(repeated.size(), 1u);
+  ASSERT_TRUE(repeated[0].error.has_value());
+  EXPECT_EQ(repeated[0].error->code, ControlErrorCode::ConsentRequired);
+  EXPECT_EQ(child_text->get(), "[allowed]");
+  approvals.present("control-2");
+  approvals.decide_operator("control-2", ApprovalVerdict::Deny);
+  application.queue().drain(4096);
+  ASSERT_EQ(repeated.size(), 2u);
+  ASSERT_TRUE(repeated.back().error.has_value());
+  EXPECT_EQ(repeated.back().error->code, ControlErrorCode::ConsentDenied);
+  EXPECT_EQ(child_text->get(), "[allowed]");
 }
 
 TEST_F(ControlDispatcherFixture,

@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R27; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R28; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -126,7 +126,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   `consent-required` policy point, redacted approval creation, bounded parked
   continuations, and exact allow-once resume semantics. The real registered
   `agent-approval` overlay is now connected to that registry and dispatcher in
-  both runtimes. The next control slice is the guarded mutation handlers,
+  both runtimes. The first guarded mutation, `property.set`, now performs real
+  typed widget mutation under `property.write`, live rechecks, and the shared
+  consent continuation path. The next control slice is the remaining eleven
+  operation handlers,
   followed by remembered-policy persistence/revocation. CI remains out of
   scope at the owner's request.
 - Durable protocol/operator audit storage now matches in C++ and Python.
@@ -13992,3 +13995,39 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   three-verdict dispatcher, then complete remembered-policy persistence,
   trust revalidation, inspection/revocation, and bounded trusted timeout policy
   configuration before any MCP or AHP adapter.
+
+### R28 — guarded validated `property.set` (AVUI-CTL-015/017/021/022)
+
+- Reconciled the recovered Table 11.5 contract with the existing reactive
+  property runtime instead of introducing a parallel mutation path. Both
+  dispatchers now accept the exact `{property, value}` argument shape, reject
+  malformed requests synchronously before audit/queue admission, and resolve
+  only a still-live canonical widget target on the central writer queue.
+- The production control-object resolvers invoke the widget's declared typed
+  JSON conversion, normalization, equality, observer, and invalidation path.
+  Successful results expose the normalized `appliedValue` and bounded
+  `validationDiagnostics`; type/normalizer/observer rejection retains the old
+  value and returns structured `validation.failed`; disappeared widgets return
+  `address.unresolvable`.
+- Capability selection for single and target-class catalog rows now derives
+  from the shared operation catalog during admission. Alternative-grant rows
+  fail closed until their handler supplies an explicit selector. External
+  `property.set` requires a target-scoped `property.write` grant, rechecks it at
+  execution, and uses the existing S2 three-verdict policy, redacted approval,
+  bounded parking, and one-shot continuation path. Current capability profiles
+  now truthfully advertise `property.set`.
+- Mirrored tests cover pre-admission argument rejection, normalization,
+  atomic invalid-value rejection, disappearing addresses, immediate ungranted
+  denial, scoped grant success, revocation between admission and execution,
+  consent parking, allow-once mutation, repeat consent, and denial without a
+  second mutation. Verification is green at **1518/1518 CTest registrations**
+  and **1698 Python tests with 18 expected platform skips**. The warning-clean
+  native build, repository Ruff check, strict mypy over **200 package files**,
+  generated config-schema drift check, capability-schema copy parity, focused
+  native formatting check, and `git diff --check` all pass. No CI/workflow file
+  was touched.
+- Next: implement the eleven remaining Table 11.5 handlers, starting with the
+  S1 focus/selection/scroll mutations whose runtime ownership seams already
+  exist, then handle the more complex command/provider/export/snapshot/
+  lifecycle operations. Remembered-policy persistence/revalidation and its
+  public inspection/revocation route remain separate explicit work.

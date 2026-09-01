@@ -278,6 +278,22 @@ nlohmann::json WatchSnapshot::to_json() const {
           {"state", state}};
 }
 
+void PropertySetResult::validate() const {
+  require_exact_json(applied_value);
+  if (validation_diagnostics.size() > 64) {
+    fail("property-set validation diagnostics exceed their bound");
+  }
+  for (const std::string &diagnostic : validation_diagnostics) {
+    require_text(diagnostic, 1024, "property-set validation diagnostic");
+  }
+}
+
+nlohmann::json PropertySetResult::to_json() const {
+  validate();
+  return {{"appliedValue", applied_value},
+          {"validationDiagnostics", validation_diagnostics}};
+}
+
 RuntimeControlObjectResolver::RuntimeControlObjectResolver(
     Application &application, WidgetTree &tree, std::string selected_view_id,
     RuntimeControlObjectSources sources)
@@ -303,6 +319,33 @@ RuntimeControlObjectResolver::RuntimeControlObjectResolver(
       }
     }
   }
+}
+
+std::optional<PropertySetResult>
+RuntimeControlObjectResolver::property_set(std::string_view canonical_target,
+                                           std::string_view property_name,
+                                           const nlohmann::json &value) {
+  const auto report = inspect(canonical_target);
+  if (!report || report->object_class != "widget") {
+    return std::nullopt;
+  }
+  Widget *widget = tree_->find(report->identifier);
+  if (widget == nullptr || widget->address() != canonical_target) {
+    return std::nullopt;
+  }
+  PropertyBase *property = widget->properties().find(property_name);
+  if (property == nullptr) {
+    fail("widget does not declare property '" + std::string(property_name) +
+         "'");
+  }
+  const PropertyAssignStatus status = property->assign_json(value);
+  if (status == PropertyAssignStatus::Rejected) {
+    fail("property '" + std::string(property_name) +
+         "' rejected the assignment");
+  }
+  PropertySetResult result{property->value_json(), {}};
+  result.validate();
+  return result;
 }
 
 std::string

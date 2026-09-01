@@ -64,6 +64,8 @@ struct DispatchArguments {
   std::size_t page_size = kDefaultPageSize;
   std::optional<ApprovalVerdict> approval_verdict;
   std::optional<ApprovalScope> approval_scope;
+  std::optional<std::string> property_name;
+  std::optional<nlohmann::json> property_value;
 };
 
 struct CapabilityOverride {
@@ -158,6 +160,33 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
     }
     return result;
   }
+  if (envelope.method == "property.set") {
+    for (const auto &[key, value] : envelope.arguments.items()) {
+      (void)value;
+      if (key != "property" && key != "value") {
+        envelope_fail("property.set arguments contain an unknown field");
+      }
+    }
+    const auto property = envelope.arguments.find("property");
+    if (property == envelope.arguments.end() || !property->is_string()) {
+      envelope_fail("property.set property must be bounded non-empty text");
+    }
+    const std::string property_name = property->get<std::string>();
+    if (property_name.empty() ||
+        property_name.find('\0') != std::string::npos ||
+        !text::is_valid_utf8(property_name) ||
+        text::decode_to_utf32(property_name).size() > 256) {
+      envelope_fail("property.set property must be bounded non-empty text");
+    }
+    const auto value = envelope.arguments.find("value");
+    if (value == envelope.arguments.end()) {
+      envelope_fail("property.set value is required");
+    }
+    DispatchArguments result;
+    result.property_name = property_name;
+    result.property_value = *value;
+    return result;
+  }
   if (envelope.method != "list") {
     envelope_fail("control operation '" + envelope.method +
                   "' has no installed handler");
@@ -219,6 +248,26 @@ std::optional<GrantId> grant_id_for_capability(std::string_view capability) {
   const auto found = values.find(capability);
   return found == values.end() ? std::optional<GrantId>{}
                                : std::optional<GrantId>{found->second};
+}
+
+std::optional<GrantId>
+catalog_grant_for_operation(const ControlEnvelope &envelope) {
+  const OperationDescriptor &descriptor =
+      operation_catalog().descriptor(envelope.method);
+  const std::vector<std::string> capabilities =
+      descriptor.capabilities_for_target(parse(envelope.target).object_class());
+  if (capabilities.empty()) {
+    return std::nullopt;
+  }
+  if (capabilities.size() != 1) {
+    throw std::logic_error(
+        "control operation requires an explicit alternative-grant selector");
+  }
+  const auto grant = grant_id_for_capability(capabilities.front());
+  if (!grant) {
+    throw std::logic_error("control operation catalog capability is unmapped");
+  }
+  return grant;
 }
 
 nlohmann::json approval_result(const ApprovalRecord &record) {
@@ -442,6 +491,59 @@ ControlOutcome execute(const std::shared_ptr<ControlObjectResolver> &resolver,
                       {"class", parse(envelope.target).object_class()}}));
       }
       return ControlOutcome::success(envelope, state->to_json());
+    }
+
+    if (envelope.method == "property.set") {
+      const GrantId required = GrantId::PropertyWrite;
+      if (external_session) {
+        const AuthorizationResult authorization = sessions->authorize(
+            *external_session,
+            envelope.capability_token
+                ? std::optional<std::string_view>(*envelope.capability_token)
+                : std::nullopt,
+            required, envelope.target);
+        const bool allowed =
+            authorization == AuthorizationResult::Granted ||
+            (one_shot && one_shot->matches(required, envelope.target) &&
+             (authorization == AuthorizationResult::Denied ||
+              authorization == AuthorizationResult::OutOfScope));
+        if (!allowed) {
+          audit_capability(audit, sessions, envelope, required, authorization);
+          return ControlOutcome::failure(
+              envelope,
+              error(
+                  authorization == AuthorizationResult::SessionNotActive
+                      ? ControlErrorCode::SessionNotActive
+                      : ControlErrorCode::CapabilityDenied,
+                  "capability",
+                  authorization == AuthorizationResult::TokenExpired,
+                  "control session cannot mutate this widget property",
+                  nlohmann::json{{"target", envelope.target},
+                                 {"authorization", to_string(authorization)}}));
+        }
+      }
+      try {
+        const auto result =
+            resolver->property_set(envelope.target, *arguments.property_name,
+                                   *arguments.property_value);
+        if (!result) {
+          return ControlOutcome::failure(
+              envelope, error(ControlErrorCode::AddressUnresolvable, "protocol",
+                              false, "control target is no longer live",
+                              nlohmann::json{{"target", envelope.target},
+                                             {"class", "widget"}}));
+        }
+        return ControlOutcome::success(envelope, result->to_json());
+      } catch (const std::exception &failure) {
+        return ControlOutcome::failure(
+            envelope,
+            error(ControlErrorCode::ValidationFailed, "property", false,
+                  "widget property rejected the requested value",
+                  nlohmann::json{{"target", envelope.target},
+                                 {"property", *arguments.property_name},
+                                 {"validationDiagnostics",
+                                  nlohmann::json::array({failure.what()})}}));
+      }
     }
 
     if (envelope.method == "approval.decide") {
@@ -1495,14 +1597,10 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
       return true;
     }
 
-    std::optional<GrantId> required;
+    std::optional<GrantId> required = catalog_grant_for_operation(envelope);
     std::string resource = envelope.target;
     std::optional<std::string> approval_ref;
-    if (envelope.method == "get" || envelope.method == "watch") {
-      required = parse(envelope.target).object_class() == "semantree"
-                     ? GrantId::TreeRead
-                     : GrantId::StateRead;
-    } else if (envelope.method == "approval.decide") {
+    if (envelope.method == "approval.decide") {
       const Address parsed = parse(envelope.target);
       const auto retained =
           approvals == nullptr || parsed.chain.empty()

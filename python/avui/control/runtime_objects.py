@@ -9,10 +9,11 @@ from typing import Final, Protocol, cast, runtime_checkable
 
 from avui.commands import CommandRegistry
 from avui.core import canonicalize_address, encode_segment, parse_address
+from avui.core.persistence import JsonValue
 from avui.data import Binding, BindingEngine, ModelRegistry, ProviderManager
 from avui.runtime import Application
 from avui.tags import SelectionManager, TagIndex
-from avui.widget import SemanticTree, Widget, WidgetTree
+from avui.widget import PropertyAssignStatus, SemanticTree, Widget, WidgetTree
 
 from .approval import ApprovalRegistry
 from .session import SessionRegistry
@@ -241,6 +242,50 @@ class WatchSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class PropertySetResult:
+    """The normalized value applied by one validated widget mutation."""
+
+    applied_value: JsonValue
+    validation_diagnostics: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        try:
+            isolated = json.loads(
+                json.dumps(
+                    self.applied_value,
+                    allow_nan=False,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            )
+        except (TypeError, ValueError, UnicodeError) as error:
+            raise ControlObjectResolverError(
+                "property-set applied value must be exact JSON"
+            ) from error
+        if (
+            not isinstance(self.validation_diagnostics, tuple)
+            or len(self.validation_diagnostics) > 64
+            or any(
+                not isinstance(item, str)
+                or not item
+                or "\x00" in item
+                or len(item) > 1024
+                for item in self.validation_diagnostics
+            )
+        ):
+            raise ControlObjectResolverError(
+                "property-set validation diagnostics must be bounded text"
+            )
+        object.__setattr__(self, "applied_value", isolated)
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "appliedValue": deepcopy(self.applied_value),
+            "validationDiagnostics": list(self.validation_diagnostics),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeSnapshotRecord:
     """Value-free metadata for one retained immutable snapshot object."""
 
@@ -276,6 +321,10 @@ class ControlObjectResolver(Protocol):
     def get(self, canonical_target: str) -> ObjectState | None: ...
 
     def watch_snapshot(self, canonical_target: str) -> WatchSnapshot | None: ...
+
+    def property_set(
+        self, canonical_target: str, property_name: str, value: JsonValue
+    ) -> PropertySetResult | None: ...
 
 
 class RuntimeControlObjectResolver:
@@ -353,6 +402,27 @@ class RuntimeControlObjectResolver:
         self._sessions = sessions
         self._diagnostics = diagnostics
         self._snapshots = snapshots
+
+    def property_set(
+        self, canonical_target: str, property_name: str, value: JsonValue
+    ) -> PropertySetResult | None:
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class != "widget":
+            return None
+        widget = self._tree.find(report.identifier)
+        if widget is None or widget.address != canonical_target:
+            return None
+        property = widget.properties.find(property_name)
+        if property is None:
+            raise ControlObjectResolverError(
+                f"widget does not declare property {property_name!r}"
+            )
+        status = property.assign_json(value)
+        if status is PropertyAssignStatus.REJECTED:
+            raise ControlObjectResolverError(
+                f"property {property_name!r} rejected the assignment"
+            )
+        return PropertySetResult(property.value_json())
 
     def _view_address_for(self, identifier: str) -> str:
         return f"{self._app_address}/view/{encode_segment(identifier)}"
@@ -713,7 +783,6 @@ class RuntimeControlObjectResolver:
                 ),
             )
         return None
-
     @staticmethod
     def _binding_counters(binding: Binding) -> dict[str, int]:
         counters = binding.counters
