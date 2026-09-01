@@ -16,7 +16,8 @@ namespace avui {
 
 WidgetTree::WidgetTree(Config config)
     : config_(std::move(config)),
-      owned_view_scope_(ScopeKind::View, "widget-tree") {
+      owned_view_scope_(ScopeKind::View, "widget-tree"),
+      active_address_prefix_(config_.address_prefix) {
     if (config_.queue == nullptr) {
         throw WidgetError(
             "widget.tree: a runtime queue is required (Table 6.1 hooks "
@@ -35,6 +36,7 @@ WidgetTree::WidgetTree(Config config)
     if (config_.parent_scope == nullptr) {
         config_.parent_scope = &owned_view_scope_;
     }
+    active_parent_scope_ = config_.parent_scope;
     if (config_.exports == nullptr) {
         owned_exports_ = std::make_unique<persistence::ExportService>();
         config_.exports = owned_exports_.get();
@@ -63,7 +65,7 @@ std::string WidgetTree::widget_address(const Widget& widget) const {
     }
     const std::string encoded_id = encode_segment(widget.id());
     const std::string& prefix = widget.address_scope_prefix_.empty()
-                                    ? config_.address_prefix
+                                    ? active_address_prefix_
                                     : widget.address_scope_prefix_;
     return prefix + encoded_id;
 }
@@ -151,7 +153,7 @@ WidgetTree::~WidgetTree() {
 }
 
 Scope& WidgetTree::create_widget_scope(const std::string& id) {
-    return config_.parent_scope->create_child(ScopeKind::Widget, id);
+    return active_parent_scope_->create_child(ScopeKind::Widget, id);
 }
 
 void WidgetTree::collect_subtree(Widget& root, std::vector<Widget*>& out) {
@@ -162,13 +164,16 @@ void WidgetTree::collect_subtree(Widget& root, std::vector<Widget*>& out) {
 }
 
 void WidgetTree::attach_recursive(Widget& widget, Widget* parent,
-                                  std::string_view address_prefix) {
+                                  std::string_view address_prefix,
+                                  Scope& parent_scope) {
     (void)parent;
     widget.tree_ = this;
     widget.address_scope_prefix_ = std::string(address_prefix);
-    widget.scope_ = &create_widget_scope(std::string(widget.id()));
+    widget.scope_ =
+        &parent_scope.create_child(ScopeKind::Widget, std::string(widget.id()));
     for (std::size_t i = 0; i < widget.child_count(); ++i) {
-        attach_recursive(*widget.child_widget(i), &widget, address_prefix);
+        attach_recursive(*widget.child_widget(i), &widget, address_prefix,
+                         parent_scope);
     }
 }
 
@@ -245,9 +250,57 @@ Widget& WidgetTree::mount_root(std::unique_ptr<Widget> widget) {
     return mount_at(nullptr, std::move(widget), std::nullopt);
 }
 
+Widget& WidgetTree::mount_view_root(std::unique_ptr<Widget> widget,
+                                   Scope& view_scope,
+                                   std::string address_prefix, bool active) {
+    if (widget == nullptr) {
+        throw WidgetError("widget.tree.mount-view: null widget");
+    }
+    const std::string_view prefix(address_prefix);
+    if (view_scope.kind() != ScopeKind::View || view_scope.torn_down() ||
+        view_scope.cancel_requested() || prefix.rfind("avui://app/", 0) != 0 ||
+        prefix.find("/view/") == std::string_view::npos ||
+        prefix.size() < std::string_view("/widget/").size() ||
+        prefix.substr(prefix.size() - std::string_view("/widget/").size()) !=
+            "/widget/") {
+        throw WidgetError(
+            "widget.tree.mount-view: requires a live View scope and canonical prefix");
+    }
+    const std::string root_id(widget->id());
+    if (presentation_mode_ && active && !active_base_root_.empty() &&
+        active_base_root_ != root_id) {
+        throw WidgetError(
+            "widget.tree.mount-view: an active presentation root already exists");
+    }
+    const bool previous_mode = presentation_mode_;
+    const std::string previous_root = active_base_root_;
+    Scope* const previous_scope = active_parent_scope_;
+    const std::string previous_prefix = active_address_prefix_;
+    presentation_mode_ = true;
+    if (active) {
+        active_base_root_ = root_id;
+        active_parent_scope_ = &view_scope;
+        active_address_prefix_ = address_prefix;
+    }
+    try {
+        return mount_at(nullptr, std::move(widget), std::nullopt, &view_scope,
+                        std::move(address_prefix), root_id);
+    } catch (...) {
+        presentation_mode_ = previous_mode;
+        active_base_root_ = previous_root;
+        active_parent_scope_ = previous_scope;
+        active_address_prefix_ = previous_prefix;
+        throw;
+    }
+}
+
 Widget& WidgetTree::mount_overlay_root(std::unique_ptr<Widget> widget,
                                        render::OverlayOptions options) {
-    return mount_at(nullptr, std::move(widget), std::move(options));
+    return mount_at(nullptr, std::move(widget), std::move(options), nullptr,
+                    std::nullopt,
+                    active_base_root_.empty()
+                        ? std::optional<std::string>{}
+                        : std::optional<std::string>{active_base_root_});
 }
 
 Widget& WidgetTree::mount_owned_overlay_root(const Widget& owner,
@@ -258,7 +311,12 @@ Widget& WidgetTree::mount_owned_overlay_root(const Widget& owner,
                           std::string(owner.id()) +
                           "' is not mounted in this tree");
     }
-    Widget& mounted = mount_at(nullptr, std::move(widget), std::move(options));
+    const std::string presentation = presentation_root_for(owner);
+    Widget& mounted = mount_at(nullptr, std::move(widget), std::move(options),
+                               nullptr, std::nullopt,
+                               presentation.empty()
+                                   ? std::optional<std::string>{}
+                                   : std::optional<std::string>{presentation});
     overlay_owners_.emplace(std::string(mounted.id()), std::string(owner.id()));
     return mounted;
 }
@@ -273,7 +331,10 @@ Widget& WidgetTree::mount(Widget& parent, std::unique_ptr<Widget> widget) {
 }
 
 Widget& WidgetTree::mount_at(Widget* parent, std::unique_ptr<Widget> widget,
-                             std::optional<render::OverlayOptions> overlay) {
+                             std::optional<render::OverlayOptions> overlay,
+                             Scope* root_scope,
+                             std::optional<std::string> root_address_prefix,
+                             std::optional<std::string> presentation_root) {
     if (widget == nullptr) {
         throw WidgetError("widget.tree.mount: null widget");
     }
@@ -339,25 +400,50 @@ Widget& WidgetTree::mount_at(Widget* parent, std::unique_ptr<Widget> widget,
     // Link, attach, register (structural mutation on the UI thread; the
     // hooks dispatch through the queue — Table 6.1).
     Widget& ref = *widget;
+    Scope* parent_scope = root_scope;
+    if (parent_scope == nullptr && parent != nullptr) {
+        const std::string root_id = presentation_root_for(*parent);
+        const auto found = root_scopes_.find(root_id);
+        parent_scope = found == root_scopes_.end() ? active_parent_scope_
+                                                   : found->second;
+    }
+    if (parent_scope == nullptr && presentation_root.has_value()) {
+        const auto found = root_scopes_.find(*presentation_root);
+        parent_scope = found == root_scopes_.end() ? active_parent_scope_
+                                                   : found->second;
+    }
+    if (parent_scope == nullptr) {
+        parent_scope = active_parent_scope_;
+    }
     std::string address_scope_prefix;
     if (parent != nullptr) {
         address_scope_prefix = parent->address_scope_prefix_;
     } else if (overlay.has_value()) {
-        const std::size_t view = config_.address_prefix.find("/view/");
+        const std::size_t view = active_address_prefix_.find("/view/");
         address_scope_prefix =
-            config_.address_prefix.substr(0, view) + "/overlay/" +
+            active_address_prefix_.substr(0, view) + "/overlay/" +
             encode_segment(widget->id()) + "/widget/";
+    } else if (root_address_prefix.has_value()) {
+        address_scope_prefix = *root_address_prefix;
     } else {
-        address_scope_prefix = config_.address_prefix;
+        address_scope_prefix = active_address_prefix_;
     }
-    attach_recursive(*widget, parent, address_scope_prefix);
+    attach_recursive(*widget, parent, address_scope_prefix, *parent_scope);
     if (parent != nullptr) {
         widget->parent_ = parent;
         parent->children_.push_back(std::move(widget));
     } else {
         roots_.push_back(std::move(widget));
+        const std::string root_id(ref.id());
+        root_scopes_.insert_or_assign(root_id, parent_scope);
+        const std::string presentation =
+            presentation_root.value_or(overlay.has_value()
+                                           ? active_base_root_
+                                           : root_id);
+        root_presentations_.insert_or_assign(root_id, presentation);
         if (overlay.has_value()) {
-            overlay_roots_.emplace(std::string(ref.id()));
+            overlay_roots_.emplace(root_id);
+            overlay_options_.insert_or_assign(root_id, *overlay);
         }
     }
     register_subtree(ref);
@@ -373,7 +459,9 @@ Widget& WidgetTree::mount_at(Widget* parent, std::unique_ptr<Widget> widget,
         hooks.emplace_back(w, Widget::HookKind::Mount);
     }
     for (Widget* w : all) {
-        if (events::effectively_visible(*w)) {
+        if (events::effectively_visible(*w) &&
+            (!presentation_mode_ ||
+             presentation_active(presentation_root_for(*w)))) {
             hooks.emplace_back(w, Widget::HookKind::Show);
         }
     }
@@ -383,10 +471,12 @@ Widget& WidgetTree::mount_at(Widget* parent, std::unique_ptr<Widget> widget,
     // change sibling geometry, so it conservatively promotes bounded damage
     // to a full frame at the next structural boundary (AVUI-REN-009/010).
     if (config_.pipeline != nullptr) {
-        if (parent == nullptr) {
+        if (parent == nullptr &&
+            (!presentation_mode_ ||
+             presentation_active(presentation_root_for(ref)))) {
             if (overlay.has_value()) {
                 config_.pipeline->mount_overlay_ref(std::string(ref.id()), &ref,
-                                                    std::move(*overlay));
+                                                    *overlay);
             } else {
                 config_.pipeline->mount_ref(std::string(ref.id()), &ref);
             }
@@ -469,6 +559,12 @@ WidgetTree::unmount_impl(std::string_view id, bool hooks_now,
         }
         overlay_roots_.erase(std::string(id));
         overlay_owners_.erase(std::string(id));
+        overlay_options_.erase(std::string(id));
+        root_scopes_.erase(std::string(id));
+        root_presentations_.erase(std::string(id));
+        if (active_base_root_ == id) {
+            active_base_root_.clear();
+        }
         sync_router_roots();
     }
     detach_recursive(*widget);
@@ -622,9 +718,9 @@ void WidgetTree::reparent(Widget& widget, Widget* new_parent) {
     }
 
     const std::string& target_prefix =
-        new_parent == nullptr ? config_.address_prefix
+        new_parent == nullptr ? active_address_prefix_
                               : new_parent->address_scope_prefix_;
-    if (widget.address_scope_prefix_ != config_.address_prefix &&
+    if (widget.address_scope_prefix_ != active_address_prefix_ &&
         widget.address_scope_prefix_ != target_prefix) {
         throw WidgetError(
             "widget.tree.reparent: an overlay-owned subtree cannot escape "
@@ -724,7 +820,8 @@ std::vector<Widget*> WidgetTree::base_roots() const {
     std::vector<Widget*> result;
     for (const auto& root : roots_) {
         if (overlay_roots_.find(std::string(root->id())) ==
-            overlay_roots_.end()) {
+                overlay_roots_.end() &&
+            (!presentation_mode_ || root->id() == active_base_root_)) {
             result.push_back(root.get());
         }
     }
@@ -735,7 +832,9 @@ std::vector<Widget*> WidgetTree::overlay_roots() const {
     std::vector<Widget*> result;
     for (const auto& root : roots_) {
         if (overlay_roots_.find(std::string(root->id())) !=
-            overlay_roots_.end()) {
+                overlay_roots_.end() &&
+            (!presentation_mode_ ||
+             presentation_active(std::string(root->id())))) {
             result.push_back(root.get());
         }
     }
@@ -751,19 +850,125 @@ void WidgetTree::sync_router_roots() {
     // Render composition always paints every base root before overlays,
     // regardless of their interleaved mount history. Mirror that exact order
     // for AVUI-EVT-010 hit testing (Router searches this vector in reverse).
-    for (const auto& root : roots_) {
-        if (overlay_roots_.find(std::string(root->id())) ==
-            overlay_roots_.end()) {
-            ordered.push_back(root.get());
-        }
+    for (Widget* root : base_roots()) {
+        ordered.push_back(root);
     }
-    for (const auto& root : roots_) {
-        if (overlay_roots_.find(std::string(root->id())) !=
-            overlay_roots_.end()) {
-            ordered.push_back(root.get());
-        }
+    for (Widget* root : overlay_roots()) {
+        ordered.push_back(root);
     }
     config_.router->set_roots(std::move(ordered));
+}
+
+bool WidgetTree::presentation_active(std::string_view root_id) const {
+    if (!presentation_mode_) {
+        return true;
+    }
+    const auto found = root_presentations_.find(std::string(root_id));
+    return found != root_presentations_.end() &&
+           found->second == active_base_root_;
+}
+
+std::string WidgetTree::presentation_root_for(const Widget& widget) const {
+    const Widget* root = &widget;
+    while (root->parent_widget() != nullptr) {
+        root = root->parent_widget();
+    }
+    const auto found = root_presentations_.find(std::string(root->id()));
+    return found == root_presentations_.end() ? std::string(root->id())
+                                               : found->second;
+}
+
+std::vector<Widget*> WidgetTree::presented_preorder() const {
+    std::vector<Widget*> output;
+    for (Widget* root : base_roots()) {
+        collect_subtree(*root, output);
+    }
+    for (Widget* root : overlay_roots()) {
+        collect_subtree(*root, output);
+    }
+    return output;
+}
+
+void WidgetTree::post_presentation_edge(Widget& root, Widget::HookKind kind) {
+    std::vector<Widget*> subtree;
+    collect_subtree(root, subtree);
+    std::vector<std::pair<Widget*, Widget::HookKind>> hooks;
+    for (Widget* widget : subtree) {
+        if (events::effectively_visible(*widget)) {
+            hooks.emplace_back(widget, kind);
+        }
+    }
+    post_hooks(hooks);
+}
+
+bool WidgetTree::activate_view_root(std::string_view id, Scope& view_scope,
+                                    std::string address_prefix) {
+    if (!presentation_mode_) {
+        throw WidgetError(
+            "widget.tree.activate-view: tree has no presentation roots");
+    }
+    const std::string_view prefix(address_prefix);
+    if (view_scope.kind() != ScopeKind::View || view_scope.torn_down() ||
+        view_scope.cancel_requested() || prefix.rfind("avui://app/", 0) != 0 ||
+        prefix.find("/view/") == std::string_view::npos ||
+        prefix.size() < std::string_view("/widget/").size() ||
+        prefix.substr(prefix.size() - std::string_view("/widget/").size()) !=
+            "/widget/") {
+        throw WidgetError(
+            "widget.tree.activate-view: requires a live View scope and canonical prefix");
+    }
+    Widget* next = find(id);
+    const auto presentation = root_presentations_.find(std::string(id));
+    if (next == nullptr || next->parent_widget() != nullptr ||
+        overlay_roots_.count(std::string(id)) != 0 ||
+        presentation == root_presentations_.end() ||
+        presentation->second != id) {
+        throw WidgetError("widget.tree.activate-view: unknown View root '" +
+                          std::string(id) + "'");
+    }
+    if (active_base_root_ == id) {
+        active_parent_scope_ = &view_scope;
+        active_address_prefix_ = std::move(address_prefix);
+        return false;
+    }
+    const std::vector<Widget*> old_base = base_roots();
+    const std::vector<Widget*> old_overlays = overlay_roots();
+    if (config_.pipeline != nullptr) {
+        for (Widget* root : old_overlays) {
+            (void)config_.pipeline->unmount(std::string(root->id()));
+        }
+        for (Widget* root : old_base) {
+            (void)config_.pipeline->unmount(std::string(root->id()));
+        }
+    }
+    for (Widget* root : old_overlays) {
+        post_presentation_edge(*root, Widget::HookKind::Hide);
+    }
+    for (Widget* root : old_base) {
+        post_presentation_edge(*root, Widget::HookKind::Hide);
+    }
+    active_base_root_ = std::string(id);
+    active_parent_scope_ = &view_scope;
+    active_address_prefix_ = std::move(address_prefix);
+    if (config_.pipeline != nullptr) {
+        for (Widget* root : base_roots()) {
+            config_.pipeline->mount_ref(std::string(root->id()), root);
+        }
+        for (Widget* root : overlay_roots()) {
+            config_.pipeline->mount_overlay_ref(
+                std::string(root->id()), root,
+                overlay_options_.at(std::string(root->id())));
+        }
+        config_.pipeline->invalidate_all();
+    }
+    sync_router_roots();
+    for (Widget* root : base_roots()) {
+        post_presentation_edge(*root, Widget::HookKind::Show);
+    }
+    for (Widget* root : overlay_roots()) {
+        post_presentation_edge(*root, Widget::HookKind::Show);
+    }
+    return true;
 }
 
 std::shared_ptr<WidgetTree::HookBatch> WidgetTree::prepare_hook_batch(
@@ -899,7 +1104,7 @@ void WidgetTree::arm_hook_recovery() {
                 recover_hook_batch();
             }
         },
-        config_.parent_scope);
+        active_parent_scope_);
 }
 
 void WidgetTree::recover_hook_batch() {
@@ -964,7 +1169,7 @@ void WidgetTree::note_frame_committed() {
     // Table 6.1: on_ready fires at most once per mount, on the first frame
     // in which the widget was laid out and painted.
     std::vector<std::pair<Widget*, Widget::HookKind>> hooks;
-    for (Widget* w : preorder()) {
+    for (Widget* w : presented_preorder()) {
         if (w->lifecycle_ == Lifecycle::MOUNTED && !w->ready_fired_) {
             w->ready_fired_ = true;
             hooks.emplace_back(w, Widget::HookKind::Ready);

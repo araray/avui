@@ -318,9 +318,16 @@ class WidgetTree:
         self._config = config
         self._owned_view_scope = Scope(ScopeKind.VIEW, "widget-tree")
         self._parent_scope = config.parent_scope or self._owned_view_scope
+        self._active_parent_scope = self._parent_scope
+        self._active_address_prefix = config.address_prefix
+        self._presentation_mode = False
+        self._active_base_root = ""
         self._roots: list[Widget] = []
         self._overlay_roots: set[str] = set()
         self._overlay_owners: dict[str, str] = {}
+        self._root_scopes: dict[str, Scope] = {}
+        self._root_presentations: dict[str, str] = {}
+        self._overlay_options: dict[str, OverlayOptions] = {}
         self._id_index: dict[str, tuple[Widget, Provenance]] = {}
         self._closed = False
         self._reduced_motion_observer = 0
@@ -459,6 +466,8 @@ class WidgetTree:
                 errors.append(error)
         self._config = WidgetTreeConfig(config.queue)
         self._parent_scope = self._owned_view_scope
+        self._active_parent_scope = self._owned_view_scope
+        self._active_address_prefix = self._config.address_prefix
         try:
             self._owned_view_scope.cancel()
             self._owned_view_scope.teardown()
@@ -625,7 +634,7 @@ class WidgetTree:
 
     @property
     def address_prefix(self) -> str:
-        return self._config.address_prefix
+        return self._active_address_prefix
 
     def widget_address(self, widget: Widget) -> str:
         """Return the stable view- or overlay-scoped address of a mounted widget."""
@@ -662,13 +671,25 @@ class WidgetTree:
     @property
     def base_roots(self) -> tuple[Widget, ...]:
         return tuple(
-            root for root in self._roots if root.identifier not in self._overlay_roots
+            root
+            for root in self._roots
+            if root.identifier not in self._overlay_roots
+            and (
+                not self._presentation_mode
+                or root.identifier == self._active_base_root
+            )
         )
 
     @property
     def overlay_roots(self) -> tuple[Widget, ...]:
         return tuple(
-            root for root in self._roots if root.identifier in self._overlay_roots
+            root
+            for root in self._roots
+            if root.identifier in self._overlay_roots
+            and (
+                not self._presentation_mode
+                or self._presentation_active(root.identifier)
+            )
         )
 
     @property
@@ -723,14 +744,16 @@ class WidgetTree:
             output.extend(WidgetTree._collect_subtree(child))
         return output
 
-    def _attach_recursive(self, widget: Widget, address_prefix: str) -> None:
+    def _attach_recursive(
+        self, widget: Widget, address_prefix: str, parent_scope: Scope
+    ) -> None:
         widget._tree = self
         widget._address_scope_prefix = address_prefix
-        widget._scope = self._parent_scope.create_child(
+        widget._scope = parent_scope.create_child(
             ScopeKind.WIDGET, widget.identifier
         )
         for child in widget._children:
-            self._attach_recursive(child, address_prefix)
+            self._attach_recursive(child, address_prefix, parent_scope)
 
     @staticmethod
     def _detach_recursive(widget: Widget) -> None:
@@ -783,10 +806,79 @@ class WidgetTree:
     def mount_root(self, widget: Widget) -> Widget:
         return self._mount_at(None, widget, None)
 
+    def mount_view_root(
+        self,
+        widget: Widget,
+        view_scope: Scope,
+        address_prefix: str,
+        *,
+        active: bool,
+    ) -> Widget:
+        if not isinstance(widget, Widget):
+            raise TypeError("widget tree mount-view requires a Widget")
+        if not isinstance(view_scope, Scope):
+            raise TypeError("widget tree mount-view requires a View scope")
+        if not isinstance(address_prefix, str):
+            raise TypeError("widget tree mount-view prefix must be text")
+        if (
+            view_scope.kind is not ScopeKind.VIEW
+            or view_scope.torn_down
+            or view_scope.cancel_requested
+            or not address_prefix.startswith("avui://app/")
+            or "/view/" not in address_prefix
+            or not address_prefix.endswith("/widget/")
+        ):
+            raise WidgetError(
+                "widget.tree.mount-view: requires a live View scope and "
+                "canonical prefix"
+            )
+        if (
+            self._presentation_mode
+            and active
+            and self._active_base_root
+            and self._active_base_root != widget.identifier
+        ):
+            raise WidgetError(
+                "widget.tree.mount-view: an active presentation root already exists"
+            )
+        previous = (
+            self._presentation_mode,
+            self._active_base_root,
+            self._active_parent_scope,
+            self._active_address_prefix,
+        )
+        self._presentation_mode = True
+        if active:
+            self._active_base_root = widget.identifier
+            self._active_parent_scope = view_scope
+            self._active_address_prefix = address_prefix
+        try:
+            return self._mount_at(
+                None,
+                widget,
+                None,
+                root_scope=view_scope,
+                root_address_prefix=address_prefix,
+                presentation_root=widget.identifier,
+            )
+        except BaseException:
+            (
+                self._presentation_mode,
+                self._active_base_root,
+                self._active_parent_scope,
+                self._active_address_prefix,
+            ) = previous
+            raise
+
     def mount_overlay_root(
         self, widget: Widget, options: OverlayOptions | None = None
     ) -> Widget:
-        return self._mount_at(None, widget, options or OverlayOptions())
+        return self._mount_at(
+            None,
+            widget,
+            options or OverlayOptions(),
+            presentation_root=self._active_base_root or None,
+        )
 
     def mount_owned_overlay_root(
         self,
@@ -799,7 +891,13 @@ class WidgetTree:
                 f"widget.tree.mount-overlay: owner {owner.identifier!r} is not "
                 "mounted in this tree"
             )
-        mounted = self._mount_at(None, widget, options or OverlayOptions())
+        presentation = self._presentation_root_for(owner)
+        mounted = self._mount_at(
+            None,
+            widget,
+            options or OverlayOptions(),
+            presentation_root=presentation or None,
+        )
         self._overlay_owners[mounted.identifier] = owner.identifier
         return mounted
 
@@ -816,6 +914,10 @@ class WidgetTree:
         parent: Widget | None,
         widget: Widget,
         overlay: OverlayOptions | None,
+        *,
+        root_scope: Scope | None = None,
+        root_address_prefix: str | None = None,
+        presentation_root: str | None = None,
     ) -> Widget:
         if self._closed:
             raise WidgetError("widget.tree.mount: tree is closed")
@@ -889,20 +991,37 @@ class WidgetTree:
                 f"failed: {error} (source: {source})"
             ) from error
 
+        parent_scope = root_scope
+        if parent_scope is None and parent is not None:
+            parent_scope = self._root_scopes.get(
+                self._presentation_root_for(parent), self._active_parent_scope
+            )
+        if parent_scope is None and presentation_root is not None:
+            parent_scope = self._root_scopes.get(
+                presentation_root, self._active_parent_scope
+            )
+        if parent_scope is None:
+            parent_scope = self._active_parent_scope
         address_prefix = (
             parent._address_scope_prefix
             if parent is not None
             else (
                 self._overlay_widget_prefix(widget.identifier)
                 if overlay is not None
-                else self.address_prefix
+                else root_address_prefix or self.address_prefix
             )
         )
-        self._attach_recursive(widget, address_prefix)
+        self._attach_recursive(widget, address_prefix, parent_scope)
         if parent is None:
             self._roots.append(widget)
+            self._root_scopes[widget.identifier] = parent_scope
+            presentation = presentation_root or (
+                self._active_base_root if overlay is not None else widget.identifier
+            )
+            self._root_presentations[widget.identifier] = presentation
             if overlay is not None:
                 self._overlay_roots.add(widget.identifier)
+                self._overlay_options[widget.identifier] = overlay
         else:
             widget._parent = parent
             parent._children.append(widget)
@@ -916,11 +1035,20 @@ class WidgetTree:
             (candidate, "show")
             for candidate in incoming
             if self._is_effectively_visible(candidate)
+            and (
+                not self._presentation_mode
+                or self._presentation_active(
+                    self._presentation_root_for(candidate)
+                )
+            )
         )
         self._post_hooks(hooks)
 
         if self.pipeline is not None:
-            if parent is None:
+            if parent is None and (
+                not self._presentation_mode
+                or self._presentation_active(self._presentation_root_for(widget))
+            ):
                 if overlay is not None:
                     self.pipeline.mount_overlay_ref(widget.identifier, widget, overlay)
                 else:
@@ -1006,6 +1134,11 @@ class WidgetTree:
                 self.pipeline.unmount(identifier)
             self._overlay_roots.discard(identifier)
             self._overlay_owners.pop(identifier, None)
+            self._overlay_options.pop(identifier, None)
+            self._root_scopes.pop(identifier, None)
+            self._root_presentations.pop(identifier, None)
+            if self._active_base_root == identifier:
+                self._active_base_root = ""
             self._sync_router_roots()
         self._detach_recursive(widget)
         self._sync_layout_root()
@@ -1232,7 +1365,8 @@ class WidgetTree:
 
     def note_frame_committed(self) -> None:
         hooks: list[tuple[Widget, str]] = []
-        for widget in self.preorder():
+        widgets = self._presented_preorder() if self._presentation_mode else self.preorder()
+        for widget in widgets:
             if widget.mounted and not widget._ready_fired:
                 widget._ready_fired = True
                 hooks.append((widget, "ready"))
@@ -1361,7 +1495,7 @@ class WidgetTree:
         self._hook_recovery_timer = scheduler.call_later(
             WIDGET_HOOK_RECOVERY_MS,
             recover,
-            self._parent_scope,
+            self._active_parent_scope,
         )
 
     def _recover_hook_batch(self) -> None:
@@ -1503,14 +1637,7 @@ class WidgetTree:
         layout_engine = self._config.layout_engine
         if self._closed or pipeline is None or layout_engine is None:
             return
-        base = next(
-            (
-                root
-                for root in self._roots
-                if root.identifier not in self._overlay_roots
-            ),
-            None,
-        )
+        base = next(iter(self.base_roots), None)
         desired_root = None if base is None else base.layout_node()
         desired_engine = None if base is None else layout_engine
         if self._pipeline_layout_relinquished:
@@ -1550,7 +1677,10 @@ class WidgetTree:
                 current_root is not None
                 and pipeline.layout_root is None
                 and pipeline.layout_engine is None
-                and all(root.layout_node() is not current_root for root in self._roots)
+                and all(
+                    root.layout_node() is not current_root
+                    for root in self.base_roots
+                )
             )
             if not internally_cleared:
                 self._pipeline_layout_owned = False
@@ -1586,12 +1716,8 @@ class WidgetTree:
     def _sync_router_roots(self) -> None:
         if self._closed:
             return
-        base = [
-            root for root in self._roots if root.identifier not in self._overlay_roots
-        ]
-        overlays = [
-            root for root in self._roots if root.identifier in self._overlay_roots
-        ]
+        base = list(self.base_roots)
+        overlays = list(self.overlay_roots)
         roots = tuple(base + overlays)
         router = self._config.router
         if router is not None:
@@ -1622,6 +1748,99 @@ class WidgetTree:
                             self._router_roots_relinquished = True
         if self._config.router_roots_sink is not None:
             self._config.router_roots_sink(roots)
+
+    def _presentation_active(self, root_id: str) -> bool:
+        if not self._presentation_mode:
+            return True
+        return self._root_presentations.get(root_id) == self._active_base_root
+
+    def _presentation_root_for(self, widget: Widget) -> str:
+        root = widget
+        while root.parent is not None:
+            root = root.parent
+        return self._root_presentations.get(root.identifier, root.identifier)
+
+    def _presented_preorder(self) -> tuple[Widget, ...]:
+        output: list[Widget] = []
+        for root in (*self.base_roots, *self.overlay_roots):
+            output.extend(self._collect_subtree(root))
+        return tuple(output)
+
+    def _post_presentation_edge(self, root: Widget, kind: str) -> None:
+        self._post_hooks(
+            [
+                (widget, kind)
+                for widget in self._collect_subtree(root)
+                if self._is_effectively_visible(widget)
+            ]
+        )
+
+    def activate_view_root(
+        self, identifier: str, view_scope: Scope, address_prefix: str
+    ) -> bool:
+        if not self._presentation_mode:
+            raise WidgetError(
+                "widget.tree.activate-view: tree has no presentation roots"
+            )
+        if (
+            not isinstance(view_scope, Scope)
+            or view_scope.kind is not ScopeKind.VIEW
+            or view_scope.torn_down
+            or view_scope.cancel_requested
+            or not isinstance(address_prefix, str)
+            or not address_prefix.startswith("avui://app/")
+            or "/view/" not in address_prefix
+            or not address_prefix.endswith("/widget/")
+        ):
+            raise WidgetError(
+                "widget.tree.activate-view: requires a live View scope and "
+                "canonical prefix"
+            )
+        root = self.find(identifier)
+        if (
+            root is None
+            or root.parent is not None
+            or identifier in self._overlay_roots
+            or self._root_presentations.get(identifier) != identifier
+        ):
+            raise WidgetError(
+                f"widget.tree.activate-view: unknown View root {identifier!r}"
+            )
+        if self._active_base_root == identifier:
+            self._active_parent_scope = view_scope
+            self._active_address_prefix = address_prefix
+            return False
+        old_base = self.base_roots
+        old_overlays = self.overlay_roots
+        if self.pipeline is not None:
+            for old in reversed(old_overlays):
+                self.pipeline.unmount(old.identifier)
+            for old in old_base:
+                self.pipeline.unmount(old.identifier)
+        for old in reversed(old_overlays):
+            self._post_presentation_edge(old, "hide")
+        for old in old_base:
+            self._post_presentation_edge(old, "hide")
+        self._active_base_root = identifier
+        self._active_parent_scope = view_scope
+        self._active_address_prefix = address_prefix
+        if self.pipeline is not None:
+            for active_root in self.base_roots:
+                self.pipeline.mount_ref(active_root.identifier, active_root)
+            for overlay in self.overlay_roots:
+                self.pipeline.mount_overlay_ref(
+                    overlay.identifier,
+                    overlay,
+                    self._overlay_options[overlay.identifier],
+                )
+            self.pipeline.invalidate_all()
+        self._sync_layout_root()
+        self._sync_router_roots()
+        for active_root in self.base_roots:
+            self._post_presentation_edge(active_root, "show")
+        for overlay in self.overlay_roots:
+            self._post_presentation_edge(overlay, "show")
+        return True
 
     def _restore_structural_associations(self) -> list[BaseException]:
         errors: list[BaseException] = []
@@ -1801,6 +2020,12 @@ class WidgetTree:
                 errors.append(error)
         self._config = WidgetTreeConfig(config.queue)
         self._parent_scope = self._owned_view_scope
+        self._active_parent_scope = self._owned_view_scope
+        self._active_address_prefix = self._config.address_prefix
+        self._active_base_root = ""
+        self._root_scopes.clear()
+        self._root_presentations.clear()
+        self._overlay_options.clear()
         if len(errors) == 1:
             raise errors[0]
         if errors:

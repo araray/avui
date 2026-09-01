@@ -46,6 +46,7 @@ from avui.config import (
 from avui.core import Size
 from avui.data import ProviderFactoryServices
 from avui.events import ChannelHub
+from avui.focus import ScopeConfig
 from avui.input import make_chord
 from avui.layout import OscillationDiagnostic
 from avui.persistence import (
@@ -66,12 +67,14 @@ from avui.runtime import (
     ScopeKind,
     SuspendFramePolicy,
     ThreadExecutor,
+    ViewState,
     lane_capacity,
 )
 from avui.widget import ConfirmationRequest, ItemRendererRegistry, TextValidatorRegistry
 from avui.widgets import (
     AgentCompletionRegistry,
     AgentComposer,
+    Button,
     CanvasRendererRegistry,
     Dialog,
     PromptTemplateRegistry,
@@ -623,7 +626,7 @@ def test_close_attempts_both_observer_detaches_after_failures(
 def test_close_detaches_host_callbacks_and_preserves_caller_replacements() -> None:
     host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
     handler_ids = set(host._application_command_handlers)
-    assert len(handler_ids) == 5
+    assert len(handler_ids) == 7
     host.close()
 
     assert host._application_command_handlers == []
@@ -769,7 +772,7 @@ def test_close_attempts_every_host_callback_cleanup_after_failures(
     with pytest.raises(BaseExceptionGroup) as caught:
         host.close()
 
-    assert len(caught.value.exceptions) == 10
+    assert len(caught.value.exceptions) == len(handler_ids) + 5
     assert calls == [
         *(f"handler:{identifier}" for identifier in handler_ids),
         "command-sink",
@@ -786,7 +789,7 @@ def test_close_attempts_every_host_callback_cleanup_after_failures(
     assert host.focus._delivery is None
     assert host.forest.closed
     host.close()
-    assert len(calls) == 10
+    assert len(calls) == len(handler_ids) + 5
 
 
 def test_layout_diagnostics_use_the_direct_event_route() -> None:
@@ -1931,6 +1934,120 @@ views:
     )
     assert overridden.interrupts.config.enabled is True
     overridden.close()
+
+
+def test_semantic_view_commands_switch_top_level_views_and_restore_focus(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "view-switch.yaml"
+    config.write_text(
+        """\
+schema: avui.app/v1
+application: {name: View switch, id: com.example.view-switch, profile: core}
+views:
+  main:
+    focus: main-first
+    children:
+      - type: stack
+        id: main-root
+        children:
+          - {type: button, id: main-first, text: First}
+          - {type: button, id: main-second, text: Second}
+  settings:
+    focus: settings-button
+    children:
+      - type: stack
+        id: settings-root
+        children:
+          - {type: button, id: settings-button, text: Settings}
+""",
+        encoding="utf-8",
+    )
+    host = host_at(config, activate_providers=False)
+    host.start()
+
+    main_second = host.tree.find("main-second")
+    settings_button = host.tree.find("settings-button")
+    assert isinstance(main_second, Button)
+    assert isinstance(settings_button, Button)
+    assert settings_button.mounted
+    settings_root = host.tree.find("settings-root")
+    assert settings_root is not None and settings_root.widget_scope is not None
+    assert (
+        settings_root.widget_scope.parent
+        is host.application.views.lifecycle_scope("settings")
+    )
+    main_root = host.tree.find("main-root")
+    assert main_root is not None
+    assert host.focus.request_focus(main_second, "test-main-history")
+    host.focus.push_scope(
+        ScopeConfig(
+            "main-modal",
+            main_root,
+            default_target=main_second,
+            modal=True,
+        ),
+        "test-nested-view-scope",
+    )
+    assert host.focus.scope_depth == 2
+    assert [root.identifier for root in host.tree.base_roots] == ["main-root"]
+
+    switched = host.commands.invoke(
+        "view.next", None, CommandContext(target=main_second)
+    )
+    assert switched.status is CommandStatus.COMPLETED
+    assert switched.value == {"view_id": "settings"}
+    assert host.view.id == "settings"
+    assert host.application.views.state("main") is ViewState.INACTIVE
+    assert host.application.views.state("settings") is ViewState.ACTIVE
+    assert [root.identifier for root in host.tree.base_roots] == ["settings-root"]
+    assert [root.identifier for root in host.router.roots] == ["settings-root"]
+    assert host.pipeline.layout_root is settings_root.layout_node()
+    assert host.focus.focused is settings_button
+    assert host.focus.scope_depth == 1
+    assert host.tree.address_prefix.endswith("/view/settings/widget/")
+    assert settings_button.address.endswith(
+        "/view/settings/widget/settings-button"
+    )
+    report = host.control_resolver.inspect(
+        "avui://app/com.example.view-switch/view/settings"
+    )
+    assert report is not None
+    assert report.child_addresses == (
+        "avui://app/com.example.view-switch/view/settings/widget/settings-root",
+    )
+
+    restored = host.commands.invoke("view.previous", None, CommandContext())
+    assert restored.status is CommandStatus.COMPLETED
+    assert host.view.id == "main"
+    assert host.focus.focused is main_second
+    assert host.focus.scope_depth == 2
+    assert [root.identifier for root in host.tree.base_roots] == ["main-root"]
+    host.close()
+
+    loaded = load_fully_validated_app(config)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    selected_second = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        config,
+        RuntimeHostConfig(
+            activate_providers=False,
+            force_ascii=True,
+            view_id="settings",
+        ),
+        HeadlessBackend(HeadlessConfig(Size(80, 20))),
+    )
+    selected_second.start()
+    assert selected_second.view.id == "settings"
+    assert [root.identifier for root in selected_second.tree.base_roots] == [
+        "settings-root"
+    ]
+    assert selected_second.focus.focused is selected_second.tree.find(
+        "settings-button"
+    )
+    selected_second.close()
 
 
 def test_managed_suspension_pauses_and_restores_declarative_host() -> None:

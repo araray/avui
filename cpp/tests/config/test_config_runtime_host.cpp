@@ -600,6 +600,114 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     EXPECT_TRUE(host.application().cleanup_errors().empty());
 }
 
+TEST(ConfigRuntimeHost,
+     SemanticViewCommandsSwitchTopLevelViewsAndRestoreFocus) {
+    const ConstructionPlan plan = plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: View switch, id: com.example.view-switch, profile: core}
+views:
+  main:
+    focus: main-first
+    children:
+      - type: stack
+        id: main-root
+        children:
+          - {type: button, id: main-first, text: First}
+          - {type: button, id: main-second, text: Second}
+  settings:
+    focus: settings-button
+    children:
+      - type: stack
+        id: settings-root
+        children:
+          - {type: button, id: settings-button, text: Settings}
+)yaml");
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost host(plan, backend, clock);
+    host.start();
+
+    Widget* main_second = host.tree().find("main-second");
+    Widget* settings_button = host.tree().find("settings-button");
+    ASSERT_NE(main_second, nullptr);
+    ASSERT_NE(settings_button, nullptr);
+    EXPECT_TRUE(settings_button->mounted());
+    Widget* settings_root = host.tree().find("settings-root");
+    ASSERT_NE(settings_root, nullptr);
+    ASSERT_NE(settings_root->widget_scope(), nullptr);
+    EXPECT_EQ(settings_root->widget_scope()->parent(),
+              &host.application().views().lifecycle_scope("settings"));
+    ASSERT_TRUE(host.focus().request_focus(*main_second, "test-main-history"));
+    Widget* main_root = host.tree().find("main-root");
+    ASSERT_NE(main_root, nullptr);
+    focus::ScopeConfig nested;
+    nested.id = "main-modal";
+    nested.root = main_root;
+    nested.default_target = main_second;
+    nested.modal = true;
+    host.focus().push_scope(std::move(nested), "test-nested-view-scope");
+    EXPECT_EQ(host.focus().scope_depth(), 2u);
+    ASSERT_EQ(host.tree().base_roots().size(), 1u);
+    EXPECT_EQ(host.tree().base_roots().front()->id(), "main-root");
+
+    commands::CommandContext context;
+    context.target = main_second;
+    const commands::CommandResult switched =
+        host.commands().invoke("view.next", nullptr, std::move(context));
+    ASSERT_EQ(switched.status, commands::CommandStatus::Completed);
+    EXPECT_EQ(switched.value, nlohmann::json({{"view_id", "settings"}}));
+    EXPECT_EQ(host.selected_view_id(), "settings");
+    EXPECT_EQ(host.application().views().state("main"), ViewState::INACTIVE);
+    EXPECT_EQ(host.application().views().state("settings"), ViewState::ACTIVE);
+    ASSERT_EQ(host.tree().base_roots().size(), 1u);
+    EXPECT_EQ(host.tree().base_roots().front()->id(), "settings-root");
+    ASSERT_EQ(host.tree().router()->roots().size(), 1u);
+    EXPECT_EQ(host.tree().router()->roots().front()->id(), "settings-root");
+    EXPECT_EQ(host.focus().focused(), settings_button);
+    EXPECT_EQ(host.focus().scope_depth(), 1u);
+    EXPECT_NE(host.tree().address_prefix().find("/view/settings/widget/"),
+              std::string::npos);
+    EXPECT_NE(settings_button->address().find(
+                  "/view/settings/widget/settings-button"),
+              std::string::npos);
+
+    const commands::CommandResult restored =
+        host.commands().invoke("view.previous", nullptr, {});
+    ASSERT_EQ(restored.status, commands::CommandStatus::Completed);
+    EXPECT_EQ(host.selected_view_id(), "main");
+    EXPECT_EQ(host.focus().focused(), main_second);
+    EXPECT_EQ(host.focus().scope_depth(), 2u);
+    ASSERT_EQ(host.tree().base_roots().size(), 1u);
+    EXPECT_EQ(host.tree().base_roots().front()->id(), "main-root");
+}
+
+TEST(ConfigRuntimeHost, ExplicitNonFirstViewIsTheOnlyInitialPresentation) {
+    const ConstructionPlan plan = plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Selected view, id: com.example.selected-view, profile: core}
+views:
+  main:
+    children: [{type: button, id: main-root, text: Main}]
+  settings:
+    focus: settings-root
+    children: [{type: button, id: settings-root, text: Settings}]
+)yaml");
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    RuntimeHostConfig config;
+    config.view_id = "settings";
+    DeclarativeRuntimeHost host(plan, backend, clock, std::move(config));
+    host.start();
+
+    EXPECT_EQ(host.selected_view_id(), "settings");
+    ASSERT_EQ(host.tree().base_roots().size(), 1u);
+    EXPECT_EQ(host.tree().base_roots().front()->id(), "settings-root");
+    ASSERT_NE(host.focus().focused(), nullptr);
+    EXPECT_EQ(host.focus().focused()->id(), "settings-root");
+    EXPECT_EQ(host.application().views().state("main"), ViewState::INACTIVE);
+    EXPECT_EQ(host.application().views().state("settings"), ViewState::ACTIVE);
+}
+
 TEST(ConfigRuntimeHost, RestoresBuilderAndMountedStateBeforeFirstFrame) {
     RuntimeStateDirectory state;
     persistence::SnapshotEnvelope snapshot;

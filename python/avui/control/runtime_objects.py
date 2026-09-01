@@ -1028,6 +1028,24 @@ class RuntimeControlObjectResolver:
         self._exports = exports
         self._snapshot_control = snapshot_control
 
+    def select_view(self, selected_view_id: str) -> None:
+        if not isinstance(selected_view_id, str) or not selected_view_id:
+            raise ValueError("selected view id must be non-empty text")
+        if "\x00" in selected_view_id or len(selected_view_id) > 256:
+            raise ControlObjectResolverError("selected view id must be bounded text")
+        if not self._application.views.contains(selected_view_id):
+            raise ControlObjectResolverError("selected view is not registered")
+        view_address = (
+            f"{self._app_address}/view/{encode_segment(selected_view_id)}"
+        )
+        if self._tree.address_prefix != f"{view_address}/widget/":
+            raise ControlObjectResolverError(
+                "widget tree address scope does not match the selected view"
+            )
+        self._selected_view_id = selected_view_id
+        self._view_address = view_address
+        self._semantic_tree = SemanticTree(self._tree)
+
     @staticmethod
     def _generic_export_dataset(value: JsonValue) -> ExportDataset:
         if isinstance(value, dict):

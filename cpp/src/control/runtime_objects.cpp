@@ -1082,6 +1082,19 @@ RuntimeControlObjectResolver::RuntimeControlObjectResolver(
   }
 }
 
+void RuntimeControlObjectResolver::select_view(std::string selected_view_id) {
+  require_text(selected_view_id, 256, "selected view id");
+  if (!application_->views().contains(selected_view_id)) {
+    fail("selected view is not registered");
+  }
+  const std::string address = view_address(selected_view_id);
+  if (tree_->address_prefix() != address + "/widget/") {
+    fail("widget tree address scope does not match the selected view");
+  }
+  selected_view_id_ = std::move(selected_view_id);
+  selected_view_address_ = std::move(address);
+}
+
 std::optional<PropertySetResult>
 RuntimeControlObjectResolver::property_set(std::string_view canonical_target,
                                            std::string_view property_name,

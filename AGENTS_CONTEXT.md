@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R46; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R47; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14720,3 +14720,40 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   CI/workflow file was touched.
 - Next: implement top-level declarative View switching and update the control
   resolver's selected-View scope dynamically. Then implement `session.new`.
+
+### R47 — atomic top-level declarative View switching (AVUI-FOC-001…008 COMPLETE; AVUI-CMD-001…004 PARTIAL)
+
+- Extended WidgetTree's presentation model in both runtimes. Every declared
+  View root remains mounted under its own registry-owned lifecycle scope and
+  canonical `avui://.../view/{id}/widget/` prefix, but only the active View and
+  its associated overlays are exposed to layout, painting, hit testing,
+  semantic inspection, and control operations. Ordinary single-view/code API
+  trees keep their prior multi-root behavior.
+- Added atomic root activation that removes the old View and its overlays from
+  the pipeline/router, installs the next View and its overlays, emits effective
+  hide/show edges, updates the active layout root, and requests one coalesced
+  full repair. Inactive roots are never painted or reported ready; the pipeline
+  now notifies the tree after every successful frame so a View first activated
+  later receives `on_ready` only after it is actually committed.
+- Both declarative hosts now mount all declared Views at startup and register
+  top-level application handlers for `view.next` / `view.previous`. The handler
+  follows declaration order with wraparound, defers to the nearest Tabs stack
+  when focus is inside one, activates `ViewRegistry`, updates the router's View
+  identity and control resolver scope, and returns the selected View ID.
+- Each View owns a saved complete FocusManager stack. Switching suspends the
+  current stack and restores the destination stack atomically, preserving the
+  exact focused widget and nested modal/trapping scopes; first activation uses
+  the declared focus entry. Widget-local scroll/selection/filter state remains
+  live because inactive View subtrees are retained rather than reconstructed.
+- RuntimeControlObjectResolver now updates its selected View and SemanticTree
+  projection explicitly, so inactive View addresses are not accidentally
+  accepted while active View inspection immediately reports the new root.
+- Mirrored end-to-end tests cover forward/backward wrap, View lifecycle states,
+  active layout/router/control roots, canonical per-View scopes and addresses,
+  exact two-level focus-stack restoration, and selecting a non-first initial
+  View. Verification passes **112 focused Python runtime-host/widget/control/
+  command tests**, focused Ruff and strict mypy, the warning-clean native build,
+  and **103 native runtime-host/widget/control/focus/keymap tests**. Diff hygiene
+  is clean. No CI/workflow file was touched.
+- Next: implement `session.new`, the sole remaining Appendix 17.14 command gap,
+  at the stable persistent agent/REPL session boundary.

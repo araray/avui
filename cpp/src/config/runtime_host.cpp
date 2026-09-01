@@ -47,6 +47,7 @@
 #include <avui/widgets/agent_composer.hpp>
 #include <avui/widgets/agent_approval.hpp>
 #include <avui/widgets/builtins.hpp>
+#include <avui/widgets/containers.hpp>
 #include <avui/widgets/dialog.hpp>
 
 namespace avui::config {
@@ -920,6 +921,11 @@ class DeclarativeRuntimeHost::Impl {
                encode_segment(selected_view_id_);
     }
 
+    std::string view_widget_prefix(std::string_view view_id) const {
+        return application_address() + "/view/" + encode_segment(view_id) +
+               "/widget/";
+    }
+
     std::string
     snapshot_address(const persistence::SnapshotEnvelope& snapshot) const {
         return application_address() + "/snapshot/" +
@@ -971,8 +977,17 @@ class DeclarativeRuntimeHost::Impl {
     std::set<std::string> selected_view_widget_ids() const {
         std::set<std::string> identifiers;
         if (tree_ != nullptr) {
-            for (const Widget* widget : tree_->preorder()) {
+            std::vector<Widget*> pending = tree_->base_roots();
+            while (!pending.empty()) {
+                Widget* widget = pending.back();
+                pending.pop_back();
                 identifiers.insert(std::string(widget->id()));
+                for (std::size_t index = 0; index < widget->child_count();
+                     ++index) {
+                    if (Widget* child = widget->child_widget(index)) {
+                        pending.push_back(child);
+                    }
+                }
             }
         }
         return identifiers;
@@ -1567,6 +1582,11 @@ class DeclarativeRuntimeHost::Impl {
             "avui://app/" + encode_segment(app_.app_id()) + "/view/" +
             encode_segment(selected_view_id_) + "/widget/";
         tree_ = std::make_unique<WidgetTree>(std::move(tree_config));
+        pipeline_->set_frame_observer([this](const DisplayList&) {
+            if (tree_ != nullptr) {
+                tree_->note_frame_committed();
+            }
+        });
         selections_ = std::make_unique<tags::SelectionManager>(
             app_, tag_index_, [](const tags::TaggableNode& node) {
                 return static_cast<const Widget&>(node).address();
@@ -1767,15 +1787,29 @@ class DeclarativeRuntimeHost::Impl {
             backend_.set_title(application_name_);
         });
         hooks_[1] = app_.set_step_hook("mount_tree", [this](Application&) {
-            RuntimeView* view = forest_->find_view(selected_view_id_);
-            if (view == nullptr || view->roots.size() != 1 ||
-                view->roots.front() == nullptr) {
-                fail("/views/" + selected_view_id_ + "/roots",
-                     "selected view root is unavailable at mount time");
+            Widget* active_root = nullptr;
+            for (RuntimeView& view : forest_->views()) {
+                if (view.roots.size() != 1 || view.roots.front() == nullptr) {
+                    fail("/views/" + view.id + "/roots",
+                         "declared View root is unavailable at mount time");
+                }
+                const std::string root_id(view.roots.front()->id());
+                const bool active = view.id == selected_view_id_;
+                Widget& mounted = tree_->mount_view_root(
+                    std::move(view.roots.front()),
+                    app_.views().lifecycle_scope(view.id),
+                    view_widget_prefix(view.id), active);
+                mounted_root_ids_.insert_or_assign(view.id, root_id);
+                if (active) {
+                    mounted_root_id_ = root_id;
+                    active_root = &mounted;
+                }
             }
-            mounted_root_id_ = std::string(view->roots.front()->id());
-            Widget& root = tree_->mount_root(std::move(view->roots.front()));
-            pipeline_->set_layout_root(&root, layout_engine_.get());
+            if (active_root == nullptr) {
+                fail("/views/" + selected_view_id_,
+                     "selected View was not mounted");
+            }
+            pipeline_->set_layout_root(active_root, layout_engine_.get());
             (void)app_.views().activate(selected_view_id_,
                                         "declarative startup");
             drain_initialization("mount lifecycle");
@@ -1803,7 +1837,10 @@ class DeclarativeRuntimeHost::Impl {
         hooks_[3] =
             app_.set_step_hook("establish_initial_focus", [this](Application&) {
                 const RuntimeView* view = forest_->find_view(selected_view_id_);
-                Widget* root = tree_->find(mounted_root_id_);
+                const auto root_id = mounted_root_ids_.find(selected_view_id_);
+                Widget* root = root_id == mounted_root_ids_.end()
+                                   ? nullptr
+                                   : tree_->find(root_id->second);
                 if (view == nullptr || root == nullptr) {
                     fail("/views/" + selected_view_id_,
                          "selected view was not mounted before focus setup");
@@ -1840,6 +1877,8 @@ class DeclarativeRuntimeHost::Impl {
                 tree_->shutdown_unmount_all();
             }
             mounted_root_id_.clear();
+            mounted_root_ids_.clear();
+            view_focus_.clear();
         });
         hooks_[7] =
             app_.set_step_hook("enter_event_loop", [this](Application&) {
@@ -1853,7 +1892,154 @@ class DeclarativeRuntimeHost::Impl {
             });
     }
 
+    bool target_within_tabs(const commands::CommandContext& context) const {
+        const events::Node* target = context.target;
+        if (target == nullptr) {
+            target = focus_.focused();
+        }
+        for (const events::Node* current = target; current != nullptr;
+             current = current->parent_node()) {
+            if (dynamic_cast<const widgets::Tabs*>(current) != nullptr) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool can_switch_top_level_view(
+        const commands::CommandContext& context) const {
+        return forest_ != nullptr && forest_->views().size() > 1 &&
+               !target_within_tabs(context);
+    }
+
+    commands::CommandResult switch_relative_view(int delta) {
+        if (forest_ == nullptr || tree_ == nullptr || pipeline_ == nullptr ||
+            control_resolver_ == nullptr) {
+            return commands::CommandResult::failed(
+                "declarative View runtime is unavailable");
+        }
+        const auto& views = forest_->views();
+        const auto current =
+            std::find_if(views.begin(), views.end(), [this](const auto& view) {
+                return view.id == selected_view_id_;
+            });
+        if (current == views.end() || views.size() < 2) {
+            return commands::CommandResult::failed(
+                "presentation scope has fewer than two Views");
+        }
+        const std::size_t index =
+            static_cast<std::size_t>(std::distance(views.begin(), current));
+        const std::size_t next_index =
+            delta > 0 ? (index + 1) % views.size()
+                      : (index + views.size() - 1) % views.size();
+        const RuntimeView& next_view = views[next_index];
+        const auto next_root_id = mounted_root_ids_.find(next_view.id);
+        if (next_root_id == mounted_root_ids_.end()) {
+            return commands::CommandResult::failed(
+                "target View root is unavailable");
+        }
+
+        const std::string previous_id = selected_view_id_;
+        view_focus_.insert_or_assign(previous_id, focus_.suspend_scopes());
+        try {
+            Scope& next_scope = app_.views().lifecycle_scope(next_view.id);
+            (void)tree_->activate_view_root(
+                next_root_id->second, next_scope,
+                view_widget_prefix(next_view.id));
+            Widget* next_root = tree_->find(next_root_id->second);
+            if (next_root == nullptr) {
+                throw std::runtime_error("activated View root disappeared");
+            }
+            pipeline_->set_layout_root(next_root, layout_engine_.get());
+            selected_view_id_ = next_view.id;
+            mounted_root_id_ = next_root_id->second;
+            view_scope_ = &next_scope;
+            control_resolver_->select_view(selected_view_id_);
+            (void)app_.views().activate(selected_view_id_,
+                                        "semantic view switch");
+
+            const auto saved = view_focus_.find(selected_view_id_);
+            if (saved != view_focus_.end()) {
+                focus_.restore_scopes(std::move(saved->second));
+                view_focus_.erase(saved);
+            } else {
+                focus::ScopeConfig scope;
+                scope.id = selected_view_id_;
+                scope.root = next_root;
+                scope.default_target = next_view.focus_entry.has_value()
+                                           ? forest_->find(*next_view.focus_entry)
+                                           : nullptr;
+                focus_.push_scope(std::move(scope), "view-switch");
+            }
+            return commands::CommandResult::completed(
+                {{"view_id", selected_view_id_}});
+        } catch (const std::exception& error) {
+            try {
+                if (focus_.scope_depth() != 0) {
+                    view_focus_.insert_or_assign(selected_view_id_,
+                                                 focus_.suspend_scopes());
+                }
+                Scope& previous_scope =
+                    app_.views().lifecycle_scope(previous_id);
+                const std::string& previous_root_id =
+                    mounted_root_ids_.at(previous_id);
+                (void)tree_->activate_view_root(
+                    previous_root_id, previous_scope,
+                    view_widget_prefix(previous_id));
+                if (Widget* previous_root = tree_->find(previous_root_id)) {
+                    pipeline_->set_layout_root(previous_root,
+                                               layout_engine_.get());
+                }
+                selected_view_id_ = previous_id;
+                mounted_root_id_ = previous_root_id;
+                view_scope_ = &previous_scope;
+                control_resolver_->select_view(previous_id);
+                if (app_.views().active_view() != previous_id) {
+                    (void)app_.views().activate(previous_id,
+                                                "view-switch rollback");
+                }
+                const auto saved = view_focus_.find(previous_id);
+                if (saved != view_focus_.end()) {
+                    focus_.restore_scopes(std::move(saved->second));
+                    view_focus_.erase(saved);
+                }
+            } catch (...) {
+                diagnose("view switch rollback failed");
+            }
+            return commands::CommandResult::failed(error.what());
+        }
+    }
+
     void register_application_commands() {
+        for (const auto& [command, title] :
+             std::vector<std::pair<std::string, std::string>>{
+                 {"view.next", "Activate next View"},
+                 {"view.previous", "Activate previous View"}}) {
+            if (!commands_.is_registered(command) &&
+                !commands_.register_command(command, title)) {
+                fail("/runtime/commands/" + command,
+                     "application command registration failed");
+            }
+        }
+        const auto enabled = [this](const commands::CommandContext& context) {
+            return can_switch_top_level_view(context);
+        };
+        const auto disabled = [](const commands::CommandContext&) {
+            return "active presentation scope does not contain multiple Views";
+        };
+        commands_.add_handler(
+            "view.next", commands::HandlerTier::Application, "", enabled,
+            [this](const commands::CommandContext&) {
+                return switch_relative_view(1);
+            },
+            disabled);
+        commands_.add_handler(
+            "view.previous", commands::HandlerTier::Application, "", enabled,
+            [this](const commands::CommandContext&) {
+                return switch_relative_view(-1);
+            },
+            disabled);
+
         if (!commands_.register_command("app.interrupt",
                                         "Interrupt foreground work")) {
             fail("/runtime/commands/app.interrupt",
@@ -2010,7 +2196,7 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<control::ApprovalRegistry> approvals_;
     std::unique_ptr<control::SessionRegistry> control_sessions_;
     std::unique_ptr<control::ControlDispatcher> control_;
-    std::shared_ptr<control::ControlObjectResolver> control_resolver_;
+    std::shared_ptr<control::RuntimeControlObjectResolver> control_resolver_;
     std::unique_ptr<control::SnapshotControlService> snapshot_control_;
     std::unique_ptr<widgets::ApprovalPreviewService> owned_approval_previews_;
     widgets::ApprovalPreviewService* approval_previews_ = nullptr;
@@ -2018,8 +2204,10 @@ class DeclarativeRuntimeHost::Impl {
     std::unique_ptr<RuntimeCommandGraph> command_graph_;
     std::unique_ptr<RuntimeSession> session_;
     std::optional<focus::FocusManager::SuspendedStack> suspended_focus_;
+    std::map<std::string, focus::FocusManager::SuspendedStack> view_focus_;
     bool widgets_suspended_ = false;
     std::string mounted_root_id_;
+    std::map<std::string, std::string> mounted_root_ids_;
     std::array<Application::StepHookId, 9> hooks_{};
     Queue::OverflowObserverId queue_overflow_observer_ = 0;
     std::vector<std::string> diagnostics_;

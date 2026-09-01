@@ -175,7 +175,7 @@ class WidgetTree {
     WidgetTree& operator=(const WidgetTree&) = delete;
 
     Queue& queue() { return *config_.queue; }
-    const std::string& address_prefix() const { return config_.address_prefix; }
+    const std::string& address_prefix() const { return active_address_prefix_; }
     std::string widget_address(const Widget& widget) const;
     tags::TagIndex* tag_index() const { return config_.tag_index; }
     style::StyleEngine* style_engine() const { return config_.style_engine; }
@@ -272,6 +272,12 @@ class WidgetTree {
     // ID/tag/type indexes, and posts on_mount (+ on_show for visible
     // widgets) to the runtime queue. Returns the mounted widget.
     Widget& mount_root(std::unique_ptr<Widget> widget);
+    // Declarative presentation scopes keep every View subtree mounted while
+    // exposing only the active View to paint, hit testing, and inspection.
+    Widget& mount_view_root(std::unique_ptr<Widget> widget, Scope& view_scope,
+                            std::string address_prefix, bool active);
+    bool activate_view_root(std::string_view id, Scope& view_scope,
+                            std::string address_prefix);
     // A root hosted above the base view in the render overlay stack. Widget
     // lifecycle/indexing is identical to an ordinary root; composition and
     // optional modal dimming are owned by FramePipeline (AVUI-REN-013).
@@ -380,9 +386,15 @@ class WidgetTree {
     };
 
     Widget& mount_at(Widget* parent, std::unique_ptr<Widget> widget,
-                     std::optional<render::OverlayOptions> overlay);
+                     std::optional<render::OverlayOptions> overlay,
+                     Scope* root_scope = nullptr,
+                     std::optional<std::string> root_address_prefix =
+                         std::nullopt,
+                     std::optional<std::string> presentation_root =
+                         std::nullopt);
     void attach_recursive(Widget& widget, Widget* parent,
-                          std::string_view address_prefix);
+                          std::string_view address_prefix,
+                          Scope& parent_scope);
     void detach_recursive(Widget& widget);
     static void collect_subtree(Widget& root, std::vector<Widget*>& out);
     void register_subtree(Widget& root);
@@ -396,6 +408,10 @@ class WidgetTree {
     static void dispose_subtree(Widget& root,
                                 std::vector<std::exception_ptr>& errors);
     void sync_router_roots();
+    bool presentation_active(std::string_view root_id) const;
+    std::string presentation_root_for(const Widget& widget) const;
+    std::vector<Widget*> presented_preorder() const;
+    void post_presentation_edge(Widget& root, Widget::HookKind kind);
     void apply_reduced_motion(bool on);
     std::shared_ptr<HookBatch> prepare_hook_batch(
         const std::vector<std::pair<Widget*, Widget::HookKind>>& hooks);
@@ -420,9 +436,16 @@ class WidgetTree {
 
     Config config_;
     Scope owned_view_scope_; // parent for widget scopes when none configured
+    Scope* active_parent_scope_ = nullptr;
+    std::string active_address_prefix_;
+    bool presentation_mode_ = false;
+    std::string active_base_root_;
     std::vector<std::unique_ptr<Widget>> roots_; // mount order = doc order
     std::unordered_set<std::string> overlay_roots_;
     std::unordered_map<std::string, std::string> overlay_owners_;
+    std::unordered_map<std::string, Scope*> root_scopes_;
+    std::unordered_map<std::string, std::string> root_presentations_;
+    std::unordered_map<std::string, render::OverlayOptions> overlay_options_;
     std::unordered_map<std::string, IdClaim> id_index_; // file 02 §3.3.1
     // Guards chained lifecycle-batch callbacks when the tree is destroyed
     // before the runtime queue drains.

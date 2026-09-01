@@ -266,6 +266,7 @@ public:
   RuntimeControlObjectResolver(Application &application, WidgetTree &tree,
                                std::string selected_view_id,
                                RuntimeControlObjectSources sources = {});
+  void select_view(std::string selected_view_id);
 
   std::optional<InspectionReport>
   inspect(std::string_view canonical_target) const override;

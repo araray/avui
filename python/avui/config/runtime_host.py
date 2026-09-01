@@ -10,6 +10,7 @@ from pathlib import Path
 import time
 from typing import NoReturn
 from urllib.parse import quote
+import weakref
 
 from avui.backend import (
     AnsiVtConfig,
@@ -110,6 +111,7 @@ from avui.widgets import (
     DialogConfirmationService,
     DiffReviewActionService,
     PromptTemplateRegistry,
+    Tabs,
     ToolActionService,
 )
 
@@ -826,8 +828,10 @@ class DeclarativeRuntimeHost:
         self._host_focus_delivery: Callable[[Event, object | None], bool] | None = None
         self._host_command_event_sink: Callable[[Event], None] | None = None
         self._mounted_root_id = ""
+        self._mounted_root_ids: dict[str, str] = {}
         self._confirmation_attached = False
         self._suspended_focus: SuspendedStack | None = None
+        self._view_focus: dict[str, SuspendedStack] = {}
         self._widgets_suspended = False
         self.command_graph: RuntimeCommandGraph | None = None
         injected_provider_services = (
@@ -1038,6 +1042,14 @@ class DeclarativeRuntimeHost:
                 diagnostic_sink=self.diagnose,
             )
         )
+        tree_reference = weakref.ref(self.tree)
+
+        def note_committed_frame(_frame: object) -> None:
+            tree = tree_reference()
+            if tree is not None:
+                tree.note_frame_committed()
+
+        self.pipeline.set_frame_observer(note_committed_frame)
 
         def selection_address(node: object) -> str:
             identifier = getattr(node, "identifier", None)
@@ -1518,6 +1530,12 @@ class DeclarativeRuntimeHost:
     def _selected_view_address(self) -> str:
         return f"{self._application_address()}/view/{quote(self.view.id, safe='-._~')}"
 
+    def _view_widget_prefix(self, view_id: str) -> str:
+        return (
+            f"{self._application_address()}/view/"
+            f"{quote(view_id, safe='-._~')}/widget/"
+        )
+
     def _snapshot_address(self, snapshot: SnapshotEnvelope) -> str:
         return (
             f"{self._application_address()}/snapshot/"
@@ -1552,7 +1570,13 @@ class DeclarativeRuntimeHost:
             del self._retained_snapshots[:-2]
 
     def _selected_view_widget_ids(self) -> set[str]:
-        return {widget.identifier for widget in self.tree.preorder()}
+        identifiers: set[str] = set()
+        pending = list(self.tree.base_roots)
+        while pending:
+            widget = pending.pop()
+            identifiers.add(widget.identifier)
+            pending.extend(widget.children)
+        return identifiers
 
     def _capture_persistence_section(
         self, view_scope: str | None = None
@@ -2037,6 +2061,50 @@ class DeclarativeRuntimeHost:
 
     def _register_application_commands(self) -> None:
         for identifier, title in (
+            ("view.next", "Activate next View"),
+            ("view.previous", "Activate previous View"),
+        ):
+            if not self.commands.is_registered(identifier) and not self.commands.register_command(
+                identifier, title
+            ):
+                _fail("/runtime/commands", f"cannot register {identifier!r}")
+
+        def target_within_tabs(context: CommandContext) -> bool:
+            target = context.target or self.focus.focused
+            while isinstance(target, Widget):
+                if isinstance(target, Tabs):
+                    return True
+                target = target.parent
+            return False
+
+        def can_switch(context: CommandContext) -> bool:
+            return len(self.forest.views) > 1 and not target_within_tabs(context)
+
+        def disabled(_context: CommandContext) -> str:
+            return "active presentation scope does not contain multiple Views"
+
+        self._application_command_handlers.extend(
+            (
+                self.commands.add_handler(
+                    "view.next",
+                    HandlerTier.APPLICATION,
+                    "",
+                    can_switch,
+                    lambda _context: self._switch_relative_view(1),
+                    disabled,
+                ),
+                self.commands.add_handler(
+                    "view.previous",
+                    HandlerTier.APPLICATION,
+                    "",
+                    can_switch,
+                    lambda _context: self._switch_relative_view(-1),
+                    disabled,
+                ),
+            )
+        )
+
+        for identifier, title in (
             ("app.diagnostics_dump", "Dump diagnostics"),
             ("app.force_quit_confirmation", "Force quit"),
             ("app.interrupt", "Interrupt"),
@@ -2093,6 +2161,80 @@ class DeclarativeRuntimeHost:
                 )
             )
 
+    def _switch_relative_view(self, delta: int) -> CommandResult:
+        views = self.forest.views
+        if len(views) < 2:
+            return CommandResult.failed(
+                "presentation scope has fewer than two Views"
+            )
+        try:
+            index = next(
+                position
+                for position, candidate in enumerate(views)
+                if candidate.id == self.view.id
+            )
+        except StopIteration:
+            return CommandResult.failed("selected View is unavailable")
+        next_view = views[(index + (1 if delta > 0 else -1)) % len(views)]
+        next_root_id = self._mounted_root_ids.get(next_view.id)
+        if next_root_id is None:
+            return CommandResult.failed("target View root is unavailable")
+
+        previous = self.view
+        self._view_focus[previous.id] = self.focus.suspend_scopes()
+        try:
+            next_scope = self.application.views.lifecycle_scope(next_view.id)
+            self.tree.activate_view_root(
+                next_root_id,
+                next_scope,
+                self._view_widget_prefix(next_view.id),
+            )
+            next_root = self.tree.find(next_root_id)
+            if next_root is None:
+                raise RuntimeError("activated View root disappeared")
+            self.view = next_view
+            self._mounted_root_id = next_root_id
+            self.control_resolver.select_view(next_view.id)
+            self.application.views.activate(next_view.id, "semantic view switch")
+            saved = self._view_focus.pop(next_view.id, None)
+            if saved is not None:
+                self.focus.restore_scopes(saved)
+            else:
+                target = (
+                    self.forest.find(next_view.focus_entry)
+                    if next_view.focus_entry is not None
+                    else None
+                )
+                self.focus.push_scope(
+                    ScopeConfig(next_view.id, next_root, default_target=target),
+                    "view switch",
+                )
+            return CommandResult.completed({"view_id": next_view.id})
+        except Exception as error:
+            try:
+                if self.focus.scope_depth:
+                    self._view_focus[self.view.id] = self.focus.suspend_scopes()
+                previous_root_id = self._mounted_root_ids[previous.id]
+                previous_scope = self.application.views.lifecycle_scope(previous.id)
+                self.tree.activate_view_root(
+                    previous_root_id,
+                    previous_scope,
+                    self._view_widget_prefix(previous.id),
+                )
+                self.view = previous
+                self._mounted_root_id = previous_root_id
+                self.control_resolver.select_view(previous.id)
+                if self.application.views.active_view != previous.id:
+                    self.application.views.activate(
+                        previous.id, "view-switch rollback"
+                    )
+                saved = self._view_focus.pop(previous.id, None)
+                if saved is not None:
+                    self.focus.restore_scopes(saved)
+            except Exception:
+                self.diagnose("view switch rollback failed")
+            return CommandResult.failed(str(error))
+
     def _install_profile_keybindings(self) -> None:
         if _application_value(self.plan, "profile") != "agent-repl":
             return
@@ -2120,9 +2262,27 @@ class DeclarativeRuntimeHost:
             self.backend.set_title(_application_value(self.plan, "name"))
 
         def mount_tree(_application: Application) -> None:
-            root = self.view.roots[0]
-            self.tree.mount_root(root)
-            self._mounted_root_id = root.identifier
+            active_root: Widget | None = None
+            for declared_view in self.forest.views:
+                if len(declared_view.roots) != 1:
+                    _fail(
+                        f"/views/{declared_view.id}/roots",
+                        "declared View must contain exactly one root",
+                    )
+                root = declared_view.roots[0]
+                active = declared_view.id == self.view.id
+                mounted = self.tree.mount_view_root(
+                    root,
+                    self.application.views.lifecycle_scope(declared_view.id),
+                    self._view_widget_prefix(declared_view.id),
+                    active=active,
+                )
+                self._mounted_root_ids[declared_view.id] = root.identifier
+                if active:
+                    self._mounted_root_id = root.identifier
+                    active_root = mounted
+            if active_root is None:
+                _fail("/views", "selected View was not mounted")
             self.application.views.activate(self.view.id, "declarative startup")
             self.application.drain(4096)
             self._apply_mounted_persistence()
@@ -2145,7 +2305,8 @@ class DeclarativeRuntimeHost:
             self.application.drain(4096)
 
         def establish_focus(_application: Application) -> None:
-            root = self.tree.find(self.view.roots[0].identifier)
+            root_id = self._mounted_root_ids.get(self.view.id)
+            root = None if root_id is None else self.tree.find(root_id)
             if root is None:
                 _fail("/views", "selected root disappeared during mount")
             target = (
@@ -2207,6 +2368,8 @@ class DeclarativeRuntimeHost:
                 errors.append(error)
             finally:
                 self._mounted_root_id = ""
+                self._mounted_root_ids.clear()
+                self._view_focus.clear()
                 self._suspended_focus = None
                 self._widgets_suspended = False
             if errors:
