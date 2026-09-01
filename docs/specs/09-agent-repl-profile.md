@@ -183,27 +183,31 @@ Session persistence gives operators resumable agent sessions without making the 
   "snapshot_id": "snap_01JZK4…",
   "app": "agent-console",
   "created_ms": 1787702400123,
+  "app_version": "1.5.0",
   "sections": {
     "agent-session": {
       "schema": "avui.session/v1",
-      "session": {
-        "id": "sess_01JZK2…",
-        "created_ms": 1787616000000,
-        "last_active_ms": 1787702400100
-      },
-      "transcript": {
-        "persist_content": false,
-        "meta": {"blocks": 214, "roles": {"user": 46, "assistant": 44, "system": 3, "tool": 121},
-                 "dropped_blocks": 0, "sequence_gaps": 0}
-      },
-      "composer": {"history": ["…redaction-filtered entries…"], "draft": null},
-      "approvals": {"remembered": [
-        {"capability": "filesystem.write", "scope": "scoped",
-         "argument_pattern": {"path_prefix": "/srv/out"}, "expires_ms": 1787788800000}
-      ]},
-      "layout": {"active_view": "main", "splits": [{"view": "main", "ratio": 0.7}]},
-      "model": {"provider": "provider:agent_primary", "parameters": {"temperature": 0.2}},
-      "viewport": {"anchor_block": "blk_0187", "following": true}
+      "version": 3,
+      "fields": {
+        "session": {
+          "id": "sess_01JZK2…",
+          "created_ms": 1787616000000,
+          "last_active_ms": 1787702400100
+        },
+        "transcript": {
+          "persist_content": false,
+          "meta": {"blocks": 214, "roles": {"user": 46, "assistant": 44, "system": 3, "tool": 121},
+                   "dropped_blocks": 0, "sequence_gaps": 0}
+        },
+        "composer": {"history": ["…redaction-filtered entries…"], "draft": null},
+        "approvals": {"remembered": [
+          {"capability": "filesystem.write", "scope": "scoped",
+           "argument_pattern": {"path_prefix": "/srv/out"}, "expires_ms": 1787788800000}
+        ]},
+        "layout": {"active_view": "main", "splits": [{"view": "main", "ratio": 0.7}]},
+        "model": {"provider": "provider:agent_primary", "parameters": {"temperature": 0.2}},
+        "viewport": {"anchor_block": "blk_0187", "following": true}
+      }
     }
   }
 }

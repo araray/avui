@@ -9,9 +9,11 @@
 #include <csignal>
 #include <cstdlib>
 #include <exception>
+#include <iomanip>
 #include <limits>
 #include <map>
 #include <memory>
+#include <random>
 #include <set>
 #include <sstream>
 #include <utility>
@@ -42,6 +44,7 @@
 #include <avui/style/engine.hpp>
 #include <avui/tags/index.hpp>
 #include <avui/tags/selection.hpp>
+#include <avui/text/utf8.hpp>
 #include <avui/widget/registry.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/agent_composer.hpp>
@@ -151,6 +154,34 @@ std::string snapshot_id() {
     static std::atomic<std::uint64_t> sequence{0};
     return "snap-" + std::to_string(wall_time_ms()) + "-" +
            std::to_string(++sequence);
+}
+
+bool valid_agent_session_id(std::string_view identifier) {
+    return !identifier.empty() &&
+           identifier.find('\0') == std::string_view::npos &&
+           text::is_valid_utf8(identifier) &&
+           text::decode_to_utf32(identifier).size() <= 256;
+}
+
+std::string new_agent_session_id(
+    const std::function<std::string()>& factory = {}) {
+    std::string identifier;
+    if (factory) {
+        identifier = factory();
+    } else {
+        std::random_device source;
+        std::ostringstream output;
+        output << "sess_" << std::hex << std::setfill('0');
+        for (std::size_t index = 0; index < 24; ++index) {
+            output << std::setw(2) << (source() & 0xffu);
+        }
+        identifier = output.str();
+    }
+    if (!valid_agent_session_id(identifier)) {
+        fail("/runtime/agent-session/id",
+             "session ID factory must return non-empty bounded UTF-8 text");
+    }
+    return identifier;
 }
 
 bool persistence_enabled(const ConstructionPlan& plan,
@@ -661,6 +692,7 @@ class DeclarativeRuntimeHost::Impl {
             fail("/runtime/max_recorded_diagnostics", "must be positive");
         }
         initialize_persistence();
+        initialize_agent_session();
         initialize_registry();
         initialize_graph();
         initialize_runtime();
@@ -805,7 +837,8 @@ class DeclarativeRuntimeHost::Impl {
     void initialize_persistence() {
         persistence_state_ = prepare_runtime_restore(plan_, std::nullopt);
         const bool approval_policy = approval_policy_configured(plan_, config_);
-        if (persistence_state_.declarations.empty() && !approval_policy) {
+        if (persistence_state_.declarations.empty() && !approval_policy &&
+            !agent_repl_profile(plan_)) {
             return;
         }
         if (!persistence_enabled(plan_, config_)) {
@@ -869,6 +902,54 @@ class DeclarativeRuntimeHost::Impl {
                     },
                     persistence_write_interval_ms(plan_));
         }
+    }
+
+    void initialize_agent_session() {
+        if (!agent_repl_profile(plan_)) {
+            return;
+        }
+        const std::uint64_t now = wall_time_ms();
+        const auto session = retained_agent_session_fields_.find("session");
+        if (session != retained_agent_session_fields_.end() &&
+            session->is_object()) {
+            const auto timestamp = [](const nlohmann::json& value)
+                -> std::optional<std::uint64_t> {
+                if (value.is_number_unsigned()) {
+                    return value.get<std::uint64_t>();
+                }
+                if (value.is_number_integer()) {
+                    const auto selected = value.get<std::int64_t>();
+                    if (selected >= 0) {
+                        return static_cast<std::uint64_t>(selected);
+                    }
+                }
+                return std::nullopt;
+            };
+            const auto identifier = session->find("id");
+            const auto created = session->find("created_ms");
+            const auto last_active = session->find("last_active_ms");
+            const auto created_value =
+                created == session->end() ? std::nullopt : timestamp(*created);
+            const auto last_active_value = last_active == session->end()
+                                               ? std::nullopt
+                                               : timestamp(*last_active);
+            if (identifier != session->end() && identifier->is_string() &&
+                valid_agent_session_id(identifier->get_ref<const std::string&>()) &&
+                created_value.has_value() && last_active_value.has_value() &&
+                *last_active_value >= *created_value) {
+                agent_session_id_ = identifier->get<std::string>();
+                agent_session_created_ms_ = *created_value;
+                return;
+            }
+            diagnose("agent-session restore ignored an invalid session identity");
+        }
+        agent_session_id_ =
+            new_agent_session_id(config_.agent_session_id_factory);
+        agent_session_created_ms_ = now;
+        retained_agent_session_fields_["session"] = {
+            {"id", agent_session_id_},
+            {"created_ms", now},
+            {"last_active_ms", now}};
     }
 
     void initialize_control_audit() {
@@ -1166,9 +1247,67 @@ class DeclarativeRuntimeHost::Impl {
             snapshot.sections.emplace(
                 "agent-session",
                 remembered_policy_->snapshot_section(
-                    retained_agent_session_fields_));
+                    agent_session_fields_for_snapshot(snapshot.created_ms)));
         }
         return snapshot;
+    }
+
+    nlohmann::json
+    agent_session_fields_for_snapshot(std::uint64_t last_active_ms) const {
+        nlohmann::json fields = retained_agent_session_fields_;
+        if (!agent_session_id_.empty()) {
+            fields["session"] = {
+                {"id", agent_session_id_},
+                {"created_ms", agent_session_created_ms_},
+                {"last_active_ms",
+                 std::max(last_active_ms, agent_session_created_ms_)}};
+        }
+        return fields;
+    }
+
+    commands::CommandResult start_new_agent_session() {
+        if (!agent_repl_profile(plan_)) {
+            return commands::CommandResult::failed(
+                "agent/REPL profile is not active");
+        }
+        const std::string previous = agent_session_id_;
+        const std::uint64_t now = wall_time_ms();
+        agent_session_id_ =
+            new_agent_session_id(config_.agent_session_id_factory);
+        if (agent_session_id_ == previous) {
+            agent_session_id_ = new_agent_session_id();
+        }
+        agent_session_created_ms_ = now;
+        retained_agent_session_fields_["session"] = {
+            {"id", agent_session_id_},
+            {"created_ms", now},
+            {"last_active_ms", now}};
+
+        bool persisted = false;
+        if (persistence_coalescer_ != nullptr) {
+            try {
+                if (persistence_timer_ != 0) {
+                    (void)app_.scheduler().cancel(persistence_timer_);
+                    persistence_timer_ = 0;
+                }
+                auto result = persistence_coalescer_->flush_clean_exit(
+                    persistence_now_ms(),
+                    make_persistence_snapshot(capture_persistence_section()));
+                if (result.has_value()) {
+                    record_persistence_write(*result);
+                    persisted = result->written();
+                }
+            } catch (const std::exception& error) {
+                diagnose(std::string("new agent session persistence failed: ") +
+                         error.what());
+            }
+        }
+        return commands::CommandResult::completed(
+            {{"session_id", agent_session_id_},
+             {"previous_session_id",
+              previous.empty() ? nlohmann::json(nullptr)
+                               : nlohmann::json(previous)},
+             {"persisted", persisted}});
     }
 
     std::uint64_t persistence_now_ms() {
@@ -1218,7 +1357,8 @@ class DeclarativeRuntimeHost::Impl {
         return {
             {"enabled",
              (!persistence_state_.declarations.empty() ||
-              approval_policy_configured(plan_, config_)) &&
+              approval_policy_configured(plan_, config_) ||
+              agent_repl_profile(plan_)) &&
                  persistence_enabled(plan_, config_)},
             {"active", persistence_store_ != nullptr &&
                            persistence_store_->active()},
@@ -1244,6 +1384,9 @@ class DeclarativeRuntimeHost::Impl {
              persistence_coalescer_ != nullptr
                  ? persistence_coalescer_->attempts()
                  : 0},
+            {"agent_session",
+             {{"profile_active", !agent_session_id_.empty()},
+              {"id_present", !agent_session_id_.empty()}}},
             {"approvals",
              {{"remembered_enabled",
                remembered_approvals_enabled(plan_, config_)},
@@ -2134,6 +2277,23 @@ class DeclarativeRuntimeHost::Impl {
                      {"diagnostic_count", diagnostics_.size()},
                      {"persistence", persistence_inspection()}});
             });
+
+        if (!commands_.register_command("session.new",
+                                        "Start a new agent session")) {
+            fail("/runtime/commands/session.new",
+                 "application command registration failed");
+        }
+        commands_.add_handler(
+            "session.new", commands::HandlerTier::Application, "",
+            [this](const commands::CommandContext&) {
+                return agent_repl_profile(plan_);
+            },
+            [this](const commands::CommandContext&) {
+                return start_new_agent_session();
+            },
+            [](const commands::CommandContext&) {
+                return "agent/REPL profile is not active";
+            });
     }
 
     void drain_initialization(std::string_view stage) {
@@ -2169,6 +2329,8 @@ class DeclarativeRuntimeHost::Impl {
     std::optional<persistence::SnapshotEnvelope>
         loaded_persistence_snapshot_;
     nlohmann::json retained_agent_session_fields_ = nlohmann::json::object();
+    std::string agent_session_id_;
+    std::uint64_t agent_session_created_ms_ = 0;
     std::unique_ptr<persistence::SnapshotStore> persistence_store_;
     std::unique_ptr<persistence::SnapshotSaveCoalescer> persistence_coalescer_;
     Scheduler::TimerId persistence_timer_ = 0;
@@ -2239,6 +2401,10 @@ PostResult DeclarativeRuntimeHost::request_shutdown(std::string reason) {
 
 const std::string& DeclarativeRuntimeHost::selected_view_id() const noexcept {
     return impl_->selected_view_id_;
+}
+
+const std::string& DeclarativeRuntimeHost::agent_session_id() const noexcept {
+    return impl_->agent_session_id_;
 }
 
 const std::vector<std::string>&

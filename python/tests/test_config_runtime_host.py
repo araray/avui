@@ -131,6 +131,7 @@ def host_at(
         RuntimeHostConfig(
             activate_providers=activate_providers,
             force_ascii=True,
+            persistence_enabled=False,
             provider_services=provider_services,
             composer_editor_activity=composer_editor_activity,
         ),
@@ -226,9 +227,7 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
                 "envelope": "avui.control/v1",
                 "id": "host-inspect",
                 "method": "inspect",
-                "target": (
-                    "avui://app/com.example.avui-hello/view/main/widget/root"
-                ),
+                "target": ("avui://app/com.example.avui-hello/view/main/widget/root"),
                 "arguments": {},
                 "traceId": "trace-host-inspect",
             }
@@ -372,9 +371,7 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
         )
         assert get_state(f"{app}/command/quit")["target"] == "app.quit"
         assert get_state(f"{app}/command/app.quit")["kind"] == "command"
-        assert get_state(f"{app}/selection/labels")["$schema"] == (
-            "avui.selection/v1"
-        )
+        assert get_state(f"{app}/selection/labels")["$schema"] == ("avui.selection/v1")
         assert get_state(f"{app}/approval/host-apr")["request"]["arguments"] == {
             "value": "[redacted]"
         }
@@ -423,8 +420,7 @@ def test_host_exposes_live_queue_mediated_control_inspection() -> None:
         assert f"{app}/approval/host-apr" in root_children
         assert host.control_audit.count > 0
         assert any(
-            record.event == "operation.invoke"
-            for record in host.control_audit.records
+            record.event == "operation.invoke" for record in host.control_audit.records
         )
     finally:
         host.close()
@@ -445,8 +441,7 @@ def test_control_get_reads_typed_model_state() -> None:
                     "id": "get-account-model",
                     "method": "get",
                     "target": (
-                        "avui://app/com.example.avui-user-accounts/"
-                        "model/account-rows"
+                        "avui://app/com.example.avui-user-accounts/model/account-rows"
                     ),
                     "arguments": {},
                     "capabilityToken": "internal",
@@ -474,8 +469,7 @@ def test_control_get_reads_typed_model_state() -> None:
                     "id": "watch-account-model",
                     "method": "watch",
                     "target": (
-                        "avui://app/com.example.avui-user-accounts/"
-                        "model/account-rows"
+                        "avui://app/com.example.avui-user-accounts/model/account-rows"
                     ),
                     "arguments": {},
                     "capabilityToken": "internal",
@@ -511,10 +505,7 @@ def test_lifecycle_transitions_use_the_direct_event_route() -> None:
         for event in journal
         if getattr(event, "type", None) == "app.lifecycle.changed"
     ]
-    assert [
-        (event.payload["from"], event.payload["to"])
-        for event in lifecycle
-    ] == [
+    assert [(event.payload["from"], event.payload["to"]) for event in lifecycle] == [
         ("CREATED", "VALIDATING"),
         ("VALIDATING", "STARTING"),
         ("STARTING", "RUNNING"),
@@ -527,9 +518,7 @@ def test_lifecycle_transitions_use_the_direct_event_route() -> None:
         and event.payload["lifecycle_sequence"] < event.seq
         for event in lifecycle
     )
-    view_lifecycle = [
-        event for event in journal if event.type.startswith("view.")
-    ]
+    view_lifecycle = [event for event in journal if event.type.startswith("view.")]
     assert [event.type for event in view_lifecycle] == [
         "view.state.changed",
         "view.activated",
@@ -626,7 +615,7 @@ def test_close_attempts_both_observer_detaches_after_failures(
 def test_close_detaches_host_callbacks_and_preserves_caller_replacements() -> None:
     host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
     handler_ids = set(host._application_command_handlers)
-    assert len(handler_ids) == 7
+    assert len(handler_ids) == 8
     host.close()
 
     assert host._application_command_handlers == []
@@ -848,10 +837,7 @@ def test_lifecycle_overflow_publishes_normalized_queue_diagnostic() -> None:
 
     queue = host.application.queue
     for _index in range(lane_capacity(Lane.LIFECYCLE)):
-        assert (
-            queue.post(Message(Lane.LIFECYCLE, lambda: None))
-            is PostResult.ACCEPTED
-        )
+        assert queue.post(Message(Lane.LIFECYCLE, lambda: None)) is PostResult.ACCEPTED
     assert (
         queue.post(
             Message(
@@ -1081,8 +1067,7 @@ views:
                 "id": "inspect-restored-snapshot",
                 "method": "inspect",
                 "target": (
-                    "avui://app/com.example.persistence-host/"
-                    "snapshot/snapshot-restore"
+                    "avui://app/com.example.persistence-host/snapshot/snapshot-restore"
                 ),
                 "arguments": {},
                 "traceId": "trace-inspect-restored-snapshot",
@@ -1133,9 +1118,7 @@ views:
         state_path.read_bytes(),
         expected_app="com.example.persistence-host",
     )
-    assert saved.sections["widgets"].fields["rows-table"]["columns"] == {
-        "name": 23
-    }
+    assert saved.sections["widgets"].fields["rows-table"]["columns"] == {"name": 23}
     assert saved.sections["widgets"].fields["rows-table"]["selection_keys"] == [
         "redacted"
     ]
@@ -1223,9 +1206,7 @@ views:
         ClientIdentity("agent", "1", "stdio", "same-user"),
         "trace-connect-timeout-client",
     )
-    host.control_sessions.authenticate(
-        "timeout-client", "trace-auth-timeout-client"
-    )
+    host.control_sessions.authenticate("timeout-client", "trace-auth-timeout-client")
     timeout_token = host.control_sessions.activate(
         "timeout-client",
         ("2026-07-28",),
@@ -1279,9 +1260,7 @@ views:
             ApprovalRisk.HIGH,
             "trace-remember-export",
             "Exports application data.",
-            capability_resource=(
-                "avui://app/com.example.approval-host/model/items"
-            ),
+            capability_resource=("avui://app/com.example.approval-host/model/items"),
         )
     )
     host.approvals.present("remember-export")
@@ -1315,6 +1294,85 @@ views:
     after_revoke = make_host()
     assert after_revoke.approvals.remembered_policy_inspection()["count"] == 0
     after_revoke.close()
+
+
+def test_agent_session_id_survives_restart_and_session_new_rotates_it(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "agent-session.yaml"
+    config_path.write_text(
+        """\
+schema: avui.app/v1
+application:
+  name: Agent session
+  id: com.example.agent-session
+  profile: agent-repl
+views:
+  main:
+    children:
+      - {type: agent-transcript, id: transcript}
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    state_path = tmp_path / "state.json"
+    generated = iter(("sess_first", "sess_second"))
+
+    def make_host() -> DeclarativeRuntimeHost:
+        return DeclarativeRuntimeHost(
+            loaded.plan,
+            loaded.source.document,
+            config_path,
+            RuntimeHostConfig(
+                activate_providers=False,
+                force_ascii=True,
+                state_path=state_path,
+                persistence_instance_id="agent-session-test",
+                agent_session_id_factory=lambda: next(generated),
+            ),
+            HeadlessBackend(HeadlessConfig(Size(60, 12))),
+        )
+
+    first = make_host()
+    assert first.agent_session_id == "sess_first"
+    first.start()
+    first.close()
+    saved = decode_snapshot(
+        state_path.read_bytes(), expected_app="com.example.agent-session"
+    )
+    identity = saved.sections["agent-session"].fields["session"]
+    assert isinstance(identity, dict)
+    assert identity["id"] == "sess_first"
+
+    resumed = make_host()
+    assert resumed.agent_session_id == "sess_first"
+    resumed.start()
+    result = resumed.commands.invoke("session.new", None, CommandContext())
+    assert result.status is CommandStatus.COMPLETED
+    assert result.value == {
+        "session_id": "sess_second",
+        "previous_session_id": "sess_first",
+        "persisted": True,
+    }
+    assert resumed.agent_session_id == "sess_second"
+    resumed.close()
+
+    restarted = make_host()
+    assert restarted.agent_session_id == "sess_second"
+    restarted.close()
+
+
+def test_session_new_is_queryably_disabled_outside_agent_profile() -> None:
+    host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
+    enablement = host.commands.query_enablement("session.new", CommandContext())
+    assert not enablement.enabled
+    assert enablement.reason == "agent/REPL profile is not active"
+    result = host.commands.invoke("session.new", None, CommandContext())
+    assert result.status is CommandStatus.DISABLED
+    assert host.agent_session_id is None
+    host.close()
 
 
 def test_control_snapshot_capture_and_restore_use_live_persistence(
@@ -1824,10 +1882,7 @@ def test_interrupt_commands_cancel_foreground_and_confirm_shutdown() -> None:
     confirming.start()
     assert invoke_outcome(confirming, "app.interrupt") == "idle-hint"
     assert confirming.diagnostics[-1] == confirming.interrupts.config.idle_hint
-    assert (
-        invoke_outcome(confirming, "app.interrupt")
-        == "confirmation-requested"
-    )
+    assert invoke_outcome(confirming, "app.interrupt") == "confirmation-requested"
     confirming.application.drain(4096)
     dialog = confirming.tree.find("root/__confirmation_dialog")
     assert isinstance(dialog, Dialog)
@@ -1859,10 +1914,7 @@ def test_force_quit_uses_last_resort_when_confirmation_is_unavailable() -> None:
         HeadlessBackend(HeadlessConfig(Size(80, 20))),
     )
     host.start()
-    assert (
-        invoke_outcome(host, "app.force_quit_confirmation")
-        == "shutdown-requested"
-    )
+    assert invoke_outcome(host, "app.force_quit_confirmation") == "shutdown-requested"
     assert len(confirmations.requests) == 1
     host.session.run_cycle()
     assert host.application.state is AppState.TERMINATED
@@ -1901,7 +1953,11 @@ views:
         loaded.plan,
         loaded.source.document,
         config,
-        RuntimeHostConfig(activate_providers=False, force_ascii=True),
+        RuntimeHostConfig(
+            activate_providers=False,
+            force_ascii=True,
+            persistence_enabled=False,
+        ),
         HeadlessBackend(HeadlessConfig(Size(80, 20))),
     )
     assert host.interrupts.config == InterruptPolicyConfig(
@@ -1928,6 +1984,7 @@ views:
         RuntimeHostConfig(
             activate_providers=False,
             force_ascii=True,
+            persistence_enabled=False,
             interrupt_policy=InterruptPolicyConfig(enabled=True),
         ),
         HeadlessBackend(HeadlessConfig(Size(80, 20))),
@@ -1973,9 +2030,8 @@ views:
     assert settings_button.mounted
     settings_root = host.tree.find("settings-root")
     assert settings_root is not None and settings_root.widget_scope is not None
-    assert (
-        settings_root.widget_scope.parent
-        is host.application.views.lifecycle_scope("settings")
+    assert settings_root.widget_scope.parent is host.application.views.lifecycle_scope(
+        "settings"
     )
     main_root = host.tree.find("main-root")
     assert main_root is not None
@@ -2006,9 +2062,7 @@ views:
     assert host.focus.focused is settings_button
     assert host.focus.scope_depth == 1
     assert host.tree.address_prefix.endswith("/view/settings/widget/")
-    assert settings_button.address.endswith(
-        "/view/settings/widget/settings-button"
-    )
+    assert settings_button.address.endswith("/view/settings/widget/settings-button")
     report = host.control_resolver.inspect(
         "avui://app/com.example.view-switch/view/settings"
     )
@@ -2044,9 +2098,7 @@ views:
     assert [root.identifier for root in selected_second.tree.base_roots] == [
         "settings-root"
     ]
-    assert selected_second.focus.focused is selected_second.tree.find(
-        "settings-button"
-    )
+    assert selected_second.focus.focused is selected_second.tree.find("settings-button")
     selected_second.close()
 
 
@@ -2097,7 +2149,9 @@ def test_managed_suspension_pauses_and_restores_declarative_host() -> None:
     host.close()
 
 
-def test_windows_default_suspension_launches_comspec(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_windows_default_suspension_launches_comspec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     launches: list[tuple[list[str], bool]] = []
 
     def run(command: list[str], *, check: bool) -> subprocess.CompletedProcess[str]:
@@ -2175,6 +2229,7 @@ views:
         RuntimeHostConfig(
             activate_providers=False,
             force_ascii=True,
+            persistence_enabled=False,
             session=session_config,
             widget_registry=widget_registry,
             provider_services=provider_services,

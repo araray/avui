@@ -208,6 +208,7 @@ _COMMANDS = tuple(
         "overlay.dismiss",
         "palette.open",
         "select.open",
+        "session.new",
         "status.refresh",
         "table.autowidth",
         "table.cursor_edge",

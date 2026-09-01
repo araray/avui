@@ -112,6 +112,9 @@ struct RuntimeHostConfig {
     // Sensitive fields pass through this callback before capture. When empty,
     // the host uses the safe default of excluding every sensitive value.
     persistence::Redactor persistence_redactor;
+    // Optional deterministic seam for tests/embedders. The returned value
+    // must be non-empty UTF-8 text bounded to 256 characters.
+    std::function<std::string()> agent_session_id_factory;
 
     // Tooling such as explain-layout mounts and renders the validated graph
     // but must never execute a declared provider (AVUI-CFG-025/028). Bindings
@@ -200,6 +203,8 @@ class DeclarativeRuntimeHost {
     PostResult request_shutdown(std::string reason);
 
     const std::string& selected_view_id() const noexcept;
+    // Empty outside the agent-repl profile.
+    const std::string& agent_session_id() const noexcept;
     const std::vector<std::string>& diagnostics() const noexcept;
     // Read-only policy/restore report. It contains no persisted field values.
     nlohmann::json persistence_inspection() const;

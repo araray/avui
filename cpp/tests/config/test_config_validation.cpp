@@ -136,6 +136,7 @@ TEST(ConfigValidation, CoreCatalogIsDerivedFromImplementedTypedRegistries) {
     EXPECT_TRUE(catalog.command_names.count("palette.open"));
     EXPECT_TRUE(catalog.command_names.count("dialog.accept"));
     EXPECT_TRUE(catalog.command_names.count("notifications.open_history"));
+    EXPECT_TRUE(catalog.command_names.count("session.new"));
     EXPECT_TRUE(catalog.command_names.count("status.refresh"));
     EXPECT_TRUE(catalog.command_names.count("transcript.block.toggle"));
     EXPECT_TRUE(catalog.command_names.count("transcript.timestamps.toggle"));

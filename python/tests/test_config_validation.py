@@ -97,6 +97,7 @@ def test_core_catalog_is_derived_from_python_typed_registries() -> None:
         "notifications.open_history",
         "palette.open",
         "select.open",
+        "session.new",
         "status.refresh",
         "table.sort",
         "tree.expand",

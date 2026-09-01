@@ -14757,3 +14757,33 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   is clean. No CI/workflow file was touched.
 - Next: implement `session.new`, the sole remaining Appendix 17.14 command gap,
   at the stable persistent agent/REPL session boundary.
+
+### R48 — stable resumable agent-session identity (AVUI-CMD-001…004 COMPLETE; AVUI-AGT-018…020 / AVUI-SER-019…020 PARTIAL)
+
+- Both declarative hosts now activate snapshot persistence for the
+  `agent-repl` profile even when no ordinary widget field is declared, own a
+  bounded opaque `session.id` plus `created_ms` / `last_active_ms`, and restore
+  that identity from the version-3 `avui.session/v1` section. Invalid persisted
+  identity records are ignored with a diagnostic and replaced safely.
+- Implemented the final Appendix 17.14 command, `session.new`, in the shared
+  validation catalogs and both hosts. It is queryably enabled only for the
+  `agent-repl` profile, rotates the ID, preserves unrelated session fields and
+  remembered approval policy, and forces the new identity through the atomic
+  snapshot writer immediately. The command reports both IDs and whether the
+  durable write succeeded. Tests can inject a deterministic ID factory.
+- Added a read-only host accessor for the current agent-session ID and
+  value-free persistence inspection flags. Mirrored restart tests prove an ID
+  survives host reconstruction and that the explicitly rotated ID is the one
+  restored next. Non-agent tests prove the command remains registered but
+  disabled with the stable profile reason.
+- Reconciled restored file 09 Schema 10.1 with file 13 and the implemented
+  `avui.snapshot/v1` envelope: the worked JSON now includes required
+  `app_version`, section `version`, and `fields` members.
+- Verification: all **54 Python runtime-host/catalog tests** pass; focused
+  Ruff formatting/lint and strict mypy are clean. The warning-clean native
+  build succeeds and all **50 native runtime-host/catalog tests** pass. Diff
+  hygiene is clean. No CI/workflow file was touched.
+- Next: complete the remaining session profile adapters in Table 10.10:
+  transcript metadata/content honesty, composer defaults/opt-ins, layout/model/
+  viewport projection and restore, session snapshot indexing, and the audited
+  transcript-content opt-in edge.

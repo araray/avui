@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 import itertools
 import os
 from pathlib import Path
+import secrets
 import time
 from typing import NoReturn
 from urllib.parse import quote
@@ -223,6 +224,7 @@ class RuntimeHostConfig:
     state_path: Path | None = None
     persistence_instance_id: str | None = None
     persistence_redactor: Redactor | None = None
+    agent_session_id_factory: Callable[[], str] | None = None
     confirmation_service: ModalConfirmationService | None = None
     interrupt_status_hint: Callable[[str], None] | None = None
     suspension_activity: Callable[[], object] | None = None
@@ -322,6 +324,12 @@ class RuntimeHostConfig:
         ):
             raise TypeError(
                 "runtime host persistence redactor must be callable or None"
+            )
+        if self.agent_session_id_factory is not None and not callable(
+            self.agent_session_id_factory
+        ):
+            raise TypeError(
+                "runtime host agent session ID factory must be callable or None"
             )
         if self.confirmation_service is not None and not isinstance(
             self.confirmation_service, ModalConfirmationService
@@ -500,6 +508,26 @@ def _color_level(spelling: str) -> ColorLevel | None:
 
 _PERSISTENCE_INSTANCE_SEQUENCE = itertools.count(1)
 _SNAPSHOT_SEQUENCE = itertools.count(1)
+
+
+def _valid_agent_session_id(value: object) -> bool:
+    if not isinstance(value, str) or not value or "\0" in value:
+        return False
+    try:
+        return len(value.encode("utf-8")) <= 256
+    except UnicodeError:
+        return False
+
+
+def _new_agent_session_id(factory: Callable[[], str] | None) -> str:
+    identifier = "sess_" + secrets.token_urlsafe(24) if factory is None else factory()
+    if not _valid_agent_session_id(identifier):
+        _fail(
+            "/runtime/agent-session/id",
+            "session ID factory must return non-empty bounded UTF-8 text",
+        )
+    assert isinstance(identifier, str)
+    return identifier
 
 
 def _persistence_enabled(plan: ConstructionPlan, override: bool | None) -> bool:
@@ -809,10 +837,13 @@ class DeclarativeRuntimeHost:
         self._persistence_tracking = False
         self._loaded_persistence_snapshot: SnapshotEnvelope | None = None
         self._retained_agent_session_fields: dict[str, object] = {}
+        self._agent_session_id = ""
+        self._agent_session_created_ms = 0
         self.persistence_state: RuntimeRestoreState = prepare_runtime_restore(
             plan, None
         )
         self._initialize_persistence()
+        self._initialize_agent_session()
         self._closed = False
         self._hooks: list[int] = []
         self._host_keymap_bindings: list[int] = []
@@ -850,10 +881,8 @@ class DeclarativeRuntimeHost:
         self.commands = CommandRegistry(self.emitter)
         self.focus = FocusManager(self.emitter)
         self.router = EventRouter(self.emitter, self.commands)
-        self._queue_overflow_observer = (
-            self.application.queue.add_overflow_observer(
-                self._publish_queue_overflow
-            )
+        self._queue_overflow_observer = self.application.queue.add_overflow_observer(
+            self._publish_queue_overflow
         )
 
         def observe_lifecycle(note: LifecycleNotification) -> None:
@@ -1091,9 +1120,7 @@ class DeclarativeRuntimeHost:
             publish_approval_event,
             audit=self.control_audit,
             trusted=self.config.approval_trusted,
-            remembered_allowed=_remembered_approvals_enabled(
-                self.plan, self.config
-            ),
+            remembered_allowed=_remembered_approvals_enabled(self.plan, self.config),
             remembered_policy=self.remembered_policy,
         )
         self.control_sessions = SessionRegistry(
@@ -1222,9 +1249,7 @@ class DeclarativeRuntimeHost:
         self._queue_overflow_observer = 0
         if isinstance(application, Application) and queue_overflow_observer:
             try:
-                application.queue.remove_overflow_observer(
-                    queue_overflow_observer
-                )
+                application.queue.remove_overflow_observer(queue_overflow_observer)
             except BaseException as error:
                 errors.append(error)
         view_event_observer = getattr(self, "_view_event_observer", 0)
@@ -1429,7 +1454,12 @@ class DeclarativeRuntimeHost:
 
     def _initialize_persistence(self) -> None:
         approval_policy = _approval_policy_configured(self.plan, self.config)
-        if self.persistence_state.declarations.empty and not approval_policy:
+        agent_profile = _application_value(self.plan, "profile") == "agent-repl"
+        if (
+            self.persistence_state.declarations.empty
+            and not approval_policy
+            and not agent_profile
+        ):
             return
         if not _persistence_enabled(self.plan, self.config.persistence_enabled):
             if _remembered_approvals_enabled(self.plan, self.config):
@@ -1490,6 +1520,37 @@ class DeclarativeRuntimeHost:
                 interval_ms=_persistence_write_interval_ms(self.plan),
             )
 
+    def _initialize_agent_session(self) -> None:
+        if _application_value(self.plan, "profile") != "agent-repl":
+            return
+        now_ms = time.time_ns() // 1_000_000
+        session = self._retained_agent_session_fields.get("session")
+        if isinstance(session, dict):
+            identifier = session.get("id")
+            created_ms = session.get("created_ms")
+            last_active_ms = session.get("last_active_ms")
+            if (
+                _valid_agent_session_id(identifier)
+                and type(created_ms) is int
+                and created_ms >= 0
+                and type(last_active_ms) is int
+                and last_active_ms >= created_ms
+            ):
+                assert isinstance(identifier, str)
+                self._agent_session_id = identifier
+                self._agent_session_created_ms = created_ms
+                return
+            self.diagnose("agent-session restore ignored an invalid session identity")
+        self._agent_session_id = _new_agent_session_id(
+            self.config.agent_session_id_factory
+        )
+        self._agent_session_created_ms = now_ms
+        self._retained_agent_session_fields["session"] = {
+            "id": self._agent_session_id,
+            "created_ms": now_ms,
+            "last_active_ms": now_ms,
+        }
+
     def _initialize_control_audit(self) -> AuditLog:
         persistence_store = self.persistence_store
         if persistence_store is None or not persistence_store.active:
@@ -1532,8 +1593,7 @@ class DeclarativeRuntimeHost:
 
     def _view_widget_prefix(self, view_id: str) -> str:
         return (
-            f"{self._application_address()}/view/"
-            f"{quote(view_id, safe='-._~')}/widget/"
+            f"{self._application_address()}/view/{quote(view_id, safe='-._~')}/widget/"
         )
 
     def _snapshot_address(self, snapshot: SnapshotEnvelope) -> str:
@@ -1707,7 +1767,7 @@ class DeclarativeRuntimeHost:
         remembered = getattr(self, "remembered_policy", None)
         if isinstance(remembered, RememberedPolicyRegistry):
             sections["agent-session"] = remembered.snapshot_section(
-                self._retained_agent_session_fields
+                self._agent_session_fields_for_snapshot(created_ms)
             )
         return SnapshotEnvelope(
             f"snap-{created_ms}-{next(_SNAPSHOT_SEQUENCE)}",
@@ -1715,6 +1775,67 @@ class DeclarativeRuntimeHost:
             created_ms,
             _application_version(self.plan),
             sections,
+        )
+
+    def _agent_session_fields_for_snapshot(
+        self, last_active_ms: int
+    ) -> dict[str, object]:
+        fields = dict(self._retained_agent_session_fields)
+        if self._agent_session_id:
+            fields["session"] = {
+                "id": self._agent_session_id,
+                "created_ms": self._agent_session_created_ms,
+                "last_active_ms": max(last_active_ms, self._agent_session_created_ms),
+            }
+        return fields
+
+    @property
+    def agent_session_id(self) -> str | None:
+        """Return the active resumable agent-session ID, when applicable."""
+
+        return self._agent_session_id or None
+
+    def _start_new_agent_session(self) -> CommandResult:
+        if _application_value(self.plan, "profile") != "agent-repl":
+            return CommandResult.failed("agent/REPL profile is not active")
+        previous = self._agent_session_id
+        now_ms = time.time_ns() // 1_000_000
+        self._agent_session_id = _new_agent_session_id(
+            self.config.agent_session_id_factory
+        )
+        if self._agent_session_id == previous:
+            self._agent_session_id = _new_agent_session_id(None)
+        self._agent_session_created_ms = now_ms
+        self._retained_agent_session_fields["session"] = {
+            "id": self._agent_session_id,
+            "created_ms": now_ms,
+            "last_active_ms": now_ms,
+        }
+
+        persisted = False
+        coalescer = self.persistence_coalescer
+        if coalescer is not None:
+            try:
+                if self._persistence_timer:
+                    self.application.scheduler.cancel(self._persistence_timer)
+                    self._persistence_timer = 0
+                result = coalescer.flush_clean_exit(
+                    self._make_persistence_snapshot(
+                        self._capture_persistence_section()
+                    ),
+                    now_ms=self.application.clock.now_ms,
+                )
+                if result is not None:
+                    self._record_persistence_write(result)
+                    persisted = result.written
+            except Exception as error:
+                self.diagnose(f"new agent session persistence failed: {error}")
+        return CommandResult.completed(
+            {
+                "session_id": self._agent_session_id,
+                "previous_session_id": previous or None,
+                "persisted": persisted,
+            }
         )
 
     def _record_persistence_write(self, result: WriteResult) -> None:
@@ -1735,6 +1856,7 @@ class DeclarativeRuntimeHost:
                 (
                     not self.persistence_state.declarations.empty
                     or _approval_policy_configured(self.plan, self.config)
+                    or _application_value(self.plan, "profile") == "agent-repl"
                 )
                 and _persistence_enabled(self.plan, self.config.persistence_enabled)
             ),
@@ -1747,6 +1869,10 @@ class DeclarativeRuntimeHost:
             "multi_instance": policy.get("multi_instance", "disable"),
             "pending": coalescer is not None and coalescer.pending,
             "write_attempts": coalescer.attempts if coalescer is not None else 0,
+            "agent_session": {
+                "profile_active": bool(self._agent_session_id),
+                "id_present": bool(self._agent_session_id),
+            },
             "approvals": {
                 "remembered_enabled": _remembered_approvals_enabled(
                     self.plan, self.config
@@ -1834,9 +1960,7 @@ class DeclarativeRuntimeHost:
             return
         try:
             coalescer.notify(
-                self._make_persistence_snapshot(
-                    self._capture_persistence_section()
-                ),
+                self._make_persistence_snapshot(self._capture_persistence_section()),
                 now_ms=self.application.clock.now_ms,
             )
             self._schedule_persistence_poll()
@@ -1938,9 +2062,7 @@ class DeclarativeRuntimeHost:
     def _publish_command_event(self, event: Event) -> None:
         self._publish_direct(event)
 
-    def _publish_queue_overflow(
-        self, diagnostic: QueueOverflowDiagnostic
-    ) -> None:
+    def _publish_queue_overflow(self, diagnostic: QueueOverflowDiagnostic) -> None:
         self.diagnose(
             "runtime.queue.overflow: "
             f"lane {int(diagnostic.lane)} collapsed lifecycle intent "
@@ -1960,9 +2082,7 @@ class DeclarativeRuntimeHost:
                 )
             )
         except BaseException as error:
-            self.diagnose(
-                f"runtime.queue.overflow event delivery failed: {error}"
-            )
+            self.diagnose(f"runtime.queue.overflow event delivery failed: {error}")
 
     def _interrupt_status_hint(self, hint: str) -> None:
         callback = self.config.interrupt_status_hint
@@ -2064,9 +2184,9 @@ class DeclarativeRuntimeHost:
             ("view.next", "Activate next View"),
             ("view.previous", "Activate previous View"),
         ):
-            if not self.commands.is_registered(identifier) and not self.commands.register_command(
-                identifier, title
-            ):
+            if not self.commands.is_registered(
+                identifier
+            ) and not self.commands.register_command(identifier, title):
                 _fail("/runtime/commands", f"cannot register {identifier!r}")
 
         def target_within_tabs(context: CommandContext) -> bool:
@@ -2110,6 +2230,7 @@ class DeclarativeRuntimeHost:
             ("app.interrupt", "Interrupt"),
             ("app.quit", "Quit"),
             ("app.suspend", "Suspend"),
+            ("session.new", "Start a new agent session"),
         ):
             if not self.commands.register_command(identifier, title):
                 _fail("/runtime/commands", f"cannot register {identifier!r}")
@@ -2144,6 +2265,12 @@ class DeclarativeRuntimeHost:
             )
             return CommandResult.completed()
 
+        def agent_session_enabled(_context: CommandContext) -> bool:
+            return _application_value(self.plan, "profile") == "agent-repl"
+
+        def agent_session_disabled(_context: CommandContext) -> str:
+            return "agent/REPL profile is not active"
+
         for command_id, handler in (
             ("app.force_quit_confirmation", force_quit),
             ("app.interrupt", interrupt),
@@ -2160,13 +2287,21 @@ class DeclarativeRuntimeHost:
                     handler,
                 )
             )
+        self._application_command_handlers.append(
+            self.commands.add_handler(
+                "session.new",
+                HandlerTier.APPLICATION,
+                "",
+                agent_session_enabled,
+                lambda _context: self._start_new_agent_session(),
+                agent_session_disabled,
+            )
+        )
 
     def _switch_relative_view(self, delta: int) -> CommandResult:
         views = self.forest.views
         if len(views) < 2:
-            return CommandResult.failed(
-                "presentation scope has fewer than two Views"
-            )
+            return CommandResult.failed("presentation scope has fewer than two Views")
         try:
             index = next(
                 position
@@ -2225,9 +2360,7 @@ class DeclarativeRuntimeHost:
                 self._mounted_root_id = previous_root_id
                 self.control_resolver.select_view(previous.id)
                 if self.application.views.active_view != previous.id:
-                    self.application.views.activate(
-                        previous.id, "view-switch rollback"
-                    )
+                    self.application.views.activate(previous.id, "view-switch rollback")
                 saved = self._view_focus.pop(previous.id, None)
                 if saved is not None:
                     self.focus.restore_scopes(saved)

@@ -691,6 +691,7 @@ DeclarativeCatalog core_declarative_catalog() {
                              "overlay.dismiss",
                              "palette.open",
                              "select.open",
+                             "session.new",
                              "status.refresh",
                              "table.autowidth",
                              "table.cursor_edge",

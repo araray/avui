@@ -980,6 +980,93 @@ TEST(ConfigRuntimeHost, RememberedApprovalsPersistReloadAndStayRevocable) {
               0);
 }
 
+TEST(ConfigRuntimeHost,
+     AgentSessionIdSurvivesRestartAndSessionNewRotatesIt) {
+    RuntimeStateDirectory state;
+    auto generated = std::make_shared<std::array<std::string, 2>>(
+        std::array<std::string, 2>{"sess_first", "sess_second"});
+    auto generated_index = std::make_shared<std::size_t>(0);
+    const auto config = [&] {
+        RuntimeHostConfig selected;
+        selected.activate_providers = false;
+        selected.state_path = state.path();
+        selected.persistence_instance_id = "agent-session-test";
+        selected.agent_session_id_factory = [generated, generated_index] {
+            if (*generated_index >= generated->size()) {
+                throw std::runtime_error("unexpected session ID generation");
+            }
+            return generated->at((*generated_index)++);
+        };
+        return selected;
+    };
+
+    {
+        VirtualClock clock;
+        backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+        DeclarativeRuntimeHost host(agent_plan(), backend, clock, config());
+        EXPECT_EQ(host.agent_session_id(), "sess_first");
+        host.start();
+        ASSERT_NE(host.request_shutdown("save first agent session"),
+                  PostResult::Rejected);
+        while (host.application().state() == AppState::RUNNING) {
+            (void)host.run_cycle();
+        }
+    }
+    EXPECT_EQ(state.read("com.example.agent-host")
+                  .sections.at("agent-session")
+                  .fields.at("session")
+                  .at("id"),
+              "sess_first");
+
+    {
+        VirtualClock clock;
+        backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+        DeclarativeRuntimeHost host(agent_plan(), backend, clock, config());
+        EXPECT_EQ(host.agent_session_id(), "sess_first");
+        host.start();
+        const commands::CommandResult result =
+            host.commands().invoke("session.new", nullptr, {});
+        ASSERT_EQ(result.status, commands::CommandStatus::Completed);
+        EXPECT_EQ(result.value,
+                  (nlohmann::json{{"session_id", "sess_second"},
+                                  {"previous_session_id", "sess_first"},
+                                  {"persisted", true}}));
+        EXPECT_EQ(host.agent_session_id(), "sess_second");
+        ASSERT_NE(host.request_shutdown("save rotated agent session"),
+                  PostResult::Rejected);
+        while (host.application().state() == AppState::RUNNING) {
+            (void)host.run_cycle();
+        }
+    }
+
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost restarted(agent_plan(), backend, clock, config());
+    EXPECT_EQ(restarted.agent_session_id(), "sess_second");
+}
+
+TEST(ConfigRuntimeHost, SessionNewIsDisabledOutsideAgentProfile) {
+    const ConstructionPlan plan = plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Core Host, id: com.example.core-session, profile: core}
+views:
+  main:
+    children: [{type: label, id: root, text: Core}]
+)yaml");
+    RuntimeHostConfig config;
+    config.activate_providers = false;
+    config.persistence_enabled = false;
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost host(plan, backend, clock, std::move(config));
+    const auto enablement = host.commands().query_enablement("session.new", {});
+    EXPECT_FALSE(enablement.enabled);
+    EXPECT_EQ(enablement.reason, "agent/REPL profile is not active");
+    const auto result = host.commands().invoke("session.new", nullptr, {});
+    EXPECT_EQ(result.status, commands::CommandStatus::Disabled);
+    EXPECT_TRUE(host.agent_session_id().empty());
+}
+
 TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
     RuntimeStateDirectory state;
     RuntimeHostConfig config;
@@ -1275,7 +1362,10 @@ TEST(ConfigRuntimeHost,
 TEST(ConfigRuntimeHost, AgentProfileInterruptCancelsScopeAndQuitChordConfirms) {
     VirtualClock clock;
     backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
-    DeclarativeRuntimeHost host(agent_plan(), backend, clock);
+    RuntimeHostConfig config;
+    config.persistence_enabled = false;
+    DeclarativeRuntimeHost host(agent_plan(), backend, clock,
+                                std::move(config));
     host.start();
     auto* transcript =
         dynamic_cast<widgets::AgentTranscript*>(host.widgets().find("root"));
@@ -1316,7 +1406,10 @@ TEST(ConfigRuntimeHost, AgentProfileInterruptCancelsScopeAndQuitChordConfirms) {
 TEST(ConfigRuntimeHost, AgentToolInspectorConstructsThroughDeclarativeHost) {
     VirtualClock clock;
     backend::HeadlessBackend backend({{80, 16}, "1.0", 16});
-    DeclarativeRuntimeHost host(tool_inspector_plan(), backend, clock);
+    RuntimeHostConfig config;
+    config.persistence_enabled = false;
+    DeclarativeRuntimeHost host(tool_inspector_plan(), backend, clock,
+                                std::move(config));
     host.start();
     auto* inspector =
         dynamic_cast<widgets::AgentToolInspector*>(host.widgets().find("root"));
@@ -1331,7 +1424,10 @@ TEST(ConfigRuntimeHost, AgentToolInspectorConstructsThroughDeclarativeHost) {
 TEST(ConfigRuntimeHost, AgentDiffViewConstructsThroughDeclarativeHost) {
     VirtualClock clock;
     backend::HeadlessBackend backend({{80, 16}, "1.0", 16});
-    DeclarativeRuntimeHost host(diff_view_plan(), backend, clock);
+    RuntimeHostConfig config;
+    config.persistence_enabled = false;
+    DeclarativeRuntimeHost host(diff_view_plan(), backend, clock,
+                                std::move(config));
     host.start();
     auto* diff =
         dynamic_cast<widgets::AgentDiffView*>(host.widgets().find("root"));
@@ -1347,7 +1443,10 @@ TEST(ConfigRuntimeHost, AgentDiffViewConstructsThroughDeclarativeHost) {
 TEST(ConfigRuntimeHost, AgentGraphConstructsThroughDeclarativeHost) {
     VirtualClock clock;
     backend::HeadlessBackend backend({{80, 16}, "1.0", 16});
-    DeclarativeRuntimeHost host(agent_graph_plan(), backend, clock);
+    RuntimeHostConfig config;
+    config.persistence_enabled = false;
+    DeclarativeRuntimeHost host(agent_graph_plan(), backend, clock,
+                                std::move(config));
     host.start();
     auto* graph =
         dynamic_cast<widgets::AgentGraph*>(host.widgets().find("root"));
@@ -1440,6 +1539,7 @@ TEST(ConfigRuntimeHost,
     DeclarativeRuntimeHost* active_host = nullptr;
     bool editor_called = false;
     RuntimeHostConfig config;
+    config.persistence_enabled = false;
     config.composer_editor_activity =
         [&](std::string draft) -> std::optional<std::string> {
         editor_called = true;
