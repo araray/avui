@@ -47,6 +47,10 @@
 namespace avui {
 namespace control {
 class ApprovalRegistry;
+class AuditLog;
+} // namespace control
+namespace persistence {
+class ExportService;
 }
 
 inline constexpr std::int64_t kWidgetHookRecoveryMs = 50;
@@ -122,6 +126,11 @@ class WidgetTree {
         // non-owning and must outlive the tree.
         data::BindingEngine* bindings = nullptr;
         data::ProviderManager* providers = nullptr;
+        // One worker-backed export service and one operator audit log are
+        // shared by widget-local commands and the control plane. A standalone
+        // tree owns bounded in-memory defaults when either pointer is null.
+        persistence::ExportService* exports = nullptr;
+        control::AuditLog* operator_audit = nullptr;
         // Agent-composer registered-only extension seams (AVUI-AGT-006…008).
         // All are non-owning and must outlive the tree.
         const widgets::AgentCompletionRegistry* agent_completions = nullptr;
@@ -200,6 +209,12 @@ class WidgetTree {
     data::BindingEngine* binding_engine() const { return config_.bindings; }
     data::ProviderManager* provider_manager() const {
         return config_.providers;
+    }
+    persistence::ExportService* export_service() const {
+        return config_.exports;
+    }
+    control::AuditLog* operator_audit_log() const {
+        return config_.operator_audit;
     }
     const widgets::AgentCompletionRegistry* agent_completion_registry() const {
         return config_.agent_completions;
@@ -418,6 +433,8 @@ class WidgetTree {
     Scheduler::TimerId hook_recovery_timer_ = 0;
     std::uint64_t hook_queue_rejected_ = 0;
     std::uint64_t hook_batches_recovered_ = 0;
+    std::unique_ptr<persistence::ExportService> owned_exports_;
+    std::unique_ptr<control::AuditLog> owned_operator_audit_;
     control::ApprovalRegistry* approval_registry_ = nullptr;
     widgets::ApprovalPreviewService* approval_preview_service_ = nullptr;
 };

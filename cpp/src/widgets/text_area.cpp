@@ -1340,7 +1340,7 @@ void TextArea::register_commands() {
     ensure("view.search_next", "Next text match");
     ensure("view.search_prev", "Previous text match");
     ensure("view.toggle_wrap", "Cycle text wrapping");
-    ensure("model.export", "Export model content");
+    ensure("model.export", "Export model content", model_export_command_schema());
 
     std::weak_ptr<int> guard = alive_;
     const auto add = [this,
@@ -1542,10 +1542,20 @@ void TextArea::register_commands() {
         set_wrap(next);
         return commands::CommandResult::completed({{"wrap", to_string(next)}});
     });
-    add("model.export", [this](const commands::CommandContext&) {
-        return commands::CommandResult::completed(
-            {{"media_type", "text/plain"}, {"text", buffer_->text()}});
-    });
+    add(
+        "model.export",
+        [this](const commands::CommandContext& context) {
+            return export_controller_.start(
+                context, address(), [this](persistence::ExportScope) {
+                    persistence::ExportDataset dataset;
+                    dataset.records.push_back(buffer_->text());
+                    dataset.validate();
+                    return dataset;
+                });
+        },
+        [this](const commands::CommandContext&) {
+            return export_controller_.available();
+        });
 }
 
 void TextArea::register_input_handlers() {
@@ -1742,6 +1752,14 @@ void TextArea::on_mount() {
     commands_ = tree() != nullptr ? tree()->command_registry() : nullptr;
     router_ = tree() != nullptr ? tree()->router() : nullptr;
     clipboard_ = tree() != nullptr ? tree()->clipboard_service() : nullptr;
+    if (tree() != nullptr && commands_ != nullptr &&
+        tree()->export_service() != nullptr &&
+        tree()->operator_audit_log() != nullptr) {
+        export_controller_.attach(
+            tree()->queue(), *commands_, *tree()->export_service(),
+            *tree()->operator_audit_log(), tree()->scheduler(), widget_scope(),
+            "text-area");
+    }
     register_commands();
     register_input_handlers();
 }
@@ -1749,6 +1767,7 @@ void TextArea::on_mount() {
 void TextArea::on_unmount() { detach_runtime_services(); }
 
 void TextArea::detach_runtime_services() {
+    export_controller_.detach("text area was unmounted");
     if (commands_ != nullptr) {
         for (const std::uint64_t id : command_handlers_) {
             commands_->remove_handler(id);

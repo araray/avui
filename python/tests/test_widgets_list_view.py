@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+from pathlib import Path
+import time
 
 import pytest
 
-from avui.commands import CommandContext, CommandRegistry, CommandStatus
+from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
 from avui.core import Lifecycle, Point, Rect, Size
 from avui.data import KeyedListModel
 from avui.events import EventRouter
@@ -502,23 +505,43 @@ def test_registered_renderer_and_failures_are_visible_and_contained() -> None:
     assert "return a string" in view.filter_error
 
 
-def test_export_respects_filtered_sorted_view_and_handlers_detach() -> None:
+def test_export_respects_filtered_sorted_view_and_handlers_detach(
+    tmp_path: Path,
+) -> None:
     runtime = harness()
     view = ListView(WidgetConfig("list"), model())
     view.set_filter("a")
     view.set_sort_mode(ListSortMode.DESC)
     runtime.mount(view)
     context = CommandContext(target=view)
-    result = runtime.commands.invoke("model.export", {}, context)
-    assert result.status is CommandStatus.COMPLETED
-    assert isinstance(result.value, dict)
-    exported = result.value["records"]
-    assert isinstance(exported, list)
+    destination = tmp_path / "visible.json"
+    result = runtime.commands.invoke(
+        "model.export",
+        {
+            "format": "json",
+            "destination": str(destination),
+            "scope": "export-what-I-see",
+        },
+        context,
+    )
+    assert result.status is CommandStatus.PENDING
+    terminal: list[CommandResult] = []
+    assert runtime.commands.observe_pending(result.correlation_id, terminal.append)
+    deadline = time.monotonic() + 2
+    while not terminal and time.monotonic() < deadline:
+        runtime.queue.drain()
+        time.sleep(0.001)
+    assert terminal and terminal[0].status is CommandStatus.COMPLETED
+    exported = json.loads(destination.read_text())
     assert [record["label"] for record in exported] == [
         "date",
         "banana",
         "apple",
     ]
+    audit = runtime.tree.operator_audit.records[-1]
+    assert audit.event == "data.export"
+    assert audit.target == view.address
+    assert audit.status == "succeeded"
 
     detached = runtime.tree.unmount("list")
     runtime.queue.drain()

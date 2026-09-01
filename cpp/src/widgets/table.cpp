@@ -2579,7 +2579,7 @@ void Table::register_commands() {
             {"width", commands::ArgKind::Integer, true}});
     ensure("table.autowidth", "Recompute table column widths",
            {{"column", commands::ArgKind::String, false}});
-    ensure("model.export", "Export model content");
+    ensure("model.export", "Export model content", model_export_command_schema());
 
     std::weak_ptr<int> guard = alive_;
     const auto add = [this,
@@ -2742,22 +2742,37 @@ void Table::register_commands() {
                   : commands::CommandResult::failed(
                         command_error("autowidth", "unknown column"));
     });
-    add("model.export", [this](const commands::CommandContext&) {
-        nlohmann::json records = nlohmann::json::array();
-        for (const std::size_t index : indices_) {
-            records.push_back(model_.buffer().at(index).record);
-        }
-        return commands::CommandResult::completed(
-            {{"media_type", "application/json"},
-             {"records", std::move(records)},
-             {"columns", [&] {
-                  nlohmann::json names = nlohmann::json::array();
-                  for (const std::size_t index : visible_column_indices()) {
-                      names.push_back(columns_[index].key);
-                  }
-                  return names;
-              }()}});
-    });
+    add(
+        "model.export",
+        [this](const commands::CommandContext& context) {
+            return export_controller_.start(
+                context, address(), [this](persistence::ExportScope scope) {
+                    persistence::ExportDataset dataset;
+                    if (scope == persistence::ExportScope::WhatISee) {
+                        for (const std::size_t index : visible_column_indices()) {
+                            dataset.columns.push_back(columns_[index].key);
+                        }
+                        for (const std::size_t index : indices_) {
+                            dataset.records.push_back(
+                                model_.buffer().at(index).record);
+                        }
+                    } else {
+                        for (const data::ColumnMeta& column : model_.columns()) {
+                            dataset.columns.push_back(column.name);
+                        }
+                        for (std::size_t index = 0;
+                             index < model_.buffer().size(); ++index) {
+                            dataset.records.push_back(
+                                model_.buffer().at(index).record);
+                        }
+                    }
+                    dataset.validate();
+                    return dataset;
+                });
+        },
+        [this](const commands::CommandContext&) {
+            return export_controller_.available();
+        });
 }
 
 void Table::register_input_handlers() {
@@ -2905,6 +2920,14 @@ void Table::on_mount() {
     renderers_ = tree() != nullptr ? tree()->item_renderer_registry() : nullptr;
     commands_ = tree() != nullptr ? tree()->command_registry() : nullptr;
     router_ = tree() != nullptr ? tree()->router() : nullptr;
+    if (tree() != nullptr && commands_ != nullptr &&
+        tree()->export_service() != nullptr &&
+        tree()->operator_audit_log() != nullptr) {
+        export_controller_.attach(
+            tree()->queue(), *commands_, *tree()->export_service(),
+            *tree()->operator_audit_log(), tree()->scheduler(), widget_scope(),
+            "table");
+    }
     register_commands();
     register_input_handlers();
     rebuild_index();
@@ -2913,6 +2936,7 @@ void Table::on_mount() {
 void Table::on_unmount() { detach_runtime_services(); }
 
 void Table::detach_runtime_services() {
+    export_controller_.detach("table was unmounted");
     if (scheduler_ != nullptr && sort_timeout_timer_.has_value()) {
         scheduler_->cancel(*sort_timeout_timer_);
     }

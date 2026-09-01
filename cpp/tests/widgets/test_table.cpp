@@ -4,7 +4,10 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -12,8 +15,11 @@
 #include <utility>
 #include <vector>
 
+#include <avui/control/audit.hpp>
 #include <avui/focus/focus_manager.hpp>
+#include <avui/persistence/export.hpp>
 #include <avui/render/canvas.hpp>
+#include <avui/runtime/executor.hpp>
 #include <avui/runtime/scheduler.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/list_view.hpp>
@@ -65,6 +71,31 @@ std::vector<std::string> paint_rows(Table& table, std::int32_t width,
         out.push_back(std::move(text));
     }
     return out;
+}
+
+std::filesystem::path export_path(std::string_view name) {
+    return std::filesystem::temp_directory_path() /
+           ("avui-table-export-" + std::string(name) + "-" +
+            std::to_string(
+                std::chrono::steady_clock::now().time_since_epoch().count()));
+}
+
+std::string read_file(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(input),
+            std::istreambuf_iterator<char>()};
+}
+
+std::size_t export_temporary_count(const std::filesystem::path& target) {
+    const std::string prefix = "." + target.filename().string() + ".tmp-";
+    std::size_t count = 0;
+    for (const auto& entry :
+         std::filesystem::directory_iterator(target.parent_path())) {
+        if (entry.path().filename().string().rfind(prefix, 0) == 0) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 template <typename Predicate>
@@ -727,18 +758,219 @@ TEST_F(TableFixture, ResizeAutowidthExportAndHandlersDetachCleanly) {
     EXPECT_TRUE(
         drain_until(queue, [this] { return commands.pending_count() == 0; }));
     EXPECT_EQ(commands.pending_count(), 0u);
-    const commands::CommandResult result =
-        commands.invoke("model.export", nlohmann::json::object(), context);
-    ASSERT_EQ(result.status, commands::CommandStatus::Completed);
-    ASSERT_EQ(result.value["records"].size(), 3u);
-    EXPECT_EQ(result.value["records"][0]["name"], "date");
-    EXPECT_EQ(result.value["records"][1]["name"], "banana");
-    EXPECT_EQ(result.value["records"][2]["name"], "apple");
+    const std::filesystem::path destination = export_path("visible.json");
+    const commands::CommandResult result = commands.invoke(
+        "model.export",
+        {{"format", "json"},
+         {"destination", destination.string()},
+         {"scope", "export-what-I-see"}},
+        context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Pending);
+    std::optional<commands::CommandResult> terminal;
+    ASSERT_TRUE(commands.observe_pending(
+        result.correlation_id,
+        [&terminal](const commands::CommandResult& completed) {
+            terminal = completed;
+        }));
+    ASSERT_TRUE(drain_until(queue, [&terminal] { return terminal.has_value(); }));
+    ASSERT_EQ(terminal->status, commands::CommandStatus::Completed);
+    EXPECT_EQ(terminal->value["rowCount"], 3);
+    const nlohmann::json records = nlohmann::json::parse(read_file(destination));
+    ASSERT_EQ(records.size(), 3u);
+    EXPECT_EQ(records[0]["name"], "date");
+    EXPECT_EQ(records[1]["name"], "banana");
+    EXPECT_EQ(records[2]["name"], "apple");
+    const auto audit = tree->operator_audit_log()->records();
+    ASSERT_FALSE(audit.empty());
+    EXPECT_EQ(audit.back().event, "data.export");
+    EXPECT_EQ(audit.back().operation, "model.export");
+    EXPECT_EQ(audit.back().target, mounted.address());
+    EXPECT_EQ(audit.back().status, "succeeded");
+
+    const std::string original = read_file(destination);
+    const commands::CommandResult denied = commands.invoke(
+        "model.export",
+        {{"format", "json"},
+         {"destination", destination.string()},
+         {"scope", "export-all"}},
+        context);
+    ASSERT_EQ(denied.status, commands::CommandStatus::Pending);
+    terminal.reset();
+    ASSERT_TRUE(commands.observe_pending(
+        denied.correlation_id,
+        [&terminal](const commands::CommandResult& completed) {
+            terminal = completed;
+        }));
+    ASSERT_TRUE(drain_until(queue, [&terminal] { return terminal.has_value(); }));
+    EXPECT_EQ(terminal->status, commands::CommandStatus::Failed);
+    EXPECT_NE(terminal->error.find("force"), std::string::npos);
+    EXPECT_EQ(read_file(destination), original);
+    EXPECT_EQ(tree->operator_audit_log()->records().back().status, "failed");
+
+    const commands::CommandResult forced = commands.invoke(
+        "model.export",
+        {{"format", "json"},
+         {"destination", destination.string()},
+         {"scope", "export-all"},
+         {"force", true}},
+        context);
+    ASSERT_EQ(forced.status, commands::CommandStatus::Pending);
+    terminal.reset();
+    ASSERT_TRUE(commands.observe_pending(
+        forced.correlation_id,
+        [&terminal](const commands::CommandResult& completed) {
+            terminal = completed;
+        }));
+    ASSERT_TRUE(drain_until(queue, [&terminal] { return terminal.has_value(); }));
+    ASSERT_EQ(terminal->status, commands::CommandStatus::Completed);
+    const nlohmann::json all_records =
+        nlohmann::json::parse(read_file(destination));
+    ASSERT_EQ(all_records.size(), 4u);
+    EXPECT_EQ(all_records[0]["name"], "apple");
+    EXPECT_EQ(all_records[1]["name"], "banana");
+    EXPECT_EQ(all_records[2]["name"], "cherry");
+    EXPECT_EQ(all_records[3]["name"], "date");
+    std::error_code ignored;
+    std::filesystem::remove(destination, ignored);
 
     std::unique_ptr<Widget> detached = tree->unmount("table");
     queue.drain();
     EXPECT_FALSE(commands.is_enabled("table.cursor_move", context));
     detached.reset();
+}
+
+TEST_F(TableFixture, ExportRecoversWhenProviderCompletionIsEvicted) {
+    Table& mounted = mount();
+    const std::filesystem::path destination = export_path("recovered.json");
+    commands::CommandContext context;
+    context.target = &mounted;
+    const commands::CommandResult result = commands.invoke(
+        "model.export",
+        {{"format", "json"},
+         {"destination", destination.string()},
+         {"scope", "export-all"}},
+        context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Pending);
+    std::optional<commands::CommandResult> terminal;
+    ASSERT_TRUE(commands.observe_pending(
+        result.correlation_id,
+        [&terminal](const commands::CommandResult& completed) {
+            terminal = completed;
+        }));
+
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (queue.depth(Lane::Provider) != 1u &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(queue.depth(Lane::Provider), 1u);
+    for (std::size_t index = 0; index < lane_capacity(Lane::Provider);
+         ++index) {
+        Message filler;
+        filler.lane = Lane::Provider;
+        filler.coalesce_key = "export-recovery-filler:" + std::to_string(index);
+        filler.fn = [] {};
+        EXPECT_NE(queue.post(std::move(filler)), PostResult::Rejected);
+    }
+    EXPECT_EQ(queue.counters(Lane::Provider).dropped, 1u);
+
+    clock.advance_ms(50);
+    EXPECT_EQ(scheduler.run_due(), 1u);
+    queue.drain();
+    ASSERT_TRUE(terminal.has_value());
+    EXPECT_EQ(terminal->status, commands::CommandStatus::Completed);
+    EXPECT_EQ(commands.pending_count(), 0u);
+    EXPECT_EQ(tree->operator_audit_log()->records().back().status,
+              "succeeded");
+    EXPECT_TRUE(std::filesystem::exists(destination));
+
+    std::error_code ignored;
+    std::filesystem::remove(destination, ignored);
+    std::unique_ptr<Widget> detached = tree->unmount("table");
+    queue.drain();
+    detached.reset();
+}
+
+TEST(Table, UnmountCancelsPendingWidgetExportAndCleansTemporaryOutput) {
+    auto executor = std::make_shared<ThreadExecutor>(1, 8);
+    std::mutex blocker_mutex;
+    std::condition_variable blocker_cv;
+    bool blocker_started = false;
+    bool release_blocker = false;
+    ASSERT_TRUE(executor->try_submit([&] {
+        std::unique_lock<std::mutex> lock(blocker_mutex);
+        blocker_started = true;
+        blocker_cv.notify_all();
+        (void)blocker_cv.wait_for(lock, std::chrono::seconds(2),
+                                  [&] { return release_blocker; });
+    }));
+    {
+        std::unique_lock<std::mutex> lock(blocker_mutex);
+        ASSERT_TRUE(blocker_cv.wait_for(lock, std::chrono::seconds(1),
+                                        [&] { return blocker_started; }));
+    }
+
+    persistence::ExportService exports(executor);
+    control::AuditLog audit;
+    Queue queue;
+    VirtualClock clock;
+    std::uint64_t sequence = 0;
+    EventEmitter emitter{[&sequence] { return ++sequence; }, clock,
+                         "table-export-cancel-test"};
+    commands::CommandRegistry commands{emitter};
+    WidgetTree::Config tree_config;
+    tree_config.queue = &queue;
+    tree_config.commands = &commands;
+    tree_config.exports = &exports;
+    tree_config.operator_audit = &audit;
+    WidgetTree tree(std::move(tree_config));
+    data::TableModel model("rows", "id", standard_columns(), 100000);
+    replace(model, {row("a", "apple", 2)});
+    Table& table = static_cast<Table&>(
+        tree.mount_root(std::make_unique<Table>(config("table"), model)));
+    queue.drain();
+
+    const std::filesystem::path destination = export_path("cancelled.json");
+    commands::CommandContext context;
+    context.target = &table;
+    const commands::CommandResult result = commands.invoke(
+        "model.export",
+        {{"format", "json"},
+         {"destination", destination.string()},
+         {"scope", "export-all"}},
+        context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Pending);
+    std::optional<commands::CommandResult> terminal;
+    ASSERT_TRUE(commands.observe_pending(
+        result.correlation_id,
+        [&terminal](const commands::CommandResult& completed) {
+            terminal = completed;
+        }));
+
+    std::unique_ptr<Widget> detached = tree.unmount("table");
+    queue.drain();
+    ASSERT_NE(detached, nullptr);
+    ASSERT_TRUE(terminal.has_value());
+    EXPECT_EQ(terminal->status, commands::CommandStatus::Failed);
+    EXPECT_NE(terminal->error.find("unmounted"), std::string::npos);
+    EXPECT_EQ(commands.pending_count(), 0u);
+    const auto records = audit.records();
+    ASSERT_FALSE(records.empty());
+    EXPECT_EQ(records.back().event, "data.export");
+    EXPECT_EQ(records.back().status, "failed");
+    EXPECT_FALSE(std::filesystem::exists(destination));
+
+    detached.reset();
+    {
+        std::lock_guard<std::mutex> lock(blocker_mutex);
+        release_blocker = true;
+    }
+    blocker_cv.notify_all();
+    executor->shutdown();
+    exports.close();
+    EXPECT_FALSE(std::filesystem::exists(destination));
+    EXPECT_EQ(export_temporary_count(destination), 0u);
 }
 
 TEST_F(TableFixture, AccessibilityUsesLogicalPositionsAndSortMetadata) {

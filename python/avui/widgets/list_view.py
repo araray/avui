@@ -260,6 +260,9 @@ class ListView(DataWidget):
         self._renderers: ItemRendererRegistry | None = None
         self._commands: CommandRegistry | None = None
         self._router: EventRouter | None = None
+        from ._model_export import WidgetExportController
+
+        self._export_controller = WidgetExportController()
         self._command_handlers: list[int] = []
         self._router_handlers: list[int] = []
 
@@ -1161,6 +1164,10 @@ class ListView(DataWidget):
     def _register_commands(self) -> None:
         if self._commands is None:
             return
+        from avui.persistence.export import ExportDataset, ExportScope
+
+        from ._model_export import MODEL_EXPORT_COMMAND_SCHEMA
+
         commands = self._commands
         definitions = (
             (
@@ -1188,7 +1195,7 @@ class ListView(DataWidget):
             ),
             ("list.filter_clear", "Clear list filter", ()),
             ("list.sort_cycle", "Cycle list sorting", ()),
-            ("model.export", "Export model content", ()),
+            ("model.export", "Export model content", MODEL_EXPORT_COMMAND_SCHEMA),
         )
         for command_id, title, schema in definitions:
             if not commands.is_registered(command_id):
@@ -1302,14 +1309,21 @@ class ListView(DataWidget):
         add("list.sort_cycle", sort_handler)
         add(
             "model.export",
-            lambda selected, _context: CommandResult.completed(
-                {
-                    "media_type": "application/json",
-                    "records": [
-                        selected._model.at(index) for index in selected._indices
-                    ],
-                }
+            lambda selected, context: selected._export_controller.start(
+                context,
+                selected.address,
+                lambda scope: ExportDataset(
+                    tuple(
+                        selected._model.at(index)
+                        for index in (
+                            selected._indices
+                            if scope is ExportScope.WHAT_I_SEE
+                            else range(selected._model.size)
+                        )
+                    )
+                ),
             ),
+            lambda selected, _context: selected._export_controller.available,
         )
 
     def _cursor_command(self, delta: int) -> CommandResult:
@@ -1409,11 +1423,22 @@ class ListView(DataWidget):
         self._renderers = owner.item_renderer_registry
         self._commands = owner.command_registry
         self._router = owner.router
+        if self._commands is not None:
+            self._export_controller.attach(
+                owner.queue,
+                self._commands,
+                owner.export_service,
+                owner.operator_audit,
+                owner.scheduler,
+                self.widget_scope,
+                "list-view",
+            )
         self._register_commands()
         self._register_input_handlers()
         self._rebuild_index()
 
     def _detach_runtime_services(self) -> None:
+        self._export_controller.detach("list view was unmounted")
         scheduler, self._scheduler = self._scheduler, None
         typeahead_timer, self._typeahead_timer = self._typeahead_timer, None
         commands, self._commands = self._commands, None

@@ -48,6 +48,7 @@ from avui.persistence import (
     AuditStorageConfig,
     AuditStorageError,
     MultiInstancePolicy,
+    ExportService,
     PersistenceObject,
     RedactionResult,
     Redactor,
@@ -901,6 +902,8 @@ class DeclarativeRuntimeHost:
             self.composer_external_editor = CallbackComposerExternalEditor(
                 self._edit_composer_draft
             )
+        self.exports = ExportService()
+        self.control_audit = self._initialize_control_audit()
         self.tree = WidgetTree(
             WidgetTreeConfig(
                 self.application.queue,
@@ -925,6 +928,8 @@ class DeclarativeRuntimeHost:
                 widget_workers=self.application.widget_workers,
                 binding_engine=self.bindings.engine,
                 provider_manager=self.providers.manager,
+                export_service=self.exports,
+                operator_audit=self.control_audit,
                 agent_completion_registry=self.config.agent_completion_registry,
                 prompt_template_registry=self.config.prompt_template_registry,
                 composer_external_editor=self.composer_external_editor,
@@ -954,7 +959,6 @@ class DeclarativeRuntimeHost:
         def publish_approval_event(event: Event) -> None:
             self._publish_direct(event)
 
-        self.control_audit = self._initialize_control_audit()
         self.approvals = ApprovalRegistry(
             (f"avui://app/{quote(self.application.app_id, safe='-._~')}"),
             self.application.scheduler,
@@ -997,6 +1001,7 @@ class DeclarativeRuntimeHost:
             sessions=self.control_sessions,
             diagnostics=self.diagnostics,
             snapshots=self.control_snapshots,
+            exports=self.exports,
             snapshot_control=self.snapshot_control,
         )
         self.approval_previews = (
@@ -1219,6 +1224,12 @@ class DeclarativeRuntimeHost:
             attempt(control_sessions.close)
         if isinstance(approvals, ApprovalRegistry):
             attempt(approvals.close)
+        tree = getattr(self, "tree", None)
+        if isinstance(tree, WidgetTree):
+            attempt(tree.close)
+        exports = getattr(self, "exports", None)
+        if isinstance(exports, ExportService):
+            attempt(exports.close)
         control_audit = getattr(self, "control_audit", None)
         if isinstance(control_audit, AuditLog):
             attempt(control_audit.close)
@@ -1226,10 +1237,6 @@ class DeclarativeRuntimeHost:
         self.audit_store = None
         if isinstance(audit_store, AuditSegmentStore):
             attempt(audit_store.close)
-
-        tree = getattr(self, "tree", None)
-        if isinstance(tree, WidgetTree):
-            attempt(tree.close)
 
         bindings = getattr(self, "bindings", None)
         if isinstance(bindings, RuntimeBindingGraph):
@@ -1523,9 +1530,7 @@ class DeclarativeRuntimeHost:
                 )
                 self._schedule_persistence_poll()
             except Exception as error:
-                self.diagnose(
-                    f"persistence save after live restore failed: {error}"
-                )
+                self.diagnose(f"persistence save after live restore failed: {error}")
         self._restore_generation += 1
         return SnapshotRestoreResult(address, self._restore_generation)
 
@@ -2072,11 +2077,6 @@ class DeclarativeRuntimeHost:
             attempt(snapshot_control.close)
         attempt(self.control_sessions.close)
         attempt(self.approvals.close)
-        attempt(self.control_audit.close)
-        audit_store = self.audit_store
-        self.audit_store = None
-        if audit_store is not None:
-            attempt(audit_store.close)
         attempt(self.selections.close)
         attempt(self.bindings.close)
         attempt(self.providers.close)
@@ -2090,6 +2090,12 @@ class DeclarativeRuntimeHost:
         if persistence_store is not None:
             attempt(persistence_store.close)
         attempt(self.tree.close)
+        attempt(self.exports.close)
+        attempt(self.control_audit.close)
+        audit_store = self.audit_store
+        self.audit_store = None
+        if audit_store is not None:
+            attempt(audit_store.close)
         attempt(self.forest.close)
         composer_editor = self.composer_external_editor
         self.composer_external_editor = None

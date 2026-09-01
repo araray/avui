@@ -17,6 +17,7 @@
 #include <avui/data/regex_lite.hpp>
 #include <avui/events/router.hpp>
 #include <avui/widget/presentation.hpp>
+#include <avui/widgets/model_export.hpp>
 #include <avui/widgets/virtualization.hpp>
 
 namespace avui::widgets {
@@ -186,6 +187,7 @@ class ListView final : public DataWidget {
     events::Router* router_ = nullptr;
     std::vector<std::uint64_t> command_handlers_;
     std::vector<std::uint64_t> router_handlers_;
+    WidgetExportController export_controller_;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 

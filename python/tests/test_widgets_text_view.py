@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+import time
 
 import pytest
 
@@ -361,16 +363,32 @@ def test_pointer_drag_selects_across_lines_and_clipboard_faults_fail_closed() ->
     assert not view.has_selection and view.selected_text == ""
 
 
-def test_commands_export_toggle_wrap_navigation_and_detach_cleanly() -> None:
+def test_commands_export_toggle_wrap_navigation_and_detach_cleanly(
+    tmp_path: Path,
+) -> None:
     runtime = harness()
     view = TextView(WidgetConfig("view"))
     view.set_text("hello\nworld")
     runtime.mount(view, 5, 1)
     context = CommandContext(target=view)
 
-    result = runtime.commands.invoke("model.export", None, context)
-    assert result.status is CommandStatus.COMPLETED
-    assert result.value == {"media_type": "text/plain", "text": "hello\nworld"}
+    destination = tmp_path / "view.txt"
+    result = runtime.commands.invoke(
+        "model.export",
+        {
+            "format": "text",
+            "destination": str(destination),
+            "scope": "export-all",
+        },
+        context,
+    )
+    assert result.status is CommandStatus.PENDING
+    deadline = time.monotonic() + 2
+    while runtime.commands.pending_count and time.monotonic() < deadline:
+        runtime.queue.drain()
+        time.sleep(0.001)
+    assert runtime.commands.pending_count == 0
+    assert destination.read_text() == "value\nhello world\n"
     assert (
         runtime.commands.invoke("view.toggle_wrap", None, context).status
         is CommandStatus.COMPLETED

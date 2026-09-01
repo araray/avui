@@ -1,10 +1,15 @@
 // TextView follow/search/wrap/selection/SGR contract (AVUI-WID-015).
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -41,6 +46,34 @@ std::vector<std::string> paint_rows(TextView& view, std::int32_t width,
         out.push_back(std::move(row));
     }
     return out;
+}
+
+std::filesystem::path export_path(std::string_view name) {
+    return std::filesystem::temp_directory_path() /
+           ("avui-text-view-export-" + std::string(name) + "-" +
+            std::to_string(
+                std::chrono::steady_clock::now().time_since_epoch().count()));
+}
+
+std::string read_file(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(input),
+            std::istreambuf_iterator<char>()};
+}
+
+template <typename Predicate>
+bool drain_until(Queue& queue, Predicate predicate) {
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    do {
+        queue.drain();
+        if (predicate()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } while (std::chrono::steady_clock::now() < deadline);
+    queue.drain();
+    return predicate();
 }
 
 class ClipboardFake final : public ClipboardService {
@@ -286,11 +319,19 @@ TEST_F(TextViewFixture, CommandsExportCycleWrapAndDetachCleanly) {
         mount([](TextView& value) { value.set_text("hello\nworld"); });
     commands::CommandContext context;
     context.target = &mounted;
-    commands::CommandResult result =
-        commands.invoke("model.export", nlohmann::json::object(), context);
-    ASSERT_EQ(result.status, commands::CommandStatus::Completed);
-    EXPECT_EQ(result.value["media_type"], "text/plain");
-    EXPECT_EQ(result.value["text"], "hello\nworld");
+    const std::filesystem::path destination = export_path("view.txt");
+    commands::CommandResult result = commands.invoke(
+        "model.export",
+        {{"format", "text"},
+         {"destination", destination.string()},
+         {"scope", "export-all"}},
+        context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Pending);
+    ASSERT_TRUE(
+        drain_until(queue, [this] { return commands.pending_count() == 0; }));
+    EXPECT_EQ(read_file(destination), "value\nhello world\n");
+    std::error_code ignored;
+    std::filesystem::remove(destination, ignored);
     EXPECT_EQ(mounted.wrap(), TextWrap::Word);
     result =
         commands.invoke("view.toggle_wrap", nlohmann::json::object(), context);

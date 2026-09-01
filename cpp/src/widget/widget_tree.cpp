@@ -7,7 +7,9 @@
 #include <exception>
 #include <utility>
 
+#include <avui/control/audit.hpp>
 #include <avui/events/node.hpp> // within_subtree
+#include <avui/persistence/export.hpp>
 #include <avui/widget/registry.hpp>
 
 namespace avui {
@@ -32,6 +34,14 @@ WidgetTree::WidgetTree(Config config)
     }
     if (config_.parent_scope == nullptr) {
         config_.parent_scope = &owned_view_scope_;
+    }
+    if (config_.exports == nullptr) {
+        owned_exports_ = std::make_unique<persistence::ExportService>();
+        config_.exports = owned_exports_.get();
+    }
+    if (config_.operator_audit == nullptr) {
+        owned_operator_audit_ = std::make_unique<control::AuditLog>();
+        config_.operator_audit = owned_operator_audit_.get();
     }
     if (config_.scheduler != nullptr) {
         apply_reduced_motion(config_.scheduler->reduced_motion());
@@ -132,6 +142,12 @@ WidgetTree::~WidgetTree() {
     }
     roots_.clear();
     id_index_.clear();
+    if (owned_exports_ != nullptr) {
+        owned_exports_->close();
+    }
+    if (owned_operator_audit_ != nullptr) {
+        owned_operator_audit_->close();
+    }
 }
 
 Scope& WidgetTree::create_widget_scope(const std::string& id) {

@@ -4,18 +4,22 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+import json
+from pathlib import Path
 import threading
 import time
 from typing import cast
 
 import pytest
 
-from avui.commands import CommandContext, CommandRegistry, CommandStatus
+from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
+from avui.control import AuditLog
 from avui.core import Point, Rect, Size
 from avui.data import ColumnMeta, MergePolicy, TableModel, TransformExecutor
 from avui.events import EventRouter
 from avui.focus import FocusManager, ScopeConfig
 from avui.layout import Length
+from avui.persistence import ExportService
 from avui.render import Attr, Canvas, Painter, Style
 from avui.runtime import (
     Event,
@@ -24,7 +28,9 @@ from avui.runtime import (
     Message,
     RuntimeQueue,
     Scheduler,
+    ThreadExecutor,
     VirtualClock,
+    lane_capacity,
 )
 from avui.widget import (
     ItemRendererRegistry,
@@ -127,7 +133,10 @@ class Harness:
         )
 
 
-def harness() -> Harness:
+def harness(
+    export_service: ExportService | None = None,
+    operator_audit: AuditLog | None = None,
+) -> Harness:
     clock = VirtualClock()
     queue = RuntimeQueue()
     scheduler = Scheduler(clock, queue)
@@ -154,6 +163,8 @@ def harness() -> Harness:
             focus_manager=focus,
             router=router,
             item_renderer_registry=renderers,
+            export_service=export_service,
+            operator_audit=operator_audit,
             event_sink=events.append,
             diagnostic_sink=diagnostics.append,
         )
@@ -758,7 +769,7 @@ def test_falsey_cursor_identity_survives_filtering(stable_key: object) -> None:
     assert type(table.cursor_key) is type(stable_key)
 
 
-def test_resize_autowidth_export_and_handlers_detach_cleanly() -> None:
+def test_resize_autowidth_export_and_handlers_detach_cleanly(tmp_path: Path) -> None:
     source = table_model()
     runtime = harness()
     table = runtime.mount(Table(WidgetConfig("table"), source))
@@ -776,18 +787,182 @@ def test_resize_autowidth_export_and_handlers_detach_cleanly() -> None:
     assert runtime.commands.pending_count == 1
     drain_until(runtime, lambda: runtime.commands.pending_count == 0)
     assert runtime.commands.pending_count == 0
-    result = runtime.commands.invoke("model.export", {}, context)
-    assert result.status is CommandStatus.COMPLETED
-    assert [record["name"] for record in result.value["records"]] == [
+    destination = tmp_path / "visible.json"
+    result = runtime.commands.invoke(
+        "model.export",
+        {
+            "format": "json",
+            "destination": str(destination),
+            "scope": "export-what-I-see",
+        },
+        context,
+    )
+    assert result.status is CommandStatus.PENDING
+    terminal: list[CommandResult] = []
+    assert runtime.commands.observe_pending(result.correlation_id, terminal.append)
+    drain_until(runtime, lambda: bool(terminal))
+    assert terminal[0].status is CommandStatus.COMPLETED
+    assert terminal[0].value["rowCount"] == 3
+    assert [record["name"] for record in json.loads(destination.read_text())] == [
         "date",
         "banana",
         "apple",
+    ]
+    audit = runtime.tree.operator_audit.records[-1]
+    assert audit.event == "data.export"
+    assert audit.operation == "model.export"
+    assert audit.target == table.address
+    assert audit.status == "succeeded"
+
+    original = destination.read_text()
+    denied = runtime.commands.invoke(
+        "model.export",
+        {
+            "format": "json",
+            "destination": str(destination),
+            "scope": "export-all",
+        },
+        context,
+    )
+    denied_terminal: list[CommandResult] = []
+    assert denied.status is CommandStatus.PENDING
+    assert runtime.commands.observe_pending(
+        denied.correlation_id, denied_terminal.append
+    )
+    drain_until(runtime, lambda: bool(denied_terminal))
+    assert denied_terminal[0].status is CommandStatus.FAILED
+    assert "force" in denied_terminal[0].error
+    assert destination.read_text() == original
+    assert runtime.tree.operator_audit.records[-1].status == "failed"
+
+    forced = runtime.commands.invoke(
+        "model.export",
+        {
+            "format": "json",
+            "destination": str(destination),
+            "scope": "export-all",
+            "force": True,
+        },
+        context,
+    )
+    forced_terminal: list[CommandResult] = []
+    assert forced.status is CommandStatus.PENDING
+    assert runtime.commands.observe_pending(
+        forced.correlation_id, forced_terminal.append
+    )
+    drain_until(runtime, lambda: bool(forced_terminal))
+    assert forced_terminal[0].status is CommandStatus.COMPLETED
+    assert [record["name"] for record in json.loads(destination.read_text())] == [
+        "apple",
+        "banana",
+        "cherry",
+        "date",
     ]
 
     detached = runtime.tree.unmount("table")
     runtime.queue.drain()
     assert detached is table
     assert not runtime.commands.is_enabled("table.cursor_move", context)
+
+
+def test_tree_close_cancels_pending_widget_export_before_services(
+    tmp_path: Path,
+) -> None:
+    executor = ThreadExecutor(1, 8)
+    blocker_started = threading.Event()
+    release_blocker = threading.Event()
+
+    def block_worker() -> None:
+        blocker_started.set()
+        release_blocker.wait(2.0)
+
+    assert executor.try_submit(block_worker)
+    assert blocker_started.wait(1.0)
+    exports = ExportService(executor)
+    audit = AuditLog()
+    runtime = harness(exports, audit)
+    table = runtime.mount(Table(WidgetConfig("table"), table_model()))
+    destination = tmp_path / "cancelled.json"
+    context = CommandContext(target=table)
+    result = runtime.commands.invoke(
+        "model.export",
+        {
+            "format": "json",
+            "destination": str(destination),
+            "scope": "export-all",
+        },
+        context,
+    )
+    terminal: list[CommandResult] = []
+    assert result.status is CommandStatus.PENDING
+    assert runtime.commands.observe_pending(result.correlation_id, terminal.append)
+    assert table._export_controller.active_count == 1
+
+    try:
+        assert runtime.tree.close() == (table,)
+        assert len(terminal) == 1
+        assert terminal[0].status is CommandStatus.FAILED
+        assert "unmounted" in terminal[0].error
+        assert runtime.commands.pending_count == 0
+        assert table._export_controller.active_count == 0
+        assert audit.records[-1].event == "data.export"
+        assert audit.records[-1].status == "failed"
+        assert not destination.exists()
+        assert runtime.tree.dispose(table)
+    finally:
+        release_blocker.set()
+        executor.shutdown()
+        exports.close()
+        audit.close()
+
+    assert not destination.exists()
+    assert not tuple(tmp_path.glob(".cancelled.json.tmp-*"))
+
+
+def test_widget_export_recovers_when_provider_completion_is_evicted(
+    tmp_path: Path,
+) -> None:
+    runtime = harness()
+    table = runtime.mount(Table(WidgetConfig("table"), table_model()))
+    destination = tmp_path / "recovered.json"
+    context = CommandContext(target=table)
+    result = runtime.commands.invoke(
+        "model.export",
+        {
+            "format": "json",
+            "destination": str(destination),
+            "scope": "export-all",
+        },
+        context,
+    )
+    terminal: list[CommandResult] = []
+    assert result.status is CommandStatus.PENDING
+    assert runtime.commands.observe_pending(result.correlation_id, terminal.append)
+
+    deadline = time.monotonic() + 2.0
+    while runtime.queue.depth(Lane.PROVIDER) != 1 and time.monotonic() < deadline:
+        time.sleep(0.001)
+    assert runtime.queue.depth(Lane.PROVIDER) == 1
+    for index in range(lane_capacity(Lane.PROVIDER)):
+        runtime.queue.post(
+            Message(
+                Lane.PROVIDER,
+                lambda: None,
+                coalesce_key=f"export-recovery-filler:{index}",
+            )
+        )
+    assert runtime.queue.counters(Lane.PROVIDER).dropped == 1
+
+    runtime.clock.advance(50)
+    assert runtime.scheduler.run_due() == 1
+    runtime.queue.drain()
+    assert len(terminal) == 1
+    assert terminal[0].status is CommandStatus.COMPLETED
+    assert runtime.commands.pending_count == 0
+    assert runtime.tree.operator_audit.records[-1].status == "succeeded"
+    assert destination.exists()
+
+    runtime.tree.shutdown_unmount_all()
 
 
 def test_accessibility_uses_logical_positions_and_sort_metadata() -> None:

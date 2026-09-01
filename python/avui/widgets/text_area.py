@@ -206,6 +206,9 @@ class TextArea(Widget):
         self._commands: CommandRegistry | None = None
         self._router: EventRouter | None = None
         self._clipboard: ClipboardService | None = None
+        from ._model_export import WidgetExportController
+
+        self._export_controller = WidgetExportController()
         self._command_handlers: list[int] = []
         self._router_handlers: list[int] = []
 
@@ -1397,6 +1400,10 @@ class TextArea(Widget):
     def _register_commands(self) -> None:
         if self._commands is None:
             return
+        from avui.persistence.export import ExportDataset
+
+        from ._model_export import MODEL_EXPORT_COMMAND_SCHEMA
+
         commands = self._commands
         definitions = (
             (
@@ -1490,7 +1497,7 @@ class TextArea(Widget):
             ("view.search_next", "Next text match", ()),
             ("view.search_prev", "Previous text match", ()),
             ("view.toggle_wrap", "Cycle text wrapping", ()),
-            ("model.export", "Export model content", ()),
+            ("model.export", "Export model content", MODEL_EXPORT_COMMAND_SCHEMA),
         )
         for command_id, title, schema in definitions:
             if not commands.is_registered(command_id):
@@ -1750,9 +1757,12 @@ class TextArea(Widget):
         add("view.toggle_wrap", toggle_wrap)
         add(
             "model.export",
-            lambda selected, _context: CommandResult.completed(
-                {"media_type": "text/plain", "text": selected.value}
+            lambda selected, context: selected._export_controller.start(
+                context,
+                selected.address,
+                lambda _scope: ExportDataset((selected.value,)),
             ),
+            lambda selected, _context: selected._export_controller.available,
         )
 
     def _scroll_result(self, kind: str, delta: int) -> CommandResult:
@@ -1995,10 +2005,21 @@ class TextArea(Widget):
         self._commands = owner.command_registry
         self._router = owner.router
         self._clipboard = owner.clipboard_service
+        if self._commands is not None:
+            self._export_controller.attach(
+                owner.queue,
+                self._commands,
+                owner.export_service,
+                owner.operator_audit,
+                owner.scheduler,
+                self.widget_scope,
+                "text-area",
+            )
         self._register_commands()
         self._register_input_handlers()
 
     def _detach_runtime_services(self) -> None:
+        self._export_controller.detach("text area was unmounted")
         commands, self._commands = self._commands, None
         router, self._router = self._router, None
         command_handlers = tuple(self._command_handlers)

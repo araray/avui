@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R38; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R39; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -139,6 +139,18 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   the reconciled application/View/session lifecycle dispatcher. The next
   control slice is remembered-policy persistence/revalidation and revocation.
   CI remains out of scope at the owner's request.
+- AVUI-WID-021 is complete in both runtimes. Table, ListView, TextArea, and
+  TextView now share one exact widget-local `model.export` schema and route
+  explicit destination/format/scope/force requests through the same bounded
+  ExportService and AuditLog owners used by the control plane. Table/ListView
+  preserve visible filter/sort/column order versus full underlying model order;
+  text surfaces snapshot their current content. Atomic no-clobber output,
+  explicit force, internal-identity `data.export` audit, pending-command
+  completion, teardown cancellation, temporary-file cleanup, and retained
+  recovery after provider-lane eviction are mirrored and tested. The restored
+  files 05, 10, and 13 are now explicit about the local widget target already
+  being the presentation, while model-targeted control requests retain their
+  optional/required `presentation` selector rules.
 - Durable protocol/operator audit storage now matches in C++ and Python.
   Persistence-enabled declarative hosts attach their live Schema 11.2 tail to
   a private, single-writer `audit/` segment store; hosts without persistent
@@ -151,8 +163,9 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   initial grant decisions are now recorded before queue submission, queue
   rejection is terminally audited, and execution/delivery still rechecks live
   authority. Consent-required parking/continuation and its operator-facing
-  `agent-approval` surface are now complete; the next control gap is the
-  remaining mutation catalog, not audit admission, durable storage, or prompt
+  `agent-approval` surface and the complete mutation catalog are now complete;
+  the next control gap is remembered-policy persistence/revalidation and its
+  inspection/revocation route, not audit admission, durable storage, or prompt
   presentation.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
@@ -14419,3 +14432,51 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   the shared service, then persist/reload/trust-revalidate/inspect/revoke
   remembered policy decisions. After that, reconcile public package/target
   topology and add the stable C ABI/bindings before MCP/AHP adapters.
+
+### R39 — shared-service widget export and restored-spec reconciliation (AVUI-WID-021; AVUI-SER-014…018/028; AVUI-OBS-018)
+
+- Reconciled restored files 05, 10, and 13 around the two valid invocation
+  shapes. A widget-targeted local `model.export` command accepts exactly
+  `{format, destination, scope, force?}` because its target already is the live
+  presentation. A control-plane request targeting a model retains file 10's
+  optional `presentation` field and requires it for `export-what-I-see`.
+  Table, ListView, TextArea, and TextView all register the same closed local
+  schema, so mount order can no longer alter the global command contract.
+- Added one matching shared widget export controller per runtime. It snapshots
+  exact JSON data on the writer, delegates all file work to the existing
+  bounded ExportService, and completes the pending CommandRegistry operation
+  only on the runtime writer. Table's visible scope preserves the active
+  filtered/sorted index and visible column order; its all scope preserves full
+  model order and columns. ListView has the analogous projection; both text
+  surfaces export their current content. Every declarative host injects the
+  same ExportService and AuditLog into its WidgetTree and control resolver;
+  standalone trees own safe bounded defaults.
+- Local exports now produce real CSV/TSV/JSON/JSONL/Markdown/text files with
+  the service's redaction, formula sanitization, RFC-4180, atomic no-clobber,
+  explicit-force, cancellation, and temporary-file cleanup guarantees. Every
+  terminal path appends a reserved-internal-identity `data.export` operator
+  record carrying the request/result payload into the digesting audit layer.
+  Existing destinations remain unchanged without force, while explicit force
+  replaces them atomically.
+- Completion is loss-aware. The controller retains the worker terminal value
+  and owns a widget-scope 50 ms scheduler recovery. If the ordinary lane-2
+  completion is rejected or accepted and later evicted by provider saturation,
+  the next writer timer completes it exactly once. Widget unmount, Python
+  WidgetTree close, and host shutdown synchronously detach first, cancel active
+  service operations and recovery timers, fail pending commands, audit the
+  cancellation, and leave neither destination nor temporary output. Python
+  tree close now runs unmount hooks synchronously before closing tree-owned
+  export/audit services rather than dropping queued hooks.
+- Mirrored tests cover visible/full ordering, selected columns, text output,
+  audit identity/status, no-clobber, force replacement, worker-side pending
+  completion, provider-message eviction recovery, active unmount cancellation,
+  service ordering, and temporary-file cleanup. The full local gate passes
+  **1545/1545 CTest registrations** and **1721 Python tests with 27 expected
+  platform/interpreter skips**. The complete warning-clean native build,
+  repository Ruff check, strict mypy over **203 package files**, generated
+  config-schema drift, schema-copy parity, touched native formatting, and diff
+  hygiene are green. No CI/workflow file was touched.
+- Next: persist, reload, trust-revalidate, inspect, and revoke remembered
+  policy decisions, including trusted declarative per-request-class approval
+  timeout defaults. Then reconcile native target/package and Python public
+  package topology before implementing the stable C ABI and bindings.

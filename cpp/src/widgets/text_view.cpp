@@ -1228,7 +1228,7 @@ void TextView::register_commands() {
     ensure("view.search_prev", "Previous text match");
     ensure("view.toggle_wrap", "Cycle text wrapping");
     ensure("view.follow_toggle", "Toggle text following");
-    ensure("model.export", "Export model content");
+    ensure("model.export", "Export model content", model_export_command_schema());
     ensure("text.copy", "Copy text");
 
     std::weak_ptr<int> guard = alive_;
@@ -1310,10 +1310,20 @@ void TextView::register_commands() {
         set_follow(!following());
         return commands::CommandResult::completed({{"following", following()}});
     });
-    add("model.export", [this](const commands::CommandContext&) {
-        return commands::CommandResult::completed(
-            {{"media_type", "text/plain"}, {"text", export_text()}});
-    });
+    add(
+        "model.export",
+        [this](const commands::CommandContext& context) {
+            return export_controller_.start(
+                context, address(), [this](persistence::ExportScope) {
+                    persistence::ExportDataset dataset;
+                    dataset.records.push_back(export_text());
+                    dataset.validate();
+                    return dataset;
+                });
+        },
+        [this](const commands::CommandContext&) {
+            return export_controller_.available();
+        });
     add(
         "text.copy",
         [this](const commands::CommandContext&) {
@@ -1440,6 +1450,14 @@ void TextView::on_mount() {
     commands_ = tree() != nullptr ? tree()->command_registry() : nullptr;
     router_ = tree() != nullptr ? tree()->router() : nullptr;
     clipboard_ = tree() != nullptr ? tree()->clipboard_service() : nullptr;
+    if (tree() != nullptr && commands_ != nullptr &&
+        tree()->export_service() != nullptr &&
+        tree()->operator_audit_log() != nullptr) {
+        export_controller_.attach(
+            tree()->queue(), *commands_, *tree()->export_service(),
+            *tree()->operator_audit_log(), tree()->scheduler(), widget_scope(),
+            "text-view");
+    }
     register_commands();
     register_input_handlers();
     set_interaction("following", following() ? "following" : "paused");
@@ -1448,6 +1466,7 @@ void TextView::on_mount() {
 void TextView::on_unmount() { detach_runtime_services(); }
 
 void TextView::detach_runtime_services() {
+    export_controller_.detach("text view was unmounted");
     if (commands_ != nullptr) {
         for (const std::uint64_t id : command_handlers_) {
             commands_->remove_handler(id);

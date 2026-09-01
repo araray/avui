@@ -1083,7 +1083,7 @@ void ListView::register_commands() {
            {{"query", commands::ArgKind::String, true}});
     ensure("list.filter_clear", "Clear list filter");
     ensure("list.sort_cycle", "Cycle list sorting");
-    ensure("model.export", "Export model content");
+    ensure("model.export", "Export model content", model_export_command_schema());
 
     std::weak_ptr<int> guard = alive_;
     const auto add = [this,
@@ -1173,14 +1173,29 @@ void ListView::register_commands() {
         set_sort_mode(next);
         return commands::CommandResult::completed({{"sort", mode_name(next)}});
     });
-    add("model.export", [this](const commands::CommandContext&) {
-        nlohmann::json records = nlohmann::json::array();
-        for (const std::size_t index : indices_) {
-            records.push_back(model_.at(index));
-        }
-        return commands::CommandResult::completed(
-            {{"media_type", "application/json"}, {"records", records}});
-    });
+    add(
+        "model.export",
+        [this](const commands::CommandContext& context) {
+            return export_controller_.start(
+                context, address(), [this](persistence::ExportScope scope) {
+                    persistence::ExportDataset dataset;
+                    if (scope == persistence::ExportScope::WhatISee) {
+                        for (const std::size_t index : indices_) {
+                            dataset.records.push_back(model_.at(index));
+                        }
+                    } else {
+                        for (std::size_t index = 0; index < model_.size();
+                             ++index) {
+                            dataset.records.push_back(model_.at(index));
+                        }
+                    }
+                    dataset.validate();
+                    return dataset;
+                });
+        },
+        [this](const commands::CommandContext&) {
+            return export_controller_.available();
+        });
 }
 
 void ListView::register_input_handlers() {
@@ -1266,6 +1281,14 @@ void ListView::on_mount() {
     renderers_ = tree() != nullptr ? tree()->item_renderer_registry() : nullptr;
     commands_ = tree() != nullptr ? tree()->command_registry() : nullptr;
     router_ = tree() != nullptr ? tree()->router() : nullptr;
+    if (tree() != nullptr && commands_ != nullptr &&
+        tree()->export_service() != nullptr &&
+        tree()->operator_audit_log() != nullptr) {
+        export_controller_.attach(
+            tree()->queue(), *commands_, *tree()->export_service(),
+            *tree()->operator_audit_log(), tree()->scheduler(), widget_scope(),
+            "list-view");
+    }
     register_commands();
     register_input_handlers();
     rebuild_index();
@@ -1274,6 +1297,7 @@ void ListView::on_mount() {
 void ListView::on_unmount() { detach_runtime_services(); }
 
 void ListView::detach_runtime_services() {
+    export_controller_.detach("list view was unmounted");
     if (scheduler_ != nullptr && typeahead_timer_.has_value()) {
         scheduler_->cancel(*typeahead_timer_);
     }

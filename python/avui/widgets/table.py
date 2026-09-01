@@ -608,6 +608,9 @@ class Table(DataWidget):
         self._renderers: ItemRendererRegistry | None = None
         self._commands: CommandRegistry | None = None
         self._router: EventRouter | None = None
+        from ._model_export import WidgetExportController
+
+        self._export_controller = WidgetExportController()
         self._command_handlers: list[int] = []
         self._router_handlers: list[int] = []
 
@@ -2074,9 +2077,7 @@ class Table(DataWidget):
         }:
             if not rows:
                 return self.clear_selection()
-            raise WidgetError(
-                "table.selection: row ranges do not match selection mode"
-            )
+            raise WidgetError("table.selection: row ranges do not match selection mode")
         if len(rows) > MAX_SELECTIONS or (
             self._selection_mode_value is TableSelectionMode.ROW and len(rows) > 1
         ):
@@ -2127,9 +2128,10 @@ class Table(DataWidget):
                 else cast(StableKey, public)
             )
             token = (_identity_token(identity), cell.column)
-            if not self._contains_row_identity(identity) or self._find_visible_column(
-                cell.column
-            ) is None:
+            if (
+                not self._contains_row_identity(identity)
+                or self._find_visible_column(cell.column) is None
+            ):
                 raise WidgetError("table.selection: cell is unavailable")
             if token in selected:
                 raise WidgetError("table.selection: duplicate cell")
@@ -2847,6 +2849,8 @@ class Table(DataWidget):
     def _register_commands(self) -> None:
         if self._commands is None:
             return
+        from ._model_export import MODEL_EXPORT_COMMAND_SCHEMA
+
         commands = self._commands
         definitions = (
             (
@@ -2905,7 +2909,7 @@ class Table(DataWidget):
                 "Recompute table column widths",
                 (ArgField("column", ArgKind.STRING),),
             ),
-            ("model.export", "Export model content", ()),
+            ("model.export", "Export model content", MODEL_EXPORT_COMMAND_SCHEMA),
         )
         for command_id, title, schema in definitions:
             if not commands.is_registered(command_id):
@@ -2998,7 +3002,8 @@ class Table(DataWidget):
         )
         add(
             "model.export",
-            lambda selected, _context: selected._export_command(),
+            lambda selected, context: selected._export_command(context),
+            lambda selected, _context: selected._export_controller.available,
         )
 
     @staticmethod
@@ -3119,18 +3124,27 @@ class Table(DataWidget):
             else CommandResult.failed("table.autowidth: unknown column")
         )
 
-    def _export_command(self) -> CommandResult:
-        return CommandResult.completed(
-            {
-                "media_type": "application/json",
-                "records": [
-                    deepcopy(self._model._record_ref(index)) for index in self._indices
-                ],
-                "columns": [
-                    self._columns[index].key for index in self._visible_column_indices()
-                ],
-            }
-        )
+    def _export_command(self, context: CommandContext) -> CommandResult:
+        from avui.persistence.export import ExportDataset, ExportScope
+
+        def dataset(scope: ExportScope) -> ExportDataset:
+            if scope is ExportScope.WHAT_I_SEE:
+                return ExportDataset(
+                    tuple(
+                        deepcopy(self._model._record_ref(index))
+                        for index in self._indices
+                    ),
+                    tuple(
+                        self._columns[index].key
+                        for index in self._visible_column_indices()
+                    ),
+                )
+            return ExportDataset(
+                tuple(deepcopy(item.record) for item in self._model.rows),
+                tuple(column.name for column in self._model.columns),
+            )
+
+        return self._export_controller.start(context, self.address, dataset)
 
     def _register_input_handlers(self) -> None:
         if self._router is None:
@@ -3272,11 +3286,22 @@ class Table(DataWidget):
         self._renderers = owner.item_renderer_registry
         self._commands = owner.command_registry
         self._router = owner.router
+        if self._commands is not None:
+            self._export_controller.attach(
+                owner.queue,
+                self._commands,
+                owner.export_service,
+                owner.operator_audit,
+                owner.scheduler,
+                self.widget_scope,
+                "table",
+            )
         self._register_commands()
         self._register_input_handlers()
         self._rebuild_index()
 
     def _detach_runtime_services(self) -> None:
+        self._export_controller.detach("table was unmounted")
         scheduler, self._scheduler = self._scheduler, None
         sort_timeout_timer, self._sort_timeout_timer = (
             self._sort_timeout_timer,

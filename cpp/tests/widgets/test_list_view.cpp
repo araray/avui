@@ -1,12 +1,18 @@
 // ListView keyed identity/filter/sort/virtualization contract (AVUI-WID-017).
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
+#include <avui/control/audit.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/render/canvas.hpp>
 #include <avui/runtime/scheduler.hpp>
@@ -43,6 +49,34 @@ std::vector<std::string> paint_rows(ListView& list, std::int32_t width,
         out.push_back(std::move(row));
     }
     return out;
+}
+
+std::filesystem::path export_path(std::string_view name) {
+    return std::filesystem::temp_directory_path() /
+           ("avui-list-export-" + std::string(name) + "-" +
+            std::to_string(
+                std::chrono::steady_clock::now().time_since_epoch().count()));
+}
+
+std::string read_file(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(input),
+            std::istreambuf_iterator<char>()};
+}
+
+template <typename Predicate>
+bool drain_until(Queue& queue, Predicate predicate) {
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    do {
+        queue.drain();
+        if (predicate()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } while (std::chrono::steady_clock::now() < deadline);
+    queue.drain();
+    return predicate();
 }
 
 struct ListViewFixture : ::testing::Test {
@@ -343,13 +377,34 @@ TEST_F(ListViewFixture, ExportUsesFilteredSortedViewAndHandlersDetach) {
     });
     commands::CommandContext context;
     context.target = &mounted;
-    commands::CommandResult result =
-        commands.invoke("model.export", nlohmann::json::object(), context);
-    ASSERT_EQ(result.status, commands::CommandStatus::Completed);
-    ASSERT_EQ(result.value["records"].size(), 3u);
-    EXPECT_EQ(result.value["records"][0]["label"], "date");
-    EXPECT_EQ(result.value["records"][1]["label"], "banana");
-    EXPECT_EQ(result.value["records"][2]["label"], "apple");
+    const std::filesystem::path destination = export_path("visible.json");
+    commands::CommandResult result = commands.invoke(
+        "model.export",
+        {{"format", "json"},
+         {"destination", destination.string()},
+         {"scope", "export-what-I-see"}},
+        context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Pending);
+    std::optional<commands::CommandResult> terminal;
+    ASSERT_TRUE(commands.observe_pending(
+        result.correlation_id,
+        [&terminal](const commands::CommandResult& completed) {
+            terminal = completed;
+        }));
+    ASSERT_TRUE(drain_until(queue, [&terminal] { return terminal.has_value(); }));
+    ASSERT_EQ(terminal->status, commands::CommandStatus::Completed);
+    const nlohmann::json records = nlohmann::json::parse(read_file(destination));
+    ASSERT_EQ(records.size(), 3u);
+    EXPECT_EQ(records[0]["label"], "date");
+    EXPECT_EQ(records[1]["label"], "banana");
+    EXPECT_EQ(records[2]["label"], "apple");
+    const auto audit = tree->operator_audit_log()->records();
+    ASSERT_FALSE(audit.empty());
+    EXPECT_EQ(audit.back().event, "data.export");
+    EXPECT_EQ(audit.back().target, mounted.address());
+    EXPECT_EQ(audit.back().status, "succeeded");
+    std::error_code ignored;
+    std::filesystem::remove(destination, ignored);
 
     std::unique_ptr<Widget> detached = tree->unmount("list");
     queue.drain();

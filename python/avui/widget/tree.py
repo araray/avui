@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable, Sequence
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, cast
 from urllib.parse import quote
 import weakref
@@ -41,7 +41,9 @@ from .widget import DuplicateIdError, Widget, WidgetError
 
 if TYPE_CHECKING:
     from avui.control import ApprovalRegistry
+    from avui.control.audit import AuditLog
     from avui.data import BindingEngine, ProviderManager
+    from avui.persistence.export import ExportService
     from avui.style import StyleEngine
     from avui.widgets.agent_composer import (
         AgentCompletionRegistry,
@@ -109,6 +111,8 @@ class WidgetTreeConfig:
     widget_workers: WidgetWorkerFacility | None = None
     binding_engine: BindingEngine | None = None
     provider_manager: ProviderManager | None = None
+    export_service: ExportService | None = None
+    operator_audit: AuditLog | None = None
     agent_completion_registry: AgentCompletionRegistry | None = None
     prompt_template_registry: PromptTemplateRegistry | None = None
     composer_external_editor: ComposerExternalEditorService | None = None
@@ -145,6 +149,16 @@ class WidgetTreeConfig:
             raise TypeError(
                 "widget tree workers must be a WidgetWorkerFacility or None"
             )
+        if self.export_service is not None:
+            from avui.persistence.export import ExportService
+
+            if not isinstance(self.export_service, ExportService):
+                raise TypeError("widget tree export service must be an ExportService")
+        if self.operator_audit is not None:
+            from avui.control.audit import AuditLog
+
+            if not isinstance(self.operator_audit, AuditLog):
+                raise TypeError("widget tree operator audit must be an AuditLog")
         if self.confirmation_service is not None and not isinstance(
             self.confirmation_service, ModalConfirmationService
         ):
@@ -334,6 +348,25 @@ class WidgetTree:
         self._hook_batches_recovered = 0
         self._approval_registry: ApprovalRegistry | None = None
         self._approval_preview_service: ApprovalPreviewService | None = None
+        from avui.control.audit import AuditLog
+        from avui.persistence.export import ExportService
+
+        self._owned_export_service = (
+            ExportService() if config.export_service is None else None
+        )
+        self._owned_operator_audit = (
+            AuditLog() if config.operator_audit is None else None
+        )
+        if (
+            self._owned_export_service is not None
+            or self._owned_operator_audit is not None
+        ):
+            config = replace(
+                config,
+                export_service=config.export_service or self._owned_export_service,
+                operator_audit=config.operator_audit or self._owned_operator_audit,
+            )
+            self._config = config
         try:
             if config.pipeline is not None and config.style_engine is not None:
                 previous_style_engine = config.pipeline.style_engine
@@ -412,6 +445,18 @@ class WidgetTree:
                 errors.append(error)
         errors.extend(self._detach_service_callbacks())
         errors.extend(self._restore_pipeline_style_engine())
+        owned_export, self._owned_export_service = self._owned_export_service, None
+        owned_audit, self._owned_operator_audit = self._owned_operator_audit, None
+        if owned_export is not None:
+            try:
+                owned_export.close()
+            except BaseException as error:
+                errors.append(error)
+        if owned_audit is not None:
+            try:
+                owned_audit.close()
+            except BaseException as error:
+                errors.append(error)
         self._config = WidgetTreeConfig(config.queue)
         self._parent_scope = self._owned_view_scope
         try:
@@ -514,6 +559,18 @@ class WidgetTree:
     @property
     def provider_manager(self) -> ProviderManager | None:
         return self._config.provider_manager
+
+    @property
+    def export_service(self) -> ExportService:
+        selected = self._config.export_service
+        assert selected is not None
+        return selected
+
+    @property
+    def operator_audit(self) -> AuditLog:
+        selected = self._config.operator_audit
+        assert selected is not None
+        return selected
 
     @property
     def agent_completion_registry(self) -> AgentCompletionRegistry | None:
@@ -1698,7 +1755,16 @@ class WidgetTree:
         # treating a still-mounted dependent overlay as framework-retired.
         for root in tuple(reversed(self._roots)):
             try:
-                owned = self.unmount(root.identifier)
+                # close() is a terminal boundary: run unmount hooks now so
+                # widget-owned operations cancel before the tree-owned
+                # export and audit services close below.  Queuing these
+                # hooks would make them inert when the batches are dropped.
+                owned = self._unmount(
+                    root.identifier,
+                    hooks_now=True,
+                    errors=errors,
+                    dispose_owned=False,
+                )
             except BaseException as error:
                 errors.append(error)
                 continue
@@ -1721,6 +1787,18 @@ class WidgetTree:
         self._active_hook_batches.clear()
         errors.extend(self._detach_service_callbacks())
         errors.extend(self._restore_pipeline_style_engine())
+        owned_export, self._owned_export_service = self._owned_export_service, None
+        owned_audit, self._owned_operator_audit = self._owned_operator_audit, None
+        if owned_export is not None:
+            try:
+                owned_export.close()
+            except BaseException as error:
+                errors.append(error)
+        if owned_audit is not None:
+            try:
+                owned_audit.close()
+            except BaseException as error:
+                errors.append(error)
         self._config = WidgetTreeConfig(config.queue)
         self._parent_scope = self._owned_view_scope
         if len(errors) == 1:

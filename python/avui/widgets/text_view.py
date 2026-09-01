@@ -363,6 +363,9 @@ class TextView(DataWidget):
         self._commands: CommandRegistry | None = None
         self._router: EventRouter | None = None
         self._clipboard: ClipboardService | None = None
+        from ._model_export import WidgetExportController
+
+        self._export_controller = WidgetExportController()
         self._command_handlers: list[int] = []
         self._router_handlers: list[int] = []
 
@@ -840,7 +843,9 @@ class TextView(DataWidget):
 
     def scroll_to_line(self, line: int, column: int = 0) -> None:
         if type(line) is not int or line < 0 or type(column) is not int or column < 0:
-            raise TypeError("text-view scroll position must contain non-negative integers")
+            raise TypeError(
+                "text-view scroll position must contain non-negative integers"
+            )
         selected = min(line, self._buffer.size - 1)
         self._top_line_id = self._buffer.line(selected).id
         self._top_wrap_row = 0
@@ -1361,6 +1366,10 @@ class TextView(DataWidget):
     def _register_commands(self) -> None:
         if self._commands is None:
             return
+        from avui.persistence.export import ExportDataset
+
+        from ._model_export import MODEL_EXPORT_COMMAND_SCHEMA
+
         commands = self._commands
         definitions = (
             (
@@ -1395,7 +1404,7 @@ class TextView(DataWidget):
             ("view.search_prev", "Previous text match", ()),
             ("view.toggle_wrap", "Cycle text wrapping", ()),
             ("view.follow_toggle", "Toggle text following", ()),
-            ("model.export", "Export model content", ()),
+            ("model.export", "Export model content", MODEL_EXPORT_COMMAND_SCHEMA),
             ("text.copy", "Copy text", ()),
         )
         for command_id, title, schema in definitions:
@@ -1522,9 +1531,12 @@ class TextView(DataWidget):
         add("view.follow_toggle", toggle_follow)
         add(
             "model.export",
-            lambda selected, _context: CommandResult.completed(
-                {"media_type": "text/plain", "text": selected.export_text}
+            lambda selected, context: selected._export_controller.start(
+                context,
+                selected.address,
+                lambda _scope: ExportDataset((selected.export_text,)),
             ),
+            lambda selected, _context: selected._export_controller.available,
         )
         add(
             "text.copy",
@@ -1659,11 +1671,22 @@ class TextView(DataWidget):
         self._commands = owner.command_registry
         self._router = owner.router
         self._clipboard = owner.clipboard_service
+        if self._commands is not None:
+            self._export_controller.attach(
+                owner.queue,
+                self._commands,
+                owner.export_service,
+                owner.operator_audit,
+                owner.scheduler,
+                self.widget_scope,
+                "text-view",
+            )
         self._register_commands()
         self._register_input_handlers()
         self.set_interaction("following", "following" if self.following else "paused")
 
     def _detach_runtime_services(self) -> None:
+        self._export_controller.detach("text view was unmounted")
         commands, self._commands = self._commands, None
         router, self._router = self._router, None
         command_handlers = tuple(self._command_handlers)

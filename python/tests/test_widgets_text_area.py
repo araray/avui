@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+import time
 
 import pytest
 
@@ -385,7 +387,7 @@ def test_wrap_numbers_alignment_highlights_and_selection_paint_exactly() -> None
     assert styled.cell(Point(1, 0)).style.attrs & Attr.UNDERLINE
 
 
-def test_search_selects_matches_wraps_and_exports_current_text() -> None:
+def test_search_selects_matches_wraps_and_exports_current_text(tmp_path: Path) -> None:
     runtime = harness()
     area = TextArea(WidgetConfig("search"))
     area.set_text("alpha\nbeta alpha\nALPHA\nÄ\nä")
@@ -401,9 +403,23 @@ def test_search_selects_matches_wraps_and_exports_current_text() -> None:
     assert area.cursor.line_id == area.buffer.line(0).id
     assert area.search("ä") and area.search_match_count == 1
 
-    result = runtime.commands.invoke("model.export", None, context)
-    assert result.status is CommandStatus.COMPLETED
-    assert result.value == {"media_type": "text/plain", "text": area.value}
+    destination = tmp_path / "area.json"
+    result = runtime.commands.invoke(
+        "model.export",
+        {
+            "format": "json",
+            "destination": str(destination),
+            "scope": "export-all",
+        },
+        context,
+    )
+    assert result.status is CommandStatus.PENDING
+    deadline = time.monotonic() + 2
+    while runtime.commands.pending_count and time.monotonic() < deadline:
+        runtime.queue.drain()
+        time.sleep(0.001)
+    assert runtime.commands.pending_count == 0
+    assert destination.read_text() == '["alpha\\nbeta alpha\\nALPHA\\nÄ\\nä"]\n'
     assert area.inspect()["accessibility"] == {
         "role": "textbox",
         "multiline": True,

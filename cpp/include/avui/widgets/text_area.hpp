@@ -16,6 +16,7 @@
 #include <avui/events/router.hpp>
 #include <avui/widget/widget.hpp>
 #include <avui/widgets/text_buffer.hpp>
+#include <avui/widgets/model_export.hpp>
 #include <avui/widgets/text_input.hpp>
 #include <avui/widgets/text_view.hpp>
 
@@ -204,6 +205,7 @@ class TextArea : public Widget {
     ClipboardService* clipboard_ = nullptr;
     std::vector<std::uint64_t> command_handlers_;
     std::vector<std::uint64_t> router_handlers_;
+    WidgetExportController export_controller_;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 

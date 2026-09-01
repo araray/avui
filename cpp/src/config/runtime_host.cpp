@@ -579,10 +579,11 @@ class DeclarativeRuntimeHost::Impl {
         approval_previews_ = nullptr;
         control_sessions_.reset();
         approvals_.reset();
-        control_audit_.reset();
-        audit_store_.reset();
         selections_.reset();
         tree_.reset();
+        exports_.close();
+        control_audit_.reset();
+        audit_store_.reset();
         owned_confirmations_.reset();
         forest_.reset();
         model_graph_.reset();
@@ -1311,6 +1312,7 @@ class DeclarativeRuntimeHost::Impl {
         commands_.set_event_sink(
             [this](const Event& event) { publish_direct(event); });
 
+        initialize_control_audit();
         WidgetTree::Config tree_config;
         tree_config.queue = &app_.queue();
         tree_config.widget_workers = &app_.widget_workers();
@@ -1358,6 +1360,8 @@ class DeclarativeRuntimeHost::Impl {
         tree_config.transforms = transform_graph_->registry().get();
         tree_config.bindings = &binding_graph_->engine();
         tree_config.providers = &provider_graph_->manager();
+        tree_config.exports = &exports_;
+        tree_config.operator_audit = control_audit_.get();
         tree_config.diagnostic_sink = [this](std::string message) {
             diagnose(std::move(message));
         };
@@ -1376,7 +1380,6 @@ class DeclarativeRuntimeHost::Impl {
             app_, tag_index_, [](const tags::TaggableNode& node) {
                 return static_cast<const Widget&>(node).address();
             });
-        initialize_control_audit();
         approvals_ = std::make_unique<control::ApprovalRegistry>(
             "avui://app/" + encode_segment(app_.app_id()), app_.scheduler(),
             emitter_, [this](const Event& event) {
@@ -1427,7 +1430,7 @@ class DeclarativeRuntimeHost::Impl {
                     &binding_graph_->engine(), &commands_, &tag_index_,
                     selections_.get(), approvals_.get(),
                     control_sessions_.get(), &diagnostics_, &control_snapshots_,
-                    nullptr, snapshot_control_.get()});
+                    &exports_, snapshot_control_.get()});
         if (config_.approval_previews != nullptr) {
             approval_previews_ = config_.approval_previews;
         } else {
@@ -1750,6 +1753,7 @@ class DeclarativeRuntimeHost::Impl {
     commands::CommandRegistry commands_;
     focus::FocusManager focus_;
     events::Router router_;
+    persistence::ExportService exports_;
     tags::TagIndex tag_index_;
     WidgetRegistry owned_widget_registry_;
     const WidgetRegistry* widget_registry_ = nullptr;
