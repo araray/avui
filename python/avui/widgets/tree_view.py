@@ -346,6 +346,10 @@ class TreeView(DataWidget):
         return len(self._projection)
 
     @property
+    def visible_keys(self) -> tuple[StableKey, ...]:
+        return tuple(deepcopy(node.key) for node in self._projection)
+
+    @property
     def cursor_key(self) -> StableKey | None:
         return self._cursor.key
 

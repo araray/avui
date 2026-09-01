@@ -8,8 +8,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -129,7 +135,7 @@ protected:
         application, *tree, "main",
         avui::control::RuntimeControlObjectSources{
             &providers, &models, &bindings, &commands, nullptr, nullptr,
-            &approvals, &sessions, &diagnostics, &snapshots});
+            &approvals, &sessions, &diagnostics, &snapshots, nullptr});
     dispatcher = std::make_unique<avui::control::ControlDispatcher>(
         application.queue(), application.scheduler(), resolver, &sessions,
         &approvals, &audit);
@@ -1413,7 +1419,7 @@ TEST_F(ControlDispatcherFixture,
           avui::control::RuntimeControlObjectSources{
               nullptr, nullptr, nullptr, nullptr, &local_tags,
               &local_selections, &approvals, &sessions, &diagnostics,
-              &snapshots});
+              &snapshots, nullptr});
   avui::control::ControlDispatcher local_dispatcher(
       application.queue(), application.scheduler(), local_resolver, &sessions,
       &approvals, &audit);
@@ -1892,6 +1898,117 @@ TEST_F(ControlDispatcherFixture,
   application.queue().drain(4096);
   ASSERT_TRUE(granted[0].ok());
   EXPECT_EQ(providers.lookup("feed")->counters().polls, 1u);
+}
+
+TEST_F(ControlDispatcherFixture,
+       ModelExportWritesAllAndVisibleProjectionsWithAudit) {
+  using namespace avui::control;
+  auto &model = static_cast<avui::data::TableModel &>(
+      models.add(std::make_unique<avui::data::TableModel>(
+          "jobs", "id",
+          std::vector<avui::data::ColumnMeta>{
+              {"id", "int", "fixed(3)", true, true},
+              {"name", "string", "fixed(12)", true, true},
+              {"status", "string", "fixed(10)", true, true}},
+          100)));
+  ASSERT_TRUE(
+      model
+          .apply_merge({{{"id", 1}, {"name", "compile"}, {"status", "running"}},
+                        {{"id", 2}, {"name", "test"}, {"status", "done"}}},
+                       avui::data::MergePolicy::Replace)
+          .ok());
+  auto table_owner = std::make_unique<avui::widgets::Table>(
+      widget_config("jobs-table", "Table"), model);
+  table_owner->set_filter("running");
+  auto *table = static_cast<avui::widgets::Table *>(
+      &tree->mount_root(std::move(table_owner)));
+  application.queue().drain(4096);
+
+  const std::filesystem::path directory =
+      std::filesystem::temp_directory_path() /
+      ("avui-control-export-test-" +
+       std::to_string(
+           std::chrono::steady_clock::now().time_since_epoch().count()));
+  ASSERT_TRUE(std::filesystem::create_directories(directory));
+  auto run_export = [&](nlohmann::json arguments,
+                        std::string identifier) -> ControlOutcome {
+    std::mutex mutex;
+    std::condition_variable ready;
+    std::optional<ControlOutcome> terminal;
+    EXPECT_TRUE(dispatcher->submit(
+        envelope("model.export", model.address(), std::move(arguments),
+                 std::move(identifier), std::nullopt, "internal", "internal"),
+        [&](ControlOutcome outcome) {
+          {
+            std::lock_guard<std::mutex> lock(mutex);
+            terminal = std::move(outcome);
+          }
+          ready.notify_one();
+        }));
+    application.queue().drain(4096);
+    std::unique_lock<std::mutex> lock(mutex);
+    if (!ready.wait_for(lock, std::chrono::seconds(5),
+                        [&] { return terminal.has_value(); })) {
+      throw std::runtime_error("control export test timed out");
+    }
+    return std::move(*terminal);
+  };
+
+  const std::filesystem::path all_path = directory / "all.jsonl";
+  const ControlOutcome all = run_export({{"format", "jsonl"},
+                                         {"destination", all_path.string()},
+                                         {"scope", "export-all"},
+                                         {"force", false}},
+                                        "export-all");
+  ASSERT_TRUE(all.ok());
+  ASSERT_TRUE(all.result.has_value());
+  EXPECT_EQ(all.result->at("rowCount"), 2);
+  std::ifstream all_input(all_path, std::ios::binary);
+  const std::string all_payload{std::istreambuf_iterator<char>(all_input),
+                                std::istreambuf_iterator<char>()};
+  EXPECT_EQ(static_cast<std::size_t>(
+                std::count(all_payload.begin(), all_payload.end(), '\n')),
+            2u);
+
+  const std::filesystem::path visible_path = directory / "visible.csv";
+  const ControlOutcome visible =
+      run_export({{"format", "csv"},
+                  {"destination", visible_path.string()},
+                  {"scope", "export-what-I-see"},
+                  {"force", false},
+                  {"presentation", table->address()}},
+                 "export-visible");
+  ASSERT_TRUE(visible.ok());
+  ASSERT_TRUE(visible.result.has_value());
+  EXPECT_EQ(visible.result->at("rowCount"), 1);
+  std::ifstream visible_input(visible_path, std::ios::binary);
+  const std::string visible_payload{
+      std::istreambuf_iterator<char>(visible_input),
+      std::istreambuf_iterator<char>()};
+  EXPECT_NE(visible_payload.find("compile"), std::string::npos);
+  EXPECT_EQ(visible_payload.find("test"), std::string::npos);
+
+  const auto records = audit.records();
+  const auto event = std::find_if(
+      records.begin(), records.end(), [](const AuditRecord &record) {
+        return record.trace_id == "trace-export-visible" &&
+               record.event == "data.export";
+      });
+  ASSERT_NE(event, records.end());
+  EXPECT_EQ(event->target, model.address());
+  EXPECT_EQ(event->status, "succeeded");
+
+  EXPECT_THROW(
+      dispatcher->submit(
+          envelope("model.export", model.address(),
+                   {{"format", "json"},
+                    {"destination", (directory / "ambiguous.json").string()},
+                    {"scope", "export-what-I-see"},
+                    {"force", false}},
+                   "export-ambiguous", std::nullopt, "internal", "internal"),
+          [](ControlOutcome) {}),
+      ControlEnvelopeError);
+  std::filesystem::remove_all(directory);
 }
 
 TEST_F(ControlDispatcherFixture,

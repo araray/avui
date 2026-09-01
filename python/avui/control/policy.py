@@ -225,6 +225,14 @@ class CapabilityPolicyEngine:
             )
         if self._resolver is None:
             if request.side_effect is SideEffectLevel.CRITICAL:
+                if request.grant is GrantId.DATA_EXPORT:
+                    return CapabilityPolicyDecision.consent(
+                        ApprovalRisk.HIGH,
+                        "Application data will be written to the requested external destination.",
+                        reason="data export requires operator consent",
+                        preview_ref=request.target,
+                        data_leaving=True,
+                    )
                 return CapabilityPolicyDecision.consent(
                     ApprovalRisk.HIGH,
                     "The requested operation may execute code, alter lifecycle, "

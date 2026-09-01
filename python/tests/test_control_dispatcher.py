@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 import json
 from pathlib import Path
 from collections.abc import Generator
@@ -265,6 +266,119 @@ def test_introspection_schema_is_packaged_and_results_validate(
             "avui://app/demo/view/metrics",
         ],
     }
+
+
+def test_model_export_writes_all_and_visible_projections_with_audit(
+    runtime: RuntimeFixture, tmp_path: Path
+) -> None:
+    model = runtime.models.add(
+        TableModel(
+            "jobs",
+            "id",
+            (
+                ColumnMeta("id", "int"),
+                ColumnMeta("name", "string"),
+                ColumnMeta("status", "string"),
+            ),
+        )
+    )
+    assert isinstance(model, TableModel)
+    model.apply_merge(
+        [
+            {"id": 1, "name": "compile", "status": "running"},
+            {"id": 2, "name": "test", "status": "done"},
+        ],
+        MergePolicy.REPLACE,
+    )
+    table = Table(WidgetConfig("jobs-table", type_name="table"), model)
+    table.set_filter("running")
+    runtime.tree.mount_root(table)
+    runtime.application.queue.drain(4096)
+
+    def export(arguments: dict[str, object], identifier: str) -> ControlOutcome:
+        completed = Event()
+        outcomes: list[ControlOutcome] = []
+
+        def finish(outcome: ControlOutcome) -> None:
+            outcomes.append(outcome)
+            completed.set()
+
+        assert runtime.dispatcher.submit(
+            _envelope(
+                "model.export",
+                model.address,
+                arguments,
+                identifier=identifier,
+                session_id="internal",
+                capability_token="internal",
+            ),
+            finish,
+        )
+        runtime.application.queue.drain(4096)
+        assert completed.wait(5)
+        return outcomes[0]
+
+    all_path = tmp_path / "all.jsonl"
+    all_outcome = export(
+        {
+            "format": "jsonl",
+            "destination": str(all_path),
+            "scope": "export-all",
+            "force": False,
+        },
+        "export-all",
+    )
+    assert all_outcome.ok
+    assert all_outcome.result is not None
+    assert all_outcome.result["rowCount"] == 2
+    assert len(all_path.read_text(encoding="utf-8").splitlines()) == 2
+
+    visible_path = tmp_path / "visible.csv"
+    visible_outcome = export(
+        {
+            "format": "csv",
+            "destination": str(visible_path),
+            "scope": "export-what-I-see",
+            "force": False,
+            "presentation": table.address,
+        },
+        "export-visible",
+    )
+    assert visible_outcome.ok
+    assert visible_outcome.result is not None
+    assert visible_outcome.result["rowCount"] == 1
+    visible = visible_path.read_text(encoding="utf-8")
+    assert "compile" in visible
+    assert "test" not in visible
+    export_audit = next(
+        record
+        for record in runtime.audit.records
+        if record.trace_id == "trace-export-visible" and record.event == "data.export"
+    )
+    assert export_audit.target == model.address
+    assert export_audit.status == "succeeded"
+
+
+def test_model_export_rejects_ambiguous_visible_scope(
+    runtime: RuntimeFixture, tmp_path: Path
+) -> None:
+    model = runtime.models.add(ObjectModel("settings", {"mode": "safe"}))
+    with pytest.raises(ControlEnvelopeError, match="explicit presentation"):
+        runtime.dispatcher.submit(
+            _envelope(
+                "model.export",
+                model.address,
+                {
+                    "format": "json",
+                    "destination": str(tmp_path / "settings.json"),
+                    "scope": "export-what-I-see",
+                    "force": False,
+                },
+                session_id="internal",
+                capability_token="internal",
+            ),
+            lambda _outcome: None,
+        )
 
 
 def test_command_invoke_uses_typed_router_and_rejects_local_exposure(

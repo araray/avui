@@ -1218,8 +1218,8 @@ class DeclarativeRuntimeHost::Impl {
                     &provider_graph_->manager(), &model_graph_->registry(),
                     &binding_graph_->engine(), &commands_, &tag_index_,
                     selections_.get(), approvals_.get(),
-                    control_sessions_.get(), &diagnostics_,
-                    &control_snapshots_});
+                    control_sessions_.get(), &diagnostics_, &control_snapshots_,
+                    nullptr});
         if (config_.approval_previews != nullptr) {
             approval_previews_ = config_.approval_previews;
         } else {

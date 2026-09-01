@@ -164,6 +164,13 @@ CapabilityPolicyEngine::evaluate(const CapabilityPolicyRequest &request) const {
   }
   CapabilityPolicyDecision decision =
       resolver_ ? resolver_(request)
+      : request.side_effect == SideEffectLevel::Critical &&
+              request.grant == GrantId::DataExport
+          ? CapabilityPolicyDecision::consent(
+                ApprovalRisk::High,
+                "Application data will be written to the requested external "
+                "destination.",
+                "data export requires operator consent", request.target, true)
       : request.side_effect == SideEffectLevel::Critical
           ? CapabilityPolicyDecision::consent(
                 ApprovalRisk::High,

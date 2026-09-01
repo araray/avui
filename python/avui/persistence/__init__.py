@@ -70,6 +70,17 @@ from .storage import (
     WriteStatus,
     resolve_snapshot_paths,
 )
+from .export import (
+    ExportDataset,
+    ExportFormat,
+    ExportOperationResult,
+    ExportRedactionSummary,
+    ExportRequest,
+    ExportResult,
+    ExportScope,
+    ExportService,
+    ExportStart,
+)
 
 __all__ = [
     "AUDIT_LOG_SCHEMA",
@@ -83,6 +94,15 @@ __all__ = [
     "CaptureContext",
     "CaptureError",
     "CaptureErrorCode",
+    "ExportDataset",
+    "ExportFormat",
+    "ExportOperationResult",
+    "ExportRedactionSummary",
+    "ExportRequest",
+    "ExportResult",
+    "ExportScope",
+    "ExportService",
+    "ExportStart",
     "AuditSegmentStore",
     "AuditStorageConfig",
     "AuditStorageError",

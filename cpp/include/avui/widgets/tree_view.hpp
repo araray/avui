@@ -44,6 +44,7 @@ class TreeView : public DataWidget {
     }
 
     std::size_t visible_node_count() const { return projection_.size(); }
+    std::vector<nlohmann::json> visible_keys() const;
     const std::optional<nlohmann::json>& cursor_key() const {
         return cursor_.key();
     }

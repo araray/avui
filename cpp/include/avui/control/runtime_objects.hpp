@@ -12,6 +12,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <avui/persistence/export.hpp>
+
 namespace avui {
 class Application;
 class WidgetTree;
@@ -165,6 +167,8 @@ struct RuntimeSnapshotRecord {
 class ControlObjectResolver {
 public:
   using CommandCompletion = std::function<void(CommandInvocationResult)>;
+  using ExportCompletion =
+      std::function<void(persistence::ExportOperationResult)>;
 
   virtual ~ControlObjectResolver() = default;
 
@@ -210,6 +214,11 @@ public:
                  CommandCompletion completion) = 0;
   virtual bool command_cancel(std::string_view correlation_id,
                               std::string reason) = 0;
+  virtual std::optional<persistence::ExportStart> model_export(
+      std::string_view canonical_target, persistence::ExportRequest request,
+      std::string_view correlation_id, ExportCompletion completion) = 0;
+  virtual bool model_export_cancel(std::string_view correlation_id,
+                                   std::string reason) = 0;
 };
 
 struct RuntimeControlObjectSources {
@@ -223,6 +232,7 @@ struct RuntimeControlObjectSources {
   SessionRegistry *sessions = nullptr;
   const std::vector<std::string> *diagnostics = nullptr;
   const std::vector<RuntimeSnapshotRecord> *snapshots = nullptr;
+  persistence::ExportService *exports = nullptr;
 };
 
 // Production resolver for the application, its registries, every registered
@@ -271,6 +281,11 @@ public:
                  CommandCompletion completion) override;
   bool command_cancel(std::string_view correlation_id,
                       std::string reason) override;
+  std::optional<persistence::ExportStart> model_export(
+      std::string_view canonical_target, persistence::ExportRequest request,
+      std::string_view correlation_id, ExportCompletion completion) override;
+  bool model_export_cancel(std::string_view correlation_id,
+                           std::string reason) override;
 
 private:
   std::string view_address(std::string_view identifier) const;
@@ -290,6 +305,7 @@ private:
   std::string selected_view_id_;
   std::string app_address_;
   std::string selected_view_address_;
+  std::unique_ptr<persistence::ExportService> owned_exports_;
 };
 
 } // namespace avui::control

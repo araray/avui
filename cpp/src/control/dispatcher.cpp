@@ -76,6 +76,7 @@ struct DispatchArguments {
   std::optional<CommandInvocationAdmission> command_admission;
   std::optional<nlohmann::json> input_events;
   std::optional<nlohmann::json> input_redacted_arguments;
+  std::optional<persistence::ExportRequest> export_request;
 };
 
 struct CapabilityOverride {
@@ -139,6 +140,69 @@ DispatchArguments validate_arguments(const ControlEnvelope &envelope) {
       envelope_fail(std::string("input.inject arguments are invalid: ") +
                     failure.what());
     }
+    return result;
+  }
+  if (envelope.method == "model.export") {
+    static const std::set<std::string> required = {"format", "destination",
+                                                   "scope", "force"};
+    static const std::set<std::string> allowed = {
+        "format", "destination", "scope", "force", "presentation"};
+    for (const auto &[key, value] : envelope.arguments.items()) {
+      (void)value;
+      if (allowed.count(key) == 0) {
+        envelope_fail("model.export arguments contain an unknown field");
+      }
+    }
+    for (const std::string &key : required) {
+      if (!envelope.arguments.contains(key)) {
+        envelope_fail(
+            "model.export arguments must contain format, destination, scope, "
+            "and force");
+      }
+    }
+    if (!envelope.arguments.at("format").is_string() ||
+        !envelope.arguments.at("destination").is_string() ||
+        !envelope.arguments.at("scope").is_string() ||
+        !envelope.arguments.at("force").is_boolean() ||
+        (envelope.arguments.contains("presentation") &&
+         !envelope.arguments.at("presentation").is_string())) {
+      envelope_fail("model.export arguments have invalid field types");
+    }
+    persistence::ExportRequest request;
+    if (!persistence::export_format_from_string(
+            envelope.arguments.at("format").get<std::string>(),
+            request.format) ||
+        !persistence::export_scope_from_string(
+            envelope.arguments.at("scope").get<std::string>(), request.scope)) {
+      envelope_fail("model.export format or scope is unknown");
+    }
+    request.destination =
+        envelope.arguments.at("destination").get<std::string>();
+    request.force = envelope.arguments.at("force").get<bool>();
+    if (envelope.arguments.contains("presentation")) {
+      request.presentation =
+          envelope.arguments.at("presentation").get<std::string>();
+    }
+    const std::string target_class = parse(envelope.target).object_class();
+    if (request.scope == persistence::ExportScope::WhatISee) {
+      if (target_class == "model" && !request.presentation) {
+        envelope_fail(
+            "model export-what-I-see requires an explicit presentation");
+      }
+      if (target_class != "model" && request.presentation) {
+        envelope_fail("non-model export targets do not accept a presentation");
+      }
+    } else if (request.presentation) {
+      envelope_fail("export-all does not accept a presentation");
+    }
+    try {
+      request.validate();
+    } catch (const std::exception &failure) {
+      envelope_fail(std::string("model.export arguments are invalid: ") +
+                    failure.what());
+    }
+    DispatchArguments result;
+    result.export_request = std::move(request);
     return result;
   }
   if (envelope.method == "inspect" || envelope.method == "get" ||
@@ -1264,6 +1328,15 @@ struct ControlDispatcher::State
     std::optional<std::string> idempotency_cache_key;
   };
 
+  struct ExportOperation {
+    ControlEnvelope envelope;
+    Completion completion;
+    std::string correlation_id;
+    std::optional<std::string> cancellation_token;
+    persistence::ExportRequest request;
+    Scheduler::TimerId timer_id = 0;
+  };
+
   struct CommandWaiter {
     ControlEnvelope envelope;
     Completion completion;
@@ -1313,6 +1386,15 @@ struct ControlDispatcher::State
   void command_timeout(std::string correlation_id);
   void deliver_command_outcome(CommandOperation operation,
                                ControlOutcome outcome);
+  void execute_export(const ControlEnvelope &envelope,
+                      std::int64_t submitted_ms,
+                      const DispatchArguments &arguments, Completion completion,
+                      const std::optional<CapabilityOverride> &one_shot = {});
+  void export_terminal(std::string correlation_id,
+                       persistence::ExportOperationResult terminal);
+  void export_timeout(std::string correlation_id);
+  void deliver_export_outcome(ExportOperation operation,
+                              ControlOutcome outcome);
 
   mutable std::mutex mutex;
   Queue *queue = nullptr;
@@ -1335,6 +1417,8 @@ struct ControlDispatcher::State
   std::map<std::string, std::string> commands_by_cancellation;
   std::map<std::string, CommandIdempotencyEntry> command_idempotency;
   std::deque<std::string> completed_command_idempotency;
+  std::map<std::string, ExportOperation> export_operations;
+  std::map<std::string, std::string> exports_by_cancellation;
   ControlDispatcherCounters counters;
 };
 
@@ -1537,6 +1621,11 @@ void ControlDispatcher::State::approval_terminal(const ApprovalRecord &record) {
     if (envelope.method == "command.invoke") {
       selected->execute_command(envelope, resumed_ms, parked_request.arguments,
                                 std::move(parked_request.completion), one_shot);
+      return;
+    }
+    if (envelope.method == "model.export") {
+      selected->execute_export(envelope, resumed_ms, parked_request.arguments,
+                               std::move(parked_request.completion), one_shot);
       return;
     }
     ControlOutcome outcome =
@@ -2211,6 +2300,7 @@ void ControlDispatcher::State::execute_command(
         command_operations.count(envelope.trace_id) != 0 ||
         (envelope.cancellation_token &&
          (commands_by_cancellation.count(*envelope.cancellation_token) != 0 ||
+          exports_by_cancellation.count(*envelope.cancellation_token) != 0 ||
           watches_by_cancellation.count(*envelope.cancellation_token) != 0));
   }
   if (active_identity_conflict) {
@@ -2278,6 +2368,283 @@ void ControlDispatcher::State::execute_command(
     std::lock_guard<std::mutex> lock(mutex);
     const auto found = command_operations.find(start->correlation_id);
     if (found == command_operations.end()) {
+      scheduler->cancel(timer_id);
+    } else {
+      found->second.timer_id = timer_id;
+    }
+  }
+}
+
+void ControlDispatcher::State::deliver_export_outcome(ExportOperation operation,
+                                                      ControlOutcome outcome) {
+  nlohmann::json payload = {
+      {"destination", operation.request.destination.string()},
+      {"format", persistence::to_string(operation.request.format)},
+      {"scope", persistence::to_string(operation.request.scope)},
+      {"rowCount", outcome.result && outcome.result->contains("rowCount")
+                       ? outcome.result->at("rowCount")
+                       : nlohmann::json(0)},
+  };
+  if (outcome.result) {
+    payload["result"] = *outcome.result;
+  } else if (outcome.error) {
+    payload["error"] = to_string(outcome.error->code);
+  }
+  audit_append(audit, sessions, operation.envelope, "data.export",
+               outcome.ok() ? "succeeded" : "failed", std::move(payload));
+  deliver(operation.envelope, operation.completion, std::move(outcome));
+}
+
+void ControlDispatcher::State::export_terminal(
+    std::string correlation_id, persistence::ExportOperationResult terminal) {
+  std::optional<ExportOperation> operation;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = export_operations.find(correlation_id);
+    if (found == export_operations.end()) {
+      return;
+    }
+    operation = std::move(found->second);
+    if (operation->cancellation_token) {
+      exports_by_cancellation.erase(*operation->cancellation_token);
+    }
+    export_operations.erase(found);
+  }
+  if (operation->timer_id != 0) {
+    scheduler->cancel(operation->timer_id);
+  }
+  ControlOutcome outcome;
+  if (terminal.correlation_id != correlation_id) {
+    outcome = ControlOutcome::failure(
+        operation->envelope,
+        error(ControlErrorCode::ValidationFailed, "application", false,
+              "export completion correlation did not match its operation",
+              nlohmann::json{{"target", operation->envelope.target}}));
+  } else if (terminal.status == "completed" && terminal.result) {
+    outcome = ControlOutcome::success(operation->envelope,
+                                      terminal.result->to_json());
+  } else {
+    outcome = ControlOutcome::failure(
+        operation->envelope,
+        error(terminal.status == "cancelled"
+                  ? ControlErrorCode::OperationCancelled
+                  : ControlErrorCode::ValidationFailed,
+              "application", terminal.status == "failed",
+              terminal.diagnostic.value_or("export failed"),
+              nlohmann::json{{"target", operation->envelope.target}}));
+  }
+  deliver_export_outcome(std::move(*operation), std::move(outcome));
+}
+
+void ControlDispatcher::State::export_timeout(std::string correlation_id) {
+  std::optional<ExportOperation> operation;
+  std::shared_ptr<ControlObjectResolver> selected_resolver;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = export_operations.find(correlation_id);
+    if (found == export_operations.end()) {
+      return;
+    }
+    operation = std::move(found->second);
+    if (operation->cancellation_token) {
+      exports_by_cancellation.erase(*operation->cancellation_token);
+    }
+    export_operations.erase(found);
+    selected_resolver = resolver;
+    ++counters.export_timed_out;
+  }
+  if (selected_resolver != nullptr) {
+    selected_resolver->model_export_cancel(correlation_id,
+                                           "control operation timed out");
+  }
+  ControlOutcome outcome = ControlOutcome::failure(
+      operation->envelope,
+      error(ControlErrorCode::OperationTimeout, "protocol", true,
+            "model export exceeded its timeout",
+            nlohmann::json{{"target", operation->envelope.target},
+                           {"correlationId", correlation_id}}));
+  deliver_export_outcome(std::move(*operation), std::move(outcome));
+}
+
+void ControlDispatcher::State::execute_export(
+    const ControlEnvelope &envelope, std::int64_t submitted_ms,
+    const DispatchArguments &arguments, Completion completion,
+    const std::optional<CapabilityOverride> &one_shot) {
+  if (!arguments.export_request) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope, error(ControlErrorCode::ValidationFailed, "protocol", false,
+                        "model export was not admitted"));
+    deliver(envelope, completion, std::move(outcome));
+    return;
+  }
+  const std::int64_t now = scheduler->now_ms();
+  const std::uint64_t elapsed =
+      now >= submitted_ms ? static_cast<std::uint64_t>(now - submitted_ms) : 0;
+  if (elapsed >= envelope.effective_timeout_ms()) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope, error(ControlErrorCode::OperationTimeout, "protocol", true,
+                        "control operation exceeded its timeout",
+                        nlohmann::json{{"target", envelope.target},
+                                       {"method", envelope.method}}));
+    deliver(envelope, completion, std::move(outcome));
+    return;
+  }
+  const GrantId required = GrantId::DataExport;
+  if (envelope.session_id && *envelope.session_id != "internal") {
+    const AuthorizationResult authorization =
+        sessions == nullptr
+            ? AuthorizationResult::SessionNotActive
+            : sessions->authorize(*envelope.session_id,
+                                  envelope.capability_token
+                                      ? std::optional<std::string_view>(
+                                            *envelope.capability_token)
+                                      : std::nullopt,
+                                  required, envelope.target);
+    const bool allowed =
+        authorization == AuthorizationResult::Granted ||
+        (one_shot && one_shot->matches(required, envelope.target) &&
+         (authorization == AuthorizationResult::Denied ||
+          authorization == AuthorizationResult::OutOfScope));
+    if (!allowed) {
+      audit_capability(audit, sessions, envelope, required, authorization);
+      ControlOutcome outcome = ControlOutcome::failure(
+          envelope,
+          error(authorization == AuthorizationResult::SessionNotActive
+                    ? ControlErrorCode::SessionNotActive
+                    : ControlErrorCode::CapabilityDenied,
+                "capability",
+                authorization == AuthorizationResult::TokenExpired,
+                "control session cannot export this target",
+                nlohmann::json{{"target", envelope.target},
+                               {"authorization", to_string(authorization)}}));
+      deliver(envelope, completion, std::move(outcome));
+      return;
+    }
+  }
+  ExportOperation operation;
+  operation.envelope = envelope;
+  operation.completion = std::move(completion);
+  operation.correlation_id = envelope.trace_id;
+  operation.cancellation_token = envelope.cancellation_token;
+  operation.request = *arguments.export_request;
+  bool conflict = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    conflict =
+        export_operations.count(envelope.trace_id) != 0 ||
+        (envelope.cancellation_token &&
+         (exports_by_cancellation.count(*envelope.cancellation_token) != 0 ||
+          commands_by_cancellation.count(*envelope.cancellation_token) != 0 ||
+          watches_by_cancellation.count(*envelope.cancellation_token) != 0));
+  }
+  if (conflict) {
+    ControlOutcome outcome = ControlOutcome::failure(
+        envelope,
+        error(ControlErrorCode::ValidationFailed, "protocol", false,
+              "export trace or cancellation token is already active"));
+    deliver_export_outcome(std::move(operation), std::move(outcome));
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    export_operations.emplace(envelope.trace_id, operation);
+    if (envelope.cancellation_token) {
+      exports_by_cancellation.emplace(*envelope.cancellation_token,
+                                      envelope.trace_id);
+    }
+  }
+  const std::weak_ptr<State> owner = weak_from_this();
+  std::optional<persistence::ExportStart> start;
+  try {
+    start = resolver->model_export(
+        envelope.target, *arguments.export_request, envelope.trace_id,
+        [owner](persistence::ExportOperationResult terminal) mutable {
+          const std::shared_ptr<State> selected = owner.lock();
+          if (selected == nullptr) {
+            return;
+          }
+          const std::string correlation = terminal.correlation_id;
+          selected->export_terminal(correlation, std::move(terminal));
+        });
+  } catch (const std::exception &) {
+    start.reset();
+  }
+  if (!start) {
+    bool retained = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      retained = export_operations.erase(envelope.trace_id) != 0;
+      if (envelope.cancellation_token) {
+        exports_by_cancellation.erase(*envelope.cancellation_token);
+      }
+    }
+    if (retained) {
+      ControlOutcome outcome = ControlOutcome::failure(
+          envelope, error(ControlErrorCode::AddressUnresolvable, "application",
+                          false, "export target rejected the request",
+                          nlohmann::json{{"target", envelope.target}}));
+      deliver_export_outcome(std::move(operation), std::move(outcome));
+    }
+    return;
+  }
+  if (start->correlation_id != envelope.trace_id) {
+    bool retained = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      retained = export_operations.erase(envelope.trace_id) != 0;
+      if (envelope.cancellation_token) {
+        exports_by_cancellation.erase(*envelope.cancellation_token);
+      }
+    }
+    if (retained) {
+      ControlOutcome outcome = ControlOutcome::failure(
+          envelope,
+          error(ControlErrorCode::ValidationFailed, "application", false,
+                "export start correlation did not match its operation",
+                nlohmann::json{{"target", envelope.target}}));
+      deliver_export_outcome(std::move(operation), std::move(outcome));
+    }
+    return;
+  }
+  if (start->terminal) {
+    bool retained = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      retained = export_operations.erase(envelope.trace_id) != 0;
+      if (envelope.cancellation_token) {
+        exports_by_cancellation.erase(*envelope.cancellation_token);
+      }
+    }
+    if (!retained) {
+      return;
+    }
+    ControlOutcome outcome =
+        start->terminal->status == "completed" && start->terminal->result
+            ? ControlOutcome::success(envelope,
+                                      start->terminal->result->to_json())
+            : ControlOutcome::failure(
+                  envelope,
+                  error(start->terminal->status == "cancelled"
+                            ? ControlErrorCode::OperationCancelled
+                            : ControlErrorCode::ValidationFailed,
+                        "application", start->terminal->status == "failed",
+                        start->terminal->diagnostic.value_or("export failed"),
+                        nlohmann::json{{"target", envelope.target}}));
+    deliver_export_outcome(std::move(operation), std::move(outcome));
+    return;
+  }
+  const std::uint64_t remaining = envelope.effective_timeout_ms() - elapsed;
+  const Scheduler::TimerId timer_id = scheduler->call_later(
+      static_cast<std::int64_t>(remaining),
+      [owner, id = start->correlation_id] {
+        if (const std::shared_ptr<State> state = owner.lock()) {
+          state->export_timeout(id);
+        }
+      });
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto found = export_operations.find(start->correlation_id);
+    if (found == export_operations.end()) {
       scheduler->cancel(timer_id);
     } else {
       found->second.timer_id = timer_id;
@@ -2671,6 +3038,11 @@ bool ControlDispatcher::submit(ControlEnvelope envelope,
                                      std::move(completion));
            return;
          }
+         if (envelope.method == "model.export") {
+           selected->execute_export(envelope, submitted_ms, arguments,
+                                    std::move(completion));
+           return;
+         }
          ControlOutcome outcome =
              execute(resolver, sessions, approvals, audit, *selected->scheduler,
                      envelope, submitted_ms, arguments);
@@ -2707,6 +3079,7 @@ bool ControlDispatcher::cancel(std::string cancellation_token) {
   const std::shared_ptr<State> state = state_;
   std::string identifier;
   std::string command_correlation;
+  std::string export_correlation;
   ControlEnvelope envelope;
   {
     std::lock_guard<std::mutex> lock(state->mutex);
@@ -2717,16 +3090,28 @@ bool ControlDispatcher::cancel(std::string cancellation_token) {
     if (found == state->watches_by_cancellation.end()) {
       const auto command =
           state->commands_by_cancellation.find(cancellation_token);
-      if (command == state->commands_by_cancellation.end()) {
-        return false;
+      if (command != state->commands_by_cancellation.end()) {
+        command_correlation = command->second;
+        const auto operation =
+            state->command_operations.find(command_correlation);
+        if (operation == state->command_operations.end()) {
+          return false;
+        }
+        envelope = operation->second.envelope;
+      } else {
+        const auto export_operation =
+            state->exports_by_cancellation.find(cancellation_token);
+        if (export_operation == state->exports_by_cancellation.end()) {
+          return false;
+        }
+        export_correlation = export_operation->second;
+        const auto operation =
+            state->export_operations.find(export_correlation);
+        if (operation == state->export_operations.end()) {
+          return false;
+        }
+        envelope = operation->second.envelope;
       }
-      command_correlation = command->second;
-      const auto operation =
-          state->command_operations.find(command_correlation);
-      if (operation == state->command_operations.end()) {
-        return false;
-      }
-      envelope = operation->second.envelope;
     } else {
       identifier = found->second;
       const auto watch = state->watches.find(identifier);
@@ -2781,6 +3166,51 @@ bool ControlDispatcher::cancel(std::string cancellation_token) {
     };
     return queue_->post(std::move(message)) != PostResult::Rejected;
   }
+  if (!export_correlation.empty()) {
+    Message message;
+    message.lane = Lane::Internal;
+    message.fn = [owner, cancellation_token = std::move(cancellation_token),
+                  correlation = std::move(export_correlation)] {
+      const std::shared_ptr<State> selected = owner.lock();
+      if (selected == nullptr) {
+        return;
+      }
+      std::optional<State::ExportOperation> operation;
+      std::shared_ptr<ControlObjectResolver> resolver;
+      {
+        std::lock_guard<std::mutex> lock(selected->mutex);
+        const auto token =
+            selected->exports_by_cancellation.find(cancellation_token);
+        const auto found = selected->export_operations.find(correlation);
+        if (token == selected->exports_by_cancellation.end() ||
+            token->second != correlation ||
+            found == selected->export_operations.end()) {
+          return;
+        }
+        operation = std::move(found->second);
+        selected->export_operations.erase(found);
+        selected->exports_by_cancellation.erase(token);
+        resolver = selected->resolver;
+        ++selected->counters.export_cancelled;
+      }
+      if (operation->timer_id != 0) {
+        selected->scheduler->cancel(operation->timer_id);
+      }
+      if (resolver != nullptr) {
+        resolver->model_export_cancel(correlation,
+                                      "control operation cancelled");
+      }
+      ControlOutcome outcome = ControlOutcome::failure(
+          operation->envelope,
+          error(ControlErrorCode::OperationCancelled, "protocol", false,
+                "model export cancelled",
+                nlohmann::json{{"correlationId", correlation},
+                               {"target", operation->envelope.target}}));
+      selected->deliver_export_outcome(std::move(*operation),
+                                       std::move(outcome));
+    };
+    return queue_->post(std::move(message)) != PostResult::Rejected;
+  }
   Message message;
   message.lane = Lane::Internal;
   message.fn = [owner, cancellation_token = std::move(cancellation_token),
@@ -2819,6 +3249,7 @@ void ControlDispatcher::close() noexcept {
   std::vector<std::pair<std::string, State::Parked>> parked;
   std::vector<State::Watch> watches;
   std::vector<State::CommandOperation> command_operations;
+  std::vector<State::ExportOperation> export_operations;
   Scheduler::TimerId watch_timer_id = 0;
   SessionRegistry *sessions = nullptr;
   ApprovalRegistry *approvals = nullptr;
@@ -2855,6 +3286,13 @@ void ControlDispatcher::close() noexcept {
     }
     state->command_operations.clear();
     state->commands_by_cancellation.clear();
+    export_operations.reserve(state->export_operations.size());
+    for (auto &[correlation, operation] : state->export_operations) {
+      (void)correlation;
+      export_operations.push_back(std::move(operation));
+    }
+    state->export_operations.clear();
+    state->exports_by_cancellation.clear();
     watch_timer_id = state->watch_timer_id;
     state->watch_timer_id = 0;
     resolver = state->resolver;
@@ -2862,9 +3300,9 @@ void ControlDispatcher::close() noexcept {
     sessions = state->sessions;
     approvals = state->approvals;
     audit = state->audit;
-    state->counters.cancelled_on_close += pending.size() + parked.size() +
-                                          watches.size() +
-                                          command_operations.size();
+    state->counters.cancelled_on_close +=
+        pending.size() + parked.size() + watches.size() +
+        command_operations.size() + export_operations.size();
   }
   if (watch_timer_id != 0) {
     state->scheduler->cancel(watch_timer_id);
@@ -2954,6 +3392,25 @@ void ControlDispatcher::close() noexcept {
                              {"target", operation.envelope.target}}));
     state->deliver_command_outcome(std::move(operation), std::move(outcome));
   }
+  for (State::ExportOperation &operation : export_operations) {
+    if (operation.timer_id != 0) {
+      state->scheduler->cancel(operation.timer_id);
+    }
+    if (resolver != nullptr) {
+      try {
+        resolver->model_export_cancel(operation.correlation_id,
+                                      "control dispatcher closed");
+      } catch (...) {
+      }
+    }
+    ControlOutcome outcome = ControlOutcome::failure(
+        operation.envelope,
+        error(ControlErrorCode::OperationCancelled, "protocol", false,
+              "control dispatcher closed model export",
+              nlohmann::json{{"correlationId", operation.correlation_id},
+                             {"target", operation.envelope.target}}));
+    state->deliver_export_outcome(std::move(operation), std::move(outcome));
+  }
   {
     std::lock_guard<std::mutex> lock(state->mutex);
     state->command_idempotency.clear();
@@ -2971,6 +3428,7 @@ ControlDispatcherCounters ControlDispatcher::counters() const {
   result.active_subscriptions = state->watches.size();
   result.active_parked = state->parked.size();
   result.active_command_invocations = state->command_operations.size();
+  result.active_exports = state->export_operations.size();
   return result;
 }
 

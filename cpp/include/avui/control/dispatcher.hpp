@@ -71,6 +71,9 @@ struct ControlDispatcherCounters {
   std::uint64_t active_command_invocations = 0;
   std::uint64_t command_cancelled = 0;
   std::uint64_t command_timed_out = 0;
+  std::uint64_t active_exports = 0;
+  std::uint64_t export_cancelled = 0;
+  std::uint64_t export_timed_out = 0;
 };
 
 class ControlDispatcher {

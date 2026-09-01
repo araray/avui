@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, replace
 import json
+from pathlib import Path
 from threading import Lock
 from types import MappingProxyType
 from typing import Final, cast
@@ -14,6 +15,12 @@ import weakref
 from avui.core import canonicalize_address, parse_address
 from avui.core.persistence import JsonValue
 from avui.runtime import Lane, Message, PostResult, RuntimeQueue, Scheduler
+from avui.persistence.export import (
+    ExportFormat,
+    ExportOperationResult,
+    ExportRequest,
+    ExportScope,
+)
 
 from .approval import (
     MAX_PENDING_APPROVALS,
@@ -201,6 +208,9 @@ class ControlDispatcherCounters:
     active_command_invocations: int = 0
     command_cancelled: int = 0
     command_timed_out: int = 0
+    active_exports: int = 0
+    export_cancelled: int = 0
+    export_timed_out: int = 0
 
 
 ControlCompletion = Callable[[ControlOutcome], None]
@@ -240,6 +250,7 @@ class _DispatchArguments:
     command_admission: CommandInvocationAdmission | None = None
     input_events: tuple[dict[str, JsonValue], ...] | None = None
     input_redacted_arguments: dict[str, JsonValue] | None = None
+    export_request: ExportRequest | None = None
 
 
 @dataclass(slots=True)
@@ -250,6 +261,16 @@ class _CommandOperation:
     cancellation_token: str | None
     timer_id: int = 0
     idempotency_cache_key: str | None = None
+
+
+@dataclass(slots=True)
+class _ExportOperation:
+    envelope: ControlEnvelope
+    completion: ControlCompletion
+    correlation_id: str
+    cancellation_token: str | None
+    request: ExportRequest
+    timer_id: int = 0
 
 
 @dataclass(slots=True)
@@ -326,6 +347,67 @@ def _validate_dispatch_arguments(envelope: ControlEnvelope) -> _DispatchArgument
                 dict[str, JsonValue], {"events": redacted_events}
             ),
         )
+    if envelope.method == "model.export":
+        required = {"format", "destination", "scope", "force"}
+        if set(arguments).difference(
+            required | {"presentation"}
+        ) or not required.issubset(arguments):
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "model.export arguments must contain format, destination, scope, force, and optional presentation",
+            )
+        try:
+            format = ExportFormat(arguments["format"])
+            export_scope = ExportScope(arguments["scope"])
+        except (TypeError, ValueError) as error:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "model.export format or scope is unknown",
+            ) from error
+        destination = arguments["destination"]
+        force = arguments["force"]
+        presentation = arguments.get("presentation")
+        if not isinstance(destination, str) or type(force) is not bool:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "model.export destination must be text and force must be boolean",
+            )
+        if presentation is not None and not isinstance(presentation, str):
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "model.export presentation must be a widget address",
+            )
+        target_class = parse_address(envelope.target).object_class
+        if export_scope is ExportScope.WHAT_I_SEE:
+            if target_class == "model" and presentation is None:
+                raise ControlEnvelopeError(
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "model export-what-I-see requires an explicit presentation",
+                )
+            if target_class != "model" and presentation is not None:
+                raise ControlEnvelopeError(
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "non-model export targets do not accept a presentation",
+                )
+        elif presentation is not None:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                "export-all does not accept a presentation",
+            )
+        try:
+            request = ExportRequest(
+                format,
+                Path(destination),
+                export_scope,
+                force,
+                presentation,
+            )
+        except (OSError, TypeError, ValueError) as error:
+            raise ControlEnvelopeError(
+                ControlErrorCode.VALIDATION_FAILED,
+                f"model.export arguments are invalid: {error}",
+            ) from error
+        return _DispatchArguments(export_request=request)
     if envelope.method in {
         "inspect",
         "get",
@@ -1602,6 +1684,10 @@ class _DispatcherState:
         "command_timed_out",
         "command_idempotency",
         "completed_command_idempotency",
+        "export_operations",
+        "exports_by_cancellation",
+        "export_cancelled",
+        "export_timed_out",
         "closed",
     )
 
@@ -1652,6 +1738,10 @@ class _DispatcherState:
         self.command_timed_out = 0
         self.command_idempotency: dict[str, _CommandIdempotencyEntry] = {}
         self.completed_command_idempotency: list[str] = []
+        self.export_operations: dict[str, _ExportOperation] = {}
+        self.exports_by_cancellation: dict[str, str] = {}
+        self.export_cancelled = 0
+        self.export_timed_out = 0
 
     def deliver(self, completion: ControlCompletion, outcome: ControlOutcome) -> None:
         with self.lock:
@@ -1905,6 +1995,16 @@ def _approval_terminal(state: _DispatcherState, record: ApprovalRecord) -> None:
             return
         if envelope.method == "command.invoke":
             _execute_command(
+                selected,
+                envelope,
+                resumed_ms,
+                parked.arguments,
+                parked.completion,
+                one_shot,
+            )
+            return
+        if envelope.method == "model.export":
+            _execute_export(
                 selected,
                 envelope,
                 resumed_ms,
@@ -2631,6 +2731,7 @@ def _execute_command(
             envelope.cancellation_token is not None
             and (
                 envelope.cancellation_token in state.commands_by_cancellation
+                or envelope.cancellation_token in state.exports_by_cancellation
                 or envelope.cancellation_token in state.watches_by_cancellation
             )
         )
@@ -2703,6 +2804,335 @@ def _execute_command(
     )
     with state.lock:
         retained = state.command_operations.get(start.correlation_id)
+        if retained is None:
+            state.scheduler.cancel(timer_id)
+        else:
+            retained.timer_id = timer_id
+
+
+def _export_audit(
+    state: _DispatcherState,
+    operation: _ExportOperation,
+    outcome: ControlOutcome,
+) -> None:
+    result = dict(outcome.result) if outcome.result is not None else None
+    payload: dict[str, JsonValue] = {
+        "destination": str(operation.request.destination),
+        "format": operation.request.format.value,
+        "scope": operation.request.scope.value,
+        "rowCount": (cast(int, result.get("rowCount", 0)) if result is not None else 0),
+    }
+    if result is not None:
+        payload["result"] = cast(JsonValue, result)
+    elif outcome.error is not None:
+        payload["error"] = outcome.error.code.value
+    _audit_append(
+        state.audit,
+        state.sessions,
+        operation.envelope,
+        "data.export",
+        "succeeded" if outcome.ok else "failed",
+        payload=payload,
+    )
+
+
+def _deliver_export_outcome(
+    state: _DispatcherState,
+    operation: _ExportOperation,
+    outcome: ControlOutcome,
+) -> None:
+    _export_audit(state, operation, outcome)
+    _deliver_outcome(state, operation.envelope, operation.completion, outcome)
+
+
+def _export_terminal(
+    state: _DispatcherState,
+    correlation_id: str,
+    terminal: ExportOperationResult,
+) -> None:
+    with state.lock:
+        operation = state.export_operations.pop(correlation_id, None)
+        if operation is None:
+            return
+        if operation.cancellation_token is not None:
+            state.exports_by_cancellation.pop(operation.cancellation_token, None)
+    if operation.timer_id:
+        state.scheduler.cancel(operation.timer_id)
+    if terminal.correlation_id != correlation_id:
+        outcome = _error(
+            operation.envelope,
+            ControlErrorCode.VALIDATION_FAILED,
+            "application",
+            False,
+            "export completion correlation did not match its operation",
+            {"target": operation.envelope.target},
+        )
+    elif terminal.status == "completed":
+        assert terminal.result is not None
+        outcome = ControlOutcome(
+            operation.envelope.id,
+            operation.envelope.trace_id,
+            terminal.result.to_json(),
+        )
+    else:
+        outcome = _error(
+            operation.envelope,
+            (
+                ControlErrorCode.OPERATION_CANCELLED
+                if terminal.status == "cancelled"
+                else ControlErrorCode.VALIDATION_FAILED
+            ),
+            "application",
+            terminal.status == "failed",
+            terminal.diagnostic or "export failed",
+            {"target": operation.envelope.target},
+        )
+    _deliver_export_outcome(state, operation, outcome)
+
+
+def _export_timeout(state: _DispatcherState, correlation_id: str) -> None:
+    with state.lock:
+        operation = state.export_operations.pop(correlation_id, None)
+        if operation is None:
+            return
+        if operation.cancellation_token is not None:
+            state.exports_by_cancellation.pop(operation.cancellation_token, None)
+        resolver = state.resolver
+        state.export_timed_out += 1
+    if resolver is not None:
+        resolver.model_export_cancel(correlation_id, "control operation timed out")
+    _deliver_export_outcome(
+        state,
+        operation,
+        _error(
+            operation.envelope,
+            ControlErrorCode.OPERATION_TIMEOUT,
+            "protocol",
+            True,
+            "model export exceeded its timeout",
+            {
+                "target": operation.envelope.target,
+                "correlationId": correlation_id,
+            },
+        ),
+    )
+
+
+def _execute_export(
+    state: _DispatcherState,
+    envelope: ControlEnvelope,
+    submitted_ms: int,
+    arguments: _DispatchArguments,
+    completion: ControlCompletion,
+    one_shot: tuple[GrantId, str] | None = None,
+) -> None:
+    request = arguments.export_request
+    if request is None:
+        _deliver_outcome(
+            state,
+            envelope,
+            completion,
+            _error(
+                envelope,
+                ControlErrorCode.VALIDATION_FAILED,
+                "protocol",
+                False,
+                "model export was not admitted",
+            ),
+        )
+        return
+    elapsed = max(0, state.scheduler.now_ms - submitted_ms)
+    if elapsed >= envelope.effective_timeout_ms:
+        _deliver_outcome(
+            state,
+            envelope,
+            completion,
+            _error(
+                envelope,
+                ControlErrorCode.OPERATION_TIMEOUT,
+                "protocol",
+                True,
+                "control operation exceeded its timeout",
+                {"target": envelope.target, "method": envelope.method},
+            ),
+        )
+        return
+    required = GrantId.DATA_EXPORT
+    if envelope.session_id not in {None, "internal"}:
+        assert envelope.session_id is not None
+        authorization = (
+            AuthorizationResult.SESSION_NOT_ACTIVE
+            if state.sessions is None
+            else state.sessions.authorize(
+                envelope.session_id,
+                envelope.capability_token,
+                required,
+                envelope.target,
+            )
+        )
+        allowed = authorization is AuthorizationResult.GRANTED or (
+            one_shot == (required, envelope.target)
+            and authorization
+            in {AuthorizationResult.DENIED, AuthorizationResult.OUT_OF_SCOPE}
+        )
+        if not allowed:
+            _audit_capability(
+                state.audit,
+                state.sessions,
+                envelope,
+                required,
+                authorization,
+            )
+            _deliver_outcome(
+                state,
+                envelope,
+                completion,
+                _error(
+                    envelope,
+                    (
+                        ControlErrorCode.SESSION_NOT_ACTIVE
+                        if authorization is AuthorizationResult.SESSION_NOT_ACTIVE
+                        else ControlErrorCode.CAPABILITY_DENIED
+                    ),
+                    "capability",
+                    authorization is AuthorizationResult.TOKEN_EXPIRED,
+                    "control session cannot export this target",
+                    {
+                        "target": envelope.target,
+                        "authorization": authorization.value,
+                    },
+                ),
+            )
+            return
+    with state.lock:
+        conflict = envelope.trace_id in state.export_operations or (
+            envelope.cancellation_token is not None
+            and (
+                envelope.cancellation_token in state.exports_by_cancellation
+                or envelope.cancellation_token in state.commands_by_cancellation
+                or envelope.cancellation_token in state.watches_by_cancellation
+            )
+        )
+        resolver = state.resolver
+    operation = _ExportOperation(
+        envelope,
+        completion,
+        envelope.trace_id,
+        envelope.cancellation_token,
+        request,
+    )
+    if conflict:
+        _deliver_export_outcome(
+            state,
+            operation,
+            _error(
+                envelope,
+                ControlErrorCode.VALIDATION_FAILED,
+                "protocol",
+                False,
+                "export trace or cancellation token is already active",
+            ),
+        )
+        return
+    if resolver is None:
+        return
+    with state.lock:
+        state.export_operations[envelope.trace_id] = operation
+        if envelope.cancellation_token is not None:
+            state.exports_by_cancellation[envelope.cancellation_token] = (
+                envelope.trace_id
+            )
+    owner = weakref.ref(state)
+
+    def completed(terminal: ExportOperationResult) -> None:
+        selected = owner()
+        if selected is not None:
+            _export_terminal(selected, terminal.correlation_id, terminal)
+
+    try:
+        start = resolver.model_export(
+            envelope.target,
+            request,
+            envelope.trace_id,
+            completed,
+        )
+    except (ControlObjectResolverError, OSError, TypeError, ValueError):
+        start = None
+    if start is None:
+        with state.lock:
+            retained = state.export_operations.pop(envelope.trace_id, None)
+            if envelope.cancellation_token is not None:
+                state.exports_by_cancellation.pop(envelope.cancellation_token, None)
+        if retained is None:
+            return
+        _deliver_export_outcome(
+            state,
+            operation,
+            _error(
+                envelope,
+                ControlErrorCode.ADDRESS_UNRESOLVABLE,
+                "application",
+                False,
+                "export target rejected the request",
+                {"target": envelope.target},
+            ),
+        )
+        return
+    if start.correlation_id != envelope.trace_id:
+        with state.lock:
+            retained = state.export_operations.pop(envelope.trace_id, None)
+            if envelope.cancellation_token is not None:
+                state.exports_by_cancellation.pop(envelope.cancellation_token, None)
+        if retained is not None:
+            _deliver_export_outcome(
+                state,
+                operation,
+                _error(
+                    envelope,
+                    ControlErrorCode.VALIDATION_FAILED,
+                    "application",
+                    False,
+                    "export start correlation did not match its operation",
+                    {"target": envelope.target},
+                ),
+            )
+        return
+    if start.terminal is not None:
+        with state.lock:
+            retained = state.export_operations.pop(envelope.trace_id, None)
+            if envelope.cancellation_token is not None:
+                state.exports_by_cancellation.pop(envelope.cancellation_token, None)
+        if retained is None:
+            return
+        if start.terminal.status == "completed":
+            assert start.terminal.result is not None
+            outcome = ControlOutcome(
+                envelope.id,
+                envelope.trace_id,
+                start.terminal.result.to_json(),
+            )
+        else:
+            outcome = _error(
+                envelope,
+                (
+                    ControlErrorCode.OPERATION_CANCELLED
+                    if start.terminal.status == "cancelled"
+                    else ControlErrorCode.VALIDATION_FAILED
+                ),
+                "application",
+                start.terminal.status == "failed",
+                start.terminal.diagnostic or "export failed",
+                {"target": envelope.target},
+            )
+        _deliver_export_outcome(state, operation, outcome)
+        return
+    remaining = envelope.effective_timeout_ms - elapsed
+    timer_id = state.scheduler.call_later(
+        remaining,
+        lambda: _export_timeout(state, start.correlation_id),
+    )
+    with state.lock:
+        retained = state.export_operations.get(start.correlation_id)
         if retained is None:
             state.scheduler.cancel(timer_id)
         else:
@@ -3196,6 +3626,14 @@ class ControlDispatcher:
                     arguments,
                     callback,
                 )
+            elif envelope.method == "model.export":
+                _execute_export(
+                    selected,
+                    envelope,
+                    submitted_ms,
+                    arguments,
+                    callback,
+                )
             else:
                 outcome = _execute(
                     resolver,
@@ -3256,6 +3694,9 @@ class ControlDispatcher:
                 active_command_invocations=len(state.command_operations),
                 command_cancelled=state.command_cancelled,
                 command_timed_out=state.command_timed_out,
+                active_exports=len(state.export_operations),
+                export_cancelled=state.export_cancelled,
+                export_timed_out=state.export_timed_out,
             )
 
     def cancel(self, cancellation_token: str) -> bool:
@@ -3274,13 +3715,25 @@ class ControlDispatcher:
             if identifier is None:
                 correlation = state.commands_by_cancellation.get(cancellation_token)
                 if correlation is None:
-                    return False
-                operation = state.command_operations.get(correlation)
-                if operation is None:
-                    return False
-                envelope = operation.envelope
+                    correlation = state.exports_by_cancellation.get(cancellation_token)
+                    export = correlation is not None
+                    export_operation = (
+                        None
+                        if correlation is None
+                        else state.export_operations.get(correlation)
+                    )
+                    if export_operation is None:
+                        return False
+                    envelope = export_operation.envelope
+                else:
+                    export = False
+                    command_operation = state.command_operations.get(correlation)
+                    if command_operation is None:
+                        return False
+                    envelope = command_operation.envelope
             else:
                 correlation = None
+                export = False
                 subscription = state.watches.get(identifier)
                 if subscription is None:
                     return False
@@ -3288,6 +3741,49 @@ class ControlDispatcher:
         owner = weakref.ref(state)
 
         if correlation is not None:
+            if export:
+
+                def cancel_export() -> None:
+                    selected = owner()
+                    if selected is None:
+                        return
+                    with selected.lock:
+                        current = selected.exports_by_cancellation.get(
+                            cancellation_token
+                        )
+                        operation = selected.export_operations.get(correlation)
+                        if current != correlation or operation is None:
+                            return
+                        del selected.export_operations[correlation]
+                        del selected.exports_by_cancellation[cancellation_token]
+                        resolver = selected.resolver
+                        selected.export_cancelled += 1
+                    if operation.timer_id:
+                        selected.scheduler.cancel(operation.timer_id)
+                    if resolver is not None:
+                        resolver.model_export_cancel(
+                            correlation, "control operation cancelled"
+                        )
+                    _deliver_export_outcome(
+                        selected,
+                        operation,
+                        _error(
+                            operation.envelope,
+                            ControlErrorCode.OPERATION_CANCELLED,
+                            "protocol",
+                            False,
+                            "model export cancelled",
+                            {
+                                "correlationId": correlation,
+                                "target": operation.envelope.target,
+                            },
+                        ),
+                    )
+
+                return (
+                    state.queue.post(Message(Lane.INTERNAL, cancel_export))
+                    is not PostResult.REJECTED
+                )
 
             def cancel_command() -> None:
                 selected = owner()
@@ -3372,6 +3868,9 @@ class ControlDispatcher:
             command_operations = tuple(state.command_operations.values())
             state.command_operations.clear()
             state.commands_by_cancellation.clear()
+            export_operations = tuple(state.export_operations.values())
+            state.export_operations.clear()
+            state.exports_by_cancellation.clear()
             watch_timer_id = state.watch_timer_id
             state.watch_timer_id = 0
             resolver = state.resolver
@@ -3380,7 +3879,11 @@ class ControlDispatcher:
             approvals = state.approvals
             audit = state.audit
             state.cancelled_on_close += (
-                len(pending) + len(parked) + len(watches) + len(command_operations)
+                len(pending)
+                + len(parked)
+                + len(watches)
+                + len(command_operations)
+                + len(export_operations)
             )
         if watch_timer_id:
             state.scheduler.cancel(watch_timer_id)
@@ -3447,29 +3950,52 @@ class ControlDispatcher:
                 subscription.completion,
                 outcome,
             )
-        for operation in command_operations:
-            if operation.timer_id:
-                state.scheduler.cancel(operation.timer_id)
+        for command_operation in command_operations:
+            if command_operation.timer_id:
+                state.scheduler.cancel(command_operation.timer_id)
             if resolver is not None:
                 try:
                     resolver.command_cancel(
-                        operation.correlation_id,
+                        command_operation.correlation_id,
                         "control dispatcher closed",
                     )
                 except (ControlObjectResolverError, ValueError, TypeError):
                     pass
             outcome = _error(
-                operation.envelope,
+                command_operation.envelope,
                 ControlErrorCode.OPERATION_CANCELLED,
                 "protocol",
                 False,
                 "control dispatcher closed command invocation",
                 {
-                    "correlationId": operation.correlation_id,
-                    "target": operation.envelope.target,
+                    "correlationId": command_operation.correlation_id,
+                    "target": command_operation.envelope.target,
                 },
             )
-            _deliver_command_outcome(state, operation, outcome)
+            _deliver_command_outcome(state, command_operation, outcome)
+        for export_operation in export_operations:
+            if export_operation.timer_id:
+                state.scheduler.cancel(export_operation.timer_id)
+            if resolver is not None:
+                try:
+                    resolver.model_export_cancel(
+                        export_operation.correlation_id,
+                        "control dispatcher closed",
+                    )
+                except (ControlObjectResolverError, ValueError, TypeError):
+                    pass
+            outcome = _error(
+                export_operation.envelope,
+                ControlErrorCode.OPERATION_CANCELLED,
+                "protocol",
+                False,
+                "control dispatcher closed model export",
+                {
+                    "correlationId": export_operation.correlation_id,
+                    "target": export_operation.envelope.target,
+                },
+            )
+            _deliver_export_outcome(state, export_operation, outcome)
         with state.lock:
             state.command_idempotency.clear()
             state.completed_command_idempotency.clear()

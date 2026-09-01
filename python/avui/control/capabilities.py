@@ -556,6 +556,7 @@ def current_implementation_capability_profile() -> ImplementationCapabilityProfi
                 "input.inject",
                 "provider.refresh",
                 "binding.update",
+                "model.export",
                 "approval.decide",
             ),
         ),

@@ -331,6 +331,15 @@ std::vector<nlohmann::json> TreeView::expanded_keys() const {
     return {expanded_.begin(), expanded_.end()};
 }
 
+std::vector<nlohmann::json> TreeView::visible_keys() const {
+  std::vector<nlohmann::json> result;
+  result.reserve(projection_.size());
+  for (const VisibleNode &node : projection_) {
+    result.push_back(node.key);
+  }
+  return result;
+}
+
 nlohmann::json TreeView::capture_persistence_field(std::string_view key) const {
     if (key == "expanded_keys") {
         return expanded_keys();

@@ -19,6 +19,7 @@
 #include <avui/events/node.hpp>
 #include <avui/events/router.hpp>
 #include <avui/input/keys.hpp>
+#include <avui/persistence/export.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/event.hpp>
 #include <avui/tags/index.hpp>
@@ -62,6 +63,89 @@ bool watchable_class(std::string_view value) {
   static const std::set<std::string> classes = {
       "view", "widget", "provider", "model", "selection", "tag", "semantree"};
   return classes.count(std::string(value)) != 0;
+}
+
+persistence::ExportDataset generic_export_dataset(nlohmann::json value) {
+  persistence::ExportDataset result;
+  if (value.is_object()) {
+    for (const auto &[key, selected] : value.items()) {
+      (void)selected;
+      result.columns.push_back(key);
+    }
+    result.records.push_back(std::move(value));
+  } else {
+    result.columns.push_back("value");
+    result.records.push_back({{"value", std::move(value)}});
+  }
+  result.validate();
+  return result;
+}
+
+persistence::ExportDataset model_export_all(const data::Model &model) {
+  persistence::ExportDataset result;
+  if (const auto *list = dynamic_cast<const data::KeyedListModel *>(&model)) {
+    for (std::size_t index = 0; index < list->size(); ++index) {
+      result.records.push_back(list->at(index));
+    }
+  } else if (const auto *table =
+                 dynamic_cast<const data::TableModel *>(&model)) {
+    for (const data::ColumnMeta &column : table->columns()) {
+      result.columns.push_back(column.name);
+    }
+    for (std::size_t index = 0; index < table->buffer().size(); ++index) {
+      result.records.push_back(table->buffer().at(index).record);
+    }
+  } else if (const auto *stream =
+                 dynamic_cast<const data::StreamModel *>(&model)) {
+    for (std::size_t index = 0; index < stream->buffer().size(); ++index) {
+      result.records.push_back(stream->buffer().at(index).record);
+    }
+  } else if (dynamic_cast<const data::TreeModel *>(&model) != nullptr) {
+    const nlohmann::json projection = model.to_json();
+    for (const auto &node : projection.at("nodes")) {
+      nlohmann::json record = node.at("value");
+      if (!record.is_object()) {
+        record = {{"value", std::move(record)}};
+      }
+      record["_parent"] = node.at("parent");
+      record["_children"] = node.at("children");
+      result.records.push_back(std::move(record));
+    }
+  } else {
+    return generic_export_dataset(model.to_json());
+  }
+  result.validate();
+  return result;
+}
+
+persistence::ExportDataset
+semantic_export_dataset(const nlohmann::json &snapshot) {
+  persistence::ExportDataset result;
+  std::vector<const nlohmann::json *> pending;
+  for (const auto &root : snapshot.at("roots")) {
+    pending.push_back(&root);
+  }
+  while (!pending.empty()) {
+    const nlohmann::json *node = pending.front();
+    pending.erase(pending.begin());
+    if (!node->is_object()) {
+      continue;
+    }
+    const auto source_children = node->find("children");
+    if (source_children != node->end() && source_children->is_array()) {
+      for (const auto &child : *source_children) {
+        pending.push_back(&child);
+      }
+    }
+    nlohmann::json record = *node;
+    const auto children = record.find("children");
+    if (children != record.end() && children->is_array()) {
+      record.erase(children);
+    }
+    result.records.push_back(std::move(record));
+  }
+  result.validate();
+  return result;
 }
 
 void require_text(std::string_view value, std::size_t maximum,
@@ -1459,6 +1543,128 @@ bool RuntimeControlObjectResolver::command_cancel(
   return sources_.commands != nullptr &&
          sources_.commands->cancel(std::string(correlation_id),
                                    std::move(reason));
+}
+
+std::optional<persistence::ExportStart>
+RuntimeControlObjectResolver::model_export(std::string_view canonical_target,
+                                           persistence::ExportRequest request,
+                                           std::string_view correlation_id,
+                                           ExportCompletion completion) {
+  const auto report = inspect(canonical_target);
+  if (!report ||
+      (report->object_class != "model" && report->object_class != "semantree" &&
+       report->object_class != "selection")) {
+    return std::nullopt;
+  }
+  persistence::ExportDataset dataset;
+  if (report->object_class == "model") {
+    if (sources_.models == nullptr) {
+      return std::nullopt;
+    }
+    const data::Model *model = sources_.models->lookup(report->identifier);
+    if (model == nullptr || model->address() != canonical_target) {
+      return std::nullopt;
+    }
+    if (request.scope == persistence::ExportScope::All) {
+      dataset = model_export_all(*model);
+    } else {
+      if (!request.presentation) {
+        fail("export-what-I-see requires a presentation address");
+      }
+      Address presentation;
+      try {
+        presentation = parse(*request.presentation);
+        if (canonicalize(*request.presentation) != *request.presentation) {
+          fail("export presentation is not a canonical widget address");
+        }
+      } catch (const AddressError &) {
+        fail("export presentation is not a canonical widget address");
+      }
+      if (presentation.app != application_->app_id() ||
+          presentation.object_class() != "widget" ||
+          presentation.chain.empty()) {
+        fail("export presentation is not a canonical widget address");
+      }
+      Widget *widget = tree_->find(presentation.chain.back().second);
+      if (widget == nullptr || widget->address() != *request.presentation) {
+        fail("export presentation is not live");
+      }
+      if (const auto *table = dynamic_cast<const widgets::Table *>(widget);
+          table != nullptr && &table->model() == model) {
+        for (const widgets::TableColumnSpec &column : table->columns()) {
+          if (!column.hidden) {
+            dataset.columns.push_back(column.key);
+          }
+        }
+        for (const std::size_t index : table->index_vector()) {
+          dataset.records.push_back(table->model().buffer().at(index).record);
+        }
+      } else if (const auto *list =
+                     dynamic_cast<const widgets::ListView *>(widget);
+                 list != nullptr && &list->model() == model) {
+        for (const std::size_t index : list->index_vector()) {
+          dataset.records.push_back(list->model().at(index));
+        }
+      } else if (const auto *tree =
+                     dynamic_cast<const widgets::TreeView *>(widget);
+                 tree != nullptr && &tree->model() == model) {
+        for (const nlohmann::json &key : tree->visible_keys()) {
+          const nlohmann::json *value = tree->model().get(key);
+          if (value == nullptr) {
+            continue;
+          }
+          nlohmann::json record = *value;
+          if (!record.is_object()) {
+            record = {{"value", std::move(record)}};
+          }
+          record["_parent"] = tree->model().parent_of(key) == nullptr
+                                  ? nlohmann::json(nullptr)
+                                  : *tree->model().parent_of(key);
+          dataset.records.push_back(std::move(record));
+        }
+      } else {
+        fail("export presentation does not present the target model");
+      }
+      dataset.validate();
+    }
+  } else if (report->object_class == "semantree") {
+    const SemanticTree semantic(*tree_);
+    if (semantic.address() != canonical_target) {
+      return std::nullopt;
+    }
+    dataset = semantic_export_dataset(semantic.snapshot());
+  } else {
+    if (sources_.selections == nullptr) {
+      return std::nullopt;
+    }
+    tags::SelectionSet *selection =
+        sources_.selections->find_by_id(report->identifier);
+    if (selection == nullptr || selection->address() != canonical_target) {
+      return std::nullopt;
+    }
+    const nlohmann::json projection = selection->to_json();
+    dataset.records = projection.at("members");
+    dataset.validate();
+  }
+  persistence::ExportService *service = sources_.exports;
+  if (service == nullptr) {
+    if (!owned_exports_) {
+      owned_exports_ = std::make_unique<persistence::ExportService>();
+    }
+    service = owned_exports_.get();
+  }
+  return service->start(std::move(request), std::move(dataset),
+                        std::string(correlation_id), std::move(completion));
+}
+
+bool RuntimeControlObjectResolver::model_export_cancel(
+    std::string_view correlation_id, std::string reason) {
+  persistence::ExportService *service = sources_.exports;
+  if (service == nullptr) {
+    service = owned_exports_.get();
+  }
+  return service != nullptr &&
+         service->cancel(correlation_id, std::move(reason));
 }
 
 std::string

@@ -242,6 +242,31 @@ the attempt revision still advances for observability. External execution
 requires `property.write` scoped to the exact binding address at admission and
 again on the runtime writer.
 
+`model.export` accepts exactly `{ "format": "csv"|"tsv"|"json"|"jsonl"|
+"markdown"|"text", "destination": string, "scope":
+"export-what-I-see"|"export-all", "force": boolean, "presentation"?:
+canonical-widget-address }`. `destination` is normalized to an absolute file
+path by the export service. `force: false` is a no-clobber request;
+`force: true` is the scripted equivalent of explicit overwrite confirmation.
+For a model target, `export-what-I-see` requires `presentation` so the caller
+selects one exact live Table, ListView, or TreeView projection rather than
+silently choosing among multiple widgets presenting the same model. The
+presentation must present that exact model. `presentation` is prohibited for
+`export-all`. Semantic-tree and named-selection targets do not accept a
+presentation; their current live projections are the dataset for either
+explicit scope, so the scope remains visible in authorization and audit even
+when the resulting rows are equivalent.
+
+The runtime captures the selected projection on the single writer, then the
+bounded export service performs redaction, row-wise serialization, atomic file
+commit, and cooperative cancellation on its worker executor. The exact result
+is `{ "format": string, "sizeBytes": uint64, "rowCount": uint64,
+"redaction": { "fieldsExcluded": uint64, "valuesRedacted": uint64 } }`.
+External execution requires `data.export` scoped to the exact target at
+admission and again immediately before capture. Every terminal attempt emits a
+correlated `data.export` audit event in addition to the ordinary operation
+result record.
+
 `selection.apply` replaces the target's current selection and has the exact
 argument shape `{ "ranges": [Range] }`, bounded to 4,096 ranges; an empty
 array clears selection. List/tree ranges are `{ "key": exact-json }`. Table

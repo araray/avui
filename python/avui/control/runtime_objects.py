@@ -33,6 +33,14 @@ from avui.events import effectively_visible, hit_test
 from avui.focus import FocusNode
 from avui.input import parse_key_chord
 from avui.runtime import Application, EventEmitter
+from avui.persistence.export import (
+    ExportDataset,
+    ExportOperationResult,
+    ExportRequest,
+    ExportScope,
+    ExportService,
+    ExportStart,
+)
 from avui.tags import SelectionManager, TagIndex
 from avui.text import grapheme_count
 from avui.widget import PropertyAssignStatus, SemanticTree, Widget, WidgetTree
@@ -845,6 +853,16 @@ class ControlObjectResolver(Protocol):
 
     def command_cancel(self, correlation_id: str, reason: str) -> bool: ...
 
+    def model_export(
+        self,
+        canonical_target: str,
+        request: ExportRequest,
+        correlation_id: str,
+        completion: Callable[[ExportOperationResult], None],
+    ) -> ExportStart | None: ...
+
+    def model_export_cancel(self, correlation_id: str, reason: str) -> bool: ...
+
 
 class RuntimeControlObjectResolver:
     """Resolve the runtime's application-owned registries on the UI writer."""
@@ -865,6 +883,7 @@ class RuntimeControlObjectResolver:
         sessions: SessionRegistry | None = None,
         diagnostics: list[str] | None = None,
         snapshots: list[RuntimeSnapshotRecord] | None = None,
+        exports: ExportService | None = None,
     ) -> None:
         if not isinstance(application, Application):
             raise TypeError("runtime control resolver requires an Application")
@@ -899,6 +918,8 @@ class RuntimeControlObjectResolver:
             raise TypeError(
                 "runtime control resolver snapshots must be a snapshot-record list"
             )
+        if exports is not None and not isinstance(exports, ExportService):
+            raise TypeError("runtime control resolver exports must be an ExportService")
         app_address = f"avui://app/{encode_segment(application.app_id)}"
         view_address = f"{app_address}/view/{encode_segment(selected_view_id)}"
         if tree.address_prefix != f"{view_address}/widget/":
@@ -921,6 +942,177 @@ class RuntimeControlObjectResolver:
         self._sessions = sessions
         self._diagnostics = diagnostics
         self._snapshots = snapshots
+        self._exports = exports
+
+    @staticmethod
+    def _generic_export_dataset(value: JsonValue) -> ExportDataset:
+        if isinstance(value, dict):
+            return ExportDataset((value,), tuple(sorted(value)))
+        return ExportDataset(({"value": value},), ("value",))
+
+    @classmethod
+    def _model_export_all(cls, model: object) -> ExportDataset:
+        from avui.data import KeyedListModel, StreamModel, TableModel, TreeModel
+
+        if isinstance(model, KeyedListModel):
+            return ExportDataset(
+                tuple(model.at(index) for index in range(model.size)),
+            )
+        if isinstance(model, TableModel):
+            return ExportDataset(
+                tuple(item.record for item in model.rows),
+                tuple(column.name for column in model.columns),
+            )
+        if isinstance(model, StreamModel):
+            projection = model.to_json()
+            assert isinstance(projection, dict)
+            stream_rows = projection["records"]
+            assert isinstance(stream_rows, list)
+            return ExportDataset(
+                tuple(
+                    item["record"]
+                    for item in stream_rows
+                    if isinstance(item, dict) and "record" in item
+                )
+            )
+        if isinstance(model, TreeModel):
+            projection = model.to_json()
+            assert isinstance(projection, dict)
+            nodes = projection["nodes"]
+            assert isinstance(nodes, list)
+            tree_records: list[JsonValue] = []
+            for item in nodes:
+                if not isinstance(item, dict):
+                    continue
+                value = item.get("value")
+                record: dict[str, JsonValue] = (
+                    deepcopy(value) if isinstance(value, dict) else {"value": value}
+                )
+                record["_parent"] = deepcopy(item.get("parent"))
+                record["_children"] = deepcopy(item.get("children"))
+                tree_records.append(record)
+            return ExportDataset(tuple(tree_records))
+        if not hasattr(model, "to_json"):
+            raise ControlObjectResolverError("model is not exportable")
+        return cls._generic_export_dataset(cast(JsonValue, model.to_json()))
+
+    def _model_export_visible(self, model: object, presentation: str) -> ExportDataset:
+        from avui.widgets import ListView, Table, TreeView
+
+        try:
+            address = parse_address(presentation)
+        except ValueError as error:
+            raise ControlObjectResolverError(
+                "export presentation is not a canonical widget address"
+            ) from error
+        if (
+            canonicalize_address(presentation) != presentation
+            or address.app != self._application.app_id
+            or address.object_class != "widget"
+            or not address.chain
+        ):
+            raise ControlObjectResolverError(
+                "export presentation is not a canonical widget address"
+            )
+        widget = self._tree.find(address.chain[-1][1])
+        if widget is None or widget.address != presentation:
+            raise ControlObjectResolverError("export presentation is not live")
+        if isinstance(widget, Table) and widget.model is model:
+            return ExportDataset(
+                tuple(
+                    deepcopy(widget.model._record_ref(index))
+                    for index in widget.index_vector
+                ),
+                tuple(column.key for column in widget.columns if not column.hidden),
+            )
+        if isinstance(widget, ListView) and widget.model is model:
+            return ExportDataset(
+                tuple(widget.model.at(index) for index in widget.index_vector)
+            )
+        if isinstance(widget, TreeView) and widget.model is model:
+            records: list[JsonValue] = []
+            for key in widget.visible_keys:
+                value = widget.model.get(key)
+                record: dict[str, JsonValue] = (
+                    deepcopy(value) if isinstance(value, dict) else {"value": value}
+                )
+                record["_parent"] = cast(
+                    JsonValue, deepcopy(widget.model.parent_of(key))
+                )
+                records.append(record)
+            return ExportDataset(tuple(records))
+        raise ControlObjectResolverError(
+            "export presentation does not present the target model"
+        )
+
+    @staticmethod
+    def _semantic_export_dataset(snapshot: dict[str, JsonValue]) -> ExportDataset:
+        roots = snapshot.get("roots")
+        pending = list(roots) if isinstance(roots, list) else []
+        records: list[JsonValue] = []
+        while pending:
+            node = pending.pop(0)
+            if not isinstance(node, dict):
+                continue
+            record = {
+                key: deepcopy(value) for key, value in node.items() if key != "children"
+            }
+            records.append(record)
+            children = node.get("children")
+            if isinstance(children, list):
+                pending[0:0] = children
+        return ExportDataset(tuple(records))
+
+    def model_export(
+        self,
+        canonical_target: str,
+        request: ExportRequest,
+        correlation_id: str,
+        completion: Callable[[ExportOperationResult], None],
+    ) -> ExportStart | None:
+        report = self.inspect(canonical_target)
+        if report is None or report.object_class not in {
+            "model",
+            "semantree",
+            "selection",
+        }:
+            return None
+        if report.object_class == "model":
+            if self._models is None:
+                return None
+            model = self._models.lookup(report.identifier)
+            if model is None or model.address != canonical_target:
+                return None
+            dataset = (
+                self._model_export_all(model)
+                if request.scope is ExportScope.ALL
+                else self._model_export_visible(model, request.presentation or "")
+            )
+        elif report.object_class == "semantree":
+            if canonical_target != self._semantic_tree.address:
+                return None
+            dataset = self._semantic_export_dataset(self._semantic_tree.snapshot())
+        else:
+            if self._selections is None:
+                return None
+            selection = self._selections.find_by_id(report.identifier)
+            if selection is None or selection.address != canonical_target:
+                return None
+            projection = selection.to_json()
+            members = projection.get("members")
+            dataset = ExportDataset(
+                tuple(cast(list[JsonValue], members))
+                if isinstance(members, list)
+                else ()
+            )
+        if self._exports is None:
+            self._exports = ExportService()
+        return self._exports.start(request, dataset, correlation_id, completion)
+
+    def model_export_cancel(self, correlation_id: str, reason: str) -> bool:
+        return self._exports is not None and self._exports.cancel(
+            correlation_id, reason
+        )
 
     def property_set(
         self, canonical_target: str, property_name: str, value: JsonValue

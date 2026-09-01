@@ -14286,3 +14286,49 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   `model.export`, `snapshot.capture`, `snapshot.restore`, and
   `lifecycle.control`; remembered-policy persistence/revalidation and its
   inspection/revocation route remain separate work before MCP/AHP adapters.
+
+### R36 — safe worker-backed `model.export` and restored-spec reconciliation (AVUI-CTL-011/015/017/018/021/022; AVUI-SER-014…018/028)
+
+- Reconciled restored files 10, 13, 14, and 16 with one exact control wire
+  contract: `format`, explicit destination, explicit `export-what-I-see` or
+  `export-all` scope, explicit force flag, and an optional presentation. A
+  model's visible scope requires one exact canonical Table/ListView/TreeView
+  presentation so multiple widgets can never be resolved implicitly;
+  semantic-tree and named-selection projections accept either explicit scope
+  without a presentation. The exact result reports format, byte size, row
+  count, and excluded/redacted totals.
+- Added matching public export services in both runtimes. All six required
+  formats stream redacted rows on a bounded worker without constructing a
+  second full redacted dataset. CSV uses CRLF/RFC-4180 quoting and both CSV/TSV
+  prefix formula-like cells after optional leading whitespace. Same-directory
+  private temporary files are flushed and atomically committed; no-clobber is
+  the default, force replacement is explicit, and cooperative cancellation
+  removes incomplete temporary output. Sensitive-key subtrees are excluded and
+  injected exact secret values are masked before serialization.
+- Runtime resolvers snapshot full table/list/stream/tree/generic models or the
+  selected live visible index/column projection, plus semantic-tree and named-
+  selection projections. TreeView now exposes its current visible stable-key
+  order in both languages. Dispatchers add guarded S3 execution with target-
+  scoped `data.export` admission and writer-time rechecks, consent/allow-once
+  continuation, deadlines, cancellation, close cleanup, active/terminal
+  counters, and a dedicated correlated `data.export` event. Capability
+  profiles now truthfully advertise the handler.
+- Reconciled the restored audit prose with the already-published Schema 11.2:
+  the `data.export` event payload supplies destination, format, scope, and row
+  count to the audit pipeline, while the retained `avui.audit/v1` record stores
+  the invoking identity and `payloadDigest`, not a new raw payload field. The
+  progress matrix splits completed export requirements AVUI-SER-014…018/028
+  from still-unimplemented staged session persistence AVUI-SER-019…020. It
+  also keeps AVUI-WID-021 Partial because the older widget-local palette
+  handlers still return in-memory projections instead of routing destination
+  requests through the shared service.
+- The full local gate passes **1538/1538 CTest registrations** and **1723
+  Python tests with 18 expected platform skips**. The warning-clean native
+  build, repository Ruff, strict mypy over **201 package files**, generated
+  config-schema drift, capability-schema copy parity, focused native
+  formatting, and diff hygiene are green. No CI/workflow file was touched.
+- Next: implement `snapshot.capture` and `snapshot.restore` against the
+  existing snapshot/persistence owners, then `lifecycle.control`. These are
+  the three remaining Table 11.5 handlers. Separately, close AVUI-WID-021 by
+  routing the local palette export command through this service rather than
+  returning only an in-memory projection.
