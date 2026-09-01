@@ -48,6 +48,7 @@ from .services import (
     TextValidator,
     TextValidatorRegistry,
 )
+from .semantic_tree import SEMANTIC_TREE_SCHEMA, SemanticTree
 from .tree import WIDGET_HOOK_RECOVERY_MS, WidgetTree, WidgetTreeConfig
 from .widget import (
     DuplicateIdError,
@@ -94,6 +95,8 @@ __all__ = [
     "PropertyTransaction",
     "RegistrationResult",
     "Sensitivity",
+    "SEMANTIC_TREE_SCHEMA",
+    "SemanticTree",
     "Widget",
     "WidgetConfig",
     "WidgetError",

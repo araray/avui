@@ -122,6 +122,7 @@ def test_introspection_schema_is_packaged_and_results_validate(
         "id": "demo",
         "summary": "application demo [CREATED]",
         "childAddresses": [
+            "avui://app/demo/semantree/main",
             "avui://app/demo/view/main",
             "avui://app/demo/view/metrics",
         ],
@@ -145,6 +146,13 @@ def test_resolver_exposes_live_view_and_widget_hierarchy(
         "avui://app/demo/view/main/widget/child",
     )
     assert runtime.resolver.inspect("avui://app/other") is None
+    semantic = runtime.resolver.inspect("avui://app/demo/semantree/main")
+    assert semantic is not None
+    assert semantic.summary == "semantic tree main [2 nodes]"
+    assert semantic.child_addresses == (
+        "avui://app/demo/view/main/widget/root",
+    )
+    assert runtime.resolver.inspect("avui://app/demo/semantree/metrics") is None
 
 
 def test_resolver_exposes_live_overlay_scope_and_bounded_diagnostics(
@@ -208,7 +216,7 @@ def test_list_is_sorted_paginated_and_schema_valid(runtime: RuntimeFixture) -> N
     runtime.application.queue.drain(4096)
     first = outcomes.pop().to_json()["result"]
     assert first == {
-        "addresses": ["avui://app/demo/view/main"],
+        "addresses": ["avui://app/demo/semantree/main"],
         "cursor": "1",
     }
 
@@ -223,8 +231,8 @@ def test_list_is_sorted_paginated_and_schema_valid(runtime: RuntimeFixture) -> N
     runtime.application.queue.drain(4096)
     second = outcomes.pop().to_json()["result"]
     assert second == {
-        "addresses": ["avui://app/demo/view/metrics"],
-        "cursor": None,
+        "addresses": ["avui://app/demo/view/main"],
+        "cursor": "2",
     }
     schema = json.loads(
         (ROOT / "schemas/avui.control.introspection.v1.schema.json").read_text(

@@ -80,6 +80,7 @@ add_executable(avui_tests
     widget/test_widget_presentation.cpp
     widget/test_widget_registry.cpp
     widget/test_widget_integration.cpp
+    widget/test_semantic_tree.cpp
     widgets/test_containers.cpp
     widgets/test_label.cpp
     widgets/test_button.cpp

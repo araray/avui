@@ -13465,3 +13465,42 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: implement the serializable semantic tree, then the approval and session/
   token/grant core needed for grant-filtered listing and honest read-operation
   advertisement.
+
+### R17 — serializable semantic/accessibility tree (AVUI-A11Y-003…005, AVUI-CTL-003/011)
+
+- Added matching public `SemanticTree` projections in C++ and Python. Each
+  projection derives its stable `avui://app/{app}/semantree/{view}` address
+  from the selected View's widget scope and emits a deterministic versioned
+  `avui.semantic/v1` JSON artifact without retaining or mutating widget state.
+- Visible base roots are serialized before visible overlay roots. Every real
+  widget node carries a stable widget address, role, accessible name, optional
+  description, scalar value, optional numeric range, all nine required state
+  flags (`enabled`, `focused`, `selected`, `checked`, `expanded`, `invalid`,
+  `busy`, `modal`), labelled/described relationships, logical table
+  coordinates/counts, and recursively composed children.
+- Existing widget-specific accessibility inspection remains the authoritative
+  state source. The projector normalizes Label's older top-level accessible
+  name, ProgressBar's value/range detail, interaction/availability-derived
+  states, and the virtualized `headers`, `rows`, `cells`, `options`, `items`,
+  `children`, `blocks`, and `notifications` records used by Table, ListView,
+  TreeView, transcript/status, and related surfaces. Virtual records receive
+  deterministic artifact-local IDs and do not pretend to be addressable
+  control objects.
+- Modal overlay roots retain overlay-scoped widget addresses and expose their
+  semantic modal state, so headless tests and future adapters can answer what
+  is modal without reading painted glyphs. Hidden/collapsed subtrees are absent
+  from the accessibility projection.
+- The live control resolver now recognizes the semantic-tree object, reports a
+  bounded node-count summary and addressable root widgets, and includes the
+  selected semantic tree in application inspection/listing. Resolver coverage
+  is now **13 of 15** addressable classes; only session and approval sources
+  remain. Semantic content is deliberately not exposed by `get` yet: doing so
+  before session/token enforcement would violate the recovered `tree.read`
+  requirement rather than close it.
+- Full verification is green at **1467/1467 CTest** and **1645 Python tests
+  passed with 18 expected platform skips**. Ruff is clean across package/tests
+  and strict mypy is clean over **194 package files**. No CI/workflow file was
+  touched.
+- Next: implement approval and control-session/token/grant registries, then use
+  those grants for list membership and `tree.read`-guarded semantic `get` and
+  `watch` before advertising any read operation.

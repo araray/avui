@@ -16,6 +16,7 @@
 #include <avui/tags/selection.hpp>
 #include <avui/text/utf8.hpp>
 #include <avui/widget/widget.hpp>
+#include <avui/widget/semantic_tree.hpp>
 #include <avui/widget/widget_tree.hpp>
 
 namespace avui::control {
@@ -189,6 +190,7 @@ RuntimeControlObjectResolver::application_children(bool bounded) const {
   for (const std::string &identifier : application_->views().ids()) {
     addresses.push_back(view_address(identifier));
   }
+  addresses.push_back(SemanticTree(*tree_).address());
   for (Widget *root : tree_->overlay_roots()) {
     addresses.push_back(overlay_address(root->id()));
   }
@@ -360,6 +362,28 @@ RuntimeControlObjectResolver::inspect(std::string_view canonical_target) const {
       }
     }
     return std::nullopt;
+  }
+  if (object_class == "semantree") {
+    const SemanticTree semantic(*tree_);
+    if (identifier != selected_view_id_ ||
+        semantic.address() != canonical_target) {
+      return std::nullopt;
+    }
+    const nlohmann::json snapshot = semantic.snapshot();
+    std::vector<std::string> children;
+    for (Widget *root : tree_->base_roots()) {
+      children.push_back(root->address());
+    }
+    for (Widget *root : tree_->overlay_roots()) {
+      children.push_back(root->address());
+    }
+    return InspectionReport{
+        "semantree", identifier,
+        bounded_summary("semantic tree " + identifier + " [" +
+                        std::to_string(
+                            snapshot.at("nodeCount").get<std::size_t>()) +
+                        " nodes]"),
+        std::move(children)};
   }
   if (object_class == "provider" && sources_.providers != nullptr) {
     data::Provider *provider = sources_.providers->lookup(identifier);

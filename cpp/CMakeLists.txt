@@ -143,6 +143,7 @@ add_library(avui_core
     src/text/styled_sanitize.cpp
     src/secrets/provider.cpp
     src/widget/widget.cpp
+    src/widget/semantic_tree.cpp
     src/widget/presentation.cpp
     src/widget/registry.cpp
     src/widget/widget_tree.cpp

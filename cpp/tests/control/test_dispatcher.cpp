@@ -89,7 +89,8 @@ TEST_F(ControlDispatcherFixture, ResolvesLiveHierarchy) {
                             {"id", "demo"},
                             {"summary", "application demo [CREATED]"},
                             {"childAddresses",
-                             {"avui://app/demo/view/main",
+                             {"avui://app/demo/semantree/main",
+                              "avui://app/demo/view/main",
                               "avui://app/demo/view/metrics"}}}));
 
   const auto view = resolver->inspect("avui://app/demo/view/main");
@@ -103,6 +104,15 @@ TEST_F(ControlDispatcherFixture, ResolvesLiveHierarchy) {
       root->child_addresses,
       (std::vector<std::string>{"avui://app/demo/view/main/widget/child"}));
   EXPECT_FALSE(resolver->inspect("avui://app/other").has_value());
+  const auto semantic =
+      resolver->inspect("avui://app/demo/semantree/main");
+  ASSERT_TRUE(semantic.has_value());
+  EXPECT_EQ(semantic->summary, "semantic tree main [2 nodes]");
+  EXPECT_EQ(semantic->child_addresses,
+            (std::vector<std::string>{
+                "avui://app/demo/view/main/widget/root"}));
+  EXPECT_FALSE(
+      resolver->inspect("avui://app/demo/semantree/metrics").has_value());
 }
 
 TEST_F(ControlDispatcherFixture, ResolvesOverlayAndDiagnosticLiveness) {
@@ -195,7 +205,7 @@ TEST_F(ControlDispatcherFixture, ListIsDeterministicAndPaginated) {
   application.queue().drain(4096);
   ASSERT_EQ(outcomes.size(), 1u);
   EXPECT_EQ(*outcomes[0].result,
-            (nlohmann::json{{"addresses", {"avui://app/demo/view/main"}},
+            (nlohmann::json{{"addresses", {"avui://app/demo/semantree/main"}},
                             {"cursor", "1"}}));
 
   outcomes.clear();
@@ -207,8 +217,8 @@ TEST_F(ControlDispatcherFixture, ListIsDeterministicAndPaginated) {
   application.queue().drain(4096);
   ASSERT_EQ(outcomes.size(), 1u);
   EXPECT_EQ(*outcomes[0].result,
-            (nlohmann::json{{"addresses", {"avui://app/demo/view/metrics"}},
-                            {"cursor", nullptr}}));
+            (nlohmann::json{{"addresses", {"avui://app/demo/view/main"}},
+                            {"cursor", "2"}}));
 }
 
 TEST_F(ControlDispatcherFixture, LivenessAndDeadlineAreCheckedAtExecution) {

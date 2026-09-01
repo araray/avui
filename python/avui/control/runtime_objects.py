@@ -10,7 +10,7 @@ from avui.core import canonicalize_address, encode_segment, parse_address
 from avui.data import BindingEngine, ModelRegistry, ProviderManager
 from avui.runtime import Application
 from avui.tags import SelectionManager, TagIndex
-from avui.widget import Widget, WidgetTree
+from avui.widget import SemanticTree, Widget, WidgetTree
 
 _OBJECT_CLASSES: Final = frozenset(
     {
@@ -183,6 +183,7 @@ class RuntimeControlObjectResolver:
         self._selected_view_id = selected_view_id
         self._app_address = app_address
         self._view_address = view_address
+        self._semantic_tree = SemanticTree(tree)
         self._providers = providers
         self._models = models
         self._bindings = bindings
@@ -222,6 +223,7 @@ class RuntimeControlObjectResolver:
             self._view_address_for(identifier)
             for identifier in self._application.views.identifiers
         ]
+        addresses.append(self._semantic_tree.address)
         addresses.extend(
             self._overlay_address_for(root.identifier)
             for root in self._tree.overlay_roots
@@ -385,6 +387,24 @@ class RuntimeControlObjectResolver:
                 identifier,
                 self._bounded_summary(f"overlay {identifier} [mounted]"),
                 (root.address,),
+            )
+        if object_class == "semantree":
+            if (
+                identifier != self._selected_view_id
+                or canonical_target != self._semantic_tree.address
+            ):
+                return None
+            snapshot = self._semantic_tree.snapshot()
+            return InspectionReport(
+                "semantree",
+                identifier,
+                self._bounded_summary(
+                    f"semantic tree {identifier} [{snapshot['nodeCount']} nodes]"
+                ),
+                tuple(
+                    root.address
+                    for root in (*self._tree.base_roots, *self._tree.overlay_roots)
+                ),
             )
         if object_class == "provider" and self._providers is not None:
             provider = self._providers.lookup(identifier)
