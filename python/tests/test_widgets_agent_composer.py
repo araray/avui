@@ -185,8 +185,14 @@ def test_multiline_grapheme_undo_redo_and_bounded_history_recall() -> None:
     restored.restore_persistence_field(
         "draft", composer.capture_persistence_field("draft")
     )
+    assert restored.persist_history
+    assert not restored.persist_draft
     assert restored.history == composer.history
     assert restored.value == "scratch"
+    assert restored.draft_restored
+    restored.restore_persistence_field("draft", None)
+    assert restored.value == ""
+    assert not restored.draft_restored
 
 
 def test_paste_is_atomic_sanitized_marked_never_submitted_and_rejects_oversize() -> (

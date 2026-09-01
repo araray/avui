@@ -103,6 +103,7 @@ from avui.widget import (
 )
 from avui.widgets import (
     AgentCompletionRegistry,
+    AgentComposer,
     AgentTaskActionService,
     ApprovalPreview,
     ApprovalPreviewKind,
@@ -1654,60 +1655,161 @@ class DeclarativeRuntimeHost:
             )
         return matches[0] if matches else None
 
+    def _agent_composer(self) -> AgentComposer | None:
+        matches = tuple(
+            widget
+            for identifier in self.forest.widget_ids
+            if isinstance((widget := self.forest.find(identifier)), AgentComposer)
+        )
+        if len(matches) > 1:
+            self.diagnose(
+                "agent-session found multiple composers; using the first "
+                f"stable widget ID {matches[0].identifier!r}"
+            )
+        return matches[0] if matches else None
+
     def _agent_profile_fields_for_snapshot(self) -> dict[str, object]:
         if _application_value(self.plan, "profile") != "agent-repl":
             return {}
+        fields: dict[str, object] = {}
         transcript = self._agent_transcript()
-        if transcript is None:
-            return {}
-        declarations = [
-            PersistenceField(
-                "persist_content", "boolean", False, Sensitivity.INTERNAL
-            ),
-            PersistenceField("meta", "object", {}, Sensitivity.INTERNAL),
-        ]
-        values: dict[str, object] = {
-            "persist_content": transcript.persist_content,
-            "meta": transcript.model.persistence_metadata(),
-        }
-        if transcript.persist_content:
-            declarations.append(
-                PersistenceField("content", "array", [], Sensitivity.SENSITIVE)
-            )
-            values["content"] = transcript.model.persistence_content()
         redactor = self.config.persistence_redactor or _exclude_sensitive
-        projected = capture_declared_fields(
-            PersistenceObject(
-                "agent-session.transcript", tuple(declarations), values
-            ),
-            redactor=redactor,
-        )
-        return {"transcript": projected}
+        if transcript is not None:
+            transcript_declarations = [
+                PersistenceField(
+                    "persist_content", "boolean", False, Sensitivity.INTERNAL
+                ),
+                PersistenceField("meta", "object", {}, Sensitivity.INTERNAL),
+            ]
+            transcript_values: dict[str, object] = {
+                "persist_content": transcript.persist_content,
+                "meta": transcript.model.persistence_metadata(),
+            }
+            if transcript.persist_content:
+                transcript_declarations.append(
+                    PersistenceField(
+                        "content", "array", [], Sensitivity.SENSITIVE
+                    )
+                )
+                transcript_values["content"] = transcript.model.persistence_content()
+            fields["transcript"] = capture_declared_fields(
+                PersistenceObject(
+                    "agent-session.transcript",
+                    tuple(transcript_declarations),
+                    transcript_values,
+                ),
+                redactor=redactor,
+            )
+
+        composer = self._agent_composer()
+        if composer is not None:
+            composer_declarations: list[PersistenceField] = []
+            composer_values: dict[str, object] = {}
+            if composer.persist_history:
+                composer_declarations.append(
+                    PersistenceField(
+                        "history", "array", [], Sensitivity.SENSITIVE
+                    )
+                )
+                composer_values["history"] = list(composer.history)
+            if composer.persist_draft:
+                composer_declarations.append(
+                    PersistenceField(
+                        "draft", "string", None, Sensitivity.SENSITIVE
+                    )
+                )
+                composer_values["draft"] = composer.capture_persistence_field(
+                    "draft"
+                )
+            fields["composer"] = capture_declared_fields(
+                PersistenceObject(
+                    "agent-session.composer",
+                    tuple(composer_declarations),
+                    composer_values,
+                ),
+                redactor=redactor,
+            )
+        return fields
 
     def _apply_agent_session_persistence(self) -> None:
         raw = self._retained_agent_session_fields.get("transcript")
-        if raw is None:
+        if raw is not None:
+            transcript = self._agent_transcript()
+            if transcript is None:
+                self.diagnose(
+                    "agent-session restore ignored transcript state because no "
+                    "agent-transcript widget exists"
+                )
+            elif (
+                not isinstance(raw, dict)
+                or not {"persist_content", "meta"} <= set(raw)
+                or not set(raw) <= {"persist_content", "meta", "content"}
+                or type(raw.get("persist_content")) is not bool
+                or ("content" in raw and raw.get("persist_content") is not True)
+            ):
+                self.diagnose(
+                    "agent-session restore ignored invalid transcript fields"
+                )
+            else:
+                try:
+                    transcript.model.restore_persistence(
+                        raw["meta"], raw.get("content")
+                    )
+                except (TypeError, ValueError) as error:
+                    self.diagnose(
+                        f"agent-session transcript restore ignored: {error}"
+                    )
+
+        raw_composer = self._retained_agent_session_fields.get("composer")
+        if raw_composer is None:
             return
-        transcript = self._agent_transcript()
-        if transcript is None:
+        composer = self._agent_composer()
+        if composer is None:
             self.diagnose(
-                "agent-session restore ignored transcript state because no "
-                "agent-transcript widget exists"
+                "agent-session restore ignored composer state because no "
+                "agent-composer widget exists"
             )
             return
         if (
-            not isinstance(raw, dict)
-            or not {"persist_content", "meta"} <= set(raw)
-            or not set(raw) <= {"persist_content", "meta", "content"}
-            or type(raw.get("persist_content")) is not bool
-            or ("content" in raw and raw.get("persist_content") is not True)
+            not isinstance(raw_composer, dict)
+            or not set(raw_composer) <= {"history", "draft"}
+            or (
+                "history" in raw_composer
+                and (
+                    not isinstance(raw_composer["history"], list)
+                    or any(
+                        not isinstance(item, str)
+                        for item in raw_composer["history"]
+                    )
+                )
+            )
+            or (
+                "draft" in raw_composer
+                and raw_composer["draft"] is not None
+                and not isinstance(raw_composer["draft"], str)
+            )
         ):
-            self.diagnose("agent-session restore ignored invalid transcript fields")
+            self.diagnose("agent-session restore ignored invalid composer fields")
             return
+        prior = {
+            key: composer.capture_persistence_field(key)
+            for key in raw_composer
+        }
+        attempted: list[str] = []
         try:
-            transcript.model.restore_persistence(raw["meta"], raw.get("content"))
-        except (TypeError, ValueError) as error:
-            self.diagnose(f"agent-session transcript restore ignored: {error}")
+            for key, value in raw_composer.items():
+                attempted.append(key)
+                composer.restore_persistence_field(key, value)
+        except (TypeError, ValueError, RuntimeError) as error:
+            for key in reversed(attempted):
+                try:
+                    composer.restore_persistence_field(key, prior[key])
+                except (TypeError, ValueError, RuntimeError) as rollback_error:
+                    self.diagnose(
+                        "agent-session composer restore rollback failed: "
+                        f"{rollback_error}"
+                    )
+            self.diagnose(f"agent-session composer restore ignored: {error}")
 
     def _capture_persistence_section(
         self, view_scope: str | None = None

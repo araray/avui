@@ -1498,6 +1498,133 @@ views:
     resumed.close()
 
 
+def test_agent_composer_history_defaults_on_and_draft_defaults_off(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "agent-composer-session.yaml"
+    config_path.write_text(
+        """\
+schema: avui.app/v1
+application: {name: Composer session, id: com.example.composer-session, profile: agent-repl}
+views:
+  main:
+    children:
+      - {type: agent-composer, id: composer}
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    state_path = tmp_path / "composer-state.json"
+
+    def make_host() -> DeclarativeRuntimeHost:
+        return DeclarativeRuntimeHost(
+            loaded.plan,
+            loaded.source.document,
+            config_path,
+            RuntimeHostConfig(
+                activate_providers=False,
+                force_ascii=True,
+                state_path=state_path,
+                persistence_instance_id="composer-session-test",
+                agent_session_id_factory=lambda: "sess_composer",
+                persistence_redactor=lambda _context, value: RedactionResult.keep(
+                    value
+                ),
+            ),
+            HeadlessBackend(HeadlessConfig(Size(60, 12))),
+        )
+
+    first = make_host()
+    first.start()
+    composer = first.tree.find("composer")
+    assert isinstance(composer, AgentComposer)
+    assert composer.persist_history and not composer.persist_draft
+    assert composer.insert("remembered prompt") and composer.submit()
+    assert composer.insert("unsaved draft")
+    first.application.drain(4096)
+    first.close()
+
+    saved = decode_snapshot(
+        state_path.read_bytes(), expected_app="com.example.composer-session"
+    )
+    persisted = saved.sections["agent-session"].fields["composer"]
+    assert persisted == {"history": ["remembered prompt"]}
+
+    resumed = make_host()
+    resumed.start()
+    restored = resumed.tree.find("composer")
+    assert isinstance(restored, AgentComposer)
+    assert restored.history == ("remembered prompt",)
+    assert restored.value == ""
+    assert not restored.draft_restored
+    resumed.close()
+
+
+def test_agent_composer_history_can_be_disabled_and_draft_opted_in(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "agent-composer-draft.yaml"
+    config_path.write_text(
+        """\
+schema: avui.app/v1
+application: {name: Composer draft, id: com.example.composer-draft, profile: agent-repl}
+views:
+  main:
+    children:
+      - {type: agent-composer, id: composer, persist_history: false, persist_draft: true}
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    state_path = tmp_path / "composer-draft-state.json"
+
+    def make_host() -> DeclarativeRuntimeHost:
+        return DeclarativeRuntimeHost(
+            loaded.plan,
+            loaded.source.document,
+            config_path,
+            RuntimeHostConfig(
+                activate_providers=False,
+                force_ascii=True,
+                state_path=state_path,
+                persistence_instance_id="composer-draft-test",
+                agent_session_id_factory=lambda: "sess_draft",
+                persistence_redactor=lambda _context, value: RedactionResult.keep(
+                    value
+                ),
+            ),
+            HeadlessBackend(HeadlessConfig(Size(60, 12))),
+        )
+
+    first = make_host()
+    first.start()
+    composer = first.tree.find("composer")
+    assert isinstance(composer, AgentComposer)
+    assert composer.insert("old prompt") and composer.submit()
+    assert composer.insert("restored draft")
+    first.application.drain(4096)
+    first.close()
+
+    saved = decode_snapshot(
+        state_path.read_bytes(), expected_app="com.example.composer-draft"
+    )
+    persisted = saved.sections["agent-session"].fields["composer"]
+    assert persisted == {"draft": "restored draft"}
+
+    resumed = make_host()
+    resumed.start()
+    restored = resumed.tree.find("composer")
+    assert isinstance(restored, AgentComposer)
+    assert restored.history == ()
+    assert restored.value == "restored draft"
+    assert restored.draft_restored
+    resumed.close()
+
+
 def test_session_new_is_queryably_disabled_outside_agent_profile() -> None:
     host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
     enablement = host.commands.query_enablement("session.new", CommandContext())

@@ -1089,68 +1089,164 @@ class DeclarativeRuntimeHost::Impl {
         return nullptr;
     }
 
+    widgets::AgentComposer* agent_composer() const {
+        if (forest_ == nullptr) {
+            return nullptr;
+        }
+        for (const std::string& identifier : forest_->widget_ids()) {
+            if (auto* composer = dynamic_cast<widgets::AgentComposer*>(
+                    forest_->find(identifier))) {
+                return composer;
+            }
+        }
+        return nullptr;
+    }
+
     nlohmann::json agent_profile_fields_for_snapshot() const {
         if (!agent_repl_profile(plan_)) {
             return nlohmann::json::object();
         }
-        widgets::AgentTranscript* transcript = agent_transcript();
-        if (transcript == nullptr) {
-            return nlohmann::json::object();
+        nlohmann::json fields = nlohmann::json::object();
+        if (widgets::AgentTranscript* transcript = agent_transcript()) {
+            persistence::PersistenceObject object;
+            object.stable_id = "agent-session.transcript";
+            object.declarations = {
+                PersistenceField{"persist_content", "boolean", false,
+                                 Sensitivity::Internal, {}},
+                PersistenceField{"meta", "object", nlohmann::json::object(),
+                                 Sensitivity::Internal, {}}};
+            object.values = {
+                {"persist_content", transcript->persist_content()},
+                {"meta", transcript->model().persistence_metadata()}};
+            if (transcript->persist_content()) {
+                object.declarations.push_back(PersistenceField{
+                    "content", "array", nlohmann::json::array(),
+                    Sensitivity::Sensitive, {}});
+                object.values["content"] =
+                    transcript->model().persistence_content();
+            }
+            fields["transcript"] = persistence::capture_declared_fields(
+                object, persistence_redactor());
         }
-        persistence::PersistenceObject object;
-        object.stable_id = "agent-session.transcript";
-        object.declarations = {
-            PersistenceField{"persist_content", "boolean", false,
-                             Sensitivity::Internal, {}},
-            PersistenceField{"meta", "object", nlohmann::json::object(),
-                             Sensitivity::Internal, {}}};
-        object.values = {
-            {"persist_content", transcript->persist_content()},
-            {"meta", transcript->model().persistence_metadata()}};
-        if (transcript->persist_content()) {
-            object.declarations.push_back(PersistenceField{
-                "content", "array", nlohmann::json::array(),
-                Sensitivity::Sensitive, {}});
-            object.values["content"] =
-                transcript->model().persistence_content();
+
+        if (widgets::AgentComposer* composer = agent_composer()) {
+            persistence::PersistenceObject object;
+            object.stable_id = "agent-session.composer";
+            if (composer->persist_history()) {
+                object.declarations.push_back(PersistenceField{
+                    "history", "array", nlohmann::json::array(),
+                    Sensitivity::Sensitive, {}});
+                object.values["history"] =
+                    composer->capture_persistence_field("history");
+            }
+            if (composer->persist_draft()) {
+                object.declarations.push_back(PersistenceField{
+                    "draft", "string", nullptr, Sensitivity::Sensitive, {}});
+                object.values["draft"] =
+                    composer->capture_persistence_field("draft");
+            }
+            fields["composer"] = persistence::capture_declared_fields(
+                object, persistence_redactor());
         }
-        return {{"transcript",
-                 persistence::capture_declared_fields(
-                     object, persistence_redactor())}};
+        return fields;
     }
 
     void apply_agent_session_persistence() {
         const auto selected =
             retained_agent_session_fields_.find("transcript");
-        if (selected == retained_agent_session_fields_.end()) {
+        if (selected != retained_agent_session_fields_.end()) {
+            widgets::AgentTranscript* transcript = agent_transcript();
+            if (transcript == nullptr) {
+                diagnose(
+                    "agent-session restore ignored transcript state because "
+                    "no agent-transcript widget exists");
+            } else {
+                const nlohmann::json& raw = *selected;
+                const bool valid_shape =
+                    raw.is_object() &&
+                    (raw.size() == 2 ||
+                     (raw.size() == 3 && raw.contains("content"))) &&
+                    raw.contains("persist_content") && raw.contains("meta") &&
+                    raw.at("persist_content").is_boolean() &&
+                    (!raw.contains("content") ||
+                     raw.at("persist_content").get<bool>());
+                if (!valid_shape) {
+                    diagnose("agent-session restore ignored invalid "
+                             "transcript fields");
+                } else {
+                    try {
+                        transcript->model().restore_persistence(
+                            raw.at("meta"), raw.contains("content")
+                                                ? raw.at("content")
+                                                : nlohmann::json(nullptr));
+                    } catch (const std::exception& error) {
+                        diagnose(std::string("agent-session transcript restore "
+                                             "ignored: ") +
+                                 error.what());
+                    }
+                }
+            }
+        }
+
+        const auto composer_state =
+            retained_agent_session_fields_.find("composer");
+        if (composer_state == retained_agent_session_fields_.end()) {
             return;
         }
-        widgets::AgentTranscript* transcript = agent_transcript();
-        if (transcript == nullptr) {
-            diagnose("agent-session restore ignored transcript state because "
-                     "no agent-transcript widget exists");
+        widgets::AgentComposer* composer = agent_composer();
+        if (composer == nullptr) {
+            diagnose("agent-session restore ignored composer state because no "
+                     "agent-composer widget exists");
             return;
         }
-        const nlohmann::json& raw = *selected;
+        const nlohmann::json& raw = *composer_state;
+        const bool history_valid =
+            !raw.contains("history") ||
+            (raw.at("history").is_array() &&
+             std::all_of(raw.at("history").begin(),
+                         raw.at("history").end(),
+                         [](const nlohmann::json& item) {
+                             return item.is_string();
+                         }));
+        const bool draft_valid =
+            !raw.contains("draft") || raw.at("draft").is_null() ||
+            raw.at("draft").is_string();
         const bool valid_shape =
-            raw.is_object() &&
-            (raw.size() == 2 ||
-             (raw.size() == 3 && raw.contains("content"))) &&
-            raw.contains("persist_content") && raw.contains("meta") &&
-            raw.at("persist_content").is_boolean() &&
-            (!raw.contains("content") ||
-             raw.at("persist_content").get<bool>());
+            raw.is_object() && raw.size() <= 2 && history_valid &&
+            draft_valid &&
+            (raw.empty() ||
+             (raw.size() == 1 &&
+              (raw.contains("history") || raw.contains("draft"))) ||
+             (raw.size() == 2 && raw.contains("history") &&
+              raw.contains("draft")));
         if (!valid_shape) {
-            diagnose("agent-session restore ignored invalid transcript fields");
+            diagnose("agent-session restore ignored invalid composer fields");
             return;
         }
+        nlohmann::json prior = nlohmann::json::object();
+        for (const auto& [key, value] : raw.items()) {
+            (void)value;
+            prior[key] = composer->capture_persistence_field(key);
+        }
+        std::vector<std::string> attempted;
         try {
-            transcript->model().restore_persistence(
-                raw.at("meta"), raw.contains("content")
-                                    ? raw.at("content")
-                                    : nlohmann::json(nullptr));
+            for (const auto& [key, value] : raw.items()) {
+                attempted.push_back(key);
+                composer->restore_persistence_field(key, value);
+            }
         } catch (const std::exception& error) {
-            diagnose(std::string("agent-session transcript restore ignored: ") +
+            for (auto field = attempted.rbegin(); field != attempted.rend();
+                 ++field) {
+                try {
+                    composer->restore_persistence_field(*field,
+                                                        prior.at(*field));
+                } catch (const std::exception& rollback_error) {
+                    diagnose(std::string("agent-session composer restore "
+                                         "rollback failed: ") +
+                             rollback_error.what());
+                }
+            }
+            diagnose(std::string("agent-session composer restore ignored: ") +
                      error.what());
         }
     }

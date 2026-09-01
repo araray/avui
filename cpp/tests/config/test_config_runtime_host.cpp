@@ -265,6 +265,18 @@ views:
 )yaml");
 }
 
+ConstructionPlan composer_draft_plan() {
+    return plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Composer Draft Host, id: com.example.composer-draft-host, profile: agent-repl}
+settings: {target_fps: 60}
+views:
+  main:
+    children:
+      - {type: agent-composer, id: root, persist_history: false, persist_draft: true}
+)yaml");
+}
+
 ConstructionPlan tool_inspector_plan() {
     return plan_from(R"yaml(
 schema: avui.app/v1
@@ -1187,6 +1199,128 @@ TEST(ConfigRuntimeHost,
     EXPECT_EQ(restored->model().blocks()[0].content, "saved answer");
     EXPECT_TRUE(restored->model().blocks()[0].content_available);
     ASSERT_NE(resumed.request_shutdown("content restore complete"),
+              PostResult::Rejected);
+    while (resumed.application().state() != AppState::TERMINATED) {
+        (void)resumed.run_cycle();
+    }
+}
+
+TEST(ConfigRuntimeHost,
+     AgentComposerHistoryDefaultsOnAndDraftDefaultsOff) {
+    RuntimeStateDirectory state;
+    const auto config = [&] {
+        RuntimeHostConfig selected;
+        selected.activate_providers = false;
+        selected.state_path = state.path();
+        selected.persistence_instance_id = "composer-session-test";
+        selected.agent_session_id_factory = [] { return "sess_composer"; };
+        selected.persistence_redactor =
+            [](const persistence::CaptureContext&,
+               const nlohmann::json& value) {
+                return persistence::RedactionResult::keep(value);
+            };
+        return selected;
+    };
+
+    {
+        VirtualClock clock;
+        backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+        DeclarativeRuntimeHost host(composer_plan(), backend, clock, config());
+        host.start();
+        auto* composer = dynamic_cast<widgets::AgentComposer*>(
+            host.widgets().find("root"));
+        ASSERT_NE(composer, nullptr);
+        EXPECT_TRUE(composer->persist_history());
+        EXPECT_FALSE(composer->persist_draft());
+        EXPECT_TRUE(composer->insert("remembered prompt"));
+        EXPECT_TRUE(composer->submit());
+        EXPECT_TRUE(composer->insert("unsaved draft"));
+        host.application().drain(4096);
+        ASSERT_NE(host.request_shutdown("save composer history"),
+                  PostResult::Rejected);
+        while (host.application().state() != AppState::TERMINATED) {
+            (void)host.run_cycle();
+        }
+    }
+
+    const auto persisted = state.read("com.example.composer-host")
+                               .sections.at("agent-session")
+                               .fields.at("composer");
+    EXPECT_EQ(persisted,
+              (nlohmann::json{{"history", {"remembered prompt"}}}));
+
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost resumed(composer_plan(), backend, clock, config());
+    resumed.start();
+    auto* restored = dynamic_cast<widgets::AgentComposer*>(
+        resumed.widgets().find("root"));
+    ASSERT_NE(restored, nullptr);
+    EXPECT_EQ(restored->history(),
+              std::deque<std::string>({"remembered prompt"}));
+    EXPECT_TRUE(restored->value().empty());
+    EXPECT_FALSE(restored->draft_restored());
+    ASSERT_NE(resumed.request_shutdown("composer history restored"),
+              PostResult::Rejected);
+    while (resumed.application().state() != AppState::TERMINATED) {
+        (void)resumed.run_cycle();
+    }
+}
+
+TEST(ConfigRuntimeHost,
+     AgentComposerHistoryCanBeDisabledAndDraftOptedIn) {
+    RuntimeStateDirectory state;
+    const auto config = [&] {
+        RuntimeHostConfig selected;
+        selected.activate_providers = false;
+        selected.state_path = state.path();
+        selected.persistence_instance_id = "composer-draft-test";
+        selected.agent_session_id_factory = [] { return "sess_draft"; };
+        selected.persistence_redactor =
+            [](const persistence::CaptureContext&,
+               const nlohmann::json& value) {
+                return persistence::RedactionResult::keep(value);
+            };
+        return selected;
+    };
+
+    {
+        VirtualClock clock;
+        backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+        DeclarativeRuntimeHost host(composer_draft_plan(), backend, clock,
+                                    config());
+        host.start();
+        auto* composer = dynamic_cast<widgets::AgentComposer*>(
+            host.widgets().find("root"));
+        ASSERT_NE(composer, nullptr);
+        EXPECT_TRUE(composer->insert("old prompt"));
+        EXPECT_TRUE(composer->submit());
+        EXPECT_TRUE(composer->insert("restored draft"));
+        host.application().drain(4096);
+        ASSERT_NE(host.request_shutdown("save composer draft"),
+                  PostResult::Rejected);
+        while (host.application().state() != AppState::TERMINATED) {
+            (void)host.run_cycle();
+        }
+    }
+
+    const auto persisted = state.read("com.example.composer-draft-host")
+                               .sections.at("agent-session")
+                               .fields.at("composer");
+    EXPECT_EQ(persisted, (nlohmann::json{{"draft", "restored draft"}}));
+
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost resumed(composer_draft_plan(), backend, clock,
+                                   config());
+    resumed.start();
+    auto* restored = dynamic_cast<widgets::AgentComposer*>(
+        resumed.widgets().find("root"));
+    ASSERT_NE(restored, nullptr);
+    EXPECT_TRUE(restored->history().empty());
+    EXPECT_EQ(restored->value(), "restored draft");
+    EXPECT_TRUE(restored->draft_restored());
+    ASSERT_NE(resumed.request_shutdown("composer draft restored"),
               PostResult::Rejected);
     while (resumed.application().state() != AppState::TERMINATED) {
         (void)resumed.run_cycle();

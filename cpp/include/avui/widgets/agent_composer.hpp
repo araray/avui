@@ -50,6 +50,7 @@ struct AgentComposerConfig {
     std::int64_t submission_timeout_ms = kDefaultComposerSubmissionTimeoutMs;
     std::string completion_adapter;
     std::string highlight_transform;
+    bool persist_history = true;
     bool persist_draft = false;
 };
 
@@ -177,6 +178,9 @@ class AgentComposer final : public TextArea {
     ~AgentComposer() override;
 
     const std::deque<std::string>& history() const noexcept { return history_; }
+    bool persist_history() const noexcept { return persist_history_.get(); }
+    bool persist_draft() const noexcept { return persist_draft_.get(); }
+    bool draft_restored() const noexcept { return draft_restored_; }
     bool history_previous();
     bool history_next();
     std::size_t import_history(const std::vector<std::string>& entries);
@@ -287,6 +291,7 @@ class AgentComposer final : public TextArea {
     Property<std::int64_t> completion_limit_;
     Property<std::string> completion_adapter_;
     Property<std::string> highlight_transform_;
+    Property<bool> persist_history_;
     Property<bool> persist_draft_;
 
     std::deque<std::string> history_;
@@ -297,6 +302,7 @@ class AgentComposer final : public TextArea {
     std::size_t undo_size_bytes_ = 0;
     std::optional<Snapshot> pending_snapshot_;
     bool suppress_undo_ = false;
+    bool draft_restored_ = false;
 
     const AgentCompletionRegistry* completions_ = nullptr;
     const PromptTemplateRegistry* templates_ = nullptr;

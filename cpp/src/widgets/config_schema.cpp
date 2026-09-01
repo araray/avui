@@ -322,6 +322,7 @@ json agent_composer_schema() {
           bindable(defaulted({{"type", "string"}, {"maxLength", 128}}, ""))},
          {"highlight_transform",
           bindable(defaulted({{"type", "string"}, {"maxLength", 128}}, ""))},
+         {"persist_history", bindable(boolean_rule(true))},
          {"persist_draft", bindable(boolean_rule(false))},
          {"highlight", defaulted({{"type", "array"}}, json::array())}});
 }

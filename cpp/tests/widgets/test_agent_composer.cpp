@@ -101,8 +101,14 @@ TEST(AgentComposer, MultilineUndoRedoAndBoundedHistoryRecall) {
         "history", composer.capture_persistence_field("history"));
     restored.restore_persistence_field(
         "draft", composer.capture_persistence_field("draft"));
+    EXPECT_TRUE(restored.persist_history());
+    EXPECT_FALSE(restored.persist_draft());
     EXPECT_EQ(restored.history(), composer.history());
     EXPECT_EQ(restored.value(), "scratch");
+    EXPECT_TRUE(restored.draft_restored());
+    restored.restore_persistence_field("draft", nullptr);
+    EXPECT_TRUE(restored.value().empty());
+    EXPECT_FALSE(restored.draft_restored());
 }
 
 TEST(AgentComposer, PasteIsAtomicSanitizedMarkedAndStrictlyBounded) {

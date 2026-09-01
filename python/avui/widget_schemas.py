@@ -511,6 +511,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
                 "highlight_transform": _bindable(
                     _defaulted({"type": "string", "maxLength": 128}, "")
                 ),
+                "persist_history": _bindable(_boolean(True)),
                 "persist_draft": _bindable(_boolean(False)),
                 "highlight": _defaulted({"type": "array"}, []),
             },

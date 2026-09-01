@@ -399,6 +399,8 @@ AgentComposer::AgentComposer(WidgetConfig config, AgentComposerConfig composer)
           &properties(), "highlight_transform",
           registered_name(std::move(composer.highlight_transform),
                           "agent-composer.highlight_transform")),
+      persist_history_(&properties(), "persist_history",
+                       boolean_property(composer.persist_history)),
       persist_draft_(&properties(), "persist_draft",
                      boolean_property(composer.persist_draft)),
       submission_timeout_ms_(composer.submission_timeout_ms) {
@@ -632,6 +634,8 @@ void AgentComposer::restore_persistence_field(std::string_view key,
     }
     if (key == "draft") {
         if (value.is_null()) {
+            set_text("");
+            draft_restored_ = false;
             return;
         }
         if (!value.is_string()) {
@@ -639,6 +643,7 @@ void AgentComposer::restore_persistence_field(std::string_view key,
                 "agent-composer.persistence: draft must be text or null");
         }
         set_text(value.get<std::string>());
+        draft_restored_ = true;
         return;
     }
     TextArea::restore_persistence_field(key, value);
@@ -1353,6 +1358,7 @@ std::vector<std::string> AgentComposer::style_parts() const {
     std::vector<std::string> parts = TextArea::style_parts();
     parts.push_back("paste-region");
     parts.push_back("completion");
+    parts.push_back("restored-draft");
     return parts;
 }
 
@@ -1428,7 +1434,9 @@ nlohmann::json AgentComposer::inspect() const {
          submission_timeouts_.load(std::memory_order_relaxed)},
         {"dropped_submission_results",
          dropped_submission_results_.load(std::memory_order_relaxed)},
+        {"persist_history", persist_history_.get()},
         {"persist_draft", persist_draft_.get()},
+        {"draft_restored", draft_restored_},
         {"template_registry", templates_ != nullptr},
         {"external_editor", editor_ != nullptr},
     };

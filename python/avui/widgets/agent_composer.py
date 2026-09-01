@@ -95,6 +95,7 @@ class AgentComposerConfig:
     submission_timeout_ms: int = DEFAULT_COMPOSER_SUBMISSION_TIMEOUT_MS
     completion_adapter: str = ""
     highlight_transform: str = ""
+    persist_history: bool = True
     persist_draft: bool = False
 
     def __post_init__(self) -> None:
@@ -107,6 +108,8 @@ class AgentComposerConfig:
         _bounded(self.submission_timeout_ms, 1, 300_000, "submission_timeout_ms")
         _stable_name(self.completion_adapter, "completion_adapter")
         _stable_name(self.highlight_transform, "highlight_transform")
+        if type(self.persist_history) is not bool:
+            raise TypeError("persist_history must be a boolean")
         if type(self.persist_draft) is not bool:
             raise TypeError("persist_draft must be a boolean")
 
@@ -500,6 +503,16 @@ class AgentComposer(TextArea):
                 config_eligible=True,
             ),
         )
+        self._persist_history = Property(
+            host,
+            "persist_history",
+            PropertyDeclaration(
+                bool,
+                selected.persist_history,
+                invalidation=InvalidationClass.SEMANTICS,
+                config_eligible=True,
+            ),
+        )
 
         self._history: deque[str] = deque()
         self._history_index: int | None = None
@@ -509,6 +522,7 @@ class AgentComposer(TextArea):
         self._undo_size_bytes = 0
         self._pending_snapshot: _Snapshot | None = None
         self._suppress_undo = False
+        self._draft_restored = False
 
         self._completions: AgentCompletionRegistry | None = None
         self._templates: PromptTemplateRegistry | None = None
@@ -559,6 +573,18 @@ class AgentComposer(TextArea):
     def history(self) -> tuple[str, ...]:
         return tuple(self._history)
 
+    @property
+    def persist_history(self) -> bool:
+        return self._persist_history.get()
+
+    @property
+    def persist_draft(self) -> bool:
+        return self._persist_draft.get()
+
+    @property
+    def draft_restored(self) -> bool:
+        return self._draft_restored
+
     def capture_persistence_field(self, key: str) -> JsonValue:
         if key == "history":
             return list(self._history)
@@ -583,12 +609,15 @@ class AgentComposer(TextArea):
             return
         if key == "draft":
             if value is None:
+                self.set_text("")
+                self._draft_restored = False
                 return
             if not isinstance(value, str):
                 raise WidgetError(
                     "agent-composer.persistence: draft must be text or null"
                 )
             self.set_text(value)
+            self._draft_restored = True
             return
         super().restore_persistence_field(key, value)
 
@@ -1566,7 +1595,12 @@ class AgentComposer(TextArea):
 
     @property
     def style_parts(self) -> tuple[str, ...]:
-        return (*super().style_parts, "paste-region", "completion")
+        return (
+            *super().style_parts,
+            "paste-region",
+            "completion",
+            "restored-draft",
+        )
 
     def on_paint(self, painter: Painter) -> None:
         super().on_paint(painter)
@@ -1641,7 +1675,9 @@ class AgentComposer(TextArea):
             "submission_pending": self._submission_pending,
             "submission_timeouts": submission_timeouts,
             "dropped_submission_results": dropped_submission_results,
+            "persist_history": self._persist_history.get(),
             "persist_draft": self._persist_draft.get(),
+            "draft_restored": self._draft_restored,
             "template_registry": self._templates is not None,
             "external_editor": self._editor is not None,
         }

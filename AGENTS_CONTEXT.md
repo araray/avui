@@ -14842,3 +14842,29 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   is clean. No CI/workflow file was touched.
 - Next: adapt composer history/default-disable/draft opt-in, then layout,
   model, viewport, and session index fields.
+
+### R51 — composer session fields (AVUI-AGT-018…020 / AVUI-SER-019…020 PARTIAL)
+
+- Added matching bindable `agent-composer.persist_history` switches with the
+  Table 10.10 default of `true`; the existing `persist_draft` switch remains
+  default-off. Both are closed-schema normalized configuration properties.
+- The profile snapshot adapter now captures history only when enabled and
+  draft only when opted in. Each field is declared `sensitive`, so the shared
+  configured redactor may remove secret-matching entries or exclude the field;
+  the safe default excludes sensitive values rather than writing them.
+- Both hosts validate composer field names and JSON types before mutation,
+  capture prior values, and roll back any attempted fields if application
+  fails. Startup application remains after mount and before frame one.
+- Draft restoration is now explicit state rather than an invisible text load:
+  inspection exposes `draft_restored`, the widget offers a `restored-draft`
+  style part, and restoring null clears both the draft and its marker.
+- Mirrored restart tests prove default history persistence with draft omitted,
+  explicit history disable with draft restoration, exact redacted snapshot
+  shapes, and pre-frame restored state.
+- Verification: all **13 Python composer widget tests** and **2 focused Python
+  host restart tests** pass; Ruff and strict mypy are clean. The warning-clean
+  native build succeeds, as do **8 native composer widget tests** and **2
+  focused native host restart tests**. Diff hygiene is clean. No CI/workflow
+  file was touched.
+- Next: adapt `layout.state`, model provider/settings, and transcript viewport;
+  then add the session snapshot index/retention surface.
