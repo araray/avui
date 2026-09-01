@@ -332,6 +332,34 @@ settings:
     EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-UNKNOWN"), 1u);
 }
 
+TEST(ConfigSchema, ControlEndpointsOwnProtocolSpecificTransportAndChannelKeys) {
+    const SourceResult valid = structurally_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+control:
+  mcp:
+    enabled: true
+    transport: stdio
+    capabilities: [state.read, command.invoke]
+  ahp:
+    enabled: false
+    transport: message-port
+    channels: [agent-session]
+)");
+    EXPECT_TRUE(valid.ok());
+
+    const SourceResult invalid = structurally_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+control:
+  mcp: {transport: ipc, channels: [agent-session]}
+  ahp: {transport: streamable-http, channels: [""]}
+)");
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-ENUM"), 2u);
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-RANGE"), 1u);
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-UNKNOWN"), 1u);
+}
+
 TEST(ConfigSchema, ApprovalPolicyIsClosedTypedAndBoundedByRequestClass) {
     const SourceResult valid = structurally_validate(R"(
 schema: avui.app/v1

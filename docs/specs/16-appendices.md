@@ -202,7 +202,7 @@ Every occurrence is a normalized immutable record conforming to `avui.event/v1` 
 | Provider | `provider.state.changed`, `provider.sample` | provider address, state pair, reason, error digest; sample envelope reference | direct | provider manager [file 06, §7.1.2–7.1.3] |
 | Timer | `timer.fired` | timer ID, scheduled/actual tick | direct | scheduler [file 03, §4.4.2] |
 | Layout/widget diagnostics | `layout.oscillation`, `widget.collapsed`, `widget.error`, `runtime.queue.overflow` | participants, per-pass values, geometry epoch, event identity, error digest, lane and collapsed intent | direct | layout engine, event dispatcher, runtime queue [file 04], [file 03, §4.4.1] |
-| Widget interaction | `widget.activated`, `text.changed`, `text.submitted`, `text.validation_failed`, `list.selection_changed`, `list.item_activated`, `list.filter_changed`, `table.sort_changed`, `table.selection_changed`, `table.cell_activated`, `table.filter_changed`, `select.chosen`, `form.value_changed`, `menu.invoked`, `palette.invoked`, `view.searched`, `view.follow_paused`, `view.follow_resumed`, `dialog.opened`, `dialog.closed`, `notification.posted`, `notification.acknowledged`, `notification.expired` | widget identity plus per-type payload (value, selection diff, sort key, item key, reason) | capture, target, bubble | widgets [file 05, per-widget contract paragraphs] |
+| Widget interaction | `widget.activated`, `text.changed`, `text.submitted`, `text.validation_failed`, `list.selection_changed`, `list.item_activated`, `list.filter_changed`, `table.sort_changed`, `table.selection_changed`, `table.cell_activated`, `table.filter_changed`, `tree.node_expanded`, `tree.node_collapsed`, `tree.selection_changed`, `tree.branch_error`, `select.chosen`, `form.value_changed`, `menu.invoked`, `palette.invoked`, `view.searched`, `view.follow_paused`, `view.follow_resumed`, `dialog.opened`, `dialog.closed`, `notification.posted`, `notification.acknowledged`, `notification.expired` | widget identity plus per-type payload (value, selection diff, sort key, item key, reason) | capture, target, bubble | widgets [file 05, per-widget contract paragraphs] |
 | Approval | `approval.requested`, `approval.presented`, `approval.decided`, `approval.timed_out`, `approval.withdrawn` | request address, capability, outcome, scope, `via`, trace ID | direct | approval overlay [file 09, §10.3.1] |
 | Agent session (audit) | `session.connecting`, `session.authenticated`, `session.rejected`, `session.active`, `session.paused`, `session.resumed`, `session.quarantined`, `session.disconnected` | session ID, client identity, reason, session sequence | direct (audit pipeline) | protocol adapters [file 10, §11.2.2] |
 | Custom | `user.*` only | application-defined, JSON-serializable | capture, target, bubble, or direct | application code [file 04, Table 5.9] |
@@ -294,7 +294,7 @@ application:
   id: com.example.host-metrics
   profile: dashboard
 providers:
-  clock: { type: timer, interval: 1.0 }   # scheduling fields per file 06, Table 7.9 (seconds)
+  clock: { type: timer, interval: 1.0, stale_after: 2.0 }   # scheduling fields per file 06, Table 7.9 (seconds)
   host-metrics:
     type: command                         # argv form; executable artifact (AVUI-CFG-001)
     argv: [/usr/bin/vmstat, "1"]
@@ -327,7 +327,7 @@ persistence:
   "schema": "avui.app/v1",
   "application": {"name": "Host Metrics", "id": "com.example.host-metrics", "profile": "dashboard"},
   "providers": {
-    "clock": {"type": "timer", "interval": 1.0},
+    "clock": {"type": "timer", "interval": 1.0, "stale_after": 2.0},
     "host-metrics": {"type": "command", "argv": ["/usr/bin/vmstat", "1"], "interval": 2.0, "parser": {"kind": "jsonl"}, "stale_after": 5.0}
   },
   "models": {"metrics": {"type": "table", "key": "ts", "buffer": {"capacity": 1000, "eviction": "drop-oldest"}}},
@@ -425,7 +425,7 @@ providers:
     interval: 5.0
     parser: { kind: jsonl }
     stale_after: 15.0
-  agent-stream: { type: channel, buffer: { capacity: 4096, eviction: drop-oldest } }
+  agent-stream: { type: channel, buffer: { capacity: 4096, eviction: drop-oldest }, stale_after: 10.0 }
 models:
   fleet: { type: table, key: host, buffer: { capacity: 5000, eviction: drop-oldest } }
   transcript: { type: stream, buffer: { capacity: 10000, eviction: drop-oldest } }
@@ -441,8 +441,6 @@ views:
     children:
       - { type: agent-transcript, id: transcript, model: model:transcript }
       - { type: agent-composer, id: composer }
-keymaps:
-  - { key: "ctrl+tab", command: command:view.next }        # framework default restated for clarity
 control:
   mcp:
     enabled: true                    # validation error under restricted/inspect-only stance (AVUI-CLI-013)
@@ -459,7 +457,7 @@ persistence:
   "settings": {"target_fps": 30, "capabilities": ["process.execute"]},
   "providers": {
     "fleet-metrics": {"type": "command", "argv": ["/usr/local/bin/fleetstat", "--json"], "interval": 5.0, "parser": {"kind": "jsonl"}, "stale_after": 15.0},
-    "agent-stream": {"type": "channel", "buffer": {"capacity": 4096, "eviction": "drop-oldest"}}
+    "agent-stream": {"type": "channel", "buffer": {"capacity": 4096, "eviction": "drop-oldest"}, "stale_after": 10.0}
   },
   "models": {
     "fleet": {"type": "table", "key": "host", "buffer": {"capacity": 5000, "eviction": "drop-oldest"}},
@@ -479,7 +477,6 @@ persistence:
       {"type": "agent-composer", "id": "composer"}
     ]}
   },
-  "keymaps": [{"key": "ctrl+tab", "command": "command:view.next"}],
   "control": {"mcp": {"enabled": true, "transport": "stdio", "capabilities": ["tree.read", "state.read", "command.invoke"]}},
   "persistence": {"fields": [{"key": "layout.state", "type": "layout-state", "default": null, "sensitivity": "internal"}]}
 }
@@ -496,14 +493,16 @@ application:
   profile: restricted
 settings: { target_fps: 15, unknown_keys: error }
 providers:
-  clock: { type: timer, interval: 1.0 }            # built-in pull provider
+  clock: { type: timer, interval: 1.0, stale_after: 2.0 }  # built-in pull provider
   announcements:
     type: file                                     # document-adjacent, bounded include root
     path: ./announcements.json
-    watch: true
+    mode: read
+    interval: 5.0
+    stale_after: 15.0
     parser: { kind: json }
 models:
-  notices: { type: list, key: id }
+  notices: { type: keyed-list, key: id }
 bindings:
   - { id: clock_text, source: provider:clock, target: widget:clock-label.text }
   - { id: notices_feed, source: provider:announcements, target: model:notices.items, merge: replace }
@@ -511,7 +510,7 @@ views:
   main:
     children:
       - { type: label, id: clock-label }
-      - { type: list, id: notice-list, model: model:notices, selection: none }
+      - { type: list-view, id: notice-list, model: model:notices, selection: none }
 # no commands, no keymaps beyond defaults, no plugins, no control block:
 # shell/network/plugin sections would be validation errors in this stance (AVUI-CFG-002, AVUI-SEC-010)
 ```
@@ -522,17 +521,17 @@ views:
   "application": {"name": "Lobby Status Kiosk", "id": "com.example.lobby-kiosk", "profile": "restricted"},
   "settings": {"target_fps": 15, "unknown_keys": "error"},
   "providers": {
-    "clock": {"type": "timer", "interval": 1.0},
-    "announcements": {"type": "file", "path": "./announcements.json", "watch": true, "parser": {"kind": "json"}}
+    "clock": {"type": "timer", "interval": 1.0, "stale_after": 2.0},
+    "announcements": {"type": "file", "path": "./announcements.json", "mode": "read", "interval": 5.0, "stale_after": 15.0, "parser": {"kind": "json"}}
   },
-  "models": {"notices": {"type": "list", "key": "id"}},
+  "models": {"notices": {"type": "keyed-list", "key": "id"}},
   "bindings": [
     {"id": "clock_text", "source": "provider:clock", "target": "widget:clock-label.text"},
     {"id": "notices_feed", "source": "provider:announcements", "target": "model:notices.items", "merge": "replace"}
   ],
   "views": {"main": {"children": [
     {"type": "label", "id": "clock-label"},
-    {"type": "list", "id": "notice-list", "model": "model:notices", "selection": "none"}
+    {"type": "list-view", "id": "notice-list", "model": "model:notices", "selection": "none"}
   ]}}
 }
 ```
@@ -1002,3 +1001,4 @@ The three checklists below operationalize existing requirements for gate reviews
 |---|---|---|---|---|
 | 1.0.0-draft.0 | 2026-09-01 | Initial draft of chapter 17 per outline §17 and the appendix rule of [file 00, §1.1.4]: state-machine compendium republishing the application, view (both realizations), provider, modal focus-trapping, approval-overlay, and agent-session FSMs with guards (§17.1); language-neutral event, command, and default-keymap references as N-02 shared artifacts including the agent/REPL cancellation chords (§17.2); four worked configuration examples in dual YAML/JSON serialization and the four reference schema skeletons `avui.app/v1`, `avui.snapshot/v1`, `avui.capability/v1`, `avui.selection/v1` (§17.3); operation-envelope and audit-record JSON Schema skeletons, MCP/AHP message examples, the error code catalog, and the C++/Python API sketches (§17.4); consolidated glossary and the release-qualification, security-review, and conformance-parity checklists with per-item requirement references (§17.5). No canonical requirement IDs allocated; all identifiers are cross-references to rows owned by files 00–15. | none (appendix; republished artifacts only) | writing swarm / orchestrator |
 | 1.0.0-draft.0 | 2026-09-01 | Stage 4 integration consistency pass (editorial, chapter review findings): the shared registry members previously introduced only here are now owned by their chapters and cited as cross-references — `action.stale` by [file 10, §11.3.2, §11.5.3]; `app.diagnostics_dump` and `view.previous` by [file 04, §5.6.2, §5.6.6, §5.6.7]; `approval.allow`, `approval.deny`, `approval.cycle_scope`, `approval.toggle_details` by [file 09, §10.3.1]; and the concrete `list.cursor_*`/`view.scroll_*` members by [file 05, §6.2.4, §6.2.6]. Keymap precedence citation corrected from [file 04, §5.6.6] to [file 04, §5.6.8, Table 5.10] (§5.6.6 retained for routing); chord spelling harmonized with the owning chapters (file-04-owned bindings use `Ctrl-Q`/`Ctrl-\`/`Ctrl-Tab`/`Ctrl-Shift-Tab`/`Shift-Tab`; file-09-owned agent/REPL chords keep `Ctrl+C`/`Ctrl+Q`/`Ctrl+\`); C++ sketch error field corrected from `retrySafe` to `retryable` per [file 11, Schema 12.1]; Python sketch rewritten to the evidenced API style of [file 12, §13.2.2] (explicit `Application(id=…)`, `CallableProvider`, `app.bind(…)` calls; unevidenced subclass/decorator style removed); modal focus-trapping FSM split into a state table (Table 17.7) plus a guarded transition table (Table 17.8) for outline uniformity, with subsequent tables renumbered 17.8–17.21 → 17.9–17.22 and internal references updated. No canonical requirement IDs allocated; no normative content added. | none (appendix; republished artifacts only) | integration swarm / orchestrator |
+| 1.0.0-draft.0 | 2026-09-01 | Implementation reconciliation made all four dual-serialization examples validate against the shared loader: timer and stream providers now carry their required freshness policies; file providers use the owned `mode`, `interval`, and `stale_after` fields; the kiosk model/widget use the canonical `keyed-list` and `list-view` registered names; and MCP/AHP endpoint examples use the protocol-specific transport/channel schema. The event appendix also republishes the four TreeView event types already owned by [file 05]. No canonical requirement row changed. | none (appendix; republished artifacts only) | implementation reconciliation / pending review |

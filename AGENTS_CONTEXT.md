@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R41; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R42; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14564,3 +14564,48 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   package topology. Native symbol visibility, sanitizer presets,
   vcpkg/Conan metadata, the C ABI/host targets, and bindings remain explicit
   later gaps.
+
+### R42 — restored-spec example and catalog reconciliation (AVUI-CFG-006 / AVUI-CLI-013 COMPLETE; AVUI-EVT-001…013 / AVUI-CMD-001…004 PARTIAL)
+
+- Audited every canonical owner row in restored files 10–16 against the existing
+  matrix. The master set contains **658** unique canonical requirements, not
+  669: files 00–09 own 342, files 10–15 add 316, and file 16 republishes
+  artifacts without allocating IDs. The draft intentionally leaves
+  `AVUI-MAINT-004…015` unused. `docs/progress_matrix.md` now records the exact
+  inventory and no longer hides restored-catalog gaps behind broad Done rows.
+- Reconciled all four Appendix 17.3 worked configurations in both YAML and
+  JSON. Timer/channel providers now declare required freshness policies; the
+  file provider uses the owned `mode`/`interval`/`stale_after` keys; the kiosk
+  uses canonical `keyed-list` and `list-view` registered names. A new executable
+  spec-example test extracts all eight fenced documents, runs the shared parse,
+  structure, registry, reference, and semantic validators, and proves each
+  YAML/JSON pair is model-identical.
+- Replaced the under-specified shared control-endpoint schema with distinct MCP
+  and AHP shapes. MCP owns `stdio`, `streamable-http`, and `websocket`; AHP owns
+  `ipc`, `message-port`, and `websocket` plus bounded unique non-empty channels.
+  Both generated schema copies and both structural-validator suites cover valid
+  and cross-protocol-invalid declarations.
+- Corrected Appendix 17.13 to republish the four TreeView events already owned
+  by file 05. A registry diff found the remaining event-conformance work:
+  approval/session events and `focus.scope.pushed`/`restored` are absent from
+  the shared corpus, obsolete `focus.scope.entered` remains, and
+  `runtime.queue.overflow` is neither accepted nor emitted. Table 4.7 requires
+  that emission to name lifecycle lane 0 and the collapsed intent, so
+  AVUI-RUN-033…040 and AVUI-EVT-001…013 are correctly Partial until implemented.
+- Diffed Appendix 17.14 against both runtime command catalogs. Both lack the
+  same nine published IDs: `list.cursor_next`, `list.cursor_prev`,
+  `list.cursor_home`, `list.cursor_end`, `overlay.dismiss`, `session.new`,
+  `view.next`, `view.previous`, and `view.scroll_to`. Existing generalized
+  commands do not substitute for canonical IDs; AVUI-CMD-001…004 and dependent
+  widget/session rows are now correctly Partial rather than receiving
+  registry-only placeholders.
+- Verification: **12 focused Python tests pass**, including all eight restored
+  worked examples; generated-schema drift and focused Ruff checks pass. The
+  warning-clean native build passes, as do the new native schema test and the
+  installed-package consumer test. Diff hygiene is clean. No CI/workflow file
+  was touched.
+- Next: reconcile the shared event corpus and implement the lifecycle queue
+  overflow diagnostic without calling user code under the queue mutex. Then
+  implement the canonical command IDs with real handlers, followed by Python
+  package topology and the remaining native visibility/package-manager/C ABI
+  work.

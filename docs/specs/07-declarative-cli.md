@@ -2,7 +2,7 @@
 
 **Document control:** version `1.0.0-draft.0`; status: draft; master file `07-declarative-cli.md` of the 17-file Markdown master set; depends on files 02 (identity, `avui://` grammar, registered names), 03 (runtime lifecycle, scopes), 04 (style selectors, themes), 05 (widget catalog and registered type names), 06 (provider/command runtime semantics, binding declaration semantics, AVUI-CFG-001/002), and 08 (selector strings); feeds files 09 (agent-repl profile declaration), 10 (MCP/AHP enablement declarations), 11/12 (loader implementations), 13 (snapshot schema separation), 14 (trust-profile permission matrix), and 15 (conformance).
 
-- **Last change:** 2026-08-31 — persistence-key resolution clarification (see §8.7).
+- **Last change:** 2026-09-01 — implementation reconciliation of worked examples and control-endpoint schema (see §8.7).
 - **Change summary:** specified the data-model-first schema with the `avui.app/v1` normative skeleton and C++/Python loader parity; owned the top-level sections table, namespaced references, stable type names, the no-serialized-callables rule, versioning/migration/deprecation/unknown-key/extension policy; owned includes, interpolation, secret references, config packages, and reload semantics; owned the named profile table, the machine-readable profile capability matrix, schema-facing trust semantics, and the restricted/inspect-only default posture; owned the ten-stage validation pipeline, canonical normalization, `explain-layout`, and the machine-readable lint catalog; owned the stable-1.0 CLI command and flag tables, declarative MCP/AHP enablement keys, optional scaffolding, and the dual-serialization worked example. Revision pass 1: aligned the declarative spelling, provider kinds, scheduling units, parser/buffer/binding fields, and named `views` mapping with [file 06]; added `${cfg:}` interpolation with cycle rejection and reordered the validation pipeline accordingly; separated the tooling non-execution posture from the document trust stance; denied `shell: true` by default under `dashboard`; defined `command:` reference resolution order, `reload` control-endpoint addressing, and the single record/replay contract; and cleaned provenance and verification-method capitalization (details in §8.7).
 - **Affected canonical requirement IDs:** AVUI-CFG-003…032, AVUI-CLI-001…015.
 - **Reviewer / approver:** drafting stage / pending Stage 4 integration review per [file 00, §1.3.2].
@@ -404,7 +404,7 @@ application:
   id: com.example.host-metrics
   profile: dashboard
 providers:
-  clock: { type: timer, interval: 1.0 }   # scheduling fields per file 06, Table 7.9 (seconds)
+  clock: { type: timer, interval: 1.0, stale_after: 2.0 }   # scheduling fields per file 06, Table 7.9 (seconds)
   host-metrics:
     type: command                         # argv form; executable artifact (AVUI-CFG-001)
     argv: [/usr/bin/vmstat, "1"]
@@ -437,7 +437,7 @@ persistence:
   "schema": "avui.app/v1",
   "application": {"name": "Host Metrics", "id": "com.example.host-metrics", "profile": "dashboard"},
   "providers": {
-    "clock": {"type": "timer", "interval": 1.0},
+    "clock": {"type": "timer", "interval": 1.0, "stale_after": 2.0},
     "host-metrics": {"type": "command", "argv": ["/usr/bin/vmstat", "1"], "interval": 2.0, "parser": {"kind": "jsonl"}, "stale_after": 5.0}
   },
   "models": {"metrics": {"type": "table", "key": "ts", "buffer": {"capacity": 1000, "eviction": "drop-oldest"}}},
@@ -488,3 +488,4 @@ Loading either file through `avui validate` produces identical diagnostics (none
 | 1.0.0-draft.0 | 2026-09-01 | Stage 4 integration consistency pass: verification-method fields normalized to the [file 00, §1.3.1] registry (1 row: case variants capitalized; shortened forms (`unit test`, `headless golden test`, `soak run`) and unregistered phrases mapped to the least-semantics-changing registered phrases; qualifiers preserved). No normative statement, applicability, or provenance changed. | AVUI-CFG-010 | integration swarm / orchestrator |
 | 1.0.0-draft.0 | 2026-09-01 | Stage 4 integration consistency pass (editorial, file 16 review finding): the §8.6.3 enablement example now lists capability grants that exist in the owning grant matrix of [file 10, Table 11.11] — `state.read` and `command.invoke` replace the unregistered `widgets.read` and `commands.invoke-approved` — preserving the example's least-privilege read-plus-approved-invoke intent and matching the hybrid worked example of [file 16, §17.3.1]. No requirement row changed; AVUI-CLI-013 already requires listed capabilities to resolve against the profile's capability matrix. | AVUI-CLI-013 (example content only; row unchanged) | integration swarm / orchestrator |
 | 1.0.0-draft.0 | 2026-08-31 | Implementation reconciliation clarified the existing Schema 8.1 persistence-key spelling as `<stable-id>.<field-key>`, with longest planned stable-ID prefix resolution so identifiers containing dots remain unambiguous. Snapshot storage remains the resolved stable ID plus object-local key, as already required by AVUI-SER-003; no requirement row changed. | AVUI-CFG-032 (prose context only; row unchanged) | implementation reconciliation / pending review |
+| 1.0.0-draft.0 | 2026-09-01 | Implementation reconciliation made the dashboard worked example satisfy the already-owned timer freshness contract by declaring `stale_after`. The generated control schema now spells the protocol-specific MCP transport values (`stdio`, `streamable-http`, `websocket`) and AHP transport/channel values (`ipc`, `message-port`, `websocket`; bounded unique `channels`) already published by files 07 and 10. No requirement row changed. | AVUI-CFG-006, AVUI-CLI-013 (example/schema realization only; rows unchanged) | implementation reconciliation / pending review |

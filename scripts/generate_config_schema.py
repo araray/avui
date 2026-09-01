@@ -392,11 +392,22 @@ def generated_schema() -> Json:
         },
         required=("name",),
     )
-    control_endpoint = strict_object(
+    control_common: Json = {
+        "enabled": {"type": "boolean"},
+        "capabilities": array(string(minimum=1), unique=True),
+        "listen": string(minimum=1),
+    }
+    mcp_control_endpoint = strict_object(
         {
-            "enabled": {"type": "boolean"},
-            "capabilities": array(string(minimum=1), unique=True),
-            "listen": string(minimum=1),
+            **control_common,
+            "transport": {"enum": ["stdio", "streamable-http", "websocket"]},
+        }
+    )
+    ahp_control_endpoint = strict_object(
+        {
+            **control_common,
+            "transport": {"enum": ["ipc", "message-port", "websocket"]},
+            "channels": array(string(minimum=1), unique=True),
         }
     )
     approval_timeout_rule = strict_object(
@@ -540,7 +551,9 @@ def generated_schema() -> Json:
             required=("fields",),
         ),
         "plugin": plugin,
-        "control": strict_object({"mcp": control_endpoint, "ahp": control_endpoint}),
+        "control": strict_object(
+            {"mcp": mcp_control_endpoint, "ahp": ahp_control_endpoint}
+        ),
     }
 
     top = strict_object(

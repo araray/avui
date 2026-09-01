@@ -161,6 +161,34 @@ def test_interrupt_policy_schema_is_closed_typed_and_bounded() -> None:
         assert tuple(validator.iter_errors(invalid))
 
 
+def test_control_schema_owns_protocol_specific_transport_and_channel_keys() -> None:
+    control = app_schema()["$defs"]["control"]
+    validator = Draft202012Validator(control)
+    assert not tuple(
+        validator.iter_errors(
+            {
+                "mcp": {
+                    "enabled": True,
+                    "transport": "stdio",
+                    "capabilities": ["state.read", "command.invoke"],
+                },
+                "ahp": {
+                    "enabled": False,
+                    "transport": "message-port",
+                    "channels": ["agent-session"],
+                },
+            }
+        )
+    )
+    for invalid in (
+        {"mcp": {"transport": "ipc"}},
+        {"ahp": {"transport": "streamable-http"}},
+        {"ahp": {"channels": [""]}},
+        {"mcp": {"channels": ["agent-session"]}},
+    ):
+        assert tuple(validator.iter_errors(invalid))
+
+
 def test_approval_policy_schema_is_closed_typed_and_request_class_bounded() -> None:
     settings = app_schema()["$defs"]["settings"]
     validator = Draft202012Validator(settings)
