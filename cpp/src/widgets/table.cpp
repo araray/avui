@@ -329,19 +329,19 @@ Table::Table(WidgetConfig config, data::TableModel& model)
     declare_persistence_field(PersistenceField{"column_widths",
                                                "object",
                                                nlohmann::json::object(),
-                                               Sensitivity::None,
+                                               Sensitivity::Public,
                                                {}});
     declare_persistence_field(PersistenceField{"column_order",
                                                "array",
                                                nlohmann::json::array(),
-                                               Sensitivity::None,
+                                               Sensitivity::Public,
                                                {}});
     declare_persistence_field(PersistenceField{
-        "sort", "array", nlohmann::json::array(), Sensitivity::None, {}});
+        "sort", "array", nlohmann::json::array(), Sensitivity::Public, {}});
     declare_persistence_field(PersistenceField{"selection_keys",
                                                "array",
                                                nlohmann::json::array(),
-                                               Sensitivity::None,
+                                               Sensitivity::Public,
                                                {}});
 
     std::vector<TableColumnSpec> initial;

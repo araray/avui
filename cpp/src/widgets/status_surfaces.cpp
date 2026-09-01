@@ -838,20 +838,20 @@ NotificationCenter::NotificationCenter(WidgetConfig config)
       }()) {
     set_visibility(Visibility::HIDDEN);
     declare_persistence_field(
-        {"max_visible", "integer", 3, Sensitivity::None,
+        {"max_visible", "integer", 3, Sensitivity::Public,
          "state-version-1 notification display policy"});
     declare_persistence_field(
-        {"duration", "number", 5.0, Sensitivity::None,
+        {"duration", "number", 5.0, Sensitivity::Public,
          "state-version-1 notification display policy"});
     declare_persistence_field(
         {"severity_styles", "object", default_severity_styles(),
-         Sensitivity::None, "state-version-1 notification display policy"});
+         Sensitivity::Public, "state-version-1 notification display policy"});
     declare_persistence_field(
-        {"position", "string", "top-right", Sensitivity::None,
+        {"position", "string", "top-right", Sensitivity::Public,
          "state-version-1 notification display policy"});
     declare_persistence_field(
         {"muted_severities", "array", nlohmann::json::array(),
-         Sensitivity::None, "state-version-1 notification display policy"});
+         Sensitivity::Public, "state-version-1 notification display policy"});
 
     max_visible_.add_observer(
         [this](const std::int64_t&, const std::int64_t&) {

@@ -677,7 +677,7 @@ TEST_F(LifecycleFixture, InspectionIsReadOnlyAndComplete) {
     Widget& w = tree.mount_root(
         std::make_unique<TestLabel>("title", "hello", log, true));
     w.declare_persistence_field(PersistenceField{
-        "text", "string", nlohmann::json(""), Sensitivity::None, "v1: none"});
+        "text", "string", nlohmann::json(""), Sensitivity::Public, "v1: none"});
     const nlohmann::json before = w.inspect();
     EXPECT_EQ(before.at("id"), "title");
     EXPECT_EQ(before.at("type"), "Label");
@@ -687,6 +687,11 @@ TEST_F(LifecycleFixture, InspectionIsReadOnlyAndComplete) {
     EXPECT_TRUE(before.at("focusable").get<bool>());
     ASSERT_EQ(before.at("persistence_fields").size(), 1u);
     EXPECT_EQ(before.at("persistence_fields")[0].at("key"), "text");
+    EXPECT_EQ(before.at("persistence_fields")[0].at("sensitivity"), "public");
+    EXPECT_STREQ(to_string(Sensitivity::Public), "public");
+    EXPECT_STREQ(to_string(Sensitivity::Internal), "internal");
+    EXPECT_STREQ(to_string(Sensitivity::Sensitive), "sensitive");
+    EXPECT_STREQ(to_string(Sensitivity::Secret), "secret");
     // The style-role tag is carried as a Code-provenance bare tag.
     bool role_tag_found = false;
     for (const auto& t : before.at("tags")) {

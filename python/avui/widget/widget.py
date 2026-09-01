@@ -61,8 +61,10 @@ class DuplicateIdError(WidgetError):
 
 
 class Sensitivity(str, Enum):
-    NONE = "none"
+    PUBLIC = "public"
+    INTERNAL = "internal"
     SENSITIVE = "sensitive"
+    SECRET = "secret"
 
 
 _PERSISTENCE_TYPES = frozenset(
@@ -75,7 +77,7 @@ class PersistenceField:
     key: str
     type: str
     default: JsonValue
-    sensitivity: Sensitivity = Sensitivity.NONE
+    sensitivity: Sensitivity = Sensitivity.PUBLIC
     migration: str = ""
 
     def __post_init__(self) -> None:

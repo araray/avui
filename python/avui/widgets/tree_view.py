@@ -278,10 +278,10 @@ class TreeView(DataWidget):
         self.declare_interaction_dimension("selected", ("none", "some"), "none")
         self.declare_interaction_dimension("expanded", ("none", "some"), "none")
         self.declare_persistence_field(
-            PersistenceField("expanded_keys", "array", [], Sensitivity.NONE)
+            PersistenceField("expanded_keys", "array", [], Sensitivity.PUBLIC)
         )
         self.declare_persistence_field(
-            PersistenceField("selection_keys", "array", [], Sensitivity.NONE)
+            PersistenceField("selection_keys", "array", [], Sensitivity.PUBLIC)
         )
         self._lazy.add_observer(self._lazy_changed)
 

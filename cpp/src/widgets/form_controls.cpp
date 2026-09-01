@@ -118,7 +118,7 @@ BooleanControl::BooleanControl(WidgetConfig config, BooleanControlKind kind)
     disabled_.add_observer(
         [this](const bool&, const bool&) { sync_disabled_state(); });
     declare_persistence_field(
-        PersistenceField{"checked", "boolean", false, Sensitivity::None,
+        PersistenceField{"checked", "boolean", false, Sensitivity::Public,
                          "stable boolean form value"});
 }
 
@@ -520,7 +520,7 @@ RadioGroup::RadioGroup(WidgetConfig config)
     disabled_.add_observer(
         [this](const bool&, const bool&) { sync_disabled_state(); });
     declare_persistence_field(
-        PersistenceField{"value", "string", "", Sensitivity::None,
+        PersistenceField{"value", "string", "", Sensitivity::Public,
                          "stable radio option value"});
 }
 

@@ -759,7 +759,7 @@ def test_tags_state_interactions_inspection_persistence_and_address() -> None:
 
     widget.declare_persistence_field(
         PersistenceField(
-            "text", "string", "", Sensitivity.NONE, "v1: unchanged"
+            "text", "string", "", Sensitivity.PUBLIC, "v1: unchanged"
         )
     )
     with pytest.raises(WidgetError):
@@ -774,10 +774,16 @@ def test_tags_state_interactions_inspection_persistence_and_address() -> None:
             "key": "text",
             "type": "string",
             "default": "",
-            "sensitivity": "none",
+            "sensitivity": "public",
             "migration": "v1: unchanged",
         }
     ]
+    assert tuple(item.value for item in Sensitivity) == (
+        "public",
+        "internal",
+        "sensitive",
+        "secret",
+    )
     assert widget.address == "avui://app/myapp/view/main/widget/title%20space"
 
 

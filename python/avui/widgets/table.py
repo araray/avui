@@ -743,16 +743,16 @@ class Table(DataWidget):
         self.declare_interaction_dimension("selected", ("none", "some"), "none")
         self.declare_interaction_dimension("sorting", ("idle", "active"), "idle")
         self.declare_persistence_field(
-            PersistenceField("column_widths", "object", {}, Sensitivity.NONE)
+            PersistenceField("column_widths", "object", {}, Sensitivity.PUBLIC)
         )
         self.declare_persistence_field(
-            PersistenceField("column_order", "array", [], Sensitivity.NONE)
+            PersistenceField("column_order", "array", [], Sensitivity.PUBLIC)
         )
         self.declare_persistence_field(
-            PersistenceField("sort", "array", [], Sensitivity.NONE)
+            PersistenceField("sort", "array", [], Sensitivity.PUBLIC)
         )
         self.declare_persistence_field(
-            PersistenceField("selection_keys", "array", [], Sensitivity.NONE)
+            PersistenceField("selection_keys", "array", [], Sensitivity.PUBLIC)
         )
 
         initial_columns: list[TableColumnSpec] = []

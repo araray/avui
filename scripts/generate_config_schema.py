@@ -360,7 +360,9 @@ def generated_schema() -> Json:
             "key": string(minimum=1),
             "type": string(minimum=1),
             "default": True,
-            "sensitivity": {"enum": ["public", "private", "secret"]},
+            "sensitivity": {
+                "enum": ["public", "internal", "sensitive", "secret"]
+            },
         },
         required=("key", "type"),
     )

@@ -771,7 +771,7 @@ class AgentTranscript(TextView):
         self._rebuild_projection()
         self.set_follow(True)
         self.declare_persistence_field(
-            PersistenceField("timestamp_mode", "string", "absolute", Sensitivity.NONE)
+            PersistenceField("timestamp_mode", "string", "absolute", Sensitivity.PUBLIC)
         )
 
     @property

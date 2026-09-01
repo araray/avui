@@ -331,11 +331,11 @@ ListView::ListView(WidgetConfig config, data::KeyedListModel& model)
     declare_interaction_dimension("cursor", {"none", "present"}, "none");
     declare_interaction_dimension("selected", {"none", "some"}, "none");
     declare_persistence_field(PersistenceField{
-        "cursor_key", "object", nullptr, Sensitivity::None, {}});
+        "cursor_key", "object", nullptr, Sensitivity::Public, {}});
     declare_persistence_field(PersistenceField{"selection_keys",
                                                "array",
                                                nlohmann::json::array(),
-                                               Sensitivity::None,
+                                               Sensitivity::Public,
                                                {}});
 
     selection_mode_.add_observer([this](const std::string&,

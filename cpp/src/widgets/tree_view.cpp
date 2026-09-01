@@ -171,10 +171,10 @@ TreeView::TreeView(WidgetConfig config, data::TreeModel& model)
     declare_interaction_dimension("expanded", {"none", "some"}, "none");
     declare_persistence_field(PersistenceField{
         "expanded_keys", "array", nlohmann::json::array(),
-        Sensitivity::None, {}});
+        Sensitivity::Public, {}});
     declare_persistence_field(PersistenceField{
         "selection_keys", "array", nlohmann::json::array(),
-        Sensitivity::None, {}});
+        Sensitivity::Public, {}});
 
     lazy_.add_observer([this](const bool&, const bool& value) {
         if (!value) {

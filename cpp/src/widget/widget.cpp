@@ -22,6 +22,20 @@ DuplicateIdError::DuplicateIdError(std::string id,
       existing_provenance_(std::move(existing_provenance)),
       incoming_provenance_(std::move(incoming_provenance)) {}
 
+const char* to_string(Sensitivity sensitivity) noexcept {
+    switch (sensitivity) {
+    case Sensitivity::Public:
+        return "public";
+    case Sensitivity::Internal:
+        return "internal";
+    case Sensitivity::Sensitive:
+        return "sensitive";
+    case Sensitivity::Secret:
+        return "secret";
+    }
+    return "public";
+}
+
 namespace {
 
 // ASCII case-insensitive equality for pseudo-state projections of
@@ -710,8 +724,7 @@ nlohmann::json Widget::inspect() const {
             {{"key", f.key},
              {"type", f.type},
              {"default", f.default_value},
-             {"sensitivity",
-              f.sensitivity == Sensitivity::None ? "none" : "sensitive"},
+             {"sensitivity", to_string(f.sensitivity)},
              {"migration", f.migration}});
     }
     nlohmann::json parts = nlohmann::json::array();

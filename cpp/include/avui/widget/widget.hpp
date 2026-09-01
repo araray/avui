@@ -14,8 +14,7 @@
 // WidgetTree), typed events through the runtime emitter, deterministic
 // paint through the bounded Painter only (AVUI-REN-004/006, AVUI-BCK-005),
 // read-only inspection (AVUI-WID-005), and opt-in declared persistence
-// fields (AVUI-WID-006 — declaration only; snapshot mechanics are
-// TODO(spec file 13)).
+// fields (AVUI-WID-006; snapshot mechanics in file 13).
 //
 // Interpretation decisions (recorded in AGENTS_CONTEXT.md):
 //   - C++ cannot virtual-dispatch from the base constructor, so on_create
@@ -86,9 +85,15 @@ class DuplicateIdError : public WidgetError {
     std::string incoming_provenance_;
 };
 
-// Sensitivity classification of a persisted field (AVUI-WID-006); the
-// classification lattice and handling rules are TODO(spec file 13).
-enum class Sensitivity : std::uint8_t { None, Sensitive };
+// Exact four-class persistence sensitivity lattice of file 13, Table 14.1
+// (AVUI-WID-006, AVUI-SER-004).
+enum class Sensitivity : std::uint8_t {
+    Public,
+    Internal,
+    Sensitive,
+    Secret,
+};
+const char* to_string(Sensitivity sensitivity) noexcept;
 
 // One declared persistable field (AVUI-WID-006): stable key, type, default,
 // sensitivity, migration note. Callables, tasks, backend handles, widget
@@ -98,7 +103,7 @@ struct PersistenceField {
     std::string key;                 // stable snapshot key
     std::string type;                // "string" / "integer" / "number" / "boolean" / "object" / "array"
     nlohmann::json default_value;    // default applied when absent
-    Sensitivity sensitivity = Sensitivity::None;
+    Sensitivity sensitivity = Sensitivity::Public;
     std::string migration;           // version-to-version migration note
 };
 
@@ -296,8 +301,8 @@ class Widget : public tags::TaggableNode,
     virtual nlohmann::json inspect() const;
 
     // --- declared persistence fields (AVUI-WID-006) ---
-    // Declaration mechanism only; snapshot/restore mechanics are
-    // TODO(spec file 13, avui.snapshot/v1).
+    // Declaration mechanism; capture/restore is owned by the file-13
+    // `avui.snapshot/v1` persistence layer.
     void declare_persistence_field(PersistenceField field);
     const std::vector<PersistenceField>& persistence_fields() const {
         return persistence_fields_;

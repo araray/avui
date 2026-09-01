@@ -95,6 +95,11 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   corpus (AVUI-SER-001/005; size-ceiling portion of AVUI-SER-027). Next is the
   four-class persistence declaration/capture layer, section migrations, and
   atomic storage/restore. CI remains out of scope at the owner's request.
+- Persistence declarations are now reconciled to file 13's exact four-class
+  lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
+  `none` spelling and generated-schema-only `private` spelling were removed;
+  C++/Python inspection and the generated app schema now agree. Declared-field
+  capture and redaction-before-write remain the active slice.
 
 - Python external themes are now live in both execution paths. Generic bounded
   YAML 1.2/JSON loading feeds exact theme compilation and stable source
@@ -12954,3 +12959,18 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   an existing CLI environment-sensitive test to take its intentional
   render-once branch; that exact test and the full suite passed with
   `TERM=xterm-256color`. No CI/workflow file was touched.
+
+### R2 — four-class persistence sensitivity reconciliation (AVUI-SER-004, AVUI-WID-006)
+
+- Replaced the pre-spec two-value widget sensitivity enum (`none`,
+  `sensitive`) with the exact `public`, `internal`, `sensitive`, `secret`
+  lattice in C++ and Python. Existing nonsensitive built-in declarations now
+  explicitly use `public`; agent composer history/draft remain `sensitive`.
+- Corrected the configuration-schema source generator, which had independently
+  exposed `public`, `private`, `secret`. Both generated artifacts now expose
+  the same four values as runtime inspection, and native embedded-schema
+  generation consumes that corrected artifact.
+- Focused verification is green: **15 native tests** across embedded schema and
+  widget inspection, **46 Python tests** across schema drift, widget contract,
+  and sensitive text input; Ruff and strict mypy are clean for the touched
+  package. No CI/workflow file was touched.

@@ -940,7 +940,7 @@ class NotificationCenter(Widget):
                 "max_visible",
                 "integer",
                 3,
-                Sensitivity.NONE,
+                Sensitivity.PUBLIC,
                 "state-version-1 notification display policy",
             )
         )
@@ -949,7 +949,7 @@ class NotificationCenter(Widget):
                 "duration",
                 "number",
                 5.0,
-                Sensitivity.NONE,
+                Sensitivity.PUBLIC,
                 "state-version-1 notification display policy",
             )
         )
@@ -958,7 +958,7 @@ class NotificationCenter(Widget):
                 "severity_styles",
                 "object",
                 dict(_DEFAULT_SEVERITY_STYLES),
-                Sensitivity.NONE,
+                Sensitivity.PUBLIC,
                 "state-version-1 notification display policy",
             )
         )
@@ -967,7 +967,7 @@ class NotificationCenter(Widget):
                 "position",
                 "string",
                 "top-right",
-                Sensitivity.NONE,
+                Sensitivity.PUBLIC,
                 "state-version-1 notification display policy",
             )
         )
@@ -976,7 +976,7 @@ class NotificationCenter(Widget):
                 "muted_severities",
                 "array",
                 [],
-                Sensitivity.NONE,
+                Sensitivity.PUBLIC,
                 "state-version-1 notification display policy",
             )
         )

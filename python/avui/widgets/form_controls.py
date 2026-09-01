@@ -183,7 +183,7 @@ class BooleanControl(Widget):
         self._invalid.add_observer(lambda _old, _new: self._sync_invalid_state())
         self._disabled.add_observer(lambda _old, _new: self._sync_disabled_state())
         self.declare_persistence_field(
-            PersistenceField("checked", "boolean", False, Sensitivity.NONE)
+            PersistenceField("checked", "boolean", False, Sensitivity.PUBLIC)
         )
 
     @property
@@ -751,7 +751,7 @@ class RadioGroup(Widget):
         self._invalid.add_observer(lambda _old, _new: self._sync_invalid_state())
         self._disabled.add_observer(lambda _old, _new: self._sync_disabled_state())
         self.declare_persistence_field(
-            PersistenceField("value", "string", "", Sensitivity.NONE)
+            PersistenceField("value", "string", "", Sensitivity.PUBLIC)
         )
 
     def _normalize_value(self, value: str) -> str:

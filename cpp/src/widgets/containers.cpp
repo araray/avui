@@ -607,7 +607,7 @@ SplitPane::SplitPane(WidgetConfig config, layout::Axis axis)
     declare_persistence_field(PersistenceField{"weights",
                                                "array",
                                                nlohmann::json::array(),
-                                               Sensitivity::None,
+                                               Sensitivity::Public,
                                                {}});
 }
 

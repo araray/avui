@@ -433,7 +433,8 @@
               "sensitivity": {
                 "enum": [
                   "public",
-                  "private",
+                  "internal",
+                  "sensitive",
                   "secret"
                 ]
               },

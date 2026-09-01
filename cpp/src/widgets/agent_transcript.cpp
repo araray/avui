@@ -687,7 +687,7 @@ AgentTranscript::AgentTranscript(
     rebuild_projection();
     set_follow(true);
     declare_persistence_field(PersistenceField{
-        "timestamp_mode", "string", "absolute", Sensitivity::None, {}});
+        "timestamp_mode", "string", "absolute", Sensitivity::Public, {}});
 }
 
 AgentTranscript::~AgentTranscript() {

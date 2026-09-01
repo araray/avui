@@ -529,7 +529,7 @@ def test_nested_focus_cursor_persistence_rules_registry_and_teardown() -> None:
     child.declare_value_persistence(Sensitivity.SENSITIVE)
     assert child.persistence_fields[0].key == "value"
     with pytest.raises(WidgetError, match="already declared"):
-        child.declare_value_persistence(Sensitivity.NONE)
+        child.declare_value_persistence(Sensitivity.PUBLIC)
     with pytest.raises(PropertyError, match="persisted"):
         child.set_password(True)
 

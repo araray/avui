@@ -382,11 +382,11 @@ class TextView(DataWidget):
                 "scroll_anchor",
                 "object",
                 {"line_id": self._top_line_id, "wrap_row": 0},
-                Sensitivity.NONE,
+                Sensitivity.PUBLIC,
             )
         )
         self.declare_persistence_field(
-            PersistenceField("follow", "boolean", False, Sensitivity.NONE)
+            PersistenceField("follow", "boolean", False, Sensitivity.PUBLIC)
         )
 
         self._wrap.add_observer(self._wrap_changed)

@@ -387,10 +387,10 @@ class ListView(DataWidget):
             "selected", ("none", "some"), "none"
         )
         self.declare_persistence_field(
-            PersistenceField("cursor_key", "object", None, Sensitivity.NONE)
+            PersistenceField("cursor_key", "object", None, Sensitivity.PUBLIC)
         )
         self.declare_persistence_field(
-            PersistenceField("selection_keys", "array", [], Sensitivity.NONE)
+            PersistenceField("selection_keys", "array", [], Sensitivity.PUBLIC)
         )
 
         self._selection_mode.add_observer(self._selection_mode_changed)

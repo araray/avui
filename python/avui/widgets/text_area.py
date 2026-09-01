@@ -221,7 +221,7 @@ class TextArea(Widget):
                 "scroll_anchor",
                 "object",
                 {"line_id": first, "wrap_row": 0},
-                Sensitivity.NONE,
+                Sensitivity.PUBLIC,
             )
         )
 

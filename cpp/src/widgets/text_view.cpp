@@ -175,10 +175,10 @@ TextView::TextView(WidgetConfig config, std::shared_ptr<TextBuffer> buffer)
         "scroll_anchor",
         "object",
         {{"line_id", top_line_id_}, {"wrap_row", top_wrap_row_}},
-        Sensitivity::None,
+        Sensitivity::Public,
         {}});
     declare_persistence_field(
-        PersistenceField{"follow", "boolean", false, Sensitivity::None, {}});
+        PersistenceField{"follow", "boolean", false, Sensitivity::Public, {}});
 
     wrap_.add_observer([this](const std::string&, const std::string& value) {
         text_wrap_from_string(value, wrap_value_);

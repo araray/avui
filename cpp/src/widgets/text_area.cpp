@@ -157,7 +157,7 @@ TextArea::TextArea(WidgetConfig config, std::shared_ptr<TextBuffer> buffer)
         "scroll_anchor",
         "object",
         {{"line_id", top_line_id_}, {"wrap_row", top_wrap_row_}},
-        Sensitivity::None,
+        Sensitivity::Public,
         {}});
 
     wrap_.add_observer([this](const std::string&, const std::string& value) {
