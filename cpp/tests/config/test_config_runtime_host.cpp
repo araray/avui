@@ -18,17 +18,19 @@
 #include <avui/config/runtime_host.hpp>
 #include <avui/events/channels.hpp>
 #include <avui/focus/focus_manager.hpp>
+#include <avui/persistence/snapshot.hpp>
 #include <avui/style/engine.hpp>
 #include <avui/widget/widget_tree.hpp>
-#include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/agent_composer.hpp>
 #include <avui/widgets/agent_diff_view.hpp>
 #include <avui/widgets/agent_graph.hpp>
 #include <avui/widgets/agent_tool_inspector.hpp>
+#include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/button.hpp>
 #include <avui/widgets/dialog.hpp>
 #include <avui/widgets/label.hpp>
 #include <avui/widgets/progress_bar.hpp>
+#include <avui/widgets/table.hpp>
 
 namespace avui::config::test {
 namespace {
@@ -39,12 +41,12 @@ class RuntimeThemeFile {
         static std::atomic<std::uint64_t> sequence{0};
         const auto instant =
             std::chrono::steady_clock::now().time_since_epoch().count();
-        const auto thread = std::hash<std::thread::id>{}(
-            std::this_thread::get_id());
+        const auto thread =
+            std::hash<std::thread::id>{}(std::this_thread::get_id());
         path_ = std::filesystem::temp_directory_path() /
                 ("avui-runtime-host-theme-" + std::to_string(instant) + "-" +
-                 std::to_string(thread) + "-" +
-                 std::to_string(++sequence) + ".yaml");
+                 std::to_string(thread) + "-" + std::to_string(++sequence) +
+                 ".yaml");
     }
 
     ~RuntimeThemeFile() {
@@ -66,10 +68,43 @@ class RuntimeThemeFile {
     std::filesystem::path path_;
 };
 
+class RuntimeStateDirectory {
+  public:
+    RuntimeStateDirectory() {
+        static std::atomic<std::uint64_t> sequence{0};
+        const auto instant =
+            std::chrono::steady_clock::now().time_since_epoch().count();
+        directory_ = std::filesystem::temp_directory_path() /
+                     ("avui-runtime-host-state-" + std::to_string(instant) +
+                      "-" + std::to_string(++sequence));
+        std::filesystem::create_directories(directory_);
+        path_ = directory_ / "state.json";
+    }
+
+    ~RuntimeStateDirectory() {
+        std::error_code ignored;
+        (void)std::filesystem::remove_all(directory_, ignored);
+    }
+
+    void write(const persistence::SnapshotEnvelope& snapshot) const {
+        std::ofstream stream(path_, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(stream.good());
+        stream << persistence::encode_snapshot(snapshot);
+        stream.close();
+        ASSERT_TRUE(stream.good());
+    }
+
+    const std::filesystem::path& path() const noexcept { return path_; }
+
+  private:
+    std::filesystem::path directory_;
+    std::filesystem::path path_;
+};
+
 void wait_for_theme_worker(const std::shared_ptr<ThreadExecutor>& executor,
                            std::uint64_t completed) {
-    const auto deadline = std::chrono::steady_clock::now() +
-                          std::chrono::seconds(2);
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (executor->counters().completed < completed &&
            std::chrono::steady_clock::now() < deadline) {
         std::this_thread::yield();
@@ -121,6 +156,32 @@ views:
           - {type: label, id: title, text: Waiting}
           - {type: progress-bar, id: meter, min: 0, max: 10, value: 0}
           - {type: button, id: close, text: Close, command: command:quit-now}
+)yaml");
+}
+
+ConstructionPlan persistence_plan() {
+    return plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Persistence Host, id: com.example.persistence-host, profile: core, version: 1.0.0}
+settings: {target_fps: 60}
+models:
+  rows:
+    type: table
+    key: id
+    values:
+      - {id: a, name: Alpha}
+      - {id: b, name: Beta}
+    columns:
+      - {key: id, name: ID, type: string}
+      - {key: name, name: Name, type: string}
+persistence:
+  fields:
+    - {key: rows-table.columns, type: column-widths, default: auto, sensitivity: public}
+    - {key: rows-table.selection_keys, type: array, default: [], sensitivity: internal}
+views:
+  main:
+    children:
+      - {type: table, id: rows-table, model: model:rows, row_key: id, selection: multi_row}
 )yaml");
 }
 
@@ -215,10 +276,8 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     EXPECT_EQ(host.tree().mounted_count(), 0u);
     EXPECT_FALSE(host.providers().started());
     ASSERT_EQ(host.application().views().size(), 1u);
-    EXPECT_EQ(host.application().views().state("main"),
-              ViewState::INACTIVE);
-    Scope& view_scope =
-        host.application().views().lifecycle_scope("main");
+    EXPECT_EQ(host.application().views().state("main"), ViewState::INACTIVE);
+    Scope& view_scope = host.application().views().lifecycle_scope("main");
 
     host.start();
 
@@ -239,12 +298,9 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     EXPECT_EQ(title->text_property().get(), "Ready");
     EXPECT_DOUBLE_EQ(meter->value(), 8.0);
     ASSERT_NE(host.bindings().engine().lookup("live-progress"), nullptr);
-    EXPECT_EQ(host.bindings()
-                  .engine()
-                  .lookup("live-progress")
-                  ->counters()
-                  .errors,
-              0u);
+    EXPECT_EQ(
+        host.bindings().engine().lookup("live-progress")->counters().errors,
+        0u);
     EXPECT_NE(backend.plain_text().find("Ready"), std::string::npos);
     Widget* mounted_root = host.tree().find("root");
     ASSERT_NE(mounted_root, nullptr);
@@ -266,6 +322,44 @@ TEST(ConfigRuntimeHost, ConstructionIsInertAndStartupMountsCompleteGraph) {
     EXPECT_EQ(host.application().views().size(), 0u);
     EXPECT_EQ(host.tree().mounted_count(), 0u);
     EXPECT_TRUE(host.application().cleanup_errors().empty());
+}
+
+TEST(ConfigRuntimeHost, RestoresBuilderAndMountedStateBeforeFirstFrame) {
+    RuntimeStateDirectory state;
+    persistence::SnapshotEnvelope snapshot;
+    snapshot.snapshot_id = "snapshot-restore";
+    snapshot.app = "com.example.persistence-host";
+    snapshot.created_ms = 1;
+    snapshot.app_version = "1.0.0";
+    snapshot.sections.emplace(
+        "widgets",
+        persistence::SnapshotSection{
+            "avui.widgets/v1",
+            1,
+            {{"rows-table",
+              {{"columns", {{"name", 17}}}, {"selection_keys", {"b"}}}}}});
+    state.write(snapshot);
+
+    RuntimeHostConfig config;
+    config.activate_providers = false;
+    config.state_path = state.path();
+    config.persistence_instance_id = "native-test";
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost host(persistence_plan(), backend, clock,
+                                std::move(config));
+    auto* table =
+        dynamic_cast<widgets::Table*>(host.widgets().find("rows-table"));
+    ASSERT_NE(table, nullptr);
+    EXPECT_EQ(table->capture_persistence_field("columns"),
+              nlohmann::json({{"name", 17}}));
+    EXPECT_TRUE(table->capture_persistence_field("selection_keys").empty());
+
+    host.start();
+
+    EXPECT_EQ(host.pipeline().frames_committed(), 1u);
+    EXPECT_EQ(table->capture_persistence_field("selection_keys"),
+              nlohmann::json::array({"b"}));
 }
 
 TEST(ConfigRuntimeHost, DeclarativeKeymapCanRequestOrderlyShutdown) {
@@ -292,13 +386,15 @@ TEST(ConfigRuntimeHost, DeclarativeKeymapCanRequestOrderlyShutdown) {
     EXPECT_TRUE(backend.shutdown_called());
 }
 
-TEST(ConfigRuntimeHost, DoubleInterruptShowsRealDialogAndAcceptsOrderlyShutdown) {
+TEST(ConfigRuntimeHost,
+     DoubleInterruptShowsRealDialogAndAcceptsOrderlyShutdown) {
     VirtualClock clock;
     backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
     std::vector<std::string> hints;
     RuntimeHostConfig config;
-    config.interrupt_status_hint =
-        [&hints](std::string hint) { hints.push_back(std::move(hint)); };
+    config.interrupt_status_hint = [&hints](std::string hint) {
+        hints.push_back(std::move(hint));
+    };
     DeclarativeRuntimeHost host(complete_plan(), backend, clock,
                                 std::move(config));
     host.start();
@@ -312,16 +408,16 @@ TEST(ConfigRuntimeHost, DoubleInterruptShowsRealDialogAndAcceptsOrderlyShutdown)
 
     clock.advance_ms(1000);
     push_key(backend, "Ctrl+C");
-    widgets::Dialog* dialog = drive_until_confirmation(
-        host, "root/__confirmation_dialog");
+    widgets::Dialog* dialog =
+        drive_until_confirmation(host, "root/__confirmation_dialog");
     ASSERT_NE(dialog, nullptr);
     EXPECT_TRUE(dialog->is_open());
     EXPECT_EQ(dialog->body(),
               "Force-quit AVUI? The current session will be shut down.");
     EXPECT_TRUE(dialog->accept("test-confirmation"));
 
-    for (int cycle = 0; cycle < 4 &&
-                        host.application().state() != AppState::TERMINATED;
+    for (int cycle = 0;
+         cycle < 4 && host.application().state() != AppState::TERMINATED;
          ++cycle) {
         (void)host.run_cycle();
     }
@@ -358,8 +454,8 @@ TEST(ConfigRuntimeHost, AgentProfileInterruptCancelsScopeAndQuitChordConfirms) {
     EXPECT_EQ(host.tree().find("root/__confirmation_dialog"), nullptr);
 
     push_key(backend, "Ctrl+\\");
-    widgets::Dialog* dialog = drive_until_confirmation(
-        host, "root/__confirmation_dialog");
+    widgets::Dialog* dialog =
+        drive_until_confirmation(host, "root/__confirmation_dialog");
     ASSERT_NE(dialog, nullptr);
     EXPECT_TRUE(dialog->is_open());
     EXPECT_TRUE(dialog->cancel("test-reject"));
@@ -375,8 +471,8 @@ TEST(ConfigRuntimeHost, AgentToolInspectorConstructsThroughDeclarativeHost) {
     backend::HeadlessBackend backend({{80, 16}, "1.0", 16});
     DeclarativeRuntimeHost host(tool_inspector_plan(), backend, clock);
     host.start();
-    auto* inspector = dynamic_cast<widgets::AgentToolInspector*>(
-        host.widgets().find("root"));
+    auto* inspector =
+        dynamic_cast<widgets::AgentToolInspector*>(host.widgets().find("root"));
     ASSERT_NE(inspector, nullptr);
     EXPECT_EQ(inspector->presentation_state(), PresentationState::Empty);
     EXPECT_FALSE(host.commands().is_enabled("tool.cancel", {}));
@@ -598,8 +694,7 @@ views:
 
     auto* button =
         dynamic_cast<widgets::Button*>(host.widgets().find("trigger"));
-    auto* result =
-        dynamic_cast<widgets::Label*>(host.widgets().find("result"));
+    auto* result = dynamic_cast<widgets::Label*>(host.widgets().find("result"));
     ASSERT_NE(button, nullptr);
     ASSERT_NE(result, nullptr);
     commands::CommandContext context;
@@ -608,8 +703,7 @@ views:
                   .invoke("widget.activate", nullptr, std::move(context))
                   .status,
               commands::CommandStatus::Completed);
-    for (int cycle = 0; cycle < 4 &&
-                        result->text_property().get() == "Waiting";
+    for (int cycle = 0; cycle < 4 && result->text_property().get() == "Waiting";
          ++cycle) {
         (void)host.run_cycle();
     }
@@ -699,10 +793,9 @@ views:
 
     RuntimeHostConfig missing;
     missing.view_id = "missing";
-    EXPECT_THROW(
-        DeclarativeRuntimeHost(complete_plan(), backend, clock,
-                               std::move(missing)),
-        RuntimeHostError);
+    EXPECT_THROW(DeclarativeRuntimeHost(complete_plan(), backend, clock,
+                                        std::move(missing)),
+                 RuntimeHostError);
     EXPECT_FALSE(backend.initialized());
 }
 

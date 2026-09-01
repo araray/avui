@@ -42,6 +42,8 @@ from .persistence_runtime import (
     ResolvedPersistenceField,
     RuntimePersistenceDeclarations,
     RuntimePersistenceError,
+    RuntimeRestoreState,
+    prepare_runtime_restore,
     resolve_persistence_declarations,
 )
 from .provider_runtime import (
@@ -145,6 +147,7 @@ __all__ = [
     "ResolvedPersistenceField",
     "RuntimePersistenceDeclarations",
     "RuntimePersistenceError",
+    "RuntimeRestoreState",
     "RuntimeProviderGraph",
     "RuntimeProviderServices",
     "RuntimeTransformGraph",
@@ -178,6 +181,7 @@ __all__ = [
     "ThemeLoadOptions",
     "ThemeLoadResult",
     "build_app_construction_plan",
+    "prepare_runtime_restore",
     "build_app_inspection",
     "build_layout_explanation",
     "application_channel_services",

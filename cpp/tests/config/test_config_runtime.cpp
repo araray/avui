@@ -37,7 +37,8 @@ ConstructionPlan plan_from(std::string_view source) {
 
 WidgetRegistry builtins() {
     WidgetRegistry registry;
-    const RegistrationResult registered = widgets::register_builtin_widgets(registry);
+    const RegistrationResult registered =
+        widgets::register_builtin_widgets(registry);
     if (!registered.ok) {
         throw std::runtime_error(registered.diagnostic);
     }
@@ -171,8 +172,8 @@ views:
     ASSERT_TRUE(parsed.document.has_value());
     RegistryValidationOptions registry_options;
     registry_options.catalog = catalog;
-    SourceResult validated = validate_app_registry(
-        std::move(*parsed.document), std::move(registry_options));
+    SourceResult validated = validate_app_registry(std::move(*parsed.document),
+                                                   std::move(registry_options));
     EXPECT_TRUE(validated.ok());
     EXPECT_EQ(factory_calls, 0u);
 
@@ -187,9 +188,7 @@ views:
     EXPECT_EQ(factory_calls, 0u);
     ASSERT_EQ(built.plan->value.at("widgets").size(), 1u);
     EXPECT_TRUE(built.plan->value.at("widgets")[0].at("focusable"));
-    EXPECT_EQ(built.plan->value.at("widgets")[0]
-                  .at("config")
-                  .at("max_points"),
+    EXPECT_EQ(built.plan->value.at("widgets")[0].at("config").at("max_points"),
               64);
 
     RuntimeWidgetForest forest =
@@ -204,16 +203,17 @@ views:
 schema: avui.app/v1
 application: {name: Demo, id: com.example.demo, profile: core}
 views: {main: {children: [{type: sparkline, id: chart, max_points: 1}]}}
-)", "custom-widget-invalid.yaml");
+)",
+                              "custom-widget-invalid.yaml");
     ASSERT_TRUE(parsed.document.has_value());
     plan_options.catalog = catalog;
     built = build_app_construction_plan(std::move(*parsed.document),
                                         std::move(plan_options));
-    EXPECT_EQ(std::count_if(
-                  built.source.diagnostics.begin(),
-                  built.source.diagnostics.end(), [](const Diagnostic& item) {
-                      return item.code == "AVC-STRUCTURE-RANGE";
-                  }),
+    EXPECT_EQ(std::count_if(built.source.diagnostics.begin(),
+                            built.source.diagnostics.end(),
+                            [](const Diagnostic& item) {
+                                return item.code == "AVC-STRUCTURE-RANGE";
+                            }),
               1);
     EXPECT_EQ(factory_calls, 1u);
 }
@@ -258,10 +258,8 @@ views:
     WidgetRegistry registry = builtins();
     RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
 
-    auto* checkbox =
-        dynamic_cast<widgets::Checkbox*>(forest.find("agree"));
-    auto* radio =
-        dynamic_cast<widgets::RadioGroup*>(forest.find("mode"));
+    auto* checkbox = dynamic_cast<widgets::Checkbox*>(forest.find("agree"));
+    auto* radio = dynamic_cast<widgets::RadioGroup*>(forest.find("mode"));
     auto* toggle = dynamic_cast<widgets::Toggle*>(forest.find("power"));
     ASSERT_NE(checkbox, nullptr);
     ASSERT_NE(radio, nullptr);
@@ -310,8 +308,7 @@ views:
     EXPECT_EQ(notices->max_visible(), 4);
     EXPECT_DOUBLE_EQ(notices->duration_seconds(), 2.5);
     EXPECT_EQ(notices->position(), "bottom-left");
-    EXPECT_EQ(notices->muted_severities(),
-              nlohmann::json::array({"info"}));
+    EXPECT_EQ(notices->muted_severities(), nlohmann::json::array({"info"}));
     EXPECT_EQ(notices->severity_styles().at("warning"), "custom-warning");
     EXPECT_EQ(notices->severity_styles().at("critical"),
               "notification-critical");
@@ -399,12 +396,14 @@ views:
       - {type: scroll-view, id: viewport, scroll_x: true, scroll_y: false, offset_x: 4, offset_y: 0}
 )");
     WidgetRegistry registry = builtins();
-    RuntimeWidgetForest forest = instantiate_widget_forest(plan, registry);
+    const std::map<std::string, nlohmann::json> builder_persistence{
+        {"rows", {{"columns", {{"name", 17}}}}}};
+    RuntimeWidgetForest forest = instantiate_widget_forest(
+        plan, registry, {nullptr, &builder_persistence});
 
     auto* editor = dynamic_cast<widgets::TextArea*>(forest.find("editor"));
     auto* table = dynamic_cast<widgets::Table*>(forest.find("rows"));
-    auto* scroll =
-        dynamic_cast<widgets::ScrollView*>(forest.find("viewport"));
+    auto* scroll = dynamic_cast<widgets::ScrollView*>(forest.find("viewport"));
     ASSERT_NE(editor, nullptr);
     ASSERT_NE(table, nullptr);
     ASSERT_NE(scroll, nullptr);
@@ -414,9 +413,10 @@ views:
     ASSERT_EQ(table->columns().size(), 1u);
     EXPECT_EQ(table->columns()[0].key, "name");
     EXPECT_EQ(table->columns()[0].width, layout::Length::cells(12));
+    EXPECT_EQ(table->capture_persistence_field("columns"),
+              nlohmann::json({{"name", 17}}));
     ASSERT_EQ(table->sorting().size(), 1u);
-    EXPECT_EQ(table->sorting()[0].direction,
-              widgets::TableSortDirection::Desc);
+    EXPECT_EQ(table->sorting()[0].direction, widgets::TableSortDirection::Desc);
     EXPECT_EQ(table->sorting()[0].nulls, widgets::TableNulls::First);
     EXPECT_TRUE(scroll->scroll_x());
     EXPECT_FALSE(scroll->scroll_y());
@@ -502,8 +502,7 @@ views:
     EXPECT_EQ(grid->row_gap(), 1);
     EXPECT_EQ(grid->column_gap(), 2);
     ASSERT_EQ(grid->placements().size(), 1u);
-    EXPECT_EQ(grid->placements()[0],
-              (layout::GridPlacement{0, 0, 1, 2}));
+    EXPECT_EQ(grid->placements()[0], (layout::GridPlacement{0, 0, 1, 2}));
     EXPECT_EQ(grid->child_count(), 1u);
 
     EXPECT_EQ(frame->title(), "Header");

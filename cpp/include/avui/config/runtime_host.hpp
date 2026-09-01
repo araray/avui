@@ -9,8 +9,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -55,7 +55,7 @@ class TextValidatorRegistry;
 class ToolActionService;
 class DiffReviewActionService;
 class AgentTaskActionService;
-}
+} // namespace widgets
 } // namespace avui
 
 namespace avui::config {
@@ -89,6 +89,15 @@ struct RuntimeHostConfig {
     // Nullopt derives the policy from settings.interrupt in the validated
     // construction plan. An explicit value is the embedding override.
     std::optional<InterruptPolicyConfig> interrupt_policy;
+
+    // Snapshot persistence overrides. Null enablement derives from
+    // settings.persist (defaulting to enabled when fields are declared); an
+    // explicit state path overrides persistence.path and the platform default.
+    std::optional<bool> persistence_enabled;
+    std::optional<std::filesystem::path> state_path;
+    // Empty generates a process-unique identity used by the advisory lock and
+    // per-instance fallback filename.
+    std::string persistence_instance_id;
 
     // Tooling such as explain-layout mounts and renders the validated graph
     // but must never execute a declared provider (AVUI-CFG-025/028). Bindings

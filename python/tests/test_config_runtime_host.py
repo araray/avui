@@ -31,6 +31,7 @@ from avui.data import ProviderFactoryServices
 from avui.events import ChannelHub
 from avui.input import make_chord
 from avui.layout import OscillationDiagnostic
+from avui.persistence import SnapshotEnvelope, SnapshotSection, encode_snapshot
 from avui.runtime import (
     AppState,
     Event,
@@ -47,6 +48,7 @@ from avui.widgets import (
     CanvasRendererRegistry,
     Dialog,
     PromptTemplateRegistry,
+    Table,
 )
 import avui.config.runtime_host as runtime_host_module
 
@@ -632,6 +634,85 @@ def test_close_attempts_every_owner_and_aggregates_failures(
     assert editor.closed
     host.close()
     assert calls == ["interrupts", "bindings", "providers", "tree", "editor"]
+
+
+def test_restores_builder_and_mounted_state_before_first_frame(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "app.yaml"
+    config_path.write_text(
+        """
+schema: avui.app/v1
+application: {name: Persistence Host, id: com.example.persistence-host, profile: core, version: 1.0.0}
+settings: {target_fps: 60}
+models:
+  rows:
+    type: table
+    key: id
+    values:
+      - {id: a, name: Alpha}
+      - {id: b, name: Beta}
+    columns:
+      - {key: id, name: ID, type: string}
+      - {key: name, name: Name, type: string}
+persistence:
+  fields:
+    - {key: rows-table.columns, type: column-widths, default: auto, sensitivity: public}
+    - {key: rows-table.selection_keys, type: array, default: [], sensitivity: internal}
+views:
+  main:
+    children:
+      - {type: table, id: rows-table, model: model:rows, row_key: id, selection: multi_row}
+""",
+        encoding="utf-8",
+    )
+    state_path = tmp_path / "state.json"
+    state_path.write_bytes(
+        encode_snapshot(
+            SnapshotEnvelope(
+                "snapshot-restore",
+                "com.example.persistence-host",
+                1,
+                "1.0.0",
+                {
+                    "widgets": SnapshotSection(
+                        "avui.widgets/v1",
+                        1,
+                        {
+                            "rows-table": {
+                                "columns": {"name": 17},
+                                "selection_keys": ["b"],
+                            }
+                        },
+                    )
+                },
+            )
+        )
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    host = DeclarativeRuntimeHost(
+        loaded.plan,
+        loaded.source.document,
+        config_path,
+        RuntimeHostConfig(
+            activate_providers=False,
+            state_path=state_path,
+            persistence_instance_id="python-test",
+        ),
+        HeadlessBackend(HeadlessConfig(Size(60, 12))),
+    )
+    table = host.forest.find("rows-table")
+    assert isinstance(table, Table)
+    assert table.capture_persistence_field("columns") == {"name": 17}
+    assert table.capture_persistence_field("selection_keys") == []
+
+    host.start()
+
+    assert host.pipeline.frames_committed == 1
+    assert table.capture_persistence_field("selection_keys") == ["b"]
+    host.close()
 
 
 def test_late_construction_failure_unwinds_every_acquired_owner(

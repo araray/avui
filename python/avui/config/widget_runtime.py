@@ -919,6 +919,7 @@ def instantiate_widget_forest(
     plan: ConstructionPlan,
     registry: WidgetRegistry | None = None,
     models: ModelRegistry | None = None,
+    builder_persistence: Mapping[str, Mapping[str, JsonValue]] | None = None,
 ) -> RuntimeWidgetForest:
     """Construct all planned widget subtrees without acquiring a terminal."""
 
@@ -940,6 +941,7 @@ def instantiate_widget_forest(
             raw_widgets,
             selected_registry,
             models,
+            builder_persistence,
         )
     except BaseException as error:
         try:
@@ -959,6 +961,7 @@ def _populate_widget_forest(
     raw_widgets: list[Any],
     selected_registry: WidgetRegistry,
     models: ModelRegistry | None,
+    builder_persistence: Mapping[str, Mapping[str, JsonValue]] | None,
 ) -> None:
     views_by_id: dict[str, RuntimeView] = {}
     expected_roots: dict[str, list[str]] = {}
@@ -1050,6 +1053,20 @@ def _populate_widget_forest(
         _apply_widget_config(
             widget, config, type_name, identifier, object_path, injected
         )
+        if builder_persistence is not None:
+            restored = builder_persistence.get(identifier)
+            if restored is not None:
+                if not isinstance(restored, Mapping):
+                    _fail(
+                        identifier,
+                        object_path,
+                        "builder persistence values must be an object",
+                    )
+                try:
+                    for key, value in restored.items():
+                        widget.restore_persistence_field(key, value)
+                except (TypeError, ValueError, RuntimeError) as error:
+                    _fail(identifier, object_path, str(error))
 
         parent = planned.get("parent")
         relation = planned.get("relation", "")

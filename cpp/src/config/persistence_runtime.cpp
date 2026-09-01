@@ -188,4 +188,31 @@ resolve_persistence_declarations(const ConstructionPlan& plan) {
     return result;
 }
 
+RuntimeRestoreState prepare_runtime_restore(
+    const ConstructionPlan& plan,
+    const std::optional<persistence::SnapshotEnvelope>& snapshot) {
+    RuntimeRestoreState state;
+    state.declarations = resolve_persistence_declarations(plan);
+    const auto objects = state.declarations.restore_objects();
+    persistence::SnapshotSection selected{"avui.widgets/v1", 1,
+                                          nlohmann::json::object()};
+    if (snapshot.has_value()) {
+        const auto found = snapshot->sections.find("widgets");
+        if (found != snapshot->sections.end()) {
+            persistence::SectionMigrationRegistry migrations;
+            migrations.register_section("avui.widgets/v1", 1, 1,
+                                        [](const nlohmann::json& fields) {
+                                            return fields.is_object();
+                                        });
+            auto migrated = migrations.migrate("widgets", found->second);
+            state.migration_diagnostics = std::move(migrated.diagnostics);
+            if (migrated.section.has_value()) {
+                selected = std::move(*migrated.section);
+            }
+        }
+    }
+    state.plan = persistence::plan_restore("widgets", selected, objects);
+    return state;
+}
+
 } // namespace avui::config

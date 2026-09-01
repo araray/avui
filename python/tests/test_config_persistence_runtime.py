@@ -5,10 +5,11 @@ import pytest
 from avui.config import ConstructionPlan
 from avui.config.persistence_runtime import (
     RuntimePersistenceError,
+    prepare_runtime_restore,
     resolve_persistence_declarations,
 )
 from avui.core import Sensitivity
-from avui.persistence import RestorePhase
+from avui.persistence import RestorePhase, SnapshotEnvelope, SnapshotSection
 
 
 def _plan(fields: list[object]) -> ConstructionPlan:
@@ -112,3 +113,67 @@ def test_empty_or_absent_persistence_is_inert() -> None:
 def test_rejects_malformed_duplicate_and_invalid_defaults(fields: list[object]) -> None:
     with pytest.raises(RuntimePersistenceError):
         resolve_persistence_declarations(_plan(fields))
+
+
+def test_prepare_restore_defaults_migrates_and_skips_newer_widget_sections() -> None:
+    plan = _plan(
+        [
+            {
+                "key": "metrics-table.columns",
+                "type": "column-widths",
+                "default": "auto",
+                "sensitivity": "public",
+            },
+            {
+                "key": "metrics-table.selection_keys",
+                "type": "array",
+                "default": [],
+                "sensitivity": "internal",
+            },
+        ]
+    )
+    defaults = prepare_runtime_restore(plan, None)
+    assert defaults.plan.builder_values["metrics-table"]["columns"] == "auto"
+    assert defaults.plan.mounted_values["metrics-table"]["selection_keys"] == []
+
+    snapshot = SnapshotEnvelope(
+        "snapshot-1",
+        "com.example.demo",
+        1,
+        "1.0.0",
+        {
+            "widgets": SnapshotSection(
+                "avui.widgets/v1",
+                1,
+                {
+                    "metrics-table": {
+                        "columns": {"name": 17},
+                        "selection_keys": ["row-2"],
+                    }
+                },
+            )
+        },
+    )
+    restored = prepare_runtime_restore(plan, snapshot)
+    assert restored.migration_diagnostics == ()
+    assert restored.plan.builder_values["metrics-table"]["columns"] == {
+        "name": 17
+    }
+    assert restored.plan.mounted_values["metrics-table"]["selection_keys"] == [
+        "row-2"
+    ]
+
+    newer = SnapshotEnvelope(
+        "snapshot-2",
+        "com.example.demo",
+        2,
+        "1.0.0",
+        {
+            "widgets": SnapshotSection(
+                "avui.widgets/v1", 2, snapshot.sections["widgets"].fields
+            )
+        },
+    )
+    unsupported = prepare_runtime_restore(plan, newer)
+    assert len(unsupported.migration_diagnostics) == 1
+    assert unsupported.plan.builder_values["metrics-table"]["columns"] == "auto"

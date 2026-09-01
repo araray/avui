@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+import itertools
 import os
 from pathlib import Path
 from typing import NoReturn
@@ -28,6 +29,11 @@ from avui.events import ChannelHub, EventRouter
 from avui.focus import FocusManager, ScopeConfig, SuspendedStack
 from avui.input import make_chord
 from avui.layout import LayoutEngine, LayoutEngineConfig, OscillationDiagnostic
+from avui.persistence import (
+    MultiInstancePolicy,
+    SnapshotStorageConfig,
+    SnapshotStore,
+)
 from avui.render import FramePipeline, PipelineConfig
 from avui.runtime import (
     AppState,
@@ -82,6 +88,7 @@ from .plain_render import (
     compile_initial_theme,
     selected_theme_path,
 )
+from .persistence_runtime import RuntimeRestoreState, prepare_runtime_restore
 from .provider_runtime import (
     RuntimeProviderGraph,
     RuntimeProviderServices,
@@ -139,6 +146,9 @@ class RuntimeHostConfig:
     widget_registry: WidgetRegistry | None = None
     provider_services: RuntimeProviderServices | None = None
     interrupt_policy: InterruptPolicyConfig | None = None
+    persistence_enabled: bool | None = None
+    state_path: Path | None = None
+    persistence_instance_id: str | None = None
     confirmation_service: ModalConfirmationService | None = None
     interrupt_status_hint: Callable[[str], None] | None = None
     suspension_activity: Callable[[], object] | None = None
@@ -198,6 +208,17 @@ class RuntimeHostConfig:
         ):
             raise TypeError(
                 "runtime host interrupt policy must be an InterruptPolicyConfig"
+            )
+        if self.persistence_enabled is not None and type(self.persistence_enabled) is not bool:
+            raise TypeError("runtime host persistence enablement must be boolean or None")
+        if self.state_path is not None and not isinstance(self.state_path, Path):
+            raise TypeError("runtime host state path must be a Path or None")
+        if self.persistence_instance_id is not None and (
+            not isinstance(self.persistence_instance_id, str)
+            or not self.persistence_instance_id
+        ):
+            raise TypeError(
+                "runtime host persistence instance ID must be non-empty text or None"
             )
         if self.confirmation_service is not None and not isinstance(
             self.confirmation_service, ModalConfirmationService
@@ -350,6 +371,72 @@ def _color_level(spelling: str) -> ColorLevel | None:
     }[spelling]
 
 
+_PERSISTENCE_INSTANCE_SEQUENCE = itertools.count(1)
+
+
+def _persistence_enabled(
+    plan: ConstructionPlan, override: bool | None
+) -> bool:
+    if override is not None:
+        return override
+    settings = plan.value.get("effective_settings")
+    if not isinstance(settings, dict):
+        return True
+    selected = settings.get("persist", True)
+    if type(selected) is not bool:
+        _fail("/effective_settings/persist", "expected a boolean")
+    return selected
+
+
+def _persistence_storage_config(
+    plan: ConstructionPlan,
+    config: RuntimeHostConfig,
+    config_path: Path,
+) -> SnapshotStorageConfig:
+    declared = plan.value.get("persistence", {})
+    if not isinstance(declared, dict):
+        _fail("/persistence", "expected an object")
+    state_path = config.state_path
+    if state_path is None:
+        spelling = declared.get("path")
+        if spelling is not None:
+            if not isinstance(spelling, str):
+                _fail("/persistence/path", "expected a string")
+            selected = Path(spelling)
+            state_path = (
+                selected
+                if selected.is_absolute()
+                else config_path.resolve(strict=False).parent / selected
+            )
+    maximum = declared.get("max_size_bytes", 16 * 1024 * 1024)
+    if type(maximum) is not int:
+        _fail("/persistence/max_size_bytes", "expected an integer")
+    multi_spelling = declared.get("multi_instance", "disable")
+    if not isinstance(multi_spelling, str):
+        _fail("/persistence/multi_instance", "expected a string")
+    try:
+        multi_instance = MultiInstancePolicy(multi_spelling)
+    except ValueError as error:
+        _fail(
+            "/persistence/multi_instance",
+            "expected 'disable' or 'per-instance'",
+        )
+        raise AssertionError("unreachable") from error
+    instance_id = config.persistence_instance_id or (
+        f"runtime-{os.getpid()}-{next(_PERSISTENCE_INSTANCE_SEQUENCE)}"
+    )
+    try:
+        return SnapshotStorageConfig(
+            _application_value(plan, "id"),
+            instance_id,
+            state_path,
+            multi_instance,
+            maximum,
+        )
+    except (TypeError, ValueError) as error:
+        _fail("/persistence", str(error), environment_error=True)
+
+
 def make_terminal_backend(
     application: Application,
     colors: str = "auto",
@@ -468,6 +555,11 @@ class DeclarativeRuntimeHost:
         if not isinstance(self.backend, Backend):
             raise TypeError("runtime host backend has the wrong type")
         self.diagnostics: list[str] = []
+        self.persistence_store: SnapshotStore | None = None
+        self.persistence_state: RuntimeRestoreState = prepare_runtime_restore(
+            plan, None
+        )
+        self._initialize_persistence()
         self._closed = False
         self._hooks: list[int] = []
         self._host_keymap_bindings: list[int] = []
@@ -538,6 +630,7 @@ class DeclarativeRuntimeHost:
             plan,
             registry=self.widget_registry,
             models=self.models.registry,
+            builder_persistence=self.persistence_state.plan.builder_values,
         )
         self.view = _selected_view(self.forest, self.config.view_id)
         self._router_view_id_provider = lambda: self.view.id
@@ -895,6 +988,11 @@ class DeclarativeRuntimeHost:
         if isinstance(providers, RuntimeProviderGraph):
             attempt(providers.close)
 
+        persistence_store = getattr(self, "persistence_store", None)
+        self.persistence_store = None
+        if isinstance(persistence_store, SnapshotStore):
+            attempt(persistence_store.close)
+
         forest = getattr(self, "forest", None)
         if isinstance(forest, RuntimeWidgetForest):
             attempt(forest.close)
@@ -924,6 +1022,57 @@ class DeclarativeRuntimeHost:
     def diagnose(self, message: str) -> None:
         if isinstance(message, str) and len(self.diagnostics) < 256:
             self.diagnostics.append(message)
+
+    def _initialize_persistence(self) -> None:
+        if self.persistence_state.declarations.empty or not _persistence_enabled(
+            self.plan, self.config.persistence_enabled
+        ):
+            return
+        try:
+            store = SnapshotStore(
+                _persistence_storage_config(
+                    self.plan, self.config, self.config_path
+                )
+            )
+        except (OSError, TypeError, ValueError) as error:
+            _fail("/persistence", str(error), environment_error=True)
+        self.persistence_store = store
+        for diagnostic in store.diagnostics:
+            self.diagnose(
+                f"persistence storage [{diagnostic.code.value}]: "
+                f"{diagnostic.message}"
+            )
+        loaded = store.load()
+        for diagnostic in loaded.diagnostics:
+            self.diagnose(
+                f"persistence load [{diagnostic.code.value}]: "
+                f"{diagnostic.message}"
+            )
+        self.persistence_state = prepare_runtime_restore(self.plan, loaded.snapshot)
+        for migration_diagnostic in self.persistence_state.migration_diagnostics:
+            self.diagnose(
+                f"persistence migration [{migration_diagnostic.code.value}]: "
+                f"{migration_diagnostic.message}"
+            )
+        for restore_diagnostic in self.persistence_state.plan.diagnostics:
+            self.diagnose(
+                f"persistence restore [{restore_diagnostic.code.value}]: "
+                f"{restore_diagnostic.message}"
+            )
+
+    def _apply_mounted_persistence(self) -> None:
+        for stable_id, fields in self.persistence_state.plan.mounted_values.items():
+            widget = self.forest.find(stable_id)
+            if widget is None:
+                self.diagnose(
+                    f"persistence restore ignored unsupported object {stable_id!r}"
+                )
+                continue
+            for key, value in fields.items():
+                try:
+                    widget.restore_persistence_field(key, value)
+                except (TypeError, ValueError, RuntimeError) as error:
+                    _fail(f"/persistence/fields/{stable_id}.{key}", str(error))
 
     def _event_origin(self, event: Event) -> Widget | None:
         if event.target is None:
@@ -1145,6 +1294,8 @@ class DeclarativeRuntimeHost:
             self._mounted_root_id = root.identifier
             self.application.views.activate(self.view.id, "declarative startup")
             self.application.drain(4096)
+            self._apply_mounted_persistence()
+            self.application.drain(4096)
 
         def initialize_services(_application: Application) -> None:
             self.command_graph = instantiate_command_graph(
@@ -1286,6 +1437,10 @@ class DeclarativeRuntimeHost:
             attempt(self.confirmations.detach)
         attempt(self.bindings.close)
         attempt(self.providers.close)
+        persistence_store = self.persistence_store
+        self.persistence_store = None
+        if persistence_store is not None:
+            attempt(persistence_store.close)
         attempt(self.tree.close)
         attempt(self.forest.close)
         composer_editor = self.composer_external_editor

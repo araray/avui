@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from avui.core import PersistenceField, Sensitivity
 from avui.persistence import (
+    MigrationDiagnostic,
     RestoreField,
     RestoreObject,
     RestorePhase,
+    RestorePlan,
+    SectionMigrationRegistry,
+    SnapshotEnvelope,
+    SnapshotSection,
+    plan_restore,
     validate_declared_value,
 )
 
@@ -52,6 +59,13 @@ class RuntimePersistenceDeclarations:
             RestoreObject(stable_id, tuple(fields))
             for stable_id, fields in sorted(grouped.items())
         )
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeRestoreState:
+    declarations: RuntimePersistenceDeclarations
+    plan: RestorePlan
+    migration_diagnostics: tuple[MigrationDiagnostic, ...] = ()
 
 
 def _text(value: object, member: str, key: str) -> str:
@@ -161,9 +175,41 @@ def resolve_persistence_declarations(
     return RuntimePersistenceDeclarations(tuple(result))
 
 
+def prepare_runtime_restore(
+    plan: ConstructionPlan,
+    snapshot: SnapshotEnvelope | None,
+) -> RuntimeRestoreState:
+    """Migrate and plan the built-in widget section, defaulting safely."""
+
+    declarations = resolve_persistence_declarations(plan)
+    selected = SnapshotSection("avui.widgets/v1", 1, {})
+    migration_diagnostics: tuple[MigrationDiagnostic, ...] = ()
+    if snapshot is not None:
+        source = snapshot.sections.get("widgets")
+        if source is not None:
+            migrations = SectionMigrationRegistry()
+            migrations.register_section(
+                "avui.widgets/v1",
+                minimum_version=1,
+                current_version=1,
+                validator=lambda fields: isinstance(fields, Mapping),
+            )
+            migrated = migrations.migrate("widgets", source)
+            migration_diagnostics = migrated.diagnostics
+            if migrated.section is not None:
+                selected = migrated.section
+    return RuntimeRestoreState(
+        declarations,
+        plan_restore("widgets", selected, declarations.restore_objects()),
+        migration_diagnostics,
+    )
+
+
 __all__ = [
     "ResolvedPersistenceField",
     "RuntimePersistenceDeclarations",
     "RuntimePersistenceError",
+    "RuntimeRestoreState",
+    "prepare_runtime_restore",
     "resolve_persistence_declarations",
 ]

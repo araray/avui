@@ -6,6 +6,7 @@ namespace {
 
 using avui::Sensitivity;
 using avui::config::ConstructionPlan;
+using avui::config::prepare_runtime_restore;
 using avui::config::resolve_persistence_declarations;
 using avui::config::RuntimePersistenceError;
 using avui::persistence::RestorePhase;
@@ -98,6 +99,49 @@ TEST(ConfigPersistenceRuntime, RejectsMalformedDuplicateAndInvalidDefaults) {
                       {"sensitivity", "public"}},
                  })),
                  RuntimePersistenceError);
+}
+
+TEST(ConfigPersistenceRuntime, PreparesDefaultsAndMigratesTheWidgetSection) {
+    const auto plan = plan_with({
+        {{"key", "metrics-table.columns"},
+         {"type", "column-widths"},
+         {"default", "auto"},
+         {"sensitivity", "public"}},
+        {{"key", "metrics-table.selection_keys"},
+         {"type", "array"},
+         {"default", nlohmann::json::array()},
+         {"sensitivity", "internal"}},
+    });
+    auto defaults = prepare_runtime_restore(plan, std::nullopt);
+    EXPECT_EQ(defaults.plan.builder_values.at("metrics-table").at("columns"),
+              "auto");
+    EXPECT_TRUE(defaults.plan.mounted_values.at("metrics-table")
+                    .at("selection_keys")
+                    .empty());
+
+    avui::persistence::SnapshotEnvelope snapshot;
+    snapshot.sections.emplace(
+        "widgets",
+        avui::persistence::SnapshotSection{
+            "avui.widgets/v1",
+            1,
+            {{"metrics-table",
+              {{"columns", {{"name", 17}}}, {"selection_keys", {"row-2"}}}}}});
+    auto restored = prepare_runtime_restore(plan, snapshot);
+    EXPECT_TRUE(restored.migration_diagnostics.empty());
+    EXPECT_EQ(restored.plan.builder_values.at("metrics-table")
+                  .at("columns")
+                  .at("name"),
+              17);
+    EXPECT_EQ(
+        restored.plan.mounted_values.at("metrics-table").at("selection_keys"),
+        nlohmann::json::array({"row-2"}));
+
+    snapshot.sections.at("widgets").version = 2;
+    auto unsupported = prepare_runtime_restore(plan, snapshot);
+    ASSERT_EQ(unsupported.migration_diagnostics.size(), 1u);
+    EXPECT_EQ(unsupported.plan.builder_values.at("metrics-table").at("columns"),
+              "auto");
 }
 
 } // namespace

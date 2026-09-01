@@ -62,9 +62,9 @@ class RuntimeWidgetForest {
     std::size_t widget_count() const noexcept { return widgets_.size(); }
 
   private:
-    friend RuntimeWidgetForest instantiate_widget_forest(
-        const ConstructionPlan&, const WidgetRegistry&,
-        struct RuntimeWidgetServices);
+    friend RuntimeWidgetForest
+    instantiate_widget_forest(const ConstructionPlan&, const WidgetRegistry&,
+                              struct RuntimeWidgetServices);
 
     std::vector<RuntimeView> views_;
     std::map<std::string, Widget*> widgets_;
@@ -75,14 +75,19 @@ struct RuntimeWidgetServices {
     // use it to select their injected-model constructors before any Widget is
     // created. The registry must outlive the resulting forest.
     data::ModelRegistry* models = nullptr;
+    // Builder-phase snapshot values keyed by stable widget ID. Values are
+    // applied after validated declarative configuration and before the widget
+    // is attached to its parent or view root.
+    const std::map<std::string, nlohmann::json>* builder_persistence = nullptr;
 };
 
 // Invokes only config-aware registered factories. Every non-structural,
 // non-extension config member must be consumed by a reactive property or an
 // explicitly implemented built-in adapter; unsupported live state is a typed
 // construction failure, never a silently ignored default.
-RuntimeWidgetForest instantiate_widget_forest(
-    const ConstructionPlan& plan, const WidgetRegistry& registry,
-    RuntimeWidgetServices services = {});
+RuntimeWidgetForest
+instantiate_widget_forest(const ConstructionPlan& plan,
+                          const WidgetRegistry& registry,
+                          RuntimeWidgetServices services = {});
 
 } // namespace avui::config

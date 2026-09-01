@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <exception>
@@ -14,6 +16,7 @@
 #include <avui/config/binding_runtime.hpp>
 #include <avui/config/command_runtime.hpp>
 #include <avui/config/model_runtime.hpp>
+#include <avui/config/persistence_runtime.hpp>
 #include <avui/config/runtime.hpp>
 #include <avui/config/transform_runtime.hpp>
 #include <avui/core/address.hpp>
@@ -21,6 +24,7 @@
 #include <avui/events/router.hpp>
 #include <avui/focus/focus_manager.hpp>
 #include <avui/layout/engine.hpp>
+#include <avui/persistence/storage.hpp>
 #include <avui/render/pipeline.hpp>
 #include <avui/style/engine.hpp>
 #include <avui/tags/index.hpp>
@@ -63,6 +67,85 @@ const nlohmann::json& require_object_member(const nlohmann::json& object,
         fail(std::string(path), "must be an object");
     }
     return *found;
+}
+
+std::string runtime_instance_id() {
+    static std::atomic<std::uint64_t> sequence{0};
+    const auto tick =
+        std::chrono::system_clock::now().time_since_epoch().count();
+    return "runtime-" + std::to_string(tick) + "-" + std::to_string(++sequence);
+}
+
+bool persistence_enabled(const ConstructionPlan& plan,
+                         const RuntimeHostConfig& config) {
+    if (config.persistence_enabled.has_value()) {
+        return *config.persistence_enabled;
+    }
+    const auto settings = plan.value.find("effective_settings");
+    if (settings == plan.value.end() || !settings->is_object()) {
+        return true;
+    }
+    const auto declared = settings->find("persist");
+    if (declared == settings->end()) {
+        return true;
+    }
+    if (!declared->is_boolean()) {
+        fail("/effective_settings/persist", "must be a boolean");
+    }
+    return declared->get<bool>();
+}
+
+persistence::SnapshotStorageConfig
+persistence_storage_config(const ConstructionPlan& plan,
+                           const RuntimeHostConfig& config, std::string app) {
+    persistence::SnapshotStorageConfig selected;
+    selected.app = std::move(app);
+    selected.instance_id = config.persistence_instance_id.empty()
+                               ? runtime_instance_id()
+                               : config.persistence_instance_id;
+    const auto declared = plan.value.find("persistence");
+    if (declared != plan.value.end() && declared->is_object()) {
+        const auto path = declared->find("path");
+        if (path != declared->end()) {
+            if (!path->is_string()) {
+                fail("/persistence/path", "must be a string");
+            }
+            selected.state_path = path->get<std::string>();
+        }
+        const auto maximum = declared->find("max_size_bytes");
+        if (maximum != declared->end()) {
+            if (!maximum->is_number_unsigned() &&
+                !maximum->is_number_integer()) {
+                fail("/persistence/max_size_bytes", "must be an integer");
+            }
+            try {
+                selected.max_size_bytes = maximum->get<std::size_t>();
+            } catch (const std::exception& error) {
+                fail("/persistence/max_size_bytes", error.what());
+            }
+        }
+        const auto multi = declared->find("multi_instance");
+        if (multi != declared->end()) {
+            if (!multi->is_string()) {
+                fail("/persistence/multi_instance", "must be a string");
+            }
+            const std::string spelling = multi->get<std::string>();
+            if (spelling == "disable") {
+                selected.multi_instance =
+                    persistence::MultiInstancePolicy::Disable;
+            } else if (spelling == "per-instance") {
+                selected.multi_instance =
+                    persistence::MultiInstancePolicy::PerInstance;
+            } else {
+                fail("/persistence/multi_instance",
+                     "must be 'disable' or 'per-instance'");
+            }
+        }
+    }
+    if (config.state_path.has_value()) {
+        selected.state_path = config.state_path;
+    }
+    return selected;
 }
 
 std::string application_string(const ConstructionPlan& plan,
@@ -111,8 +194,8 @@ std::string select_view(const ConstructionPlan& plan,
         }
     }
     if (selected == nullptr) {
-        fail("/views", "selected view '" + std::string(requested) +
-                           "' does not exist");
+        fail("/views",
+             "selected view '" + std::string(requested) + "' does not exist");
     }
     const auto roots = selected->find("roots");
     const std::string roots_path =
@@ -197,8 +280,7 @@ InterruptPolicyConfig interrupt_policy(const ConstructionPlan& plan,
         }
         return value->get<bool>();
     };
-    const auto text = [&selected](std::string_view name,
-                                  std::string fallback) {
+    const auto text = [&selected](std::string_view name, std::string fallback) {
         const auto value = selected->find(std::string(name));
         if (value == selected->end()) {
             return fallback;
@@ -210,9 +292,9 @@ InterruptPolicyConfig interrupt_policy(const ConstructionPlan& plan,
         return value->get<std::string>();
     };
     policy.enabled = boolean("enabled", policy.enabled);
-    policy.last_resort_shutdown_when_confirmation_unavailable = boolean(
-        "last_resort_shutdown_when_confirmation_unavailable",
-        policy.last_resort_shutdown_when_confirmation_unavailable);
+    policy.last_resort_shutdown_when_confirmation_unavailable =
+        boolean("last_resort_shutdown_when_confirmation_unavailable",
+                policy.last_resort_shutdown_when_confirmation_unavailable);
     const auto window = selected->find("double_press_window_ms");
     if (window != selected->end()) {
         if (!window->is_number_integer()) {
@@ -294,11 +376,11 @@ InitialTheme compile_initial_theme(const RuntimeHostConfig& config,
     style::ThemeCompileResult result = style::compile_theme(theme, &types);
     if (!result.ok()) {
         std::string detail = "initial theme did not compile";
-        const auto diagnostic = std::find_if(
-            result.diagnostics.begin(), result.diagnostics.end(),
-            [](const style::Diagnostic& item) {
-                return item.severity == style::DiagSeverity::Error;
-            });
+        const auto diagnostic =
+            std::find_if(result.diagnostics.begin(), result.diagnostics.end(),
+                         [](const style::Diagnostic& item) {
+                             return item.severity == style::DiagSeverity::Error;
+                         });
         if (diagnostic != result.diagnostics.end()) {
             detail += ": " + diagnostic->code + ": " + diagnostic->message;
         }
@@ -314,8 +396,7 @@ void default_suspension_activity() {
         throw std::runtime_error(
             "COMSPEC is unavailable; configure suspension_activity");
     }
-    const std::string command =
-        "\"" + std::string(command_interpreter) + "\"";
+    const std::string command = "\"" + std::string(command_interpreter) + "\"";
     if (std::system(command.c_str()) == -1) {
         throw std::runtime_error("failed to launch COMSPEC");
     }
@@ -331,8 +412,7 @@ void default_suspension_activity() {
 
 } // namespace
 
-RuntimeHostError::RuntimeHostError(std::string object_path,
-                                   std::string detail,
+RuntimeHostError::RuntimeHostError(std::string object_path, std::string detail,
                                    bool environment_error)
     : std::runtime_error(error_message(object_path, detail)),
       object_path_(std::move(object_path)),
@@ -352,6 +432,7 @@ class DeclarativeRuntimeHost::Impl {
         if (config_.max_recorded_diagnostics == 0) {
             fail("/runtime/max_recorded_diagnostics", "must be positive");
         }
+        initialize_persistence();
         initialize_registry();
         initialize_graph();
         initialize_runtime();
@@ -382,6 +463,7 @@ class DeclarativeRuntimeHost::Impl {
         provider_graph_.reset();
         transform_graph_.reset();
         theme_watcher_.reset();
+        persistence_store_.reset();
     }
 
     void diagnose(std::string message) {
@@ -392,8 +474,7 @@ class DeclarativeRuntimeHost::Impl {
             try {
                 config_.diagnostic_sink(std::move(message));
             } catch (...) {
-                if (diagnostics_.size() <
-                    config_.max_recorded_diagnostics) {
+                if (diagnostics_.size() < config_.max_recorded_diagnostics) {
                     diagnostics_.push_back(
                         "runtime diagnostic sink threw; the original "
                         "diagnostic was retained internally");
@@ -402,14 +483,14 @@ class DeclarativeRuntimeHost::Impl {
         }
     }
 
-    void publish_direct(Event event, const tags::TaggableNode* origin = nullptr) {
+    void publish_direct(Event event,
+                        const tags::TaggableNode* origin = nullptr) {
         router_.dispatch_direct_in_place(event);
         (void)channels_->publish(event, origin);
     }
 
     Event publish_routed(Event event, const events::Node* target) {
-        const auto* origin =
-            dynamic_cast<const tags::TaggableNode*>(target);
+        const auto* origin = dynamic_cast<const tags::TaggableNode*>(target);
         if (target != nullptr) {
             router_.dispatch_in_place(event, *target);
         } else {
@@ -451,6 +532,65 @@ class DeclarativeRuntimeHost::Impl {
         }
     }
 
+    void initialize_persistence() {
+        persistence_state_ = prepare_runtime_restore(plan_, std::nullopt);
+        if (persistence_state_.declarations.empty() ||
+            !persistence_enabled(plan_, config_)) {
+            return;
+        }
+        try {
+            persistence_store_ = std::make_unique<persistence::SnapshotStore>(
+                persistence_storage_config(plan_, config_,
+                                           std::string(app_.app_id())));
+        } catch (const std::exception& error) {
+            fail("/persistence", error.what(), true);
+        }
+        for (const auto& diagnostic : persistence_store_->diagnostics()) {
+            diagnose("persistence storage [" +
+                     std::string(persistence::to_string(diagnostic.code)) +
+                     "]: " + diagnostic.message);
+        }
+        const auto loaded = persistence_store_->load();
+        for (const auto& diagnostic : loaded.diagnostics) {
+            diagnose("persistence load [" +
+                     std::string(persistence::to_string(diagnostic.code)) +
+                     "]: " + diagnostic.message);
+        }
+        persistence_state_ = prepare_runtime_restore(plan_, loaded.snapshot);
+        for (const auto& diagnostic :
+             persistence_state_.migration_diagnostics) {
+            diagnose("persistence migration [" +
+                     std::string(persistence::to_string(diagnostic.code)) +
+                     "] " + diagnostic.message);
+        }
+        for (const auto& diagnostic : persistence_state_.plan.diagnostics) {
+            diagnose("persistence restore [" +
+                     std::string(persistence::to_string(diagnostic.code)) +
+                     "] " + diagnostic.message);
+        }
+    }
+
+    void apply_mounted_persistence() {
+        for (const auto& [stable_id, fields] :
+             persistence_state_.plan.mounted_values) {
+            Widget* widget = forest_->find(stable_id);
+            if (widget == nullptr) {
+                diagnose("persistence restore ignored unsupported object '" +
+                         stable_id + "'");
+                continue;
+            }
+            for (auto field = fields.begin(); field != fields.end(); ++field) {
+                try {
+                    widget->restore_persistence_field(field.key(),
+                                                      field.value());
+                } catch (const std::exception& error) {
+                    fail("/persistence/fields/" + stable_id + "." + field.key(),
+                         error.what());
+                }
+            }
+        }
+    }
+
     void initialize_graph() {
         channels_ = config_.providers.channels != nullptr
                         ? config_.providers.channels
@@ -471,7 +611,9 @@ class DeclarativeRuntimeHost::Impl {
 
         model_graph_ = instantiate_model_graph(plan_, app_);
         RuntimeWidgetForest forest = instantiate_widget_forest(
-            plan_, *widget_registry_, {&model_graph_->registry()});
+            plan_, *widget_registry_,
+            {&model_graph_->registry(),
+             &persistence_state_.plan.builder_values});
         forest_ = std::make_unique<RuntimeWidgetForest>(std::move(forest));
         RuntimeView* view = forest_->find_view(selected_view_id_);
         if (view == nullptr) {
@@ -530,12 +672,11 @@ class DeclarativeRuntimeHost::Impl {
 
         layout::LayoutEngine::Config layout_config;
         layout_config.min_size = std::nullopt;
-        layout_engine_ =
-            std::make_unique<layout::LayoutEngine>(layout_config);
+        layout_engine_ = std::make_unique<layout::LayoutEngine>(layout_config);
         layout_engine_->set_oscillation_sink(
             [this](const layout::OscillationDiagnostic& diagnostic) {
-                publish_direct(emitter_.emit("layout.oscillation",
-                                             diagnostic.to_json()));
+                publish_direct(
+                    emitter_.emit("layout.oscillation", diagnostic.to_json()));
             });
         layout_engine_->set_collapse_sink(
             [this](const std::string& id, std::uint64_t geometry_epoch) {
@@ -543,8 +684,7 @@ class DeclarativeRuntimeHost::Impl {
                 publish_direct(
                     emitter_.emit(
                         "widget.collapsed",
-                        {{"widget_id", id},
-                         {"geometry_epoch", geometry_epoch}},
+                        {{"widget_id", id}, {"geometry_epoch", geometry_epoch}},
                         widget != nullptr
                             ? std::optional<std::string>(widget->address())
                             : std::nullopt,
@@ -554,14 +694,13 @@ class DeclarativeRuntimeHost::Impl {
 
         focus_.set_diagnostic_sink(
             [this](std::string message) { diagnose(std::move(message)); });
-        focus_.set_delivery([this](const Event& event,
-                                  const events::Node* node) {
-            Event routed = publish_routed(event, node);
-            return !routed.default_prevented;
-        });
+        focus_.set_delivery(
+            [this](const Event& event, const events::Node* node) {
+                Event routed = publish_routed(event, node);
+                return !routed.default_prevented;
+            });
         router_.set_focus_manager(&focus_);
-        router_.set_view_id_provider(
-            [this] { return selected_view_id_; });
+        router_.set_view_id_provider([this] { return selected_view_id_; });
         router_.set_diagnostic_sink(
             [this](std::string message) { diagnose(std::move(message)); });
 
@@ -596,27 +735,28 @@ class DeclarativeRuntimeHost::Impl {
         tree_config.diff_review_actions = config_.diff_review_actions;
         tree_config.agent_task_actions = config_.agent_task_actions;
         if (config_.composer_editor_activity) {
-            owned_composer_editor_ =
-                std::make_unique<widgets::CallbackComposerExternalEditor>(
-                    [this](std::string_view draft) {
-                        if (session_ == nullptr) {
-                            throw std::logic_error(
-                                "composer editor requires an active runtime session");
-                        }
-                        std::optional<std::string> edited;
-                        session_->suspend_for([this, draft, &edited] {
-                            edited = config_.composer_editor_activity(
-                                std::string(draft));
-                        });
-                        return edited;
-                    });
+            owned_composer_editor_ = std::make_unique<
+                widgets::CallbackComposerExternalEditor>([this](std::string_view
+                                                                    draft) {
+                if (session_ == nullptr) {
+                    throw std::logic_error(
+                        "composer editor requires an active runtime session");
+                }
+                std::optional<std::string> edited;
+                session_->suspend_for([this, draft, &edited] {
+                    edited =
+                        config_.composer_editor_activity(std::string(draft));
+                });
+                return edited;
+            });
             tree_config.composer_editor = owned_composer_editor_.get();
         }
         tree_config.transforms = transform_graph_->registry().get();
         tree_config.bindings = &binding_graph_->engine();
         tree_config.providers = &provider_graph_->manager();
-        tree_config.diagnostic_sink =
-            [this](std::string message) { diagnose(std::move(message)); };
+        tree_config.diagnostic_sink = [this](std::string message) {
+            diagnose(std::move(message));
+        };
         tree_config.registry = widget_registry_;
         tree_config.emitter = &emitter_;
         tree_config.widget_event_sink = [this](const Event& event) {
@@ -656,8 +796,9 @@ class DeclarativeRuntimeHost::Impl {
             return session_ != nullptr &&
                    session_->request_shutdown(reason) != PostResult::Rejected;
         };
-        interrupt_hooks.diagnostic =
-            [this](const std::string& message) { diagnose(message); };
+        interrupt_hooks.diagnostic = [this](const std::string& message) {
+            diagnose(message);
+        };
         interrupts_ = std::make_unique<InterruptController>(
             app_, interrupt_policy(plan_, config_), std::move(interrupt_hooks));
         register_application_commands();
@@ -675,19 +816,19 @@ class DeclarativeRuntimeHost::Impl {
         }
 
         app_.add_lifecycle_observer([this](const LifecycleNotification& note) {
-            publish_direct(emitter_.emit(
-                "app.lifecycle.changed",
-                {{"from", to_string(note.from)},
-                 {"to", to_string(note.to)},
-                 {"reason", note.reason},
-                 {"lifecycle_sequence", note.sequence}},
-                "avui://app/" + encode_segment(app_.app_id())));
+            publish_direct(
+                emitter_.emit("app.lifecycle.changed",
+                              {{"from", to_string(note.from)},
+                               {"to", to_string(note.to)},
+                               {"reason", note.reason},
+                               {"lifecycle_sequence", note.sequence}},
+                              "avui://app/" + encode_segment(app_.app_id())));
         });
     }
 
     void initialize_runtime() {
-        session_ = std::make_unique<RuntimeSession>(
-            app_, backend_, *pipeline_, config_.session);
+        session_ = std::make_unique<RuntimeSession>(app_, backend_, *pipeline_,
+                                                    config_.session);
         session_->set_event_handler(
             [this](Event& event) { router_.dispatch_input(std::move(event)); });
         session_->set_suspension_hooks(RuntimeSuspensionHooks{
@@ -712,8 +853,7 @@ class DeclarativeRuntimeHost::Impl {
                 }
                 if (suspended_focus_.has_value()) {
                     try {
-                        focus_.restore_scopes(
-                            std::move(*suspended_focus_));
+                        focus_.restore_scopes(std::move(*suspended_focus_));
                         suspended_focus_.reset();
                     } catch (...) {
                         if (!error) {
@@ -744,18 +884,19 @@ class DeclarativeRuntimeHost::Impl {
             (void)app_.views().activate(selected_view_id_,
                                         "declarative startup");
             drain_initialization("mount lifecycle");
+            apply_mounted_persistence();
+            drain_initialization("mounted persistence restore");
         });
-        hooks_[2] = app_.set_step_hook(
-            "init_providers_bindings", [this](Application&) {
+        hooks_[2] =
+            app_.set_step_hook("init_providers_bindings", [this](Application&) {
                 RuntimeCommandServices command_services;
                 command_services.commands = &commands_;
                 command_services.keymap = &router_.keymap();
                 command_services.widgets = forest_.get();
                 command_services.tag_types = &tag_index_.types();
-                command_services.diagnostic_sink =
-                    [this](std::string message) {
-                        diagnose(std::move(message));
-                    };
+                command_services.diagnostic_sink = [this](std::string message) {
+                    diagnose(std::move(message));
+                };
                 command_graph_ = instantiate_command_graph(
                     plan_, std::move(command_services));
                 if (config_.activate_providers) {
@@ -763,36 +904,36 @@ class DeclarativeRuntimeHost::Impl {
                 }
                 drain_initialization("provider and binding initialization");
             });
-        hooks_[3] = app_.set_step_hook(
-            "establish_initial_focus", [this](Application&) {
+        hooks_[3] =
+            app_.set_step_hook("establish_initial_focus", [this](Application&) {
                 const RuntimeView* view = forest_->find_view(selected_view_id_);
                 Widget* root = tree_->find(mounted_root_id_);
                 if (view == nullptr || root == nullptr) {
                     fail("/views/" + selected_view_id_,
                          "selected view was not mounted before focus setup");
                 }
-                Widget* default_target =
-                    view->focus_entry.has_value()
-                        ? forest_->find(*view->focus_entry)
-                        : nullptr;
+                Widget* default_target = view->focus_entry.has_value()
+                                             ? forest_->find(*view->focus_entry)
+                                             : nullptr;
                 focus::ScopeConfig scope;
                 scope.id = selected_view_id_;
                 scope.root = root;
                 scope.default_target = default_target;
                 focus_.push_scope(std::move(scope), "initial-view");
             });
-        hooks_[4] = app_.set_step_hook(
-            "commit_first_frame",
-            [this](Application&) { tree_->note_frame_committed(); });
-        hooks_[5] = app_.set_step_hook(
-            "cancel_providers_workers", [this](Application&) {
-                if (theme_watcher_ != nullptr) {
-                    theme_watcher_->stop();
-                }
-                if (provider_graph_ != nullptr) {
-                    provider_graph_->stop();
-                }
+        hooks_[4] =
+            app_.set_step_hook("commit_first_frame", [this](Application&) {
+                tree_->note_frame_committed();
             });
+        hooks_[5] = app_.set_step_hook("cancel_providers_workers",
+                                       [this](Application&) {
+                                           if (theme_watcher_ != nullptr) {
+                                               theme_watcher_->stop();
+                                           }
+                                           if (provider_graph_ != nullptr) {
+                                               provider_graph_->stop();
+                                           }
+                                       });
         hooks_[6] = app_.set_step_hook("unmount_tree", [this](Application&) {
             command_graph_.reset();
             while (focus_.scope_depth() != 0) {
@@ -803,11 +944,12 @@ class DeclarativeRuntimeHost::Impl {
             }
             mounted_root_id_.clear();
         });
-        hooks_[7] = app_.set_step_hook("enter_event_loop", [this](Application&) {
-            if (theme_watcher_ != nullptr) {
-                theme_watcher_->start(initial_theme_fingerprint_);
-            }
-        });
+        hooks_[7] =
+            app_.set_step_hook("enter_event_loop", [this](Application&) {
+                if (theme_watcher_ != nullptr) {
+                    theme_watcher_->start(initial_theme_fingerprint_);
+                }
+            });
     }
 
     void register_application_commands() {
@@ -834,9 +976,8 @@ class DeclarativeRuntimeHost::Impl {
                  "application command registration failed");
         }
         commands_.add_handler(
-            "app.force_quit_confirmation",
-            commands::HandlerTier::Application, "", nullptr,
-            [this](const commands::CommandContext&) {
+            "app.force_quit_confirmation", commands::HandlerTier::Application,
+            "", nullptr, [this](const commands::CommandContext&) {
                 if (interrupts_ == nullptr) {
                     return commands::CommandResult::failed(
                         "interrupt controller is unavailable");
@@ -867,8 +1008,7 @@ class DeclarativeRuntimeHost::Impl {
                 return commands::CommandResult::completed();
             });
 
-        if (!commands_.register_command("app.suspend",
-                                        "Suspend application")) {
+        if (!commands_.register_command("app.suspend", "Suspend application")) {
             fail("/runtime/commands/app.suspend",
                  "application command registration failed");
         }
@@ -936,6 +1076,8 @@ class DeclarativeRuntimeHost::Impl {
     Scope* view_scope_ = nullptr;
 
     std::unique_ptr<RuntimeTransformGraph> transform_graph_;
+    RuntimeRestoreState persistence_state_;
+    std::unique_ptr<persistence::SnapshotStore> persistence_store_;
     std::unique_ptr<RuntimeProviderGraph> provider_graph_;
     std::unique_ptr<RuntimeModelGraph> model_graph_;
     std::unique_ptr<RuntimeWidgetForest> forest_;

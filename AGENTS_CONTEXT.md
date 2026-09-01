@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-08-31 (M0 complete, M1a rendering primitives done,
+steps. Last updated: 2026-09-01 (M0 complete, M1a rendering primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
 M2c layout engine + core container policies done; M2d focus/input/events/
@@ -99,11 +99,12 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   modes, preserve files on oversize/fault, and coalesce saves. Declarative
   dotted field keys now resolve by longest planned stable-ID prefix, and both
   runtimes expose matching live adapters for property-backed state plus table,
-  list/tree, text-anchor, split, and composer compound state. The next slice is
-  declarative-host integration: load/migrate before construction, apply both
-  restore phases before first presentation, then schedule/flush declared
-  capture with config/CLI policy. CI remains out of scope at the owner's
-  request.
+  list/tree, text-anchor, split, and composer compound state. Both declarative
+  hosts now load and migrate state before forest construction, apply builder
+  values before attachment, and apply mounted values after mount plus drain all
+  resulting work before the first interactive frame. The next slice is
+  scheduled/clean-exit declared capture plus configured redaction and CLI/
+  inspection policy. CI remains out of scope at the owner's request.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -112,8 +113,8 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   the capture validators now accept their nullable/domain field types. Dotted
   selector resolution and live widget adapters are now implemented, and both
   construction-plan builders retain the validated persistence policy for the
-  runtime host. Applying both restore phases inside each host and wiring
-  configured storage policy remain.
+  runtime host. Both hosts now consume that policy for storage and restore;
+  capture/save, CLI overrides, and inspection/doctor projection remain.
 
 - Python external themes are now live in both execution paths. Generic bounded
   YAML 1.2/JSON loading feeds exact theme compilation and stable source
@@ -13157,3 +13158,40 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
 - Next: initialize the store and migration/restore plan from this retained
   policy, seed builder fields before widget construction, then apply mounted
   fields before the first committed frame.
+
+### R9 — live declarative-host snapshot restore (AVUI-SER-006…009, AVUI-WID-006/033)
+
+- Both declarative hosts now resolve persistence enablement and validated
+  storage policy before constructing the live graph. They open the matching
+  durable store, retain storage/load diagnostics, load only a fully validated
+  app-bound snapshot, migrate the `widgets` section in memory, and otherwise
+  prepare declared defaults without making first-run or damaged state a startup
+  failure.
+- Builder-phase values are injected while the forest is being built: ordinary
+  validated widget configuration is applied first, restored values override it,
+  and the widget is attached to no parent or view root until that succeeds.
+  Mounted-phase values resolve against the live forest after mount; the host
+  drains lifecycle and restore work before focus and the runtime session's
+  first-frame hook can render.
+- Matching end-to-end tests write a real `avui.snapshot/v1` file, construct a
+  table-backed declarative host, verify restored column widths before startup,
+  and verify restored stable selection plus exactly one committed frame after
+  startup. The same slice covers absent snapshots, unsupported newer widget
+  sections, declaration defaults, explicit state paths, persistence
+  enablement, size limits, and multi-instance policy plumbing.
+- Reconciled `docs/progress_matrix.md` against the restored files 10–16:
+  AVUI-CFG-032 is now correctly Done; AVUI-WID-006/033 describe the implemented
+  snapshot and migration surfaces instead of the obsolete pre-code status;
+  AVUI-SER-007/008 records live pre-first-frame host restore; AVUI-SER-009 now
+  distinguishes host policy plumbing from the still-missing CLI flags and
+  native source-relative path resolution.
+- Focused verification is green: **60 native tests** across declarative
+  persistence, widget construction, runtime hosts, codecs, capture, migration,
+  restore, and storage; **69 matching Python tests**; Ruff and strict mypy are
+  clean across the touched config/persistence packages. No CI/workflow file was
+  touched.
+- Next: capture the declared live fields in each host, apply the configured
+  sensitive-value redactor, schedule trailing-edge writes using
+  `persistence.write_interval`, guarantee the clean-exit flush, and then expose
+  `--state`/`--no-persist` plus resolved policy/restore diagnostics through CLI,
+  inspection, and doctor.

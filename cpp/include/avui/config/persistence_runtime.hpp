@@ -2,11 +2,13 @@
 // AVUI-SER-002/003/007 and file 07 Schema 8.1.
 #pragma once
 
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include <avui/config/validation.hpp>
+#include <avui/persistence/migration.hpp>
 #include <avui/persistence/restore.hpp>
 
 namespace avui::config {
@@ -53,5 +55,19 @@ class RuntimePersistenceDeclarations {
 // their owning runtime service.
 RuntimePersistenceDeclarations
 resolve_persistence_declarations(const ConstructionPlan& plan);
+
+struct RuntimeRestoreState {
+    RuntimePersistenceDeclarations declarations;
+    persistence::RestorePlan plan;
+    std::vector<persistence::MigrationDiagnostic> migration_diagnostics;
+};
+
+// Prepare the built-in widget section for the host. Missing state is planned
+// as an empty current-version section so every declaration still receives its
+// configured default. Unsupported or failed migrations likewise degrade to
+// defaults while retaining their typed diagnostics.
+RuntimeRestoreState prepare_runtime_restore(
+    const ConstructionPlan& plan,
+    const std::optional<persistence::SnapshotEnvelope>& snapshot);
 
 } // namespace avui::config

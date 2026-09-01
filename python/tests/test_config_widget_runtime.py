@@ -125,7 +125,15 @@ def test_constructs_every_checked_in_declarative_example() -> None:
 
 
 def test_preserves_container_models_properties_and_inert_stream_text() -> None:
-    graph, forest = _forest(_plan(EXAMPLES / "declarative" / "live_stream.yaml"))
+    plan = _plan(EXAMPLES / "declarative" / "live_stream.yaml")
+    application = plan.value["application"]
+    assert isinstance(application, dict)
+    graph = instantiate_model_graph(plan, application["id"])
+    forest = instantiate_widget_forest(
+        plan,
+        models=graph.registry,
+        builder_persistence={"event-table": {"columns": {"message": 17}}},
+    )
     root = forest.find("root")
     workspace = forest.find("workspace")
     progress = forest.find("metric-bar")
@@ -148,6 +156,7 @@ def test_preserves_container_models_properties_and_inert_stream_text() -> None:
     assert progress.properties.find("max") is not None
     assert isinstance(table, Table)
     assert table.model is graph.find("event-rows")
+    assert table.capture_persistence_field("columns") == {"message": 17}
     assert isinstance(text, TextView)
     assert text.export_text == ""
 
