@@ -11,6 +11,14 @@ from .capture import (
     capture_snapshot_section,
     validate_declared_value,
 )
+from .audit_storage import (
+    AUDIT_LOG_SCHEMA,
+    DEFAULT_MAX_SEGMENT_BYTES,
+    DEFAULT_MAX_SEGMENT_RECORDS,
+    AuditSegmentStore,
+    AuditStorageConfig,
+    AuditStorageError,
+)
 from .migration import (
     MigrationDiagnostic,
     MigrationDiagnosticCode,
@@ -64,7 +72,10 @@ from .storage import (
 )
 
 __all__ = [
+    "AUDIT_LOG_SCHEMA",
     "DEFAULT_MAX_SNAPSHOT_BYTES",
+    "DEFAULT_MAX_SEGMENT_BYTES",
+    "DEFAULT_MAX_SEGMENT_RECORDS",
     "DEFAULT_WRITE_INTERVAL_MS",
     "MINIMUM_MAX_SNAPSHOT_BYTES",
     "MINIMUM_WRITE_INTERVAL_MS",
@@ -72,6 +83,9 @@ __all__ = [
     "CaptureContext",
     "CaptureError",
     "CaptureErrorCode",
+    "AuditSegmentStore",
+    "AuditStorageConfig",
+    "AuditStorageError",
     "MigrationDiagnostic",
     "MigrationDiagnosticCode",
     "MigrationError",

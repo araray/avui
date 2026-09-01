@@ -33,6 +33,7 @@
 #include <avui/focus/focus_manager.hpp>
 #include <avui/layout/engine.hpp>
 #include <avui/persistence/capture.hpp>
+#include <avui/persistence/audit_storage.hpp>
 #include <avui/persistence/storage.hpp>
 #include <avui/render/pipeline.hpp>
 #include <avui/style/engine.hpp>
@@ -520,6 +521,7 @@ class DeclarativeRuntimeHost::Impl {
         control_sessions_.reset();
         approvals_.reset();
         control_audit_.reset();
+        audit_store_.reset();
         selections_.reset();
         tree_.reset();
         owned_confirmations_.reset();
@@ -650,6 +652,47 @@ class DeclarativeRuntimeHost::Impl {
                     },
                     persistence_write_interval_ms(plan_));
         }
+    }
+
+    void initialize_control_audit() {
+        control::AuditLogOptions options;
+        if (persistence_store_ != nullptr && persistence_store_->active()) {
+            try {
+                persistence::AuditStorageConfig audit_config;
+                audit_config.app = std::string(app_.app_id());
+                audit_config.state_directory =
+                    persistence_store_->paths().directory;
+                audit_store_ =
+                    std::make_unique<persistence::AuditSegmentStore>(
+                        std::move(audit_config));
+                options.initial_records = audit_store_->records();
+                options.record_sink = [this](const auto& records) {
+                    audit_store_->append(records);
+                };
+            } catch (const std::exception& error) {
+                audit_store_.reset();
+                diagnose(std::string("durable audit unavailable: ") +
+                         error.what());
+            }
+        }
+        control_audit_ =
+            std::make_unique<control::AuditLog>(std::move(options));
+    }
+
+    nlohmann::json audit_inspection() const {
+        return {
+            {"schema", control::kAuditSchema},
+            {"count", control_audit_ != nullptr ? control_audit_->count() : 0},
+            {"retained_bytes",
+             control_audit_ != nullptr ? control_audit_->retained_bytes() : 0},
+            {"durable", audit_store_ != nullptr},
+            {"directory",
+             audit_store_ != nullptr
+                 ? nlohmann::json(audit_store_->directory().u8string())
+                 : nlohmann::json(nullptr)},
+            {"durable_count",
+             audit_store_ != nullptr ? audit_store_->count() : 0},
+        };
     }
 
     void remember_snapshot(const persistence::SnapshotEnvelope& snapshot) {
@@ -1099,7 +1142,7 @@ class DeclarativeRuntimeHost::Impl {
             app_, tag_index_, [](const tags::TaggableNode& node) {
                 return static_cast<const Widget&>(node).address();
             });
-        control_audit_ = std::make_unique<control::AuditLog>();
+        initialize_control_audit();
         approvals_ = std::make_unique<control::ApprovalRegistry>(
             "avui://app/" + encode_segment(app_.app_id()), app_.scheduler(),
             emitter_, [this](const Event& event) {
@@ -1461,6 +1504,7 @@ class DeclarativeRuntimeHost::Impl {
         owned_composer_editor_;
     std::unique_ptr<WidgetTree> tree_;
     std::unique_ptr<tags::SelectionManager> selections_;
+    std::unique_ptr<persistence::AuditSegmentStore> audit_store_;
     std::unique_ptr<control::AuditLog> control_audit_;
     std::unique_ptr<control::ApprovalRegistry> approvals_;
     std::unique_ptr<control::SessionRegistry> control_sessions_;
@@ -1508,6 +1552,10 @@ DeclarativeRuntimeHost::diagnostics() const noexcept {
 
 nlohmann::json DeclarativeRuntimeHost::persistence_inspection() const {
     return impl_->persistence_inspection();
+}
+
+nlohmann::json DeclarativeRuntimeHost::audit_inspection() const {
+    return impl_->audit_inspection();
 }
 
 Application& DeclarativeRuntimeHost::application() noexcept {

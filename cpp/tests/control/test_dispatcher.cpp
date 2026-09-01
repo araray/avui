@@ -59,13 +59,18 @@ avui::WidgetConfig widget_config(std::string id, std::string type_name) {
   return result;
 }
 
+avui::control::AuditLogOptions audit_options() {
+  avui::control::AuditLogOptions options;
+  options.timestamp_factory = [] { return "2026-09-01T10:14:03.512Z"; };
+  return options;
+}
+
 class ControlDispatcherFixture : public ::testing::Test {
 protected:
   ControlDispatcherFixture()
       : application("demo", clock),
         emitter([this] { return ++event_sequence; }, clock, "control-test"),
-        audit(avui::control::AuditLogOptions{
-            {}, [] { return "2026-09-01T10:14:03.512Z"; }}),
+        audit(audit_options()),
         approvals("avui://app/demo", application.scheduler(), emitter, {}, {},
                   &audit),
         sessions("avui://app/demo", application.scheduler(), emitter, {},

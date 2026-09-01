@@ -195,6 +195,8 @@ class DeclarativeRuntimeHost {
     const std::vector<std::string>& diagnostics() const noexcept;
     // Read-only policy/restore report. It contains no persisted field values.
     nlohmann::json persistence_inspection() const;
+    // Read-only live/durable audit metadata. It contains no retained payloads.
+    nlohmann::json audit_inspection() const;
 
     Application& application() noexcept;
     const Application& application() const noexcept;

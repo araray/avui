@@ -199,6 +199,7 @@ add_library(avui_core
     src/persistence/migration.cpp
     src/persistence/restore.cpp
     src/persistence/storage.cpp
+    src/persistence/audit_storage.cpp
 )
 add_library(avui::core ALIAS avui_core)
 target_include_directories(avui_core

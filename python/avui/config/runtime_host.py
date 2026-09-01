@@ -40,6 +40,9 @@ from avui.focus import FocusManager, ScopeConfig, SuspendedStack
 from avui.input import make_chord
 from avui.layout import LayoutEngine, LayoutEngineConfig, OscillationDiagnostic
 from avui.persistence import (
+    AuditSegmentStore,
+    AuditStorageConfig,
+    AuditStorageError,
     MultiInstancePolicy,
     PersistenceObject,
     RedactionResult,
@@ -618,6 +621,7 @@ class DeclarativeRuntimeHost:
         self.diagnostics: list[str] = []
         self.control_snapshots: list[RuntimeSnapshotRecord] = []
         self.persistence_store: SnapshotStore | None = None
+        self.audit_store: AuditSegmentStore | None = None
         self.persistence_coalescer: SnapshotSaveCoalescer | None = None
         self._persistence_timer = 0
         self._last_persistence_fields: dict[str, object] | None = None
@@ -869,7 +873,7 @@ class DeclarativeRuntimeHost:
         def publish_approval_event(event: Event) -> None:
             self._publish_direct(event)
 
-        self.control_audit = AuditLog()
+        self.control_audit = self._initialize_control_audit()
         self.approvals = ApprovalRegistry(
             (
                 "avui://app/"
@@ -1120,6 +1124,10 @@ class DeclarativeRuntimeHost:
         control_audit = getattr(self, "control_audit", None)
         if isinstance(control_audit, AuditLog):
             attempt(control_audit.close)
+        audit_store = getattr(self, "audit_store", None)
+        self.audit_store = None
+        if isinstance(audit_store, AuditSegmentStore):
+            attempt(audit_store.close)
 
         tree = getattr(self, "tree", None)
         if isinstance(tree, WidgetTree):
@@ -1222,6 +1230,40 @@ class DeclarativeRuntimeHost:
                 write_snapshot,
                 interval_ms=_persistence_write_interval_ms(self.plan),
             )
+
+    def _initialize_control_audit(self) -> AuditLog:
+        persistence_store = self.persistence_store
+        if persistence_store is None or not persistence_store.active:
+            return AuditLog()
+        try:
+            store = AuditSegmentStore(
+                AuditStorageConfig(
+                    self.application.app_id,
+                    persistence_store.paths.directory,
+                )
+            )
+            audit = AuditLog(
+                initial_records=store.records,
+                record_sink=store.append,
+            )
+        except (AuditStorageError, OSError, TypeError, ValueError) as error:
+            self.diagnose(f"durable audit unavailable: {error}")
+            return AuditLog()
+        self.audit_store = store
+        return audit
+
+    def audit_inspection(self) -> dict[str, object]:
+        """Return live and durable audit metadata without retained payloads."""
+
+        store = self.audit_store
+        return {
+            "schema": "avui.audit/v1",
+            "count": self.control_audit.count,
+            "retained_bytes": self.control_audit.retained_bytes,
+            "durable": store is not None,
+            "directory": str(store.directory) if store is not None else None,
+            "durable_count": store.count if store is not None else 0,
+        }
 
     def _remember_snapshot(self, snapshot: SnapshotEnvelope) -> None:
         record = RuntimeSnapshotRecord(
@@ -1810,6 +1852,10 @@ class DeclarativeRuntimeHost:
         attempt(self.control_sessions.close)
         attempt(self.approvals.close)
         attempt(self.control_audit.close)
+        audit_store = self.audit_store
+        self.audit_store = None
+        if audit_store is not None:
+            attempt(audit_store.close)
         attempt(self.selections.close)
         attempt(self.bindings.close)
         attempt(self.providers.close)

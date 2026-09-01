@@ -2,7 +2,8 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (M0 complete, M1a rendering primitives done,
+steps. Last updated: 2026-09-01 (through R24; M0 complete, M1a rendering
+primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
 M2c layout engine + core container policies done; M2d focus/input/events/
@@ -122,6 +123,16 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   mutation. The active slice is resolver coverage for the remaining catalog
   target classes, followed by the shared session/grant/consent/audit core. CI
   remains out of scope at the owner's request.
+- Durable protocol/operator audit storage now matches in C++ and Python.
+  Persistence-enabled declarative hosts attach their live Schema 11.2 tail to
+  a private, single-writer `audit/` segment store; hosts without persistent
+  state remain filesystem-inert and keep the bounded in-memory trail. Recovery
+  verifies exact JSON shapes, application binding, global record offsets and
+  digest links, segment digest links, and every retained audit record before
+  seeding the live log's record IDs and per-session sequences. Headless host
+  inspection exposes only live/durable metadata; verified records remain
+  available through the existing audit-log API. The next control gap is safe
+  pre-admission/backpressure audit coverage, not durable storage.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -13774,3 +13785,53 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   request/capability recording, then parked-envelope allow-once continuation
   and the registered `agent-approval` widget before remaining mutations or
   MCP/AHP adapters.
+
+### R24 — durable Schema 14.2 audit segments (AVUI-OBS-019 / AVUI-SEC-021 storage clauses)
+
+- Reconciled file 13's Schema 14.2 example with its normative append-only JSONL
+  prose. Both implementations write an immutable segment header with
+  `closed_ms: null`, chained record lines, then an append-only `segmentClose`
+  line carrying the close timestamp and digest. This preserves the required
+  close metadata without rewriting an already-published header. Segment IDs
+  use fixed-width monotonic filenames; a retained first segment may carry a
+  non-null chain anchor after older sealed segments have been retired.
+- Added matching public C++ and Python `AuditSegmentStore` APIs. Stores create
+  the state directory's `audit/` child with POSIX `0700`, create segment/lock
+  files as `0600`, acquire one non-blocking writer lock, append and fsync
+  compact exact JSONL, and sync directory entries around creation/deletion.
+  Record lines carry a global monotonic offset, the prior record digest, one
+  exact Schema 11.2 record, and a digest over the other three fields. Sealed
+  segments commit to every header/record byte and the next header carries that
+  digest.
+- Recovery rejects partial lines, duplicate JSON members, unknown shapes,
+  application mismatch, broken offsets, broken record/segment links, invalid
+  retained audit records, non-contiguous retained segment numbering, unsafe
+  segment paths, and unmarked over-retention. It resumes an unsealed final
+  segment safely or starts a fresh segment after a sealed tail. The live
+  `AuditLog` accepts verified initial records and continues numeric record IDs
+  plus per-session sequences rather than restarting them after a process
+  restart.
+- The live log now emits one atomic sink batch for an ordinary record plus its
+  retention marker. It computes evictions without mutating the retained tail,
+  invokes the durable sink first, and only then removes old live records, so a
+  sink failure cannot cause a silent in-memory gap. The durable store rotates
+  before a marker batch, persists and seals that batch, then retires only whole
+  oldest sealed segments until both downward-configurable bounds hold. Crash
+  recovery can finish a marker-recorded retirement that was interrupted after
+  append but before deletion.
+- Persistence-enabled declarative hosts own the durable store, seed the live
+  log from it, expose payload-free `audit_inspection()` metadata, and close the
+  log before sealing/releasing the store. Durable initialization failure is a
+  bounded diagnostic with an in-memory fallback; hosts that did not opt into
+  persistent state do not create filesystem artifacts. Standalone public store
+  users receive explicit failures for tampering, lock contention, invalid
+  configuration, or append failure.
+- Verification is green at **1501/1501 CTest** and **1680 Python tests passed
+  with 18 expected platform skips**. Ruff is clean across Python and strict
+  mypy is green over **198 source files**. Native full builds are warning-clean,
+  `git diff --check` is clean, and no CI/workflow file was touched.
+- Remaining audit work: record syntactically valid requests and initial
+  capability outcomes safely at pre-admission, including queue rejection and
+  backpressure, while retaining the authoritative execution/delivery-time
+  recheck. Then implement parked-envelope allow-once continuation and the
+  registered `agent-approval` widget before remaining mutations or adapters.

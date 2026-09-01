@@ -645,6 +645,11 @@ TEST(ConfigRuntimeHost, RestoresBuilderAndMountedStateBeforeFirstFrame) {
               nlohmann::json::array({"old-table"}));
     EXPECT_EQ(inspection.at("write_interval_ms"), 5'000);
     EXPECT_EQ(inspection.at("primary_path"), state.path().u8string());
+    const nlohmann::json audit_inspection = host.audit_inspection();
+    EXPECT_TRUE(audit_inspection.at("durable"));
+    EXPECT_EQ(audit_inspection.at("directory"),
+              (state.path().parent_path() / "audit").u8string());
+    EXPECT_TRUE(audit_inspection.at("durable_count").is_number_unsigned());
 
     ASSERT_TRUE(table->resize_column("name", 23));
     clock.advance_ms(4'999);

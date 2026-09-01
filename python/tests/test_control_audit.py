@@ -16,6 +16,7 @@ from avui.control import (
     AuditEntry,
     AuditError,
     AuditLog,
+    AuditRecord,
 )
 from avui.data import RedactionPolicy
 
@@ -148,3 +149,63 @@ def test_audit_contract_rejects_unknown_events_and_unbounded_configuration() -> 
         AuditLog(max_records=1)
     with pytest.raises(AuditError, match="byte bound"):
         AuditLog(max_bytes=1024)
+    with pytest.raises(AuditError, match="record bound"):
+        AuditLog(max_records=10_001)
+    with pytest.raises(AuditError, match="byte bound"):
+        AuditLog(max_bytes=32 * 1024 * 1024 + 1)
+
+
+def test_json_round_trip_and_recovered_state_continue_identity_and_sequence() -> None:
+    first = AuditLog(timestamp_factory=_timestamp)
+    original = first.append(_entry(1))
+    decoded = AuditRecord.from_json(original.to_json())
+    assert decoded == original
+
+    batches: list[tuple[AuditRecord, ...]] = []
+    recovered = AuditLog(
+        timestamp_factory=_timestamp,
+        initial_records=(decoded,),
+        record_sink=batches.append,
+    )
+    next_record = recovered.append(_entry(2))
+    assert (next_record.record_id, next_record.sequence) == ("aud_2", 2)
+    assert batches == [(next_record,)]
+
+
+def test_sink_receives_retention_record_and_marker_as_one_batch() -> None:
+    batches: list[tuple[AuditRecord, ...]] = []
+    log = AuditLog(
+        timestamp_factory=_timestamp,
+        max_records=3,
+        max_bytes=16_384,
+        record_sink=batches.append,
+    )
+    for index in range(1, 5):
+        log.append(_entry(index))
+    assert len(batches) == 4
+    assert [record.event for record in batches[-1]] == [
+        "operation.invoke",
+        "replay.marker",
+    ]
+
+
+def test_failed_sink_does_not_evict_retained_records() -> None:
+    fail_sink = False
+
+    def sink(_records: tuple[AuditRecord, ...]) -> None:
+        if fail_sink:
+            raise RuntimeError("durable sink failed")
+
+    log = AuditLog(
+        timestamp_factory=_timestamp,
+        max_records=3,
+        max_bytes=16_384,
+        record_sink=sink,
+    )
+    for index in range(1, 4):
+        log.append(_entry(index))
+    retained = log.records
+    fail_sink = True
+    with pytest.raises(RuntimeError, match="durable sink"):
+        log.append(_entry(4))
+    assert log.records == retained

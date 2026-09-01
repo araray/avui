@@ -11,6 +11,7 @@ import json
 import re
 from typing import Final, cast
 
+from avui.core import canonicalize_address
 from avui.core.persistence import JsonValue, exact_json_value
 from avui.data.redaction import RedactionPolicy, Redactor
 
@@ -51,6 +52,7 @@ _TIMESTAMP = re.compile(
     r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]{1,9})?Z$"
 )
+_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 class AuditError(ValueError):
@@ -79,6 +81,16 @@ def _optional_text(value: object, field: str, maximum: int) -> str | None:
     if value is None:
         return None
     return _text(value, field, maximum)
+
+
+def _exact_object(
+    value: object,
+    keys: frozenset[str],
+    field: str,
+) -> dict[str, object]:
+    if not isinstance(value, dict) or frozenset(value) != keys:
+        raise AuditError(f"audit {field} has an invalid object shape")
+    return cast(dict[str, object], value)
 
 
 def _default_timestamp() -> str:
@@ -217,6 +229,15 @@ class AuditEntry:
             raise TypeError("audit capability check has the wrong type")
         if not isinstance(self.correlation, AuditCorrelation):
             raise TypeError("audit correlation has the wrong type")
+        for address, field in (
+            (self.target, "target"),
+            (self.approval_ref, "approval reference"),
+        ):
+            if address is not None and (
+                not address.startswith("avui://app/")
+                or canonicalize_address(address) != address
+            ):
+                raise AuditError(f"audit {field} must be a canonical address")
         payload = exact_json_value(self.payload, context="audit payload")
         object.__setattr__(self, "payload", deepcopy(payload))
 
@@ -241,6 +262,59 @@ class AuditRecord:
     redaction_fields: tuple[str, ...]
     redaction_policy: str
     payload_digest: str
+
+    def __post_init__(self) -> None:
+        _text(self.record_id, "record id", 256)
+        if not isinstance(self.timestamp, str) or not _TIMESTAMP.fullmatch(
+            self.timestamp
+        ):
+            raise AuditError("audit timestamp must be an RFC3339 UTC value")
+        if (
+            type(self.sequence) is not int
+            or not 1 <= self.sequence <= 2**64 - 1
+        ):
+            raise AuditError("audit sequence must be a positive uint64")
+        _text(self.session_id, "session id", 256)
+        if self.adapter not in _ADAPTERS:
+            raise AuditError("audit adapter is unknown")
+        if not isinstance(self.client_identity, AuditClientIdentity):
+            raise TypeError("audit client identity has the wrong type")
+        _text(self.trace_id, "trace id", 256)
+        if not isinstance(self.correlation, AuditCorrelation):
+            raise TypeError("audit correlation has the wrong type")
+        if self.event not in _EVENTS:
+            raise AuditError("audit event is unknown")
+        _optional_text(self.operation, "operation", 128)
+        _optional_text(self.target, "target", 4_096)
+        _optional_text(self.approval_ref, "approval reference", 4_096)
+        if self.capability_check is not None and not isinstance(
+            self.capability_check, AuditCapabilityCheck
+        ):
+            raise TypeError("audit capability check has the wrong type")
+        _text(self.status, "outcome status", 256)
+        _optional_text(self.error_code, "error code", 256)
+        if (
+            not isinstance(self.redaction_fields, tuple)
+            or len(self.redaction_fields) > 1_024
+            or len(set(self.redaction_fields)) != len(self.redaction_fields)
+        ):
+            raise AuditError("audit redaction fields must be bounded and unique")
+        for field in self.redaction_fields:
+            _text(field, "redaction field", 4_096)
+        _text(self.redaction_policy, "redaction policy", 256)
+        if not isinstance(self.payload_digest, str) or not _DIGEST.fullmatch(
+            self.payload_digest
+        ):
+            raise AuditError("audit payload digest must be a SHA-256 commitment")
+        for address, field in (
+            (self.target, "target"),
+            (self.approval_ref, "approval reference"),
+        ):
+            if address is not None and (
+                not address.startswith("avui://app/")
+                or canonicalize_address(address) != address
+            ):
+                raise AuditError(f"audit {field} must be a canonical address")
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -271,8 +345,116 @@ class AuditRecord:
             "payloadDigest": self.payload_digest,
         }
 
+    @classmethod
+    def from_json(cls, value: object) -> AuditRecord:
+        document = _exact_object(
+            value,
+            frozenset(
+                {
+                    "$schema",
+                    "recordId",
+                    "timestamp",
+                    "sequence",
+                    "sessionId",
+                    "adapter",
+                    "clientIdentity",
+                    "traceId",
+                    "correlation",
+                    "event",
+                    "operation",
+                    "target",
+                    "capabilityCheck",
+                    "approvalRef",
+                    "outcome",
+                    "redaction",
+                    "payloadDigest",
+                }
+            ),
+            "record",
+        )
+        if document["$schema"] != AUDIT_SCHEMA:
+            raise AuditError("audit record schema is unknown")
+        identity = _exact_object(
+            document["clientIdentity"],
+            frozenset({"name", "version", "transport", "origin"}),
+            "client identity",
+        )
+        correlation = _exact_object(
+            document["correlation"],
+            frozenset({"transcriptBlockId", "toolCallId"}),
+            "correlation",
+        )
+        outcome = _exact_object(
+            document["outcome"],
+            frozenset({"status", "errorCode"}),
+            "outcome",
+        )
+        redaction = _exact_object(
+            document["redaction"],
+            frozenset({"applied", "fields", "policy"}),
+            "redaction",
+        )
+        capability_value = document["capabilityCheck"]
+        capability: AuditCapabilityCheck | None
+        if capability_value is None:
+            capability = None
+        else:
+            selected_capability = _exact_object(
+                capability_value,
+                frozenset({"grant", "result"}),
+                "capability check",
+            )
+            capability = AuditCapabilityCheck(
+                _text(selected_capability["grant"], "capability grant", 256),
+                _text(selected_capability["result"], "capability result", 32),
+            )
+        fields = redaction["fields"]
+        if not isinstance(fields, list):
+            raise AuditError("audit redaction fields must be an array")
+        record = cls(
+            _text(document["recordId"], "record id", 256),
+            _text(document["timestamp"], "timestamp", 40),
+            cast(int, document["sequence"]),
+            _text(document["sessionId"], "session id", 256),
+            _text(document["adapter"], "adapter", 16),
+            AuditClientIdentity(
+                _text(identity["name"], "client name", 256),
+                _text(identity["version"], "client version", 128, empty=True),
+                _text(identity["transport"], "client transport", 128),
+                _text(identity["origin"], "client origin", 256),
+            ),
+            _text(document["traceId"], "trace id", 256),
+            AuditCorrelation(
+                _optional_text(
+                    correlation["transcriptBlockId"],
+                    "transcript block id",
+                    256,
+                ),
+                _optional_text(correlation["toolCallId"], "tool call id", 256),
+            ),
+            _text(document["event"], "event", 64),
+            _optional_text(document["operation"], "operation", 128),
+            _optional_text(document["target"], "target", 4_096),
+            capability,
+            _optional_text(
+                document["approvalRef"], "approval reference", 4_096
+            ),
+            _text(outcome["status"], "outcome status", 256),
+            _optional_text(outcome["errorCode"], "error code", 256),
+            tuple(_text(field, "redaction field", 4_096) for field in fields),
+            _text(redaction["policy"], "redaction policy", 256),
+            _text(document["payloadDigest"], "payload digest", 71),
+        )
+        applied = redaction["applied"]
+        if type(applied) is not bool or applied is not bool(record.redaction_fields):
+            raise AuditError(
+                "audit redaction applied flag does not match its field set"
+            )
+        return record
+
 
 TimestampFactory = Callable[[], str]
+AuditRecordSink = Callable[[tuple[AuditRecord, ...]], None]
 
 
 class AuditLog:
@@ -283,21 +465,33 @@ class AuditLog:
         *,
         redaction_policy: RedactionPolicy | None = None,
         timestamp_factory: TimestampFactory | None = None,
+        initial_records: tuple[AuditRecord, ...] = (),
+        record_sink: AuditRecordSink | None = None,
         max_records: int = DEFAULT_MAX_AUDIT_RECORDS,
         max_bytes: int = DEFAULT_MAX_AUDIT_BYTES,
     ) -> None:
-        if type(max_records) is not int or not 2 <= max_records <= 1_000_000:
+        if (
+            type(max_records) is not int
+            or not 2 <= max_records <= DEFAULT_MAX_AUDIT_RECORDS
+        ):
             raise AuditError("audit record bound is invalid")
         if (
             type(max_bytes) is not int
-            or not MIN_MAX_AUDIT_BYTES <= max_bytes <= 1_073_741_824
+            or not MIN_MAX_AUDIT_BYTES <= max_bytes <= DEFAULT_MAX_AUDIT_BYTES
         ):
             raise AuditError("audit byte bound is invalid")
         selected_factory = timestamp_factory or _default_timestamp
         if not callable(selected_factory):
             raise TypeError("audit timestamp factory must be callable")
+        if not isinstance(initial_records, tuple) or not all(
+            isinstance(record, AuditRecord) for record in initial_records
+        ):
+            raise TypeError("audit initial records must be an AuditRecord tuple")
+        if record_sink is not None and not callable(record_sink):
+            raise TypeError("audit record sink must be callable")
         self._redactor = Redactor(redaction_policy)
         self._timestamp_factory = selected_factory
+        self._record_sink = record_sink
         self._max_records = max_records
         self._max_bytes = max_bytes
         self._records: list[tuple[AuditRecord, int]] = []
@@ -305,6 +499,29 @@ class AuditLog:
         self._next_record = 0
         self._sequences: dict[str, int] = {}
         self._closed = False
+        record_ids: set[str] = set()
+        for record in initial_records:
+            if record.record_id in record_ids:
+                raise AuditError("audit initial record ids must be unique")
+            record_ids.add(record.record_id)
+            previous = self._sequences.get(record.session_id, 0)
+            if record.sequence <= previous:
+                raise AuditError("audit initial per-session sequences must increase")
+            self._sequences[record.session_id] = record.sequence
+            suffix = record.record_id.removeprefix("aud_")
+            if suffix != record.record_id and suffix.isascii() and suffix.isdigit():
+                self._next_record = max(self._next_record, int(suffix))
+            size = len(_canonical_bytes(cast(JsonValue, record.to_json())))
+            if (
+                len(self._records) + 1 > self._max_records
+                or self._bytes + size > self._max_bytes
+            ):
+                raise AuditError(
+                    "audit initial records exceed the configured retention bound"
+                )
+            self._records.append((record, size))
+            self._bytes += size
+        self._next_record = max(self._next_record, len(self._records))
 
     @property
     def count(self) -> int:
@@ -439,6 +656,8 @@ class AuditLog:
             or self._bytes + size > self._max_bytes
         )
         marker: tuple[AuditRecord, int] | None = None
+        eviction_count = 0
+        retained_after_eviction = self._bytes
         if overflow:
             marker = self._build(
                 AuditEntry(
@@ -452,17 +671,24 @@ class AuditLog:
                     operation="audit.retention",
                 )
             )
-            while self._records and (
-                len(self._records) + 2 > self._max_records
-                or self._bytes + size + marker[1] > self._max_bytes
+            while eviction_count < len(self._records) and (
+                len(self._records) - eviction_count + 2 > self._max_records
+                or retained_after_eviction + size + marker[1] > self._max_bytes
             ):
-                _old, old_size = self._records.pop(0)
-                self._bytes -= old_size
+                retained_after_eviction -= self._records[eviction_count][1]
+                eviction_count += 1
             if (
-                len(self._records) + 2 > self._max_records
-                or self._bytes + size + marker[1] > self._max_bytes
+                len(self._records) - eviction_count + 2 > self._max_records
+                or retained_after_eviction + size + marker[1] > self._max_bytes
             ):
                 raise AuditError("audit record and retention marker exceed the bound")
+        if self._record_sink is not None:
+            self._record_sink(
+                (record,) if marker is None else (record, marker[0])
+            )
+        if eviction_count:
+            self._records[:eviction_count] = []
+            self._bytes = retained_after_eviction
         self._records.append((record, size))
         self._bytes += size
         if marker is not None:

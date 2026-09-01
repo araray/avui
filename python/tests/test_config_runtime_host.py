@@ -1053,10 +1053,16 @@ views:
     ]
     assert inspection["write_interval_ms"] == 5_000
     assert inspection["primary_path"] == str(state_path)
+    audit_inspection = host.audit_inspection()
+    assert audit_inspection["durable"] is True
+    assert audit_inspection["directory"] == str(tmp_path / "audit")
+    assert isinstance(audit_inspection["durable_count"], int)
     assert table.resize_column("name", 23)
     assert host.persistence_coalescer is not None
     assert host.persistence_coalescer.pending
     host.close()
+
+    assert list((tmp_path / "audit").glob("seg_*.jsonl"))
 
     saved = decode_snapshot(
         state_path.read_bytes(),

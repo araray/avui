@@ -98,9 +98,16 @@ struct AuditRecord {
   nlohmann::json to_json() const;
 };
 
+AuditRecord audit_record_from_json(const nlohmann::json &document);
+
+using AuditRecordSink =
+    std::function<void(const std::vector<AuditRecord> &records)>;
+
 struct AuditLogOptions {
   data::RedactionPolicy redaction_policy;
   std::function<std::string()> timestamp_factory;
+  std::vector<AuditRecord> initial_records;
+  AuditRecordSink record_sink;
   std::size_t max_records = kDefaultMaximumAuditRecords;
   std::size_t max_bytes = kDefaultMaximumAuditBytes;
 };
@@ -130,6 +137,7 @@ private:
 
   data::Redactor redactor_;
   std::function<std::string()> timestamp_factory_;
+  AuditRecordSink record_sink_;
   std::size_t max_records_ = kDefaultMaximumAuditRecords;
   std::size_t max_bytes_ = kDefaultMaximumAuditBytes;
   std::deque<StoredRecord> records_;

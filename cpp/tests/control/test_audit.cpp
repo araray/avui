@@ -113,6 +113,80 @@ TEST(ControlAudit, ContractRejectsUnknownEventsAndUnboundedOptions) {
   AuditLogOptions bytes;
   bytes.max_bytes = 1'024;
   EXPECT_THROW(AuditLog(std::move(bytes)), AuditError);
+  AuditLogOptions too_many_records;
+  too_many_records.max_records = kDefaultMaximumAuditRecords + 1;
+  EXPECT_THROW(AuditLog(std::move(too_many_records)), AuditError);
+  AuditLogOptions too_many_bytes;
+  too_many_bytes.max_bytes = kDefaultMaximumAuditBytes + 1;
+  EXPECT_THROW(AuditLog(std::move(too_many_bytes)), AuditError);
+}
+
+TEST(ControlAudit, JsonRoundTripAndRecoveredStateContinueIdentityAndSequence) {
+  AuditLogOptions first_options;
+  first_options.timestamp_factory = timestamp;
+  AuditLog first(std::move(first_options));
+  const AuditRecord original = first.append(entry(1));
+  const AuditRecord decoded = audit_record_from_json(original.to_json());
+  EXPECT_EQ(decoded.to_json(), original.to_json());
+
+  std::vector<std::vector<AuditRecord>> batches;
+  AuditLogOptions recovered_options;
+  recovered_options.timestamp_factory = timestamp;
+  recovered_options.initial_records = {decoded};
+  recovered_options.record_sink =
+      [&batches](const std::vector<AuditRecord> &batch) {
+        batches.push_back(batch);
+      };
+  AuditLog recovered(std::move(recovered_options));
+  const AuditRecord next = recovered.append(entry(2));
+  EXPECT_EQ(next.record_id, "aud_2");
+  EXPECT_EQ(next.sequence, 2u);
+  ASSERT_EQ(batches.size(), 1u);
+  ASSERT_EQ(batches.front().size(), 1u);
+  EXPECT_EQ(batches.front().front().to_json(), next.to_json());
+}
+
+TEST(ControlAudit, SinkReceivesRetentionRecordAndMarkerAsOneBatch) {
+  std::vector<std::vector<AuditRecord>> batches;
+  AuditLogOptions options;
+  options.timestamp_factory = timestamp;
+  options.max_records = 3;
+  options.max_bytes = 16'384;
+  options.record_sink = [&batches](const std::vector<AuditRecord> &batch) {
+    batches.push_back(batch);
+  };
+  AuditLog log(std::move(options));
+  for (std::uint64_t index = 1; index <= 4; ++index) {
+    log.append(entry(index));
+  }
+  ASSERT_EQ(batches.size(), 4u);
+  ASSERT_EQ(batches.back().size(), 2u);
+  EXPECT_EQ(batches.back()[0].event, "operation.invoke");
+  EXPECT_EQ(batches.back()[1].event, "replay.marker");
+}
+
+TEST(ControlAudit, FailedSinkDoesNotEvictRetainedRecords) {
+  bool fail_sink = false;
+  AuditLogOptions options;
+  options.timestamp_factory = timestamp;
+  options.max_records = 3;
+  options.max_bytes = 16'384;
+  options.record_sink = [&fail_sink](const std::vector<AuditRecord> &) {
+    if (fail_sink) {
+      throw std::runtime_error("durable sink failed");
+    }
+  };
+  AuditLog log(std::move(options));
+  for (std::uint64_t index = 1; index <= 3; ++index) {
+    log.append(entry(index));
+  }
+  const auto retained = log.records();
+  fail_sink = true;
+  EXPECT_THROW(log.append(entry(4)), std::runtime_error);
+  ASSERT_EQ(log.records().size(), retained.size());
+  for (std::size_t index = 0; index < retained.size(); ++index) {
+    EXPECT_EQ(log.records()[index].to_json(), retained[index].to_json());
+  }
 }
 
 } // namespace
