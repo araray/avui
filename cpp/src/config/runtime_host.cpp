@@ -1148,10 +1148,38 @@ class DeclarativeRuntimeHost::Impl {
             fields["composer"] = persistence::capture_declared_fields(
                 object, persistence_redactor());
         }
+        nlohmann::json splits = nlohmann::json::array();
+        if (forest_ != nullptr) {
+            for (const std::string& identifier : forest_->widget_ids()) {
+                if (auto* split = dynamic_cast<widgets::SplitPane*>(
+                        forest_->find(identifier))) {
+                    splits.push_back(
+                        {{"id", identifier}, {"weights", split->weights()}});
+                }
+            }
+        }
+        persistence::PersistenceObject profile;
+        profile.stable_id = "agent-session.profile";
+        profile.declarations.push_back(PersistenceField{
+            "layout", "layout-state", nlohmann::json::object(),
+            Sensitivity::Internal, {}});
+        profile.values["layout"] = {
+            {"active_view", selected_view_id_}, {"splits", std::move(splits)}};
+        if (widgets::AgentTranscript* transcript = agent_transcript()) {
+            profile.declarations.push_back(PersistenceField{
+                "viewport", "object", nlohmann::json::object(),
+                Sensitivity::Internal, {}});
+            profile.values["viewport"] = transcript->viewport_state();
+        }
+        const nlohmann::json projected = persistence::capture_declared_fields(
+            profile, persistence_redactor());
+        for (const auto& [key, value] : projected.items()) {
+            fields[key] = value;
+        }
         return fields;
     }
 
-    void apply_agent_session_persistence() {
+    void apply_agent_content_persistence() {
         const auto selected =
             retained_agent_session_fields_.find("transcript");
         if (selected != retained_agent_session_fields_.end()) {
@@ -1249,6 +1277,182 @@ class DeclarativeRuntimeHost::Impl {
             diagnose(std::string("agent-session composer restore ignored: ") +
                      error.what());
         }
+    }
+
+    void activate_restored_view(std::string_view view_id) {
+        if (view_id == selected_view_id_) {
+            return;
+        }
+        const RuntimeView* view = forest_->find_view(view_id);
+        const auto root = mounted_root_ids_.find(std::string(view_id));
+        if (view == nullptr || root == mounted_root_ids_.end()) {
+            record_agent_session_stale_id(std::string(view_id));
+            return;
+        }
+        Scope& scope = app_.views().lifecycle_scope(view_id);
+        (void)tree_->activate_view_root(root->second, scope,
+                                        view_widget_prefix(view_id));
+        Widget* widget = tree_->find(root->second);
+        if (widget == nullptr) {
+            throw std::runtime_error("restored View root disappeared");
+        }
+        pipeline_->set_layout_root(widget, layout_engine_.get());
+        selected_view_id_ = std::string(view_id);
+        mounted_root_id_ = root->second;
+        view_scope_ = &scope;
+        control_resolver_->select_view(std::string(view_id));
+        (void)app_.views().activate(selected_view_id_,
+                                    "agent-session restore");
+    }
+
+    void record_agent_session_stale_id(std::string stable_id) {
+        auto& plan = persistence_state_.plan;
+        const auto existing = std::find_if(
+            plan.diagnostics.begin(), plan.diagnostics.end(),
+            [&stable_id](const persistence::RestoreDiagnostic& diagnostic) {
+                return diagnostic.code ==
+                           persistence::RestoreDiagnosticCode::StaleId &&
+                       diagnostic.section == "agent-session" &&
+                       diagnostic.stable_id == stable_id;
+            });
+        const std::string message = "stale snapshot id '" + stable_id +
+                                    "' in section 'agent-session'";
+        if (existing == plan.diagnostics.end()) {
+            plan.diagnostics.push_back(
+                {persistence::RestoreDiagnosticCode::StaleId,
+                 "agent-session", stable_id, "", message});
+            if (std::find(plan.stale_ids.begin(), plan.stale_ids.end(),
+                          stable_id) == plan.stale_ids.end()) {
+                plan.stale_ids.push_back(std::move(stable_id));
+                std::sort(plan.stale_ids.begin(), plan.stale_ids.end());
+            }
+        }
+        diagnose(message);
+    }
+
+    void apply_agent_layout_persistence() {
+        const auto selected = retained_agent_session_fields_.find("layout");
+        if (selected == retained_agent_session_fields_.end()) {
+            return;
+        }
+        const nlohmann::json& raw = *selected;
+        if (!raw.is_object() || raw.size() != 2 ||
+            !raw.contains("active_view") || !raw.contains("splits") ||
+            !raw.at("active_view").is_string() ||
+            !raw.at("splits").is_array()) {
+            diagnose("agent-session restore ignored invalid layout state");
+            return;
+        }
+        struct SplitChange {
+            widgets::SplitPane* widget = nullptr;
+            std::vector<std::int32_t> prior;
+            std::vector<std::int32_t> restored;
+        };
+        std::vector<SplitChange> changes;
+        std::set<std::string> seen;
+        for (const nlohmann::json& entry : raw.at("splits")) {
+            if (!entry.is_object() || entry.size() != 2 ||
+                !entry.contains("id") || !entry.contains("weights") ||
+                !entry.at("id").is_string() ||
+                !entry.at("weights").is_array()) {
+                diagnose("agent-session restore ignored invalid layout state");
+                return;
+            }
+            const std::string identifier = entry.at("id").get<std::string>();
+            if (!seen.insert(identifier).second) {
+                diagnose("agent-session restore ignored invalid layout state");
+                return;
+            }
+            std::vector<std::int32_t> weights;
+            weights.reserve(entry.at("weights").size());
+            for (const nlohmann::json& value : entry.at("weights")) {
+                std::uint64_t weight = 0;
+                if (value.is_number_unsigned()) {
+                    weight = value.get<std::uint64_t>();
+                } else if (value.is_number_integer()) {
+                    const auto signed_weight = value.get<std::int64_t>();
+                    if (signed_weight <= 0) {
+                        diagnose(
+                            "agent-session restore ignored invalid layout state");
+                        return;
+                    }
+                    weight = static_cast<std::uint64_t>(signed_weight);
+                } else {
+                    diagnose(
+                        "agent-session restore ignored invalid layout state");
+                    return;
+                }
+                if (weight == 0 || weight > layout::kMaxSplitWeight) {
+                    diagnose(
+                        "agent-session restore ignored invalid layout state");
+                    return;
+                }
+                weights.push_back(static_cast<std::int32_t>(weight));
+            }
+            auto* split = dynamic_cast<widgets::SplitPane*>(
+                forest_->find(identifier));
+            if (split == nullptr) {
+                record_agent_session_stale_id(identifier);
+                continue;
+            }
+            changes.push_back(
+                SplitChange{split, split->weights(), std::move(weights)});
+        }
+        std::size_t attempted = 0;
+        const std::string previous_view = selected_view_id_;
+        try {
+            for (SplitChange& change : changes) {
+                ++attempted;
+                change.widget->set_weights(change.restored);
+            }
+            activate_restored_view(
+                raw.at("active_view").get_ref<const std::string&>());
+        } catch (const std::exception& error) {
+            while (attempted > 0) {
+                --attempted;
+                try {
+                    changes[attempted].widget->set_weights(
+                        changes[attempted].prior);
+                } catch (const std::exception& rollback_error) {
+                    diagnose(std::string("agent-session layout rollback "
+                                         "failed: ") +
+                             rollback_error.what());
+                }
+            }
+            try {
+                activate_restored_view(previous_view);
+            } catch (const std::exception& rollback_error) {
+                diagnose(std::string("agent-session View rollback failed: ") +
+                         rollback_error.what());
+            }
+            diagnose(std::string("agent-session layout restore ignored: ") +
+                     error.what());
+        }
+    }
+
+    void apply_agent_viewport_persistence() {
+        const auto selected = retained_agent_session_fields_.find("viewport");
+        if (selected == retained_agent_session_fields_.end()) {
+            return;
+        }
+        widgets::AgentTranscript* transcript = agent_transcript();
+        if (transcript == nullptr) {
+            diagnose("agent-session restore ignored viewport because no "
+                     "agent-transcript widget exists");
+            return;
+        }
+        try {
+            transcript->restore_viewport_state(*selected);
+        } catch (const std::exception& error) {
+            diagnose(std::string("agent-session viewport restore ignored: ") +
+                     error.what());
+        }
+    }
+
+    void apply_agent_session_persistence() {
+        apply_agent_content_persistence();
+        apply_agent_layout_persistence();
+        apply_agent_viewport_persistence();
     }
 
     persistence::SnapshotSection capture_persistence_section(
@@ -2303,6 +2507,7 @@ class DeclarativeRuntimeHost::Impl {
                                            : nullptr;
                 focus_.push_scope(std::move(scope), "view-switch");
             }
+            note_persistence_change();
             return commands::CommandResult::completed(
                 {{"view_id", selected_view_id_}});
         } catch (const std::exception& error) {

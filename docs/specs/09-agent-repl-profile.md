@@ -218,14 +218,22 @@ Session persistence gives operators resumable agent sessions without making the 
         },
         "composer": {"history": ["…redaction-filtered entries…"], "draft": null},
         "approvals": {"remembered": [
-          {"capability": "filesystem.write", "scope": "scoped",
-           "argument_pattern": {"path_prefix": "/srv/out"}, "expires_ms": 1787788800000}
+          {"id": "policy_save_output", "capability": "fs.write",
+           "scope": "scoped", "operation": "command.invoke",
+           "target_pattern": "avui://app/agent-console/command/save-output",
+           "argument_pattern": {"path_prefix": "/srv/out"},
+           "created_ms": 1787702400000, "expires_ms": 1787788800000,
+           "required_trust": "trusted"}
         ]},
-        "layout": {"active_view": "main", "splits": [{"view": "main", "ratio": 0.7}]},
+        "layout": {"active_view": "main", "splits": [{"id": "main-split", "weights": [7, 3]}]},
         "model": {"provider": "provider:agent_primary", "parameters": {"temperature": 0.2}},
-        "viewport": {"anchor_block": "blk_0187", "following": true}
+        "viewport": {"anchor_block": 187, "following": true}
       }
     }
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "digest": "sha256:b202bfba536847c7a8ae687ce8d6277a9a79e308fc67ea1dcb4850130c085a87"
   }
 }
 ```
@@ -285,3 +293,4 @@ Fatal errors in an agent session carry the same terminal obligation as everywher
 |---|---|---|---|---|
 | 1.0.0-draft.0 | 2026-08-25 | Initial draft of chapter 10 per outline §10 and ratifications: profile definition on the generic core with the widget-role matrix (Table 10.1); transcript and composer widgets (§10.2) with block status markers (Table 10.3); approval/permission overlay lifecycle FSM (Tables 10.5–10.6) with presentation, keyboard, remember-scope, and timeout policy; tool-call inspector, diff/patch viewer, and agent/task graph (§10.3.2–10.3.4); cancellation chord policy (Table 10.8) with SIGINT rendering-integrity invariants; session persistence field table with sensitivity classification (Table 10.10) and session snapshot profile schema (Schema 10.1); streaming wiring with the backpressure worked example (§10.5.1); optional REPL adapters, safe command palette, and panic/safe-mode UI (§10.5.2–10.5.4). | AVUI-AGT-002…024 | drafting stage / pending Stage 4 integration review |
 | 1.0.0-draft.0 | 2026-09-01 | Stage 4 integration consistency pass (editorial, file 16 review finding): the concrete command IDs `approval.allow`, `approval.deny`, `approval.cycle_scope`, and `approval.toggle_details` adopted into §10.3.1 as the commands satisfying the keyboard-complete approval overlay, with enablement while `PRESENTED`, the trust-stance gate on the `remembered` scope, and `Esc` dispatching `approval.deny` — matching the command reference republished in [file 16, §17.2.2]. No new canonical ID allocated and no requirement row changed — the IDs bind to the existing AVUI-AGT-011 obligation. | AVUI-AGT-011 (prose context only; row unchanged) | integration swarm / orchestrator |
+| 1.0.0-draft.0 | 2026-09-01 | Implementation reconciliation corrected Schema 10.1 to the exact version-3 runtime representation: complete remembered-policy records, stable split widget IDs with integer weights, numeric transcript block anchors, and the required canonical SHA-256 integrity object. No requirement changed. | AVUI-AGT-018…020 (example correction only) | implementation reconciliation / pending review |

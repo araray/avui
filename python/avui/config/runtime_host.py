@@ -61,6 +61,9 @@ from avui.persistence import (
     PersistenceObject,
     RedactionResult,
     Redactor,
+    RestoreDiagnostic,
+    RestoreDiagnosticCode,
+    RestorePlan,
     SnapshotEnvelope,
     SnapshotSaveCoalescer,
     SnapshotSection,
@@ -115,6 +118,7 @@ from avui.widgets import (
     DiffReviewActionService,
     PromptTemplateRegistry,
     AgentTranscript,
+    SplitPane,
     Tabs,
     ToolActionService,
 )
@@ -1729,9 +1733,35 @@ class DeclarativeRuntimeHost:
                 ),
                 redactor=redactor,
             )
+        splits = [
+            {"id": identifier, "weights": list(widget.weights)}
+            for identifier in self.forest.widget_ids
+            if isinstance((widget := self.forest.find(identifier)), SplitPane)
+        ]
+        internal_declarations = [
+            PersistenceField("layout", "layout-state", {}, Sensitivity.INTERNAL)
+        ]
+        internal_values: dict[str, object] = {
+            "layout": {"active_view": self.view.id, "splits": splits}
+        }
+        if transcript is not None:
+            internal_declarations.append(
+                PersistenceField("viewport", "object", {}, Sensitivity.INTERNAL)
+            )
+            internal_values["viewport"] = transcript.viewport_state()
+        fields.update(
+            capture_declared_fields(
+                PersistenceObject(
+                    "agent-session.profile",
+                    tuple(internal_declarations),
+                    internal_values,
+                ),
+                redactor=redactor,
+            )
+        )
         return fields
 
-    def _apply_agent_session_persistence(self) -> None:
+    def _apply_agent_content_persistence(self) -> None:
         raw = self._retained_agent_session_fields.get("transcript")
         if raw is not None:
             transcript = self._agent_transcript()
@@ -1810,6 +1840,131 @@ class DeclarativeRuntimeHost:
                         f"{rollback_error}"
                     )
             self.diagnose(f"agent-session composer restore ignored: {error}")
+
+    def _activate_restored_view(self, view_id: str) -> None:
+        if view_id == self.view.id:
+            return
+        selected = self.forest.find_view(view_id)
+        root_id = self._mounted_root_ids.get(view_id)
+        if selected is None or root_id is None:
+            self._record_agent_session_stale_id(view_id)
+            return
+        scope = self.application.views.lifecycle_scope(view_id)
+        self.tree.activate_view_root(
+            root_id,
+            scope,
+            self._view_widget_prefix(view_id),
+        )
+        self.view = selected
+        self._mounted_root_id = root_id
+        self.control_resolver.select_view(view_id)
+        self.application.views.activate(view_id, "agent-session restore")
+
+    def _record_agent_session_stale_id(self, stable_id: str) -> None:
+        plan = self.persistence_state.plan
+        message = f"stale snapshot id {stable_id!r} in section 'agent-session'"
+        diagnostics = plan.diagnostics
+        if not any(
+            diagnostic.code is RestoreDiagnosticCode.STALE_ID
+            and diagnostic.section == "agent-session"
+            and diagnostic.stable_id == stable_id
+            for diagnostic in diagnostics
+        ):
+            diagnostics += (
+                RestoreDiagnostic(
+                    RestoreDiagnosticCode.STALE_ID,
+                    "agent-session",
+                    stable_id,
+                    "",
+                    message,
+                ),
+            )
+            stale_ids = tuple(sorted(set((*plan.stale_ids, stable_id))))
+            self.persistence_state = replace(
+                self.persistence_state,
+                plan=RestorePlan(
+                    plan.builder_values,
+                    plan.mounted_values,
+                    diagnostics,
+                    stale_ids,
+                ),
+            )
+        self.diagnose(message)
+
+    def _apply_agent_layout_persistence(self) -> None:
+        raw = self._retained_agent_session_fields.get("layout")
+        if raw is None:
+            return
+        if (
+            not isinstance(raw, dict)
+            or set(raw) != {"active_view", "splits"}
+            or not isinstance(raw["active_view"], str)
+            or not isinstance(raw["splits"], list)
+        ):
+            self.diagnose("agent-session restore ignored invalid layout state")
+            return
+        changes: list[tuple[SplitPane, tuple[int, ...], list[int]]] = []
+        seen: set[str] = set()
+        for entry in raw["splits"]:
+            if (
+                not isinstance(entry, dict)
+                or set(entry) != {"id", "weights"}
+                or not isinstance(entry["id"], str)
+                or not isinstance(entry["weights"], list)
+                or any(type(value) is not int or value <= 0 for value in entry["weights"])
+                or entry["id"] in seen
+            ):
+                self.diagnose("agent-session restore ignored invalid layout state")
+                return
+            seen.add(entry["id"])
+            widget = self.forest.find(entry["id"])
+            if not isinstance(widget, SplitPane):
+                self._record_agent_session_stale_id(entry["id"])
+                continue
+            changes.append((widget, widget.weights, list(entry["weights"])))
+        changed: list[tuple[SplitPane, tuple[int, ...]]] = []
+        previous_view = self.view.id
+        try:
+            for widget, prior, weights in changes:
+                widget.set_weights(weights)
+                changed.append((widget, prior))
+            self._activate_restored_view(raw["active_view"])
+        except (TypeError, ValueError, RuntimeError) as error:
+            for widget, rollback_weights in reversed(changed):
+                try:
+                    widget.set_weights(rollback_weights)
+                except (TypeError, ValueError, RuntimeError) as rollback_error:
+                    self.diagnose(
+                        f"agent-session layout rollback failed: {rollback_error}"
+                    )
+            try:
+                self._activate_restored_view(previous_view)
+            except (TypeError, ValueError, RuntimeError) as rollback_error:
+                self.diagnose(
+                    f"agent-session View rollback failed: {rollback_error}"
+                )
+            self.diagnose(f"agent-session layout restore ignored: {error}")
+
+    def _apply_agent_viewport_persistence(self) -> None:
+        raw = self._retained_agent_session_fields.get("viewport")
+        if raw is None:
+            return
+        transcript = self._agent_transcript()
+        if transcript is None:
+            self.diagnose(
+                "agent-session restore ignored viewport because no "
+                "agent-transcript widget exists"
+            )
+            return
+        try:
+            transcript.restore_viewport_state(raw)
+        except (TypeError, ValueError, RuntimeError) as error:
+            self.diagnose(f"agent-session viewport restore ignored: {error}")
+
+    def _apply_agent_session_persistence(self) -> None:
+        self._apply_agent_content_persistence()
+        self._apply_agent_layout_persistence()
+        self._apply_agent_viewport_persistence()
 
     def _capture_persistence_section(
         self, view_scope: str | None = None
@@ -2524,6 +2679,7 @@ class DeclarativeRuntimeHost:
                     ScopeConfig(next_view.id, next_root, default_target=target),
                     "view switch",
                 )
+            self._note_persistence_change()
             return CommandResult.completed({"view_id": next_view.id})
         except Exception as error:
             try:

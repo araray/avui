@@ -34,6 +34,7 @@
 #include <avui/widgets/agent_tool_inspector.hpp>
 #include <avui/widgets/agent_transcript.hpp>
 #include <avui/widgets/button.hpp>
+#include <avui/widgets/containers.hpp>
 #include <avui/widgets/dialog.hpp>
 #include <avui/widgets/label.hpp>
 #include <avui/widgets/progress_bar.hpp>
@@ -274,6 +275,27 @@ views:
   main:
     children:
       - {type: agent-composer, id: root, persist_history: false, persist_draft: true}
+)yaml");
+}
+
+ConstructionPlan agent_layout_plan() {
+    return plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Agent Layout Host, id: com.example.agent-layout-host, profile: agent-repl}
+settings: {target_fps: 60}
+views:
+  main:
+    focus: transcript
+    children:
+      - type: split
+        id: session-split
+        weights: [1, 1]
+        children:
+          - {type: agent-transcript, id: transcript}
+          - {type: label, id: status, text: Status}
+  secondary:
+    children:
+      - {type: label, id: secondary-label, text: Secondary}
 )yaml");
 }
 
@@ -1321,6 +1343,116 @@ TEST(ConfigRuntimeHost,
     EXPECT_EQ(restored->value(), "restored draft");
     EXPECT_TRUE(restored->draft_restored());
     ASSERT_NE(resumed.request_shutdown("composer draft restored"),
+              PostResult::Rejected);
+    while (resumed.application().state() != AppState::TERMINATED) {
+        (void)resumed.run_cycle();
+    }
+}
+
+TEST(ConfigRuntimeHost,
+     AgentLayoutAndTranscriptViewportRestoreBeforeFirstFrame) {
+    RuntimeStateDirectory state;
+    const auto config = [&] {
+        RuntimeHostConfig selected;
+        selected.activate_providers = false;
+        selected.state_path = state.path();
+        selected.persistence_instance_id = "agent-layout-test";
+        selected.agent_session_id_factory = [] { return "sess_layout"; };
+        selected.persistence_redactor =
+            [](const persistence::CaptureContext&,
+               const nlohmann::json& value) {
+                return persistence::RedactionResult::keep(value);
+            };
+        return selected;
+    };
+
+    {
+        VirtualClock clock;
+        backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+        DeclarativeRuntimeHost host(agent_layout_plan(), backend, clock,
+                                    config());
+        host.start();
+        auto* transcript = dynamic_cast<widgets::AgentTranscript*>(
+            host.widgets().find("transcript"));
+        auto* split = dynamic_cast<widgets::SplitPane*>(
+            host.widgets().find("session-split"));
+        ASSERT_NE(transcript, nullptr);
+        ASSERT_NE(split, nullptr);
+        for (std::int64_t index = 0; index < 3; ++index) {
+            transcript->model().append_block(
+                widgets::TranscriptRole::Assistant,
+                "block " + std::to_string(index + 1), 1000 + index);
+        }
+        transcript->restore_viewport_state(
+            {{"anchor_block", 2}, {"following", false}});
+        split->set_weights({3, 1});
+        const commands::CommandResult switched =
+            host.commands().invoke("view.next", nullptr, {});
+        ASSERT_EQ(switched.status, commands::CommandStatus::Completed);
+        EXPECT_EQ(host.selected_view_id(), "secondary");
+        host.application().drain(4096);
+        ASSERT_NE(host.request_shutdown("save agent layout"),
+                  PostResult::Rejected);
+        while (host.application().state() != AppState::TERMINATED) {
+            (void)host.run_cycle();
+        }
+    }
+
+    const auto fields = state.read("com.example.agent-layout-host")
+                            .sections.at("agent-session")
+                            .fields;
+    EXPECT_EQ(fields.at("layout"),
+              (nlohmann::json{
+                  {"active_view", "secondary"},
+                  {"splits",
+                   nlohmann::json::array(
+                       {{{"id", "session-split"},
+                         {"weights", {3, 1}}}})}}));
+    EXPECT_EQ(fields.at("viewport"),
+              (nlohmann::json{{"anchor_block", 2},
+                              {"following", false}}));
+
+    persistence::SnapshotEnvelope with_stale =
+        state.read("com.example.agent-layout-host");
+    with_stale.snapshot_id = "agent-layout-with-stale-split";
+    with_stale.sections.at("agent-session")
+        .fields["layout"]["splits"]
+        .push_back({{"id", "removed-split"}, {"weights", {1, 1}}});
+    state.write(with_stale);
+
+    VirtualClock clock;
+    backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    DeclarativeRuntimeHost resumed(agent_layout_plan(), backend, clock,
+                                   config());
+    resumed.start();
+    auto* transcript = dynamic_cast<widgets::AgentTranscript*>(
+        resumed.widgets().find("transcript"));
+    auto* split = dynamic_cast<widgets::SplitPane*>(
+        resumed.widgets().find("session-split"));
+    EXPECT_EQ(resumed.pipeline().frames_committed(), 1u);
+    EXPECT_EQ(resumed.selected_view_id(), "secondary");
+    EXPECT_EQ(resumed.application().views().active_view(), "secondary");
+    ASSERT_NE(split, nullptr);
+    EXPECT_EQ(split->weights(), std::vector<std::int32_t>({3, 1}));
+    ASSERT_NE(transcript, nullptr);
+    EXPECT_EQ(transcript->viewport_state(),
+              (nlohmann::json{{"anchor_block", 2},
+                              {"following", false}}));
+    const nlohmann::json restore =
+        resumed.persistence_inspection().at("restore");
+    EXPECT_EQ(restore.at("stale_count"), 1);
+    EXPECT_EQ(restore.at("stale_ids"),
+              nlohmann::json::array({"removed-split"}));
+    EXPECT_EQ(
+        restore.at("diagnostics"),
+        nlohmann::json::array(
+            {{{"code", "stale-id"},
+              {"section", "agent-session"},
+              {"stable_id", "removed-split"},
+              {"field", ""},
+              {"message",
+               "stale snapshot id 'removed-split' in section 'agent-session'"}}}));
+    ASSERT_NE(resumed.request_shutdown("agent layout restored"),
               PostResult::Rejected);
     while (resumed.application().state() != AppState::TERMINATED) {
         (void)resumed.run_cycle();

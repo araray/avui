@@ -135,6 +135,16 @@ TEST(AgentTranscriptModel,
                            ["content_available"],
               false);
 
+    AgentTranscript viewport(config("viewport"), exact);
+    viewport.restore_viewport_state(
+        {{"anchor_block", 2}, {"following", false}});
+    EXPECT_EQ(viewport.viewport_state(),
+              (nlohmann::json{{"anchor_block", 2}, {"following", false}}));
+    viewport.restore_viewport_state(
+        {{"anchor_block", 999}, {"following", false}});
+    EXPECT_EQ(viewport.viewport_state(),
+              (nlohmann::json{{"anchor_block", 3}, {"following", false}}));
+
     const nlohmann::json before = exact.inspect();
     nlohmann::json broken = metadata;
     broken["block_count"] = 4;

@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R47; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R52; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14868,3 +14868,31 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   file was touched.
 - Next: adapt `layout.state`, model provider/settings, and transcript viewport;
   then add the session snapshot index/retention surface.
+
+### R52 — layout and transcript viewport session fields (AVUI-AGT-018…020 / AVUI-SER-019…020 PARTIAL)
+
+- Both declarative hosts now project internal version-3 layout state as the
+  active top-level View plus every SplitPane's stable widget ID and exact
+  positive integer weight vector. Successful semantic View switches schedule
+  persistence recapture.
+- Startup validates the complete layout object before mutation, ignores stale
+  View/split IDs with diagnostics, applies valid split changes transactionally,
+  rolls them back if a later change fails, activates the restored View, and
+  completes the operation before frame one. Agent-session stale IDs join the
+  shared restore inspection's sorted count/list and structured diagnostics.
+- AgentTranscript now exposes a profile-level viewport projection in both
+  runtimes. It maps the TextView line anchor to a numeric stable transcript
+  block ID plus the follow flag; restore maps back to the current header line,
+  and a missing/stale block clamps to the newest retained block.
+- Reconciled restored file 09 Schema 10.1 with the exact version-3 runtime
+  representation: complete remembered-policy records, stable split IDs with
+  integer weights, numeric block anchors, and a valid canonical SHA-256
+  integrity object. The example is now executed by the Python spec test.
+  File 13's migration walkthrough now uses the same viewport/layout shapes and
+  names the correct `agent-session` stale-ID section.
+- Verification: the warning-clean native build succeeds; all **38 focused
+  native runtime-host/transcript tests** and **44 Python runtime-host/
+  transcript/spec-example tests** pass. Focused Ruff and strict mypy are clean.
+  Diff hygiene is clean. No CI/workflow file was touched.
+- Next: implement and validate `model.settings`, then add concrete
+  agent-session migration/indexing and retention-facing session discovery.

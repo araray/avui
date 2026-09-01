@@ -1064,6 +1064,45 @@ class AgentTranscript(TextView):
             raise TypeError("agent transcript persist_content must be a boolean")
         return self._persist_content.set(enabled)
 
+    def viewport_state(self) -> dict[str, object]:
+        """Return the session viewport anchored by transcript block identity."""
+
+        top_index = self.buffer.find_line(self.scroll_line_id)
+        anchor_block: int | None = None
+        if top_index is not None:
+            for block in self._model.blocks:
+                line_id = self._header_lines.get(block.id)
+                index = self.buffer.find_line(line_id) if line_id is not None else None
+                if index is None or index > top_index:
+                    break
+                anchor_block = block.id
+        return {"anchor_block": anchor_block, "following": self.following}
+
+    def restore_viewport_state(self, state: object) -> None:
+        """Restore a block anchor, clamping stale anchors to the newest block."""
+
+        if not isinstance(state, dict) or set(state) != {
+            "anchor_block",
+            "following",
+        }:
+            raise ValueError("agent transcript viewport has invalid shape")
+        anchor = state["anchor_block"]
+        following = state["following"]
+        if (
+            (anchor is not None and (type(anchor) is not int or anchor <= 0))
+            or type(following) is not bool
+        ):
+            raise ValueError("agent transcript viewport has invalid values")
+        block_id = anchor if isinstance(anchor, int) else None
+        if block_id not in self._header_lines:
+            block_id = self._model.blocks[-1].id if self._model.blocks else None
+        line_id = self._header_lines.get(block_id) if block_id is not None else None
+        if line_id is not None:
+            self.restore_persistence_field(
+                "scroll_anchor", {"line_id": line_id, "wrap_row": 0}
+            )
+        self.set_follow(following)
+
     def _persist_content_changed(self, _old: bool, enabled: bool) -> None:
         if not enabled:
             self._persist_content_audited = False
@@ -1384,6 +1423,7 @@ class AgentTranscript(TextView):
         transcript = self._model.inspect()
         transcript["timestamp_mode"] = self.timestamp_mode.value
         transcript["persist_content"] = self.persist_content
+        transcript["viewport"] = self.viewport_state()
         output["agent_transcript"] = transcript
         output["accessibility"] = {
             "role": "log",

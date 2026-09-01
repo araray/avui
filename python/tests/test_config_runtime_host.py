@@ -79,6 +79,7 @@ from avui.widgets import (
     CanvasRendererRegistry,
     Dialog,
     PromptTemplateRegistry,
+    SplitPane,
     Table,
     TranscriptRole,
 )
@@ -1622,6 +1623,137 @@ views:
     assert restored.history == ()
     assert restored.value == "restored draft"
     assert restored.draft_restored
+    resumed.close()
+
+
+def test_agent_layout_and_transcript_viewport_restore_before_first_frame(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / "agent-layout.yaml"
+    config_path.write_text(
+        """\
+schema: avui.app/v1
+application: {name: Agent layout, id: com.example.agent-layout, profile: agent-repl}
+views:
+  main:
+    focus: transcript
+    children:
+      - type: split
+        id: session-split
+        weights: [1, 1]
+        children:
+          - {type: agent-transcript, id: transcript}
+          - {type: label, id: status, text: Status}
+  secondary:
+    children:
+      - {type: label, id: secondary-label, text: Secondary}
+""",
+        encoding="utf-8",
+    )
+    loaded = load_fully_validated_app(config_path)
+    assert loaded.ok and loaded.plan is not None
+    assert loaded.source.document is not None
+    state_path = tmp_path / "agent-layout-state.json"
+
+    def make_host() -> DeclarativeRuntimeHost:
+        return DeclarativeRuntimeHost(
+            loaded.plan,
+            loaded.source.document,
+            config_path,
+            RuntimeHostConfig(
+                activate_providers=False,
+                force_ascii=True,
+                state_path=state_path,
+                persistence_instance_id="agent-layout-test",
+                agent_session_id_factory=lambda: "sess_layout",
+                persistence_redactor=lambda _context, value: RedactionResult.keep(
+                    value
+                ),
+            ),
+            HeadlessBackend(HeadlessConfig(Size(60, 12))),
+        )
+
+    first = make_host()
+    first.start()
+    transcript = first.tree.find("transcript")
+    split = first.tree.find("session-split")
+    assert isinstance(transcript, AgentTranscript)
+    assert isinstance(split, SplitPane)
+    for index in range(3):
+        transcript.model.append_block(
+            TranscriptRole.ASSISTANT, f"block {index + 1}", 1000 + index
+        )
+    transcript.restore_viewport_state({"anchor_block": 2, "following": False})
+    assert split.set_weights([3, 1])
+    switched = first.commands.invoke("view.next", None, CommandContext())
+    assert switched.status is CommandStatus.COMPLETED
+    assert first.view.id == "secondary"
+    first.application.drain(4096)
+    first.close()
+
+    saved = decode_snapshot(
+        state_path.read_bytes(), expected_app="com.example.agent-layout"
+    )
+    fields = saved.sections["agent-session"].fields
+    assert fields["layout"] == {
+        "active_view": "secondary",
+        "splits": [{"id": "session-split", "weights": [3, 1]}],
+    }
+    assert fields["viewport"] == {"anchor_block": 2, "following": False}
+
+    retained_fields = dict(fields)
+    retained_layout = dict(retained_fields["layout"])
+    retained_layout["splits"] = [
+        *retained_layout["splits"],
+        {"id": "removed-split", "weights": [1, 1]},
+    ]
+    retained_fields["layout"] = retained_layout
+    state_path.write_bytes(
+        encode_snapshot(
+            SnapshotEnvelope(
+                "agent-layout-with-stale-split",
+                saved.app,
+                saved.created_ms,
+                saved.app_version,
+                {
+                    **saved.sections,
+                    "agent-session": SnapshotSection(
+                        "avui.session/v1", 3, retained_fields
+                    ),
+                },
+            )
+        )
+    )
+
+    resumed = make_host()
+    resumed.start()
+    restored_transcript = resumed.tree.find("transcript")
+    restored_split = resumed.tree.find("session-split")
+    assert resumed.pipeline.frames_committed == 1
+    assert resumed.view.id == "secondary"
+    assert resumed.application.views.active_view == "secondary"
+    assert isinstance(restored_split, SplitPane)
+    assert restored_split.weights == (3, 1)
+    assert isinstance(restored_transcript, AgentTranscript)
+    assert restored_transcript.viewport_state() == {
+        "anchor_block": 2,
+        "following": False,
+    }
+    restore = resumed.persistence_inspection()["restore"]
+    assert isinstance(restore, dict)
+    assert restore["stale_count"] == 1
+    assert restore["stale_ids"] == ["removed-split"]
+    assert restore["diagnostics"] == [
+        {
+            "code": "stale-id",
+            "section": "agent-session",
+            "stable_id": "removed-split",
+            "field": "",
+            "message": (
+                "stale snapshot id 'removed-split' in section 'agent-session'"
+            ),
+        }
+    ]
     resumed.close()
 
 

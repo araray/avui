@@ -1014,6 +1014,68 @@ void AgentTranscript::set_timestamp_mode(TranscriptTimestampMode mode) {
     timestamp_mode_.set(to_string(mode));
 }
 
+nlohmann::json AgentTranscript::viewport_state() const {
+    const nlohmann::json anchor = capture_persistence_field("scroll_anchor");
+    const std::uint64_t line_id = anchor.at("line_id").get<std::uint64_t>();
+    const auto top = buffer().find_line(line_id);
+    nlohmann::json block_id = nullptr;
+    if (top.has_value()) {
+        for (const TranscriptBlock& block : model_.blocks()) {
+            const auto line = header_lines_.find(block.id);
+            if (line == header_lines_.end()) {
+                break;
+            }
+            const auto index = buffer().find_line(line->second);
+            if (!index.has_value() || *index > *top) {
+                break;
+            }
+            block_id = block.id;
+        }
+    }
+    return {{"anchor_block", std::move(block_id)},
+            {"following", following()}};
+}
+
+void AgentTranscript::restore_viewport_state(const nlohmann::json& state) {
+    if (!state.is_object() || state.size() != 2 ||
+        !state.contains("anchor_block") || !state.contains("following") ||
+        !state.at("following").is_boolean() ||
+        (!state.at("anchor_block").is_null() &&
+         !state.at("anchor_block").is_number_unsigned() &&
+         !state.at("anchor_block").is_number_integer())) {
+        throw std::invalid_argument(
+            "agent transcript viewport has invalid shape");
+    }
+    std::optional<std::uint64_t> requested;
+    if (!state.at("anchor_block").is_null()) {
+        if (state.at("anchor_block").is_number_integer()) {
+            const auto value = state.at("anchor_block").get<std::int64_t>();
+            if (value <= 0) {
+                throw std::invalid_argument(
+                    "agent transcript viewport anchor is invalid");
+            }
+            requested = static_cast<std::uint64_t>(value);
+        } else {
+            requested = state.at("anchor_block").get<std::uint64_t>();
+            if (*requested == 0) {
+                throw std::invalid_argument(
+                    "agent transcript viewport anchor is invalid");
+            }
+        }
+    }
+    auto line = requested.has_value() ? header_lines_.find(*requested)
+                                      : header_lines_.end();
+    if (line == header_lines_.end() && !model_.blocks().empty()) {
+        line = header_lines_.find(model_.blocks().back().id);
+    }
+    if (line != header_lines_.end()) {
+        TextView::restore_persistence_field(
+            "scroll_anchor",
+            {{"line_id", line->second}, {"wrap_row", 0}});
+    }
+    set_follow(state.at("following").get<bool>());
+}
+
 std::string AgentTranscript::render_timestamp(
     std::int64_t timestamp_ms, TranscriptTimestampMode mode,
     std::int64_t origin_ms) {

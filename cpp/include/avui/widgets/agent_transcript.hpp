@@ -235,6 +235,8 @@ class AgentTranscript final : public TextView {
     void set_timestamp_mode(TranscriptTimestampMode mode);
     bool persist_content() const noexcept { return persist_content_.get(); }
     void set_persist_content(bool enabled) { persist_content_.set(enabled); }
+    nlohmann::json viewport_state() const;
+    void restore_viewport_state(const nlohmann::json& state);
 
     std::vector<std::string> style_parts() const override;
     nlohmann::json inspect() const override;

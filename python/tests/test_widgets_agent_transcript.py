@@ -150,6 +150,12 @@ def test_persistence_restores_exact_content_or_honest_metadata_only_state() -> N
         "content_available": False,
     }
 
+    viewport = AgentTranscript(WidgetConfig("viewport"), exact)
+    viewport.restore_viewport_state({"anchor_block": 2, "following": False})
+    assert viewport.viewport_state() == {"anchor_block": 2, "following": False}
+    viewport.restore_viewport_state({"anchor_block": 999, "following": False})
+    assert viewport.viewport_state() == {"anchor_block": 3, "following": False}
+
     before = exact.inspect()
     broken = dict(metadata)
     broken["block_count"] = 4
