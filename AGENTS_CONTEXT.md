@@ -89,15 +89,17 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- The first persistence reconciliation targets are implemented: both runtimes
-  provide the cross-runtime `avui.snapshot/v1` envelope, strict JSON/app/shape/
-  bounds validation, canonical SHA-256 integrity, and declared-only stable-ID
-  capture with mandatory redaction for sensitive values and fail-closed secret
-  handling (AVUI-SER-001…006; size-ceiling portion of AVUI-SER-027). Section
-  migration is also complete, and matching two-phase restore plans now provide
-  builder/mounted values plus stale-ID/default diagnostics. Next is live host
-  integration and atomic storage. CI remains out of scope at the owner's
-  request.
+- The persistence foundation is now cross-runtime through durable storage:
+  both runtimes provide the `avui.snapshot/v1` envelope, strict JSON/app/shape/
+  bounds validation, canonical SHA-256 integrity, declared-only stable-ID
+  capture, four-class redaction, adjacent section migrations, and immutable
+  two-phase restore plans. Matching stores resolve platform paths, atomically
+  rotate a validated primary to last-known-good backup, recover without startup
+  failure, serialize instances with identifying locks, enforce POSIX private
+  modes, preserve files on oversize/fault, and coalesce saves. The next slice is
+  declarative-host integration, including config/CLI policy wiring, live
+  selector/ID adaptation, pre-first-frame restore, and scheduled/clean-exit
+  capture. CI remains out of scope at the owner's request.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -13065,3 +13067,40 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   apply the mounted map against the actual tree, and block the first
   interactive frame until that phase completes. Durable storage
   AVUI-SER-009…013/027 is otherwise ready to start independently.
+
+### R6 — durable atomic snapshot storage (AVUI-SER-009…013/027)
+
+- Added matching public C++ and Python snapshot-storage APIs. They resolve the
+  exact XDG, macOS, and Windows default directories, treat an explicit override
+  as the primary snapshot filename, derive `.bak` and lock paths, and reject
+  unsafe bounded application/instance path segments. The generated declarative
+  schema now closes and bounds `path`, `max_size_bytes` (16 MiB default, 1024
+  byte floor), `write_interval` (5 s default, 1 s floor), and
+  `multi_instance` (`disable` or `per-instance`); files 07, 13, and 16 agree.
+- Writes create a private temporary in the target directory, flush/fsync it,
+  sync the directory where supported, and atomically replace the destination.
+  Only a validated existing primary may replace the last-known-good backup.
+  Invalid primary/backup input degrades to structured diagnostics and no
+  snapshot, never partial restore or startup failure. Oversize serialization
+  returns before touching primary or backup.
+- Each active store owns an advisory lock containing its instance ID. A
+  contending instance either disables persistence or switches to an isolated
+  `<app>.snapshot.<instance>.json` (and unique lock) according to policy. POSIX
+  directories are forced to `0700` and snapshot/lock files to `0600`; the
+  non-POSIX branch emits the required explicit permission-gap diagnostic.
+- Matching monotonic trailing-edge coalescers retain only the latest pending
+  snapshot, keep the first notification's deadline, and guarantee an explicit
+  clean-exit flush. Fault-injection tests at the backup and primary replacement
+  boundaries prove no partial file becomes visible and no temporary survives.
+- Full local gates are green: **1437/1437 CTest**; **1610 Python tests passed
+  with 18 expected platform skips** under `TERM=xterm-256color`; Ruff clean;
+  strict mypy clean over **186 package files**; clang-format, Python bytecode
+  compilation, generated-schema/copy checks, JSON syntax, strict MinGW syntax
+  for the native Windows branch, and diff checks clean. No CI/workflow file was
+  touched.
+- Remaining persistence work is host integration, not another storage
+  primitive: map validated config plus CLI `--state` into the store, adapt live
+  declarations/selectors to stable objects, run migration and builder/mounted
+  restore before the first interactive frame, schedule coalesced capture, flush
+  on clean exit, and project resolved policy/capability diagnostics through
+  inspection and `doctor`.

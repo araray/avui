@@ -78,7 +78,7 @@ commands:   { <name>: { command: command:<name>, args: {...} } }   # resolution 
 keymaps:    [ { key: chord, command: command:<name>, when: selector } ]
 themes:     [ { name|path, styles: {...} } ]               # semantics: file 04
 views:      { <view-name>: { children|slots: [ { type: <widget-kind>, id: string, ... } ] } }   # widget kinds per [file 05, Table 6.2]; named views mapping as in [file 06, §7.6.6]
-persistence: { fields: [ { key, type, default, sensitivity } ], path: path }   # path optional
+persistence: { fields: [ { key, type, default, sensitivity } ], path?, max_size_bytes?, write_interval?, multi_instance?: disable|per-instance }
 plugins:    [ { name, version: range, ... } ]              # path optional
 control:    { mcp: { enabled: false }, ahp: { enabled: false } }   # §8.6.3
 ```
@@ -346,7 +346,7 @@ Flags are stable spellings shared across commands (AVUI-CLI-008) [retained item 
 |---|---|---|---|
 | `--set KEY=VALUE` | repeatable | Supply `${arg:}` interpolation values; dot-paths address document keys | run, validate, reload, inspect |
 | `--theme NAME\|PATH` | single | Override the document's theme selection | run, record, theme preview |
-| `--state PATH` | single | Override the snapshot storage location ([file 13] defaults) | run, record |
+| `--state PATH` | single | Override the primary snapshot file path ([file 13] defaults and derived backup/lock names) | run, record |
 | `--no-persist` | boolean | Ignore and never write snapshot state | run, record |
 | `--no-shell` | boolean | Hard-refuse `shell: true` sources at validation (AVUI-CFG-002) | run, validate, reload, inspect |
 | `--plugin-path PATH` | repeatable | Directories searched for plugin references; never world-writable ([file 14]) | run, validate, inspect, doctor |

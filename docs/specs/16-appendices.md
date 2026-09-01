@@ -564,7 +564,7 @@ commands:   { <name>: { command: command:<registered-name>, args: {...} } }   # 
 keymaps:    [ { key: chord, command: command:<name>, when: selector } ]
 themes:     [ { name|path, styles: {...} } ]
 views:      { <view-name>: { children|slots: [ { type: <widget-kind>, id: string, ... } ] } }
-persistence: { fields: [ { key, type, default, sensitivity: public|internal|sensitive|secret } ], path?: path }
+persistence: { fields: [ { key, type, default, sensitivity: public|internal|sensitive|secret } ], path?: path, max_size_bytes?: integer, write_interval?: seconds, multi_instance?: disable|per-instance }
 plugins:    [ { name, version: range } ]
 control:    { mcp: { enabled: false }, ahp: { enabled: false } }   # disabled by default; AVUI-CLI-013
 ```

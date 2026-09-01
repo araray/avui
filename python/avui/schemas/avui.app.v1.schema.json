@@ -453,9 +453,26 @@
           },
           "type": "array"
         },
+        "max_size_bytes": {
+          "default": 16777216,
+          "minimum": 1024,
+          "type": "integer"
+        },
+        "multi_instance": {
+          "default": "disable",
+          "enum": [
+            "disable",
+            "per-instance"
+          ]
+        },
         "path": {
           "minLength": 1,
           "type": "string"
+        },
+        "write_interval": {
+          "default": 5.0,
+          "minimum": 1.0,
+          "type": "number"
         }
       },
       "required": [

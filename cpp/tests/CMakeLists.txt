@@ -118,6 +118,7 @@ add_executable(avui_tests
     persistence/test_capture.cpp
     persistence/test_migration.cpp
     persistence/test_restore.cpp
+    persistence/test_storage.cpp
     test_executor.cpp
     test_widget_worker.cpp
     golden/test_golden_scenarios.cpp

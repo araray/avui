@@ -118,6 +118,23 @@ def test_persistence_declarations_require_explicit_defaults_and_sensitivity() ->
             )
         )
 
+    assert not tuple(
+        validator.iter_errors(
+            {
+                "fields": [field],
+                "max_size_bytes": 16 * 1024 * 1024,
+                "write_interval": 5.0,
+                "multi_instance": "per-instance",
+            }
+        )
+    )
+    for invalid in (
+        {"fields": [field], "max_size_bytes": 1023},
+        {"fields": [field], "write_interval": 0.999},
+        {"fields": [field], "multi_instance": "shared"},
+    ):
+        assert tuple(validator.iter_errors(invalid))
+
 
 def test_interrupt_policy_schema_is_closed_typed_and_bounded() -> None:
     settings = app_schema()["$defs"]["settings"]

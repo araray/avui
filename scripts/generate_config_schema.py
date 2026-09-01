@@ -451,7 +451,24 @@ def generated_schema() -> Json:
         "keymap": keymap,
         "theme": theme,
         "persistence": strict_object(
-            {"fields": array(persistence_field), "path": string(minimum=1)},
+            {
+                "fields": array(persistence_field),
+                "path": string(minimum=1),
+                "max_size_bytes": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "default": 16 * 1024 * 1024,
+                },
+                "write_interval": {
+                    "type": "number",
+                    "minimum": 1.0,
+                    "default": 5.0,
+                },
+                "multi_instance": {
+                    "enum": ["disable", "per-instance"],
+                    "default": "disable",
+                },
+            },
             required=("fields",),
         ),
         "plugin": plugin,

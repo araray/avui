@@ -261,6 +261,34 @@ persistence:
     }
 }
 
+TEST(ConfigSchema, PersistenceStoragePolicyIsClosedTypedAndBounded) {
+    const SourceResult valid = structurally_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+persistence:
+  fields: []
+  path: ./state.json
+  max_size_bytes: 16777216
+  write_interval: 5.0
+  multi_instance: per-instance
+)");
+    EXPECT_TRUE(valid.ok());
+
+    const SourceResult invalid = structurally_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+persistence:
+  fields: []
+  max_size_bytes: 1023
+  write_interval: 0.5
+  multi_instance: shared
+  extra: forbidden
+)");
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-RANGE"), 2u);
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-ENUM"), 1u);
+    EXPECT_GE(diagnostic_count(invalid, "AVC-STRUCTURE-UNKNOWN"), 1u);
+}
+
 TEST(ConfigSchema, TypeRequiredEnumPatternAndRangeErrorsAccumulate) {
     const SourceResult result = structurally_validate(R"(
 schema: avui.app/v1
