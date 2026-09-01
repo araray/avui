@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -25,6 +26,10 @@
 
 namespace avui::events {
 class Router;
+}
+
+namespace avui::commands {
+class CommandRegistry;
 }
 
 namespace avui::widgets {
@@ -200,18 +205,26 @@ class Tabs final : public Widget {
     void on_arrange(layout::LayoutContext& ctx, Rect content) override;
     void on_create() override;
     void on_children_changed() noexcept override;
+    void on_mount() override;
+    void on_unmount() override;
 
   protected:
     void paint_children(Painter& painter) const override;
 
   private:
     std::size_t effective_active_index(std::int64_t requested) const noexcept;
+    bool owns_presentation_target(const events::Node* target) const;
     void synchronize_children();
     void switch_active(std::int64_t previous, std::int64_t next);
+    void register_commands();
+    void detach_runtime_services();
 
     layout::ViewStackLayout policy_{};
     Property<std::int64_t> active_index_;
     std::map<std::string, std::string> focus_history_;
+    commands::CommandRegistry* commands_ = nullptr;
+    std::vector<std::uint64_t> command_handlers_;
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 
 // ---------------------------------------------------------------------------

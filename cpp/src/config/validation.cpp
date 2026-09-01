@@ -770,6 +770,8 @@ DeclarativeCatalog core_declarative_catalog() {
                              "view.search_next",
                              "view.search_prev",
                              "view.toggle_wrap",
+                             "view.next",
+                             "view.previous",
                              "widget.activate"};
     catalog.child_container_types = {"dock", "flex", "frame", "grid",
                                      "overlay", "scroll-view", "split",

@@ -93,6 +93,20 @@ TEST_F(KeymapFixture, ControlZDefaultsToManagedApplicationSuspension) {
     EXPECT_EQ(binding->provenance, "avui:default");
 }
 
+TEST_F(KeymapFixture, ControlTabDefaultsToSemanticViewSwitching) {
+    for (const auto& expected :
+         std::vector<std::pair<std::string, std::string>>{
+             {"Ctrl+Tab", "view.next"},
+             {"Ctrl+Shift+Tab", "view.previous"}}) {
+        const KeyBinding* selected =
+            km.effective(parse_key_chord(expected.first), ctx());
+        ASSERT_NE(selected, nullptr);
+        EXPECT_EQ(selected->layer, KeymapLayer::Framework);
+        EXPECT_EQ(selected->command, expected.second);
+        EXPECT_EQ(selected->provenance, "avui:default");
+    }
+}
+
 TEST_F(KeymapFixture, InterruptQuitAndDiagnosticsDefaultsAreRebindable) {
     for (const auto& expected :
          std::vector<std::pair<std::string, std::string>>{

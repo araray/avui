@@ -296,6 +296,75 @@ TEST(WidgetContainers, TabsRestoresFocusWhenReturningToAPage) {
     EXPECT_TRUE(tree.find("page-two")->mounted());
 }
 
+TEST(WidgetContainers, TabsViewCommandsUseDefaultChordsAndDisableHonestly) {
+    VirtualClock clock;
+    Application app{"tabs-commands", clock};
+    EventEmitter emitter{[&app] { return app.next_sequence(); }, clock,
+                         "tabs-commands"};
+    commands::CommandRegistry commands{emitter};
+    focus::FocusManager focus{emitter};
+    events::Router router{emitter, commands};
+    router.set_focus_manager(&focus);
+    router.set_view_id_provider([] { return std::string("main"); });
+    WidgetTree::Config tree_config;
+    tree_config.queue = &app.queue();
+    tree_config.commands = &commands;
+    tree_config.router = &router;
+    tree_config.focus = &focus;
+    tree_config.emitter = &emitter;
+    tree_config.parent_scope = &app.root_scope();
+    tree_config.address_prefix =
+        "avui://app/tabs-commands/view/main/widget/";
+    WidgetTree tree(std::move(tree_config));
+
+    auto owner = std::make_unique<Tabs>(config("tabs"));
+    owner->add_child(std::make_unique<Rows>(
+        "page-one", std::vector<std::string>{"ONE"}, true));
+    owner->add_child(std::make_unique<Rows>(
+        "page-two", std::vector<std::string>{"TWO"}, true));
+    Tabs& tabs = static_cast<Tabs&>(tree.mount_root(std::move(owner)));
+    app.drain(64);
+    layout::LayoutContext layout_context;
+    tabs.measure(layout_context, Size{8, 2});
+    tabs.arrange(layout_context, Rect{0, 0, 8, 2});
+    router.set_roots({&tabs});
+    focus.push_scope(focus::ScopeConfig{"main", &tabs});
+    ASSERT_NE(focus.focused(), nullptr);
+
+    commands::CommandContext context;
+    context.target = focus.focused();
+    context.view_id = "main";
+    context.scope_id = "main";
+    EXPECT_TRUE(commands.is_enabled("view.next", context));
+    router.dispatch_input(emitter.emit(
+        "input.key.pressed", {{"key", "Ctrl+Tab"}, {"repeat", false}}));
+    EXPECT_EQ(tabs.active_index(), 1u);
+    ASSERT_NE(focus.focused(), nullptr);
+    EXPECT_EQ(focus.focused()->id(), "page-two");
+
+    context.target = focus.focused();
+    router.dispatch_input(emitter.emit(
+        "input.key.pressed",
+        {{"key", "Ctrl+Shift+Tab"}, {"repeat", false}}));
+    EXPECT_EQ(tabs.active_index(), 0u);
+    ASSERT_NE(focus.focused(), nullptr);
+    EXPECT_EQ(focus.focused()->id(), "page-one");
+
+    std::unique_ptr<Widget> second = tree.unmount("page-two");
+    app.drain(64);
+    context.target = focus.focused();
+    const commands::EnablementResult disabled =
+        commands.query_enablement("view.next", context);
+    EXPECT_FALSE(disabled.enabled);
+    EXPECT_NE(disabled.reason.find("multiple views"), std::string::npos);
+    second.reset();
+
+    std::unique_ptr<Widget> detached = tree.unmount("tabs");
+    app.drain(64);
+    EXPECT_FALSE(commands.is_enabled("view.next", context));
+    detached.reset();
+}
+
 TEST(WidgetContainers, TabsKeepsInactivePageScrollAndSelectionState) {
     VirtualClock clock;
     Application app{"tabs-state", clock};

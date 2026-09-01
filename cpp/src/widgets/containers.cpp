@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include <avui/commands/commands.hpp>
 #include <avui/events/node.hpp>
 #include <avui/events/router.hpp>
 #include <avui/focus/focus_manager.hpp>
@@ -489,6 +490,20 @@ Tabs::effective_active_index(std::int64_t requested) const noexcept {
     return std::min(non_negative, child_count() - 1);
 }
 
+bool Tabs::owns_presentation_target(const events::Node* target) const {
+    if (target == nullptr && tree() != nullptr &&
+        tree()->focus_manager() != nullptr) {
+        target = tree()->focus_manager()->focused();
+    }
+    for (const events::Node* current = target; current != nullptr;
+         current = current->parent_node()) {
+        if (const auto* tabs = dynamic_cast<const Tabs*>(current)) {
+            return tabs == this;
+        }
+    }
+    return false;
+}
+
 void Tabs::synchronize_children() {
     if (child_count() == 0) {
         focus_history_.clear();
@@ -575,6 +590,74 @@ bool Tabs::activate_previous() {
     set_active_index(static_cast<std::int64_t>(
         (active_index() + child_count() - 1) % child_count()));
     return true;
+}
+
+void Tabs::register_commands() {
+    if (commands_ == nullptr) {
+        return;
+    }
+    for (const auto& [command, title] :
+         std::vector<std::pair<std::string, std::string>>{
+             {"view.next", "Activate next view"},
+             {"view.previous", "Activate previous view"}}) {
+        if (!commands_->is_registered(command)) {
+            commands_->register_command(command, title);
+        }
+    }
+    const std::weak_ptr<int> guard = alive_;
+    const auto enabled = [this, guard](
+                             const commands::CommandContext& context) {
+        return !guard.expired() && child_count() > 1 &&
+               owns_presentation_target(context.target);
+    };
+    const auto disabled = [](const commands::CommandContext&) {
+        return "active presentation scope does not contain multiple views";
+    };
+    command_handlers_.push_back(commands_->add_handler(
+        "view.next", commands::HandlerTier::Application, "", enabled,
+        [this, guard](const commands::CommandContext&) {
+            if (guard.expired()) {
+                return commands::CommandResult::failed(
+                    "view stack was destroyed");
+            }
+            return activate_next()
+                       ? commands::CommandResult::completed(
+                             {{"active_index", active_index()}})
+                       : commands::CommandResult::failed(
+                             "view stack has fewer than two views");
+        },
+        disabled));
+    command_handlers_.push_back(commands_->add_handler(
+        "view.previous", commands::HandlerTier::Application, "", enabled,
+        [this, guard](const commands::CommandContext&) {
+            if (guard.expired()) {
+                return commands::CommandResult::failed(
+                    "view stack was destroyed");
+            }
+            return activate_previous()
+                       ? commands::CommandResult::completed(
+                             {{"active_index", active_index()}})
+                       : commands::CommandResult::failed(
+                             "view stack has fewer than two views");
+        },
+        disabled));
+}
+
+void Tabs::on_mount() {
+    commands_ = tree() == nullptr ? nullptr : tree()->command_registry();
+    register_commands();
+}
+
+void Tabs::on_unmount() { detach_runtime_services(); }
+
+void Tabs::detach_runtime_services() {
+    if (commands_ != nullptr) {
+        for (const std::uint64_t handler : command_handlers_) {
+            (void)commands_->remove_handler(handler);
+        }
+    }
+    command_handlers_.clear();
+    commands_ = nullptr;
 }
 
 void Tabs::on_create() { synchronize_children(); }

@@ -270,6 +270,8 @@ _COMMANDS = tuple(
         "view.search_next",
         "view.search_prev",
         "view.toggle_wrap",
+        "view.next",
+        "view.previous",
         "widget.activate",
     )
 )

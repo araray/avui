@@ -7,9 +7,10 @@ from itertools import count
 import pytest
 
 from avui.backend import HeadlessBackend, HeadlessConfig
+from avui.commands import CommandContext, CommandRegistry, CommandStatus
 from avui.core import Point, Rect, Size, Visibility
 from avui.data import WidgetBindingRegistry, make_property_adapter
-from avui.events import hit_test
+from avui.events import EventRouter, hit_test
 from avui.focus import FocusManager, ScopeConfig
 from avui.layout import LayoutContext, LayoutEngine, LayoutEngineConfig
 from avui.render import Canvas, FramePipeline, Painter
@@ -187,6 +188,76 @@ def test_tabs_restores_each_pages_last_eligible_focus_target() -> None:
     assert first_page.mounted and second_page.mounted
     assert first_page.visibility is Visibility.HIDDEN
     assert second_page.visibility is Visibility.VISIBLE
+
+
+def test_tabs_view_commands_use_default_chords_and_disable_honestly() -> None:
+    sequence = count(1)
+    clock = VirtualClock()
+    emitter = EventEmitter(lambda: next(sequence), clock, "tabs-commands")
+    commands = CommandRegistry(emitter)
+    focus = FocusManager(emitter)
+    router = EventRouter(emitter, commands)
+    router.set_focus_manager(focus)
+    router.set_view_id_provider(lambda: "main")
+    queue = RuntimeQueue()
+    tree = WidgetTree(
+        WidgetTreeConfig(
+            queue,
+            command_registry=commands,
+            focus_manager=focus,
+            router=router,
+        )
+    )
+
+    tabs = Tabs(WidgetConfig("tabs"))
+    tabs.add_child(Rows("page-one", ["ONE"], focusable=True))
+    tabs.add_child(Rows("page-two", ["TWO"], focusable=True))
+    tree.mount_root(tabs)
+    queue.drain()
+    tabs.measure(Size(8, 2))
+    tabs.arrange(Rect.from_xywh(0, 0, 8, 2))
+    router.set_roots((tabs,))
+    focus.push_scope(ScopeConfig("main", tabs))
+    assert focus.focused is not None
+
+    context = CommandContext(
+        target=focus.focused,
+        view_id="main",
+        scope_id="main",
+    )
+    assert commands.is_enabled("view.next", context)
+    switched = router.dispatch_input(
+        emitter.emit(
+            "input.key.pressed", {"key": "Ctrl+Tab", "repeat": False}
+        )
+    )
+    assert switched.handled and tabs.active_index == 1
+    assert focus.focused is not None and focus.focused.identifier == "page-two"
+
+    returned = router.dispatch_input(
+        emitter.emit(
+            "input.key.pressed",
+            {"key": "Ctrl+Shift+Tab", "repeat": False},
+        )
+    )
+    assert returned.handled and tabs.active_index == 0
+    assert focus.focused is not None and focus.focused.identifier == "page-one"
+    direct = commands.invoke("view.next", None, context)
+    assert direct.status is CommandStatus.COMPLETED
+    assert direct.value == {"active_index": 1}
+    assert tabs.set_active_index(0)
+
+    second = tree.unmount("page-two")
+    queue.drain()
+    assert second is not None
+    context.target = focus.focused
+    disabled = commands.query_enablement("view.next", context)
+    assert not disabled.enabled and "multiple views" in disabled.reason
+
+    detached = tree.unmount("tabs")
+    queue.drain()
+    assert detached is tabs
+    assert not commands.is_enabled("view.next", context)
 
 
 def test_tabs_keeps_inactive_scroll_and_selection_state_mounted() -> None:

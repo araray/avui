@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 import weakref
 
+from avui.commands import (
+    CommandContext,
+    CommandRegistry,
+    CommandResult,
+    HandlerTier,
+)
 from avui.core import Point, Rect, Size, Visibility
 from avui.events import EventContext, EventRouter
 from avui.layout import (
@@ -1246,6 +1252,8 @@ class Tabs(_ClippedContainer):
         super().__init__(_container_config(config, "Tabs"))
         self._policy = ViewStackLayout()
         self._focus_history: dict[str, str] = {}
+        self._commands: CommandRegistry | None = None
+        self._command_handlers: list[int] = []
         self._active_index = Property(
             self.properties,
             "active_index",
@@ -1363,6 +1371,114 @@ class Tabs(_ClippedContainer):
             (self.active_index + len(self.children) - 1) % len(self.children)
         )
         return True
+
+    def _owns_presentation_target(self, target: object) -> bool:
+        if target is None and self.tree is not None:
+            target = self.tree.focused_widget
+        current = target
+        while isinstance(current, Widget):
+            if isinstance(current, Tabs):
+                return current is self
+            current = current.parent
+        return False
+
+    def _register_commands(self) -> None:
+        if self._commands is None:
+            return
+        for command_id, title in (
+            ("view.next", "Activate next view"),
+            ("view.previous", "Activate previous view"),
+        ):
+            if not self._commands.is_registered(command_id):
+                self._commands.register_command(command_id, title)
+        owner = weakref.ref(self)
+
+        def enabled(context: CommandContext) -> bool:
+            tabs = owner()
+            return (
+                tabs is not None
+                and len(tabs.children) > 1
+                and tabs._owns_presentation_target(context.target)
+            )
+
+        def handler(
+            previous: bool,
+        ) -> Callable[[CommandContext], CommandResult]:
+            def invoke(_context: CommandContext) -> CommandResult:
+                tabs = owner()
+                if tabs is None:
+                    return CommandResult.failed("view stack was destroyed")
+                activated = (
+                    tabs.activate_previous() if previous else tabs.activate_next()
+                )
+                return (
+                    CommandResult.completed({"active_index": tabs.active_index})
+                    if activated
+                    else CommandResult.failed("view stack has fewer than two views")
+                )
+
+            return invoke
+
+        def disabled(_context: CommandContext) -> str:
+            return "active presentation scope does not contain multiple views"
+        self._command_handlers.extend(
+            (
+                self._commands.add_handler(
+                    "view.next",
+                    HandlerTier.APPLICATION,
+                    "",
+                    enabled,
+                    handler(False),
+                    disabled,
+                ),
+                self._commands.add_handler(
+                    "view.previous",
+                    HandlerTier.APPLICATION,
+                    "",
+                    enabled,
+                    handler(True),
+                    disabled,
+                ),
+            )
+        )
+
+    def on_mount(self) -> None:
+        self._commands = None if self.tree is None else self.tree.command_registry
+        self._register_commands()
+
+    def _detach_runtime_services(self) -> None:
+        commands, self._commands = self._commands, None
+        handlers = tuple(self._command_handlers)
+        self._command_handlers.clear()
+        errors: list[BaseException] = []
+        if commands is not None:
+            for command_handler in handlers:
+                try:
+                    commands.remove_handler(command_handler)
+                except BaseException as error:
+                    errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("tabs runtime detach failed", errors)
+
+    def on_unmount(self) -> None:
+        self._detach_runtime_services()
+
+    def on_dispose(self) -> None:
+        errors: list[BaseException] = []
+        try:
+            self._detach_runtime_services()
+        except BaseException as error:
+            errors.append(error)
+        try:
+            super().on_dispose()
+        except BaseException as error:
+            errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise BaseExceptionGroup("tabs disposal failed", errors)
 
     def on_create(self) -> None:
         self._synchronize_children()

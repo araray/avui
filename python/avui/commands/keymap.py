@@ -126,6 +126,8 @@ class Keymap:
             (make_chord("Q", ("ctrl",)), "app.quit"),
             (make_chord("\\", ("ctrl",)), "app.diagnostics_dump"),
             (make_chord("Z", ("ctrl",)), "app.suspend"),
+            (make_chord("Tab", ("ctrl",)), "view.next"),
+            (make_chord("Tab", ("ctrl", "shift")), "view.previous"),
         ):
             self.add_binding(
                 KeyBinding(

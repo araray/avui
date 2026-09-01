@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R45; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R46; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14694,3 +14694,29 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   presentation scope, including focus-scope suspension/restoration and default
   Ctrl-Tab bindings. Then implement `session.new` at the persistent agent/REPL
   session boundary.
+
+### R46 — semantic presentation-stack switching (AVUI-CMD-001…004 / AVUI-FOC-003 PARTIAL)
+
+- Added the canonical framework-default `Ctrl-Tab` and `Ctrl-Shift-Tab`
+  bindings and both command IDs to the native and Python declarative catalogs.
+- Tabs now registers real application-tier `view.next` / `view.previous`
+  handlers on mount and removes them exhaustively on unmount/disposal. The
+  handlers are queryably enabled only when the command target belongs to that
+  nearest presentation stack and it contains more than one page, so nested
+  stacks do not steal each other's commands.
+- Switching wraps in both directions and uses the existing Tabs focus-history
+  path, preserving each mounted page's last focus target. Single-page stacks
+  expose the stable disabled reason instead of accepting a no-op command.
+- Re-reading restored files 03, 04, and 16 showed that this does not by itself
+  close AVUI-FOC-003: canonical View is also the logical top-level declarative
+  page. The hosts still mount only their initially selected View. The next
+  slice must mount/scope every declared View, switch the active render/router
+  root atomically through `ViewRegistry`, and suspend/restore a separate whole
+  FocusManager scope stack per View. This distinction is recorded in the
+  progress matrix rather than hidden behind the working Tabs handlers.
+- Verification: **38 focused Python command/Tabs/configuration tests** pass;
+  focused Ruff and strict mypy are clean. The warning-clean native build
+  succeeds, as do **48 focused native command/Tabs/configuration tests**. No
+  CI/workflow file was touched.
+- Next: implement top-level declarative View switching and update the control
+  resolver's selected-View scope dynamically. Then implement `session.new`.

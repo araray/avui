@@ -81,6 +81,19 @@ def test_control_z_defaults_to_managed_application_suspension() -> None:
     assert selected.provenance == "avui:default"
 
 
+def test_control_tab_defaults_to_semantic_view_switching() -> None:
+    keymap = Keymap()
+    for chord, command in (
+        ("Ctrl+Tab", "view.next"),
+        ("Ctrl+Shift+Tab", "view.previous"),
+    ):
+        selected = keymap.effective(parse_key_chord(chord), context())
+        assert selected is not None
+        assert selected.layer is KeymapLayer.FRAMEWORK
+        assert selected.command == command
+        assert selected.provenance == "avui:default"
+
+
 def test_interrupt_quit_and_diagnostics_defaults_are_rebindable() -> None:
     keymap = Keymap()
     for chord, command in (
