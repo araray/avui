@@ -158,6 +158,9 @@ def test_inspect_reports_resolved_document_references_graphs_and_provenance(
     assert provider_path["location"]["file"] == str(component)
     assert provider_path["import_chain"][0]["file"] == str(config)
     assert report["control"] == {"mcp": {"enabled": False}}
+    assert report["capability_profile"]["profile"] == "avui.capability/v1"
+    assert report["capability_profile"]["controlPlane"]["operations"] == []
+    assert report["capability_profile"]["protocols"]["mcp"]["present"] is False
     assert report["construction_plan"]["provider_order"] == [
         "metrics/base",
         "local",
@@ -710,6 +713,8 @@ def test_doctor_runs_in_process_with_stable_diagnostic_flags(
     assert captured.err == ""
     report = json.loads(captured.out)
     assert report["schema"] == "avui.doctor/v1"
+    assert report["capability_profile"]["profile"] == "avui.capability/v1"
+    assert report["capability_profile"]["controlPlane"]["operations"] == []
     checks = {item["id"]: item for item in report["checks"]}
     persistence = checks["persistence.policy"]
     assert persistence["details"]["default_max_size_bytes"] == 16 * 1024 * 1024
@@ -1512,6 +1517,9 @@ def test_native_doctor_reports_degradation_without_mutating_environment(
     report = json.loads(diagnosed.stdout)
     assert report["schema"] == "avui.doctor/v1"
     assert report["status"] == "degraded"
+    assert report["capability_profile"]["implementation"]["name"] == "AVUI/C++"
+    assert report["capability_profile"]["controlPlane"]["operations"] == []
+    assert report["capability_profile"]["protocols"]["mcp"]["present"] is False
     checks = {item["id"]: item for item in report["checks"]}
     assert set(checks) == {
         "terminal.capabilities",

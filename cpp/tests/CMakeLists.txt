@@ -3,6 +3,7 @@
 add_executable(avui_tests
     test_geometry.cpp
     test_address.cpp
+    control/test_capability_profile.cpp
     config/test_config_source.cpp
     config/test_config_conformance.cpp
     config/test_config_composition.cpp
@@ -180,6 +181,9 @@ target_compile_definitions(avui_tests
 # Shared snapshot schema/canonicalization corpus (AVUI-SER-001/005).
 target_compile_definitions(avui_tests
     PRIVATE AVUI_PERSISTENCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/persistence")
+# Shared implementation capability-profile parity corpus (Schema 11.3).
+target_compile_definitions(avui_tests
+    PRIVATE AVUI_CONTROL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../tests/control")
 target_compile_definitions(avui_tests
     PRIVATE AVUI_EXEC_TEST_HELPER="$<TARGET_FILE:avui_exec_test_helper>")
 

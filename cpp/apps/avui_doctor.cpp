@@ -17,6 +17,7 @@
 #endif
 
 #include <avui/backend/capabilities.hpp>
+#include <avui/control/capability_profile.hpp>
 #include <avui/persistence/storage.hpp>
 #include <avui/text/utf8.hpp>
 
@@ -560,6 +561,8 @@ build_doctor_report(const std::vector<std::filesystem::path> &plugin_paths,
   const std::string status = overall_status(checks);
   return {{"schema", "avui.doctor/v1"},
           {"status", status},
+          {"capability_profile",
+           control::current_implementation_capability_profile().to_json()},
           {"checks", std::move(checks)}};
 }
 

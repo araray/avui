@@ -109,10 +109,15 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   Python runners now expose `--state`/`--no-persist`, declarative relative paths
   resolve from the source that supplied them, live inspection exposes the
   value-free restore/storage report, and `doctor` exposes persistence policy,
-  bounds, storage guarantees, and platform permission equivalence. Only the
-  remaining non-POSIX permission deviation's projection into the formal
-  file-10 `avui.capability/v1` profile remains in this persistence slice. CI
-  remains out of scope at the owner's request.
+  bounds, storage guarantees, and platform permission equivalence. The formal
+  file-10 `avui.capability/v1` profile is now a strict typed cross-runtime
+  contract backed by a byte-identical published schema and shared parity
+  corpus; current-build producers truthfully advertise no unimplemented
+  control operations/adapters and add `PLATFORM-SER-013` wherever POSIX private
+  modes have no equivalent. Core snapshot persistence is therefore complete.
+  The active slice is now the protocol-neutral operation metadata registry and
+  strict `avui.control/v1` envelope codec. CI remains out of scope at the
+  owner's request.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -13268,3 +13273,37 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   protocol-neutral control-plane foundation, publish the remaining permission
   deviation there, and then proceed through the neutral operation/grant/
   consent/audit registry before any MCP or AHP adapter.
+
+### R12 — formal implementation capability profile (AVUI-SER-013, Schema 11.3/17.3)
+
+- Both runtimes now expose a strict typed `avui.capability/v1` implementation
+  profile rather than an ad-hoc JSON object. The codec validates exact object
+  shapes, bounded identity and deviation text, the complete closed 17-operation
+  and 13-grant vocabularies from file 10, envelope versions and sizes, MCP/AHP
+  versions/transports/build gates, session/subscription/timeout limits, unique
+  declarations, and cross-field truthfulness constraints.
+- `schemas/avui.capability.v1.schema.json` is the published Draft 2020-12
+  artifact and its packaged Python copy is byte-identical. One shared
+  valid/invalid corpus exercises the adapters-disabled build and the complete
+  catalog profile in C++ and Python, including false-advertisement and malformed
+  policy rejection.
+- Current-build producers report implementation identity and real resource
+  limits while declaring zero served control operations, zero enforceable
+  control grants, and both MCP/AHP adapters absent. This is intentional and
+  verified: planned control functionality is not presented as available.
+- On non-POSIX platforms both producers append the stable
+  `PLATFORM-SER-013` deviation naming the missing `0600`/`0700` permission
+  equivalent. AVUI-SER-013 is therefore complete rather than merely reported
+  through storage diagnostics and `doctor`.
+- Native and Python `doctor --format json` embed the profile; Python
+  `inspect --format json` embeds it as well. The native runner still lacks the
+  full stable `inspect` command and remains tracked under the broader CLI and
+  control-plane rows rather than being hidden by this slice.
+- Verification is green: the complete C++ build, **9 native** focused profile/
+  doctor tests, and **41 Python** profile/schema/CLI tests. Ruff and strict
+  mypy are clean for the changed Python production surface. No CI/workflow file
+  was touched.
+- Next: implement the protocol-neutral operation metadata registry and strict
+  `avui.control/v1` envelope codec in both runtimes, then queue-mediated
+  dispatch and address resolution before session/grant/consent/audit policy or
+  either external adapter.

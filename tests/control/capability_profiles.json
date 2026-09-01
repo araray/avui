@@ -1,0 +1,210 @@
+{
+  "schema": "avui.capability-corpus/v1",
+  "valid": [
+    {
+      "name": "adapters-disabled",
+      "document": {
+        "profile": "avui.capability/v1",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "0.0.0",
+          "runtime": "test"
+        },
+        "controlPlane": {
+          "envelopeVersions": [],
+          "operations": [],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": false,
+            "baseline": null,
+            "compat": [],
+            "transports": [],
+            "extensions": []
+          },
+          "ahp": {
+            "present": false,
+            "versions": [],
+            "transports": []
+          }
+        },
+        "grants": [],
+        "limits": {
+          "maxSessions": 0,
+          "maxSubscriptionsPerSession": 0,
+          "timeoutBoundsMs": { "min": 500, "max": 300000 }
+        },
+        "deviations": []
+      }
+    },
+    {
+      "name": "complete-catalog",
+      "document": {
+        "profile": "avui.capability/v1",
+        "implementation": {
+          "name": "AVUI/Test",
+          "version": "1.0.0",
+          "runtime": "conformance"
+        },
+        "controlPlane": {
+          "envelopeVersions": ["avui.control/v1"],
+          "operations": [
+            "inspect",
+            "list",
+            "get",
+            "watch",
+            "command.invoke",
+            "property.set",
+            "focus.set",
+            "selection.apply",
+            "scroll.to",
+            "input.inject",
+            "provider.refresh",
+            "binding.update",
+            "model.export",
+            "snapshot.capture",
+            "snapshot.restore",
+            "approval.decide",
+            "lifecycle.control"
+          ],
+          "maxEnvelopeBytes": 262144
+        },
+        "protocols": {
+          "mcp": {
+            "present": true,
+            "baseline": "2026-07-28",
+            "compat": ["2025-11-25"],
+            "transports": ["stdio", "streamable-http"],
+            "extensions": ["tasks"]
+          },
+          "ahp": {
+            "present": true,
+            "versions": ["0.8.0"],
+            "transports": ["websocket", "message-port"]
+          }
+        },
+        "grants": [
+          "tree.read",
+          "state.read",
+          "command.invoke",
+          "property.write",
+          "input.inject",
+          "provider.exec",
+          "fs.read",
+          "fs.write",
+          "net.access",
+          "secret.reveal",
+          "data.export",
+          "lifecycle.control",
+          "approval.manage"
+        ],
+        "limits": {
+          "maxSessions": 8,
+          "maxSubscriptionsPerSession": 64,
+          "timeoutBoundsMs": { "min": 500, "max": 300000 }
+        },
+        "deviations": [
+          {
+            "id": "TEST-001",
+            "statement": "AVUI-AHP-013: message-port is unavailable in this test build",
+            "reason": "build"
+          }
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown-profile",
+      "document": {
+        "profile": "avui.capability/v2",
+        "implementation": { "name": "x", "version": "1", "runtime": "x" },
+        "controlPlane": { "envelopeVersions": [], "operations": [], "maxEnvelopeBytes": 262144 },
+        "protocols": {
+          "mcp": { "present": false, "baseline": null, "compat": [], "transports": [], "extensions": [] },
+          "ahp": { "present": false, "versions": [], "transports": [] }
+        },
+        "grants": [],
+        "limits": { "maxSessions": 0, "maxSubscriptionsPerSession": 0, "timeoutBoundsMs": { "min": 500, "max": 300000 } },
+        "deviations": []
+      }
+    },
+    {
+      "name": "unknown-operation",
+      "document": {
+        "profile": "avui.capability/v1",
+        "implementation": { "name": "x", "version": "1", "runtime": "x" },
+        "controlPlane": { "envelopeVersions": ["avui.control/v1"], "operations": ["root.shell"], "maxEnvelopeBytes": 262144 },
+        "protocols": {
+          "mcp": { "present": false, "baseline": null, "compat": [], "transports": [], "extensions": [] },
+          "ahp": { "present": false, "versions": [], "transports": [] }
+        },
+        "grants": [],
+        "limits": { "maxSessions": 0, "maxSubscriptionsPerSession": 0, "timeoutBoundsMs": { "min": 500, "max": 300000 } },
+        "deviations": []
+      }
+    },
+    {
+      "name": "grant-without-operation",
+      "document": {
+        "profile": "avui.capability/v1",
+        "implementation": { "name": "x", "version": "1", "runtime": "x" },
+        "controlPlane": { "envelopeVersions": [], "operations": [], "maxEnvelopeBytes": 262144 },
+        "protocols": {
+          "mcp": { "present": false, "baseline": null, "compat": [], "transports": [], "extensions": [] },
+          "ahp": { "present": false, "versions": [], "transports": [] }
+        },
+        "grants": ["state.read"],
+        "limits": { "maxSessions": 0, "maxSubscriptionsPerSession": 0, "timeoutBoundsMs": { "min": 500, "max": 300000 } },
+        "deviations": []
+      }
+    },
+    {
+      "name": "absent-mcp-advertises-transport",
+      "document": {
+        "profile": "avui.capability/v1",
+        "implementation": { "name": "x", "version": "1", "runtime": "x" },
+        "controlPlane": { "envelopeVersions": [], "operations": [], "maxEnvelopeBytes": 262144 },
+        "protocols": {
+          "mcp": { "present": false, "baseline": null, "compat": [], "transports": ["stdio"], "extensions": [] },
+          "ahp": { "present": false, "versions": [], "transports": [] }
+        },
+        "grants": [],
+        "limits": { "maxSessions": 0, "maxSubscriptionsPerSession": 0, "timeoutBoundsMs": { "min": 500, "max": 300000 } },
+        "deviations": []
+      }
+    },
+    {
+      "name": "inverted-timeout-bounds",
+      "document": {
+        "profile": "avui.capability/v1",
+        "implementation": { "name": "x", "version": "1", "runtime": "x" },
+        "controlPlane": { "envelopeVersions": [], "operations": [], "maxEnvelopeBytes": 262144 },
+        "protocols": {
+          "mcp": { "present": false, "baseline": null, "compat": [], "transports": [], "extensions": [] },
+          "ahp": { "present": false, "versions": [], "transports": [] }
+        },
+        "grants": [],
+        "limits": { "maxSessions": 0, "maxSubscriptionsPerSession": 0, "timeoutBoundsMs": { "min": 1000, "max": 500 } },
+        "deviations": []
+      }
+    },
+    {
+      "name": "extra-root-member",
+      "document": {
+        "profile": "avui.capability/v1",
+        "implementation": { "name": "x", "version": "1", "runtime": "x" },
+        "controlPlane": { "envelopeVersions": [], "operations": [], "maxEnvelopeBytes": 262144 },
+        "protocols": {
+          "mcp": { "present": false, "baseline": null, "compat": [], "transports": [], "extensions": [] },
+          "ahp": { "present": false, "versions": [], "transports": [] }
+        },
+        "grants": [],
+        "limits": { "maxSessions": 0, "maxSubscriptionsPerSession": 0, "timeoutBoundsMs": { "min": 500, "max": 300000 } },
+        "deviations": [],
+        "unknown": true
+      }
+    }
+  ]
+}

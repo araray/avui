@@ -45,6 +45,7 @@ from .config import (
     normalize_app_document,
     render_plain_frame,
 )
+from .control import current_implementation_capability_profile
 from .doctor import build_doctor_report, write_doctor_report
 
 _VALIDATION_SCHEMA = "avui.validation/v1"
@@ -247,6 +248,9 @@ def _inspect(args: argparse.Namespace) -> int:
         sys.stderr.write(f"avui: {error}\n")
         return 2
     report = build_app_inspection(result, args.config, TrustStance.INSPECT_ONLY)
+    report["capability_profile"] = (
+        current_implementation_capability_profile().to_json()
+    )
     if args.output_format == "json":
         json.dump(report, sys.stdout, ensure_ascii=False, indent=2, sort_keys=True)
         sys.stdout.write("\n")

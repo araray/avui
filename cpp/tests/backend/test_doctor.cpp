@@ -52,6 +52,17 @@ const nlohmann::json& secret_check(const nlohmann::json& report) {
     throw std::runtime_error("doctor omitted secrets.reachability");
 }
 
+TEST(DoctorCapabilities, PublishesTruthfulImplementationProfile) {
+    const nlohmann::json report = build_doctor_report({});
+    const nlohmann::json& profile = report.at("capability_profile");
+    EXPECT_EQ(profile.at("profile"), "avui.capability/v1");
+    EXPECT_EQ(profile.at("implementation").at("name"), "AVUI/C++");
+    EXPECT_TRUE(profile.at("controlPlane").at("operations").empty());
+    EXPECT_TRUE(profile.at("grants").empty());
+    EXPECT_FALSE(profile.at("protocols").at("mcp").at("present").get<bool>());
+    EXPECT_FALSE(profile.at("protocols").at("ahp").at("present").get<bool>());
+}
+
 TEST(DoctorSecrets, ProbesConfiguredProvidersDeterministically) {
     auto provider = std::make_shared<DoctorSecrets>();
     provider->names = {"vault-b", "vault-a", "vault-a"};

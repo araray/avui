@@ -1,0 +1,250 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "avui.capability/v1",
+  "title": "AVUI implementation capability profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "profile",
+    "implementation",
+    "controlPlane",
+    "protocols",
+    "grants",
+    "limits",
+    "deviations"
+  ],
+  "properties": {
+    "profile": { "const": "avui.capability/v1" },
+    "implementation": { "$ref": "#/$defs/implementation" },
+    "controlPlane": { "$ref": "#/$defs/controlPlane" },
+    "protocols": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mcp", "ahp"],
+      "properties": {
+        "mcp": { "$ref": "#/$defs/mcp" },
+        "ahp": { "$ref": "#/$defs/ahp" }
+      }
+    },
+    "grants": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 13,
+      "items": { "$ref": "#/$defs/grant" }
+    },
+    "limits": { "$ref": "#/$defs/limits" },
+    "deviations": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/deviation" }
+    }
+  },
+  "$defs": {
+    "nonEmptyText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000]+$"
+    },
+    "implementation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "runtime"],
+      "properties": {
+        "name": { "$ref": "#/$defs/nonEmptyText" },
+        "version": { "$ref": "#/$defs/nonEmptyText" },
+        "runtime": { "$ref": "#/$defs/nonEmptyText" }
+      }
+    },
+    "operation": {
+      "enum": [
+        "inspect",
+        "list",
+        "get",
+        "watch",
+        "command.invoke",
+        "property.set",
+        "focus.set",
+        "selection.apply",
+        "scroll.to",
+        "input.inject",
+        "provider.refresh",
+        "binding.update",
+        "model.export",
+        "snapshot.capture",
+        "snapshot.restore",
+        "approval.decide",
+        "lifecycle.control"
+      ]
+    },
+    "controlPlane": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["envelopeVersions", "operations", "maxEnvelopeBytes"],
+      "properties": {
+        "envelopeVersions": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 1,
+          "items": { "const": "avui.control/v1" }
+        },
+        "operations": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 17,
+          "items": { "$ref": "#/$defs/operation" }
+        },
+        "maxEnvelopeBytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 16777216
+        }
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["present", "baseline", "compat", "transports", "extensions"],
+      "properties": {
+        "present": { "type": "boolean" },
+        "baseline": {
+          "oneOf": [
+            { "const": "2026-07-28" },
+            { "type": "null" }
+          ]
+        },
+        "compat": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 1,
+          "items": { "const": "2025-11-25" }
+        },
+        "transports": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 3,
+          "items": { "enum": ["stdio", "streamable-http", "websocket"] }
+        },
+        "extensions": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/nonEmptyText" }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "present": { "const": false } } },
+          "then": {
+            "properties": {
+              "baseline": { "type": "null" },
+              "compat": { "maxItems": 0 },
+              "transports": { "maxItems": 0 },
+              "extensions": { "maxItems": 0 }
+            }
+          },
+          "else": {
+            "properties": {
+              "baseline": { "const": "2026-07-28" },
+              "transports": { "minItems": 1 }
+            }
+          }
+        }
+      ]
+    },
+    "ahp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["present", "versions", "transports"],
+      "properties": {
+        "present": { "type": "boolean" },
+        "versions": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 1,
+          "items": { "const": "0.8.0" }
+        },
+        "transports": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 3,
+          "items": { "enum": ["websocket", "message-port", "ipc"] }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "present": { "const": false } } },
+          "then": {
+            "properties": {
+              "versions": { "maxItems": 0 },
+              "transports": { "maxItems": 0 }
+            }
+          },
+          "else": {
+            "properties": {
+              "versions": { "contains": { "const": "0.8.0" } },
+              "transports": { "minItems": 1 }
+            }
+          }
+        }
+      ]
+    },
+    "grant": {
+      "enum": [
+        "tree.read",
+        "state.read",
+        "command.invoke",
+        "property.write",
+        "input.inject",
+        "provider.exec",
+        "fs.read",
+        "fs.write",
+        "net.access",
+        "secret.reveal",
+        "data.export",
+        "lifecycle.control",
+        "approval.manage"
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maxSessions", "maxSubscriptionsPerSession", "timeoutBoundsMs"],
+      "properties": {
+        "maxSessions": { "type": "integer", "minimum": 0, "maximum": 1024 },
+        "maxSubscriptionsPerSession": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        },
+        "timeoutBoundsMs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max"],
+          "properties": {
+            "min": { "type": "integer", "minimum": 1, "maximum": 300000 },
+            "max": { "type": "integer", "minimum": 1, "maximum": 300000 }
+          }
+        }
+      }
+    },
+    "deviation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "statement", "reason"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9][A-Z0-9._-]*$"
+        },
+        "statement": { "$ref": "#/$defs/nonEmptyText" },
+        "reason": {
+          "enum": ["platform", "runtime", "build", "packaging", "recommended"]
+        }
+      }
+    }
+  }
+}

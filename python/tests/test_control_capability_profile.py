@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
+import pytest
+
+import avui.control.capabilities as capability_module
+from avui.control import (
+    CAPABILITY_PROFILE,
+    CONTROL_GRANTS,
+    CONTROL_OPERATIONS,
+    CapabilityProfileError,
+    ImplementationCapabilityProfile,
+    current_implementation_capability_profile,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _corpus() -> dict[str, object]:
+    value = json.loads(
+        (ROOT / "tests/control/capability_profiles.json").read_text(encoding="utf-8")
+    )
+    assert isinstance(value, dict)
+    return value
+
+
+def test_published_schema_is_packaged_identically_and_accepts_valid_corpus() -> None:
+    published_text = (
+        ROOT / "schemas/avui.capability.v1.schema.json"
+    ).read_text(encoding="utf-8")
+    packaged_text = (
+        ROOT / "python/avui/schemas/avui.capability.v1.schema.json"
+    ).read_text(encoding="utf-8")
+    assert packaged_text == published_text
+    schema = json.loads(published_text)
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    valid = _corpus()["valid"]
+    assert isinstance(valid, list)
+    for fixture in valid:
+        assert isinstance(fixture, dict)
+        validator.validate(fixture["document"])
+
+
+def test_shared_valid_corpus_round_trips_exactly() -> None:
+    valid = _corpus()["valid"]
+    assert isinstance(valid, list)
+    for fixture in valid:
+        assert isinstance(fixture, dict)
+        document = fixture["document"]
+        profile = ImplementationCapabilityProfile.from_json(document)
+        assert profile.to_json() == document, fixture["name"]
+        assert ImplementationCapabilityProfile.deserialize(profile.serialize()) == profile
+
+
+def test_shared_invalid_corpus_is_rejected() -> None:
+    invalid = _corpus()["invalid"]
+    assert isinstance(invalid, list)
+    for fixture in invalid:
+        assert isinstance(fixture, dict)
+        with pytest.raises(CapabilityProfileError):
+            ImplementationCapabilityProfile.from_json(fixture["document"])
+
+
+def test_catalog_is_the_complete_file_10_closed_vocabulary() -> None:
+    complete = _corpus()["valid"]
+    assert isinstance(complete, list)
+    fixture = complete[1]
+    assert isinstance(fixture, dict)
+    document = fixture["document"]
+    assert isinstance(document, dict)
+    control_plane = document["controlPlane"]
+    assert isinstance(control_plane, dict)
+    assert tuple(control_plane["operations"]) == CONTROL_OPERATIONS
+    assert tuple(document["grants"]) == CONTROL_GRANTS
+
+
+def test_current_profile_is_truthful_for_the_unserved_control_layer() -> None:
+    profile = current_implementation_capability_profile().to_json()
+    assert profile["profile"] == CAPABILITY_PROFILE
+    control_plane = profile["controlPlane"]
+    protocols = profile["protocols"]
+    assert isinstance(control_plane, dict)
+    assert isinstance(protocols, dict)
+    assert control_plane["envelopeVersions"] == []
+    assert control_plane["operations"] == []
+    assert profile["grants"] == []
+    assert protocols["mcp"]["present"] is False
+    assert protocols["ahp"]["present"] is False
+
+
+def test_non_posix_profile_records_the_persistence_permission_gap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(capability_module.os, "name", "nt")
+    deviations = current_implementation_capability_profile().to_json()["deviations"]
+    assert deviations == [
+        {
+            "id": "PLATFORM-SER-013",
+            "statement": (
+                "AVUI-SER-013: POSIX snapshot file mode 0600 and directory "
+                "mode 0700 have no equivalent on this platform"
+            ),
+            "reason": "platform",
+        }
+    ]

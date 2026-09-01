@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence, TextIO
 
 from avui.backend import ActiveProbeResults, TerminfoHints, discover_profile
+from avui.control import current_implementation_capability_profile
 from avui.core import Size
 from avui.persistence import (
     DEFAULT_MAX_SNAPSHOT_BYTES,
@@ -419,7 +420,12 @@ def build_doctor_report(plugin_paths: Sequence[Path] = ()) -> dict[str, Any]:
         if any(item["status"] == "warning" for item in checks)
         else "ok"
     )
-    return {"schema": "avui.doctor/v1", "status": status, "checks": checks}
+    return {
+        "schema": "avui.doctor/v1",
+        "status": status,
+        "capability_profile": current_implementation_capability_profile().to_json(),
+        "checks": checks,
+    }
 
 
 def write_doctor_report(
