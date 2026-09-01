@@ -94,8 +94,10 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   bounds validation, canonical SHA-256 integrity, and declared-only stable-ID
   capture with mandatory redaction for sensitive values and fail-closed secret
   handling (AVUI-SER-001…006; size-ceiling portion of AVUI-SER-027). Section
-  migration is also complete; next is two-phase restore and atomic storage. CI
-  remains out of scope at the owner's request.
+  migration is also complete, and matching two-phase restore plans now provide
+  builder/mounted values plus stale-ID/default diagnostics. Next is live host
+  integration and atomic storage. CI remains out of scope at the owner's
+  request.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
@@ -13034,3 +13036,32 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   this additive migration slice. No CI/workflow file was touched.
 - Next: AVUI-SER-007/008 two-phase restore planning and stale-ID/default
   handling, then durable storage AVUI-SER-009…013/027.
+
+### R5 — two-phase restore planning and stale-ID policy (AVUI-SER-007/008)
+
+- Added matching public restore-plan APIs in C++ and Python. Each stable object
+  declares its fields once and assigns them to the builder or mounted phase;
+  planning produces detached phase maps without mutating runtime state, making
+  constructor seeding available before tree construction and mounted values
+  separately available for the pre-first-frame application point.
+- Restore reuses the exact capture value/type validator. Missing fields and
+  objects receive declared defaults; malformed field/object values fall back
+  deterministically with diagnostics; undeclared snapshot fields are ignored;
+  secret-classified fields are never returned even if a hostile/legacy
+  snapshot contains them. Duplicate declarations and invalid defaults fail as
+  configuration defects rather than inventing state.
+- Snapshot IDs absent from current declarations are ignored leniently and
+  recorded in stable sorted order. `RestorePlan.inspect()` exposes the exact
+  stale count/list and every structured diagnostic, including section, stable
+  ID, and field, matching the recovered inspection contract.
+- Full local gates are green for capture + migration + restore: **1429/1429
+  CTest**; **1604 Python tests passed with 18 expected platform skips** under
+  `TERM=xterm-256color`; Ruff clean; strict mypy clean over **185 package
+  files**; Python bytecode compilation, generated-schema/copy checks,
+  snapshot-schema parity, and diff checks clean. No CI/workflow file was
+  touched.
+- Remaining AVUI-SER-007/008 work is declarative-host integration: adapt
+  config/live widget declarations, resolve capture selectors to stable IDs,
+  apply the mounted map against the actual tree, and block the first
+  interactive frame until that phase completes. Durable storage
+  AVUI-SER-009…013/027 is otherwise ready to start independently.

@@ -9,6 +9,7 @@ from .capture import (
     Redactor,
     capture_declared_fields,
     capture_snapshot_section,
+    validate_declared_value,
 )
 from .migration import (
     MigrationDiagnostic,
@@ -19,6 +20,17 @@ from .migration import (
     SectionMigrationRegistry,
     SectionMigrator,
     SectionValidator,
+)
+from .restore import (
+    RestoreDiagnostic,
+    RestoreDiagnosticCode,
+    RestoreError,
+    RestoreErrorCode,
+    RestoreField,
+    RestoreObject,
+    RestorePhase,
+    RestorePlan,
+    plan_restore,
 )
 from .snapshot import (
     DEFAULT_MAX_SNAPSHOT_BYTES,
@@ -45,6 +57,14 @@ __all__ = [
     "PersistenceObject",
     "RedactionResult",
     "Redactor",
+    "RestoreDiagnostic",
+    "RestoreDiagnosticCode",
+    "RestoreError",
+    "RestoreErrorCode",
+    "RestoreField",
+    "RestoreObject",
+    "RestorePhase",
+    "RestorePlan",
     "SnapshotEnvelope",
     "SnapshotError",
     "SnapshotErrorCode",
@@ -56,4 +76,6 @@ __all__ = [
     "capture_snapshot_section",
     "decode_snapshot",
     "encode_snapshot",
+    "plan_restore",
+    "validate_declared_value",
 ]

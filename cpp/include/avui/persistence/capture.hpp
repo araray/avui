@@ -58,6 +58,12 @@ struct PersistenceObject {
     std::map<std::string, nlohmann::json> values;
 };
 
+// Validate and detach a value against one declaration's exact JSON/domain
+// type contract. Restore uses the same validator as capture so the two paths
+// cannot drift.
+nlohmann::json validate_declared_value(const PersistenceField& field,
+                                       const nlohmann::json& value);
+
 nlohmann::json capture_declared_fields(
     const PersistenceObject& object,
     const Redactor& redactor = {});

@@ -134,7 +134,11 @@ def _matches_type(value: JsonValue, declared_type: str) -> bool:
     return False
 
 
-def _value(field: PersistenceField, raw: object) -> JsonValue:
+def validate_declared_value(field: PersistenceField, raw: object) -> JsonValue:
+    """Validate and detach a value against one persistence declaration."""
+
+    if not isinstance(field, PersistenceField):
+        raise TypeError("persistence value validation requires a PersistenceField")
     try:
         selected = exact_json_value(
             raw, context=f"persistence field {field.key!r} value"
@@ -175,7 +179,7 @@ def capture_declared_fields(
                     f"secret field {field.key!r} reached snapshot capture",
                 )
             continue
-        selected = _value(
+        selected = validate_declared_value(
             field,
             object_state.values[field.key] if present else field.default,
         )
@@ -190,7 +194,7 @@ def capture_declared_fields(
                 raise TypeError("persistence redactor must return RedactionResult")
             if result.excluded:
                 continue
-            selected = _value(field, result.value)
+            selected = validate_declared_value(field, result.value)
         output[field.key] = selected
     return output
 
@@ -228,4 +232,5 @@ __all__ = [
     "Redactor",
     "capture_declared_fields",
     "capture_snapshot_section",
+    "validate_declared_value",
 ]

@@ -113,6 +113,17 @@ bool matches_type(const nlohmann::json& value, std::string_view type) {
     return false;
 }
 
+bool valid_sensitivity(Sensitivity sensitivity) {
+    switch (sensitivity) {
+    case Sensitivity::Public:
+    case Sensitivity::Internal:
+    case Sensitivity::Sensitive:
+    case Sensitivity::Secret:
+        return true;
+    }
+    return false;
+}
+
 nlohmann::json checked_value(const PersistenceField& field,
                              const nlohmann::json& value) {
     std::size_t nodes = 0;
@@ -161,6 +172,11 @@ RedactionResult RedactionResult::keep(nlohmann::json value) {
 
 RedactionResult RedactionResult::exclude() { return {true, nullptr}; }
 
+nlohmann::json validate_declared_value(const PersistenceField& field,
+                                       const nlohmann::json& value) {
+    return checked_value(field, value);
+}
+
 nlohmann::json capture_declared_fields(const PersistenceObject& object,
                                        const Redactor& redactor) {
     validate_stable_id(object.stable_id);
@@ -178,6 +194,10 @@ nlohmann::json capture_declared_fields(const PersistenceObject& object,
             fail(CaptureErrorCode::InvalidDeclaration,
                  "persistence fields require bounded type names");
         }
+        if (!valid_sensitivity(field.sensitivity)) {
+            fail(CaptureErrorCode::InvalidDeclaration,
+                 "persistence field has an invalid sensitivity class");
+        }
         const auto value = object.values.find(field.key);
         if (field.sensitivity == Sensitivity::Secret) {
             if (value != object.values.end()) {
@@ -186,7 +206,7 @@ nlohmann::json capture_declared_fields(const PersistenceObject& object,
             }
             continue;
         }
-        nlohmann::json selected = checked_value(
+        nlohmann::json selected = validate_declared_value(
             field, value == object.values.end() ? field.default_value
                                                 : value->second);
         if (field.sensitivity == Sensitivity::Sensitive) {
@@ -199,7 +219,7 @@ nlohmann::json capture_declared_fields(const PersistenceObject& object,
             if (result.excluded) {
                 continue;
             }
-            selected = checked_value(field, result.value);
+            selected = validate_declared_value(field, result.value);
         }
         output[field.key] = std::move(selected);
     }
