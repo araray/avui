@@ -420,7 +420,7 @@ commands:
 keymaps:
   - { key: "s", command: command:sort-newest }   # resolves to the document-declared command first (§8.2.2)
 persistence:
-  fields: [{ key: metrics-table.columns, type: column-widths, default: auto }]
+  fields: [{ key: metrics-table.columns, type: column-widths, default: auto, sensitivity: public }]
 ```
 
 ```json
@@ -444,7 +444,7 @@ persistence:
   },
   "commands": {"sort-newest": {"command": "command:table.sort", "args": {"widget": "metrics-table", "key": "ts", "direction": "descending"}}},
   "keymaps": [{"key": "s", "command": "command:sort-newest"}],
-  "persistence": {"fields": [{"key": "metrics-table.columns", "type": "column-widths", "default": "auto"}]}
+  "persistence": {"fields": [{"key": "metrics-table.columns", "type": "column-widths", "default": "auto", "sensitivity": "public"}]}
 }
 ```
 

@@ -89,17 +89,21 @@ completing AVUI-CFG-020 (**M4 ACTIVE**).
   revisions were adopted; the existing stronger AVUI-DAT-036 `window` binding
   contract in file 06 was deliberately retained. The old 342-item progress
   denominator is obsolete; `docs/progress_matrix.md` now accounts for all 669.
-- The first reconciliation target is implemented: both runtimes now provide
-  the cross-runtime `avui.snapshot/v1` envelope, strict JSON/app/shape/bounds
-  validation, canonical SHA-256 integrity, and a shared byte-level conformance
-  corpus (AVUI-SER-001/005; size-ceiling portion of AVUI-SER-027). Next is the
-  four-class persistence declaration/capture layer, section migrations, and
-  atomic storage/restore. CI remains out of scope at the owner's request.
+- The first persistence reconciliation targets are implemented: both runtimes
+  provide the cross-runtime `avui.snapshot/v1` envelope, strict JSON/app/shape/
+  bounds validation, canonical SHA-256 integrity, and declared-only stable-ID
+  capture with mandatory redaction for sensitive values and fail-closed secret
+  handling (AVUI-SER-001…005; size-ceiling portion of AVUI-SER-027). Next is
+  section migration, two-phase restore, and atomic storage. CI remains out of
+  scope at the owner's request.
 - Persistence declarations are now reconciled to file 13's exact four-class
   lattice: `public`, `internal`, `sensitive`, and `secret`. The old runtime
   `none` spelling and generated-schema-only `private` spelling were removed;
-  C++/Python inspection and the generated app schema now agree. Declared-field
-  capture and redaction-before-write remain the active slice.
+  C++/Python inspection and the generated app schema now agree. The recovered
+  examples were also corrected to require explicit defaults/sensitivity and
+  the capture validators now accept their nullable/domain field types. Live
+  selector resolution and configuration/widget adapters remain before capture
+  is wired into the future storage service.
 
 - Python external themes are now live in both execution paths. Generic bounded
   YAML 1.2/JSON loading feeds exact theme compilation and stable source
@@ -12974,3 +12978,34 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   widget inspection, **46 Python tests** across schema drift, widget contract,
   and sensitive text input; Ruff and strict mypy are clean for the touched
   package. No CI/workflow file was touched.
+
+### R3 — declared-only stable-ID persistence capture (AVUI-SER-002…004, AVUI-WID-006)
+
+- Moved the language-neutral sensitivity/declaration values from the widget
+  layer into `avui::core` / `avui.core`, retaining the existing widget imports
+  as compatible aliases. Added matching public capture APIs under the C++ and
+  Python persistence packages.
+- Capture now projects only declared fields under stable object IDs, ignores
+  undeclared runtime values and structural paths, applies declared defaults,
+  rejects duplicate IDs/keys and wrong types, and accepts only bounded exact
+  JSON. Public/internal values are retained; every sensitive value must pass a
+  caller-supplied redactor and may be retained only in the redactor's safe
+  result or excluded; any secret value reaching capture raises the stable
+  `secret-value` hard failure.
+- Reconciled concrete inconsistencies in the recovered docs and generated app
+  schema: the obsolete example sensitivity `none` is now `public`, all example
+  declarations explicitly carry `default` and `sensitivity`, and structural
+  validation requires both. Nullable defaults and the documented `float`,
+  `session-id`, `string-ring`, `layout-state`, and `column-widths` field types
+  are accepted consistently by both capture implementations; unregistered
+  domain types still fail closed until a type registry is wired.
+- Full local gates are green: **1422/1422 CTest**; **1597 Python tests passed
+  with 18 expected platform skips** under `TERM=xterm-256color`; Ruff clean;
+  strict mypy clean over **183 package files**; Python bytecode compilation,
+  generated-schema/copy checks, snapshot-schema parity, and diff checks clean.
+  No CI/workflow file was touched.
+- Remaining AVUI-SER-002/003 integration work is configuration/live-widget
+  adaptation and selector-to-stable-ID resolution. The next dependency-ordered
+  persistence slice is AVUI-SER-006…008: migration registry, migrated-section
+  revalidation, two-phase restore values, and stale-ID diagnostics; durable
+  storage AVUI-SER-009…013/027 follows.

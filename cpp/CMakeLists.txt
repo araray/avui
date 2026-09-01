@@ -59,6 +59,7 @@ configure_file(
 # --- avui_core: no terminal dependency allowed in this target (Table 2.8) ---
 add_library(avui_core
     src/core/address.cpp
+    src/core/persistence.cpp
     src/config/source.cpp
     src/config/composition.cpp
     src/config/schema.cpp
@@ -174,6 +175,7 @@ add_library(avui_core
     src/data/transforms.cpp
     src/data/binding.cpp
     src/persistence/snapshot.cpp
+    src/persistence/capture.cpp
 )
 add_library(avui::core ALIAS avui_core)
 target_include_directories(avui_core

@@ -5,11 +5,19 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
-from enum import Enum
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from avui.core import Availability, Enablement, Lifecycle, Rect, Size, Visibility
+from avui.core import (
+    Availability,
+    Enablement,
+    Lifecycle,
+    PersistenceField as PersistenceField,
+    Rect,
+    Sensitivity as Sensitivity,
+    Size,
+    Visibility,
+)
 from avui.events.node import PointerPolicy
 from avui.layout import (
     BoxModel,
@@ -58,43 +66,6 @@ class DuplicateIdError(WidgetError):
             f"incoming claimant provenance: {incoming_provenance.value}) "
             "(AVUI-DOM-006)"
         )
-
-
-class Sensitivity(str, Enum):
-    PUBLIC = "public"
-    INTERNAL = "internal"
-    SENSITIVE = "sensitive"
-    SECRET = "secret"
-
-
-_PERSISTENCE_TYPES = frozenset(
-    {"string", "integer", "number", "boolean", "object", "array", "null"}
-)
-
-
-@dataclass(frozen=True, slots=True)
-class PersistenceField:
-    key: str
-    type: str
-    default: JsonValue
-    sensitivity: Sensitivity = Sensitivity.PUBLIC
-    migration: str = ""
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.key, str) or not self.key:
-            raise WidgetError(
-                "widget.persistence: field key must be non-empty (AVUI-WID-006)"
-            )
-        if self.type not in _PERSISTENCE_TYPES:
-            raise WidgetError(
-                f"widget.persistence: field {self.key!r} has unsupported type "
-                f"{self.type!r} (AVUI-WID-006)"
-            )
-        if not isinstance(self.sensitivity, Sensitivity):
-            raise TypeError("persistence sensitivity must be a Sensitivity")
-        if not isinstance(self.migration, str):
-            raise TypeError("persistence migration must be a string")
-        object.__setattr__(self, "default", deepcopy(self.default))
 
 
 @dataclass(frozen=True, slots=True)

@@ -12,6 +12,7 @@ from .address import (
     validate_address,
 )
 from .geometry import Point, Rect, Size
+from .persistence import PersistenceField, Sensitivity
 from .state import Availability, Enablement, Focus, Lifecycle, Visibility
 
 __all__ = [
@@ -23,8 +24,10 @@ __all__ = [
     "Focus",
     "Lifecycle",
     "Point",
+    "PersistenceField",
     "Rect",
     "Size",
+    "Sensitivity",
     "Visibility",
     "address_to_string",
     "canonicalize_address",

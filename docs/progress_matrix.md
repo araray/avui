@@ -184,7 +184,7 @@ is being folded into the main subject tables.
 | AVUI-API-003…005 | Cross-language embedding and compatibility rules | Partial | Partial | Typed APIs and inert construction exist; exact cross-language parity, compatibility inventory, and host/ABI surfaces remain. |
 | AVUI-PY-002…030 | Python package topology, typing, asyncio/concurrency, backends/providers, extras, packaging, and conformance | Partial | Partial | The pure-Python runtime is substantial and strict typing is green. Required persistence/plugin/testing/tools packages, final asyncio/public API audit, extras/packaging contract, and some conformance artifacts remain. |
 | AVUI-SER-001, 005 | JSON-only snapshot envelope, schema/app validation, and canonical SHA-256 integrity | Done | Done | Both runtimes consume the byte-identical `avui.snapshot/v1` schema and shared canonical corpus, reject YAML/malformed/duplicate-key/oversize/structurally excessive input, validate exact envelope and section shapes plus app binding, and verify integrity before exposing state. |
-| AVUI-SER-002…004 | Opt-in stable-ID capture and four-class sensitivity/redaction | Partial | Partial | Widget declarations and the generated app schema now use the exact public/internal/sensitive/secret lattice in both runtimes. Capture orchestration, selector-to-stable-ID resolution, redaction-before-write, and secret-value defect enforcement remain. |
+| AVUI-SER-002…004 | Opt-in stable-ID capture and four-class sensitivity/redaction | Partial | Partial | Both runtimes now expose matching declared-only capture under stable IDs, exact bounded JSON/type/default validation, mandatory sensitive-value redaction/exclusion, and hard failure if a secret reaches capture. The app schema requires explicit defaults/sensitivity and the recovered nullable/domain types are supported. Configuration/live-widget adapters, configured-filter wiring, and selector-to-stable-ID resolution remain. |
 | AVUI-SER-006…013 | Section migrations, two-phase restore, stale-ID handling, and durable atomic storage | Not started | Not started | The envelope carries versioned sections, but migration registries, restore phases, platform paths, atomic/backup writes, locks, and permission handling remain. |
 | AVUI-SER-014…020, 028 | Export formats/scopes, sanitization, audit, and agent-session persistence | Not started | Not started | Model and agent-session foundations exist; no file export service, RFC 4180/formula sanitizer, durable session integration, or export audit path exists. |
 | AVUI-SER-021…026 | Application/protocol record and deterministic replay | Not started | Not started | Framed IPC, display lists, fake time, and event/provider streams are prerequisites only; the record envelope, redacted recorder, replay driver, and CLI remain. |
@@ -217,8 +217,8 @@ is being folded into the main subject tables.
 
 ## Current implementation queue
 
-1. Complete the four persistence sensitivity classes and declared-field capture by stable ID with redaction-before-write.
-2. Add snapshot section migration, two-phase restore, stale-ID diagnostics, and atomic platform storage.
+1. Add snapshot section migration, two-phase restore, and stale-ID diagnostics; finish configuration/live-widget capture adapters and selector-to-stable-ID resolution alongside restore integration.
+2. Add atomic platform snapshot storage, backup/locking/permissions, and save coalescing.
 3. Build the protocol-neutral control registry and grant/consent/audit core before adding MCP or AHP adapters.
 4. Reconcile C++ target/package topology, Python public package topology, then add the stable C ABI and bindings.
 5. Continue record/replay, plugin discovery/isolation, observability/export, security, accessibility semantic trees, migration, and acceptance fixtures. Do not work on CI for now.

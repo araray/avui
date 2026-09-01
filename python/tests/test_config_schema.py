@@ -94,9 +94,27 @@ def test_provider_scheduling_schema_matches_the_runtime_contract() -> None:
     for path in ("interval", "timeout", "stale_after"):
         assert tuple(validator.iter_errors({**valid, path: 0}))
     for path in ("max", "base", "cap"):
+        assert tuple(validator.iter_errors({**valid, "retry": {**retry, path: 0}}))
+
+
+def test_persistence_declarations_require_explicit_defaults_and_sensitivity() -> None:
+    persistence = app_schema()["$defs"]["persistence"]
+    validator = Draft202012Validator(persistence)
+    field = {
+        "key": "metrics-table.columns",
+        "type": "column-widths",
+        "default": "auto",
+        "sensitivity": "public",
+    }
+    assert not tuple(validator.iter_errors({"fields": [field]}))
+    for missing in ("default", "sensitivity"):
         assert tuple(
             validator.iter_errors(
-                {**valid, "retry": {**retry, path: 0}}
+                {
+                    "fields": [
+                        {key: value for key, value in field.items() if key != missing}
+                    ]
+                }
             )
         )
 

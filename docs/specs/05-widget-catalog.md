@@ -264,7 +264,7 @@ The same custom widget — a sparkline rendering a bounded series of floats as b
 }
 ```
 
-**Shared persistence declaration:** state version `1`; persisted fields `{last_value: float, sensitivity: "none"}`; a snapshot carrying `state_version: 0` migrates by dropping the legacy `window` field; a snapshot carrying `state_version: 2` is rejected with a log entry and reset to defaults (AVUI-WID-033).
+**Shared persistence declaration:** state version `1`; persisted fields `{last_value: float, sensitivity: "public"}`; a snapshot carrying `state_version: 0` migrates by dropping the legacy `window` field; a snapshot carrying `state_version: 2` is rejected with a log entry and reset to defaults (AVUI-WID-033).
 
 **Python 3.11+ registration sketch:**
 

@@ -445,7 +445,9 @@
             },
             "required": [
               "key",
-              "type"
+              "type",
+              "default",
+              "sensitivity"
             ],
             "type": "object"
           },

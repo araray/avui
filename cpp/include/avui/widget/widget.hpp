@@ -42,6 +42,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/core/address.hpp>
+#include <avui/core/persistence.hpp>
 #include <avui/core/state.hpp>
 #include <avui/events/node.hpp>
 #include <avui/layout/node.hpp>
@@ -83,28 +84,6 @@ class DuplicateIdError : public WidgetError {
     std::string id_;
     std::string existing_provenance_;
     std::string incoming_provenance_;
-};
-
-// Exact four-class persistence sensitivity lattice of file 13, Table 14.1
-// (AVUI-WID-006, AVUI-SER-004).
-enum class Sensitivity : std::uint8_t {
-    Public,
-    Internal,
-    Sensitive,
-    Secret,
-};
-const char* to_string(Sensitivity sensitivity) noexcept;
-
-// One declared persistable field (AVUI-WID-006): stable key, type, default,
-// sensitivity, migration note. Callables, tasks, backend handles, widget
-// references, and color-pair identifiers are never declared — the
-// declaration API takes JSON values only, which cannot express them.
-struct PersistenceField {
-    std::string key;                 // stable snapshot key
-    std::string type;                // "string" / "integer" / "number" / "boolean" / "object" / "array"
-    nlohmann::json default_value;    // default applied when absent
-    Sensitivity sensitivity = Sensitivity::Public;
-    std::string migration;           // version-to-version migration note
 };
 
 // Construction-time widget configuration.

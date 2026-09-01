@@ -205,7 +205,7 @@ commands:
 keymaps: [{key: s, command: "command:sort-newest"}]
 persistence:
   fields:
-    - {key: metrics-table.columns, type: column-widths, default: auto}
+    - {key: metrics-table.columns, type: column-widths, default: auto, sensitivity: public}
 x-acme-runbook: {url: "https://example.invalid/runbook"}
 )");
     EXPECT_TRUE(result.ok());
@@ -232,6 +232,32 @@ TEST(ConfigSchema, ProviderSchedulingRejectsZeroRuntimeDurations) {
             ": 0}}\n"
             "views: {}\n");
         EXPECT_FALSE(result.ok()) << field;
+    }
+}
+
+TEST(ConfigSchema, PersistenceRequiresExplicitDefaultAndSensitivity) {
+    const SourceResult valid = structurally_validate(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: core}
+persistence:
+  fields:
+    - {key: layout.state, type: layout-state, default: null, sensitivity: internal}
+)");
+    EXPECT_TRUE(valid.ok());
+
+    for (const std::string field : {"default", "sensitivity"}) {
+        const std::string declaration =
+            field == "default"
+                ? "{key: layout.state, type: layout-state, sensitivity: internal}"
+                : "{key: layout.state, type: layout-state, default: null}";
+        const SourceResult result = structurally_validate(
+            "schema: avui.app/v1\n"
+            "application: {name: Demo, id: com.example.demo, profile: core}\n"
+            "persistence:\n"
+            "  fields: [" + declaration + "]\n");
+        EXPECT_FALSE(result.ok()) << field;
+        EXPECT_GE(diagnostic_count(result, "AVC-STRUCTURE-REQUIRED"), 1u)
+            << field;
     }
 }
 

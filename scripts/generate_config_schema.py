@@ -364,7 +364,7 @@ def generated_schema() -> Json:
                 "enum": ["public", "internal", "sensitive", "secret"]
             },
         },
-        required=("key", "type"),
+        required=("key", "type", "default", "sensitivity"),
     )
     plugin = strict_object(
         {
