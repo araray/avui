@@ -354,7 +354,10 @@ application:
   name: Agent Console
   id: com.example.agent-console
   profile: agent-repl
-settings: { target_fps: 30, unknown_keys: error }
+settings:
+  target_fps: 30
+  unknown_keys: error
+  agent_model: { provider: provider:agent-stream, parameters: {} }
 providers:
   agent-stream:
     type: channel                    # bounded streaming channel per file 06, §7.2/§7.5
@@ -369,42 +372,33 @@ bindings:
 views:
   main:
     children:
-      - { type: agent-transcript, id: transcript, model: model:transcript }
-      - { type: agent-composer, id: composer }
+      - { type: agent-transcript, id: transcript, model: model:transcript, persist_content: false }
+      - { type: agent-composer, id: composer, persist_history: true, persist_draft: false }
       - { type: agent-tool-inspector, id: tools }
       - { type: status-bar, id: status }
 keymaps:
   - { key: "ctrl+c", command: command:text.copy, when: "selection.active" }   # profile default per file 09, Table 10.8
-persistence:
-  fields:
-    - { key: session.id, type: session-id, default: null, sensitivity: internal }
-    - { key: composer.history, type: string-ring, default: [], sensitivity: sensitive }
-    - { key: layout.state, type: layout-state, default: null, sensitivity: internal }
-    # transcript.content deliberately absent: opt-in, off by default (AVUI-AGT-018)
+# The profile owns session/layout/model/viewport fields. Transcript content and
+# composer draft remain explicitly off; history remains explicitly on.
 ```
 
 ```json
 {
   "schema": "avui.app/v1",
   "application": {"name": "Agent Console", "id": "com.example.agent-console", "profile": "agent-repl"},
-  "settings": {"target_fps": 30, "unknown_keys": "error"},
+  "settings": {"target_fps": 30, "unknown_keys": "error", "agent_model": {"provider": "provider:agent-stream", "parameters": {}}},
   "providers": {"agent-stream": {"type": "channel", "buffer": {"capacity": 4096, "eviction": "drop-oldest"}, "stale_after": 10.0}},
   "models": {"transcript": {"type": "stream", "buffer": {"capacity": 10000, "eviction": "drop-oldest"}}},
   "bindings": [
     {"id": "transcript_feed", "source": "provider:agent-stream", "target": "model:transcript.append", "on_error": "keep-last-good"}
   ],
   "views": {"main": {"children": [
-    {"type": "agent-transcript", "id": "transcript", "model": "model:transcript"},
-    {"type": "agent-composer", "id": "composer"},
+    {"type": "agent-transcript", "id": "transcript", "model": "model:transcript", "persist_content": false},
+    {"type": "agent-composer", "id": "composer", "persist_history": true, "persist_draft": false},
     {"type": "agent-tool-inspector", "id": "tools"},
     {"type": "status-bar", "id": "status"}
   ]}},
-  "keymaps": [{"key": "ctrl+c", "command": "command:text.copy", "when": "selection.active"}],
-  "persistence": {"fields": [
-    {"key": "session.id", "type": "session-id", "default": null, "sensitivity": "internal"},
-    {"key": "composer.history", "type": "string-ring", "default": [], "sensitivity": "sensitive"},
-    {"key": "layout.state", "type": "layout-state", "default": null, "sensitivity": "internal"}
-  ]}
+  "keymaps": [{"key": "ctrl+c", "command": "command:text.copy", "when": "selection.active"}]
 }
 ```
 
@@ -1002,3 +996,4 @@ The three checklists below operationalize existing requirements for gate reviews
 | 1.0.0-draft.0 | 2026-09-01 | Initial draft of chapter 17 per outline §17 and the appendix rule of [file 00, §1.1.4]: state-machine compendium republishing the application, view (both realizations), provider, modal focus-trapping, approval-overlay, and agent-session FSMs with guards (§17.1); language-neutral event, command, and default-keymap references as N-02 shared artifacts including the agent/REPL cancellation chords (§17.2); four worked configuration examples in dual YAML/JSON serialization and the four reference schema skeletons `avui.app/v1`, `avui.snapshot/v1`, `avui.capability/v1`, `avui.selection/v1` (§17.3); operation-envelope and audit-record JSON Schema skeletons, MCP/AHP message examples, the error code catalog, and the C++/Python API sketches (§17.4); consolidated glossary and the release-qualification, security-review, and conformance-parity checklists with per-item requirement references (§17.5). No canonical requirement IDs allocated; all identifiers are cross-references to rows owned by files 00–15. | none (appendix; republished artifacts only) | writing swarm / orchestrator |
 | 1.0.0-draft.0 | 2026-09-01 | Stage 4 integration consistency pass (editorial, chapter review findings): the shared registry members previously introduced only here are now owned by their chapters and cited as cross-references — `action.stale` by [file 10, §11.3.2, §11.5.3]; `app.diagnostics_dump` and `view.previous` by [file 04, §5.6.2, §5.6.6, §5.6.7]; `approval.allow`, `approval.deny`, `approval.cycle_scope`, `approval.toggle_details` by [file 09, §10.3.1]; and the concrete `list.cursor_*`/`view.scroll_*` members by [file 05, §6.2.4, §6.2.6]. Keymap precedence citation corrected from [file 04, §5.6.6] to [file 04, §5.6.8, Table 5.10] (§5.6.6 retained for routing); chord spelling harmonized with the owning chapters (file-04-owned bindings use `Ctrl-Q`/`Ctrl-\`/`Ctrl-Tab`/`Ctrl-Shift-Tab`/`Shift-Tab`; file-09-owned agent/REPL chords keep `Ctrl+C`/`Ctrl+Q`/`Ctrl+\`); C++ sketch error field corrected from `retrySafe` to `retryable` per [file 11, Schema 12.1]; Python sketch rewritten to the evidenced API style of [file 12, §13.2.2] (explicit `Application(id=…)`, `CallableProvider`, `app.bind(…)` calls; unevidenced subclass/decorator style removed); modal focus-trapping FSM split into a state table (Table 17.7) plus a guarded transition table (Table 17.8) for outline uniformity, with subsequent tables renumbered 17.8–17.21 → 17.9–17.22 and internal references updated. No canonical requirement IDs allocated; no normative content added. | none (appendix; republished artifacts only) | integration swarm / orchestrator |
 | 1.0.0-draft.0 | 2026-09-01 | Implementation reconciliation made all four dual-serialization examples validate against the shared loader: timer and stream providers now carry their required freshness policies; file providers use the owned `mode`, `interval`, and `stale_after` fields; the kiosk model/widget use the canonical `keyed-list` and `list-view` registered names; and MCP/AHP endpoint examples use the protocol-specific transport/channel schema. The event appendix also republishes the four TreeView event types already owned by [file 05]. No canonical requirement row changed. | none (appendix; republished artifacts only) | implementation reconciliation / pending review |
+| 1.0.0-draft.0 | 2026-09-01 | Implementation reconciliation corrected the agent/REPL worked pair to the profile-owned persistence contract: sensitive choices use the `agent-transcript`/`agent-composer` switches, model selection uses `settings.agent_model`, and session/layout/model/viewport fields are no longer duplicated under generic `persistence.fields`. The YAML/JSON pair remains executable and identical after parsing. | none (appendix; republished artifacts only) | implementation reconciliation / pending review |

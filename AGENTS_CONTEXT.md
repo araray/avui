@@ -2,7 +2,7 @@
 
 **Always keep this document current.** Any agent doing work on this repo must
 update it before committing: current state, decisions made, known gaps, next
-steps. Last updated: 2026-09-01 (through R54; M0 complete, M1a rendering
+steps. Last updated: 2026-09-01 (through R55; M0 complete, M1a rendering
 primitives done,
 M1b backend contract + frame pipeline done, M1c Unicode text engine done —
 **M1 COMPLETE**; M2a tag algebra done; M2b style/theme engine done;
@@ -14949,3 +14949,27 @@ M3e-1 code; continue from the remaining-type list in the Backlog above.
   Diff hygiene is clean. No CI/workflow file was touched.
 - Next: implement the stable session index and retention-facing discovery
   surface.
+
+### R55 — restored session-contract reconciliation (AVUI-AGT-018…020 / AVUI-SER-019…020 COMPLETE)
+
+- Audited the restored file-13 phrase claiming the session ID names a
+  “snapshot section index.” Schema 14.1 and both implementations instead own
+  one `agent-session` section in the active application snapshot, with
+  `fields.session.id` as its stable resume key. The primary and
+  last-known-good backup are recovery files, not a multi-session archive.
+- Reconciled the prose explicitly: no canonical requirement defines a separate
+  session-index file, retention archive, or discovery API. The prior progress
+  matrix entry was an inferred false gap and has been removed rather than
+  inventing an unsupported storage format.
+- Corrected Appendix 17.3's executable agent YAML/JSON pair. It now uses
+  `agent-transcript.persist_content`, `agent-composer.persist_history` /
+  `persist_draft`, and `settings.agent_model`; it no longer duplicates
+  profile-owned session/layout fields under generic `persistence.fields`.
+- With identity, transcript, composer, approvals, layout, model, viewport,
+  redaction/audit, migration, and pre-frame restore all implemented and tested,
+  AVUI-AGT-018…020 and AVUI-SER-019…020 are now marked complete in both
+  realizations.
+- Verification: the Appendix dual-serialization executable test passes and
+  diff hygiene is clean. No CI/workflow file was touched.
+- Next: close the remaining agent-profile cross-capability gaps in
+  AVUI-AGT-022…024, starting with palette capability/approval/audit routing.
